@@ -1,7 +1,7 @@
 /**
  * XML rendering utilities for object-form generator context.
  *
- * Object-form context (see `GeneratorSlotEntry`) lets authors and capabilities
+ * Object-form context (see `GeneratorSlotEntry`) lets authors and mixins
  * declare prompt sections by tag name. At render time the runtime aggregates
  * per-key contributions into a `TagAccumulator` and passes it to
  * `renderTaggedContext` to emit a single XML block.

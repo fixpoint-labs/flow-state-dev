@@ -1,7 +1,7 @@
 /**
  * Core's `historySummary` running on the engine (FIX-1613): a conversation past
  * its history window still reaches the turns that left it, through a running
- * summary the fold step writes before the answer and the capability hands the
+ * summary the fold step writes before the answer and the mixin hands the
  * answering generator.
  *
  * The summarize block here is a handler that folds deterministically, so each
@@ -64,7 +64,7 @@ function chatFlow(options: { window: number; summarize?: ReturnType<typeof foldi
     model: "mock",
     prompt: "You answer.",
     history: true,
-    ...(earlier ? { uses: [earlier.capability] } : {})
+    ...(earlier ? { uses: [earlier.mixin] } : {})
   });
   const base = sequencer({ name: "chat", inputSchema: z.string() });
   const block = earlier && options.withFold !== false ? base.tap(earlier.fold).step(answer) : base.step(answer);
@@ -362,7 +362,7 @@ describe("historySummary on the engine", () => {
         }));
       }
     });
-    const answer = generator({ name: "answer", model: "mock", prompt: "You answer.", history: true, uses: [earlier.capability] });
+    const answer = generator({ name: "answer", model: "mock", prompt: "You answer.", history: true, uses: [earlier.mixin] });
     const flow = defineFlow({
       kind: "summary-chat",
       session: { historyWindow: { turns: 4 } },
@@ -501,7 +501,7 @@ describe("historySummary on the engine", () => {
         await stores.request.set("req_run_1", { ...record, status: "completed", completedAtMs: Date.now(), updatedAt: Date.now() }, "any");
       }
     });
-    const answer = generator({ name: "answer", model: "mock", prompt: "You answer.", history: true, uses: [earlier.capability] });
+    const answer = generator({ name: "answer", model: "mock", prompt: "You answer.", history: true, uses: [earlier.mixin] });
     const flow = defineFlow({
       kind: "summary-chat",
       session: { historyWindow: { turns: 4 } },
@@ -553,7 +553,7 @@ describe("historySummary on the engine", () => {
         await (ctx.resources as any).historySummary.updateState((state: any) => ({ ...state, pending: ["req_005"], complete: false }));
       }
     });
-    const answer = generator({ name: "answer", model: "mock", prompt: "You answer.", history: true, uses: [earlier.capability] });
+    const answer = generator({ name: "answer", model: "mock", prompt: "You answer.", history: true, uses: [earlier.mixin] });
     const flow = defineFlow({
       kind: "summary-chat",
       session: { historyWindow: { turns: 4 } },
@@ -642,7 +642,7 @@ describe("historySummary on the engine", () => {
             : { text: "the task is done", finishReason: "stop" };
         }
       } as GeneratorModel;
-      const answer = generator({ name: "answer", model, prompt: "You answer.", history: true, tools: [waitOnTask], uses: [earlier.capability] });
+      const answer = generator({ name: "answer", model, prompt: "You answer.", history: true, tools: [waitOnTask], uses: [earlier.mixin] });
       const flow = defineFlow({
         kind: "summary-wait",
         session: { historyWindow: { turns: 4 } },

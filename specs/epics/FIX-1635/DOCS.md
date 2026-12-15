@@ -23,7 +23,7 @@ PR. This document holds the intent and who publishes what, not a second copy of 
 
 ## UPDATE · `docs/architecture/state-and-scopes.md` · "What `requestId` gates, not tenant"
 
-The section calls a request id an unguessable capability that authorizes stream attach and
+The section calls a request id an unguessable mixin that authorizes stream attach and
 resume alone. After FIX-1018 it is an address scoped to its owner, and the section says what
 attach and resume check instead ([EVOLUTION.md](EVOLUTION.md)).
 

@@ -61,7 +61,7 @@ review: true
 | Where | What the kit puts there |
 | --- | --- |
 | Workforce's `workerFlows` slot | `coder`, the one coding worker flow. It serves two session views in a run's own session: `recordedWork` ([What a run records](#what-a-run-records)) and `changes` ([A run's changes](#a-runs-changes)). |
-| Workforce's `uses` slot | The harness-readiness capability, which puts the [readiness](#readiness) rows in a coordinator's context. |
+| Workforce's `uses` slot | The harness-readiness mixin, which puts the [readiness](#readiness) rows in a coordinator's context. |
 | Workforce's `flows` slot | `harnesses`, with three user views: `readiness`, `models` and `codingBoard` ([The coding board](#the-coding-board)). |
 
 - `harnesses(...).without(workforce.slots.workerFlows, "coder")` switches the flow off. What the app then refuses at start is on [Kits and slots](./kits.md#at-createflowstate-the-entries).
@@ -198,7 +198,7 @@ A harness is ready when its agent can run on this machine: its SDK is installed 
 - **The `readiness` view** on the kit's `harnesses` flow is user-scoped and needs no session. Its input is `{ refresh?: boolean }`, and it makes no model call. Every user of the machine gets the same rows. With the kit's `exposeAccount: true`, a row's `account` also says who a login is signed in as.
 - **Before each coding task** the `coder` flow asks about the worker's harness. A ready row answers with no check. A not-ready or missing row gets one fresh check, so a sign-in made since the last read counts. A harness that cannot run fails the task at once: `<Label> isn't set up on this machine: <reason>. <remedy>. Then start the task again.` A check that got no answer says `Couldn't tell whether <Label> is set up on this machine: <reason> Try starting the task again in a moment.` The task is never moved to another harness. The refused start is a failed attempt: a task with one attempt ends `errored`, and one with an attempt left is retried. [Attempts](#attempts) says which tasks get one.
 - **With `logReadiness`,** the start logs `Coding harnesses on this machine:` then one line per harness: `✓ <Label>`, `✗ <Label>: <reason>. <remedy>.`, or `? <Label>: <reason>.` for no answer. It is never awaited, so a missing sign-in never stops the app.
-- The readiness capability puts the same rows in a coordinator's context, with guidance to file coding work only on a ready harness, to say what to run for one that is not, and to start the task when the user says they have signed in.
+- The readiness mixin puts the same rows in a coordinator's context, with guidance to file coding work only on a ready harness, to say what to run for one that is not, and to start the task when the user says they have signed in.
 
 ## A run's states
 
@@ -791,7 +791,7 @@ Options of `claudeCodeAgent` when you build the block yourself are on the [claud
 | `prefer-login` | Is held back when Claude Code finds a sign-in without it, and passed when it finds none. A sign-in made after the server started is seen on restart. |
 | `login-only` | Is never passed. A run with no sign-in fails to sign in. |
 
-- **`createClaudeCodeWorkspaceCapability({ access })`** runs Claude Code over a projected workspace at the level `access` names, default `contained`. The level wins over the `sandbox`, `settingSources` and `disallowedTools` options given beside it. `full` runs with no sandbox.
+- **`createClaudeCodeWorkspaceMixin({ access })`** runs Claude Code over a projected workspace at the level `access` names, default `contained`. The level wins over the `sandbox`, `settingSources` and `disallowedTools` options given beside it. `full` runs with no sandbox.
 - **Sessions.** With `detached: false`, the default, the block keeps the SDK session id in session state under `sdkSessionId` and a run log under `sdkAgentRuns`, and resumes the last session on the next request. `detached: true` turns all of that off, which a task-board worker needs because a dispatched run refuses a block that declares session state. The handle carries the `sessionId` either way. `resume` and `onSession` work only with `detached: true`: passing either without it throws when the block is built. `onSession` fires during the run, the moment the agent names its session. The aborted error carries the session id.
 - **Credential check.** `probeClaudeCodeAccount` asks the SDK for the account without a model call, and is on the [claude-code API reference](/docs/reference/api/claude-code). It reports where a credential would come from, not that it works: a key that is set but rejected reads as an account.
 - **Not ready** reads `The Claude Code SDK is not installed: <reason>` with remedy `Install @anthropic-ai/claude-agent-sdk`, or `Claude Code has no credential: <reason>` with remedy ``Sign in with `claude`, or set ANTHROPIC_API_KEY``, or, for no answer, `<reason>, so Claude Code's sign-in is unknown` with `unanswered: true` and no remedy. An unanswered probe is asked once more first.

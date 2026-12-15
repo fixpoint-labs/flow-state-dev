@@ -106,7 +106,7 @@ Not sampled. The owner replaces this with `Read`, the date and what they found, 
 
 ## Reference rows
 
-- Kit options row for `harnesses` and `claudeCode`: what each kit contributes to which slot (`coder` flow, readiness capability, `harnesses` flow, `claude-code`, `claude-code-plan` with `{ plan: true }`), and that `harnesses` requires `workspace`. R-11 keeps only the Kit/Requires/Declares table. → R-27
+- Kit options row for `harnesses` and `claudeCode`: what each kit contributes to which slot (`coder` flow, readiness mixin, `harnesses` flow, `claude-code`, `claude-code-plan` with `{ plan: true }`), and that `harnesses` requires `workspace`. R-11 keeps only the Kit/Requires/Declares table. → R-27
 - Harness-kit refusal rows: empty `harnesses` slot, and `defaultHarness` naming an id nobody filled, each with its message and that it throws from `createFlowState`. → R-27
 - Refusal row: a worker's `harness:` naming an unfilled id is refused at `ready()` inside the `hireWorkforce: ... problem(s); nothing was registered:` message, naming the worker, the id and the filled ids. Includes the no-`harness:` fallback to `defaultHarness` and the task-start failure when neither exists (that last part is a harness-run row). → R-25
 - Refusal row: a worker file naming a flow not in the worker flows passed to `hireWorkforce` reads `names flow "<flow>", which is not in the worker flows passed to hireWorkforce`, followed by the flows that were passed. → R-25

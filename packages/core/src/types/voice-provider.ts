@@ -7,8 +7,8 @@
  *
  * Per-ability narrowing interfaces (`SpeakCapable` etc.) and runtime type
  * guards (`canSpeak` etc.) let callers branch on what a provider supports.
- * The field on `VoiceProvider` is `abilities` (not `capabilities`) to avoid
- * collision with the framework's first-class `Capability` concept.
+ * The field on `VoiceProvider` is `abilities` (not `mixins`) to avoid
+ * collision with the framework's first-class `Mixin` concept.
  */
 
 import { VoiceError } from "./voice-error";

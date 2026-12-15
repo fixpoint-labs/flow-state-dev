@@ -39,7 +39,7 @@
  *
  * The caps are closed over by one resolved `TaskCollectionRef`, and `getOrCreateTaskCollection`
  * never caches: a second ref built without these options enforces nothing. Every writer for a
- * bounded board must resolve through the board's `collectionFactory`/`capability`, or be handed
+ * bounded board must resolve through the board's `collectionFactory`/`mixin`, or be handed
  * `board.caps`.
  */
 

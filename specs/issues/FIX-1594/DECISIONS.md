@@ -27,7 +27,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | | |
 |---|---|
 | **Instead of** | The woken turn's answer posted into the channel automatically, by FIX-1590's receiver · or a control tool every agent seat holds, the way `discover` is held |
-| **Because** | Jake's words are *"the agent can respond back"*. A seat is its own conversation first; a channel gets what the agent means to say there. Copying every answer in turns one post in a channel of five agents into five replies, with no way for an agent to stay quiet. Posting is an effect other people read, so a seat holds it only when its file says so, as it holds `hire` ([`seat-hire-capability.ts`](../../../packages/workforce/src/seat-hire-capability.ts) makes the same split). The epic's D3 already bet on a scripted tool call, and the [POC](poc/seat-posts/README.md) ran one keyless (P1, P2) |
+| **Because** | Jake's words are *"the agent can respond back"*. A seat is its own conversation first; a channel gets what the agent means to say there. Copying every answer in turns one post in a channel of five agents into five replies, with no way for an agent to stay quiet. Posting is an effect other people read, so a seat holds it only when its file says so, as it holds `hire` ([`seat-hire-mixin.ts`](../../../packages/workforce/src/seat-hire-mixin.ts) makes the same split). The epic's D3 already bet on a scripted tool call, and the [POC](poc/seat-posts/README.md) ran one keyless (P1, P2) |
 | **Locks in** | Whether a live model posts depends on its prompt; only the scripted proof is guaranteed. The model can name the channel because FIX-1590 pins the heard turn as `<writer> in <channel>: <body>`, where `<channel>` is the channel's session id, the same id the tool takes ([FIX-1590 DECISIONS](../FIX-1590/DECISIONS.md), its BR-8). An agent can also post when talked to directly, to any channel it is in. In kitchen-sink only `support.otto` names the tool |
 
 **What would change my mind:** a flow where every member's answer belongs in the channel, such as
@@ -74,7 +74,7 @@ than instead of it.
 | Alternative | Why not |
 |---|---|
 | Auto-post in FIX-1590's receiver | D1. Also an edit to `agent-worker-flow.ts`, the file FIX-1590 is changing |
-| A preset on `createWorkforceCapability`, beside `discover` | That door is a control every seat holds because it only reads. Posting is a grant a seat names |
+| A preset on `createWorkforceMixin`, beside `discover` | That door is a control every seat holds because it only reads. Posting is a grant a seat names |
 | Expose the flow instance id on the block context | A core change. The Kill line |
 | The tool routes to any channel kind, looked up from the inventory | Kitchen-sink runs no inventory, and `digest` declares no internal `post`. One kind covers the proof |
 | An assistant tool that posts for a seat | An epic fence: a second path to the same action |

@@ -29,7 +29,7 @@ import { inMemoryStores, resolveUserStorageKey, runAction } from "@flow-state-de
 import { runBoardSegment } from "@flow-state-dev/harness-manager";
 import { openOwnHolds } from "@flow-state-dev/orchestration/internal";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
-import { createTaskToolsCapability } from "@flow-state-dev/orchestration";
+import { createTaskToolsMixin } from "@flow-state-dev/orchestration";
 import { LIST_TASKS_ACTION } from "../src/lib/conversation-tasks";
 import { taskActionName } from "@flow-state-dev/orchestration/inbox";
 import { CONVERSATION_BOARD_COLLECTION } from "../src/lib/boards";
@@ -39,7 +39,7 @@ import { approveHires } from "./helpers/approve-hires";
 import { harnessStub, type HarnessStub, type HarnessStubOptions, type StubRun } from "@flow-state-dev/harness-manager";
 import { commitAll, createBareRemote } from "../teams/devteam/scratch-repo.mts";
 
-/** The capability's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
+/** The mixin's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
 const resolvedControlTools = (list: unknown): GeneratorTool[] =>
   (typeof list === "function" ? list({}) : (list ?? [])) as GeneratorTool[];
 
@@ -166,12 +166,12 @@ async function messages(lab: Lab, sessionId: string) {
     .map((item) => ({ agentName: item.agentName as string | undefined, text: textOf(item) }));
 }
 
-/** The task-board capability's own tool names, from a fresh instance: never a count. */
+/** The task-board mixin's own tool names, from a fresh instance: never a count. */
 function taskToolNames(): string[] {
-  const capability = createTaskToolsCapability(async () => undefined) as unknown as {
+  const mixin = createTaskToolsMixin(async () => undefined) as unknown as {
     __presetDefs?: { tools?: { controlTools?: unknown } };
   };
-  const names = resolvedControlTools(capability.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
+  const names = resolvedControlTools(mixin.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
   expect(names.length).toBeGreaterThan(0);
   return names;
 }

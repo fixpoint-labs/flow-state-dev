@@ -251,8 +251,8 @@ Not kit-specific: two flows with one id, a kit's flow and the app's included, ar
 
 | Kit | Import | Requires | Declares | Fills | Folder | Cite |
 |---|---|---|---|---|---|---|
-| `workforce` | `@flow-state-dev/workforce/kit` | none | `workerFlows` (keyed, worker flow entries), `uses` (list, capabilities added to its agent and coordinator flows), `flows` (keyed, builders handed the installation) | none | `workforce/` | `wf:177-184`; package export `packages/workforce/package.json:45` |
-| `harnesses` | `@flow-state-dev/harness-manager/kit` | `workforce` | `harnesses` (keyed by each entry's `id`; entry checked by `harnessSchema`) | `workforce.workerFlows` gets `coder`; `workforce.uses` gets the readiness capability; `workforce.flows` gets the `harnesses` flow (its `readiness` and `codingBoard` views) | none | `hk:117-148`; `harness.ts:39-50` |
+| `workforce` | `@flow-state-dev/workforce/kit` | none | `workerFlows` (keyed, worker flow entries), `uses` (list, mixins added to its agent and coordinator flows), `flows` (keyed, builders handed the installation) | none | `workforce/` | `wf:177-184`; package export `packages/workforce/package.json:45` |
+| `harnesses` | `@flow-state-dev/harness-manager/kit` | `workforce` | `harnesses` (keyed by each entry's `id`; entry checked by `harnessSchema`) | `workforce.workerFlows` gets `coder`; `workforce.uses` gets the readiness mixin; `workforce.flows` gets the `harnesses` flow (its `readiness` and `codingBoard` views) | none | `hk:117-148`; `harness.ts:39-50` |
 | `claudeCode` | `@flow-state-dev/claude-code` | `harnesses` | none | `harnesses.harnesses` gets `claude-code`, and with `{ plan: true }` also `claude-code-plan` | none | `cc:72-90` |
 
 - `workforce`'s config is strict (an unknown key is refused); its options are R-29's/the workforce page's. `harnesses`'s config requires `workspace` and is strict. `claudeCode`'s config is `{ plan?: boolean }`, strict. `wf:128-143`, `hk:49-76`, `cc:76`.

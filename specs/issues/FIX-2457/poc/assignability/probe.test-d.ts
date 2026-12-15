@@ -5,7 +5,7 @@
  * the shape of orchestration's `payBoardDebts`.
  */
 import { z } from "zod";
-import { handler, defineCapability, defineResource } from "@flow-state-dev/core";
+import { handler, defineMixin, defineResource } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core";
 
 declare function readsAnyCtx(ctx: BlockContext): void;
@@ -19,14 +19,14 @@ handler({ name: "p3", ...io, userStateSchema: S, execute: (i, ctx) => { readsAny
 handler({ name: "p4", ...io, stateSchema: S, execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
 handler({ name: "p7", ...io, parentStateSchema: S, execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
 
-// The capability path.
-const capPlain = defineCapability({ name: "plain" });
-const capState = defineCapability({ name: "st", sessionStateSchema: S });
+// The mixin path.
+const capPlain = defineMixin({ name: "plain" });
+const capState = defineMixin({ name: "st", sessionStateSchema: S });
 handler({ name: "u1", ...io, uses: [capPlain], execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
 handler({ name: "u4", ...io, uses: [capState, capPlain], sessionStateSchema: S, requestStateSchema: S,
   resources: { n: defineResource({ scope: "session", stateSchema: S }) },
   execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
-defineCapability({ name: "pre", sessionStateSchema: S,
+defineMixin({ name: "pre", sessionStateSchema: S,
   presets: { p: { tools: (ctx) => { readsAnyCtx(ctx); return []; } } } });
 
 // Declared targets.

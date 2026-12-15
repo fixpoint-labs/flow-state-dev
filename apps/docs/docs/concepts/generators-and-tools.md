@@ -161,7 +161,7 @@ Add `context: { plan: customerPlan }` to `supportAgent`. Named like this, the pl
 
 - **You choose how much the model decides, in one place.** `lookUpOrder`, `issueRefund` and `checkRefundPolicy` are the same in all three. Moving between columns changes how they are composed.
 - **A tool keeps what a block has.** `lookUpOrder` has typed input and output, and it can be a tool here and a step in another flow.
-- **The model reaches only what you hand it.** Declaring `tools`, even `tools: []`, replaces the tools a capability would add. A capability's built-in controls, such as a skills loader, come through anyway; the [generators reference](../reference/generators.md) lists them.
+- **The model reaches only what you hand it.** Declaring `tools`, even `tools: []`, replaces the tools a mixin would add. A mixin's built-in controls, such as a skills loader, come through anyway; the [generators reference](../reference/generators.md) lists them.
 - **You can see what it did.** Each tool call is recorded as an item, an entry in the run's stream, with its input and output, and the DevTool, the local debugging UI, shows the run as a tree.
 
 ## How it fits with the others

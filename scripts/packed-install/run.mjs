@@ -658,7 +658,7 @@ export const GOAL_CHECKS = [
   },
   {
     id: "types.fresh-session-default",
-    name: "a fresh session reads the flow's, a block's and a capability's defaults; conflicting declarations are refused at defineFlow, naming the field and both blocks",
+    name: "a fresh session reads the flow's, a block's and a mixin's defaults; conflicting declarations are refused at defineFlow, naming the field and both blocks",
     run: (project) => goalFixture(project, "goal-fresh-default.mjs", "fresh-default"),
   },
   {

@@ -152,10 +152,10 @@ For completeness, the store/HTTP surfaces this feature *relies on* (but does not
 
 ## 5. Flow changes
 
-**None.** No new blocks, generators, sequencers, routers, schemas, capabilities, or presets.
+**None.** No new blocks, generators, sequencers, routers, schemas, mixins, or presets.
 
 The action payload, the `analyze` pipeline, `seedSession`, and the `client.expose` whitelist are
-all unchanged. BP-011/012/014/016 and the capability model are not engaged by this feature because
+all unchanged. BP-011/012/014/016 and the mixin model are not engaged by this feature because
 it adds no flow code.
 
 > If a reviewer asks "should the date-format validation be a server-side guard too?" — out of
@@ -445,7 +445,7 @@ today). Do not add a docs page unless one already covers this surface.
 - It is a **structural prerequisite** for feature 4 (portfolio-aware analysis): the
   "Portfolio (coming soon)" slot in the modal is where feature 4's account/holding selector lands.
   Feature 4 will (per the Understand findings) add fields to `analyzeInputSchema`,
-  `sessionStateSchema`, `seedSession`, and a capability preset — all server-side. On the UI side it
+  `sessionStateSchema`, `seedSession`, and a mixin preset — all server-side. On the UI side it
   fills this slot and extends the `AnalyzeTuple`/`handleRun` payload. Design the slot so adding a
   selector is additive (a labelled region, not a hardcoded layout).
 
@@ -487,8 +487,8 @@ feature specifically:
 - **No App Router routes.** No `app/analyze/page.tsx`, no moving `FlowProvider` to `layout.tsx`. In-
   page `<dialog>` only.
 - **No view switcher.** Theses | Portfolio | Past Reports navigation is features 1/3. Not here.
-- **No flow / schema / server / capability changes.** Zero. If you find yourself editing
-  `flow.ts`, `flow-schema.ts`, `state.ts`, `capability.ts`, or anything under `src/flows/`, stop —
+- **No flow / schema / server / mixin changes.** Zero. If you find yourself editing
+  `flow.ts`, `flow-schema.ts`, `state.ts`, `mixin.ts`, or anything under `src/flows/`, stop —
   it's out of scope for this feature.
 - **No portfolio logic.** The "Portfolio (coming soon)" slot is a static placeholder. No account
   list, no CSV, no holdings, no `mcp__claude_ai_Era` calls. That is features 3 and 4.

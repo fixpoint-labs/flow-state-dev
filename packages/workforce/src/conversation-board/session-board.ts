@@ -7,7 +7,7 @@
  * (D1): no flag. What its flow carries for that is three things, and this
  * builds them over one installation and one worker flow:
  *
- * - **The model's tools**: `tools`, one capability for the model block's
+ * - **The model's tools**: `tools`, one mixin for the model block's
  *   `uses`, carrying Orchestration's task tools while the session
  *   files and none otherwise, read before each model call. Compose it once
  *   per turn: core refuses a turn with two tools of one name. Beside it,
@@ -54,7 +54,7 @@ import { DELEGATES_VIEW } from "../delegates/delegate-keys";
 import type { InferredWork } from "../coordinator/coordinator-keys";
 import { INFERRED_FORWARD_METADATA, messageHopStateShape, RECEIVED_FORWARD_STATE, turnForwardOf } from "../messages/hop";
 import { workerMessagesResources } from "../messages/message-log";
-import { defineSendMessageCapability } from "../messages/message-tool";
+import { defineSendMessageMixin } from "../messages/message-tool";
 import { MESSAGE_RECEIVED_ENTRY } from "../messages/keys";
 import { messageDeliveryStateShape, payMessageDebts } from "../messages/delivery";
 import { payReplyDebts } from "../messages/owed-replies";
@@ -208,7 +208,7 @@ export function defineSessionBoard(options: SessionBoardOptions) {
   });
 
   // A message would hand inferred work on without the yes the board's filings wait on.
-  const messages = defineSendMessageCapability(options.installation, options.flowKind, (ctx) =>
+  const messages = defineSendMessageMixin(options.installation, options.flowKind, (ctx) =>
     inferredOn(ctx) === "observe"
       ? "inferred_work_waits: nobody asked for this, so what you hand on from this turn waits on the user's yes. File it as a task for a delegate; it starts once they say yes. Nothing was sent."
       : undefined
@@ -251,7 +251,7 @@ export function defineSessionBoard(options: SessionBoardOptions) {
      * always, and `addDelegate`, `removeDelegate` and `setFallback` only on a
      * coordinator set to `editsOwnDelegates`. One entry for `uses`.
      */
-    delegateTools: delegates.toolsCapability,
+    delegateTools: delegates.toolsMixin,
     // FIX-1989.
     /**
      * `sendMessage`, on every turn of a session that runs a

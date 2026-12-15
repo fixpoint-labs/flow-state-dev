@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { defineCapability, defineFlow, defineKit, defineResource, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, defineKit, defineResource, handler } from "@flow-state-dev/core";
 import { createFlowState, createInProcessFetch, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { createClient } from "@flow-state-dev/client";
 import { z } from "zod";
@@ -146,7 +146,7 @@ describe("workforce as a kit", () => {
       "teams/core/workers/lead/WORKER.md": LEAD,
       "teams/core/workers/helper/WORKER.md": "---\nname: Helper\ndescription: Helps.\nflow: helper\n---\nYou help.",
     });
-    const probe = defineCapability({
+    const probe = defineMixin({
       name: "probe",
       resources: { probe: defineResource({ scope: "user", stateSchema: z.object({ n: z.number().default(0) }) }) },
     });
@@ -204,15 +204,15 @@ describe("workforce as a kit", () => {
     expect(agent.actions.respond?.block.name).toBe("helper-door");
   });
 
-  it("installs the generated resource modules: a resource a worker is granted, and a capability its flow uses", async () => {
+  it("installs the generated resource modules: a resource a worker is granted, and a mixin its flow uses", async () => {
     const directory = tree({
       "teams/core/workers/lead/WORKER.md":
-        "---\nname: Lead\ndescription: Answers the user.\nresources:\n  - teams/core/notes\ncapabilities:\n  probe: []\n---\nYou are Lead.",
+        "---\nname: Lead\ndescription: Answers the user.\nresources:\n  - teams/core/notes\nmixins:\n  probe: []\n---\nYou are Lead.",
       "teams/core/resources/notes.ts": "export {};",
       "teams/core/resources/probe.ts": "export {};",
     });
     const notes = defineResource({ scope: "user", stateSchema: z.object({ text: z.string().default("") }) });
-    const probe = defineCapability({
+    const probe = defineMixin({
       name: "probe",
       resources: { probeCount: defineResource({ scope: "user", stateSchema: z.object({ n: z.number().default(0) }) }) },
     });

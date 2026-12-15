@@ -67,7 +67,7 @@ A new private lab, `labs/teammates`, launched with `fsdev dev --app` and themed 
 
 | Kind (ER-1) | What |
 |---|---|
-| Configuration | `fsdev.config.mts`, the host file, four `WORKER.md` (lead, researcher, writer, and coder, which takes tasks only and names its harness, `harness: claude-code`), lead's `delegates: [teammates.coder]`, memory composed into each worker's flow through `defineAgentWorkerFlow`: the capability in `uses` to read it, and `afterAnswer: mem.captureFromItems` to record each turn |
+| Configuration | `fsdev.config.mts`, the host file, four `WORKER.md` (lead, researcher, writer, and coder, which takes tasks only and names its harness, `harness: claude-code`), lead's `delegates: [teammates.coder]`, memory composed into each worker's flow through `defineAgentWorkerFlow`: the mixin in `uses` to read it, and `afterAnswer: mem.captureFromItems` to record each turn |
 | React UI | The worker list, the conversation with its talk cards and pending line, the Talk panel, the composer, registry components |
 | Small flows | One coding worker flow: one `harnessManager({ harness, workspace })` per harness, with `localWorkspaceHost({ source: projectWorkspace() })`, routing each task by the worker's `harness` setting. Under 200 lines, copied, never imported, per ER-3 ([D4](DECISIONS.md#d4), the epic's ER-9) |
 | The adapter (ER-5) | One module; each function names the package call it stands for. See below |

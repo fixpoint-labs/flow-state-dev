@@ -1,6 +1,6 @@
 /**
  * Default filter hook for MCP tools plus the request-state schema fragment
- * the capability contributes. Apps that want session-persistent disables
+ * the mixin contributes. Apps that want session-persistent disables
  * compose on top of the default; apps that want a fully custom policy pass
  * their own filterTools.
  */

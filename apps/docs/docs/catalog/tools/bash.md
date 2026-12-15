@@ -12,7 +12,7 @@ A resource collection is a set of stored files under a path pattern such as `art
 
 ## What you get
 
-`createBashCapability` returns a capability, a bundle you attach with `uses: [bashCap]`. It adds three tools and some guidance text that tells the model where it may write.
+`createBashMixin` returns a mixin, a bundle you attach with `uses: [bashCap]`. It adds three tools and some guidance text that tells the model where it may write.
 
 | Tool | Input | Returns |
 | --- | --- | --- |
@@ -20,11 +20,11 @@ A resource collection is a set of stored files under a path pattern such as `art
 | `bash-read-file` | `{ path }` | `{ content }` |
 | `bash-write-file` | `{ path, content }` | `{ success, refused }` |
 
-The capability installs no collections. It mounts the ones the generator already has, so attach it beside whatever declares them.
+The mixin installs no collections. It mounts the ones the generator already has, so attach it beside whatever declares them.
 
 ## What the default sandbox can do
 
-`createBashCapability()` with no options uses the `just-bash` provider. It is an in-process emulator of bash with 60+ built-in commands, not a real shell. Files live in memory and no real processes start, so `npm install` fails: nothing can be installed. There is no network either, so `curl https://example.com` fails until you allow hosts with `network.allowedUrls`, or everything with `network.dangerouslyAllowFullInternetAccess`.
+`createBashMixin()` with no options uses the `just-bash` provider. It is an in-process emulator of bash with 60+ built-in commands, not a real shell. Files live in memory and no real processes start, so `npm install` fails: nothing can be installed. There is no network either, so `curl https://example.com` fails until you allow hosts with `network.allowedUrls`, or everything with `network.dangerouslyAllowFullInternetAccess`.
 
 Install the optional `just-bash` package to run commands. Without it the sandbox reads and writes files, so `bash-read-file` and `bash-write-file` work, but every command the model runs fails with exit code 1 and `install just-bash for full bash support` on `stderr`.
 
@@ -50,9 +50,9 @@ export const artifacts = defineResourceCollection({
 ```
 
 ```ts title="src/lib/bash.ts"
-import { createBashCapability } from "@flow-state-dev/tools/bash";
+import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashCapability();
+export const bashCap = createBashMixin();
 ```
 
 ```ts title="src/flows/reports/blocks/report-writer.ts"
@@ -82,9 +82,9 @@ Files under `node_modules/` or `.git/` inside a mount are never saved.
 By default every collection on the generator is mounted and writable. Pass `collections` to mount only some, and use the object form for a read-only mount. A `bash` command's edits to a read-only mount stay in the sandbox and are never saved; `bash-write-file` refuses them. Say the generator also holds a `references` collection that the agent should read but not change:
 
 ```ts title="src/lib/bash.ts"
-import { createBashCapability } from "@flow-state-dev/tools/bash";
+import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashCapability({
+export const bashCap = createBashMixin({
   collections: ["artifacts", { key: "references", writable: false }],
 });
 ```
@@ -93,7 +93,7 @@ export const bashCap = createBashCapability({
 
 ## Choose where commands run
 
-Each provider runs commands somewhere different. The capability works the same on all of them.
+Each provider runs commands somewhere different. The mixin works the same on all of them.
 
 - `just-bash`, the default, is an in-memory emulator with no network unless allowed. Use it for tests and light analysis.
 - `local` runs a real `/bin/bash` on the server host, so `npm`, `python` and `gcc` are available. Use it in development.
@@ -104,9 +104,9 @@ Each provider runs commands somewhere different. The capability works the same o
 The Tools reference lists the options for each, and the defaults.
 
 ```ts title="src/lib/bash.ts"
-import { createBashCapability } from "@flow-state-dev/tools/bash";
+import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashCapability({
+export const bashCap = createBashMixin({
   provider: { type: "local", scope: "run" },
 });
 ```
@@ -121,9 +121,9 @@ For `vercel`, you pass in the SDK's `Sandbox` class. Importing the SDK yourself 
 
 ```ts title="src/lib/bash.ts"
 import { Sandbox } from "@vercel/sandbox";
-import { createBashCapability } from "@flow-state-dev/tools/bash";
+import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashCapability({
+export const bashCap = createBashMixin({
   provider: { type: "vercel", Sandbox },
 });
 ```
@@ -135,9 +135,9 @@ For credentials and cost, see the [Deploying to Vercel guide](../../build/deploy
 `access` caps what the sandbox's commands and `bash-write-file` can change.
 
 ```ts title="src/lib/bash.ts"
-import { createBashCapability } from "@flow-state-dev/tools/bash";
+import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashCapability({ access: "contained" });
+export const bashCap = createBashMixin({ access: "contained" });
 ```
 
 - `read-only`: nothing changes. The collections are copied in, and the agent can read them and run commands that only read.

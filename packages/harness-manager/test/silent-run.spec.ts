@@ -76,9 +76,9 @@ function host(options: { harness: (feeds: HarnessFeeds) => HarnessBlock; idleTim
     name: "silent-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["silent-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["silent-board"];
       await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 1 });
       return { id: TASK_ID };
     },

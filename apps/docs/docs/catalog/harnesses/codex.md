@@ -115,7 +115,7 @@ A run Codex itself fails returns a handle with `status: "errored"` and Codex's m
 
 If you write your own `resolveCodexClient(ctx, config)`, pass `config` through: it carries the Codex config the run's sandbox is built from. Return `createDefaultResolveCodexClient(options)(ctx, config)`. A harness run, or a run at `contained`, whose client dropped `config` is refused before it starts.
 
-To let a model call Codex as a tool, add `createCodexAgentCapability({ cwd })` to a generator's `uses`. It takes the same options.
+To let a model call Codex as a tool, add `createCodexAgentMixin({ cwd })` to a generator's `uses`. It takes the same options.
 
 Started directly, Codex gets the server's whole environment, secrets included, unless you set `client.env`. `codexHarness()` limits it for you; the reference shows how to limit it yourself.
 

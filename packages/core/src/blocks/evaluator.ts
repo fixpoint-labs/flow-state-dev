@@ -43,20 +43,20 @@ import type {
   ScoreQuestion
 } from "../types/evaluation";
 import type {
-  InferCapabilities,
-  InferCapabilityOwnState,
-  InferCapabilityResources,
-  InferCapabilitySequencerState,
-  InferCapabilitySessionState,
+  InferMixinFns,
+  InferMixinOwnState,
+  InferMixinResources,
+  InferMixinSequencerState,
+  InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
   UsesEntry,
-} from "../capability/types";
+} from "../mixin/types";
 import { parseModelString } from "../models/providerDetection";
 import { runEvaluation } from "../models/evaluate";
 import { isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
 import { buildBlock } from "./internal/build-block";
-import { resolveCapabilities } from "./internal/resolve-capabilities";
+import { resolveMixins } from "./internal/resolve-mixins";
 
 // ---------------------------------------------------------------------------
 // Question builders
@@ -317,17 +317,17 @@ export interface EvaluatorConfig<
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
   TUses extends readonly UsesEntry[] = readonly [],
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
   TParentInput = TParentInputSchema extends ZodTypeAny ? z.infer<TParentInputSchema> : unknown,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   TFlowConfigSchema extends ZodTypeAny | undefined = undefined,
   TFlowConfig extends object = InferFlowConfigFromSchema<TFlowConfigSchema>,
@@ -349,7 +349,7 @@ export interface EvaluatorConfig<
     BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState,
       TResources, TSequencerState, TParentInput, TMergedTargetSchemas,
-      TCapabilities, TSelfState, TParentState, TFlowConfig
+      TMixinFns, TSelfState, TParentState, TFlowConfig
     >
   >;
   /**
@@ -361,7 +361,7 @@ export interface EvaluatorConfig<
     ctx: BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState,
       TResources, TSequencerState, TParentInput, TMergedTargetSchemas,
-      TCapabilities, TSelfState, TParentState, TFlowConfig
+      TMixinFns, TSelfState, TParentState, TFlowConfig
     >
   ) => EvaluationInput | Promise<EvaluationInput>;
   /** What this block requires of the flow that installs it; types `ctx.flow.config`. */
@@ -380,7 +380,7 @@ export interface EvaluatorConfig<
   connectInput?: ConnectorFn<unknown, TInput>;
   targetStateSchemas?: TTargetSchemas;
   /**
-   * Capabilities to install: resources, state and helpers. Capabilities
+   * Mixins to install: resources, state and helpers. Mixins
    * cannot supply an evaluator's model, tools or context.
    */
   uses?: TUses;
@@ -443,17 +443,17 @@ export function evaluator<
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
   TUses extends readonly UsesEntry[] = readonly [],
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
   TParentInput = TParentInputSchema extends ZodTypeAny ? z.infer<TParentInputSchema> : unknown,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   TFlowConfigSchema extends ZodTypeAny | undefined = undefined,
   TFlowConfig extends object = InferFlowConfigFromSchema<TFlowConfigSchema>,
@@ -463,7 +463,7 @@ export function evaluator<
     TRequestStateSchema, TSessionStateSchema, TUserStateSchema, TOrgStateSchema, TSequencerStateSchema, TParentInputSchema,
     TResourceDefs, TTargetSchemas, TUses,
     TRequestState, TSessionState, TUserState, TOrgState, TSequencerState, TParentInput,
-    TResources, TMergedTargetSchemas, TCapabilities, TStateSchema, TParentStateSchema, TSelfState, TParentState,
+    TResources, TMergedTargetSchemas, TMixinFns, TStateSchema, TParentStateSchema, TSelfState, TParentState,
     TFlowConfigSchema, TFlowConfig
   >
 ): EvaluatorDefinition<TInputSchema, TInput, TQuestions> {
@@ -473,7 +473,7 @@ export function evaluator<
     checkQuestions(blockName, config.questions);
   }
 
-  const { declaredResources, resolvedCapabilities, stateSchema } = resolveCapabilities(config, "evaluator");
+  const { declaredResources, resolvedMixins, stateSchema } = resolveMixins(config, "evaluator");
 
   // The callbacks are typed by the block's declarations; at runtime they
   // receive the block's ctx, as a handler's `execute` does.
@@ -534,6 +534,6 @@ export function evaluator<
     execute,
     declaredResources,
     ownDeclaredResources: declaredResources,
-    resolvedCapabilities,
+    resolvedMixins,
   });
 }

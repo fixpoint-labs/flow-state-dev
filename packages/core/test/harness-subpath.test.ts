@@ -26,7 +26,7 @@ const HARNESS_FILES = [
   "packages/core/src/types/pull-requests.ts",
   "packages/core/src/helpers/harness-abort.ts",
   "packages/core/src/helpers/harness-activity.ts",
-  "packages/core/src/helpers/harness-capability.ts",
+  "packages/core/src/helpers/harness-mixin.ts",
   "packages/core/src/helpers/harness-env.ts",
   "packages/core/src/helpers/harness-items.ts",
   "packages/core/src/helpers/harness-steering.ts",

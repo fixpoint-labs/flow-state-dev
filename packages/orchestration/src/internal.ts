@@ -99,7 +99,7 @@ export { afterTaskCheck, STEER_TURN_DUE_MS } from "./task-board/task-request";
 export { TASK_SESSION_TASK_KEY } from "./task-board/task-turn";
 
 // The task tools' and skills' pieces a worker flow composes itself.
-export { taskToolsForTurn, STATUS_NOTE_LIMIT, readTaskView, readable } from "./skills/task-tools-capability";
+export { taskToolsForTurn, STATUS_NOTE_LIMIT, readTaskView, readable } from "./skills/task-tools-mixin";
 export { taskToolViews } from "./skills/views/task-list-view";
 export { taskToolSuffix } from "./skills/task-tool-suffix";
 export {
@@ -121,7 +121,7 @@ export { buildLoadCatalogContext } from "./skills/load-tool";
 export { splitFrontmatter, parseFrontmatterYaml } from "./shared/frontmatter";
 // The board's own list code, for a view another package serves
 // over a board it reads (the coding board).
-export { taskListEntriesOfBoard } from "./skills/task-tools-capability";
+export { taskListEntriesOfBoard } from "./skills/task-tools-mixin";
 export { listedTaskSchema } from "./skills/task-listing";
 // One skill from its folder's files, for a kit slot reader handed them one at a time (workforce's skills slot).
 export { SKILL_MD, skillFromFiles } from "./skills/read-directory";

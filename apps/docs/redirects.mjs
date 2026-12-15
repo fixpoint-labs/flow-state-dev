@@ -25,7 +25,7 @@ const OLD_ADDRESSES = {
   // advanced/
   "/docs/advanced/block-memoization-and-replay": "/docs/concepts/pausing-resuming-and-surviving-a-crash",
   "/docs/advanced/block-state": "/docs/concepts/state-and-scopes",
-  "/docs/advanced/capabilities-authoring": "/docs/build/write-a-capability",
+  "/docs/advanced/capabilities-authoring": "/docs/build/write-a-mixin",
   "/docs/advanced/concurrency-policies": "/docs/reference/concurrency",
   "/docs/advanced/custom-model-resolver": "/docs/reference/models",
   "/docs/advanced/durable-execution": "/docs/concepts/pausing-resuming-and-surviving-a-crash",
@@ -85,7 +85,7 @@ const OLD_ADDRESSES = {
   // fundamentals/
   "/docs/fundamentals/actions": "/docs/concepts/flows-and-actions",
   "/docs/fundamentals/blocks": "/docs/concepts/blocks",
-  "/docs/fundamentals/capabilities": "/docs/concepts/capabilities",
+  "/docs/fundamentals/capabilities": "/docs/concepts/mixins",
   "/docs/fundamentals/flows": "/docs/concepts/flows-and-actions",
   "/docs/fundamentals/models": "/docs/concepts/models",
   "/docs/fundamentals/overview": "/docs/concepts/how-it-fits-together",
@@ -270,6 +270,11 @@ const OLD_ADDRESSES = {
   "/guides/webhooks-slack-events": "/docs/build/webhooks/slack",
   "/guides/webhooks-stripe": "/docs/build/webhooks/stripe",
   "/guides/writing-ui-stories": "https://github.com/fixpoint-labs/flow-state-dev/blob/main/docs/contributing/writing-ui-stories.md",
+
+  // Capabilities became mixins
+  "/docs/concepts/capabilities": "/docs/concepts/mixins",
+  "/docs/build/write-a-capability": "/docs/build/write-a-mixin",
+  "/docs/reference/capabilities": "/docs/reference/mixins",
 };
 
 /** The list `@docusaurus/plugin-client-redirects` takes. */

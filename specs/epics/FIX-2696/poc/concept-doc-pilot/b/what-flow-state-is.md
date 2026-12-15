@@ -123,7 +123,7 @@ export default createFlowState({
 
 A kit is imported in one half and owned in the other.
 
-**The library half is the kit's package.** It holds the flows the kit installs, plus views (answers a page can watch), hooks, blocks, capabilities and React components. Pages import them like any other export. A kit has no browser runtime of its own, so a page never asks "which kits are installed". It imports the package it wants.
+**The library half is the kit's package.** It holds the flows the kit installs, plus views (answers a page can watch), hooks, blocks, mixins and React components. Pages import them like any other export. A kit has no browser runtime of its own, so a page never asks "which kits are installed". It imports the package it wants.
 
 **The copied half is a folder the kit owns inside the app.** Workforce's is `workforce/`: team files and one `WORKER.md` per worker. The kit scaffolds starter content into it once. After that Alice owns it, and the kit only reads it. A kit whose users write content has a folder. A kit that is only machinery, such as harnesses, has none.
 
@@ -175,11 +175,11 @@ A slot has one of two shapes. A **keyed** slot holds entries by id, and a duplic
 
 ### When to use a kit
 
-Use a kit when two apps need the same feature, or when a feature must reach into another (coding into workers). Use a flow for one app's behavior. Use a capability when one block needs a bundle of tools and state.
+Use a kit when two apps need the same feature, or when a feature must reach into another (coding into workers). Use a flow for one app's behavior. Use a mixin when one block needs a bundle of tools and state.
 
-### Why not a capability?
+### Why not a mixin?
 
-A capability installs into one block. It can't add a flow, declare a slot or own a folder. A kit holds only existing pieces (flows, capabilities, blocks, config) and adds the install and the slots around them. Capabilities stay the unit a block uses.
+A mixin installs into one block. It can't add a flow, declare a slot or own a folder. A kit holds only existing pieces (flows, mixins, blocks, config) and adds the install and the slots around them. Mixins stay the unit a block uses.
 
 ### Why not a plugin system?
 
@@ -196,7 +196,7 @@ A flow is what the server serves. It has an id, and it declares:
 - **Actions**: named entry points. Each runs one root block and is the only way in.
 - **State**, kept at a scope: the session, the user or the org. The **org** is the group every user belongs to and shares data inside.
 - **Resources**: named, typed data at one of those scopes.
-- **Capabilities**: bundles a block pulls in.
+- **Mixins**: bundles a block pulls in.
 - **Views**: answers a page can ask for and watch.
 
 The server registers each flow once under its id. Two with the same id, whether Alice's or a kit's, are refused when the server is built. A **session** is opened against a flow and lasts as long as one conversation, and it keeps its own history. One flow serves many sessions, each belonging to one user.
@@ -349,7 +349,7 @@ A behavior none of these rules explains is a bug in the model.
 
 1. An app serves flows, each once under its own id. Kits and the host's `flows` list are the only ways one gets there.
 2. Code is imported or owned, never both. No flow is both exported by a kit and scaffolded into a folder.
-3. A kit holds only existing pieces: flows (with their views, resources and capabilities), blocks, config, slots and one folder. It has no browser runtime.
+3. A kit holds only existing pieces: flows (with their views, resources and mixins), blocks, config, slots and one folder. It has no browser runtime.
 4. A kit reaches another kit only through that kit's slots, and only if it requires it. The app can fill any slot.
 5. The order kits are listed in never matters. `requires` decides the order.
 6. These are refused when the server is built, in one error that names every problem: a bad config, a missing requirement, a cycle, a kit listed twice, a duplicate flow id, and a duplicate slot key (naming both contributors).
@@ -370,13 +370,13 @@ One term, one thing. Retired: *plugin*, *extension*, *pack* and *add-on* (none w
 | Host file | The one call that builds the server | Owned |
 | Starter | A complete app you begin from | Owned after the fork |
 | Kit | A feature packaged to install with one config object: config, requires, slots, contributions, an optional folder, an install | Library half imported, folder owned |
-| Library half | A kit's package: flows, views, hooks, blocks, capabilities, components | Imported |
+| Library half | A kit's package: flows, views, hooks, blocks, mixins, components | Imported |
 | Copied half | The folder a kit owns in the app, written once and then yours | Owned |
 | Slot | A typed, named place a kit declares and other kits or the app fill | |
 | Keyed slot, list slot | A slot of entries by id, or a slot that appends | |
 | Fill | The app's own entries for a slot | Owned |
 | Scaffolded files | What a kit writes into its folder, once | Owned |
-| Flow | What the server serves: id, actions, state, resources, capabilities, views | Either |
+| Flow | What the server serves: id, actions, state, resources, mixins, views | Either |
 | Worker | A `WORKER.md` file that names the flow it runs on | Owned |
 | Harness | A plain value that says how to run one coding agent, filling the harnesses slot | Either |
 | View | An answer a page can ask a flow for and watch. It stores nothing and cannot write | Imported or owned |
@@ -385,7 +385,7 @@ One term, one thing. Retired: *plugin*, *extension*, *pack* and *add-on* (none w
 | Org | The group every user belongs to and shares data inside | |
 | Scope | Where state and resources are kept: session, user or org | |
 | Request | One run of one action on one session | |
-| Capability | A bundle of tools, state and context a block pulls in | Either |
+| Mixin | A bundle of tools, state and context a block pulls in | Either |
 
 ### Retired terms the refactor removes
 

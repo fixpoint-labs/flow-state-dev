@@ -72,7 +72,7 @@ export const managerShapedReadsCompile: HarnessResolver<string | null> = (ctx) =
  * The same guarantee, at every option that IS one of these resolvers.
  *
  * `claudeCodeAgent`'s `cwd` / `sandbox` / `resume` and the workspace
- * capability's `root` all decide where a run writes or what it continues, and
+ * mixin's `root` all decide where a run writes or what it continues, and
  * all of them are `HarnessResolver`. Declaring the type once and asserting the
  * arity once is what keeps the next such option from quietly reintroducing the
  * parameter — the `root` option did exactly that, surviving the first pass

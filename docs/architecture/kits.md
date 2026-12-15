@@ -12,7 +12,7 @@ createFlowState({
 });
 ```
 
-It is the third way to put a feature's pieces into an app, beside a flow's `flows:` entry and a block's `uses`, and it composes the first: a kit's install returns flows, and the flows carry their resources, views and capabilities. Design history: `specs/issues/FIX-2626/`; mechanism row `kit` in `docs/mechanisms/mechanisms.yaml`.
+It is the third way to put a feature's pieces into an app, beside a flow's `flows:` entry and a block's `uses`, and it composes the first: a kit's install returns flows, and the flows carry their resources, views and mixins. Design history: `specs/issues/FIX-2626/`; mechanism row `kit` in `docs/mechanisms/mechanisms.yaml`.
 
 ## Where each piece lives
 
@@ -136,10 +136,10 @@ release-notes/
 
 | Kit | From | Slots | Contributes | Serves |
 |---|---|---|---|---|
-| `workforce` | `@flow-state-dev/workforce/kit` | `workerFlows` (keyed: `workerFlow(…)` entries, built on the installation), `uses` (list: capabilities for the agent and coordinator flows it builds), `hooks` (`requestStarted`, `requestFinished`, `taskSettled`, on every worker flow, after Workforce's own fills), and one slot per file convention, filled from `workforce/` in every folder in scope (`workers`, `teams`, `skills`, `packages`, `resources`, `references`, `code`) | nothing | one copy per worker flow, the roster flow, GitHub's service flow when configured |
-| `harnesses` | `@flow-state-dev/harness-manager/kit` (the only entry of that package that imports workforce) | `harnesses` (keyed: `Harness` values) | `coder`, the one coding worker flow, to `workerFlows`; the readiness capability to `uses` | the `harnesses` flow, its `readiness` view |
+| `workforce` | `@flow-state-dev/workforce/kit` | `workerFlows` (keyed: `workerFlow(…)` entries, built on the installation), `uses` (list: mixins for the agent and coordinator flows it builds), `hooks` (`requestStarted`, `requestFinished`, `taskSettled`, on every worker flow, after Workforce's own fills), and one slot per file convention, filled from `workforce/` in every folder in scope (`workers`, `teams`, `skills`, `packages`, `resources`, `references`, `code`) | nothing | one copy per worker flow, the roster flow, GitHub's service flow when configured |
+| `harnesses` | `@flow-state-dev/harness-manager/kit` (the only entry of that package that imports workforce) | `harnesses` (keyed: `Harness` values) | `coder`, the one coding worker flow, to `workerFlows`; the readiness mixin to `uses` | the `harnesses` flow, its `readiness` view |
 
-Harnesses are plain values (`Harness`, from `@flow-state-dev/core/harness`), filled by the app: `claudeCodeHarness()` (with `plan: true` for its plan-mode value), `codexHarness()`, `cursorHarness()`. None is a kit. What a run records into is declared on its block, so the coder flow that runs it serves those collections. The workforce kit adds three capabilities of its own to the flows it builds, over its installation: consulting another conversation, the routine tools, and hiring and firing on the user's roster (`hireWorkers`: `hire` and `fire`, the roster flow's own blocks, only on a turn the user's own message started; a fire waits for the user's approval), each reaching only a worker whose file picks it or names its tools. The kit's `hire` config (`models`) is checked by the roster's own hire and edit, so the Hire form and a conversation refuse the same models. `createWorkerInstallation` and `hireWorkforce` are what its install runs.
+Harnesses are plain values (`Harness`, from `@flow-state-dev/core/harness`), filled by the app: `claudeCodeHarness()` (with `plan: true` for its plan-mode value), `codexHarness()`, `cursorHarness()`. None is a kit. What a run records into is declared on its block, so the coder flow that runs it serves those collections. The workforce kit adds three mixins of its own to the flows it builds, over its installation: consulting another conversation, the routine tools, and hiring and firing on the user's roster (`hireWorkers`: `hire` and `fire`, the roster flow's own blocks, only on a turn the user's own message started; a fire waits for the user's approval), each reaching only a worker whose file picks it or names its tools. The kit's `hire` config (`models`) is checked by the roster's own hire and edit, so the Hire form and a conversation refuse the same models. `createWorkerInstallation` and `hireWorkforce` are what its install runs.
 
 ## Not here yet
 

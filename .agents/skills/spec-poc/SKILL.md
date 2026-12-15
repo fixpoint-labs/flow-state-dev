@@ -38,10 +38,10 @@ and "the shape is obvious" is a complete reason to skip (tenet 3 — earn every 
 **Issue altitude:**
 
 1. **The spec rests on an unverified premise about the current system.** "The store
-   preserves ordering here", "this capability composes with a sequencer's state". One
+   preserves ordering here", "this mixin composes with a sequencer's state". One
    characterization test settles it, and settling it before the design is drawn is far
    cheaper than after.
-2. **The composition is novel** — a block/pattern/capability arrangement with no precedent
+2. **The composition is novel** — a block/pattern/mixin arrangement with no precedent
    in the repo, where prose describes it but nobody can tell if it holds together.
 3. **The ergonomics only become visible in code.** The diff in `SPEC.md` looked fine and you
    don't believe it.
@@ -86,7 +86,7 @@ wiring to see whether it hangs together. Real files that really run, on a branch
 nothing ships.
 
 Keep the piece that answers the question **portable** — the candidate block, pattern, or
-capability should sit where it could one day become real code, so the implementer starts
+mixin should sit where it could one day become real code, so the implementer starts
 from something. The flow or harness around it is the throwaway shell.
 
 ### 3. Visual POC — a self-contained HTML file

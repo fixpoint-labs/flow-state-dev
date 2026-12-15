@@ -22,7 +22,7 @@ export type ContextFunction = (input: unknown, ctx: BlockContext) => string;
  *   becomes a system message of its own.
  * - **Object form:** `context: { research: researchCtx }` — the function's
  *   return is wrapped in `<research>...</research>` and aggregates with any
- *   other contributions to the `research` key from capabilities or other
+ *   other contributions to the `research` key from mixins or other
  *   slots. See `ContextObject` for the full object-form contract.
  *
  * @example

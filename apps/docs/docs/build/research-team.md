@@ -120,10 +120,10 @@ export const readBrief = handler({
     brief: z.string().nullable(),
     failed: z.array(z.object({ id: z.string(), error: z.string().nullable() })),
   }),
-  uses: [board.capability],
+  uses: [board.mixin],
   execute: async (_input, ctx) => {
-    const compare = await ctx.cap.research.getTask("compare");
-    const errored = await ctx.cap.research.listTasks({ status: "errored" });
+    const compare = await ctx.fns.research.getTask("compare");
+    const errored = await ctx.fns.research.listTasks({ status: "errored" });
     return {
       status: compare?.status ?? "missing",
       brief: (compare?.output as { brief?: string } | undefined)?.brief ?? null,
@@ -133,7 +133,7 @@ export const readBrief = handler({
 });
 ```
 
-A capability is a bundle a block opts into with `uses`. `uses: [board.capability]` puts the board's tasks on `ctx.cap.research`, under the board's name. `getTask` reads one task and `listTasks` filters them. A task's `output` is what its block returned.
+A mixin is a bundle a block opts into with `uses`. `uses: [board.mixin]` puts the board's tasks on `ctx.fns.research`, under the board's name. `getTask` reads one task and `listTasks` filters them. A task's `output` is what its block returned.
 
 ```ts title="src/flows/research/flow.ts"
 import { defineFlow, sequencer } from "@flow-state-dev/core";
@@ -200,10 +200,10 @@ import { board } from "../board";
 export const fileTasks = handler({
   name: "file-tasks",
   inputSchema: z.object({ competitors: z.array(z.string()) }),
-  uses: [board.capability],
+  uses: [board.mixin],
   execute: async (input, ctx) => {
     const ids = input.competitors.map((_, i) => `analyst-${i}`);
-    await ctx.cap.research.createTasks([
+    await ctx.fns.research.createTasks([
       ...input.competitors.map((name, i) => ({
         id: `analyst-${i}`,
         goal: `Research ${name}`,

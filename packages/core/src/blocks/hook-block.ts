@@ -29,15 +29,15 @@ import type {
 } from "../types/block";
 import type { AnyResourceRef } from "../types/resource";
 import type {
-  InferCapabilities,
-  InferCapabilityOwnState,
-  InferCapabilityResources,
-  InferCapabilitySequencerState,
-  InferCapabilitySessionState,
+  InferMixinFns,
+  InferMixinOwnState,
+  InferMixinResources,
+  InferMixinSequencerState,
+  InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
   UsesEntry
-} from "../capability/types";
+} from "../mixin/types";
 import type { HookDefinition } from "../hooks/define-hook";
 import { SuspensionError } from "../errors/suspension-error";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
@@ -61,7 +61,7 @@ export type HookBlock<TSchema extends ZodTypeAny, TOutputSchema extends ZodTypeA
 
 /** The third argument of a hook handler's `execute`: this placement's fills, and the one way to run one. */
 export type HookPlacement<TSchema extends ZodTypeAny, TOutputSchema extends ZodTypeAny | undefined> = {
-  /** This placement's fills, in order: the placing block's `hooks`, its `uses` capabilities, then kit fills. */
+  /** This placement's fills, in order: the placing block's `hooks`, its `uses` mixins, then kit fills. */
   readonly fills: readonly BlockDefinition<any, any>[];
   /**
    * Run `fill` with `value`, as a traced child of this hook block, and return
@@ -95,12 +95,12 @@ export type HookHandlerConfig<
   TStateSchema extends ZodTypeAny | undefined,
   TFlowConfigSchema extends ZodTypeAny | undefined,
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>
 > = Omit<
   HandlerConfig<
     TInputSchema, TOutputSchema, z.infer<TInputSchema>, z.infer<TOutputSchema>,
@@ -128,7 +128,7 @@ export type HookHandlerConfig<
     input: z.infer<TInputSchema>,
     ctx: BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState, TResources, TSequencerState, unknown,
-      MergeTargetSchemas<undefined, TUses>, InferCapabilities<TUses>, TSelfState, InferStateFromSchema<undefined>, InferFlowConfigFromSchema<TFlowConfigSchema>
+      MergeTargetSchemas<undefined, TUses>, InferMixinFns<TUses>, TSelfState, InferStateFromSchema<undefined>, InferFlowConfigFromSchema<TFlowConfigSchema>
     >,
     placement: HookPlacement<TSchema, THookOutputSchema>
   ) => Promise<z.infer<TOutputSchema>> | z.infer<TOutputSchema>;

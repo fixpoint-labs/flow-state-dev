@@ -33,7 +33,7 @@ only #1750 hit a third, and #1730's post-gate activity was cross-spec fallout, n
 **A sentence asserting a guarantee, with no named enforcement point.** The `tools:` fence alone
 produced **14 distinct findings across 6 PRs**, every one in the same direction: prose claiming a
 tighter guarantee than the code gives. Twelve reviewer-raised, two self-found. They collapse to
-**four real defects** — seat `tools:` inert · delegation-agent bypass · capability-tools union onto
+**four real defects** — seat `tools:` inert · delegation-agent bypass · mixin-tools union onto
 `tools: []` · skills-library-contributed tools and a promised build-time check that doesn't exist —
 corrected across **6 commits naming the fence in their subject line**, plus more that fix it without
 the word. The guarantee was ruled on from the epic channel **four separate times**, the last

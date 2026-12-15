@@ -195,13 +195,13 @@ export type BoardHostOptions = {
   judgment?: MockGeneratorInstance;
   /** The agent worker's scripted model. */
   agentAnswer?: MockGeneratorInstance;
-  /** The options the judgment turn is built with: the agent worker flow's catalog and capabilities. */
+  /** The options the judgment turn is built with: the agent worker flow's catalog and mixins. */
   agent?: CoordinatorFlowOptions["agent"];
   /** The coordinator flow takes the routine verbs as actions (`routines: true`). */
   coordinatorRoutines?: boolean;
   /** The `agent` flow's `answerAgain` (FIX-2159), which the coordinator flow doesn't take. */
   answerAgain?: AgentWorkerFlowOptions["answerAgain"];
-  /** Capabilities the `agent` flow installs that need the installation (FIX-2173's consult). */
+  /** Mixins the `agent` flow installs that need the installation (FIX-2173's consult). */
   agentUses?: (installation: WorkerInstallation) => NonNullable<AgentWorkerFlowOptions["uses"]>;
   stores?: StoreRegistry;
   /** Told the names of the tools each model call is handed, by the calling block's name. */

@@ -20,10 +20,10 @@ import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import {
   SuspensionTimeoutError,
-  defineCapability,
+  defineMixin,
   handler,
   sequencer,
-  type DefinedCapability,
+  type DefinedMixin,
   type PresetDef,
   type UsesSlot,
 } from "@flow-state-dev/core";
@@ -518,7 +518,7 @@ export interface ManagerOptions {
    */
   stopsOnAbort?: boolean;
   /**
-   * Capabilities installed on the blocks a mode's hooks run inside. One
+   * Mixins installed on the blocks a mode's hooks run inside. One
    * claiming `runs`, the usage record or the board's accessor is refused at
    * construction.
    */
@@ -1169,12 +1169,12 @@ export function resolveOwnership(options: {
 }
 
 /**
- * Every collection the manager and its phase read, as one capability.
+ * Every collection the manager and its phase read, as one mixin.
  * **The widened return type is load-bearing**: inferred, it would narrow
  * `ctx.resources` on every block that lists it.
  */
-function createManagerCapability(options: {
-  /** The capability's name: the fixed board's id, or the manager's name when it has none. */
+function createManagerMixin(options: {
+  /** The mixin's name: the fixed board's id, or the manager's name when it has none. */
   name: string;
   /** What the follower writes, declared beside the run's own collections. */
   followerResources?: Readonly<Record<string, DeclaredResourceEntry>>;
@@ -1184,7 +1184,7 @@ function createManagerCapability(options: {
   boardCollectionId: string | undefined;
   /** The fixed board's ledger declaration — the same object the board itself registers. */
   boardCollection: DefinedTaskCollection | undefined;
-}): DefinedCapability<
+}): DefinedMixin<
   string,
   Record<string, never>,
   never,
@@ -1193,7 +1193,7 @@ function createManagerCapability(options: {
   Record<string, DeclaredResourceEntry>
 > {
   const { boardCollectionId, boardCollection } = options;
-  return defineCapability({
+  return defineMixin({
     name: `harness-manager:${options.name}`,
     resources: {
       [RUNS]: runRecordCollection,
@@ -1321,11 +1321,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     ...(options.ownership !== undefined ? { ownership: options.ownership } : {}),
   });
 
-  // **A capability may not claim the manager's accessors**: its writes would land
+  // **A mixin may not claim the manager's accessors**: its writes would land
   // where no reader looks, or the fence would read unrelated rows.
   const RESERVED_ACCESSORS = new Set([RUNS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
 
-  /** Refuse a capability set that claims one of the manager's accessors. */
+  /** Refuse a mixin set that claims one of the manager's accessors. */
   const assertClaimsNothingReserved = (
     entries: readonly unknown[],
     when: string,
@@ -1341,7 +1341,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     ].filter((key) => RESERVED_ACCESSORS.has(key));
     if (claimed.length === 0) return;
     throw new Error(
-      `[harness-manager] a capability on \`uses\` declares collection(s) ` +
+      `[harness-manager] a mixin on \`uses\` declares collection(s) ` +
         `${claimed.map((k) => `"${k}"`).join(", ")}, which the manager owns (${when}) — ` +
         `"${RUNS}" is the run record, "${HARNESS_USAGE}" is the usage record` +
         (boardCollectionId !== undefined
@@ -1368,7 +1368,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       : entry,
   ) as typeof hostUses;
 
-  const managerCapability = createManagerCapability({
+  const managerMixin = createManagerMixin({
     name: boardCollectionId ?? `${name}:by-claim`,
     boardCollectionId,
     boardCollection,
@@ -1714,7 +1714,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
     // The host's too: the workspace's run source is asked here.
-    uses: [managerCapability, ...(guardedUses ?? [])],
+    uses: [managerMixin, ...(guardedUses ?? [])],
     execute: async (input, ctx) => {
       // **Which board, from the claim, checked against the row first**: the row
       // is the authority, and must be this task, attempt and incarnation, still
@@ -2042,7 +2042,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: taskWorkerInputSchema,
     outputSchema: harnessRunInputSchema,
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability, ...(guardedUses ?? [])],
+    uses: [managerMixin, ...(guardedUses ?? [])],
     execute: async (input, ctx): Promise<HarnessRunInput> => {
       const state = managerState(ctx.sequencer?.state);
       // First, so a retried task never shows its last attempt's note while this one provisions.
@@ -2229,7 +2229,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability, ...(guardedUses ?? [])],
+    uses: [managerMixin, ...(guardedUses ?? [])],
     execute: async (handle, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const identity = identityOf(ctx, state);
@@ -2470,7 +2470,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.never(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (error: unknown, ctx): Promise<never> => {
       // A failed attempt's owed lines go with it: the next attempt's brief carries every steer.
       owedLines.delete(ctx.request.identity.id);
@@ -2797,7 +2797,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: harnessManagerInputSchema,
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (_input, ctx) => {
       if (!awaitPullRequests) return;
       const row = await committedRow(ctx);
@@ -2882,7 +2882,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.null(),
     outputSchema: managerOutputSchema,
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided!;
@@ -2956,7 +2956,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.null(),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     hooks: { blockCompleted: [discardRoundScreenshots], blockErrored: [discardRoundScreenshots] },
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
@@ -3876,7 +3876,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       if (!approveTools) return value;
       const requestId = ctx.request.identity.id;
@@ -3921,7 +3921,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       // The turn's handle, when it ended with one; a stop for a steer or an approval carries none.
       const handle = (value ?? {}) as { status?: unknown; outcome?: string | null; finalMessage?: string | null };
@@ -3950,7 +3950,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       if (!approveTools) return value;
       let state = managerState(ctx.sequencer?.state);
@@ -3998,7 +3998,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       // An answered approval already resumes the session: its step goes round as it is.
       if ((value as { again?: unknown } | null)?.again === true) return value;
@@ -4021,7 +4021,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       if (managerState(ctx.sequencer?.state).decided?.settle !== "complete") return value;
       return (await stepForSteer(ctx, false, true)) ?? value;
@@ -4052,7 +4052,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (_input, ctx) => {
       if (replies === undefined) return;
       const state = managerState(ctx.sequencer?.state);

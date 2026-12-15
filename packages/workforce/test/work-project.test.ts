@@ -22,7 +22,7 @@ import {
   defineProjectBlocks,
   defineSessionBoard,
   defineWorkstreamBlocks,
-  projectWorkspaceCapability,
+  projectWorkspaceMixin,
   SET_WORK_PROJECT_ACTION,
   setWorkProjectAction,
   workerConfigSchema,
@@ -59,7 +59,7 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
-    uses: [projectWorkspaceCapability],
+    uses: [projectWorkspaceMixin],
     resources: { ...installation.resources, ...board.resources },
     execute: async (input, rawCtx) => {
       const ctx = rawCtx as unknown as BlockContext;

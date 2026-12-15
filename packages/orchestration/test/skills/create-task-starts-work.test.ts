@@ -12,7 +12,7 @@ import { runForTest } from "@flow-state-dev/testing";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { getOrCreateTaskCollection, type TaskCollectionRef } from "../../src/tasks";
-import { taskToolsForTurn, type AssigneeRoster } from "../../src/skills/task-tools-capability";
+import { taskToolsForTurn, type AssigneeRoster } from "../../src/skills/task-tools-mixin";
 import { createFakeSequencerState } from "../helpers";
 
 function boardCtx(): BlockContext {

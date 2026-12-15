@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: Test-driven development for FSD blocks, patterns, capabilities, and flows using a strict red-green-refactor loop with vertical (tracer-bullet) slices. Use when building a new block / pattern / capability / flow, fixing a bug, or any time the user mentions "red-green-refactor", "TDD", "tracer bullet", or "test-first".
+description: Test-driven development for FSD blocks, patterns, mixins, and flows using a strict red-green-refactor loop with vertical (tracer-bullet) slices. Use when building a new block / pattern / mixin / flow, fixing a bug, or any time the user mentions "red-green-refactor", "TDD", "tracer bullet", or "test-first".
 ---
 
 # Test-Driven Development
@@ -9,7 +9,7 @@ description: Test-driven development for FSD blocks, patterns, capabilities, and
 
 Tests verify behaviour through the public interface, not implementation details. Code can change entirely; tests shouldn't.
 
-**Good tests** are integration-style: they exercise real code paths through public surfaces. A good test reads like a behavioural specification — `"handler emits a block_output item with status: failed when the upstream fetch errors"` tells you exactly what capability exists. These tests survive refactors because they don't care about internal structure.
+**Good tests** are integration-style: they exercise real code paths through public surfaces. A good test reads like a behavioural specification — `"handler emits a block_output item with status: failed when the upstream fetch errors"` tells you exactly what mixin exists. These tests survive refactors because they don't care about internal structure.
 
 **Bad tests** are coupled to implementation. They mock internal collaborators, assert on call counts, peek at private state, or check artefacts in storage instead of going through the interface. Warning sign: the test breaks when you rename an internal function even though the observable behaviour didn't change.
 
@@ -72,12 +72,12 @@ RIGHT (vertical):
 
 ### 1. Planning
 
-When exploring the codebase, use FSD vocabulary throughout — block / generator / sequencer / router / pattern / capability / flow / scope / item. Test names should describe behaviour in those terms, not implementation steps. Read the relevant `docs/architecture/<area>.md` doc before deciding what behaviours actually matter.
+When exploring the codebase, use FSD vocabulary throughout — block / generator / sequencer / router / pattern / mixin / flow / scope / item. Test names should describe behaviour in those terms, not implementation steps. Read the relevant `docs/architecture/<area>.md` doc before deciding what behaviours actually matter.
 
 Before writing any code:
 
 - [ ] **State the goal** as an observable real-world outcome, and the **goal check** that will prove it (real model, out of CI — see "Two kinds of test"). The goal frames everything below: the behaviours you test are the steps to it, the goal check is how you confirm you arrived. If this is one of the no-goal-check cases (pure refactor, docs-only, exploratory UI/prose, diagnose-driven bug — see "Verify the goal"), state that no goal check applies and why, rather than inventing a hollow one.
-- [ ] Identify which FSD construct you're building: block (which kind?), pattern, capability, flow action
+- [ ] Identify which FSD construct you're building: block (which kind?), pattern, mixin, flow action
 - [ ] Identify the public surface: `inputSchema`, `outputSchema`, emitted item types, state scope reads/writes, lifecycle hooks
 - [ ] Identify deepening opportunities (see `improve-codebase-architecture`) — small interface, deep implementation
 - [ ] List the **behaviours** to test (not implementation steps). Behaviours are observable through: items emitted to the stream, state ops applied to scopes, return values from `.execute`, retry/rescue triggers
@@ -127,8 +127,8 @@ Rules:
 
 After all tests pass, look for:
 
-- [ ] Duplication across blocks → extract a utility, a connector function (BP-013), or a capability
-- [ ] Repeated tool / context / resource wiring → extract a capability (`defineCapability`)
+- [ ] Duplication across blocks → extract a utility, a connector function (BP-013), or a mixin
+- [ ] Repeated tool / context / resource wiring → extract a mixin (`defineMixin`)
 - [ ] Shallow handlers whose `execute` is a single transform → fold into the sequencer via `.map()` or a connector
 - [ ] Handlers that just return their input → replace with `.tap()` (BP-012, BP-014)
 - [ ] Wrapper sequencers gating a single step → replace with `.stepIf` / `.sideChainIf` / `.tapIf` (BP-036)
@@ -169,7 +169,7 @@ Green specs mean the units behave. They do **not** mean you reached the goal —
 
 ## When NOT to use TDD
 
-TDD is the default for new blocks, patterns, capabilities, and flow actions. Skip it (or relax it) when:
+TDD is the default for new blocks, patterns, mixins, and flow actions. Skip it (or relax it) when:
 
 - The work is purely refactoring with existing tests covering the behaviour — the existing tests are the safety net; don't pretend to TDD a non-functional change.
 - The work is documentation-only.

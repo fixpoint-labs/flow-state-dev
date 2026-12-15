@@ -504,7 +504,7 @@ describe('memory/digest', () => {
       expect(mem.digest).toBeDefined()
       expect(mem.digest!.resource).toBeDefined()
       expect(mem.regenerateDigest).toBeDefined()
-      expect(mem.digestMemoryCapability).toBeDefined()
+      expect(mem.digestMemoryMixin).toBeDefined()
       expect(mem.userResources.digestMemory).toBeDefined()
     })
 
@@ -517,7 +517,7 @@ describe('memory/digest', () => {
       })
       expect(mem.digest).toBeUndefined()
       expect(mem.regenerateDigest).toBeUndefined()
-      expect(mem.digestMemoryCapability).toBeUndefined()
+      expect(mem.digestMemoryMixin).toBeUndefined()
       expect(mem.userResources.digestMemory).toBeUndefined()
     })
 

@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { z } from "zod";
 import { hashContent } from "@flow-state-dev/workspace";
 import { createBashTool } from "../src/bash/create-bash-tool";
-import { createBashCapability } from "../src/bash/capability";
+import { createBashMixin } from "../src/bash/mixin";
 import type { Sandbox, CommandResult } from "../src/bash/types";
 import type { ProjectedEntryState } from "@flow-state-dev/workspace";
 import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
@@ -2013,7 +2013,7 @@ describe("createBashBlocks", () => {
     } as unknown as ResourceCollectionRef<ProjectedEntryState>;
   }
 
-  function blocksOf(cap: ReturnType<typeof createBashCapability>) {
+  function blocksOf(cap: ReturnType<typeof createBashMixin>) {
     const tools =
       (cap as unknown as { __presetDefs?: { tools?: { tools?: unknown[] } } }).__presetDefs?.tools
         ?.tools ?? [];
@@ -2029,7 +2029,7 @@ describe("createBashBlocks", () => {
   it("saves every file into a collection whose updatedAt is a string", async () => {
     const artifacts = createStringUpdatedAtCollection("artifacts/**");
     const sandbox = createFlushAwareSandbox("/workspace");
-    const cap = createBashCapability({
+    const cap = createBashMixin({
       provider: { type: "custom", sandbox },
       destination: "/workspace",
     });

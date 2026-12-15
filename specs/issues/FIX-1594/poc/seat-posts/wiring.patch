@@ -64,10 +64,10 @@ index 7f75d0f03..4c8ab8bf7 100644
  import { blocks, channelKinds, kinds, packageBlocks, resourceModules, seatBlocks } from "./workforce.gen";
  
  /**
-@@ -135,7 +135,7 @@ const discover = createWorkforceCapability({
+@@ -135,7 +135,7 @@ const discover = createWorkforceMixin({
   */
  kitchenSinkKinds.agent = defineAgentWorkerFlow({
-   uses: [...capabilities, seatHire, discover],
+   uses: [...mixins, seatHire, discover],
 -  catalog: blocks,
 +  catalog: { ...blocks, "post-to-channel": postToChannel },
  });

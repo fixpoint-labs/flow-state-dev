@@ -59,9 +59,9 @@ function seedTasks(name: string, board: TaskBoardHandle<any, any, any>, ids: str
   return handler({
     name: `${name}-seed`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      await (ctx.cap as any)[board.capability.name].createTasks(
+      await (ctx.fns as any)[board.mixin.name].createTasks(
         ids.map((id) => ({ id, goal: id })),
       );
     },

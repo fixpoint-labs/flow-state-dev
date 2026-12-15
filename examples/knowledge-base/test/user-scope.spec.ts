@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
-import { createKnowledgeBaseCapability } from "../src/capability";
+import { createKnowledgeBaseMixin } from "../src/mixin";
 import { makeConceptCollection } from "./helpers";
 
-/** Build the capability and a minimal ctx whose `resources.concepts` is a real collection. */
+/** Build the mixin and a minimal ctx whose `resources.concepts` is a real collection. */
 function wire(collection: Awaited<ReturnType<typeof makeConceptCollection>>) {
-  const cap = createKnowledgeBaseCapability() as any;
+  const cap = createKnowledgeBaseMixin() as any;
   return cap.fns({ resources: { concepts: collection } });
 }
 

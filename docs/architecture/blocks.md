@@ -83,7 +83,7 @@ Handler, generator, evaluator, and router blocks can declare `sequencerStateSche
 - when composed inside a sequencer (`.step()`, `.tap()`, branch and fan-out arms, chain-level and block-level `.rescue()` handlers, and through a router's routes), that schema bubbles up to that sequencer's instance-state contract: a field the sequencer does not declare is added with its default, so it is in the initial state; a field with no default that does not accept `undefined` is added as optional. A wrapper around the sequencer's `z.object()` (`.default({})`, `.optional()`, a refinement) is kept around the extended object
 - a sequencer with no `stateSchema` stays transparent to `ctx.sequencer`: it holds no state and passes its children's requirements up as its own `sequencerStateSchema`, to the next sequencer that has one. When no enclosing sequencer has a `stateSchema`, the requirement has nowhere to land and `ctx.sequencer` is `undefined`
 - sequencer-level `stateSchema` may be declared directly; when both declare a field they must be structurally compatible — the same kind under `.default()` / `.optional()` / `.nullable()` / a refinement, and the same element kind for an array (`z.any()` / `z.unknown()` match anything; nested shapes are not compared). A `.transform()` on either side is refused, since its output kind is not in the schema, unless both sides use the same schema. An incompatible pair throws `SequencerSchemaMismatchError` while the chain is composed, before `defineFlow` and before any run. Two children that disagree on a field are refused the same way
-- a capability's `sequencerStateSchema` (valid only on a sequencer's `uses`) lands on that sequencer's state under the same rules, including on a sequencer that declares no `stateSchema` of its own. Two capabilities that require different kinds of one field are refused; when they agree, the later one's declaration is kept
+- a mixin's `sequencerStateSchema` (valid only on a sequencer's `uses`) lands on that sequencer's state under the same rules, including on a sequencer that declares no `stateSchema` of its own. Two mixins that require different kinds of one field are refused; when they agree, the later one's declaration is kept
 - a generator's tools do not bubble: a tool is not composition, so a tool that needs sequencer state relies on the sequencer declaring it
 - on resume, a restored checkpoint is laid over the schema defaults, so a field added since the checkpoint was written starts at its default
 
@@ -212,7 +212,7 @@ The `history` slot supports additional shorthands: `true` auto-fetches session h
 
 #### Object-form `context` (XML tag aggregation)
 
-`context` can be authored as an object whose keys become XML tag names in the rendered system message. When several sources (the generator's own config plus capabilities installed via `uses`) contribute to the same key, their values aggregate inside one tag rather than scattering across separate sections.
+`context` can be authored as an object whose keys become XML tag names in the rendered system message. When several sources (the generator's own config plus mixins installed via `uses`) contribute to the same key, their values aggregate inside one tag rather than scattering across separate sections.
 
 ```ts
 generator({
@@ -255,7 +255,7 @@ Rules:
 - **Key normalization.** Keys may be authored as `camelCase`, `snake_case`, or `kebab-case` — all normalize to kebab-case before aggregation, so contributions to the same logical name from different sources collapse into one tag.
 - **Value types.** String, string array, nested object (recursive), function returning any of those, and `null`/`undefined` (placeholder) are all permitted. Object values produce nested tags — wrap in `JSON.stringify(...)` if you want JSON content inside a tag.
 - **Aggregation.** Same-key string contributions concatenate inside the tag in author order. Same-key nested-object contributions deep-merge. Mixing scalar and nested-object contributions on the same key throws.
-- **Ordering.** Top-level tag positions follow first-insertion order across user config → static capability presets → dynamic capability resolvers. `null` placeholders reserve a slot up front for documentation-style ordering.
+- **Ordering.** Top-level tag positions follow first-insertion order across user config → static mixin presets → dynamic mixin resolvers. `null` placeholders reserve a slot up front for documentation-style ordering.
 - **String leaves are escaped.** `<`, `>`, and `&` in user data are HTML-escaped so they aren't read by the model as tags. Nested-tag emission is unaffected.
 - **Reserved tag names.** Names that collide with framework-emitted tags or model-conditioned protocol names (e.g., `tool_use`, `thinking`, `system`) error at render time. See `RESERVED_TAG_NAMES` in `@flow-state-dev/core/prompt`.
 

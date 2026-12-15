@@ -21,7 +21,7 @@ Paths are from the repo root. Abbreviations:
 - `dt` = `packages/core/test/define-kit.test.ts`
 - `et` = `packages/engine/test/flowstate/kits.test.ts`
 - `goal` = `goals/kits/install-in-any-order/goal.md`
-- `cap` = `apps/docs/docs/fundamentals/capabilities.md`
+- `cap` = `apps/docs/docs/fundamentals/mixins.md`
 - `hf` = `docs/contributing/docs-revamp/pages/concepts/how-it-fits-together.md` (a revamp draft; read only so the two pages agree)
 - `ex` = `examples/hello-chat/fsdev.config.ts`
 
@@ -37,26 +37,26 @@ There is no existing user page about kits. `apps/docs` has no `defineKit` or `ki
 4. **Question 3, "Codex beside Claude Code."** From the surface: the slot is the harnesses kit's (`harnesses.slots.harnesses`, `ty:141`), and it is filled from the app's `fill` (`ty:140-145`, `et:92-106`) or by a kit that requires the harnesses kit (`dk:121-123`, `kp:139-142`). It is not workforce's slot. Whether Claude Code is already filled by `claudeCode()` is **[reconcile]**.
 5. **Import path of the three kits is unknown.** `defineKit` and `slot` import from `@flow-state-dev/core` (`ct:112-113`); `createFlowState` from `@flow-state-dev/engine` (`ex:13`). The hello-chat example's config imports `createFlowState` from the engine and `@flow-state-dev/workforce` is the plan's path for `workforce` in `hf:28`. Any other path for `harnesses` or `claudeCode` is **[reconcile]**; the page should not print one.
 6. **A runnable example needs a made-up kit.** `defineFlow({ kind, actions: {} })()` is the tests' flow (`et:25`); a flow with no actions is legal but teaches nothing, so a page example needs a real flow. The page's example app is `help-desk` (`hf:28-33`).
-7. **Question 5 (kit, capability or flow) is judgement over cited definitions**, not a stated rule anywhere. The sheet gives the definitions below; the page's answer is derived from them.
+7. **Question 5 (kit, mixin or flow) is judgement over cited definitions**, not a stated rule anywhere. The sheet gives the definitions below; the page's answer is derived from them.
 
 ## 1. What a kit is (opening)
 
 - A kit is a feature an app installs with one config object: `createFlowState({ kits: [workforce({ model }), harnesses({})] })`. `dk:4-6`. [page]
 - A kit "declares what it needs (`config`, the kits it `requires`), the typed places other kits fill (`slots`), what it fills in the kits it requires (`contributes`), an optional folder it owns in the app (`directory`), and an `install` that returns the flows it serves." `dk:6-9`. [page]
-- The kit "composes existing pieces: resources, views and capabilities ride on the flows the install returns." `dk:9-11`. A flow declares `views` (`ft:619-624`). [page]
+- The kit "composes existing pieces: resources, views and mixins ride on the flows the install returns." `dk:9-11`. A flow declares `views` (`ft:619-624`). [page]
 - A kit's definition is safe to import anywhere; only its folder reader, which runs on the server at start-up, touches the file system. `dk:12-15`, `dk:141-142`. [ref]
 - `defineKit(definition)` returns the kit's factory. The app calls it with the kit's config and lists the result in `kits`. `dk:203-206`. [page]
 - A kit's name is lowercase letters, digits and single hyphens, at most 64 characters, not reserved, and unique in an app. It is half of every slot key, joined with a `.`. `dk:117`, `dk:219-225`; refused: `dt:24-27`. [ref]
 - `kits` is a list of `KitInstance`; each kit's flows are served beside the app's own `flows`. `ty:127-131`; test `et:92-106` (`["app-flow","b-flow","c-flow"]`). [page]
 - Kits are listed in `createFlowState`, which an app's `fsdev.config.ts` default-exports. `ex:15-21`; `hf:28-37`. [page]
 
-### Kit, capability, flow (question 5)
+### Kit, mixin, flow (question 5)
 
-- A capability "is a bundle of resources, state, helpers, and block-level configuration packaged under one name"; a block installs it by listing it in `uses`. `cap:6-8`. [page]
+- A mixin "is a bundle of resources, state, helpers, and block-level configuration packaged under one name"; a block installs it by listing it in `uses`. `cap:6-8`. [page]
 - A flow is "a self-contained system inside your app, registered with the server for clients to call. It names its actions." `hf:42`. [page]
 - A kit is the unit an app installs from its config; its `install` returns flows, so a kit holds flows and what rides on them. `dk:4-11`. [page]
 - A kit can do what neither of the others does: declare slots, fill another kit's slots, own a folder in the app, check a config at the app's own call (`dk:6-9`, `dk:240-256`). [page]
-- Derived for the page (**not stated anywhere**; check it reads true against the above): packaging a feature for other apps, a piece a block pulls in with `uses` is a capability; a feature that serves its own flows, takes config, reads a folder or leaves openings is a kit; one flow alone is a flow an app lists in `flows`.
+- Derived for the page (**not stated anywhere**; check it reads true against the above): packaging a feature for other apps, a piece a block pulls in with `uses` is a mixin; a feature that serves its own flows, takes config, reads a folder or leaves openings is a kit; one flow alone is a flow an app lists in `flows`.
 
 ## 2. What a kit brings into an app (second figure)
 
@@ -73,7 +73,7 @@ There is no existing user page about kits. `apps/docs` has no `defineKit` or `ki
   - A symlink anywhere in it is refused, claimed or not. `dk:83-84`; `cl:14-17`; `et:366-380` (`..` through a symlink). [ref]
   - A missing folder is named missing, not as an unused file. `et:382-391`. [ref]
   - Two kits reading one folder are refused: `kits "notes" and "other" both read the folder`. `kp:250-254`; `et:393-404`. [ref]
-- Views: "resources, views and capabilities ride on the flows the install returns" (`dk:9-11`), and a view is declared on a flow (`ft:619-624`). What a view reads is on the Views page (`views.facts.md`). [page: one clause, link]
+- Views: "resources, views and mixins ride on the flows the install returns" (`dk:9-11`), and a view is declared on a flow (`ft:619-624`). What a view reads is on the Views page (`views.facts.md`). [page: one clause, link]
 - Slots it declares and slots it fills: section 3.
 
 ### Four questions, for each stored part

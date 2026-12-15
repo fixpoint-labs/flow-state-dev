@@ -124,13 +124,13 @@ collaboration stays a named gap, and its door is an explicit grant or invite rat
 | Finding | Went to | State |
 |---|---|---|
 | F2, the cross-org instance fence ([F2-PLAN.md](F2-PLAN.md)) | [FIX-1529](https://linear.app/fixpoint-labs/issue/FIX-1529), fixpoint-labs/flow-state-dev#2091 | Merged |
-| Seat-hire capability | FIX-1525 / FIX-1526, fixpoint-labs/flow-state-dev#2079 | Shipped |
+| Seat-hire mixin | FIX-1525 / FIX-1526, fixpoint-labs/flow-state-dev#2079 | Shipped |
 | E7's board-drain leg | [FIX-1534](https://linear.app/fixpoint-labs/issue/FIX-1534) | Filed |
 | B4, debug endpoints skip per-user scoping | [FIX-1535](https://linear.app/fixpoint-labs/issue/FIX-1535) | Filed |
 | X1, a runtime hire under the default org bricks the reload | [FIX-1536](https://linear.app/fixpoint-labs/issue/FIX-1536) | Filed |
 | Per-resource isolation for seat kinds | [FIX-1396](https://linear.app/fixpoint-labs/issue/FIX-1396) | Existing issue |
 | The user-within-org storage cell (decision 1) | [FIX-1538](https://linear.app/fixpoint-labs/issue/FIX-1538/a-users-private-team-stays-in-the-org-it-was-built-in) | Filed |
-| Unstamped hire rows from the seat-hire capability | [FIX-1542](https://linear.app/fixpoint-labs/issue/FIX-1542) | Fixed in #2116 |
+| Unstamped hire rows from the seat-hire mixin | [FIX-1542](https://linear.app/fixpoint-labs/issue/FIX-1542) | Fixed in #2116 |
 
 fixpoint-labs/flow-state-dev#2092 was closed as superseded by #2091.
 

@@ -79,7 +79,7 @@ FIX-2636's tool half moves here, and the text comes with it.
 
 | Alternative | Why not |
 |---|---|
-| A capability, `uses: [attachmentsCap]` | A capability adds context and tools to a generator; it doesn't run once per turn. FIX-2636 may add one for the model's read |
+| A mixin, `uses: [attachmentsCap]` | A mixin adds context and tools to a generator; it doesn't run once per turn. FIX-2636 may add one for the model's read |
 | The list as a query over the user lines' file parts | No new storage, but no room for a summary, and a page-at-a-time read of the whole conversation |
 | The block claims the turn's files | A flow without it would lose its files after a day; claiming stays where every flow passes |
 | Bytes in the entry, as FIX-367 proposes | ER-2. A reference reaches the bytes through the read route's session check |
@@ -103,7 +103,7 @@ reviewer should weigh it as such.
    collection and a subpath. Verdict per Adds row: genuinely new, composed.
 2. **Prior art** — Claude.ai projects keep a list of files beside the conversations, and the
    model reads from it on request. Confirms a list separate from the transcript.
-3. **Other shapes** — engine-kept list (D1), a query over user lines, a capability: in the tree
+3. **Other shapes** — engine-kept list (D1), a query over user lines, a mixin: in the tree
    and *considered and dropped*.
 4. **New factors** — the owner moved this issue into the epic on Nov 9; FIX-2636 filed.
 5. **Necessity** — a list with no reader is the risk. **Changed:** the text and history half went

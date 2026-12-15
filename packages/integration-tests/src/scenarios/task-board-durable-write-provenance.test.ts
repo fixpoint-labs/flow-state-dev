@@ -100,9 +100,9 @@ function execution(name: string, body: (tasks: Board) => Promise<unknown>) {
         block: handler({
           name: `write-provenance-${name}-body`,
           inputSchema: z.unknown(),
-          uses: [board.capability],
+          uses: [board.mixin],
           execute: async (_input, ctx) => {
-            const accessor = (ctx.cap as Record<string, { tasks(): Promise<Board> }>)[
+            const accessor = (ctx.fns as Record<string, { tasks(): Promise<Board> }>)[
               COLLECTION_ID
             ]!;
             return (await body(await accessor.tasks())) ?? null;

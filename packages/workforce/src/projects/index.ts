@@ -13,7 +13,7 @@
  * gets its files from; `project-source.ts` for the tools that read those files
  * without a run; `project-mcp-tools.ts` and `mcp-credentials.ts` for the
  * MCP servers a run gets and each user's keys for them;
- * `project-mcp-capability.ts` for the same servers as a worker's tools; `work-project.ts` for
+ * `project-mcp-mixin.ts` for the same servers as a worker's tools; `work-project.ts` for
  * the action that sets the project a user's conversation works in.
  */
 
@@ -76,16 +76,16 @@ export {
   MCP_CREDENTIALS_RESOURCE,
   mcpCredentialProblem,
   mcpCredentialSchema,
-  mcpCredentialsCapability,
+  mcpCredentialsMixin,
   type McpCredential
 } from "./mcp-credentials";
 
 export {
-  PROJECT_MCP_CAPABILITY,
+  PROJECT_MCP_MIXIN,
   PROJECT_MCP_IDLE_MS,
-  projectMcpCapability,
-  type ProjectMcpCapabilityOptions
-} from "./project-mcp-capability";
+  projectMcpMixin,
+  type ProjectMcpMixinOptions
+} from "./project-mcp-mixin";
 
 export {
   projectMcpTools,
@@ -192,7 +192,7 @@ export {
 
 export {
   projectWorkspace,
-  projectWorkspaceCapability,
+  projectWorkspaceMixin,
   type ProjectCheckout,
   type ProjectWorkspaceOptions,
   type ProjectWorkspaceRefusalReason
@@ -212,9 +212,9 @@ export { listedForCodingSchema, projectTools, setWorkProjectTool } from "./proje
 export {
   globProjectSourceOutputSchema,
   grepProjectSourceOutputSchema,
-  PROJECT_SOURCE_CAPABILITY,
-  projectSourceCapability,
+  PROJECT_SOURCE_MIXIN,
+  projectSourceMixin,
   projectSourceTools,
   readProjectSourceOutputSchema,
-  type ProjectSourceCapabilityOptions
+  type ProjectSourceMixinOptions
 } from "./project-source";

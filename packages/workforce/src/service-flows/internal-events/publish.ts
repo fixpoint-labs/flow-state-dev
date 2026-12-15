@@ -22,7 +22,7 @@
  * would. It files no task and asks no reply, and the answer is
  * `{ published }` or `{ refused }`, never who heard.
  */
-import { defineCapability, handler, markDispatcher } from "@flow-state-dev/core";
+import { defineMixin, handler, markDispatcher } from "@flow-state-dev/core";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { MAX_SUBSCRIPTION_EVENT_TEXT, type BlockContext, type SubscriptionEvent } from "@flow-state-dev/core/types";
 import { withOutcome } from "@flow-state-dev/core/helpers";
@@ -183,7 +183,7 @@ export function definePublishing(options: PublishingOptions) {
     execute: (input, ctx) => publish(ctx, options, input)
   });
   markDispatcher(tool, { type: "internal", action: SUBSCRIPTION_ROUTE_ENTRY, flowKind: options.kind });
-  const capability = defineCapability({
+  const mixin = defineMixin({
     name: "internalEvents",
     resources,
     presets: { tools: { tools: [tool] }, default: ["tools"] }
@@ -196,7 +196,7 @@ export function definePublishing(options: PublishingOptions) {
       }
       return publish(ctx, options, parsed.data);
     },
-    capability,
+    mixin,
     resources
   };
 }

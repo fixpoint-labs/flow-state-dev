@@ -202,9 +202,9 @@ function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: 
     name: "review-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["review-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["review-board"];
       if ((await tasks.getTask(TASK_ID)) === undefined) {
         await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 2 });
       }
@@ -215,7 +215,7 @@ function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: 
     name: "review-cancel",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,

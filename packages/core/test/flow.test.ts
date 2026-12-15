@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineFlow, generator, handler, sequencer } from "../src";
+import { defineMixin, defineFlow, generator, handler, sequencer } from "../src";
 import { defineResource } from "../src/types/resource";
 import { defineResourceCollection } from "../src/types/resource-collection";
 import { createMockContext, runForTest } from "./helpers";
@@ -646,17 +646,17 @@ describe("defineFlow", () => {
       });
     });
 
-    // A capability that contributes a control tool turns the generator's
+    // A mixin that contributes a control tool turns the generator's
     // `tools` into one async resolver. The authored array is still static,
     // so its tools' resources must still be collected.
-    it("collects resources from a static tool when a capability also contributes tools", () => {
+    it("collects resources from a static tool when a mixin also contributes tools", () => {
       const tool = handler({
         name: "tool-with-res",
         resources: { observations: observationsResource },
         execute: (v) => v
       });
       const control = handler({ name: "control", execute: (v) => v });
-      const cap = defineCapability({
+      const cap = defineMixin({
         name: "control-bearing",
         presets: { withControls: { controlTools: [control] }, default: ["withControls"] }
       });

@@ -311,33 +311,33 @@ page to page. C-12 onward use the cast named in each entry.
 
 **Sources.** `client/overview` (keep, trim) · `client/react` (rewrite; hook tables to Reference) · `configuration/client` (to Reference).
 
-### C-11 · Capabilities
+### C-11 · Mixins
 
-`concepts/capabilities` · concept · 900 words
+`concepts/mixins` · concept · 900 words
 
-**Job.** A capability bundles the tools, context and resources for one ability, so a block gets all of it with one line.
+**Job.** A mixin bundles the tools, context and resources for one ability, so a block gets all of it with one line.
 
-**Contents.** One line instead of three · What a capability carries · Turning parts off · A capability that takes config · Capability or kit? · What it gets you · How it fits with the others
+**Contents.** One line instead of three · What a mixin carries · Turning parts off · A mixin that takes config · Mixin or kit? · What it gets you · How it fits with the others
 
 **After reading, the reader can answer**
 1. `draftReply` needs order lookup: a tool, a prompt section and a resource. How many places do you edit?
 2. One block should get the context but not the tools. How?
-3. Where must a capability's resources be declared?
-4. You want to ship a whole feature with screens. Capability or kit?
+3. Where must a mixin's resources be declared?
+4. You want to ship a whole feature with screens. Mixin or kit?
 
 **Figures**
-- *What `uses` installs*. One capability box holding three parts, and a block that names it receiving all three. Adds the bundle as a shape. Marks: box in a box, arrow (`INSTALLS`), highlighter on `uses: [orders]`.
-- *Capability and kit, side by side*. A capability attaches to a block; a kit installs into an app. Adds the answer to "which do I reach for". Marks: columns, arrow.
+- *What `uses` installs*. One mixin box holding three parts, and a block that names it receiving all three. Adds the bundle as a shape. Marks: box in a box, arrow (`INSTALLS`), highlighter on `uses: [orders]`.
+- *Mixin and kit, side by side*. A mixin attaches to a block; a kit installs into an app. Adds the answer to "which do I reach for". Marks: columns, arrow.
 
 **Examples**
-- Define one: `defineCapability`.
+- Define one: `defineMixin`.
 - Use it: `uses: [orders]`.
 - Turn a part off: `orders.presets({ tools: false })`.
-- A factory: `createOrdersCapability(options)`.
+- A factory: `createOrdersMixin(options)`.
 
-**Links to, does not explain.** Presets, open config, dynamic `uses`, type inference → `reference/capabilities`. Writing one step by step → B-32.
+**Links to, does not explain.** Presets, open config, dynamic `uses`, type inference → `reference/mixins`. Writing one step by step → B-32.
 
-**Sources.** `fundamentals/capabilities` (keep; later in the order) · `advanced/capabilities-authoring` (to B-32 and Reference).
+**Sources.** `fundamentals/mixins` (keep; later in the order) · `advanced/mixins-authoring` (to B-32 and Reference).
 
 ### C-12 · Kits and slots
 
@@ -352,7 +352,7 @@ page to page. C-12 onward use the cast named in each entry.
 2. Does the order of the `kits` list matter?
 3. You want Codex beside Claude Code. Whose slot do you fill, and where?
 4. What does a kit bring besides flows?
-5. Kit, capability or flow: you are packaging a feature for other apps.
+5. Kit, mixin or flow: you are packaging a feature for other apps.
 
 **Figures**
 - *The chain*. `workforce` opens a slot, `harnesses` fills it and opens its own, `claudeCode` fills that. Adds the one idea that makes an app remixable. This is the figure the audit asked to be the best on the site. Marks: columns, arrow (`FILLS A SLOT`), highlighter on the slot that is both filled and opened from.

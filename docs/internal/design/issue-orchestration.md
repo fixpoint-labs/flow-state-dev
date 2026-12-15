@@ -46,7 +46,7 @@ phase into a sub-agent whose context is discarded once it returns a compact summ
 - **Fleet composes `issue-lifecycle`** (one lifecycle definition reused per issue),
   each issue in its own worktree so parallel commits don't collide.
 
-## Capability facts this relies on (verified against Claude Code docs)
+## Mixin facts this relies on (verified against Claude Code docs)
 
 - Sub-agent nesting is allowed up to **5 levels**; our deepest path (fleet → worker →
   phase skill → its fan-out → review lenses) fits.

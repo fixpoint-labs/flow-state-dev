@@ -54,7 +54,7 @@ import {
   perspectiveSnapshot,
   perspectiveAdvance,
 } from '../../src/identity/perspective-blocks.js'
-import { createPerspectiveCapability } from '../../src/identity/perspective-capability.js'
+import { createPerspectiveMixin } from '../../src/identity/perspective-mixin.js'
 import { system } from '../../src/identity/perspective-system.js'
 
 // ---------------------------------------------------------------------------
@@ -693,7 +693,7 @@ function createMockPositionsRef(
 }
 
 // Build a mock ctx with the unified flat ctx.resources registry (FIX-435).
-// Blocks access resources via ctx.resources.get('key'); capability fns may
+// Blocks access resources via ctx.resources.get('key'); mixin fns may
 // also reach for ctx.resources.<key>. Both forms are supported here.
 function makeCtx(opts: {
   observations?: PerspectiveObservationsRef
@@ -1253,18 +1253,18 @@ describe('identity/perspective — block execution', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Phase B — Capability
+// Phase B — Mixin
 // ---------------------------------------------------------------------------
 
-describe('identity/perspective — createPerspectiveCapability', () => {
-  it('returns a capability with the correct name and brand', () => {
-    const cap = createPerspectiveCapability(makeInstance())
-    expect(cap.__brand).toBe('Capability')
+describe('identity/perspective — createPerspectiveMixin', () => {
+  it('returns a mixin with the correct name and brand', () => {
+    const cap = createPerspectiveMixin(makeInstance())
+    expect(cap.__brand).toBe('Mixin')
     expect(cap.name).toBe('perspective')
   })
 
   it('declares resources for default scope', () => {
-    const cap = createPerspectiveCapability(makeInstance())
+    const cap = createPerspectiveMixin(makeInstance())
     expect(cap.resources).toHaveProperty('perspectiveObservations')
     expect(cap.resources).toHaveProperty('perspectivePositions')
     expect((cap.resources!.perspectiveObservations as any).scope).toBe('session')
@@ -1272,7 +1272,7 @@ describe('identity/perspective — createPerspectiveCapability', () => {
   })
 
   it('positions resource carries user scope when positionScope is user', () => {
-    const cap = createPerspectiveCapability(makeInstance(), { positionScope: 'user' })
+    const cap = createPerspectiveMixin(makeInstance(), { positionScope: 'user' })
     expect(cap.resources).toHaveProperty('perspectiveObservations')
     expect(cap.resources).toHaveProperty('perspectivePositions')
     expect((cap.resources!.perspectiveObservations as any).scope).toBe('session')
@@ -1280,7 +1280,7 @@ describe('identity/perspective — createPerspectiveCapability', () => {
   })
 
   it('positions resource carries org scope when positionScope is org', () => {
-    const cap = createPerspectiveCapability(makeInstance(), { positionScope: 'org' })
+    const cap = createPerspectiveMixin(makeInstance(), { positionScope: 'org' })
     expect(cap.resources).toHaveProperty('perspectiveObservations')
     expect(cap.resources).toHaveProperty('perspectivePositions')
     expect((cap.resources!.perspectiveObservations as any).scope).toBe('session')
@@ -1288,7 +1288,7 @@ describe('identity/perspective — createPerspectiveCapability', () => {
   })
 
   it('declares static and accumulated presets with default enabled', () => {
-    const cap = createPerspectiveCapability(makeInstance())
+    const cap = createPerspectiveMixin(makeInstance())
     const presetDefs = (cap as any).__presetDefs
     expect(presetDefs).toHaveProperty('static')
     expect(presetDefs).toHaveProperty('accumulated')
@@ -1297,7 +1297,7 @@ describe('identity/perspective — createPerspectiveCapability', () => {
 
   it('fns factory returns typed helpers bound to ctx refs', async () => {
     const instance = makeInstance()
-    const cap = createPerspectiveCapability(instance)
+    const cap = createPerspectiveMixin(instance)
     const obsRef = createMockObservationsRef()
     const posRef = createMockPositionsRef()
     const ctx = makeCtx({ observations: obsRef, positions: posRef })
@@ -1325,7 +1325,7 @@ describe('identity/perspective — createPerspectiveCapability', () => {
 
   it('static preset context formatter produces perspective framing', () => {
     const instance = makeInstance()
-    const cap = createPerspectiveCapability(instance)
+    const cap = createPerspectiveMixin(instance)
     const staticPreset = (cap as any).__presetDefs.static
     const formatter = staticPreset.context.perspective
     const output = formatter({}, {})
@@ -1334,7 +1334,7 @@ describe('identity/perspective — createPerspectiveCapability', () => {
   })
 
   it('accumulated preset formatter reads from resources', async () => {
-    const cap = createPerspectiveCapability(makeInstance())
+    const cap = createPerspectiveMixin(makeInstance())
     const obsRef = createMockObservationsRef()
     const posRef = createMockPositionsRef()
     await addPerspectiveObservation(obsRef, { content: 'gap', category: 'risk', confidence: 0.9 })
@@ -1348,7 +1348,7 @@ describe('identity/perspective — createPerspectiveCapability', () => {
   })
 
   it('accumulated preset returns empty when resources are empty', () => {
-    const cap = createPerspectiveCapability(makeInstance())
+    const cap = createPerspectiveMixin(makeInstance())
     const ctx = makeCtx({
       observations: createMockObservationsRef(),
       positions: createMockPositionsRef(),
@@ -1375,7 +1375,7 @@ describe('identity/perspective — system() factory', () => {
     expect(p.snapshot.kind).toBe('handler')
     expect(p.advance.kind).toBe('handler')
     expect(p.capture.kind).toBe('sequencer')
-    expect(p.capability.__brand).toBe('Capability')
+    expect(p.mixin.__brand).toBe('Mixin')
     expect(p.instance.name).toBe('security-engineer')
   })
 
@@ -1430,11 +1430,11 @@ describe('identity/perspective — system() factory', () => {
     expect((p.resources.perspectivePositions as any).scope).toBe('user')
   })
 
-  it('uses the same user-scoped position resource for blocks and capability', () => {
+  it('uses the same user-scoped position resource for blocks and mixin', () => {
     const p = system(makeInstance(), { positionScope: 'user' })
     const blockResources = p.position.declaredResources
     expect(blockResources?.perspectivePositions).toBe(p.resources.perspectivePositions)
-    expect(p.capability.resources?.perspectivePositions).toBe(p.resources.perspectivePositions)
+    expect(p.mixin.resources?.perspectivePositions).toBe(p.resources.perspectivePositions)
   })
 
   it('positions resource carries org scope when configured', () => {
@@ -1443,11 +1443,11 @@ describe('identity/perspective — system() factory', () => {
     expect((p.resources.perspectivePositions as any).scope).toBe('org')
   })
 
-  it('uses the same org-scoped position resource for blocks and capability', () => {
+  it('uses the same org-scoped position resource for blocks and mixin', () => {
     const p = system(makeInstance(), { positionScope: 'org' })
     const blockResources = p.position.declaredResources
     expect(blockResources?.perspectivePositions).toBe(p.resources.perspectivePositions)
-    expect(p.capability.resources?.perspectivePositions).toBe(p.resources.perspectivePositions)
+    expect(p.mixin.resources?.perspectivePositions).toBe(p.resources.perspectivePositions)
   })
 
   it('recall reads accumulated state from ctx', async () => {
@@ -1485,15 +1485,15 @@ describe('identity/perspective — system() factory', () => {
     expect(out).toContain('obs')
   })
 
-  it('produces distinct capabilities per system() call', () => {
+  it('produces distinct mixins per system() call', () => {
     const p1 = system(makeInstance())
     const p2 = system(makeInstance())
-    expect(p1.capability).not.toBe(p2.capability)
+    expect(p1.mixin).not.toBe(p2.mixin)
   })
 
-  it('capability and system share the same positions resource for non-session scopes', () => {
+  it('mixin and system share the same positions resource for non-session scopes', () => {
     const p = system(makeInstance(), { positionScope: 'user' })
-    const capResources = (p.capability as any).resources
+    const capResources = (p.mixin as any).resources
     const systemPositionsResource = p.resources.perspectivePositions
     expect(systemPositionsResource).toBeDefined()
     expect((systemPositionsResource as any).scope).toBe('user')

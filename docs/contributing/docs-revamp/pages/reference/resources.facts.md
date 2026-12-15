@@ -567,7 +567,7 @@ All three cover static resources and store-backed collection instances, gate on 
 
 ## 14. The client manifest
 
-`GET /sessions/:sessionId/manifest` (`getResourceManifest`, `useResourceManifest`). The static set of resources a session's flow exposes to a client, with declared capabilities. Pure metadata. rr:729-818 [impl]; man:1-116.
+`GET /sessions/:sessionId/manifest` (`getResourceManifest`, `useResourceManifest`). The static set of resources a session's flow exposes to a client, with declared mixins. Pure metadata. rr:729-818 [impl]; man:1-116.
 
 ```ts
 // packages/client/src/types/index.ts:394-428
@@ -590,7 +590,7 @@ type ResourceManifest = { flowKind: string; resources: ResourceManifestEntry[] }
 - Inclusion rule: an entry appears if `hasClientData` is true or any `client.content` or `client.state` flag is `true`. A resource with no `client`, or `client: {}`, or only `false` flags, is absent. rr:763-795 [impl]; man:55.
 - Static per `flowKind`: two sessions of one flow get the same manifest, so cache by `flowKind`, not session id. The route needs the session to exist (`404` if unknown) and no other gate: it is the public surface. The hook fetches once per `flowKind` and shares it through a module-level cache; no SSE. rr:729-760; `useResourceManifest.ts:1-70`; man:9, 100-108.
 - Does not carry data schemas, per-item data or runtime updates. man:19-23, 110-112.
-- Use: capability-aware UIs (show Create only when `client.content.create`), DevTool enumeration (including empty collections), session bootstrap. man:11-15.
+- Use: mixin-aware UIs (show Create only when `client.content.create`), DevTool enumeration (including empty collections), session bootstrap. man:11-15.
 - Not the agent discovery manifest (section 13.1). man:114-116.
 
 ## 15. Debug routes
@@ -629,7 +629,7 @@ Each row is a claim. **Carried** means true as stated or after the stated correc
 
 | # | Row (short) | Verdict | Where / why |
 |---|---|---|---|
-| 1 | Bash sync requirements: `path`, `hash`, `updatedAt`; content kept separately | **Carried, corrected.** The three fields are required string fields; content is in the content body, not state. State tracks path, content hash, last-sync timestamp. The workspace sets them; a value returned for those keys from `createState` is ignored. `ProjectedEntryState` (workspace) has string values only. | `packages/workspace/src/types.ts`; `capability.ts:61-67`; `apps/docs/docs/tools/bash.md:360-371` |
+| 1 | Bash sync requirements: `path`, `hash`, `updatedAt`; content kept separately | **Carried, corrected.** The three fields are required string fields; content is in the content body, not state. State tracks path, content hash, last-sync timestamp. The workspace sets them; a value returned for those keys from `createState` is ignored. `ProjectedEntryState` (workspace) has string values only. | `packages/workspace/src/types.ts`; `mixin.ts:61-67`; `apps/docs/docs/tools/bash.md:360-371` |
 | 2 | Resource handle operations: `readContent`, `writeContent`, `patchState`, `state`, type error on an undeclared name | **Carried.** Wider than the row: the full table is 4.1. | res:445-531, 535-552 |
 | 3 | Identity and scope: storage keys, cross-flow sharing, `flowIsolation` | **Carried.** 5.2, 5.3. User keys carry the organization, which the row does not say. | `keys` |
 | 4 | Collection operations incl. `create` throws on existing, pattern syntax, prefix auto-prepended | **Carried.** 4.3, 8.1. Auto-prepend: a string key is appended to the static pattern prefix; `list("src/")` also prepends it. | reg:1927-1945 |

@@ -38,7 +38,7 @@ It holds no child already under way. It is checked earlier too, against one ceil
 ceiling is about 970 lines (the walks and the joins), plus whatever listing leaves the readers**
 ([What the count can lose](SPEC.md#what-the-count-can-lose) states it in the same words). If
 FIX-3171's walk and report and FIX-3173's `plugin.json` reader add more than that ceiling, net
-down is lost before FIX-3172 lands. Then D1 goes back to the owner as a capability bet, not a
+down is lost before FIX-3172 lands. Then D1 goes back to the owner as a mixin bet, not a
 line-count win.
 
 ![D1: is this its own epic now? Three children and a closure, chosen, beside plugins built inside Teammates 1.0. Decides it: the second app, which would copy an app-local mechanism. Price: Teammates 1.0 waits for two children. Locks in a measured line count. Flips if the count does not go down after the workforce move](figures/d1-worth-it.svg)

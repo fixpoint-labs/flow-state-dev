@@ -70,7 +70,7 @@ async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources):
     const at = fileLabel(worker.file, sources.scopes);
     if (workers.has(worker.id)) problems.push(`${at}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
     if (worker.declared.delegates !== undefined) problems.push(`${at}: declares \`delegates\`, which only the built-in team may hold. Remove it.`);
-    if (Object.hasOwn(worker.declared.capabilities ?? {}, "githubReviewers")) problems.push(`${at}: declares \`capabilities.githubReviewers\`, which only the built-in team may hold. Remove it.`);
+    if (Object.hasOwn(worker.declared.mixins ?? {}, "githubReviewers")) problems.push(`${at}: declares \`mixins.githubReviewers\`, which only the built-in team may hold. Remove it.`);
   }
   for (const { id: key } of Object.values(read.teams)) {
     if (teams.has(key)) problems.push(`workforce/teams/${key}/TEAM.md in ${sources.scopes.map((scope) => scope.path).join(" or ")}: "${key}" is the built-in team, and built-in names are reserved. Add workers under teams/${key}/workers/ without a TEAM.md.`);

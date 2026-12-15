@@ -17,7 +17,7 @@
  *   Lead files no coding task, and its reply says what to run.
  *
  * Controls (same command): `GOAL_CONTROL=no-readiness-context` takes the
- * readiness capability off the workers' `uses` (*routes* must fail);
+ * readiness mixin off the workers' `uses` (*routes* must fail);
  * `GOAL_CONTROL=kept-answer` makes `refresh` return the kept rows (*re-check*
  * must fail).
  *
@@ -56,7 +56,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "": [],
   // The workers' context loses the rows: the incident, where coding work is filed on Codex regardless.
   "no-readiness-context": [
-    { module: "packages/harness-manager/src/kit/harnesses-kit.ts", from: String.raw`\[harnessReadinessCapability\(readiness, config\.defaultHarness, instructedPick\)\]`, to: "[]" },
+    { module: "packages/harness-manager/src/kit/harnesses-kit.ts", from: String.raw`\[harnessReadinessMixin\(readiness, config\.defaultHarness, instructedPick\)\]`, to: "[]" },
   ],
   // A refresh answers from the kept rows: a sign-in made after start is never seen.
   "kept-answer": [

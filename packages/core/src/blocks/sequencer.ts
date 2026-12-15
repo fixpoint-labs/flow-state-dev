@@ -20,7 +20,7 @@ import type {
 } from "./sequencer-methods";
 import { buildBlock, mergeDeclaredResources, stampInformationalOutputSchema } from "./internal/build-block";
 import { SequencerOutputSchemaError, SequencerSchemaMismatchError } from "../errors/sequencer-output-schema-error";
-import { resolveCapabilities } from "./internal/resolve-capabilities";
+import { resolveMixins } from "./internal/resolve-mixins";
 import { absorbSequencerStateRequirement, foldSequencerStateRequirements } from "./internal/sequencer-state";
 import { resolveActiveStatusMessage } from "./internal/resolve-active-status-message";
 import { findBlockTraceIdByInstance } from "./internal/find-block-trace";
@@ -1164,8 +1164,8 @@ function createSequencer<
   lastOutputSchema?: ZodTypeAny,
   resolvedInputSchema?: ZodTypeAny,
   accumulatedResources?: DeclaredResources,
-  capabilityRefs?: import("../capability/types").CapabilityRef[],
-  // The sequencer's OWN declared resources — only its capability-injected
+  mixinRefs?: import("../mixin/types").MixinRef[],
+  // The sequencer's OWN declared resources — only its mixin-injected
   // resources (a sequencer has no direct `resources` config field). Captured
   // once at the `sequencer()` entry point, before any child resources merge
   // into `accumulatedResources`, and threaded unchanged through every rebuild.
@@ -1235,7 +1235,7 @@ function createSequencer<
     ),
     declaredResources: accumulatedResources,
     ownDeclaredResources,
-    resolvedCapabilities: capabilityRefs,
+    resolvedMixins: mixinRefs,
     hookOwner,
     // A chain-level rescue handler is a child like any other — it runs as a real
     // block and may itself contain a board. It is listed here rather than in
@@ -1294,7 +1294,7 @@ function createSequencer<
       newOutputSchema,
       newInputSchema ?? resolvedInputSchema,
       mergeFrom(...children),
-      capabilityRefs,
+      mixinRefs,
       ownDeclaredResources,
       [...childBlocks, ...children]
     );
@@ -2111,7 +2111,7 @@ function createSequencer<
       // cleanup drain, say), so it is listed among the children like every
       // other — and `handlers` REPLACES the installed set, so a replaced
       // handler disappears from the walkable graph by not being passed.
-      return createSequencer<TInput, TOutput, TStateSchema>(config, operations, handlers, lastOutputSchema, resolvedInputSchema, rescueResources, capabilityRefs, ownDeclaredResources, childBlocks, definition.hookOwner ?? definition);
+      return createSequencer<TInput, TOutput, TStateSchema>(config, operations, handlers, lastOutputSchema, resolvedInputSchema, rescueResources, mixinRefs, ownDeclaredResources, childBlocks, definition.hookOwner ?? definition);
     },
 
     branch<TBranches extends Record<string, BranchArm<TOutput>>>(
@@ -2530,7 +2530,7 @@ function createSequencer<
         lastOutputSchema,
         undefined,
         accumulatedResources,
-        capabilityRefs,
+        mixinRefs,
         ownDeclaredResources,
         childBlocks,
         definition.hookOwner ?? definition
@@ -2574,30 +2574,30 @@ export function sequencer<
 >(
   config: SequencerConfig<TInputSchema, TInput, TStateSchema, TFlowConfigSchema>
 ): SequencerDefinition<TInput, TInput, TStateSchema, TFlowConfigSchema> {
-  const { declaredResources, resolvedCapabilities, stateSchema: ownStateSchema, mergedSurface } =
-    resolveCapabilities(config, "sequencer");
+  const { declaredResources, resolvedMixins, stateSchema: ownStateSchema, mergedSurface } =
+    resolveMixins(config, "sequencer");
 
-  // FIX-914 PR2: `resolveCapabilities` already merged any capability-
+  // FIX-914 PR2: `resolveMixins` already merged any mixin-
   // contributed own state (`ctx.self`) with the sequencer's own `stateSchema`
-  // declaration. Runtime-only — sequencer capabilities aren't statically typed
-  // (see `SequencerCtx`'s hardcoded `TCapabilities = {}`), so this doesn't
+  // declaration. Runtime-only — sequencer mixins aren't statically typed
+  // (see `SequencerCtx`'s hardcoded `TMixinFns = {}`), so this doesn't
   // affect the `TStateSchema` generic.
-  const capabilityRequirement = mergedSurface?.sequencerStateSchema;
+  const mixinRequirement = mergedSurface?.sequencerStateSchema;
   // With no own stateSchema the requirement lands on an empty object, so a
   // required field joins as optional like a child's would.
   const stateSchema =
-    capabilityRequirement === undefined
+    mixinRequirement === undefined
       ? ownStateSchema
       : absorbSequencerStateRequirement(
           ownStateSchema ?? z.object({}),
-          capabilityRequirement,
+          mixinRequirement,
           config.name,
-          "its capabilities"
+          "its mixins"
         );
   const effectiveConfig = { ...config, stateSchema };
 
   // A sequencer has no direct `resources` config field — its OWN declarations
-  // are exactly its capability-injected resources, which `resolveCapabilities`
+  // are exactly its mixin-injected resources, which `resolveMixins`
   // returns here before any child resources merge in. Capture this as the
   // sequencer's `ownDeclaredResources` (FIX-688): identical to the initial
   // accumulator, but it stays fixed as children bubble into the accumulator.
@@ -2608,7 +2608,7 @@ export function sequencer<
     config.inputSchema,
     config.inputSchema,
     declaredResources,
-    resolvedCapabilities,
+    resolvedMixins,
     declaredResources
   );
 }

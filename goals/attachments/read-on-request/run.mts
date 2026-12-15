@@ -1,16 +1,16 @@
 /**
- * Goal check, FIX-2636: in a flow that installs the attachments capability, a
+ * Goal check, FIX-2636: in a flow that installs the attachments mixin, a
  * person asks about any document their session was sent, however many turns
  * back, and the model reads it on request through the one resolver; no call
  * carries an earlier turn's document text unless the model read it in that
- * turn. A flow without the capability keeps FIX-2517 D1's window. See goal.md.
+ * turn. A flow without the mixin keeps FIX-2517 D1's window. See goal.md.
  *
  *   Server A: `host.mts`, a local server on on-disk SQLite. Session A on
- *             `with-capability`: turn 1 sends a PDF (doc 1), turn 2 a `.md`
+ *             `with-mixin`: turn 1 sends a PDF (doc 1), turn 2 a `.md`
  *             (doc 2) and four small files, turn 3 a `.csv` (doc 3) and four
  *             more, each with a fresh code word. Turns 4 to 7: turn 5 asks
  *             about doc 2, which the scripted model reads by the id its
- *             history line names. Session B on `without-capability`: the
+ *             history line names. Session B on `without-mixin`: the
  *             three documents, then a fourth turn. The server is crashed.
  *   Server B: the same store. Turn 8 asks about doc 1 by the name the person
  *             uses; its turn has left the three-turn window and ten newer
@@ -48,10 +48,10 @@ import {
 } from "../../lib/index.mts";
 
 const CONTROLS: Record<string, ModulePatch[]> = {
-  // The capability installed, its history rule off: FIX-2517 D1's window.
+  // The mixin installed, its history rule off: FIX-2517 D1's window.
   resend: [
     {
-      module: "packages/core/src/helpers/attachments-capability.ts",
+      module: "packages/core/src/helpers/attachments-mixin.ts",
       from: String.raw`history: \{ history: \{ earlierDocuments: "named" \} \}`,
       to: 'history: { history: { earlierDocuments: "window" } }',
     },
@@ -67,7 +67,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   // The tool takes an id only.
   "id-only": [
     {
-      module: "packages/core/src/helpers/attachments-capability.ts",
+      module: "packages/core/src/helpers/attachments-mixin.ts",
       from: String.raw`\} else if \(input\.name !== undefined && input\.name !== ""\) \{`,
       to: "} else if (false) {",
     },
@@ -183,7 +183,7 @@ await runGoal(async (failures, tell) => {
       if (status !== "completed") throw new Error(`setup: "${message}" ended ${status}`);
     };
 
-    const a = await docs("with-capability");
+    const a = await docs("with-mixin");
     const sessionA = (await a.handle.createSession()).id;
     const fillers = async (batch: string) => {
       const out: FileContent[] = [];
@@ -198,7 +198,7 @@ await runGoal(async (failures, tell) => {
     await turn(a.handle, sessionA, "A6 ok");
     await turn(a.handle, sessionA, "A7 ok");
 
-    const b = await docs("without-capability");
+    const b = await docs("without-mixin");
     const sessionB = (await b.handle.createSession()).id;
     await turn(b.handle, sessionB, "B1 here is the Q3 report", [b.doc1]);
     await turn(b.handle, sessionB, "B2 and the plan", [b.doc2]);
@@ -207,7 +207,7 @@ await runGoal(async (failures, tell) => {
 
     // --- The crash, and Server B on the same store -------------------------------
     host = await crashAndRestart(host.child, serve);
-    const after = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") }).flow("with-capability");
+    const after = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") }).flow("with-mixin");
     const ask8 = "ASK Q3-Report.pdf";
     await turn(after, sessionA, ask8);
     const doc1Id = parseBlobRef(a.doc1.data)!;
@@ -273,10 +273,10 @@ await runGoal(async (failures, tell) => {
       failures.push(`other-session: reading doc 1's id from another session answered ${JSON.stringify(otherResults.slice(0, 200))}`);
     }
 
-    // without: the flow without the capability keeps the window.
+    // without: the flow without the mixin keeps the window.
     const b4 = tell.over("without · B4's calls", callsOf(calls, "B4 thanks"));
     const b4Words = hasWord(shown(b4[0] ?? []));
-    if (b4Words.length !== 3) failures.push(`without: turn 4 without the capability carries ${b4Words.length} of 3 code words`);
+    if (b4Words.length !== 3) failures.push(`without: turn 4 without the mixin carries ${b4Words.length} of 3 code words`);
 
     if (CONTROL !== "") assertPatched(PATCHES, REPO_ROOT, MARK);
     return {
@@ -285,7 +285,7 @@ await runGoal(async (failures, tell) => {
         `SIGKILL and restart on SQLite; turn 8 read doc 1 by name (${t8.length} calls), turn 5 read doc 2 by id; ` +
         `turns 4-7 (${quiet.length} calls) carry no other document text; ${outputs.length} tool_output items and ` +
         `${listed.length} list entries (each under 2 KB) hold no code word; another session's id answers ` +
-        `"not in this conversation"; without the capability turn 4 carries ${b4Words.length} of 3 words`,
+        `"not in this conversation"; without the mixin turn 4 carries ${b4Words.length} of 3 words`,
     };
   } finally {
     host?.stop("SIGKILL");

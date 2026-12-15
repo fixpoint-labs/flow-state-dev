@@ -5,7 +5,7 @@
  * once it's sent, so the form shows where each model's calls would go and
  * won't take one that can't go anywhere. A save names only the settings it
  * changed (`settingsPatch`), because a whole `settings` would wipe the ones the
- * page never sees (Lead's delegates and capabilities). A teammate has no coding
+ * page never sees (Lead's delegates and mixins). A teammate has no coding
  * harness of its own: the lab's default is the one default, so neither form
  * offers one, and the composer's "Code with" starts on the lab's. Each case
  * fails if a route or reason stops showing, an unreachable model can be

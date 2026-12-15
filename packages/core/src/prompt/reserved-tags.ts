@@ -43,7 +43,7 @@ const VALID_TAG_NAME = /^[a-z][a-z0-9-]*$/;
  *
  * @param normalizedName  The post-normalization tag name to check.
  * @param source          Optional human-readable source (e.g. "user config",
- *                        capability name) for the error message.
+ *                        mixin name) for the error message.
  *
  * @example
  * validateTagName("documents") // ok

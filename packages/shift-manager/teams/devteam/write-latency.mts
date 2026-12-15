@@ -13,7 +13,7 @@
  * Nothing outside `goals/` uses it.
  */
 
-type Adapter = { capabilities?: unknown; resolve(...args: unknown[]): Promise<Record<string, unknown>> };
+type Adapter = { mixins?: unknown; resolve(...args: unknown[]): Promise<Record<string, unknown>> };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

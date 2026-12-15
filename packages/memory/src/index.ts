@@ -212,7 +212,7 @@ export type {
 // Layer 3: Unified memory system factory
 // ---------------------------------------------------------------------------
 
-export { system, DEFAULT_DIGEST_CONFIG, MEMORY_CAPABILITY_PRESETS } from './memory-system'
+export { system, DEFAULT_DIGEST_CONFIG, MEMORY_MIXIN_PRESETS } from './memory-system'
 export type {
   MemorySystemConfig,
   MemorySystem,
@@ -224,7 +224,7 @@ export type {
   SemanticMemoryConfig,
   RelationsConfig,
   DigestSystemConfig,
-  MemoryCapabilityPreset,
+  MemoryMixinPreset,
 } from './memory-system'
 
 // The capture evaluator: memory's one question and the helper that builds
@@ -233,15 +233,15 @@ export { captureEvaluator, captureQuestions } from './capture-evaluator'
 export type { CaptureEvaluatorBlock, CaptureQuestions, CaptureChoice } from './capture-evaluator'
 
 // ---------------------------------------------------------------------------
-// Layer 3: Composed memory capability factory
+// Layer 3: Composed memory mixin factory
 // ---------------------------------------------------------------------------
 
-export { createMemoryCapability } from './memory-capability'
+export { createMemoryMixin } from './memory-mixin'
 export type {
-  CreateMemoryCapabilityOptions,
-  MemoryCapability,
-  MemoryCapabilityResources,
-} from './memory-capability'
+  CreateMemoryMixinOptions,
+  MemoryMixin,
+  MemoryMixinResources,
+} from './memory-mixin'
 
 // ---------------------------------------------------------------------------
 // Layer 3: Agent-invocable recall tool (FIX-409)
@@ -315,22 +315,22 @@ export {
 export type { UnifiedObservations, ConsolidationOutput, PruneOutput } from './memory-system-blocks'
 
 // ---------------------------------------------------------------------------
-// Capabilities — defineCapability() surfaces for each memory tier
+// Mixins — defineMixin() surfaces for each memory tier
 // ---------------------------------------------------------------------------
 
 export {
-  createWorkingMemoryCapability,
-  workingMemoryCapability,
-  createEpisodicMemoryCapability,
-  episodicMemoryCapability,
-  createSemanticMemoryCapability,
-  semanticMemoryCapability,
-  createDigestMemoryCapability,
-  digestMemoryCapability,
-} from './capabilities'
+  createWorkingMemoryMixin,
+  workingMemoryMixin,
+  createEpisodicMemoryMixin,
+  episodicMemoryMixin,
+  createSemanticMemoryMixin,
+  semanticMemoryMixin,
+  createDigestMemoryMixin,
+  digestMemoryMixin,
+} from './mixins'
 export type {
-  EpisodicMemoryCapabilityConfig,
-  SemanticMemoryCapabilityConfig,
-  DigestMemoryCapabilityConfig,
+  EpisodicMemoryMixinConfig,
+  SemanticMemoryMixinConfig,
+  DigestMemoryMixinConfig,
   AddSemanticFactInput,
-} from './capabilities'
+} from './mixins'

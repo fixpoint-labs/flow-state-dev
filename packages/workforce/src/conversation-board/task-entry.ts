@@ -49,7 +49,7 @@
  *   entry holds the session's reply line while it runs, so a piece's notice
  *   waits for the turn to end.
  */
-import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
+import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, TaskDispatchInput } from "@flow-state-dev/core/types";
 import { currentWorkerClaim, taskLedgers, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import {
@@ -323,7 +323,7 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
     name: `${name}-tasks`,
     resolve: conversationLedgers,
     // A step's own session reads the plan ledger its flow's planning declares (FIX-2082 D2).
-    uses: [defineCapability({ name: `${name}-ledgers`, resources: { ...conversationLedgerResources, ...routedSessionResources } })],
+    uses: [defineMixin({ name: `${name}-ledgers`, resources: { ...conversationLedgerResources, ...routedSessionResources } })],
     // The turn keeps the worker's skill state on the session, the same shape
     // for every task, and each task runs in a session of its own.
     allowSessionState: true,

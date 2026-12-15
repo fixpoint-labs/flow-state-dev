@@ -275,7 +275,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
 
   /**
    * The session whose board this ref reads, on a session-scoped ledger (the running one, or the
-   * one `ctx.cap.<name>.at` named); absent elsewhere. A board's dispatch carries it.
+   * one `ctx.fns.<name>.at` named); absent elsewhere. A board's dispatch carries it.
    */
   readonly session?: string;
 

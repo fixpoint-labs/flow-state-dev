@@ -16,10 +16,10 @@
  * on its request record: a host writes a record through its own route
  * ({@link mcpCredentialProblem} checks the value), and the one reader of the
  * value is the shared resolution that connects a run's or a worker's servers
- * (`projectMcpTools`, `projectMcpCapability`), on the server.
+ * (`projectMcpTools`, `projectMcpMixin`), on the server.
  *
  * Held by the block a coding run asks its tools from, and by a worker's model
- * block when it carries `projectMcpCapability` ({@link mcpCredentialsCapability}).
+ * block when it carries `projectMcpMixin` ({@link mcpCredentialsMixin}).
  * The collection is not `llmReadable`, so no resource tool lists or reads it.
  *
  * This key prefix is a public surface: moving it loses every stored key.
@@ -39,7 +39,7 @@
  * carries a value.
  */
 
-import { defineCapability, defineResourceCollection } from "@flow-state-dev/core";
+import { defineMixin, defineResourceCollection } from "@flow-state-dev/core";
 import { guardSecretRoute, resolveSharedUserCellKey, type SecretRouteGuard } from "@flow-state-dev/engine/host";
 import type { InboundTransportAdapter, InboundTransportHost } from "@flow-state-dev/engine/host";
 import { z } from "zod";
@@ -82,7 +82,7 @@ export function defineMcpCredentialsCollection() {
 }
 
 /** The keys collection, for the block a coding run's tools are resolved on. */
-export const mcpCredentialsCapability = defineCapability({
+export const mcpCredentialsMixin = defineMixin({
   name: "mcp-credentials",
   resources: { [MCP_CREDENTIALS_RESOURCE]: MCP_CREDENTIALS_COLLECTION }
 });

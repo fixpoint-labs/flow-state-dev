@@ -30,8 +30,8 @@
  *   told by the tool's answer instead.
  */
 import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
-import { type CapabilityRef } from "@flow-state-dev/core";
-import { getBaseCapability } from "@flow-state-dev/core/capability";
+import { type MixinRef } from "@flow-state-dev/core";
+import { getBaseMixin } from "@flow-state-dev/core/mixin";
 import { type BlockContext, type DispatchOutcome, type DispatchRefusal, type ResourceRef } from "@flow-state-dev/core/types";
 import { requestHostOf, dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { decideTake, hasEnded, nextResendAt, NOTICE_DUE_MS } from "@flow-state-dev/orchestration/internal";
@@ -93,12 +93,12 @@ function flowCarriesPass(flow: unknown): boolean {
   return (flow as { internal?: { actions?: Record<string, unknown> } } | undefined)?.internal?.actions?.[DISPATCH_ENTRY] !== undefined;
 }
 
-type WalkedBlock = { childBlocks?: readonly unknown[]; staticTools?: readonly unknown[]; config?: { __resolvedCapabilities?: readonly CapabilityRef[] } };
+type WalkedBlock = { childBlocks?: readonly unknown[]; staticTools?: readonly unknown[]; config?: { __resolvedMixins?: readonly MixinRef[] } };
 
 /**
- * Whether a block reachable from `flow`'s entries uses the capability that
+ * Whether a block reachable from `flow`'s entries uses the mixin that
  * offers `sendMessage`: through composition or a generator's static tools,
- * read off each block's static `uses`. A capability a dynamic `uses` resolver
+ * read off each block's static `uses`. A mixin a dynamic `uses` resolver
  * returns is known only at request time, and isn't seen.
  */
 function offersSendMessage(flow: unknown): boolean {
@@ -111,8 +111,8 @@ function offersSendMessage(flow: unknown): boolean {
     const block = queue.pop() as WalkedBlock | undefined;
     if (block == null || seen.has(block)) continue;
     seen.add(block);
-    for (const ref of block.config?.__resolvedCapabilities ?? []) {
-      if ((getBaseCapability(ref) as unknown as Record<symbol, unknown>)[SENDS_MESSAGES_MARK] === true) return true;
+    for (const ref of block.config?.__resolvedMixins ?? []) {
+      if ((getBaseMixin(ref) as unknown as Record<symbol, unknown>)[SENDS_MESSAGES_MARK] === true) return true;
     }
     queue.push(...(block.childBlocks ?? []), ...(block.staticTools ?? []));
   }

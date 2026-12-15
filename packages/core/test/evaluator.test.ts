@@ -14,7 +14,7 @@ import type { BlockContext } from "../src/types/block";
 import type { EvaluationModel } from "../src/types/evaluation";
 import type { GeneratorModel, ModelResolver } from "../src/types/model";
 import { selectModel } from "../src/models/selectModel";
-import { defineCapability } from "../src/capability/define-capability";
+import { defineMixin } from "../src/mixin/define-mixin";
 import { defineResource } from "../src/types/resource";
 import { createMockContext, runForTest } from "./helpers";
 
@@ -136,10 +136,10 @@ describe("evaluator — the model fence (BR-10, BR-12)", () => {
   });
 });
 
-describe("evaluator — capabilities", () => {
-  it("refuses a capability that supplies a model, while one that supplies resources installs", () => {
+describe("evaluator — mixins", () => {
+  it("refuses a mixin that supplies a model, while one that supplies resources installs", () => {
     const { model } = mockEvaluationModel({});
-    const modelCap = defineCapability({
+    const modelCap = defineMixin({
       name: "picks-a-model",
       presets: { default: ["core"], core: { model: "openai/gpt-5.4-mini" } },
     });
@@ -148,7 +148,7 @@ describe("evaluator — capabilities", () => {
     ).toThrow(/declares model.*only valid on generator/);
 
     const notes = defineResource({ scope: "session", stateSchema: z.object({ n: z.number() }) });
-    const resourceCap = defineCapability({ name: "notes-cap", resources: { notes } });
+    const resourceCap = defineMixin({ name: "notes-cap", resources: { notes } });
     const block = evaluator({ name: "triage", model, questions: ticketQuestions, uses: [resourceCap] });
     expect(Object.keys(block.declaredResources ?? {})).toEqual(["notes"]);
   });

@@ -15,7 +15,7 @@ No approved-spec names are used; every surface here is built.
 | A2 | Recall "pulls in nearby facts and edges from the graph". | Graph expansion adds edges only, never facts. Up to 10 edges, depth 2, and only when the query names an endpoint. | `src/tools/strategies/graph-expand.ts:25-31,41-47,92-103`; `src/tools/strategies/llm-filter-strategy.ts:283-295` |
 | A3 | "a relevant fact two hops away surfaces even when its wording doesn't match the query." | What surfaces is an edge (rendered `<from> <type> <to>`), found by name match of an endpoint against the query, within 2 hops. | `src/tools/strategies/graph-expand.ts:41-47`; `src/tools/types.ts:60-70` |
 | A4 | `maxEdges` is "a cap" (no behavior stated). | Over the cap, superseded (closed) edges are dropped first, oldest first; then active edges by lowest confidence, ties oldest first. The edge just added is never dropped. | `packages/core/src/graph/resource-edges.ts:67-112`; `test/relations.spec.ts` ("caps the active edge set at maxEdges") |
-| A5 | Handler helpers listed as `ctx.cap.memory.connections / relate / egoGraph`. | Correct names. `connections` is exactly 1 hop and takes no `depth`. | `src/memory-capability.ts:290-305`; `test/tools/connect-tool.test.ts` ("connections returns ONLY the direct (1-hop) neighbour edges") |
+| A5 | Handler helpers listed as `ctx.fns.memory.connections / relate / egoGraph`. | Correct names. `connections` is exactly 1 hop and takes no `depth`. | `src/memory-mixin.ts:290-305`; `test/tools/connect-tool.test.ts` ("connections returns ONLY the direct (1-hop) neighbour edges") |
 
 ## B. What it is and when it is worth it
 
@@ -26,11 +26,11 @@ No approved-spec names are used; every surface here is built.
 
 ## C. Turning it on
 
-- C1. Set `semantic.relations` on `system()` (or `createMemoryCapability()`): `true` for defaults, or `{ vocabulary?, maxEdges?, createImplicitEntities? }`. `src/memory-system.ts:251-295`; `test/capabilities.test.ts:785-795` (createMemoryCapability with `semantic: { relations: true }`).
-- C2. Requires semantic, which requires episodic. Setting `semantic` without `episodic` throws `"Semantic memory requires episodic memory to be configured"`. `relations` cannot be set without `semantic`. `src/memory-capability.ts:155-157,174-177`.
+- C1. Set `semantic.relations` on `system()` (or `createMemoryMixin()`): `true` for defaults, or `{ vocabulary?, maxEdges?, createImplicitEntities? }`. `src/memory-system.ts:251-295`; `test/mixins.test.ts:785-795` (createMemoryMixin with `semantic: { relations: true }`).
+- C2. Requires semantic, which requires episodic. Setting `semantic` without `episodic` throws `"Semantic memory requires episodic memory to be configured"`. `relations` cannot be set without `semantic`. `src/memory-mixin.ts:155-157,174-177`.
 - C3. Defaults: `vocabulary` unset (free-text types), `maxEdges` unset (no cap), `createImplicitEntities: false`. `src/internal/config.ts:100-114`.
 - C4. `import { system } from "@flow-state-dev/memory"` is the import used in the example; `RelationsConfig` is exported from the package root. `src/index.ts:226`.
-- C5. Turning relations on installs the `memory/connect` tool in the capability's default-on preset set: defaults become `['digest', 'working', 'recall', 'connect']`. `cap.preset` `connect` is an empty no-op when relations is off. `src/memory-capability.ts:361-376`; `test/capabilities.test.ts:778-803`.
+- C5. Turning relations on installs the `memory/connect` tool in the mixin's default-on preset set: defaults become `['digest', 'working', 'recall', 'connect']`. `cap.preset` `connect` is an empty no-op when relations is off. `src/memory-mixin.ts:361-376`; `test/mixins.test.ts:778-803`.
 - C6. `mem.tool.connect()` returns the connect block; present only when relations is on. `src/memory-system.ts:654-660,909-911`.
 
 ## D. What gets stored (four questions per stored part)
@@ -39,7 +39,7 @@ Stored part 1: **edges** (the typed links).
 
 - Edge fields: `id` (assigned), `from`, `to`, `type`, `confidence` (0 to 1), `validFrom`, `validUntil` (`null` = still true), `source` (episode ids), `createdAt`. `apps/docs/docs/resources/edges.md` "The edge shape"; `test/relations.spec.ts` seeded edges.
 - **Who owns it:** the semantic memory resource (`semanticMemory`). Edges are an `edges: Edge[]` field inside that resource's own state, with no new storage key. `src/semantic-memory.ts:68-81`; `packages/core/src/graph/resource-edges.ts:1-12`. The consolidation step writes them; nothing in a flow's own code needs to.
-- **Who can see it:** whoever can see the semantic resource, which is the user for scope `user` and the whole org for scope `org`. Semantic scope defaults to the episodic scope, else `user`. `src/memory-capability.ts:171-177` (semanticConfig scope); `src/internal/config.ts:174-179`; `src/semantic-memory.ts:68-81` (`scope: 'user' | 'org'`). The model sees them only through `memory/connect` and recall. Handlers see them through `ctx.cap.memory.connections / relate / egoGraph`. `src/memory-capability.ts:290-318`.
+- **Who can see it:** whoever can see the semantic resource, which is the user for scope `user` and the whole org for scope `org`. Semantic scope defaults to the episodic scope, else `user`. `src/memory-mixin.ts:171-177` (semanticConfig scope); `src/internal/config.ts:174-179`; `src/semantic-memory.ts:68-81` (`scope: 'user' | 'org'`). The model sees them only through `memory/connect` and recall. Handlers see them through `ctx.fns.memory.connections / relate / egoGraph`. `src/memory-mixin.ts:290-318`.
 - **Where it is stored:** inside the semantic resource's state, so it lives wherever the app's store keeps resource state (in memory by default, SQLite/Postgres when configured). `packages/core/src/graph/resource-edges.ts:1-12`. Isolation across flows follows the semantic tier's `flowIsolation` setting. `src/memory-system.ts:272-277`.
 - **How many exist:** one per active relationship per pair and type; a duplicate `new` for the same from, to, type counts as a reinforce, so one active edge. Superseded edges stay as history until a cap or the janitor removes them. Unbounded unless `maxEdges` is set. `test/relations.spec.ts` ("dedups a duplicate new edge into a reinforcement"); `src/memory-system-blocks.ts:299-311`; `src/internal/config.ts:112`.
 
@@ -75,12 +75,12 @@ Stored part 2: **the relation vocabulary** (config, not stored data).
 - F6. Traversal (`memory/connect`, `connections`, `relate`, `egoGraph`) walks only edges active now (no `validUntil` in the past) unless `opts.at` is given, and follows edges in both directions by default. Superseded edges are therefore invisible to the connect tool but stay stored. Depth is clamped to 6. `packages/core/src/graph/traverse.ts:15-25,30-52,62-66`. Note: graph-expanded recall (F7) reads `edgeApi.all()` with no `at`, so it can surface superseded edges; the page should not promise otherwise. `src/tools/strategies/llm-filter-strategy.ts:287`.
 - F7. **Graph-expanded recall.** When the agent calls `memory/recall`, if relations is on and any edge exists, edges whose endpoint is named in the query are added as candidates (ego graph, depth 2, at most 10 edges, skipping ones already in the set). The literal subject `user` never triggers expansion. A name must match a whole word of the query, at least 2 characters; multi-word names match as a phrase. `src/tools/strategies/graph-expand.ts:25-31,41-47,80-103`; `src/tools/strategies/llm-filter-strategy.ts:283-295`; `test/tools/graph-expand.test.ts`.
 - F8. With relations off, recall's candidate set is unchanged. `test/tools/graph-expand.test.ts` (header: "byte-identical candidate set").
-- F9. **Capability helpers** for handlers, on `ctx.cap.memory`:
+- F9. **Mixin helpers** for handlers, on `ctx.fns.memory`:
   - `connections(entity, opts?)` returns the direct (1-hop) edges, `Edge[]`. `[]` when off.
   - `relate(from, to, opts?)` returns the shortest-path `Edge[]`, or `null` when unreachable or off.
   - `egoGraph(entity, opts?)` returns `{ nodes, edges }`. `{ nodes: [], edges: [] }` when off.
   - Names are canonicalized (trim, lowercase). `opts` is `TraversalOpts`: `depth` (default 2, max 6), `direction` (`out`, `in`, `both`; default `both`), `relationTypes`, `at`.
-  `src/memory-capability.ts:290-318`; `packages/core/src/graph/traverse.ts:15-25`; `test/tools/connect-tool.test.ts` ("memory capability relation helpers").
+  `src/memory-mixin.ts:290-318`; `packages/core/src/graph/traverse.ts:15-25`; `test/tools/connect-tool.test.ts` ("memory mixin relation helpers").
 
 ## G. Cost
 
@@ -119,8 +119,8 @@ The research-agent scenario the existing page uses is a trading lab with NVDA, a
 Runnable snippets that type-check against the exported surface:
 
 - `system({ model: "openai/gpt-6-luna", episodic: true, semantic: { relations: { vocabulary: [...] } } })`. `working` is required by `MemorySystemConfig` (pass `true`); the example sets it. `test/relations.spec.ts` "system() wiring" calls `system` with `working: true, episodic: true, semantic: { relations: true }`; `README.md:105-110`.
-- `generator({ uses: [mem] })` installs `memory/recall` and, with relations on, `memory/connect`. `test/capabilities.test.ts:785-795`.
-- In a handler: `ctx.cap.memory.relate("nvda", "taiwan")` returns edges or `null`. `src/memory-capability.ts:300-305`.
+- `generator({ uses: [mem] })` installs `memory/recall` and, with relations on, `memory/connect`. `test/mixins.test.ts:785-795`.
+- In a handler: `ctx.fns.memory.relate("nvda", "taiwan")` returns edges or `null`. `src/memory-mixin.ts:300-305`.
 
 ## L. Notes for pass 5
 

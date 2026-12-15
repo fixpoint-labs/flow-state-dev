@@ -115,8 +115,8 @@ A board is the example used throughout:
 export const work = taskBoard<WorkInput, WorkResult>({ name: "work", backing: "resource" });
 
 // A flow installs it on a block, and the block uses it typed by name.
-const em = generator({ name: "em", uses: [work.capability], /* … */ });
-await ctx.cap.work.createTask({ input });
+const em = generator({ name: "em", uses: [work.mixin], /* … */ });
+await ctx.fns.work.createTask({ input });
 ```
 
 * **Who owns it:** the installation's registry. The module that calls `taskBoard` is where it's written, not who may use it.
@@ -150,7 +150,7 @@ A block reaches its own resources without naming anything: those of the session 
 
 ```ts
 // the work board in this session
-await ctx.cap.work.createTask({ input: { goal: "Add CSV export" }, assignee: "coder" });
+await ctx.fns.work.createTask({ input: { goal: "Add CSV export" }, assignee: "coder" });
 ```
 
 Every operation that goes over a whole resource acts on this session's unless the block names another: listing it, counting it, claiming the next task from it, and hearing about its changes. Nothing goes over every session's resources as a side effect.
@@ -163,13 +163,13 @@ A block reaches another session's resources by naming the session. This works th
 ctx.resources.notes                              // my session's notes
 ctx.resources.at({ session: launchChatId }).notes // the launch chat's notes, by name
 
-// A board is reached the same way, through its own capability: .at() returns
+// A board is reached the same way, through its own mixin: .at() returns
 // the same typed task API (create, get, list, the full collection) on that session's board.
-const launch = ctx.cap.work.at({ session: launchChatId });
+const launch = ctx.fns.work.at({ session: launchChatId });
 const row = await launch.getTask(taskId);
 ```
 
-`ctx.cap.work.at({ session })` adds nothing to the reach. It resolves the board through `ctx.resources.at({ session })` and wraps the board it gets. Only a board stored per session (a durable, resource-backed one) offers `.at`; a board that lives in one run has nothing in another session to reach. So rule 5 is a promise about resources in general, and the next feature that needs another session's data uses the same call instead of building its own way around.
+`ctx.fns.work.at({ session })` adds nothing to the reach. It resolves the board through `ctx.resources.at({ session })` and wraps the board it gets. Only a board stored per session (a durable, resource-backed one) offers `.at`; a board that lives in one run has nothing in another session to reach. So rule 5 is a promise about resources in general, and the next feature that needs another session's data uses the same call instead of building its own way around.
 
 The server checks one thing: the named session has the same owner as this request, meaning the same user, the same org and the same tenant, each compared against what the session record stores. Session ids are chosen by callers, so the id proves nothing by itself. A session that fails the check gets nothing, in the same way as one that doesn't exist, so a caller can't learn which ids are taken. That includes Alice's own session in another org: it is answered as missing, not refused. No other permission is involved. Within one owner, reaching another session is always allowed. A child run inherits the org and tenant of the request that started it.
 
@@ -193,7 +193,7 @@ The spec for this check needs a refusal test for each way it can fail: another u
 A session may write to another session's resources the same way it writes to its own:
 
 ```ts
-const theirs = ctx.cap.work.at({ session: launchChatId });
+const theirs = ctx.fns.work.at({ session: launchChatId });
 await theirs.createTask({ input: { goal: "Write the release note" }, assignee: "writer" });
 ```
 
@@ -219,7 +219,7 @@ A child carries two things: the id of the session that started it, and the work 
 
 ```ts
 // In the CSV task session, on the coder flow
-const filedOn = ctx.cap.work.at({ session: ctx.task.session });
+const filedOn = ctx.fns.work.at({ session: ctx.task.session });
 ```
 
 The two usually match, but not always. A workstream's lead session is opened once and then takes tasks routed to it from several conversations. Its parent is the session that opened it, while each task it works sits on the board of the conversation that routed it. So "which board is my task on" is answered by the task, every time, and "who started me" by the parent.
@@ -250,7 +250,7 @@ Some screens need everything at once: an Inbox of everything waiting on Alice, o
 A screen asks that question through a **view**, as [Reading, Writing and Installing](reading-writing-installing.md#views) defines it: a read-only question the server answers fresh, here at user scope, with no session opened. That doc's board is exactly this case. This section adds only what the view's block calls to get its rows, a read of a definition in all of the owner's sessions in one call:
 
 ```ts
-const open = await ctx.cap.work.acrossSessions().listTasks({ status: "open" });
+const open = await ctx.fns.work.acrossSessions().listTasks({ status: "open" });
 // each row comes back with the session it belongs to
 ```
 
@@ -275,9 +275,9 @@ Today each cross-session view builds its own path. Shift Manager reads the user'
 Alice asks em, in the launch chat, to add CSV export.
 
 1. **Alice posts in the launch chat.** Her request runs as Alice, in the launch chat.
-2. **em files a task.** `ctx.cap.work.createTask(...)` writes to the launch chat's own work board.
+2. **em files a task.** `ctx.fns.work.createTask(...)` writes to the launch chat's own work board.
 3. **The board hands the task to coder.** The engine starts the CSV task session on the coder flow, as a child of the launch chat. It is given the launch chat's id and the task.
-4. **coder reads its task.** The task names its board: `ctx.cap.work.at({ session: ctx.task.session }).getTask(taskId)`. The server checks that the launch chat is Alice's, and it is.
+4. **coder reads its task.** The task names its board: `ctx.fns.work.at({ session: ctx.task.session }).getTask(taskId)`. The server checks that the launch chat is Alice's, and it is.
 5. **coder splits the work.** It files two pieces on its own work board, in the CSV task session. A task filed while working another task is its sub-task, so these two are sub-tasks of the CSV task.
 6. **Alice opens her task view.** It reads the work board across all her sessions in one query: the CSV task on the launch chat's board, and its two sub-tasks on the task session's board, all running.
 7. **The sub-tasks finish, and then coder finishes.** It settles its task on the launch chat's board. The claim checks that this session holds the task. The CSV task session's request records the settle.
@@ -309,19 +309,19 @@ Bob never appears. Even if coder were handed the id of one of Bob's sessions, bo
 | Instance | One realization of a definition | Matches "definition" | Programming | Already used for flow instances |
 | Namespace | A space names live in | Says why it exists | Programming | Describes the space, not the data |
 
-**Decided: no noun** (owner, 2026-11-28). The draft recommended copy; readers took it to mean data gets copied, the risk the table names. So docs and prose use the possessive: "the launch chat's work board", "another session's resources", "this session's `notes`". Nothing in the API needs the noun: `ctx.cap.work` and `{ session }` say it. `docs/contributing/glossary.mjs` retires "copy" in this sense.
+**Decided: no noun** (owner, 2026-11-28). The draft recommended copy; readers took it to mean data gets copied, the risk the table names. So docs and prose use the possessive: "the launch chat's work board", "another session's resources", "this session's `notes`". Nothing in the API needs the noun: `ctx.fns.work` and `{ session }` say it. `docs/contributing/glossary.mjs` retires "copy" in this sense.
 
 ### How to reach a board, and another session's resources
 
 | Shape | Example | Fits | Risk |
 | -- | -- | -- | -- |
-| Reach on every resource, boards through their capability | `ctx.resources.at({ session }).notes`, `ctx.cap.work.at({ session })` | One rule for all per-session data; boards get a friendly API on top | Two spellings for a session's board, the raw resource and the wrapper |
-| A board-only lookup | `ctx.cap.work.at({ session })` and nothing else | Small surface | Every other resource needs its own way across, the pattern this doc ends |
+| Reach on every resource, boards through their mixin | `ctx.resources.at({ session }).notes`, `ctx.fns.work.at({ session })` | One rule for all per-session data; boards get a friendly API on top | Two spellings for a session's board, the raw resource and the wrapper |
+| A board-only lookup | `ctx.fns.work.at({ session })` and nothing else | Small surface | Every other resource needs its own way across, the pattern this doc ends |
 | A sessions handle | `ctx.sessions.get(id).boards("work")` | One place for everything about a session | A second way to reach the same board |
 
 The sessions handle exists today: a block can ask the engine about its user's other sessions, meaning their flow, the state fields their flow marks readable, their history, and a list of them. It reaches no resources.
 
-**Decided: reach on every resource, with a board reached through its own capability.** `ctx.cap.work` is typed by the board's name and its task shape, so a typo fails when the app is built, and `.at({ session })` and `.acrossSessions()` extend it. A `boards(ctx, name)` helper was weighed and held back: it would be a second way to use a board that already has one. It comes back only if a real caller has to pick a board by name at run time, such as a generic admin screen. The raw resource is there for code that needs the rows as stored. The sessions handle stays for what isn't a resource.
+**Decided: reach on every resource, with a board reached through its own mixin.** `ctx.fns.work` is typed by the board's name and its task shape, so a typo fails when the app is built, and `.at({ session })` and `.acrossSessions()` extend it. A `boards(ctx, name)` helper was weighed and held back: it would be a second way to use a board that already has one. It comes back only if a real caller has to pick a board by name at run time, such as a generic admin screen. The raw resource is there for code that needs the rows as stored. The sessions handle stays for what isn't a resource.
 
 ## The rules
 
@@ -367,7 +367,7 @@ One term, one thing. Retired: lineage (say child session, and name the parent), 
 | Your own resources | What a block reaches without naming anything, such as this session's work board | |
 | Another session's resources | What a block reaches by naming another session of the same user, such as the launch chat's work board | Read and write, under the definition's checks |
 | Action | A named write a definition offers, such as a board's settle | Open: whether cross-session writes must use one |
-| Board | A task list defined with `taskBoard`, usually kept per session, used through `ctx.cap.<name>` | |
+| Board | A task list defined with `taskBoard`, usually kept per session, used through `ctx.fns.<name>` | |
 
 ### Retired terms
 
@@ -383,9 +383,9 @@ The terms this model retires, where each lives in code and docs today, and how m
 - [ ] **Lineage sharing goes.** Leaning yes. It was meant to let two sessions act on one resource, and a child reaching its parent by name covers that. On `main` its only real user is a Kitchen Sink demo board.
 - [ ] **The server stops copying parent values into child state.** Recommend yes, with lineage: a child reads its parent by name. Would change: a value the child needs on every turn where reading the parent adds measurable cost.
 - [X] **Key parts are indexed, not prefixed.** Every part of a resource key that varies can be filtered on by the SQL stores without a scan, as its own refactor. This retires the prefix reads everywhere, not only for tasks.
-- [ ] **Reading across sessions in one query.** Recommend `ctx.cap.work.acrossSessions()`, answered by the SQL stores as one query that joins rows to the sessions table by owner, with indexed key parts and declared field indexes. No separately kept per-user index, which would have to be updated on every write. Would change: the join turns out slow for users with many thousands of sessions, where a kept index pays for itself.
+- [ ] **Reading across sessions in one query.** Recommend `ctx.fns.work.acrossSessions()`, answered by the SQL stores as one query that joins rows to the sessions table by owner, with indexed key parts and declared field indexes. No separately kept per-user index, which would have to be updated on every write. Would change: the join turns out slow for users with many thousands of sessions, where a kept index pays for itself.
 - [X] **Definitions are declared on blocks and rise into flows, and the registry is their union.** Agreed: option (a).
-- [X] **Reaching another session is a resource feature.** `ctx.resources.at({ session })` works for every per-session resource; a board's capability gains `.at({ session })` over it, which gives that session's board its typed task API. A `boards()` helper is the fallback if a caller needs a board by name at run time.
+- [X] **Reaching another session is a resource feature.** `ctx.resources.at({ session })` works for every per-session resource; a board's mixin gains `.at({ session })` over it, which gives that session's board its typed task API. A `boards()` helper is the fallback if a caller needs a board by name at run time.
 - [X] **Screens see across sessions through a user-scope view.** Agreed in direction: the across-sessions read is what a view's block calls, not a second way for screens to read. It follows [Reading, Writing and Installing](reading-writing-installing.md).
 - [ ] **The change topic for a read across sessions.** Open. Recommend one topic per definition per owner, published by every write to the definition in any session, so a view hears sessions made after it last ran. Would change: that topic is too noisy for an owner with many busy sessions, where a narrower topic per filter would pay off.
 - [ ] **Turns started by writes from other sessions.** Open. Rule 8 lets a definition start a turn when another session writes. A burst of endings (fifty sub-tasks settling at once) must not start fifty turns. Recommend that turns started this way coalesce per session, as a board's notices already do, and that the spec checks fan-out before it is built.

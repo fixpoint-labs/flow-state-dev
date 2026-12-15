@@ -5,7 +5,7 @@
  * The engine records each scope state and resource a view's blocks reach,
  * where it builds their context (the state getters and the resource
  * registry every block shares), so a read by a child block, a step or a
- * capability's block is recorded as the view's own block's is. Recorded per
+ * mixin's block is recorded as the view's own block's is. Recorded per
  * run, the watch list is right on whatever branch the run took; nothing is
  * declared (D1).
  *

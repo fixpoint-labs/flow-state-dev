@@ -5,7 +5,7 @@ Every fact the page may state, with file and line. Sources are limited to what a
 Paths are from the repo root. Abbreviations:
 
 - `O` = `packages/orchestration/src/skills`
-- `skmd` = `O/skill-md.ts`, `rd` = `O/read-directory.ts`, `lib` = `O/library.ts`, `cap` = `O/capability.ts`, `coll` = `O/collection.ts`, `part` = `O/partition.ts`, `seed` = `O/seeding.ts`, `refr` = `O/refresh.ts`, `imp` = `O/import-directory.ts`, `apply` = `O/apply-skill-activation.ts`, `rsb` = `O/render-skill-body.ts`, `ld` = `O/load-tool.ts`, `br` = `O/binding-reader.ts`, `ms` = `O/manifest-source.ts`, `store` = `O/activation-store.ts`
+- `skmd` = `O/skill-md.ts`, `rd` = `O/read-directory.ts`, `lib` = `O/library.ts`, `cap` = `O/mixin.ts`, `coll` = `O/collection.ts`, `part` = `O/partition.ts`, `seed` = `O/seeding.ts`, `refr` = `O/refresh.ts`, `imp` = `O/import-directory.ts`, `apply` = `O/apply-skill-activation.ts`, `rsb` = `O/render-skill-body.ts`, `ld` = `O/load-tool.ts`, `br` = `O/binding-reader.ts`, `ms` = `O/manifest-source.ts`, `store` = `O/activation-store.ts`
 - `sa` = `O/skill-activator.ts`, `sl` = `O/skill-slash-match.ts`, `kw` = `O/skill-keyword-match.ts`, `cls` = `O/skill-classifier-gen.ts`, `cat` = `O/skill-catalog.ts`, `ev` = `O/skill-evaluator.ts`, `evt` = `O/skill-evaluator-tier.ts`, `ast` = `O/active-skill-state.ts`, `sat` = `O/skill-activation-types.ts`
 - `fm` = `packages/orchestration/src/shared/frontmatter.ts`
 - `T` = `packages/orchestration/test/skills`: `T/skill-md.test.ts`, `T/read-directory.test.ts`, `T/library.test.ts`, `T/seeding.test.ts`, `T/refresh.test.ts`, `T/partition.test.ts`, `T/skill-activator-evaluator.test.ts` (`T/sae`), `T/skill-activator-allowed.test.ts` (`T/saa`), `T/catalog-preset.test.ts`
@@ -18,9 +18,9 @@ Paths are from the repo root. Abbreviations:
 
 ## What the page is
 
-A Reference page: tables and lookups, no narrative, no word budget. The plan names four tables (frontmatter fields; folder rules; naming rules; library, capability and activator options) and two lookups ("Which names are refused?", "What decides that a skill matches?"). Section 14 says what each moved row became.
+A Reference page: tables and lookups, no narrative, no word budget. The plan names four tables (frontmatter fields; folder rules; naming rules; library, mixin and activator options) and two lookups ("Which names are refused?", "What decides that a skill matches?"). Section 14 says what each moved row became.
 
-Imports a reader uses are all from `@flow-state-dev/orchestration` (`O/index.ts:24-147`): `createSkillsLibrary`, `createSkillsCapability`, `createSkillActivator`, `skillEvaluator`, `skillQuestions`, `parseSkillMd`, `serializeSkillMd`, `readSkillsDirectory`, `importSkillsDirectory`, `refreshSeededSkills`, `defineSkillsCollection`, `skillsManifestSource`, `activeSkillsArraySchema`, `createRunSkillTool`, `inlineActivate`. `validateSkillName` and `substitute` are not exported from the package root (`O/index.ts` has no line for either). **[source]**
+Imports a reader uses are all from `@flow-state-dev/orchestration` (`O/index.ts:24-147`): `createSkillsLibrary`, `createSkillsMixin`, `createSkillActivator`, `skillEvaluator`, `skillQuestions`, `parseSkillMd`, `serializeSkillMd`, `readSkillsDirectory`, `importSkillsDirectory`, `refreshSeededSkills`, `defineSkillsCollection`, `skillsManifestSource`, `activeSkillsArraySchema`, `createRunSkillTool`, `inlineActivate`. `validateSkillName` and `substitute` are not exported from the package root (`O/index.ts` has no line for either). **[source]**
 
 ## 0. The four stored-part questions
 
@@ -93,7 +93,7 @@ The parser is a small YAML subset, shared with `WORKER.md` (`fm:1-18`; `skmd:18-
 - Substitutions, in this order: `${SKILL_DIR}`, `${CLAUDE_SKILL_DIR}` (an alias), `$ARGUMENTS`, then `$1` to `$9` (`skmd:482-497`). **[test]** `T/skill-md.test.ts:305,311,318,325,330,334`.
   - `$ARGUMENTS` is the activation's `input`: the text after `/<name> ` for a slash, the `input` argument the model passed to `loadSkill` or `runSkill`; empty for a keyword, classifier or evaluator match, and for a skill listed in `active` (`sl:356-360`; `kw:468-472`; `cls:393-398`; `evt:253-258`; `ld:464-469`; `br:271-278`). Unset becomes an empty string (`skmd:483`). **[test]** `T/skill-md.test.ts:334`.
   - `$1`..`$9` are the whitespace-split tokens of that input; a missing token becomes empty (`skmd:491-494`). **[test]** `T/skill-md.test.ts:325,330`. The existing docs do not mention `$1`..`$9`.
-  - `${SKILL_DIR}` is `/workspace/<mount prefix>/<skill name>` with no trailing slash (`rsb:502-505`). The mount prefix is the collection's `prefix` option, default the collection key (`lib:238-239`; `cap:113-114`). It is the path the files are mounted at only when a bash capability mounts the collection; with no bash capability the string is still substituted (`d-auth:156-166` states the mount). `[doc]`
+  - `${SKILL_DIR}` is `/workspace/<mount prefix>/<skill name>` with no trailing slash (`rsb:502-505`). The mount prefix is the collection's `prefix` option, default the collection key (`lib:238-239`; `cap:113-114`). It is the path the files are mounted at only when a bash mixin mounts the collection; with no bash mixin the string is still substituted (`d-auth:156-166` states the mount). `[doc]`
   - A `$1` is only replaced when written as `$` plus a digit 1 to 9 at a word boundary (`/\$([1-9])\b/`, `skmd:491-494`). **[source]**
 - A skill whose live manifest has `disable-model-invocation: true` renders nothing, even when listed in `with({ active })` (`rsb:498`). **[test]** `T/library.test.ts:396`. The `active` array is validated at build time but the live manifest decides at render time (`rsb:493-499`).
 - A skill whose live manifest says a non-inline mode renders nothing (`rsb:499`). Same-name static + dynamic activations: the dynamic one (with its input) renders, once (`br:260-278`). **[test]** `T/library.test.ts:420`.
@@ -161,7 +161,7 @@ The same reader backs every folder a worker reads (section 11).
 
 ## 6. Library options (`createSkillsLibrary`)
 
-`createSkillsLibrary(options?) → DefinedCapability` (`lib:224-226`). Install once with `uses: [skills]`; bind per generator with `skills.with({ ... })` (`lib:220-223`). The capability is named `skills` (`lib:470`).
+`createSkillsLibrary(options?) → DefinedMixin` (`lib:224-226`). Install once with `uses: [skills]`; bind per generator with `skills.with({ ... })` (`lib:220-223`). The mixin is named `skills` (`lib:470`).
 
 | Option | Type | Default | What it does | Cite |
 | --- | --- | --- | --- | --- |
@@ -174,15 +174,15 @@ The same reader backs every folder a worker reads (section 11).
 | `collectionConfig.prefix` | `string` | the `collection` key | Pattern prefix, and the workspace mount path `${SKILL_DIR}` resolves under. | `lib:238-239`; `coll:109` |
 | `collectionConfig.flowIsolation` | `boolean` | unset (the flow's own default) | `true`: every registered copy of the declaring flow gets its own catalog, keyed by flow instance. Moving it later re-seeds from the new bucket and orphans the old rows. Rejected at `scope: "session"`. | `lib:99-103`; `coll:70-86,118-120` |
 | `partitionBy` | `(ctx) => string \| undefined` | omitted | One catalog per partition in one bucket. The function must return a non-empty string derived from data only the server writes. `undefined` for a run: that run reads no skills and its writes throw `[skills] collection "<key>" keeps its catalog per partition, and this run names none, so it can't write a skill. Its partitionBy returned undefined.` A return of `""` or a non-string throws. | `lib:108-116`; `part:233-361`. **[test]** `T/partition.test.ts:100-135` (separate catalogs; none for no-partition; shared when not set) |
-| `itemVisibility` | visibility or list | omitted | Restrict the capability to blocks with a matching `itemVisibility`. | `lib:117-121` |
+| `itemVisibility` | visibility or list | omitted | Restrict the mixin to blocks with a matching `itemVisibility`. | `lib:117-121` |
 
 Library presets (flag-only, set on the same `.with()` call): `dynamicActivation` (off) and `catalogContext` (on by default) (`lib:473-487`).
 
 - `dynamicActivation`: installs the `loadSkill` tool. Without it, a binding has no model-facing load tool (`lib:392-434`).
 - `catalogContext`: adds a listing of loadable skills (`- name: description`) to the prompt beside the tool. It is only effective with `dynamicActivation`; a binding with no loader contributes no listing either way (`lib:412-434`; `ld:493-513`). Turn it off with `catalogContext: false`; the load tool's description then points the model at `discover` for the names (`ld:395-400`; `lib:400-410`). **[test]** `T/catalog-preset.test.ts`.
-- `.with()` takes preset flags and config keys in one flat object. A key that is neither throws `.with() on capability "skills" received key(s) [...] that match neither a preset nor a config field` (`packages/core/src/capability/define-capability.ts:195-211`). `[doc]` `d-bind:36`.
+- `.with()` takes preset flags and config keys in one flat object. A key that is neither throws `.with() on mixin "skills" received key(s) [...] that match neither a preset nor a config field` (`packages/core/src/mixin/define-mixin.ts:195-211`). `[doc]` `d-bind:36`.
 - `.with()` and `.presets()` each replace the preset overrides a reference already carries; chaining the two drops whichever came first (`T/catalog-preset.test.ts:95`; `[doc]` `d-cfg:114`).
-- Using `createSkillsLibrary` and `createSkillsCapability` on one generator fails at build time on the duplicate `skills` collection key. `[doc]` `d-bind:40-41` (not independently re-run).
+- Using `createSkillsLibrary` and `createSkillsMixin` on one generator fails at build time on the duplicate `skills` collection key. `[doc]` `d-bind:40-41` (not independently re-run).
 
 ## 7. Binding options (`skills.with({ ... })`)
 
@@ -205,7 +205,7 @@ What the binding installs, by row (`lib:362-434`):
 | any binding, library built with `registerCatalogTools: false` | no | `lib:388` |
 
 - `[doc]` `d-bind:44-58` states the same table.
-- A generator that declares `tools:` gets exactly what it names; a declared `tools` slot raises the fence. `loadSkill` is a control and a `tools:` list never removes it (`lib:392-402`; `core/types/skill.ts:73-83`). `[doc]` `d-bind:58-62`. The generator-side rule is documented with capabilities; cite `fundamentals/capabilities#capability-tools`.
+- A generator that declares `tools:` gets exactly what it names; a declared `tools` slot raises the fence. `loadSkill` is a control and a `tools:` list never removes it (`lib:392-402`; `core/types/skill.ts:73-83`). `[doc]` `d-bind:58-62`. The generator-side rule is documented with mixins; cite `fundamentals/mixins#mixin-tools`.
 - The reader (context entry) is always contributed. It renders `active` skills, then dynamic entries; a name in both renders once, as the dynamic entry. It re-runs before every tool-loop step, so a skill the load tool writes appears on the next step of the same turn (`br:197-201,257-303`). Output begins `The following skills are active. Follow their instructions for the rest of this turn.` and returns nothing when no skill renders (`br:297-302`). **[test]** `T/library.test.ts:162,420,446`.
 - Everything is grouped under one `<skills>` tag (`lib:464-465`).
 - The block-state default needs no `stateSchema` on the generator: the binding adds the `activeSkills` field (`activeSkillsArraySchema`) when `dynamicActivation` is on and no `activeState` is set. A generator that also declares it is not an error (`lib:436-457`). **[test]** `T/library.test.ts:334,353`.
@@ -219,9 +219,9 @@ What the binding installs, by row (`lib:362-434`):
 - The same filter (enabled, inline, inside `allowed`) is the one definition of "loadable" for the load tool, the prompt listing and the discovery source (`O/internal/list-loadable-inline-skills.ts:1-51`).
 - `skillsManifestSource({ collectionKey = "skills", allowed?, initialSkills? })` projects the loadable skills into the discovery door as entries `{ id: name, kind: "skill", purpose: description (plus when_to_use), contract: "If you have a \`loadSkill\` tool, load it with loadSkill({ name: \"<name>\" })." }`. Pass the same `allowed` array the binding got; nothing checks they agree. A collection not registered on the scope throws. (`ms:68-123`) **[test]** `T/manifest-source.test.ts`.
 
-## 8. Capability options (`createSkillsCapability`, the session-wide form)
+## 8. Mixin options (`createSkillsMixin`, the session-wide form)
 
-Prefer the library for new code (`cap:3-14`). Still public (`O/index.ts:24-27`). `createSkillsCapability(options?) → DefinedCapability`, capability name `skills` (`cap:102-148`).
+Prefer the library for new code (`cap:3-14`). Still public (`O/index.ts:24-27`). `createSkillsMixin(options?) → DefinedMixin`, mixin name `skills` (`cap:102-148`).
 
 | Option | Type | Default | What it does | Cite |
 | --- | --- | --- | --- | --- |
@@ -232,10 +232,10 @@ Prefer the library for new code (`cap:3-14`). Still public (`O/index.ts:24-27`).
 | `collectionConfig` | `{ maxInstances?, prefix? }` | omitted | No `flowIsolation` and no `partitionBy` on this form. `prefix` is the mount path. | `cap:70-76,113-120` |
 | `itemVisibility` | visibility or list | omitted | Restrict to blocks with a matching `itemVisibility`, so only a main agent gets the body and tool in a multi-agent pattern. | `cap:77-89` |
 
-- Presets, all on by default: `tools` (the catalog), `context` (the active-skill body formatter; required for any matched skill to appear), `runSkill` (the `runSkill` tool plus a catalog listing). Drop one with `cap.with({ runSkill: false })` or `.presets({ runSkill: false })` (`cap:157-180`). **[test]** `T/capability.test.ts:72`. `[doc]` `d-act:162-181`.
+- Presets, all on by default: `tools` (the catalog), `context` (the active-skill body formatter; required for any matched skill to appear), `runSkill` (the `runSkill` tool plus a catalog listing). Drop one with `cap.with({ runSkill: false })` or `.presets({ runSkill: false })` (`cap:157-180`). **[test]** `T/mixin.test.ts:72`. `[doc]` `d-act:162-181`.
 - It declares a session state field `activeSkills`; matches from every path are written there and every generator in the session reads it (`cap:150-155`; `ast:229-232`). That is why it can leak a skill into another agent. `[doc]` `d-bind:11`.
 - `runSkill` input `{ name, input? }`; description lists `- name: description` for every enabled skill, or `No skills are currently available — this tool will reject any invocation.` when none (`O/run-skill-tool.ts:321-397`). Refusals: naming error, `Unknown skill "<name>". Available: ...`, `has \`disable-model-invocation: true\` and cannot be invoked by the agent` (`O/run-skill-tool.ts:423-446`). **[test]** `T/run-skill-tool.test.ts`.
-- With this form, `activeSkills` is not cleared between turns by the capability itself; an up-front `createSkillActivator` replaces it each turn (section 9) (`ast:166-173`; `apply:314-318`). `[doc]` `d-act:187-189`.
+- With this form, `activeSkills` is not cleared between turns by the mixin itself; an up-front `createSkillActivator` replaces it each turn (section 9) (`ast:166-173`; `apply:314-318`). `[doc]` `d-act:187-189`.
 
 ## 9. Activator options (`createSkillActivator`) and "What decides that a skill matches?"
 
@@ -288,7 +288,7 @@ Other ways a skill becomes active outside the activator:
 
 - `with({ active })`: always, on every step (`br:271-278`).
 - `loadSkill` (binding with `dynamicActivation`): the model calls it (`ld:412-478`).
-- `runSkill` (capability): the model calls it.
+- `runSkill` (mixin): the model calls it.
 - A worker's `skills.active`: appended after the matcher each turn (`aflow:1275-1330`).
 
 The description is what the classifier, the evaluator, the load listing and discovery show the model; `when_to_use` is appended to it (`cat:700-703`; `lib:511`). `[doc]` `d-auth:54`: "The trigger for both activation paths".
@@ -359,7 +359,7 @@ Worker `skills` settings (a `WORKER.md` or hire's `skills:` block, on the built-
 - `serializeSkillMd(state, body)` writes `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`, `context`, `disable-model-invocation`, `when_to_use`, `argument-hint`, `keywords`, then preserved fields, then the body, ending in one newline (`skmd:368-423`). **[test]** `T/skill-md.test.ts:228-300`.
 - `SkillState` (stored on the manifest): the camelCase fields in section 1, plus `_seededAt` (ISO timestamp the seeder stamped) and `_preservedFields` (`core/types/skill.ts:45-107`). `contextMode` is typed `"inline"`; the collection schema still accepts `fork` and `pattern` so an old stored record does not lose its other fields (`coll:24-36,45`).
 - `RefreshSeededSkillsResult`: `{ refreshed, skipped, removed, failed }`; `ImportSkillsDirectoryResult`: `{ imported, skipped, errors }`; `ReadSkillsDirectoryOptions`: `{ include?, exclude?, ignore? }` (`refr:222-247`; `imp:442-446`; `rd:29-36`).
-- `defineSkillsCollection({ prefix = "skills", maxInstances, scope = "org", flowIsolation, partitionBy })` is the collection the library and capability register; use it directly to place the collection under any block's `resources` (`coll:57-164`).
+- `defineSkillsCollection({ prefix = "skills", maxInstances, scope = "org", flowIsolation, partitionBy })` is the collection the library and mixin register; use it directly to place the collection under any block's `resources` (`coll:57-164`).
 
 ## 13. Where the existing docs disagree with the code
 
@@ -380,7 +380,7 @@ Every row is a sentence on a current page that the code contradicts or leaves ou
 | `d-cfg:101` | `collectionConfig`: `{ maxInstances?, prefix? }` | The library also takes `flowIsolation` there. `partitionBy` is its own option. | `lib:104-107,116` |
 | `d-cfg` (library table) | No `partitionBy` row | `partitionBy` is an option. | `lib:108-116` |
 | `d-act:135-160` options example | Lists `collectionKey`, `activeState`, `classifierModel`, `confidenceThreshold`, `maxSkillsInClassifier`, `enableLlmClassifier`, `evaluator` | Omits `name`, `initialSkills`, `allowed` and `enableKeywordMatch`. | `sa:62-128` |
-| `d-act:242` table "When to pick which" | Uses `presets({ runSkill: false })` while the earlier example uses `.with({ runSkill: false })` | Both work (`T/capability.test.ts:72`); `.with()` and `.presets()` replace each other's overrides. | `cap:157-180` |
+| `d-act:242` table "When to pick which" | Uses `presets({ runSkill: false })` while the earlier example uses `.with({ runSkill: false })` | Both work (`T/mixin.test.ts:72`); `.with()` and `.presets()` replace each other's overrides. | `cap:157-180` |
 | `d-biw:179` | `activateTool` is "Off by default, because turning it on puts a listing ... into every prompt." | Unset, it is **on** for a worker that holds a skill, and a `defaults: { skillsIndex: false }` or `activateTool: false` turns it off. | `wdl:86-99`; `WT/worker-default-layer.test.ts:215-262` |
 | `aflow:546-548` doc comment | `skills.active` name not held "is refused at the mint" | It is refused on the worker's first turn; the check runs in a block, not at the mint. The function's own comment says so. | `aflow:658-669,1298` |
 
@@ -403,7 +403,7 @@ Dropped: nothing. Left off the page by choice (mechanism, not observable): the t
 
 - Not stated: why the name rule is ASCII beyond the one observable consequence; the reasons `fork` and `pattern` modes are gone (the page says only that `inline` is the one mode and other values warn); the seeding sentinel, the two-binding construction, the loader being a control and not a catalog tool beyond the one-line fact.
 - Internal exports a reader cannot import and the page should not name: `validateSkillName`, `substitute`, `NO_SKILL`, `createLoadSkillTool`, `buildSkillBindingReader`, `ensureSeeded`, `listOfferedSkills` (`O/index.ts` has no export for any of these; the worker flow imports some from `@flow-state-dev/orchestration/internal`, `aflow:79`).
-- The page can reference by name (not re-explain): the discovery door, `fundamentals/capabilities#capability-tools` for the generator-side tool fence, the Workforce layout page for where a worker's folders sit, R-28 for the rest of a worker's settings.
+- The page can reference by name (not re-explain): the discovery door, `fundamentals/mixins#mixin-tools` for the generator-side tool fence, the Workforce layout page for where a worker's folders sit, R-28 for the rest of a worker's settings.
 - The three-tier order is `createSkillActivator`'s. A page that also covers a worker should say in one line that a worker's tiers are slash, then the opt-in classifier.
 - The first example a reader needs is a minimal `SKILL.md` with `name`, `description`, `keywords` and `when_to_use`, then `createSkillsLibrary` + `readSkillsDirectory` + `.with({ active })`. The kept example app is `examples/guides/routing-with-evaluators` (three skills under `src/skills/`); use `openai/gpt-6-luna` in any model string, as that guide's `models.ts` does not need citing.
 

@@ -7,22 +7,22 @@
 import { describe, expect, it } from "vitest";
 import { defineFlow, generator, handler } from "@flow-state-dev/core";
 import type { GeneratorTool } from "@flow-state-dev/core";
-import { createTaskToolsCapability } from "@flow-state-dev/orchestration";
+import { createTaskToolsMixin } from "@flow-state-dev/orchestration";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { defineSessionBoard, workerConfigSchema, type WorkerManifest } from "../src";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 
-/** The capability's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
+/** The mixin's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
 const resolvedControlTools = (list: unknown): GeneratorTool[] =>
   (typeof list === "function" ? list({}) : (list ?? [])) as GeneratorTool[];
 
 const TASK_TOOLS = (() => {
-  const capability = createTaskToolsCapability(async () => undefined) as unknown as {
+  const mixin = createTaskToolsMixin(async () => undefined) as unknown as {
     __presetDefs?: { tools?: { controlTools?: unknown } };
   };
-  return resolvedControlTools(capability.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
+  return resolvedControlTools(mixin.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
 })();
 
 const doorInput = z.object({ message: z.string() });

@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskTools } from "../../src/skills/task-tools-capability";
+import { buildTaskTools } from "../../src/skills/task-tools-mixin";
 import {
   type Task,
   type TaskCollectionRef,

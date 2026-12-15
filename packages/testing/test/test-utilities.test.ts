@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineFlow, defineResource, generator, handler, router, sequencer } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, defineResource, generator, handler, router, sequencer } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import {
@@ -39,8 +39,8 @@ describe("testing utilities", () => {
     expect(result.stateChanges.some((change) => change.operation === "incState")).toBe(true);
   });
 
-  it("fills missing scope fields from a child handler and its capability", async () => {
-    const pins = defineCapability({
+  it("fills missing scope fields from a child handler and its mixin", async () => {
+    const pins = defineMixin({
       name: "pins",
       userStateSchema: z.object({ pinned: z.array(z.string()).default([]) })
     });

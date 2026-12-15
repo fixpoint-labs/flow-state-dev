@@ -137,7 +137,7 @@ export interface RoutedSpecialistsConfig<
   /** Context slot for the default controller and synthesizer. */
   context?: GeneratorSlot<any, any>;
 
-  /** Capabilities to install on the default blocks (controller, synthesizer). */
+  /** Mixins to install on the default blocks (controller, synthesizer). */
   uses?: UsesSlot;
 
   /** Item visibility for the default controller. Default: `{ client: true, history: false }`. */

@@ -3,7 +3,7 @@
 // single owner's captures must be shared across separate stateless calls.
 //
 // Expressed via `testFlow` over a shared in-memory store registry with two
-// userIds — the hub has no capability harness to copy the knowledge-base
+// userIds — the hub has no mixin harness to copy the knowledge-base
 // user-scope spec's shape (Key Decision 5), and reintroducing one just to mirror
 // that test would be wrong. Each simulated user gets a DISTINCT sessionId:
 // `testFlow` defaults every call to `sessionId: "test-session"`, and reusing one

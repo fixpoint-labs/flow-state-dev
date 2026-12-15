@@ -4,8 +4,8 @@
   * was asserted and untested (FIX-1429).
   */
  import {
-+  createSeatHireCapability,
-+  createWorkforceCapability,
++  createSeatHireMixin,
++  createWorkforceMixin,
 +  HIRED_ROSTER_RESOURCE,
 +  SEAT_INVENTORY_RESOURCE,
 +  type HireOptions,
@@ -24,20 +24,20 @@
   * of its keys in `tools:` can call it. The app decides what the catalog holds;
   * each seat decides which of it to use, and a key nobody names reaches nobody.
   */
--const agent = defineAgentWorkerFlow({ uses: capabilities, catalog: blocks });
+-const agent = defineAgentWorkerFlow({ uses: mixins, catalog: blocks });
 +const hireKinds: NonNullable<HireOptions["kinds"]> = { ...kinds };
-+const seatHire = createSeatHireCapability({
++const seatHire = createSeatHireMixin({
 +  kinds: hireKinds,
 +  register: (seat, pin) => workforceRegistrar.registerFromRoster(seat, { pin }),
 +  unregister: (id) => workforceRegistrar.unregister(id),
 +  kindAt: (id) => workforceRegistrar.kindAt(id),
 +});
-+const discoverDoor = createWorkforceCapability({
++const discoverDoor = createWorkforceMixin({
 +  roster: { workers: [], channels: [] },
 +  inventory: { seats: SEAT_INVENTORY_RESOURCE },
 +  hiredRoster: HIRED_ROSTER_RESOURCE,
 +});
-+const agent = defineAgentWorkerFlow({ uses: [...capabilities, seatHire, discoverDoor], catalog: blocks });
++const agent = defineAgentWorkerFlow({ uses: [...mixins, seatHire, discoverDoor], catalog: blocks });
 +hireKinds.agent = agent;
  
  /**

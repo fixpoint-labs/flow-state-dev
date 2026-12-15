@@ -17,7 +17,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
-import type { CapabilityRef } from "@flow-state-dev/core";
+import type { MixinRef } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import type { FlowStateRuntime } from "@flow-state-dev/engine/host";
@@ -279,9 +279,9 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
     name: "conv-file",
     inputSchema: z.object({ id: z.string() }),
     outputSchema: z.null(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
-      await (ctx.cap as any).conv_board.createTask({ id: input.id, goal: input.id, assignee: "work" });
+      await (ctx.fns as any).conv_board.createTask({ id: input.id, goal: input.id, assignee: "work" });
       return null;
     },
   });
@@ -290,9 +290,9 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
     name: "conv-read",
     inputSchema: z.object({}),
     outputSchema: z.object({ ids: z.array(z.string()) }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const rows = (await (ctx.cap as any).conv_board.listTasks({})) as Array<{ id: string }>;
+      const rows = (await (ctx.fns as any).conv_board.listTasks({})) as Array<{ id: string }>;
       return { ids: rows.map((row) => row.id).sort() };
     },
   });
@@ -307,23 +307,23 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
       // The board's task tools as public actions: `listTasks_conversation-tasks`, …
       ...taskToolActions(board),
     },
-    ...(sameFlow ? { task: { actions: { work: { block: agentWorker(board.capability, "conv_board") } } } } : {}),
+    ...(sameFlow ? { task: { actions: { work: { block: agentWorker(board.mixin, "conv_board") } } } } : {}),
   })({ id: COORD });
 }
 
 /**
  * The task entry's worker: records each run, then does what its script says.
- * It reaches its task's board through the board's own capability, at the
+ * It reaches its task's board through the board's own mixin, at the
  * session `.task` names: the conversation that filed it, never its own.
  */
-function agentWorker(capability: CapabilityRef, capName: string) {
+function agentWorker(mixin: MixinRef, capName: string) {
   return handler({
     name: "agent-work",
     inputSchema: taskWorkerInputSchema,
     outputSchema: z.object({ handled: z.string() }),
-    uses: [capability],
+    uses: [mixin],
     execute: async (input: TaskWorkerInput, ctx) => {
-      const cap = (ctx.cap as any)[capName];
+      const cap = (ctx.fns as any)[capName];
       agentRuns.push({
         taskId: input.taskId,
         attempt: input.attempts,
@@ -381,7 +381,7 @@ function conversationAgent() {
     },
   });
 
-  const worker = agentWorker(board.capability, "agent_board");
+  const worker = agentWorker(board.mixin, "agent_board");
 
   return defineFlow({ internal: { actions: { ...heard } },
     kind: AGENT,
@@ -470,7 +470,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
 
       // The task session ran on the agent flow, as alice, a child of conv_a,
-      // and its board's capability named the task and the session holding it.
+      // and its board's mixin named the task and the session holding it.
       const a1 = agentRuns[0]!;
       expect(a1.userId).toBe(ALICE);
       expect(a1.task).toEqual({ id: "a1", session: "conv_a" });

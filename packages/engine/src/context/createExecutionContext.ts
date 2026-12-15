@@ -1217,7 +1217,7 @@ export async function createExecutionContext<
 
   // The request-host seam (FIX-999), built ONCE here. Every nested scope
   // inherits this same reference below, exactly as `stores` does, so a
-  // memoized capability helper reached from a nested block sees the same
+  // memoized mixin helper reached from a nested block sees the same
   // request-bound operations as the root scope.
   //
   // Built HERE, after session and org binding resolution, rather than from the
@@ -1325,8 +1325,8 @@ export async function createExecutionContext<
   }
 
   if (requestHostBuild?.livenessRefusal !== undefined) {
-    // Named, not silent. An operator who never writes a capability still meets
-    // this, and a capability that is quietly missing reads as a bug.
+    // Named, not silent. An operator who never writes a mixin still meets
+    // this, and a mixin that is quietly missing reads as a bug.
     logRuntimeEvent(
       options.logger ?? DEFAULT_RUNTIME_LOGGER,
       "info",
@@ -2643,7 +2643,7 @@ export async function createExecutionContext<
   // Scope state reads with its schema's defaults filled in, so a
   // defaulted field is present on a fresh or older record, as the state's
   // type promises. The schema is the flow's merged one, so a default a block
-  // or capability declares fills too. Nothing else of the stored blob changes. Every read of a
+  // or mixin declares fills too. Nothing else of the stored blob changes. Every read of a
   // stored record goes through these: the load here, and the records a write
   // or a conflict hands back (`createScopePersist`, `createScopeReread`).
   const readUserState = (state: unknown) =>
@@ -3569,7 +3569,7 @@ export async function createExecutionContext<
   // recorded, by accessor, against its scope. The handle handed back is the
   // same object either way: code that keys by a handle's identity runs the
   // same branch recorded or not (FIX-2621). Every block's context shares this
-  // one registry, so a read by a child block, a step or a capability's block
+  // one registry, so a read by a child block, a step or a mixin's block
   // is recorded too.
   const recordResource = (accessor: string): void => {
     const scope = accessorScope[accessor];
@@ -4532,8 +4532,8 @@ export async function createExecutionContext<
       // (set later by `_withExecutionScope`).
       emit: undefined as unknown as BlockContext["emit"],
       _peekStatus: undefined as unknown as BlockContext["_peekStatus"],
-      // ctx.cap is populated per-block in executeBlock (see buildCapObject below).
-      cap: {} as any,
+      // ctx.fns is populated per-block in executeBlock (see buildCapObject below).
+      fns: {} as any,
       // FIX-402: idempotency primitives. `idempotencyKey` is populated per
       // block by executeBlock (it depends on the current blockPath, which is
       // only known at execution time); `runOnce` closes over the request's

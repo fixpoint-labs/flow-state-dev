@@ -143,7 +143,7 @@ export function defineTaskCollection<
     throw new Error(
       `[tasks] defineTaskCollection "${options.id}": partitionBy is gone. A board kept per conversation ` +
         `is a session-scoped ledger (scope: "session"); another session's board is reached with ` +
-        `ctx.cap.<name>.at({ session }).`
+        `ctx.fns.<name>.at({ session }).`
     );
   }
   if (options.recordEnding !== undefined && typeof options.recordEnding !== "function") {
@@ -193,8 +193,8 @@ export function taskLedgerResources(ledger: DefinedTaskCollection): Record<strin
 
 /**
  * A ledger that keeps one board per session: session-scoped, and not shared
- * to a lineage. The boards `ctx.cap.<name>.at({ session })` names and
- * `ctx.cap.<name>.acrossSessions()` reads, and the only ledgers a claim names
+ * to a lineage. The boards `ctx.fns.<name>.at({ session })` names and
+ * `ctx.fns.<name>.acrossSessions()` reads, and the only ledgers a claim names
  * a session on.
  */
 export type PerSessionLedger = DefinedTaskCollection<"session", false>;

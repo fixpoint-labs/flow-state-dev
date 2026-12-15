@@ -42,7 +42,7 @@ const EXPECTED = {
     setRepository: ["kept", "approval tap before the write"],
     fire: ["kept", "approval tap before the write"],
   },
-  "packages/workforce/src/mailbox-post-capability.ts": {
+  "packages/workforce/src/mailbox-post-mixin.ts": {
     "post-to-mailbox": ["kept", "signs, routes and maps the result"],
   },
   "apps/docs/docs/workforce/chief-of-staff.md": {

@@ -32,7 +32,7 @@ import {
 } from "../../src/task-board";
 import { createTaskGate } from "../../src/task-board/task-entry";
 import { runningTaskOf, takeRunningSteers, type ShownSteer } from "../../src/skills/steer-context";
-import { createHoldTaskForUser, createSuspendForUserTool } from "../../src/skills/task-tools-capability";
+import { createHoldTaskForUser, createSuspendForUserTool } from "../../src/skills/task-tools-mixin";
 import { runForTest } from "@flow-state-dev/testing";
 import {
   filedWorkKeepsOpen,

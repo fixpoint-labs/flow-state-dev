@@ -1,6 +1,6 @@
 ---
 name: improve-codebase-architecture
-description: Find deepening opportunities in the @flow-state-dev repo, informed by FSD's existing domain vocabulary (block, generator, sequencer, router, pattern, capability, scope, item) and authority hierarchy (docs/architecture > docs/contributing/best-practices.md > AGENTS.md). Use when the user wants to improve architecture, find refactoring opportunities, consolidate shallow blocks or thin handlers, or make a package more testable and AI-navigable. Respects the active best practices — suggestions that would contradict a BP should explicitly justify revisiting it.
+description: Find deepening opportunities in the @flow-state-dev repo, informed by FSD's existing domain vocabulary (block, generator, sequencer, router, pattern, mixin, scope, item) and authority hierarchy (docs/architecture > docs/contributing/best-practices.md > AGENTS.md). Use when the user wants to improve architecture, find refactoring opportunities, consolidate shallow blocks or thin handlers, or make a package more testable and AI-navigable. Respects the active best practices — suggestions that would contradict a BP should explicitly justify revisiting it.
 ---
 
 # Improve Codebase Architecture
@@ -32,12 +32,12 @@ This codebase has its own primary domain vocabulary. The architectural overlay (
 
 **FSD-native domain language** (use these as the names of things):
 
-- **block** (handler / generator / evaluator / sequencer / router), **pattern**, **capability**, **flow**, **action**, **scope** (request/session/user/org), **item** (message, reasoning, block_output, component, container, status, context, state_change, error, step_error), **store adapter**.
+- **block** (handler / generator / evaluator / sequencer / router), **pattern**, **mixin**, **flow**, **action**, **scope** (request/session/user/org), **item** (message, reasoning, block_output, component, container, status, context, state_change, error, step_error), **store adapter**.
 - See [LANGUAGE.md § "FSD vocabulary mapping"](LANGUAGE.md) for how each maps to module/interface/seam/adapter.
 
 **Authority hierarchy** (suggestions must respect this):
 
-1. `docs/architecture/*` — adapted reference docs (block kinds, items, streaming, state/scopes, execution/errors, hooks, capabilities, sequencer DSL, server/client, etc.).
+1. `docs/architecture/*` — adapted reference docs (block kinds, items, streaming, state/scopes, execution/errors, hooks, mixins, sequencer DSL, server/client, etc.).
 2. `docs/contributing/best-practices.md` — implementation standards: universal rules + the situational index. New patterns are added per its update policy — universal → this file + the `CLAUDE.md` mirror; situational → the matching `docs/contributing/best-practices/<category>.md` + both indexes.
 3. `docs/contributing/architecture-reference.md` — quick reference to locked contracts.
 4. `AGENTS.md` — process protocol.
@@ -54,7 +54,7 @@ This codebase has its own primary domain vocabulary. The architectural overlay (
 
 - Active BPs are constraints, not guidelines. A candidate that violates a BP needs to either (a) align with it instead, or (b) explicitly justify why the BP should be revisited.
 - Package boundaries: `engine` never depends on `client` or `react`; `react` wraps `client` (no transport in `react`). Cross-boundary refactors are off-limits — the boundary validator at `scripts/validate-package-boundaries.mjs` will catch violations.
-- Block interception: there is no block-middleware system and no internal interception seam (both removed). `docs/architecture/hooks.md` documents hooks, the one way to attach blocks at a point. Keep suggestions aligned with what's currently exposed (hooks, `.tap()`, capabilities) rather than inventing a parallel middleware mechanism.
+- Block interception: there is no block-middleware system and no internal interception seam (both removed). `docs/architecture/hooks.md` documents hooks, the one way to attach blocks at a point. Keep suggestions aligned with what's currently exposed (hooks, `.tap()`, mixins) rather than inventing a parallel middleware mechanism.
 
 ## Process
 
@@ -63,7 +63,7 @@ This codebase has its own primary domain vocabulary. The architectural overlay (
 Read the relevant docs first so suggestions don't re-litigate decided design:
 
 - `docs/architecture/overview.md` — package roles and the system shape
-- `docs/architecture/<area>.md` — `blocks.md`, `items.md`, `streaming.md`, `state-and-scopes.md`, `execution-and-errors.md`, `hooks.md`, `capabilities.md`, `sequencer-dsl.md`, `server-and-client.md`, etc.
+- `docs/architecture/<area>.md` — `blocks.md`, `items.md`, `streaming.md`, `state-and-scopes.md`, `execution-and-errors.md`, `hooks.md`, `mixins.md`, `sequencer-dsl.md`, `server-and-client.md`, etc.
 - `docs/contributing/architecture-reference.md` — locked contracts quick reference
 - `docs/contributing/best-practices.md` — universal rules + situational index (active BPs are constraints, not suggestions); open the relevant `docs/contributing/best-practices/<category>.md` for situational rule text
 
@@ -83,7 +83,7 @@ Then use the Agent tool with `subagent_type=Explore` to walk the codebase. Don't
 | Handler that calls another block inside `execute` | Hidden composition; defeats observability | Lift to a sequencer (`BP-011`) |
 | Handler returning its input unchanged | Items log polluted with echoes | Replace with `.tap()` (BP-012, BP-014) |
 | Wrapper sequencer just to gate a `.step()` on a condition | Indirection that obscures control flow | `.stepIf` / `.sideChainIf` / `.tapIf` (BP-036) |
-| Multiple blocks each plumbing the same tools/context/resources into a generator | Capability-shaped duplication | Extract a `defineCapability` and use `uses: [cap]` |
+| Multiple blocks each plumbing the same tools/context/resources into a generator | Mixin-shaped duplication | Extract a `defineMixin` and use `uses: [cap]` |
 | Generator `outputSchema` with `z.record` / `z.optional` / heterogeneous `z.union` | OpenAI strict-mode incompatibility | Collapse to fixed shape + nullable (BP-016) |
 | `useEffect` doing derived-state computation in React layer | Renders out of sync, brittle to deps | `useMemo` (BP-010) |
 | Two near-identical helpers in different packages | Duplication of common utilities | Hoist to shared utils (per CLAUDE.md coding conventions) |
@@ -91,7 +91,7 @@ Then use the Agent tool with `subagent_type=Explore` to walk the codebase. Don't
 Apply the **deletion test** to anything you suspect is shallow: would deleting it concentrate complexity, or just move it?
 
 - A thin handler whose work the next block could do directly? Deleting it concentrates complexity in one place — refactor.
-- A capability bundling tools + context + resources for `useTools` blocks? Deleting it explodes complexity across N blocks — it's earning its keep.
+- A mixin bundling tools + context + resources for `useTools` blocks? Deleting it explodes complexity across N blocks — it's earning its keep.
 - A `store-sqlite` adapter when only the in-memory store is used in tests? Deleting it removes a real seam (two adapters = real) — keep.
 
 ### 2. Present candidates
@@ -104,7 +104,7 @@ Present a numbered list of deepening opportunities. For each candidate:
 - **Benefits** — explained in terms of locality and leverage, and how tests would improve
 - **Scope** — is this a localised refactor, or does it touch a documented contract in `docs/architecture/*`? Flag the latter explicitly so the doc gets updated in the same change set.
 
-**Use FSD-native vocabulary for the domain** (block, generator, sequencer, pattern, capability, scope, item) **and [LANGUAGE.md](LANGUAGE.md) vocabulary for the architecture** (module, interface, seam, adapter, depth, leverage, locality). E.g.: "Deepen the `gatherFollowups` pattern by collapsing its three internal handlers into the pattern's interface — the interface becomes `{ topic, depth } → Followup[]` instead of exposing the intermediate handlers."
+**Use FSD-native vocabulary for the domain** (block, generator, sequencer, pattern, mixin, scope, item) **and [LANGUAGE.md](LANGUAGE.md) vocabulary for the architecture** (module, interface, seam, adapter, depth, leverage, locality). E.g.: "Deepen the `gatherFollowups` pattern by collapsing its three internal handlers into the pattern's interface — the interface becomes `{ topic, depth } → Followup[]` instead of exposing the intermediate handlers."
 
 **Don't rename FSD concepts.** A pattern is a pattern; don't call it "a module" — call it "the X pattern (a deep module composed of Y blocks)."
 
@@ -126,7 +126,7 @@ Side effects happen inline as decisions crystallize. **Route each by scope** —
 - **A term in `docs/architecture/<area>.md` was fuzzy and got sharpened?** Update the relevant `docs/architecture/*` doc directly in the same change set.
 - **A public API surface changed?** Write the changeset (BP-022), naming the affected docs page with a `Docs:` line. Don't edit the package `README.md` or `apps/docs`; `/release-docs` does at release (CLAUDE.md rule).
 - **User rejects the candidate?** Apply the **three-way filter** below to decide whether to record it.
-- **Want to explore alternative interfaces for the deepened module?** See [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md). The parallel-sub-agent pattern is especially valuable when the candidate is a capability or pattern factory — "design it twice" applies cleanly because capabilities/patterns are the deepest reusable modules in the framework.
+- **Want to explore alternative interfaces for the deepened module?** See [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md). The parallel-sub-agent pattern is especially valuable when the candidate is a mixin or pattern factory — "design it twice" applies cleanly because mixins/patterns are the deepest reusable modules in the framework.
 
 ### Recording a rejection — the three-way filter
 
@@ -138,7 +138,7 @@ When the user rejects a candidate, the default is **don't record anything**. Rej
 
 If all three pass, route by what the rejection captures:
 
-- **Implementation rule worth preserving** (a pattern we shouldn't do, a shape we should avoid in future blocks/patterns/capabilities) → propose a new BP in its home per the best-practices update policy (universal → `docs/contributing/best-practices.md` + `CLAUDE.md` mirror; situational → `docs/contributing/best-practices/<category>.md` + both indexes). BPs codify "do this" or "don't do this" rules that propagate across the codebase.
+- **Implementation rule worth preserving** (a pattern we shouldn't do, a shape we should avoid in future blocks/patterns/mixins) → propose a new BP in its home per the best-practices update policy (universal → `docs/contributing/best-practices.md` + `CLAUDE.md` mirror; situational → `docs/contributing/best-practices/<category>.md` + both indexes). BPs codify "do this" or "don't do this" rules that propagate across the codebase.
 - **Deliberate contract choice** (item taxonomy, scope semantics, package boundary, stream protocol — something the architecture deliberately doesn't allow) → bake the reasoning into the relevant `docs/architecture/<area>.md` as a "Rejected alternatives" / "Why not X" section. The architecture doc is the durable anchor for *what* the contract is; rejections explain *what it isn't*.
 - **Out-of-scope direction** (a feature, integration, abstraction, or alternative design we deliberately won't pursue — plugin runtimes, GraphQL adapters, alternative store shapes, etc.) → add an entry to `docs/internal/out-of-scope/<concept>.md`. See [out-of-scope README](../../../../docs/internal/out-of-scope/README.md) for the format. This is where "no, and here's why" lives so the same proposal doesn't return every quarter.
 

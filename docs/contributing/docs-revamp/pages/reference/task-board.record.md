@@ -107,7 +107,7 @@ Not sampled. The owner replaces this with `Read`, the date and what they found, 
 - Dispatch: when a dispatched task settles, keptOpenBy values (filed, suspended, steer), stale-claim check, side-chain failure, JSON round-trip requirement → R-19
 - onTaskSettled notice: fields, when it is and is not sent, redelivery after a crash, maxDebtAgeMs, undeliverable metadata, board topic notice → R-19
 - taskLedgers options and UnknownTaskLedgerError → R-19
-- Task tools: createTask, updateTask, getTask and listTasks fields, results and refusal codes; the wait refusals; createTaskToolsCapability and taskToolActions naming → R-42
+- Task tools: createTask, updateTask, getTask and listTasks fields, results and refusal codes; the wait refusals; createTaskToolsMixin and taskToolActions naming → R-42
 - retryTask action: input, result and refusal codes → R-42
 - reportProgress and filing questions: fields, limits (20 questions, 1,000 characters), confirm onNo, holdTaskForUser and askMidway → R-42
 - Workforce conversation boards: delegate-only pieces, keptOpenBy filed, completion rule, cascadeFiled, chain depth 5 and 100-task limit via hireWorkforce taskChainLimit → R-25

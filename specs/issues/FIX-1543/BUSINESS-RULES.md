@@ -10,11 +10,11 @@ behaviour, and the promise is that none of them moves.
 
 | # | When | Then | Proved by |
 |---|---|---|---|
-| BR-1 | A hired seat is registered with no pin | Throws naming the owner pin; the register callback is never called | Existing `hire-plane` and `seat-hire-capability` suites, unchanged |
+| BR-1 | A hired seat is registered with no pin | Throws naming the owner pin; the register callback is never called | Existing `hire-plane` and `seat-hire-mixin` suites, unchanged |
 | BR-2 | The pin's `orgId` is empty | Same as BR-1 | Existing suites, unchanged |
 | BR-3 | The pin is `{ orgId }`, or carries an empty `userId` | The callback receives `{ orgId }` alone, so an org-visible hire stays org-visible | Existing suites, unchanged |
 | BR-4 | The pin is `{ orgId, userId }` | The callback receives both | Existing suites, unchanged |
-| BR-5 | A manager seat's `hire` tool hires under an org | The callback receives the roster owner's pin, never one parsed from the address | Existing `seat-hire-capability` suite · goal `seat-hire/refuses-an-unpinned-register` |
+| BR-5 | A manager seat's `hire` tool hires under an org | The callback receives the roster owner's pin, never one parsed from the address | Existing `seat-hire-mixin` suite · goal `seat-hire/refuses-an-unpinned-register` |
 
 ## Every public name keeps working
 

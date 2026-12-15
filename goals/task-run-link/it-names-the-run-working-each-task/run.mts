@@ -103,7 +103,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
   ],
   "no-list-link": [
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`\.\.\.\(t\.run != null \? \{ run: t\.run \} : \{\}\),`,
       to: ""
     }

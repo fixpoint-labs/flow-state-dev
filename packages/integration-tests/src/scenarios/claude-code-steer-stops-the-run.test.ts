@@ -124,9 +124,9 @@ function host() {
     name: "cc-steer-seed",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["cc-steer-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["cc-steer-board"];
       await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: "FIX-1", phase: "implement" }, assignee: "coder", maxAttempts: 3 });
       return {};
     },
@@ -136,7 +136,7 @@ function host() {
     name: "cc-steer-write",
     inputSchema: z.object({ message: z.string() }),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx,

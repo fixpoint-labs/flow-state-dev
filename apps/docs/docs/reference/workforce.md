@@ -90,11 +90,11 @@ A `messages` value that is not a whole number of at least 1 throws at start: `hi
 | Slot | Shape | What an entry is |
 | --- | --- | --- |
 | `workerFlows` | keyed | A worker flow beside the built-in `agent`: a flow, `{ flow, ...marks }`, or a `workerFlow(build, marks)` builder, with the [marks](#marks-on-a-registration) below. An entry keyed `agent` or `coordinator` replaces the kit's own |
-| `uses` | list | Capabilities added to the agent and coordinator flows the kit builds |
+| `uses` | list | Mixins added to the agent and coordinator flows the kit builds |
 | `flows` | keyed | A builder handed the installation that returns flows built on it, such as an app's projects flow. The kit ships none |
 | `sessionFields` | keyed | An app field on every worker session, `{ schema, written }`. See [Session fields](#session-fields) |
 
-The kit adds three capabilities of its own to the agent and coordinator flows: consulting another conversation (`consultSessions`), the routine tools, and hiring and firing (`hireWorkers`). A worker gets each only when its file picks it, or names its tools in its `tools:` line. The kit does not add the discovery tool and does not write the inventory.
+The kit adds three mixins of its own to the agent and coordinator flows: consulting another conversation (`consultSessions`), the routine tools, and hiring and firing (`hireWorkers`). A worker gets each only when its file picks it, or names its tools in its `tools:` line. The kit does not add the discovery tool and does not write the inventory.
 
 The kit registers one copy of each worker flow under the flow's name, then `workforce-roster`, then the GitHub and internal-event service flows when configured, then whatever the `flows` slot builds.
 
@@ -189,11 +189,11 @@ Over the raw action API, `send` returns when the write starts, not when it ends.
 
 ### Hiring from a conversation
 
-`hireWorkersCapability(installation, checks?)` is the capability `hireWorkers`. It gives a worker the tools `hire` and `fire`, which take the roster actions' own input and make the same checks. The kit adds it to the agent and coordinator flows.
+`hireWorkersMixin(installation, checks?)` is the mixin `hireWorkers`. It gives a worker the tools `hire` and `fire`, which take the roster actions' own input and make the same checks. The kit adds it to the agent and coordinator flows.
 
 | | |
 | --- | --- |
-| Who gets the tools | A worker whose file sets `hireWorkers: [tools]` under `capabilities:`, or whose `tools:` line names `hire` or `fire` |
+| Who gets the tools | A worker whose file sets `hireWorkers: [tools]` under `mixins:`, or whose `tools:` line names `hire` or `fire` |
 | When they run | Only on a turn the user's own message started. On any other turn: `A worker is <hired\|fired> only on a turn the user's own message started; this one can't. Nothing was written.` |
 | Approval | Each call waits for the user's approval, and a rejection writes nothing |
 | Without durable execution | Both are refused: `This server can't ask the user to approve, and a worker is <hired\|fired> only on their yes. Nothing was written.` |
@@ -322,7 +322,7 @@ A roster entry, as `rosterView` and `roster()` answer, has nine fields: `id`, `f
 ### What happens when a user edits a standard worker?
 
 - The first `edit` of a standard worker's id writes the caller's own copy under the same id. It holds the file's configuration (flow, description, team instructions, skill names, settings, name), with the fields in the edit replacing it.
-- The copy reads its file's core instructions, `capabilities:` and `tools:` on every turn. An edit that names `instructions`, or changes `capabilities` or `tools`, is refused. To add guidance, send `additionalInstructions`. To change what the worker may call, fork it: a forked or hired worker keeps instructions and tools its user can replace.
+- The copy reads its file's core instructions, `mixins:` and `tools:` on every turn. An edit that names `instructions`, or changes `mixins` or `tools`, is refused. To add guidance, send `additionalInstructions`. To change what the worker may call, fork it: a forked or hired worker keeps instructions and tools its user can replace.
 - The file is never written. Other users' copies and the file are unaffected.
 - The copy is read before the file on the roster and on every turn, so the edit takes effect on the next turn, in every session of that worker, on any process.
 - The worker stays on its file's flow. Naming another flow is refused: `"<id>" runs on "<flow>", as its file declares, so its flow can't be changed. Nothing was written.`
@@ -361,7 +361,7 @@ Every refused write changes nothing.
 | A setting the flow's schema refuses | `Worker "<id>" <the flow's own reason>. Nothing was written.` |
 | `edit` of a standard worker onto another flow | See [the edit lookup](#what-happens-when-a-user-edits-a-standard-worker) |
 | `edit` of a standard worker naming `instructions` | `"<id>" is a standard worker: its core instructions can't be replaced. Add to them with additionalInstructions instead. Nothing was written.` |
-| `edit` of a standard worker changing `capabilities` or `tools` | `"<id>" is a standard worker: its <capabilities and tools> come from its file. Fork it to change what it may call. Nothing was written.` |
+| `edit` of a standard worker changing `mixins` or `tools` | `"<id>" is a standard worker: its <mixins and tools> come from its file. Fork it to change what it may call. Nothing was written.` |
 | A value shaped like an API key anywhere in a hire or edit | `Worker "<id>" carries something shaped like an API key. A key never goes on a worker: the server reads it from its environment. Nothing was written.` |
 | `settings.model` outside the kit's `hire.models` | `Worker "<id>" runs on "<model>", which isn't a model this app runs workers on (<the list>). Nothing was written.` |
 | `settings.model` listed, with no key or gateway for it in the server's environment | `Worker "<id>" runs on "<model>", which can't run on this server: <reason>. Nothing was written.` |
@@ -420,7 +420,7 @@ A coordinator is a worker on the `coordinator` flow. It hands each user message 
 | Key | Meaning |
 | --- | --- |
 | `routeModel` | A model string or evaluation model. Required, with no default. Only `best-fit` calls it; if the call fails, `fallback` takes the message. Shared by every coordinator on the flow |
-| `agent` | The options the built-in agent flow takes, for the coordinator's own turn. `uses` capabilities reach that turn |
+| `agent` | The options the built-in agent flow takes, for the coordinator's own turn. `uses` mixins reach that turn |
 | `roundDeadlineMs` | A positive whole number of milliseconds. Default 5 minutes. Otherwise the flow throws `defineCoordinatorFlow: roundDeadlineMs must be a positive whole number of milliseconds, not <n>.` |
 | `routines` | `true` keeps the four routine verbs as actions |
 
@@ -531,7 +531,7 @@ More rules:
 | --- | --- |
 | Slots it opens | None |
 | Slots it fills | None |
-| `uses` | `coordinator.agent.uses` capabilities reach the coordinator's own turn. The kit adds `consultSessions`, the routine tools and `hireWorkers` |
+| `uses` | `coordinator.agent.uses` mixins reach the coordinator's own turn. The kit adds `consultSessions`, the routine tools and `hireWorkers` |
 | Views | `listTasks_tasks` (the conversation's board) and `delegates` |
 | Items | `coordinator-route`, one per routing decision. A client tells it from a line by that type. A React app registers a renderer under `COORDINATOR_ROUTE` in `FlowProvider`'s `renderers.data`. The renderer gets `{ item: DataItem }` and reads `item.value` |
 | Reading the records outside a renderer | `fsd.sessions.requests(session.id, { includeItems: true })`. Without `includeItems: true` a request carries no `items` |
@@ -553,7 +553,7 @@ The route record is visible to the client and not to the model.
 
 ## Discovery
 
-The discovery tool is `discover`. It is added by `createWorkforceCapability({ roster, inventory, sources? })`, composed into a worker flow's `uses`. The kit does not add it. It is a control tool, one a worker's `tools:` line cannot remove, and the preset `door` can be turned off.
+The discovery tool is `discover`. It is added by `createWorkforceMixin({ roster, inventory, sources? })`, composed into a worker flow's `uses`. The kit does not add it. It is a control tool, one a worker's `tools:` line cannot remove, and the preset `door` can be turned off.
 
 | Part | What it is |
 | --- | --- |
@@ -898,7 +898,7 @@ A card's row is the conversation board's client row. Its fields, and the ones ne
 | --- | --- |
 | `agent.model` | The default model for workers that name none. A worker's own `model:` setting wins, then `agent.model`, then `intent/chat`, a provider-neutral intent the app's resolver turns into a concrete model |
 | `agent.maxSteps` | Model steps per turn. Default 50. The last step offers no tools |
-| `agent.uses` | Capabilities every worker on the flow carries. A worker picks presets from them with `capabilities:` in its file. A `tools:` line fences tool-carrying presets, and control tools are not fenced |
+| `agent.uses` | Mixins every worker on the flow carries. A worker picks presets from them with `mixins:` in its file. A `tools:` line fences tool-carrying presets, and control tools are not fenced |
 | `agent.afterAnswer` | A block run after the worker answers, as a side chain. It cannot change the answer and receives the answer text as a string |
 | `agent.isolateUserState` | When `true`, each flow copy gets its own user-scoped state. Default `false`: every worker on the installation's one `agent` copy shares a user's state |
 

@@ -46,8 +46,8 @@ through the flow router, as a client would: dispatch, read the pending suspensio
 | Reject | Request `completed`; no row; no run; nothing left pending |
 | Control `no-gate` | FAIL on "a row existed before any approval", as it must |
 
-One thing the run taught that the lab already does: the board's capability is keyed by the
-board's `name`, so the handler that files reads `ctx.cap[<board name>]`. The lab names its board
+One thing the run taught that the lab already does: the board's mixin is keyed by the
+board's `name`, so the handler that files reads `ctx.fns[<board name>]`. The lab names its board
 by its id, which is why its `addRow` works; the first run of this POC did not, and failed there.
 
 Verdict: **confirmed.** The premise holds with the stock pieces. Recorded in

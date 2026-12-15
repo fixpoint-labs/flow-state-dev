@@ -23,7 +23,7 @@ import type { BlockDefinition } from "../types/block";
  * `generator` re-walks what the function returned, once it has.
  *
  * Read off `staticTools`, never `config.tools`: `generator()` rewrites
- * `config.tools` into one resolver whenever a `uses` capability contributes
+ * `config.tools` into one resolver whenever a `uses` mixin contributes
  * tools, so the authored array is only reliably there.
  */
 function staticTools(block: BlockDefinition): readonly BlockDefinition[] {

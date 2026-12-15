@@ -19,7 +19,7 @@ running when a recorded row exists. P2's diff is the behaviour switch and its do
 
 | ID | PR | Package · role | Change | Rules |
 |---|---|---|---|---|
-| S1 | P1 | `orchestration` · the task tools (`task-tools-capability.ts`) | Add `dispatchTask`: `addTask`'s fields, plus `taskId`, `wait`, `timeoutMs` (D2). It runs `addTask`'s checks through the same code, not a copy, then files the row ready, or readies a recorded one. Offered only when the board passes a way to start a row now (a new `TaskToolsOptions` member); `wait` and `timeoutMs` only where `waitForResponse` is offered today. Refuses with no owner it can resolve. Reads `wait` from the call's input before the schema parses it. Schema left open for FIX-1872's `post` and `target` | ER-1 · BR-8 to BR-15, BR-18 to BR-20, BR-24, BR-26 |
+| S1 | P1 | `orchestration` · the task tools (`task-tools-mixin.ts`) | Add `dispatchTask`: `addTask`'s fields, plus `taskId`, `wait`, `timeoutMs` (D2). It runs `addTask`'s checks through the same code, not a copy, then files the row ready, or readies a recorded one. Offered only when the board passes a way to start a row now (a new `TaskToolsOptions` member); `wait` and `timeoutMs` only where `waitForResponse` is offered today. Refuses with no owner it can resolve. Reads `wait` from the call's input before the schema parses it. Schema left open for FIX-1872's `post` and `target` | ER-1 · BR-8 to BR-15, BR-18 to BR-20, BR-24, BR-26 |
 | S2 | P1 | `orchestration` · the wait (`wait-for-response.ts`) | Split into *file or ready the row* and *park on it* (epic review note 2), so `addTask` and `dispatchTask` share one entry. Accept a recorded row: mark it waited-on and ready in one write. Keep the text the FIX-1816 controls patch (see Guardrails) | BR-16, BR-17 |
 | S3 | P1 | `orchestration` · task schema and collection | A persisted *not dispatched* mark (`undispatched`): an optional boolean, present only when true, absent meaning ready. One conditional write that readies a recorded row, optionally setting its assignee and its wait, and recording the call that made it (a per-call token, as the wait's gate nonce does today), so a replay recognises its own write. The mark is never caller-patchable (`updateTask`, `patchMetadata`) | ER-2 · BR-5, BR-9, BR-10, BR-15, BR-17, BR-25 |
 | S4 | P1 | `workforce` · the conversation board (`board.ts`) | Pass the start hook to `taskToolsForTurn`, so `dispatchTask` and its `dispatchTask_tasks` action exist on this board | BR-8, BR-9, BR-11 |
@@ -159,7 +159,7 @@ instructions.
   other parks on it." — epic review #3109 (S2)
 - "First list how each delivery path behaves on timeout, restart, double delivery and park." —
   project-spec review #3102 (answered for the coordinator by epic D2; FIX-1872's)
-- "Build dispatch into `task-tools-capability.ts` and the board instead of adding a wrapper." —
+- "Build dispatch into `task-tools-mixin.ts` and the board instead of adding a wrapper." —
   project-spec review #3102 (S1)
 - "`dispatchTask`'s input schema must leave room for an optional `target` … Don't close the
   schema with `.strict()`." — #3110 fold (S1)

@@ -48,7 +48,7 @@ function tree(files: Record<string, string>): string {
   return root;
 }
 
-/** A module body that is a capability as far as the app's typecheck is concerned. Never loaded here. */
+/** A module body that is a mixin as far as the app's typecheck is concerned. Never loaded here. */
 const MODULE = `export default {};`;
 
 /** A document that Door A reads, for the fixtures where both doors are in play. */
@@ -500,9 +500,9 @@ describe("what the walk refuses", () => {
   });
 });
 
-describe("a capability in one worker's own folder", () => {
+describe("a mixin in one worker's own folder", () => {
   it("types a worker-scoped module so only a resource can satisfy it", async () => {
-    // BR-21. Nothing in the walk can tell a capability from a resource without
+    // BR-21. Nothing in the walk can tell a mixin from a resource without
     // opening the module, which discovery never does — so the refusal is the
     // type the generated entry carries, and the compile-time half of this claim
     // is in `resource-module-shapes.test-d.ts`. What is asserted here is that
@@ -527,7 +527,7 @@ describe("a capability in one worker's own folder", () => {
     // mismatch — this is the only place the rule can be stated where an author
     // reading the error will see it.
     expect(rendered).toContain(
-      "// A worker's own `resources/` folder holds resources, not capabilities:",
+      "// A worker's own `resources/` folder holds resources, not mixins:",
     );
   });
 
@@ -540,7 +540,7 @@ describe("a capability in one worker's own folder", () => {
     // a paragraph of explanation, because of a rule its tree never meets.
     expect(rendered).toContain("ResourceModules");
     expect(rendered).not.toContain("WorkerResourceModuleExport");
-    expect(rendered).not.toContain("holds resources, not capabilities");
+    expect(rendered).not.toContain("holds resources, not mixins");
   });
 });
 

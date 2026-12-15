@@ -220,7 +220,7 @@ the runtime throws. **Only a few classes are exported**: `FlowError`, `OutputVal
 | `provider_unavailable_error` | `ProviderUnavailableError` | `true` | AI SDK status 500 or above | `fe:132-143`; `cpe:87-89` |
 | `tool_execution_error` | `ToolExecutionError` | `false` | The class | `fe:148-159` |
 | `ambiguous_block_name` | `AmbiguousBlockNameError` | `false` | A block name resolves to more than one block | `fe:164-175`; `cec:4242` |
-| `flowstate_config_error` | `FlowStateConfigError` | `false` | `createFlowState` configuration refused (stores shape, unknown profile, slot without capability) | `fe:177-194` |
+| `flowstate_config_error` | `FlowStateConfigError` | `false` | `createFlowState` configuration refused (stores shape, unknown profile, slot without mixin) | `fe:177-194` |
 | `flowstate_disposed_error` | `FlowStateDisposedError` | `false` | `getRouter()` or `ready()` after `dispose()` | `fe:196-211` |
 | `resource_deleted` | `ResourceDeletedError` | `false` | A resource write reaches a deleted key; `details.resourceKey` | `fe:240-258` |
 | `resource_already_exists` | `ResourceAlreadyExistsError` | `false` | A create-if-absent write loses its race; `details.resourceKey` | `fe:274-302` |
@@ -271,7 +271,7 @@ budget ran out, or a version-checked resource `delete` conflicted (no retry loop
 `packages/tools/src/fetch/errors.ts:87-155`.
 
 **B7. `NoRequestHostError`.** Thrown by `requireRequestHost(ctx)` when a context has no runtime host. It is a plain `Error` subclass with `readonly code = "no-request-host"`,
-`name: "NoRequestHostError"` and the default message `This capability needs a runtime host, and none is wired on this context. A host built through the
+`name: "NoRequestHostError"` and the default message `This mixin needs a runtime host, and none is wired on this context. A host built through the
 shipped entry points supplies one; a hand-built test context must provide requestHost explicitly.` `core/src/types/request-host.ts:688-700, :723-727`.
 - It is **not** a `FlowError`, so when it escapes a block the client sees `code: "execution_error"`, `retryable: false`, and the message above; `"no-request-host"` is on
   the error's own `code`, which shows up in `details.cause.code` only for a wrapped cause. **[read]** (it follows from A1 and A3; I did not run it.)

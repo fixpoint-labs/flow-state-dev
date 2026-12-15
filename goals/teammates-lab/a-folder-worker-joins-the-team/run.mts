@@ -167,7 +167,7 @@ await runGoal(async (failures) => {
   const refusals: [string, () => string[], RegExp][] = [
     ["chief-of-staff", () => [worker(folderScope, "teams/teammates/workers/chief-of-staff", "delegates: all\n")], /"teammates\.chief-of-staff" is a built-in worker's name/],
     ["both scopes", () => [worker(USER_SCOPE, "teams/teammates/workers/coder"), worker(folderScope, "teams/teammates/workers/coder")], /"teammates\.coder" is a built-in worker's name/],
-    ["reviewers' tool", () => [worker(folderScope, "org/workers/auditor", "capabilities:\n  githubReviewers: [tool]\n")], /declares `capabilities\.githubReviewers`/],
+    ["reviewers' tool", () => [worker(folderScope, "org/workers/auditor", "mixins:\n  githubReviewers: [tool]\n")], /declares `mixins\.githubReviewers`/],
   ];
   for (const [name, plant, pattern] of refusals) {
     const files = plant();

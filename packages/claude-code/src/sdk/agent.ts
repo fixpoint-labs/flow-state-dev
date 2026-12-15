@@ -345,7 +345,7 @@ export interface ClaudeCodeAgentOptions {
   mcpTools?:
     | ClaudeCodeMcpTools
     | ((ctx: HarnessCallbackContext) => ClaudeCodeMcpTools | Promise<ClaudeCodeMcpTools>);
-  /** Capabilities installed on the block, forwarded to `handler()`'s `uses`. */
+  /** Mixins installed on the block, forwarded to `handler()`'s `uses`. */
   uses?: UsesSlot;
   /**
    * Fills for this block's lifecycle points, forwarded to the block's own

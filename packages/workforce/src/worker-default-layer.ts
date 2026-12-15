@@ -11,7 +11,7 @@
  * - **`date`** — today's date with its weekday, read from the server's clock
  *   on every turn, and the server's time zone named, so the worker and the
  *   user can see which day it means. Rendered under the `date` context key, so
- *   a capability an app composes adds its own line to the same block (the
+ *   a mixin an app composes adds its own line to the same block (the
  *   user's time zone, say). The block holds nothing else: no clock time, no
  *   user, no session.
  * - **`skillsIndex`** — the list of skills the worker can load, the load tool,
@@ -38,10 +38,10 @@
  * flow; an app that wants another date fact writes it under `date`.
  */
 import { z } from "zod";
-import { handler, sequencer, utility, type CapabilityRef } from "@flow-state-dev/core";
-import { getBaseCapability } from "@flow-state-dev/core/capability";
+import { handler, sequencer, utility, type MixinRef } from "@flow-state-dev/core";
+import { getBaseMixin } from "@flow-state-dev/core/mixin";
 import type { BlockContext, LLMMessage } from "@flow-state-dev/core/types";
-import type { WorkerCapabilityCatalog } from "./worker-capabilities";
+import type { WorkerMixinCatalog } from "./worker-mixins";
 
 /** One section of the default layer, by its key in `defaults`. The context renders skills index, then date; the history summary reaches the answer through `uses`. */
 type WorkerDefaultSection = "skillsIndex" | "date" | "historySummary";
@@ -204,7 +204,7 @@ function historySummarySection(
     /** The fold step, run before the answer when {@link on}. */
     fold: earlier.fold,
     /** The answer's per-turn `uses` entry: the summary's context and history mark, when {@link on}. */
-    uses: (ctx: BlockContext): CapabilityRef[] => (on(ctx) ? [earlier.capability] : []),
+    uses: (ctx: BlockContext): MixinRef[] => (on(ctx) ? [earlier.mixin] : []),
     /** The summary's session resource, `historySummary`, for the answer to declare. */
     resources: { historySummary: earlier.resource }
   };
@@ -260,16 +260,16 @@ export async function foldedRequestIds(
 }
 
 /**
- * Whether the app brought its own history summary: a capability in the worker
+ * Whether the app brought its own history summary: a mixin in the worker
  * flow's catalogue (its top-level static `uses`) that declares a resource on
  * core's `historySummaryStateSchema`. Matched on the schema, by reference, not
  * by name: another name would double, the same name would refuse to build. A
  * summary passed as a dynamic entry, or not built from core's piece, is not
  * seen.
  */
-export function bringsHistorySummary(catalog: WorkerCapabilityCatalog): boolean {
+export function bringsHistorySummary(catalog: WorkerMixinCatalog): boolean {
   for (const { ref } of catalog.values()) {
-    const resources = Object.values(getBaseCapability(ref).resources ?? {});
+    const resources = Object.values(getBaseMixin(ref).resources ?? {});
     if (resources.some((entry) => (entry as { stateSchema?: unknown }).stateSchema === utility.historySummaryStateSchema)) {
       return true;
     }

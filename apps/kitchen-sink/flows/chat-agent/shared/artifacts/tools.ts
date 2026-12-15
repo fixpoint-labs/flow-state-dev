@@ -5,7 +5,7 @@
  * for the flow action) upserts the document's metadata and body. The summary is
  * regenerated separately by the collection's `reactTo.contentUpdated` reaction
  * (see ./resource), so the write tool is just the upsert. Both are
- * generator-callable tools the `artifactsCapability` exposes; `writeArtifact` is
+ * generator-callable tools the `artifactsMixin` exposes; `writeArtifact` is
  * also wired directly as the `saveArtifact` flow action. Depends only on the
  * resource module.
  */

@@ -252,7 +252,7 @@ async function oneRun(n: number, failures: string[], notes: string[]): Promise<v
 await runGoal(async (failures, tell) => {
   const original = readFileSync(MAIN_FILE, "utf8");
   if (CONTROL === "no-read") {
-    const stripped = original.replace(/\ncapabilities:\n  projectSource: \[read\]\n/, "\n");
+    const stripped = original.replace(/\nmixins:\n  projectSource: \[read\]\n/, "\n");
     if (stripped === original) throw new Error("setup: desk.main's file names no projectSource preset to drop");
     writeFileSync(MAIN_FILE, stripped);
   }

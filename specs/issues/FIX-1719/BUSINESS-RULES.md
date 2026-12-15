@@ -22,18 +22,18 @@ The cases, written as rules. "Goal" is the goal check in
 | # | When | Then | Proved by |
 |---|---|---|---|
 | BR-8 | A person asks CoS for a seat of a kind the Lab allows | CoS hires it at once: a roster row in the person's own org cell, an inventory row, an address that answers. No approval is raised | Goal |
-| BR-9 | CoS is asked for a kind the Lab does not allow, or does not register | Refused with the kinds it may hire. Nothing is written | Capability spec |
-| BR-10 | CoS is asked to fire a seat it hired | A `human_approval` ask appears in Inbox naming the seat and its kind. Nothing changes yet | Goal · capability spec |
+| BR-9 | CoS is asked for a kind the Lab does not allow, or does not register | Refused with the kinds it may hire. Nothing is written | Mixin spec |
+| BR-10 | CoS is asked to fire a seat it hired | A `human_approval` ask appears in Inbox naming the seat and its kind. Nothing changes yet | Goal · mixin spec |
 | BR-11 | The person approves | The seat is removed through FIX-1621's one path (ER-19): roster row, address and inventory row. Gone after a restart | Goal |
 | BR-12 | The person denies | Nothing changes. CoS is told, and says so. The seat is listed after a restart | Goal's control |
-| BR-13 | The process stops between the ask and the answer | After restart the ask is still in Inbox and the seat still runs. Approve then removes it (ER-20) | Capability spec over a durable store |
-| BR-14 | CoS is asked to fire itself or a declared team seat | Refused: a declared seat is removed by editing its folder. No ask is raised | Capability spec |
-| BR-15 | The Lab's list of changes that ask first includes `hire` | Every hire asks first, as BR-10 to BR-13 describe for fire. Seats already hired are untouched | Capability spec |
-| BR-16 | A change that asks first runs in an app without durable execution | Refused by name, never run unasked | Capability spec |
+| BR-13 | The process stops between the ask and the answer | After restart the ask is still in Inbox and the seat still runs. Approve then removes it (ER-20) | Mixin spec over a durable store |
+| BR-14 | CoS is asked to fire itself or a declared team seat | Refused: a declared seat is removed by editing its folder. No ask is raised | Mixin spec |
+| BR-15 | The Lab's list of changes that ask first includes `hire` | Every hire asks first, as BR-10 to BR-13 describe for fire. Seats already hired are untouched | Mixin spec |
+| BR-16 | A change that asks first runs in an app without durable execution | Refused by name, never run unasked | Mixin spec |
 | BR-17 | An action mounts the hire blocks directly, as an admin route does | Nothing asks: the person calling it already decided | Existing `seat-hire-blocks` suite, unchanged |
 | BR-18 | CoS repairs a seat whose kind is gone, through FIX-1621's `rehire` | It always asks, whatever the list says (ER-5) | FIX-1621's suite, plus one case here |
 | BR-19 | A request body names another org | Ignored. Every change lands in the principal's own cell (ER-7) | Existing `hire-plane` checks |
-| BR-20 | A hire names a seat id a declared seat already has (`chief-of-staff`, or any `<team>.<name>`) | Refused by name before any row is written, so no hired seat shares a declared seat's name. Checked through the capability's existing `kindAt` on the bare id, where declared seats are registered | Capability spec |
+| BR-20 | A hire names a seat id a declared seat already has (`chief-of-staff`, or any `<team>.<name>`) | Refused by name before any row is written, so no hired seat shares a declared seat's name. Checked through the mixin's existing `kindAt` on the bare id, where declared seats are registered | Mixin spec |
 
 ## Who may ask for a change
 

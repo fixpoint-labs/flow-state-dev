@@ -1,9 +1,9 @@
 /**
  * Guards for strings that become object-property keys at runtime — task
- * board capability accessor keys (`ctx.cap.<name>`) and durable-collection
+ * board mixin accessor keys (`ctx.fns.<name>`) and durable-collection
  * ids (which form a resource pattern and a `ctx.resources.<key>` lookup).
  *
- * A board name flows verbatim into `ctx.cap[<name>]`. Because that object is
+ * A board name flows verbatim into `ctx.fns[<name>]`. Because that object is
  * a plain record, a name like `__proto__` or `toString` would either shadow a
  * prototype member or corrupt the prototype chain. These guards reject such
  * names at construction time — the layer that owns the key — so the failure is
@@ -35,11 +35,11 @@ function isSafeAccessorKey(key: string): boolean {
   return true;
 }
 
-/** Throw if `name` is not a safe capability accessor key. */
-export function assertSafeCapabilityKey(name: string): void {
+/** Throw if `name` is not a safe mixin accessor key. */
+export function assertSafeMixinKey(name: string): void {
   if (!isSafeAccessorKey(name)) {
     throw new Error(
-      `[task-board] capability name "${name}" is not a safe accessor key — ` +
+      `[task-board] mixin name "${name}" is not a safe accessor key — ` +
         `it collides with a JavaScript object prototype member (e.g. __proto__, ` +
         `constructor, toString). Rename the board.`
     );

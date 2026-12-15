@@ -4,8 +4,8 @@
  *
  * Resolves the user-facing tier configs (`working` / `episodic` / `semantic`
  * / `digest`, each accepting `true` for defaults) into the concrete shapes
- * the tier capabilities and lifecycle blocks consume. Shared between
- * `createMemoryCapability` (tier-capability construction) and `system()`
+ * the tier mixins and lifecycle blocks consume. Shared between
+ * `createMemoryMixin` (tier-mixin construction) and `system()`
  * (lifecycle-block construction) so the defaulting logic lives in one place
  * and cannot drift between the two entry points.
  *

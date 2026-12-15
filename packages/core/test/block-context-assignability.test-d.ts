@@ -14,7 +14,7 @@
  */
 import { expectTypeOf } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineResource, handler } from "@flow-state-dev/core";
+import { defineMixin, defineResource, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core";
 import type { StateRef } from "@flow-state-dev/core/types";
 
@@ -35,19 +35,19 @@ handler({ name: "own-state", ...io, stateSchema: S, execute: (i, ctx) => { reads
 handler({ name: "parent-state", ...io, parentStateSchema: S, execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
 
 // ---------------------------------------------------------------------------
-// Capabilities in `uses`
+// Mixins in `uses`
 // ---------------------------------------------------------------------------
 
-const capPlain = defineCapability({ name: "plain" });
-const capState = defineCapability({ name: "st", sessionStateSchema: S });
+const capPlain = defineMixin({ name: "plain" });
+const capState = defineMixin({ name: "st", sessionStateSchema: S });
 
 handler({
-  name: "uses-plain-capability",
+  name: "uses-plain-mixin",
   ...io,
   uses: [capPlain],
   execute: (i, ctx) => {
     readsAnyCtx(ctx);
-    // A capability that declares no targets contributes none: the block's
+    // A mixin that declares no targets contributes none: the block's
     // `ctx.targets` stays closed, so a typo is an error rather than a handle.
     expectTypeOf(ctx.targets).toEqualTypeOf<Record<string, never>>();
     // @ts-expect-error no target is declared under this name.
@@ -57,7 +57,7 @@ handler({
 });
 
 handler({
-  name: "uses-capabilities-and-declares",
+  name: "uses-mixins-and-declares",
   ...io,
   uses: [capState, capPlain],
   sessionStateSchema: S,
@@ -71,15 +71,15 @@ handler({
 });
 
 // ---------------------------------------------------------------------------
-// Capability preset callbacks
+// Mixin preset callbacks
 // ---------------------------------------------------------------------------
 
 /**
  * A preset callback runs with the block's full context, so its `ctx` is a
- * `BlockContext` whose session state is the capability's own. A helper typed
+ * `BlockContext` whose session state is the mixin's own. A helper typed
  * `BlockContext` takes it; a key `BlockContext` lacks is an error, not `any`.
  */
-defineCapability({
+defineMixin({
   name: "preset-ctx",
   sessionStateSchema: S,
   presets: {
@@ -102,11 +102,11 @@ defineCapability({
 });
 
 /**
- * A capability with no `sessionStateSchema` leaves the shape to the block that
+ * A mixin with no `sessionStateSchema` leaves the shape to the block that
  * uses it, so its preset callback reads session state as `any`, and the rest of
  * its ctx stays a typed `BlockContext`.
  */
-defineCapability({
+defineMixin({
   name: "preset-ctx-no-schema",
   presets: {
     p: {

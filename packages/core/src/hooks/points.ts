@@ -1,8 +1,8 @@
 /**
  * The framework's answer points: before and after an agent answers. A
- * capability fills them from a preset (memory's `capture` fills
+ * mixin fills them from a preset (memory's `capture` fills
  * `answerCompleted`); the block that runs the answer places them, so they
- * live in core, which every capability package depends on.
+ * live in core, which every mixin package depends on.
  *
  * Framework-wide, so unprefixed, as the lifecycle points are. The placement
  * chooses how each runs (`.sideChain(answerCompleted.block)` runs it alongside).

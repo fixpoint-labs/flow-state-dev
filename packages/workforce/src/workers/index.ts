@@ -9,7 +9,7 @@
  *   builds it and hands it to every worker flow's builder.
  * - `createWorkerHireBlocks`: hire, fork, edit, fire and reset, as writes to the
  *   caller's roster.
- * - `hireWorkersCapability`: `hire` and `fire` as a worker's tools, each
+ * - `hireWorkersMixin`: `hire` and `fire` as a worker's tools, each
  *   waiting for the user's approval.
  * - `defineWorkerRosterFlow`: the flow a client reads a roster through.
  * - `workerConfigOf`: the configuration of the worker a turn loaded.
@@ -59,7 +59,7 @@ export {
   type WorkerTurnContext
 } from "./installation";
 export { createWorkerHireBlocks, type HireChecks, type WorkerHireBlocks } from "./hire-blocks";
-export { hireWorkersCapability } from "./roster-tools";
+export { hireWorkersMixin } from "./roster-tools";
 export { defineWorkerRosterFlow } from "./roster-flow";
 export { inventoryWorkers } from "./register";
 export { workerConfigOf } from "./verified-worker";

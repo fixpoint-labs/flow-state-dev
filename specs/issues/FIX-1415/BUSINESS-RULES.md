@@ -8,8 +8,8 @@
 
 | # | When | Then | Proved by |
 |---|---|---|---|
-| BR-1 | A seat's `tools:` does not name the verbs | The model cannot call them. The capability being installed on the kind is not enough | Ship CI · seat with empty `tools:`, assert the tools are absent |
-| BR-2 | A seat names the verbs and its kind installed the capability | The model can call them | Ship CI |
+| BR-1 | A seat's `tools:` does not name the verbs | The model cannot call them. The mixin being installed on the kind is not enough | Ship CI · seat with empty `tools:`, assert the tools are absent |
+| BR-2 | A seat names the verbs and its kind installed the mixin | The model can call them | Ship CI |
 | BR-3 | A call arrives with an `orgId` in the tool input | **Refused.** The org comes from the verified principal. There is no org field on the input | Ship CI · strict schema |
 
 ## What create may name

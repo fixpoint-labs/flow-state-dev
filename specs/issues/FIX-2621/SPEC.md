@@ -23,7 +23,7 @@ not declare, on the real read paths, at a cost a developer would keep on.**
 | Is it the right goal? | |
 |---|---|
 | **The real need** | [FIX-2618 O2](../../epics/FIX-2618/DECISIONS.md#o2) and the epic's *Not done if*: "a view reads something it did not declare and no test fails" |
-| **Smaller, and rejected** | "The check catches a missing resource in a toy block." A toy reads through `ctx.resources`, the one path the recorder sees for sure. The risk is the paths it might not: a capability's own handle, a board, a store call |
+| **Smaller, and rejected** | "The check catches a missing resource in a toy block." A toy reads through `ctx.resources`, the one path the recorder sees for sure. The risk is the paths it might not: a mixin's own handle, a board, a store call |
 | **Bigger, and not this issue's** | Building the check into `defineView` and inferring dependencies instead of declaring them. FIX-2623's design, informed by this result |
 | **Not done if** | Both reads pass only because the recorder sees `ctx.resources` · a path the recorder can't see is found and not listed · the cost is not measured |
 
@@ -37,13 +37,13 @@ flowchart LR
 ```
 
 The check reads what the run touched, not what the block's code mentions: a read hidden behind
-a capability is the failure it exists to catch.
+a mixin is the failure it exists to catch.
 
 | How we verify | |
 |---|---|
 | **The proof** | `specs/issues/FIX-2621/poc/dependency-check/`: a rough recording context and one vitest file, outside default discovery ([`spec-poc`](../../../.agents/skills/spec-poc/SKILL.md)). Run by the implementer; the verdict lands in the epic's [What the end-state POC showed](../../epics/FIX-2618/DECISIONS.md#what-the-end-state-poc-showed) |
 | **Signal** | For each read, with its full `dependsOn`, the test passes; with any one entry removed, it fails and names that entry. Every path the reads took to data is listed as seen or unseen. The added time per read run is measured |
-| **Input** | The board's `listTasks` through `taskToolReads` (`packages/orchestration/src/skills/task-tools-capability.ts`) and a pins read over a user collection. A third read through a capability's own handle must pass too, or be listed unseen |
+| **Input** | The board's `listTasks` through `taskToolReads` (`packages/orchestration/src/skills/task-tools-mixin.ts`) and a pins read over a user collection. A third read through a mixin's own handle must pass too, or be listed unseen |
 | **Anti-game** | Don't declare dependencies by reading the block's source, and don't stub the board: a stubbed board reads through the path the recorder already sees |
 | **Control that must fail** | Each read with one dependency removed: the test must fail on *names the missing one*. The POC's test shows each FAIL before the PASS counts |
 
@@ -67,7 +67,7 @@ a capability is the failure it exists to catch.
 | Already here | What this does with it |
 |---|---|
 | The read-only stores `runRead` wraps around a read ([FIX-2286 D1](../FIX-2286/DECISIONS.md#d1)) | **Builds on.** The recorder is the same shape: a wrapper that sees every store call, recording instead of refusing |
-| `taskToolReads`, the board's read | **Uses as input.** The hardest real read: it reaches the board through the task tools' capability |
+| `taskToolReads`, the board's read | **Uses as input.** The hardest real read: it reaches the board through the task tools' mixin |
 | Anything that already records what a block reads | **None.** Searched `packages/` for `record`, `touched`, `track` and `dependsOn` around resource access; tracing records spans, not reads |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |

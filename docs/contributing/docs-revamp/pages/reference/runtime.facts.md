@@ -202,7 +202,7 @@ and `TransportRouteCollisionError` are likewise not on a public entry [impl: `gr
 | Kits: a kit listed twice; a kit requiring one not installed; kits requiring each other; a slot filled by a kit that does not require its owner or not declared by any kit; a keyed slot filled twice under one key; an entry its slot's schema refuses; two kits reading one folder | construction | `FlowStateConfigError` (one error naming every problem) | each problem | `kit:56-98`, `:104-239`, `:262-286` |
 | A kit's folder has a file no reader used | start | `FlowStateConfigError`; rejects `ready()` and every request | each file, all at once, before any store opens | `kit:243-276`; `cfs:1005-1011`; `fst:166-169` |
 | `FSD_ENV` names an undeclared profile | start, and the `activeProfile` getter | `FlowStateConfigError` | `FSD_ENV="nope" but no profile "nope" is declared. Declared profiles: ...` | `cfs:973-986`; **[run]** (`ready()` and `activeProfile` both) |
-| A profile slot whose adapter does not declare that capability | start | `FlowStateConfigError` | the profile, the slot, what the adapter declares | `rs:76-85`; `t/resolve-slots.test.ts` |
+| A profile slot whose adapter does not declare that mixin | start | `FlowStateConfigError` | the profile, the slot, what the adapter declares | `rs:76-85`; `t/resolve-slots.test.ts` |
 | `userDeadlineMs` outside 1000 to 31536000000 or not a whole number | start | plain `Error` | `userDeadlineMs must be a whole number of milliseconds from 1000 to 31536000000` | `rc:199-207`; **[run]** |
 | `noticeIds` with a key other than `session`, `user`, `org`, or a non-boolean | start | plain `Error` | the refused keys | `rc:177-187`; **[run]** |
 | `maxChildSessionListLimit` not a positive safe integer | start | plain `Error` | the value | `rc:252-267`; **[run]** |
@@ -262,7 +262,7 @@ it a no-op reserved slot (`sa:19-21`); the resolver and the test show it backs a
 docs list `blobs`, `queue` and `scheduler` as reserved no-ops (`rt:99-102`, `su:78`, `api:100`); see section 20.
 
 An adapter that declares a slot it was not asked to fill is fine; a profile slot whose adapter does not declare that
-capability throws at start (3). `rs:76-85`.
+mixin throws at start (3). `rs:76-85`.
 
 Adapters, and the slots each declares (the factory names and their packages are R-16's; listed so the slot rule can
 be checked):
@@ -401,7 +401,7 @@ handed to a job queue is never waited for here, and a side chain is waited on by
 | What a cancelled run's record ends as | `interrupted` (resumable): the drain aborts the run, and the run, seeing an abort it did not record as intentional, settles `interrupted`. The drain writes no terminal status of its own. | `cfs:727-756`; `ra:3070-3095`, `:3236-3262` |
 | Not waited on | queue work (`colocated` hands it to the queue; `enqueue-only` has no consumer here); side chains; work running in another process. | `fst:259-261`; `cfs:1313-1323` |
 | `fsdev run` with a config | stays up after the flow completes while in-process dispatched runs finish, bounded by the same option. | `cfs:607-676`; `fsd:commands/run.ts:274-285` (config path takes the app's runtime); the stay-up behaviour is the drain itself [impl] |
-| `fsdev run` with **no** config | has no request host, so a dispatching block cannot dispatch. **Carried corrected:** the error is `NoDispatchSeamError` (`code: "no-dispatch-seam"`) from `dispatchThroughSeam`, not `NoRequestHostError`; `NoRequestHostError` (`code: "no-request-host"`) is what `requireRequestHost(ctx)` throws for a capability that needs the host. [impl; not run] | `packages/core/src/types/dispatch.ts:553-564`, `:691-698`; `rh:684-725`; `commands/run.ts:342`; `packages/engine/src/context/createExecutionContext.ts:1190-1196`, `:4175-4179` |
+| `fsdev run` with **no** config | has no request host, so a dispatching block cannot dispatch. **Carried corrected:** the error is `NoDispatchSeamError` (`code: "no-dispatch-seam"`) from `dispatchThroughSeam`, not `NoRequestHostError`; `NoRequestHostError` (`code: "no-request-host"`) is what `requireRequestHost(ctx)` throws for a mixin that needs the host. [impl; not run] | `packages/core/src/types/dispatch.ts:553-564`, `:691-698`; `rh:684-725`; `commands/run.ts:342`; `packages/engine/src/context/createExecutionContext.ts:1190-1196`, `:4175-4179` |
 
 ### 7.4 Hot reload and signals
 

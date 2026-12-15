@@ -221,7 +221,7 @@ interface SandboxEntry {
 type RegistryValue = SandboxEntry | { pending: Promise<SandboxEntry> };
 
 // Module-level registry keyed by scope+scopeId. Entries are released eagerly
-// via `releaseBashSandbox`, typically wired through the bash capability's
+// via `releaseBashSandbox`, typically wired through the bash mixin's
 // `cleanupBlock` into `defineFlow({ request: { hooks: { requestFinished: [cleanupBlock] } } })`, and otherwise
 // once no command has used them for `SANDBOX_IDLE_RELEASE_MS`.
 const registry = new Map<string, RegistryValue>();
@@ -824,7 +824,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   // inside this workspace and whether it outlives the request, and a model
   // told "scoped to this session" under `scope: "run"` will leave work in the
   // workspace for a later request that gets a different directory. The
-  // capability's own prompt already names the scope; a block used directly
+  // mixin's own prompt already names the scope; a block used directly
   // would have contradicted it.
   const workspaceReach = ((): string => {
     switch (effectiveScope(provider)) {
@@ -917,7 +917,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       const mounts = liveEntry?.mounts ?? discoverMounts(ctx, collections, exclude);
       if (mounts.length === 0) {
         console.warn(
-          `[bash] bash-write-file at "${input.path}" found no mounted collections on ctx.resources — file written to host fs but NOT routed into any collection. Wire the bash capability alongside the artifact/skills capabilities on this generator.`,
+          `[bash] bash-write-file at "${input.path}" found no mounted collections on ctx.resources — file written to host fs but NOT routed into any collection. Wire the bash mixin alongside the artifact/skills mixins on this generator.`,
         );
       }
 

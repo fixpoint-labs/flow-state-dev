@@ -6,9 +6,9 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **writes a handler with `uses: [someCapability]` and calls `resolveResourceCollection(ctx, key)`** | A compile error on `ctx.targets`, so they write `ctx as never` | It compiles |
+| **writes a handler with `uses: [someMixin]` and calls `resolveResourceCollection(ctx, key)`** | A compile error on `ctx.targets`, so they write `ctx as never` | It compiles |
 | **declares `targetStateSchemas` and calls a helper typed `BlockContext`** | A compile error; the docs say type the helper `LooseBlockContext` | It compiles; `ctx.targets` stays typed in the block |
-| **writes a capability preset, `tools: (ctx) => …`, and calls a helper** | `ctx` is a loose shape: any key reads as `any`, and a `BlockContext` helper rejects it | `ctx` is the block's `BlockContext`, session state typed from the capability |
+| **writes a mixin preset, `tools: (ctx) => …`, and calls a helper** | `ctx` is a loose shape: any key reads as `any`, and a `BlockContext` helper rejects it | `ctx` is the block's `BlockContext`, session state typed from the mixin |
 | **declares request, session or user state schemas and calls a helper** | Already compiles; the issue suspected this case wrongly | The same, now under a type test |
 | **reads framework source to learn the pattern** | 196 `ctx as never` in `packages/*/src` teach the cast | None, and a lint refuses a new one |
 | **unit-tests a preset callback with a hand-built partial `ctx`** | Compiles | A compile error; they build it with the testing package |
@@ -46,7 +46,7 @@ The type test reads the compiler, the lint the source, leg c an adopter's projec
 |---|---|
 | **Goal check** | `packages/core/test/block-context-resources.test-d.ts` extended (core's `typecheck` runs `tsconfig.test-d.json`, which compiles every `test/*.test-d.ts`) with the [probe](poc/assignability/probe.test-d.ts)'s cases, request, session and user state schemas named among them, plus precision assertions; the `no-restricted-syntax` entry in `eslint.config.mjs`; the [census](poc/cast-census/census.mjs) at zero over `packages/*/src`, shift-manager included (it has none today); the epic's leg c cell `types.typed-handler` flipped to `expect: pass`: a handler with `uses: [cap]` imports `resolveResourceCollection` from `@flow-state-dev/orchestration/tasks`, a public entry with a docs-site example, and passes its `ctx` |
 | **Signal** | `pnpm typecheck` passes in core; the census reports 0 for `ctx as never`, `ctx as BlockContext` and `ctx as unknown as BlockContext`; leg c compiles against the tarballs |
-| **Anti-game** | Precision is asserted, not just assignability: a no-target block's `ctx.targets.typo` is an error, a preset's `ctx.session.state.count` is a `number`, and `resolveResourceCollection`'s first parameter is still `BlockContext` with its defaults (`expectTypeOf(...).parameter(0)`), read from the installed `orchestration/tasks` `.d.ts`. Leg c's fixture uses a capability, or it passes today, and imports only public entries, so the helper is one `orchestration/internal` won't take |
+| **Anti-game** | Precision is asserted, not just assignability: a no-target block's `ctx.targets.typo` is an error, a preset's `ctx.session.state.count` is a `number`, and `resolveResourceCollection`'s first parameter is still `BlockContext` with its defaults (`expectTypeOf(...).parameter(0)`), read from the installed `orchestration/tasks` `.d.ts`. Leg c's fixture uses a mixin, or it passes today, and imports only public entries, so the helper is one `orchestration/internal` won't take |
 | **Control that must fail** | `main` at `d6a38c09` (this issue's; the epic's manifest control is `ebec5326`): u1, `pre` and t1 fail to compile, the census reports 196. A `ctx as never` planted in a `packages/*/src` file must make `eslint` exit non-zero, run through ESLint itself, not the census |
 
 ## What changes
@@ -54,12 +54,12 @@ The type test reads the compiler, the lint the source, leg c an adopter's projec
 ```mermaid
 flowchart LR
   subgraph today["today"]
-    A1["handler · uses a capability"] -->|"ctx as never"| HB1["helper · ctx BlockContext"]
+    A1["handler · uses a mixin"] -->|"ctx as never"| HB1["helper · ctx BlockContext"]
     A2["block · declares targets"] -->|"LooseBlockContext or a cast"| HB1
     A3["preset callback · loose ctx"] -->|"ctx as never"| HB1
   end
   subgraph after["after"]
-    B1["handler · uses a capability"] --> HB2["helper · ctx BlockContext"]
+    B1["handler · uses a mixin"] --> HB2["helper · ctx BlockContext"]
     B2["block · declares targets"] --> HB2
     B3["preset callback · BlockContext"] --> HB2
   end
@@ -81,7 +81,7 @@ the arrow carries nothing.
    },
  });
 
- const notes = defineCapability({
+ const notes = defineMixin({
    name: "notes",
    sessionStateSchema: NotesState,
    presets: { tools: {
@@ -104,7 +104,7 @@ The same file gains the epic's one custom rule, the tracker-id rule; the two edi
 in the epic's table, and the second to land rebases.
 
 **Docs:** update `fundamentals/type-system.md` → *When to reach for `LooseBlockContext`*,
-`fundamentals/capabilities.md` (a preset's `ctx`), and core's README entries for both types. No
+`fundamentals/mixins.md` (a preset's `ctx`), and core's README entries for both types. No
 new page.
 
 ## What stays as it is
@@ -120,10 +120,10 @@ new page.
 |---|---|
 | `BlockContext` as a helper's parameter type, the convention every exported helper uses (`resolveResourceCollection` and `cancelAndResume` on `./tasks`, `waitOnTask` on `./task-board`) | **Builds on.** The job is "a helper accepts any block's ctx"; this makes the convention true |
 | `LooseBlockContext`, 25 uses in `src`, documented as the workaround for typed targets | **The second way to do this job.** Kept; docs stop sending people to it |
-| Mechanism rows | **None fits.** Searched `mechanisms.yaml`; the capability row is bundling, not typing |
+| Mechanism rows | **None fits.** Searched `mechanisms.yaml`; the mixin row is bundling, not typing |
 | FIX-2060: declared `resources` keep a `ctx` assignable | **Kept.** The same fix, for the `targets` slot and the preset ctx; its type test is extended |
 | FIX-2091: `uses: [cap]` breaks assignability on `targets` | **Folded in** by [D1](DECISIONS.md#d1), which says how it leaves the backlog. The cause the probe found for u1 |
-| FIX-2197 (consumed, ER-8) | **Beside it.** It scopes this gap out; this takes none of its four cases. Both edit `capability/types.ts`; the second to land rebases |
+| FIX-2197 (consumed, ER-8) | **Beside it.** It scopes this gap out; this takes none of its four cases. Both edit `mixin/types.ts`; the second to land rebases |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
@@ -133,7 +133,7 @@ new page.
 | The debt | |
 |---|---|
 | **Removes** | 196 `ctx as never` and about 25 `ctx as [unknown as] BlockContext` casts in `packages/*/src`; five `@ts-expect-error` lines in harness-manager's tests; the MCP filter's `request` casts in `tools` |
-| **Adds** | One lint entry. A breaking type change to a published name, `CapabilityPresetCtx` ([D2](DECISIONS.md#d2)), with a changeset (ER-7) |
+| **Adds** | One lint entry. A breaking type change to a published name, `MixinPresetCtx` ([D2](DECISIONS.md#d2)), with a changeset (ER-7) |
 | **Leaves** | `LooseBlockContext`, whose job this absorbs. Removing a published name would go with no alias (the epic's Q1, answered break); the epic-agent files it or not |
 
 **Net: down.** About 220 casts and a documented workaround go; a lint entry and a stricter type arrive.
@@ -142,12 +142,12 @@ new page.
 
 **[The goal](#the-goal-and-how-well-know-its-met):** any typed block's `ctx` reaches a
 `BlockContext` helper with no cast, on the compiler, the source and installed tarballs. If
-wrong: an adopter's capability handler still needs a cast.
+wrong: an adopter's mixin handler still needs a cast.
 
 **[The debt](#whats-already-here-and-the-debt), net down:** about 220 casts go; a lint entry and
-a stricter `CapabilityPresetCtx` arrive. If wrong: a breaking type for a cleanup.
+a stricter `MixinPresetCtx` arrive. If wrong: a breaking type for a cleanup.
 
-1. [D1](DECISIONS.md#d1) · The cause is the capability path, not state schemas; FIX-2091 folds
+1. [D1](DECISIONS.md#d1) · The cause is the mixin path, not state schemas; FIX-2091 folds
    in. If wrong: two issues edit one type and each lands half a fix.
 2. [D2](DECISIONS.md#d2) · A preset callback's `ctx` is the `BlockContext` it receives. If
    wrong: presets reading untyped keys, and hand-built test contexts, stop compiling.

@@ -25,14 +25,14 @@ Solid edges are what the owner signed. Dashed edges lost, and the label says why
 the owner's answers to what D3 left open.
 
 <a name="d1"></a>
-## D1 · A hook block takes its fills from the block that places it (its `hooks` config, then the capabilities in its `uses`), then kit fills; `.at(name)` names the hook block
+## D1 · A hook block takes its fills from the block that places it (its `hooks` config, then the mixins in its `uses`), then kit fills; `.at(name)` names the hook block
 
 **Approved by the owner, Dec 11.**
 
 | | |
 |---|---|
 | **Instead of** | The hook block carries its own fills, for example `h.block.with({ fills })` or a `hooks` key on `.handler()` |
-| **Because** | Every filler keeps writing what it writes today. The app's `hooks` option on `agent-run`, memory's `capture` preset in that sequencer's `uses`, and the kit and plugin slots all land on the same point in the same order. Only the line that places the point changes. Fills that rode on the hook block would make every filler find the placement, and a capability in the sequencer's `uses` would fill nothing |
+| **Because** | Every filler keeps writing what it writes today. The app's `hooks` option on `agent-run`, memory's `capture` preset in that sequencer's `uses`, and the kit and plugin slots all land on the same point in the same order. Only the line that places the point changes. Fills that rode on the hook block would make every filler find the placement, and a mixin in the sequencer's `uses` would fill nothing |
 | **Locks in** | One `h.block` placed in two sequencers gets each sequencer's fills, so the fills are looked up per placement, not per hook. `.at(name)` reaches a hook block by its name. A placement that must be targeted by name gets one (`h.block.as({ name })`, or `name` on `.handler()`), which is how the notice entry keeps `.at("task-settled")` working. A hook block that nothing places (an action's own block) gets kit fills only |
 
 ![D1, where a hook block's fills come from: the placing block then kit fills, chosen, beside fills on the hook block itself. Decides it: fillers that exist today keep working unchanged. Price: fills are looked up per placement, not per hook. Locks in .at() naming the hook block; flips if fills are ever placed by authors at the point itself](figures/d1-fill-owner.svg)
@@ -65,7 +65,7 @@ failure does. Then the rule becomes "always report" and a one-fill point that mu
 **Workforce's `answerCompleted` still needs its own `.handler()`.** Today, in a task whose result
 does not go to the conversation, a failed fill fails the attempt, and in a conversation it does
 not (`keepTheAnswer`). Under the default rule that would depend on how many fills the app and its
-capabilities add: with several, a failed fill never fails the attempt. A `.handler()` keeps
+mixins add: with several, a failed fill never fails the attempt. A `.handler()` keeps
 today's rule whatever the count, in about five lines.
 
 <a name="d3"></a>
@@ -78,7 +78,7 @@ hook should return."
 | | |
 |---|---|
 | **Instead of** | An `outputSchema` only on a `.handler()` placement, where a fill author never sees it |
-| **Because** | A fill is written once and reaches every placement of its hook, from a capability, a kit or a plugin file. If the return shape lived on one placement, a fill author could not know what to return, and two placements could expect two shapes. On the hook, it is one contract that every fill and every placement reads |
+| **Because** | A fill is written once and reaches every placement of its hook, from a mixin, a kit or a plugin file. If the return shape lived on one placement, a fill author could not know what to return, and two placements could expect two shapes. On the hook, it is one contract that every fill and every placement reads |
 | **Locks in** | A fill of a hook with an `outputSchema` must return a value that matches it. Each `hook(fill, value)` call checks the value and returns it, typed; a value that fails the check fails that call as a throw does, naming the hook and the fill. **The default `h.block` returns the hook's `outputSchema`**, not its input. A `.handler()` receives each fill's output in that schema and may pass it on, transform it or return something else; its own `outputSchema` overrides what it returns to the chain. **A hook with no `outputSchema` stays observe-only:** fills are taps, `hook()` returns nothing, and `h.block` passes its input on. Adding an `outputSchema` to a published hook later breaks its existing fills and changes what its default placements return |
 
 ![D3, where a hook's return shape is set: on defineHook, chosen, beside only on a .handler() placement. Decides it: a fill author must know what to return. Price: a new public field, and adding it to a published hook later breaks its fills. Locks in the hook as the contract; flips if no hook ever needs fills written apart from their placement](figures/d3-output-schema.svg)

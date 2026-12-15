@@ -1,5 +1,5 @@
 /**
- * Tests for the MOAT sandbox adapter and the bash capability lifecycle
+ * Tests for the MOAT sandbox adapter and the bash mixin lifecycle
  * pieces it depends on (registry concurrency fix + cleanupBlock).
  */
 import { describe, it, expect, vi } from "vitest";
@@ -33,7 +33,7 @@ import {
 } from "../src/bash/adapters/moat";
 import { writeFile } from "node:fs/promises";
 import { createBashBlocks, releaseBashSandbox } from "../src/bash/blocks";
-import { createBashCapability } from "../src/bash/capability";
+import { createBashMixin } from "../src/bash/mixin";
 import type { Sandbox, SandboxProvider } from "../src/bash/types";
 import { runForTest } from "@flow-state-dev/testing";
 
@@ -893,7 +893,7 @@ describe("createMoatAdapter host-fs containment", () => {
   });
 });
 
-// The capability's `bashWriteFile` tool for MOAT is a host-fs leaf that never
+// The mixin's `bashWriteFile` tool for MOAT is a host-fs leaf that never
 // boots the container, so it must hold the same line as the adapter: a model
 // path cannot reach the developer's machine outside the bind mount, by `..`
 // or by a symlink planted from inside the container.
@@ -1213,10 +1213,10 @@ describe("bash blocks registry concurrency", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Capability cleanupBlock
+// Mixin cleanupBlock
 // ---------------------------------------------------------------------------
 
-describe("createBashCapability cleanupBlock", () => {
+describe("createBashMixin cleanupBlock", () => {
   it("returns a cleanupBlock that stops the underlying sandbox", async () => {
     const stopSpy = vi.fn(async () => {});
     const sandbox: Sandbox = {
@@ -1226,7 +1226,7 @@ describe("createBashCapability cleanupBlock", () => {
       stop: stopSpy,
     };
 
-    const cap = createBashCapability({
+    const cap = createBashMixin({
       provider: { type: "custom", sandbox },
     });
     expect(cap.cleanupBlock).toBeDefined();

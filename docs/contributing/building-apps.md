@@ -4,22 +4,22 @@ Patterns and tradeoffs for putting a flow-state app together, distilled from
 real application work, including Trading Desk (now at https://github.com/fixpoint-labs/trading-desk). This is taste-and-tradeoff guidance, not a rigid
 rulebook — for hard rules see [`best-practices.md`](./best-practices.md).
 
-## When to build a capability vs. inline
+## When to build a mixin vs. inline
 
-**Build a capability** when three or more generators share configuration —
+**Build a mixin** when three or more generators share configuration —
 model selection, common context (ticker/date/role), the same memo or
-transcript dumps, the same provider options. Capabilities pay for themselves
+transcript dumps, the same provider options. Mixins pay for themselves
 quickly here.
 
 **Stay inline** when the configuration is per-generator. A one-off context
 function that reads a specific memo, a per-generator system prompt, a tool
-list unique to one analyst — none of that belongs in a shared capability.
+list unique to one analyst — none of that belongs in a shared mixin.
 
-The trading-desk's `tradingDesk` capability hit the threshold easily: nine
+The trading-desk's `tradingDesk` mixin hit the threshold easily: nine
 generators across four phases share model selection and ticker/date context,
 plus the heavy memo/contribution context bundles are reusable across
 multiple consolidation steps. See
-the Trading Desk capability example (see https://github.com/fixpoint-labs/trading-desk).
+the Trading Desk mixin example (see https://github.com/fixpoint-labs/trading-desk).
 
 ## When per-tool files beat a dispatch abstraction
 

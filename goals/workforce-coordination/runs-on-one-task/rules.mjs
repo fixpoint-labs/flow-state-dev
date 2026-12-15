@@ -2,7 +2,7 @@
  * FIX-2087 task-surface rules. `engine.mjs` reads these for the goal and for CI, so the two
  * give one answer on one commit (D2).
  *
- * {@link TOOLS_ALLOWED}: task tools the capability may declare. {@link REMOVED}: one matcher per
+ * {@link TOOLS_ALLOWED}: task tools the mixin may declare. {@link REMOVED}: one matcher per
  * name row of {@link MIGRATION_TABLE}. {@link BEHAVIOUR_ROWS}: the goal for a row with no name.
  * A row with neither fails. {@link RECORDERS} may write an ending; {@link PASS_THROUGHS} and
  * {@link FORWARDERS} are not recorders, and their callers are read instead. Each of those keys
@@ -22,7 +22,7 @@ export { REFUSAL_MARKER, ROOTS };
 /** The epic's migration table, read as it stands on the swept commit. */
 export const MIGRATION_TABLE = "specs/epics/FIX-2056/migration.md";
 
-/** The task tools a turn may be offered. Anything else the capability declares fails. */
+/** The task tools a turn may be offered. Anything else the mixin declares fails. */
 export const TOOLS_ALLOWED = new Set([
   "createTask", "getTask", "listTasks", "updateTask", // FIX-2081: the filer's five
   "reportProgress", // FIX-2081: the worker's progress checkpoint, one of the five

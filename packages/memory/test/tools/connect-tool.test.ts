@@ -2,7 +2,7 @@
  * Tests for the relation-graph read-side (FIX-745):
  *  - `edgeToMemoryItem` content + metadata rendering
  *  - the `memory/connect` tool (shortest-path, ego-graph, disabled, unreachable)
- *  - the typed capability helpers (`connections` / `relate` / `egoGraph`)
+ *  - the typed mixin helpers (`connections` / `relate` / `egoGraph`)
  *
  * Edge reads flow through the real `ResourceEdgeApi` wired over a mock ref the
  * same way the relations write-side spec and the server resource-registry do,
@@ -21,7 +21,7 @@ import {
 } from '../../src/semantic-memory.js'
 import { createConnectTool, edgeToMemoryItem } from '../../src/tools/index.js'
 import type { RecallToolResult } from '../../src/tools/index.js'
-import { createMemoryCapability } from '../../src/memory-capability.js'
+import { createMemoryMixin } from '../../src/memory-mixin.js'
 import { partialRef } from '../partial-ref.js'
 
 // ---------------------------------------------------------------------------
@@ -173,10 +173,10 @@ describe('memory/connect tool', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Capability helpers — ctx.cap.memory.connections / relate / egoGraph
+// Mixin helpers — ctx.fns.memory.connections / relate / egoGraph
 // ---------------------------------------------------------------------------
 
-describe('memory capability relation helpers', () => {
+describe('memory mixin relation helpers', () => {
   function buildCapCtx(sem?: ResourceRef<SemanticMemoryState>): any {
     const refs: Record<string, any> = {}
     if (sem) refs.semanticMemory = sem
@@ -189,9 +189,9 @@ describe('memory capability relation helpers', () => {
     }
   }
 
-  /** Invoke the composed capability's fns against a ctx. */
+  /** Invoke the composed mixin's fns against a ctx. */
   function fnsFor(sem?: ResourceRef<SemanticMemoryState>) {
-    const cap = createMemoryCapability({
+    const cap = createMemoryMixin({
       model: 'gpt-5-mini',
       working: true,
       episodic: true,
@@ -234,7 +234,7 @@ describe('memory capability relation helpers', () => {
   })
 
   it('helpers no-op when relations are disabled', () => {
-    const cap = createMemoryCapability({
+    const cap = createMemoryMixin({
       model: 'gpt-5-mini',
       working: true,
       episodic: true,

@@ -8,7 +8,7 @@
  * (`contributes`), and an `install` that returns the flows it serves. A slot
  * may name the files that fill it (`files`), wherever the app's folders are:
  * the app names those once, as scopes, and every kit reads them. It composes
- * existing pieces: resources, views and capabilities ride on the flows the
+ * existing pieces: resources, views and mixins ride on the flows the
  * install returns.
  *
  * This module only defines. Ordering kits by `requires`, merging slots,
@@ -203,7 +203,7 @@ export const slot = {
   },
   /**
    * A slot of hook fills for `points`, keyed by the name a contribution uses.
-   * Only points no capability consumer sits under belong here: the request
+   * Only points no mixin consumer sits under belong here: the request
    * points and a kit's own. With `files`, each matched file's reader returns
    * blocks by point name; a file's fill for a point no installed flow of the
    * kit runs is an install-report line, and fails the install only when its

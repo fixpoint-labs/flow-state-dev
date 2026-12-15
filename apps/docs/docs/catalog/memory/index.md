@@ -1,12 +1,12 @@
 ---
 title: Memory
 type: catalog
-description: "Give an agent something to hold onto between turns: four tiers, three of them optional, behind one capability."
+description: "Give an agent something to hold onto between turns: four tiers, three of them optional, behind one mixin."
 ---
 
 # Memory
 
-`@flow-state-dev/memory` gives your agent something to hold onto between turns. Four tiers, three of them optional, and a capability (a bundle of context, tools and storage) you add to a generator (the block that calls the model) with one line.
+`@flow-state-dev/memory` gives your agent something to hold onto between turns. Four tiers, three of them optional, and a mixin (a bundle of context, tools and storage) you add to a generator (the block that calls the model) with one line.
 
 If you've ever watched an agent forget what the user told it two turns ago, you already know why this package exists. What the user said a moment ago. What they prefer in general. What happened last session. The memory system lets you compose those needs from tiers. Pick what you need, leave the rest.
 
@@ -20,7 +20,7 @@ pnpm add @flow-state-dev/memory
 npm install @flow-state-dev/memory
 ```
 
-Everything imports from the package root, `@flow-state-dev/memory`: `createMemoryCapability`, `system`, and `workingMemoryCapability`.
+Everything imports from the package root, `@flow-state-dev/memory`: `createMemoryMixin`, `system`, and `workingMemoryMixin`.
 
 ## What memory is
 
@@ -33,7 +33,7 @@ Memory is built from tiers. Each has its own scope and lifecycle, and you can mi
 | Semantic | follows episodic | Consolidated facts the agent has decided are worth keeping |
 | Digest | follows semantic | Summarized rollups across many sessions |
 
-Working is always present. Episodic, semantic, and digest are opt-in via config. Semantic needs episodic, and digest needs semantic: `digest: true` without `semantic: true` throws when the capability is built. A chat that only needs the last few turns can use working memory alone.
+Working is always present. Episodic, semantic, and digest are opt-in via config. Semantic needs episodic, and digest needs semantic: `digest: true` without `semantic: true` throws when the mixin is built. A chat that only needs the last few turns can use working memory alone.
 
 Memory also tidies itself. With semantic or episodic configured, a periodic [hygiene pass](./hygiene.md) ranks stale facts below reinforced ones and evicts old episodes. It is on by default; `hygiene: false` turns it off.
 
@@ -43,19 +43,19 @@ Each memory records who it is about, so facts about the user and facts about oth
 
 Both entry points take the same tier configs and differ in what they wire up:
 
-- **`createMemoryCapability()`** builds the read side: the `<memory>` context block, the recall tool, and typed helpers. It does not build the capture pipeline, so nothing writes into memory on its own.
-- **`system()`** builds that same capability and adds the write side: auto-capture of observations from each turn, consolidation (turning episodes into lasting facts), prune (trimming old facts), and the hygiene pass.
+- **`createMemoryMixin()`** builds the read side: the `<memory>` context block, the recall tool, and typed helpers. It does not build the capture pipeline, so nothing writes into memory on its own.
+- **`system()`** builds that same mixin and adds the write side: auto-capture of observations from each turn, consolidation (turning episodes into lasting facts), prune (trimming old facts), and the hygiene pass.
 
-The decision is about writes. If your flow never feeds turns back into memory, for example a rewrite step, a summarizer, or a step that tailors a reply to stored preferences, reach for `createMemoryCapability`. If it captures what happened so memory grows over time, reach for `system()`.
+The decision is about writes. If your flow never feeds turns back into memory, for example a rewrite step, a summarizer, or a step that tailors a reply to stored preferences, reach for `createMemoryMixin`. If it captures what happened so memory grows over time, reach for `system()`.
 
 ## Quickest start
 
-This flow reads memory that another flow has filled, so it uses `createMemoryCapability`. The memory goes in a helper file, the generator that uses it in a block file, and the flow exposes the block as an action:
+This flow reads memory that another flow has filled, so it uses `createMemoryMixin`. The memory goes in a helper file, the generator that uses it in a block file, and the flow exposes the block as an action:
 
 ```ts title="src/lib/memory.ts"
-import { createMemoryCapability } from "@flow-state-dev/memory";
+import { createMemoryMixin } from "@flow-state-dev/memory";
 
-export const mem = createMemoryCapability({
+export const mem = createMemoryMixin({
   model: "openai/gpt-6-luna",
   working: { capacity: 7 },
   episodic: true,
@@ -74,8 +74,8 @@ export const reply = generator({
   prompt: "You answer support questions. Use what you remember about the user.",
   inputSchema: z.object({ message: z.string() }),
   user: (input) => input.message,
-  // The capability injects a <memory> context block, installs the recall tool,
-  // and exposes typed helpers on ctx.cap.
+  // The mixin injects a <memory> context block, installs the recall tool,
+  // and exposes typed helpers on ctx.fns.
   uses: [mem],
   // Show the reply in the chat and keep it in history.
   itemVisibility: { client: true, history: true },
@@ -104,23 +104,23 @@ No memory resource is visible to a client, so a browser cannot read it directly.
 
 Memory lives in the server's configured store. The default store is in-memory, so a restart loses everything the agent remembered. Use a persistent store, such as SQLite, Postgres or the filesystem store, to keep it.
 
-`system()` gives you the same generator surface plus the capture pipeline that writes new observations back into the tiers. Swap `createMemoryCapability(...)` for `system(...)`, and `uses: [mem]` for `uses: [mem.capability]`. Then run the capture after each reply: make `reply` a sequencer that ends in `.sideChain(mem.captureFromItems)`. Attaching the capability writes nothing on its own. The [memory reference](../../reference/memory.md) has the side-by-side.
+`system()` gives you the same generator surface plus the capture pipeline that writes new observations back into the tiers. Swap `createMemoryMixin(...)` for `system(...)`, and `uses: [mem]` for `uses: [mem.mixin]`. Then run the capture after each reply: make `reply` a sequencer that ends in `.sideChain(mem.captureFromItems)`. Attaching the mixin writes nothing on its own. The [memory reference](../../reference/memory.md) has the side-by-side.
 
 ## How it integrates
 
-A capability is the framework's way of bundling resources, context, and tools so a block can pick up everything it needs with a single `uses:` entry. Memory's capability (`mem` from `createMemoryCapability`, or `mem.capability` from `system()`) contributes:
+A mixin is the framework's way of bundling resources, context, and tools so a block can pick up everything it needs with a single `uses:` entry. Memory's mixin (`mem` from `createMemoryMixin`, or `mem.mixin` from `system()`) contributes:
 
 - A context formatter that produces the `<memory>` section the generator reads each turn. By default it carries the digest and the working-memory entries, and leaves facts and episodes out.
 - The `memory/recall` tool the model can invoke to search semantic facts and past episodes on demand. It does not search working memory.
-- Typed `ctx.cap.*` helpers so handlers can read and write memory without manually reaching into resources.
+- Typed `ctx.fns.*` helpers so handlers can read and write memory without manually reaching into resources.
 
-To use only part of it, or to use working memory alone, see the [memory reference](../../reference/memory.md) for presets and per-tier capabilities.
+To use only part of it, or to use working memory alone, see the [memory reference](../../reference/memory.md) for presets and per-tier mixins.
 
-For the broader picture of how `uses` wires resources, context, and tools into a block, see [Capabilities](../../concepts/capabilities.md).
+For the broader picture of how `uses` wires resources, context, and tools into a block, see [Mixins](../../concepts/mixins.md).
 
 ## Further reading
 
-- [Memory reference](../../reference/memory.md): every option `createMemoryCapability` and `system()` take, presets, and defaults.
+- [Memory reference](../../reference/memory.md): every option `createMemoryMixin` and `system()` take, presets, and defaults.
 - [Hygiene](./hygiene.md): how stale facts and old episodes age out.
 - [Relations](./relations.md): the opt-in layer that stores typed connections between entities, for connection and multi-hop recall.
 - [Recall tool](./recall-tool.md): the agent-invocable search surface, plus custom strategies.

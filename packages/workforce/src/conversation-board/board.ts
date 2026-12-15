@@ -35,7 +35,7 @@
  *   task substrate refuses a full board: `total_task_cap_exceeded`.
  * - **The tools and the actions.** Orchestration's task tools, on the
  *   model's turn and as public actions, over one resolver and one roster. The
- *   tools are one capability whose tools are on a turn only while the session
+ *   tools are one mixin whose tools are on a turn only while the session
  *   files, read per call. The resolver is the running session's own board,
  *   and none while it doesn't file, so an action answers
  *   `no_delegation_board`. The roster is the session's delegates that take a
@@ -118,7 +118,7 @@ import {
   type TaskInit,
   type TaskWriteOutcome
 } from "@flow-state-dev/orchestration/tasks";
-import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
+import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import { markDispatcher } from "@flow-state-dev/core/types";
 import { requestHostOf, dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { carriedHopState, freshHopMark, heldFromFiling, hopMarkOf, INFERRED_FORWARD_METADATA, sessionUserLinesOf, turnHopMark } from "../messages/hop";
@@ -2074,10 +2074,10 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     .step(settleWake);
 
   /**
-   * The task tools for the model's turn: one capability instance, whose
+   * The task tools for the model's turn: one mixin instance, whose
    * tools are on a turn only while the session files, read before each model
    * call. Orchestration's own tools over this board's resolver and roster;
-   * `controlTools`, as Orchestration's capability carries them, so a worker's
+   * `controlTools`, as Orchestration's mixin carries them, so a worker's
    * `tools:` line doesn't fence them out.
    */
   // Chosen per turn: `getTask`'s wait is offered only where the host can hold
@@ -2092,7 +2092,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     dispatches: true
   });
   const routes = options.routes;
-  const tools = defineCapability({
+  const tools = defineMixin({
     name: "taskTools",
     resources: { ...conversationLedgerResources, ...planLedgerResources, ...taskChainResources },
     presets: {

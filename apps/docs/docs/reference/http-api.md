@@ -55,7 +55,7 @@ With no `sessionId` in the path or the body the run gets a new session and the r
 
 ## Endpoints
 
-### Flows and capabilities
+### Flows and mixins
 
 | Method | Path | Takes | Answers |
 | --- | --- | --- | --- |

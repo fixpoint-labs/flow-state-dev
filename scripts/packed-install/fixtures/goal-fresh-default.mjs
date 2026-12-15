@@ -9,14 +9,14 @@
  *     `@flow-state-dev/engine`), the first request of a fresh session reads,
  *     in its handler, the default of a field the flow's session `stateSchema`
  *     declares, of one only the handler itself declares, and of one only a
- *     capability the handler uses declares;
+ *     mixin the handler uses declares;
  *   - **default conflict**: two blocks declaring one session field with
  *     different defaults are refused at flow definition, and the error names
  *     the field and both blocks;
  *   - **type conflict**: the same for two blocks that give one field
  *     different types. Refusing only a default conflict fails the cell;
- *   - **capability conflict**: the same between a capability a block uses
- *     and another block, naming the capability and the block;
+ *   - **mixin conflict**: the same between a mixin a block uses
+ *     and another block, naming the mixin and the block;
  *   - **identical**: two blocks declaring one field identically define
  *     without complaint.
  *
@@ -29,7 +29,7 @@
  * one indented line per failed case. A crash outside a case is the harness's
  * `error`.
  */
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
 import { z } from "zod";
@@ -53,16 +53,16 @@ function refusal(kind, a, b) {
 }
 
 // ── reads ────────────────────────────────────────────────────────────────────
-const capability = defineCapability({
+const mixin = defineMixin({
   name: "goal-cap",
-  sessionStateSchema: z.object({ capLabel: z.string().default("from-capability") }),
+  sessionStateSchema: z.object({ capLabel: z.string().default("from-mixin") }),
 });
 let seen = null;
 const read = handler({
   name: "goal-reader",
   inputSchema: z.object({}),
   outputSchema: z.object({ ok: z.boolean() }),
-  uses: [capability],
+  uses: [mixin],
   sessionStateSchema: z.object({ blockCount: z.number().default(7) }),
   execute: (_input, ctx) => {
     const state = ctx.session.state;
@@ -104,8 +104,8 @@ try {
 } finally {
   await server.close();
 }
-const want = { flowMode: "from-flow", blockCount: 7, capLabel: "from-capability" };
-const who = { flowMode: "the flow's stateSchema", blockCount: "the handler's own sessionStateSchema", capLabel: "a capability the handler uses" };
+const want = { flowMode: "from-flow", blockCount: 7, capLabel: "from-mixin" };
+const who = { flowMode: "the flow's stateSchema", blockCount: "the handler's own sessionStateSchema", capLabel: "a mixin the handler uses" };
 for (const [field, value] of Object.entries(want))
   if (seen[field] !== value)
     failures.push(`reads: ${field}, declared only by ${who[field]}, reads ${JSON.stringify(seen[field])} on a fresh session, not its default ${JSON.stringify(value)}`);
@@ -131,22 +131,22 @@ if (byType == null) failures.push("type conflict: two blocks typing session.stat
 else if (!names(byType, "level", "goal-texter", "goal-counter"))
   failures.push(`type conflict: refused without naming the field and both blocks: ${byType.slice(0, 200)}`);
 
-const withCapability = refusal(
-  "goal-conflict-capability",
+const withMixin = refusal(
+  "goal-conflict-mixin",
   handler({
     name: "goal-toned",
     ...empty,
-    uses: [defineCapability({ name: "goal-warm-cap", sessionStateSchema: z.object({ tone: z.string().default("warm") }) })],
+    uses: [defineMixin({ name: "goal-warm-cap", sessionStateSchema: z.object({ tone: z.string().default("warm") }) })],
     execute: () => ({ ok: true }),
   }),
   declares("goal-cool", { tone: z.string().default("cool") }),
 );
-if (withCapability == null) failures.push("capability conflict: a capability defaulting session.state.tone to \"warm\" and a block to \"cool\" defined without refusal");
-else if (!names(withCapability, "tone", "goal-warm-cap", "goal-cool"))
-  failures.push(`capability conflict: refused without naming the field, the capability and the block: ${withCapability.slice(0, 200)}`);
+if (withMixin == null) failures.push("mixin conflict: a mixin defaulting session.state.tone to \"warm\" and a block to \"cool\" defined without refusal");
+else if (!names(withMixin, "tone", "goal-warm-cap", "goal-cool"))
+  failures.push(`mixin conflict: refused without naming the field, the mixin and the block: ${withMixin.slice(0, 200)}`);
 
 // The refusal is a plain error, not a retired value: it carries no tracker id.
-for (const [label, message] of [["default", byDefault], ["type", byType], ["capability", withCapability]])
+for (const [label, message] of [["default", byDefault], ["type", byType], ["mixin", withMixin]])
   if (message != null && /\b[A-Z]{2,}-\d+\b/.test(message)) failures.push(`${label} conflict: the refusal carries a tracker id: ${message.slice(0, 200)}`);
 
 const identical = refusal(

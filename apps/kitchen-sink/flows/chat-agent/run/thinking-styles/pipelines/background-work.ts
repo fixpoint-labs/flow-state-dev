@@ -126,7 +126,7 @@ const reportAcknowledgementSchema = z.object({
 /**
  * The dispatched worker.
  *
- * Deliberately bare — no capabilities, no context bundle, no history. It runs
+ * Deliberately bare — no mixins, no context bundle, no history. It runs
  * in a child session whose session state and conversation are not the parent's,
  * so anything it read from them would be empty rather than wrong, and a
  * dispatched entry may not declare `sessionStateSchema` at all (`defineFlow`
@@ -198,10 +198,10 @@ const board = taskBoard({
 const fileSideChainTask = handler({
   name: "file-background-task",
   inputSchema: z.object({ message: z.string() }),
-  uses: [board.capability],
+  uses: [board.mixin],
   execute: async (input, ctx) => {
     const topic = routingTopicFor(input.message);
-    await ctx.cap["background-work"].createTask({
+    await ctx.fns["background-work"].createTask({
       goal: input.message,
       // Display only. The full `topic` below is the routing identity.
       title: labelFor(topic),
@@ -241,11 +241,11 @@ const reportBackgroundWork = handler({
   // and once it is held here the board publishes no completed row at all —
   // the settle happens in the child, whose stream is its own.
   sessionStateSchema: reportAcknowledgementSchema,
-  uses: [board.capability],
+  uses: [board.mixin],
   execute: async (input, ctx) => {
     // One ref for several reads — the accessor sugar re-hydrates the durable
     // collection per call, so `tasks()` once is the documented shape.
-    const ledger = await ctx.cap["background-work"].tasks();
+    const ledger = await ctx.fns["background-work"].tasks();
     const handles = await ledger.list();
     const alreadyReported = new Set(ctx.session.state.reportedSideChainTaskIds);
 

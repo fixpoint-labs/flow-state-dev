@@ -15,7 +15,7 @@ pnpm add @thought-fabric/core
 | Domain | Namespace | Status |
 |--------|-----------|--------|
 | Attention | `attention` | Salience scoring + relevance filtering implemented |
-| Identity | `identity` | Constitution + Perspective (static + resource-backed + capability) |
+| Identity | `identity` | Constitution + Perspective (static + resource-backed + mixin) |
 | Perception | — | Wave 2+ |
 | Reasoning | — | Wave 2+ |
 | Metacognition | `metacognition` | Bias & sycophancy detection |
@@ -204,9 +204,9 @@ const result = await analysis.run(
 | `PerspectiveBlockConfig` | type | Config for handler-based blocks. |
 | `PerspectiveAnalyzeConfig` | type | Config for generator-based blocks (adds `model`). |
 
-#### Resource-backed state (capability + system factory)
+#### Resource-backed state (mixin + system factory)
 
-The static blocks above are stateless — useful as one-shot prompt shapers. For perspectives that accumulate over a session (observations recorded, positions reached, conclusions challenged), use the capability or the `system()` bundle factory. Both are additive on top of the static foundation: the frozen `PerspectiveInstance` remains the initial configuration, and two session/user/org-scoped resources hold evolving state.
+The static blocks above are stateless — useful as one-shot prompt shapers. For perspectives that accumulate over a session (observations recorded, positions reached, conclusions challenged), use the mixin or the `system()` bundle factory. Both are additive on top of the static foundation: the frozen `PerspectiveInstance` remains the initial configuration, and two session/user/org-scoped resources hold evolving state.
 
 ```ts
 import { perspective, system } from '@thought-fabric/core/identity'
@@ -214,28 +214,28 @@ import { defineFlow, generator, handler, sequencer } from '@flow-state-dev/core'
 
 const securityEngineer = perspective({ ... })
 
-// Bundle: pre-configured blocks + capability + helpers
+// Bundle: pre-configured blocks + mixin + helpers
 const sec = system(securityEngineer, {
   positionScope: 'user', // positions persist across sessions for the user
   model: 'openai/gpt-6.1-sol',
 })
 
-// Declarative capability use: auto-installs resources, context, and helpers
+// Declarative mixin use: auto-installs resources, context, and helpers
 const chat = generator({
   name: 'chat',
   model: 'openai/gpt-6.1-sol',
-  uses: [sec.capability],
+  uses: [sec.mixin],
   user: (input) => input,
   // Gets static framing + accumulated observations/positions injected as context,
-  // and ctx.cap.perspective.* typed helpers.
+  // and ctx.fns.perspective.* typed helpers.
 })
 
 // Handler that records observations — opt out of context presets
 const observe = handler({
   name: 'capture-findings',
-  uses: [sec.capability.with({ static: false, accumulated: false })],
+  uses: [sec.mixin.with({ static: false, accumulated: false })],
   execute: async (input, ctx) => {
-    await ctx.cap.perspective.observe({
+    await ctx.fns.perspective.observe({
       content: 'Auth endpoint lacks rate limiting',
       category: 'concern',
       confidence: 0.9,
@@ -255,7 +255,7 @@ const flow = defineFlow({
 })
 ```
 
-**Capability presets:**
+**Mixin presets:**
 - `static` (default on) — initial perspective framing (role, salience, reasoning, expertise)
 - `accumulated` (default on) — observations + positions formatted from the resources
 
@@ -263,9 +263,9 @@ Disable either via `cap.with({ accumulated: false })` when token budget is tight
 
 | Export | Kind | Description |
 |--------|------|-------------|
-| **Capability + system** | | |
-| `createPerspectiveCapability(instance, config?)` | factory | Returns a capability bound to a perspective instance with configurable position scope. |
-| `system(instance, config?)` | factory | Full bundle: pre-configured blocks, `capture` sequencer, capability, helpers, resource declarations. |
+| **Mixin + system** | | |
+| `createPerspectiveMixin(instance, config?)` | factory | Returns a mixin bound to a perspective instance with configurable position scope. |
+| `system(instance, config?)` | factory | Full bundle: pre-configured blocks, `capture` sequencer, mixin, helpers, resource declarations. |
 | **Stateful blocks** | | |
 | `perspectiveObserve(config)` | handler | Records observations. Accepts a `PerspectiveAnalysis` (promotes `salienceNotes`) or an explicit batch. |
 | `perspectivePosition(config)` | handler | Records a position (claim + reasoning) tied to supporting observation IDs. |
@@ -273,8 +273,8 @@ Disable either via `cap.with({ accumulated: false })` when token budget is tight
 | `perspectiveSnapshot(config)` | handler | Reads current observations + positions + turn counter. |
 | `perspectiveAdvance(config)` | handler | Bumps the observation turn counter. Designed for `.tap()`. |
 | **Resources** | | |
-| `perspectiveObservationsResource` | resource | Singleton; the capability and bundled blocks always declare it at session scope. |
-| `perspectivePositionsResource` | resource | Singleton; scope is decided by where the capability or block declares it (session/user/org). |
+| `perspectiveObservationsResource` | resource | Singleton; the mixin and bundled blocks always declare it at session scope. |
+| `perspectivePositionsResource` | resource | Singleton; scope is decided by where the mixin or block declares it (session/user/org). |
 | **Schemas (Phase B)** | | |
 | `perspectiveObservationSchema` | Zod schema | `{ id, content, category, confidence, source?, addedAt }` |
 | `perspectiveObservationsStateSchema` | Zod schema | `{ observations[], turnCounter }` |
@@ -298,7 +298,7 @@ Disable either via `cap.with({ accumulated: false })` when token budget is tight
 | `PerspectivePosition` | type | A recorded position with challenges. |
 | `PositionScope` | type | `'session' \| 'user' \| 'org'` |
 | `PerspectiveSystem` | type | Return type of `system()`. |
-| `PerspectiveCapability` | type | Return type of `createPerspectiveCapability()`. |
+| `PerspectiveMixin` | type | Return type of `createPerspectiveMixin()`. |
 
 ## Metacognition Exports
 

@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { defineResource } from "@flow-state-dev/core/types";
 import type { BlockDefinition, GeneratorModel, ModelResolver } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
@@ -464,12 +464,12 @@ describe("a package block's name is one tool's name (BR-21, BR-22, BR-23)", () =
   });
 
   it("refuses a package block whose name a picked preset's tool also uses, for a worker with no line", () => {
-    const refundsCap = defineCapability({
+    const refundsCap = defineMixin({
       name: "billing",
       presets: { refunds: { tools: [tool("issue-refund")] }, default: [] }
     });
     const message = refusal(
-      [record({ id: "support.clerk", declared: { capabilities: { billing: ["refunds"] } }, packages: clerkReach })],
+      [record({ id: "support.clerk", declared: { mixins: { billing: ["refunds"] } }, packages: clerkReach })],
       { workerFlows: { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [refundsCap] }) } }
     );
     expect(message).toContain('worker "support.clerk"');
@@ -479,12 +479,12 @@ describe("a package block's name is one tool's name (BR-21, BR-22, BR-23)", () =
   });
 
   it("fails the turn with the duplicate-name error when a per-turn preset tool clashes", async () => {
-    const perTurn = defineCapability({
+    const perTurn = defineMixin({
       name: "phone",
       presets: { line: { tools: () => [tool("issue-refund")] }, default: [] }
     });
     const worker = hire(
-      [record({ id: "support.clerk", declared: { capabilities: { phone: ["line"] } }, packages: clerkReach })],
+      [record({ id: "support.clerk", declared: { mixins: { phone: ["line"] } }, packages: clerkReach })],
       { workerFlows: { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [perTurn] }) } }
     );
     const got = await turn(worker("support.clerk"));
@@ -526,7 +526,7 @@ describe("a package block's name is one tool's name (BR-21, BR-22, BR-23)", () =
     const needsAStore = handler({
       name: "issue-refund",
       description: "Needs a store.",
-      uses: [defineCapability({ name: "refunds-ledger", resources: { refundsLedger } })],
+      uses: [defineMixin({ name: "refunds-ledger", resources: { refundsLedger } })],
       inputSchema: z.object({}),
       outputSchema: z.object({ ok: z.boolean() }),
       execute: () => ({ ok: true })

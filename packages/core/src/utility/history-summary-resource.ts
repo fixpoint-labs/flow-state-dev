@@ -1,6 +1,6 @@
 /**
  * The history summary's session resource: its state schema and its
- * definition, apart from the capability and fold that write it
+ * definition, apart from the mixin and fold that write it
  * (`history-summary.ts`), so a browser screen can import the definition it
  * reads without the blocks. A leaf: it imports zod and the resource builder
  * only. `historySummaryResource` is exported from `@flow-state-dev/core/types`
@@ -54,7 +54,7 @@ export const HISTORY_SUMMARY_NAME = "historySummary";
 
 /**
  * The summary's session resource under `name`: one per conversation, however
- * many generators install the capability. Public, so a screen can label its
+ * many generators install the mixin. Public, so a screen can label its
  * divider "earlier turns summarized".
  */
 export const historySummaryResourceNamed = (name: string) =>

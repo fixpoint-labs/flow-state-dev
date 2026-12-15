@@ -80,7 +80,7 @@ export interface RuntimeConfig {
   /**
    * Construction inputs for the request-host seam, forwarded to
    * `createExecutionContext`. A host that executes requests but wires
-   * none leaves capabilities unable to reach the runtime — `requireRequestHost`
+   * none leaves mixins unable to reach the runtime — `requireRequestHost`
    * then throws by name rather than failing as `undefined is not a function`.
    */
   requestHost?: RequestHostConstructionInputs;

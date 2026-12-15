@@ -86,7 +86,7 @@ const LAB = TEAMMATES_PACKAGE;
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const MODEL = process.env.GOAL_MODEL ?? DEFAULT_MODEL;
 
-/** Drop one worker's `sendMessage`: the capability lists no tool on that worker's turns. */
+/** Drop one worker's `sendMessage`: the mixin lists no tool on that worker's turns. */
 const dropSendFor = (worker: string): ModulePatch => ({
   module: "packages/workforce/src/messages/message-tool.ts",
   from: String.raw`if \(typeof self !== "string"\) return \[\];`,
@@ -99,7 +99,7 @@ const hostPatch = (from: string): ModulePatch => ({ module: "packages/teammates/
  * The history summary off for lead: the built-in worker flow folds older turns into one by default,
  * and lead's file, in the goal's copy of the workers' tree, turns that section off.
  */
-const NO_SUMMARY_FILE = (text: string) => text.replace(/^capabilities:$/m, "defaults:\n  historySummary: false\ncapabilities:");
+const NO_SUMMARY_FILE = (text: string) => text.replace(/^mixins:$/m, "defaults:\n  historySummary: false\nmixins:");
 
 /**
  * Each control: what it changes, the steps it must redden, and any step it may
@@ -138,7 +138,7 @@ const CONTROLS: Record<
   "no-memory": {
     leadFile: NO_SUMMARY_FILE,
     // Memory listed once carries its capture, so dropping the listing drops both halves.
-    patches: [hostPatch(String.raw`mem\.capability\.with\(\{[^)]*\}\)`)],
+    patches: [hostPatch(String.raw`mem\.mixin\.with\(\{[^)]*\}\)`)],
     steps: ["4"],
     mayAlso: ["3"],
   },

@@ -6,7 +6,7 @@
  * resources, views, and tool-use. This file is the flow's public surface —
  * the `defineFlow` action map plus session/user/resources/voice/request wiring.
  * The implementation lives by action: `run/` (the chat turn), `shared/`
- * (schemas, capabilities reused across actions — artifacts is a capability that
+ * (schemas, mixins reused across actions — artifacts is a mixin that
  * also owns the `saveArtifact` action), and the single-file root actions
  * (`approval-gate`, `task-queue-demo`, `settings`).
  *
@@ -27,7 +27,7 @@ import { setSelectedModelHandler, setThinkingEnabledHandler } from "./settings";
 import { taskQueueDemo } from "./task-queue-demo";
 import { approvalGate } from "./approval-gate";
 import { clarifyingQuestion, collectForm, chooseOption } from "./human-input";
-import { bashCap } from "./shared/capabilities/features";
+import { bashCap } from "./shared/mixins/features";
 import { sessionStateSchema, userStateSchema } from "./shared/schemas";
 import { modeStatusView, preferencesView } from "./views";
 

@@ -3,7 +3,7 @@
  * perspective.
  *
  * `mem` is the unified memory system (working / episodic / semantic / digest);
- * its `capability` is installed on the assistant with capture off and on the
+ * its `mixin` is installed on the assistant with capture off and on the
  * `run` sequencer with capture alone, where it fills `answerCompleted` after
  * each turn, and its `userResources` register on the flow. `analystPerspective` contributes
  * perspective framing to every mode but only accumulates state in ask mode

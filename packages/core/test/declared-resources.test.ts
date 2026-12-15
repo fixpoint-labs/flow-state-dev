@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, handler, generator, router, sequencer } from "../src";
+import { defineMixin, handler, generator, router, sequencer } from "../src";
 import { defineResource } from "../src/types/resource";
 import { extractDeclaredResources, mergeDeclaredResources } from "../src/blocks/internal/build-block";
 import { createMockContext, runForTest } from "./helpers";
@@ -273,7 +273,7 @@ describe("mergeDeclaredResources", () => {
  * Two things these tests depend on. They assert on the ALREADY-BUILT block
  * rather than the one composition returns — the defect is retroactive, so
  * asserting on the returned block passes against the bug. And every case
- * carries a capability resource, since that is what makes a block pass one
+ * carries a mixin resource, since that is what makes a block pass one
  * reference as both rails; with no `uses:` the shared reference is `undefined`
  * and the merge always copied.
  */
@@ -287,7 +287,7 @@ describe("ownDeclaredResources is unaffected by later composition", () => {
     stateSchema: z.object({ notes: z.array(z.string()) })
   });
 
-  const resourceCap = defineCapability({
+  const resourceCap = defineMixin({
     name: "resource-cap",
     resources: { capResource }
   });

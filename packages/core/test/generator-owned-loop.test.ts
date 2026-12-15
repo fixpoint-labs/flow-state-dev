@@ -677,8 +677,8 @@ describe("generator owned step loop — non-streaming", () => {
     );
   });
 
-  it("allows the SAME tool instance appearing twice (capability preset overlap)", async () => {
-    // Capability presets can contribute the same tool object through two
+  it("allows the SAME tool instance appearing twice (mixin preset overlap)", async () => {
+    // Mixin presets can contribute the same tool object through two
     // presets (e.g. a skills catalog + a feature-flag preset). Identical
     // instances are one tool — dedupe by reference, don't reject.
     const shared = handler({

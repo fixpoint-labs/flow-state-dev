@@ -1,8 +1,8 @@
 /**
- * The workspace capability's wiring.
+ * The workspace mixin's wiring.
  *
  * What the projection DOES with files is its own package's business and is
- * tested there. What is tested here is the wiring only this capability can get
+ * tested there. What is tested here is the wiring only this mixin can get
  * wrong: which directory the run is handed, whether that is the same directory
  * it is confined to, and what a caller can still override.
  */
@@ -23,7 +23,7 @@ import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/cor
 import { defineFlow, defineResourceCollection, generator, handler } from "@flow-state-dev/core";
 import { z, type ZodType } from "zod";
 import {
-  createClaudeCodeWorkspaceCapability,
+  createClaudeCodeWorkspaceMixin,
   discoverMountsForTest,
 } from "../../src/sdk/workspace";
 import { claudeCodeContainmentSandbox, RELOCATION_TOOLS } from "../../src/sdk/access";
@@ -61,7 +61,7 @@ function scriptedQuery(
   });
 }
 
-/** The tool block the capability exposes. */
+/** The tool block the mixin exposes. */
 function toolOf(cap: unknown) {
   const { __presetDefs } = cap as {
     __presetDefs: { tools: { tools: Array<BlockDefinition<ZodType<{ prompt: string }>>> } };
@@ -86,7 +86,7 @@ const discard = (p: string) => rmSync(p, { recursive: true, force: true });
 
 /**
  * A flow carrying one mounted collection, so `ctx.resources` has something to
- * discover. Without it the capability mounts nothing, lists nothing, and every
+ * discover. Without it the mixin mounts nothing, lists nothing, and every
  * flush is trivially empty — which would make a test asserting on outcomes
  * pass for the wrong reason.
  */
@@ -179,9 +179,9 @@ describe("what auto-discovery will and will not mount", () => {
   });
 });
 
-describe("createClaudeCodeWorkspaceCapability", () => {
+describe("createClaudeCodeWorkspaceMixin", () => {
   it("exposes one sequencer that hydrates, runs, and flushes", () => {
-    const cap = createClaudeCodeWorkspaceCapability({ root: () => "/tmp/x" });
+    const cap = createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" });
     const tool = toolOf(cap) as { kind: string; name: string };
 
     expect(tool.kind).toBe("sequencer");
@@ -189,11 +189,11 @@ describe("createClaudeCodeWorkspaceCapability", () => {
   });
 
   it("declares the outcomes collection itself, readable and lazily prefetched", () => {
-    // A capability's tools do not carry resource declarations up to the flow,
+    // A mixin's tools do not carry resource declarations up to the flow,
     // so declaring it on the blocks alone would leave the read route at 404.
     // Readable, because a caller who cannot read the conflicts is not being
     // told about them; lazy, because a session is reused across runs.
-    const cap = createClaudeCodeWorkspaceCapability({ root: () => "/tmp/x" }) as unknown as {
+    const cap = createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" }) as unknown as {
       resources: Record<
         string,
         { client?: { state?: { read?: boolean } }; prefetchMode?: string }
@@ -213,7 +213,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     const base = scratch();
     const spy = vi.fn();
     let calls = 0;
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => {
         calls += 1;
@@ -248,7 +248,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     symlinkSync(real, link);
 
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => link,
     });
@@ -269,7 +269,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     // among them configures the agent reading it.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
     });
@@ -298,7 +298,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     // afterwards would be reconciling a tree the run had already left.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
     });
@@ -317,7 +317,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     // responsible for re-adding a boundary they did not know they had.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
       disallowedTools: ["WebFetch"],
@@ -338,7 +338,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     // did get done goes nowhere.
     const base = scratch();
     let callersHookRan = false;
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: () => ({
         query: async function* () {
           // The run wrote something, then died.
@@ -348,7 +348,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
         },
       }),
       root: () => base,
-      // Composed, not replaced: the capability's own fill runs and a
+      // Composed, not replaced: the mixin's own fill runs and a
       // caller's still runs after it.
       hooks: { blockErrored: [callerFill(() => (callersHookRan = true))] },
     });
@@ -398,7 +398,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
       client: { state: { read: true }, expose: ["path", "hash", "updatedAt", "title"] },
     });
 
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: () => ({
         query: async function* () {
           mkdirSync(join(base, "artifacts"), { recursive: true });
@@ -456,7 +456,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
       client: { state: { read: true }, expose: ["path", "hash", "updatedAt", "title"] },
     });
 
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: () => ({
         query: async function* () {
           mkdirSync(join(base, "artifacts"), { recursive: true });
@@ -495,7 +495,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     // with `access: "full"`, and keeps the projection.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
       settingSources: ["user"],
@@ -516,7 +516,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     // be a partial boundary nobody asked for.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
       access: "full",
@@ -540,7 +540,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     { recordsOutcomes: false, expected: "names the missing outcomes collection" },
   ])("$expected when both writers edit the same file", async ({ recordsOutcomes }) => {
     const base = scratch();
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       root: async (ctx) => {
         // Seed the file before hydrate records its baseline.
         const artifacts = ctx.resources.artifacts;
@@ -592,7 +592,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     // here simulates the mechanism, only supplies the other party.
     const base = scratch();
     const otherRun = Symbol("other-run");
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: (ctx: never) => ({
         query: async function* () {
           mkdirSync(join(base, "artifacts"), { recursive: true });
@@ -644,7 +644,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     // two runs sharing a collection while touching different files.
     const base = scratch();
     const otherRun = Symbol("other-run");
-    const cap = createClaudeCodeWorkspaceCapability({
+    const cap = createClaudeCodeWorkspaceMixin({
       // Claimed off the same context, for the same reason as above: a key
       // spelled by hand would match nothing the projection asks about, and
       // this test would then pass with no claim held at all.

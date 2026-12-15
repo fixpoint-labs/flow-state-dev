@@ -105,7 +105,7 @@ function hire(installation: WorkerInstallation, options: HireWorkforceOptions): 
   if (poll !== undefined && poll.index === options.routines?.index) {
     throw new Error("hireWorkforce: routines.poll.index is routines.index. Give polling a schedule index of its own: one index ticks one flow.");
   }
-  // The routines capability a worker flow uses, the service flow's polling,
+  // The routines mixin a worker flow uses, the service flow's polling,
   // and the seed every worker request ends with (Workforce's `requestFinished`
   // fill, `../routines/seed-fill`), read these from here.
   setRoutinesReach(installation, options.routines ?? {});

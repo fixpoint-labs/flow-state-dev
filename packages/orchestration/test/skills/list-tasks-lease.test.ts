@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskTools, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, taskToolActions } from "../../src/skills/task-tools-mixin";
 import { leaseLapsed, ticketForClaim, type Task } from "../../src/tasks";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";
 

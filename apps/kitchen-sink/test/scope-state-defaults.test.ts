@@ -1,10 +1,10 @@
 /**
  * Every Kitchen Sink flow defines under the scope-state merge, and the
- * coordinator reads the session defaults its blocks and capabilities declare.
+ * coordinator reads the session defaults its blocks and mixins declare.
  *
  * `defineFlow` merges the session, user and org state each flow's blocks and
- * capabilities declare, and refuses a field two of them disagree on. The
- * coordinator's `activeSkills` is declared by the skills capability, not by
+ * mixins declare, and refuses a field two of them disagree on. The
+ * coordinator's `activeSkills` is declared by the skills mixin, not by
  * the coordinator flow, so it reads `[]` on a fresh session only through that
  * merge.
  *
@@ -22,7 +22,7 @@ import { serveWorkforce } from "./workforce-host";
 vi.setConfig({ testTimeout: 30_000 });
 
 describe("scope-state defaults across Kitchen Sink's flows", () => {
-  it("the coordinator reads the skills capability's activeSkills default on a fresh session", async () => {
+  it("the coordinator reads the skills mixin's activeSkills default on a fresh session", async () => {
     // Every flow the kit serves registers on one server: the cross-flow user and org check passes too.
     const { flows, state } = await serveWorkforce();
     await state.dispose();

@@ -12,18 +12,18 @@ import type {
 import type { AnyResourceRef } from "../types/resource";
 import type { DeclaredResourceEntry } from "../types/block";
 import type {
-  InferCapabilities,
-  InferCapabilityOwnState,
-  InferCapabilityResources,
-  InferCapabilitySequencerState,
-  InferCapabilitySessionState,
+  InferMixinFns,
+  InferMixinOwnState,
+  InferMixinResources,
+  InferMixinSequencerState,
+  InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
   UsesEntry,
-} from "../capability/types";
+} from "../mixin/types";
 
 import { buildBlock, extractDeclaredResources, mergeDeclaredResources } from "./internal/build-block";
-import { resolveCapabilities } from "./internal/resolve-capabilities";
+import { resolveMixins } from "./internal/resolve-mixins";
 import { foldSequencerStateRequirements } from "./internal/sequencer-state";
 import { findBlockTraceIdByInstance } from "./internal/find-block-trace";
 import {
@@ -71,27 +71,27 @@ export interface RouterConfig<
   TSequencerStateSchema extends ZodTypeAny | undefined = undefined,
   TResourceDefs extends Record<string, DeclaredResourceEntry> | undefined = undefined,
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
-  // Capability type inference — declared above the derived state/resource
-  // params so their defaults can intersect capability contributions.
+  // Mixin type inference — declared above the derived state/resource
+  // params so their defaults can intersect mixin contributions.
   TUses extends readonly UsesEntry[] = readonly [],
   // Derive-once: evaluate z.infer exactly once per provided schema, then
-  // intersect with capability-declared shapes (block-own on the LEFT of `&`
+  // intersect with mixin-declared shapes (block-own on the LEFT of `&`
   // so its property declaration wins on a valid-object collision).
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   // FIX-914: this router's own state (`stateSchema`) and its immediate
   // parent's state (`parentStateSchema`). A router should treat `ctx.self`
   // as read-only in `execute` — see the suspendable-router purity contract
   // in `execution-and-errors.md`; a preceding `.tap(handler)` should write it.
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   // FIX-1331: what this block requires of the flow that installs it
   // (`flowConfigSchema`), and the shape `ctx.flow.config` reads. Appended at
@@ -127,7 +127,7 @@ export interface RouterConfig<
   resources?: TResourceDefs;
   connectInput?: ConnectorFn<unknown, TInput>;
   targetStateSchemas?: TTargetSchemas;
-  /** Capabilities to install. Merges resources, state schemas, targets,
+  /** Mixins to install. Merges resources, state schemas, targets,
    *  and any active preset surfaces into this block's config. */
   uses?: TUses;
   routes: BlockDefinition<TInputSchema, TOutputSchema>[];
@@ -136,7 +136,7 @@ export interface RouterConfig<
     ctx: BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState,
       TResources, TSequencerState, unknown, TMergedTargetSchemas,
-      TCapabilities, TSelfState, TParentState, TFlowConfig
+      TMixinFns, TSelfState, TParentState, TFlowConfig
     >
   ) => Promise<BlockDefinition<TInputSchema, TOutputSchema>> | BlockDefinition<TInputSchema, TOutputSchema>;
   validateRoute?: (
@@ -146,7 +146,7 @@ export interface RouterConfig<
     ctx: BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState,
       TResources, TSequencerState, unknown, TMergedTargetSchemas,
-      TCapabilities, TSelfState, TParentState, TFlowConfig
+      TMixinFns, TSelfState, TParentState, TFlowConfig
     >
   ) => Promise<boolean> | boolean;
   container?: {
@@ -170,16 +170,16 @@ export function router<
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
   TUses extends readonly UsesEntry[] = readonly [],
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   // FIX-1331: what this block requires of the flow that installs it
   // (`flowConfigSchema`), and the shape `ctx.flow.config` reads.
@@ -191,7 +191,7 @@ export function router<
     TRequestStateSchema, TSessionStateSchema, TUserStateSchema, TOrgStateSchema, TSequencerStateSchema,
     TResourceDefs, TTargetSchemas, TUses,
     TRequestState, TSessionState, TUserState, TOrgState, TSequencerState,
-    TResources, TMergedTargetSchemas, TCapabilities, TStateSchema, TParentStateSchema, TSelfState, TParentState,
+    TResources, TMergedTargetSchemas, TMixinFns, TStateSchema, TParentStateSchema, TSelfState, TParentState,
     TFlowConfigSchema, TFlowConfig
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
@@ -219,9 +219,9 @@ export function router<
     }
   }
 
-  const { declaredResources: capResources, resolvedCapabilities, stateSchema: effectiveStateSchema } = resolveCapabilities(config, "router");
-  // Merge capability resources with the router's own + route resources.
-  // capResources already includes the router's own declared resources (via resolveCapabilities).
+  const { declaredResources: capResources, resolvedMixins, stateSchema: effectiveStateSchema } = resolveMixins(config, "router");
+  // Merge mixin resources with the router's own + route resources.
+  // capResources already includes the router's own declared resources (via resolveMixins).
   // mergeRouterResources also includes the router's own resources plus route resources.
   // The overlap is safe because mergeDeclaredResources deduplicates by reference equality.
   const routerResources = mergeRouterResources(config);
@@ -232,12 +232,12 @@ export function router<
       )
     : routerResources;
 
-  // The router's OWN declarations (FIX-688): its capability-injected resources
+  // The router's OWN declarations (FIX-688): its mixin-injected resources
   // plus its own `resources` config, EXCLUDING the resources that bubble up
   // from route blocks. `capResources` already folds in the router's own
-  // `resources` (via resolveCapabilities → extractDeclaredResources); merging
+  // `resources` (via resolveMixins → extractDeclaredResources); merging
   // `extractDeclaredResources(config)` again is a reference-equal no-op that
-  // also covers the no-capabilities case.
+  // also covers the no-mixins case.
   const ownDeclaredResources = mergeDeclaredResources(
     capResources ? { ...capResources } : undefined,
     extractDeclaredResources(config)
@@ -255,7 +255,7 @@ export function router<
     config: { ...config, stateSchema: effectiveStateSchema, sequencerStateSchema } as unknown as BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
     declaredResources,
     ownDeclaredResources,
-    resolvedCapabilities,
+    resolvedMixins,
     // The routes ARE the router's children, so detached worker bindings bubble
     // up from them without a rail of their own (FIX-982). A board reached only
     // down one arm is still a board the flow must be able to route to after a

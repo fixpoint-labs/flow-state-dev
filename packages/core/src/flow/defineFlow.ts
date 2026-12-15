@@ -461,8 +461,8 @@ function withFlowTools(
   const generatorConfig = block.config as unknown as GeneratorConfig;
   const mergedTools = mergeToolsConfig(flowTools, generatorConfig.flowTools);
   // Hand back the authored slot, not the built `tools` or `staticTools`: when
-  // `uses` is present the built slot is a resolver (capabilities would apply
-  // twice), and `staticTools` is the walk list, which also holds capability
+  // `uses` is present the built slot is a resolver (mixins would apply
+  // twice), and `staticTools` is the walk list, which also holds mixin
   // tools and drops an authored function.
   const rebuilt = generator({
     ...generatorConfig,
@@ -1473,7 +1473,7 @@ function normalizeFlowConfig(
   const joinedKitFills = new Set([...kitRequestFills, ...joined]);
   const flowOwnResources = options?.resources ?? definition.resources;
   // Accessor keys declared in the flow's OWN `resources` map, captured before
-  // block-tree/capability resources bubble up and merge in (FIX-688). The
+  // block-tree/mixin resources bubble up and merge in (FIX-688). The
   // block-dispatch prefetch hook uses this to distinguish flow-level
   // declarations (no per-block load trigger) from block-level ones.
   const flowLevelResourceKeys: ReadonlySet<string> = new Set(

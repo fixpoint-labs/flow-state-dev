@@ -121,7 +121,7 @@ Not sampled. The owner replaces this with `Read`, the date and what they found, 
 ## Reference rows
 
 - Table: SSE response headers by stream kind (POST live, plain GET, Vercel-wrapped), ping interval, and the nginx and Caddy proxy directives → R-13
-- Table: push by host; capabilities answer; ticket mint route (30 s ticket, topics); socket close reasons (`no ticket`, `ticket refused`, `bad frame`); shared `pushSecret` across processes → R-13
+- Table: push by host; mixins answer; ticket mint route (30 s ticket, topics); socket close reasons (`no ticket`, `ticket refused`, `bad frame`); shared `pushSecret` across processes → R-13
 - Table: request source against re-entry rule (allowed by default, always refused, refused unless named); the not-found answer for a refused source → R-13
 - Table: host, entry, what it takes, SSE headers it adds (Node, portable app, Lambda, Next.js, Vercel); also the generated api pages for node, next and vercel → R-13
 - Row: network authentication guard: which hosts run it, the 500 it answers, `allowUnauthenticated` override, not cached → R-20

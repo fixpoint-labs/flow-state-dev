@@ -91,7 +91,7 @@ Update policy:
 - Date: 2026-05-19 (rule inverted 2026-09-01)
 - Scope: Universal — every PR decides, and for most the answer is no.
 - Rule:
-  - **A changeset is not required by default.** Write one only when somebody who has installed a published package needs to know: a change to public API, a capability, block, CLI command, hook, env var, or config key they call, or to behavior they can observe from outside the package.
+  - **A changeset is not required by default.** Write one only when somebody who has installed a published package needs to know: a change to public API, a mixin, block, CLI command, hook, env var, or config key they call, or to behavior they can observe from outside the package.
   - **Private packages never get one** — `labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `plugins/*`, `goals`. They do not publish, so they have no downstream consumer. `.changeset/config.json` sets `privatePackages: { version: false }`, which keeps them out of the picker and out of `pnpm version-packages`; hand-writing a fragment that names one fails the whole release run.
   - **Skipping needs no ceremony.** State "no changeset needed" in the PR description if a reviewer might wonder. `pnpm changeset --empty` is a convenience for `changeset-bot`, not an obligation, and CI does not gate on the bot.
   - **Every non-empty fragment names its Linear issue** (e.g. `FIX-123`) in the body. The issue links to retained design history where a spec exists (BP-037), so release notes remain traceable without embedding design rationale. Enforced by `scripts/validate-changeset-refs.mjs`: an added fragment must cite the PR's own issue (from its branch or title); an edited one must cite some issue.
@@ -118,7 +118,7 @@ Update policy:
 - Date: 2026-06-27
 - Scope: Universal — applies to any change in any package; every agent should weigh it.
 - Rule:
-  - Before writing glue that wraps an existing capability (a CLI command, a framework primitive, a documented workflow), ask: "Could a documented recipe over the existing commands replace this code entirely?" If yes, write the recipe — a skill, a runbook, a `goals/` check — not the wrapper.
+  - Before writing glue that wraps an existing mixin (a CLI command, a framework primitive, a documented workflow), ask: "Could a documented recipe over the existing commands replace this code entirely?" If yes, write the recipe — a skill, a runbook, a `goals/` check — not the wrapper.
   - Apply the compose-don't-build / necessity discipline to *plumbing*, not just headline features. Every line of bespoke orchestration is a line that can harbor a bug — and reviewers/owners tend to delete it.
   - Reserve bespoke code for the part that genuinely doesn't exist yet — a *new primitive* (e.g. a structured, machine-readable read-back surface), not a re-implementation of subprocess spawning, capture parsing, exit-code handling, or concurrency the tool already does.
   - Automate the *invariant*, teach the *workflow*: a deterministic check belongs in a script (a `goals/` smoke test); an exploratory sequence of existing commands plus judgment about when to escalate cost belongs in a skill/doc.

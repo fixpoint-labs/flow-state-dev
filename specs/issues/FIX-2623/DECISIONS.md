@@ -97,7 +97,7 @@ at read time, where caching it per input is acceptable.
   the one view runner, `runRead`'s successor, with the read-only stores. Every view runs through
   it: flow `views`, `taskToolViews`, harness-manager's `changes`, and later a kit's. The recorder
   sits where the engine builds each block's context (the state getter, the resource registry, a
-  board handle), so a child block reached by a step or a capability is seen.
+  board handle), so a child block reached by a step or a mixin is seen.
 - **No alias.** `reads` and a scope's `derived` are refused loudly at `defineFlow`, naming views
   (FIX-2447, BP-030). The glossary's "read" retire and its check land here (ER-9), with `derived`
   retired the same way. The matcher is scoped to identifiers (`reads:`, `flow().read`,

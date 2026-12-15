@@ -2,7 +2,7 @@
  * Which resource collections on a block context can be mounted into a place.
  *
  * One rule for every door onto the projection: the bash blocks, the bash
- * capability's prompt, `createBashTool` and the Claude Code workspace all
+ * mixin's prompt, `createBashTool` and the Claude Code workspace all
  * discover their mounts here, so a collection one of them can project is one
  * all of them can. Each door adds only what is its own (bash's scratch
  * folder, Claude Code's outcome log) on top.

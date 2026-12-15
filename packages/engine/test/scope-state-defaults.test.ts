@@ -9,7 +9,7 @@
  * org record is one blob shared by every flow, so filling defaults must never
  * drop what another flow stored there.
  */
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import type { GeneratorModel, JsonObject, ModelResolver } from "@flow-state-dev/core/types";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -295,11 +295,11 @@ describe("the /state projection reads defaults too", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Defaults a block or capability declares, with nothing restated on the flow
+// Defaults a block or mixin declares, with nothing restated on the flow
 // ---------------------------------------------------------------------------
 
-/** A capability that declares a session field with a default, as the skills capability does. */
-const tagsCapability = defineCapability({
+/** A mixin that declares a session field with a default, as the skills mixin does. */
+const tagsMixin = defineMixin({
   name: "tags-cap",
   sessionStateSchema: z.object({ tags: z.array(z.string()).default(["new"]) })
 });
@@ -311,7 +311,7 @@ const reader = handler({
   sessionStateSchema: z.object({ count: z.number().default(0) }),
   userStateSchema: z.object({ theme: z.string().default("light") }),
   orgStateSchema: z.object({ tier: z.string().default("free") }),
-  uses: [tagsCapability],
+  uses: [tagsMixin],
   execute: (_input, ctx) => ({
     count: (ctx.session.state as { count?: number }).count,
     tags: (ctx.session.state as { tags?: string[] }).tags,
@@ -342,7 +342,7 @@ async function runReaderAction(stores: ReturnType<typeof createInMemoryStores>, 
   return result.output as { count?: number; tags?: string[]; theme?: string; tier?: string };
 }
 
-describe("defaults a block or a capability declares", () => {
+describe("defaults a block or a mixin declares", () => {
   it("read on a fresh session, user and org with no restating on the flow", async () => {
     expect(await runReaderAction(createInMemoryStores(), "sess_block_fresh")).toEqual({
       count: 0,
@@ -535,11 +535,11 @@ describe("reading one stored record always gives one value", () => {
     }
   });
 
-  it("refuses a capability-only factory default, naming the capability", () => {
-    const cap = defineCapability({ name: "stamps", sessionStateSchema: z.object({ at: z.number().default(() => Date.now()) }) });
+  it("refuses a mixin-only factory default, naming the mixin", () => {
+    const cap = defineMixin({ name: "stamps", sessionStateSchema: z.object({ at: z.number().default(() => Date.now()) }) });
     const block = handler({ name: "uses-stamps", inputSchema: z.object({}), uses: [cap], execute: () => ({}) });
     expect(() => defineFlow({ kind: "stamps-flow", actions: { a: { inputSchema: z.object({}), block } } })).toThrow(
-      /session\.state\.at has a default factory declared by capability "stamps" \(used by block "uses-stamps"\)/
+      /session\.state\.at has a default factory declared by mixin "stamps" \(used by block "uses-stamps"\)/
     );
   });
 
@@ -925,12 +925,12 @@ describe("declarations that disagree are refused before anything runs", () => {
     ).toThrow(/flow "flow-and-block" types it as enum\["a","b"\] and block "loose" as string/);
   });
 
-  it("two capabilities on one block that disagree name the capabilities", () => {
-    const capA = defineCapability({ name: "cap-a", sessionStateSchema: z.object({ n: z.number().default(1) }) });
-    const capB = defineCapability({ name: "cap-b", sessionStateSchema: z.object({ n: z.number().default(2) }) });
+  it("two mixins on one block that disagree name the mixins", () => {
+    const capA = defineMixin({ name: "cap-a", sessionStateSchema: z.object({ n: z.number().default(1) }) });
+    const capB = defineMixin({ name: "cap-b", sessionStateSchema: z.object({ n: z.number().default(2) }) });
     const block = handler({ name: "both", inputSchema: z.object({}), uses: [capA, capB], execute: () => ({}) });
     expect(() => defineFlow({ kind: "two-caps", actions: { a: { inputSchema: z.object({}), block } } })).toThrow(
-      'capability "cap-a" (used by block "both") defaults it to 1 and capability "cap-b" (used by block "both") to 2'
+      'mixin "cap-a" (used by block "both") defaults it to 1 and mixin "cap-b" (used by block "both") to 2'
     );
   });
 

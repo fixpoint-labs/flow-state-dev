@@ -21,7 +21,7 @@
 **Controls:** each is a scratch patch to the code under test, applied as it loads (`goals/lib/module-patch.mts`), printed by the run, and refused when it never reached the code.
 
 - `GOAL_CONTROL=roster-reach`: a task session's delegates are the whole roster again (`packages/workforce/src/delegates/worker-delegates.ts`). Must fail leg `c` on **"a piece for a non-delegate is refused"**.
-- `GOAL_CONTROL=edit-any-state`: the field table's state rule is off, in the tool's pre-check and in the guarded write (`task-tools-capability.ts`, `collection/internal.ts`, `collection/resource-backed.ts`). Must fail leg `b` on the **running** and **finished** columns.
+- `GOAL_CONTROL=edit-any-state`: the field table's state rule is off, in the tool's pre-check and in the guarded write (`task-tools-mixin.ts`, `collection/internal.ts`, `collection/resource-backed.ts`). Must fail leg `b` on the **running** and **finished** columns.
 
 On `fix/FIX-2080` before FIX-2081 the check fails before any leg runs: the host refuses the standard workers, since `editsOwnDelegates` isn't a coordinator setting and `delegates: all` isn't a list. The package tests that carry the same rules fail there too (see the verdict log).
 

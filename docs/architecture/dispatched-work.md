@@ -287,13 +287,13 @@ its own and the same shape for every task.
 session (FIX-2946; `partitionBy` is refused by name). The drain's claim ticket
 names the session whose board it claimed on and the dispatch puts it on the
 envelope, so the child, on this flow or another, reads and settles the task
-there through `ctx.cap.<name>.at({ session })` (the board's
+there through `ctx.fns.<name>.at({ session })` (the board's
 `ctx.resources.at`), which admits only the running owner's sessions, and never
 computes the session from its own context: a board's gate resolves its ledger
 at the envelope's session, and a `taskLedgers` resolver gets it as its third
 argument. The gate refuses a ledger resolved at any other session, before the
 task is read and again before the recorders settle it. Inside the run,
-`ctx.cap.<name>.task()` names the claimed task and its board's session.
+`ctx.fns.<name>.task()` names the claimed task and its board's session.
 
 **The gate re-reads the task and runs the worker only if the claim is still
 current** — the task exists, `attempts` matches, `createdAt` and
@@ -370,7 +370,7 @@ nothing: the work runs on. Identity is never a parameter to any of them.
 `createFlowState` resolves `options.runner ?? #workerRunner`, then asks
 `isInProcessRunner`, whose test is `runner === undefined || "dispatchLocal" in runner`.
 `dispatchLocal` is the discriminator because it accepts a live `AbortSignal` and
-`ResponseEmitter` — capabilities that cannot cross a serialization boundary, so
+`ResponseEmitter` — mixins that cannot cross a serialization boundary, so
 a runner offering it is necessarily running the work here.
 
 The two genuinely disagree, which is why the mode is the wrong thing to read:

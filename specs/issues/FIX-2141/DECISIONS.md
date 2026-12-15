@@ -98,11 +98,11 @@ hook FIX-2142 adds for Claude Code, and the on-demand read stays for screens.
 - **One clock decides "rolled over": the server's.** The query computes `ageMs` and `rolledOver`
   when it reads, and the view draws those fields as returned. The view does not compare
   `resetsAt` with the browser's clock, so a browser whose clock is off draws what the query said.
-- **The query is one flow-level action, not a capability.** A capability configures blocks and
+- **The query is one flow-level action, not a mixin.** A mixin configures blocks and
   adds no route, so harness-manager exports `harnessUsageAction({ readers })`, a zero-model
   action a host puts on exactly one flow. `openLab({ usage })` puts it on the flow Shift Manager
   already reads first, so the browser and a worker call one address. There is no
-  `harnessUsageCapability`: one fewer public install surface.
+  `harnessUsageMixin`: one fewer public install surface.
 - **Readers are named once, where the host wires its harnesses.** The host hands the action
   one `readers` map keyed by harness. There is no global registry, and no field on a harness
   block: a harness here is a block factory, and a person can have a Codex subscription Shift
@@ -182,8 +182,8 @@ hook FIX-2142 adds for Claude Code, and the on-demand read stays for screens.
   "goal met" means while leg f is owed.
 - **Review round 2** — Codex's review showed that keying by account left an old account's
   percents behind after a sign-in change, so the record is keyed by harness alone (leg h), and
-  that a capability adds no route, so the query is one flow-level action and
-  `harnessUsageCapability` is gone. The Architect's coherence pass
+  that a mixin adds no route, so the query is one flow-level action and
+  `harnessUsageMixin` is gone. The Architect's coherence pass
   ([comment](https://github.com/fixpoint-labs/flow-state-dev/pull/3759#issuecomment-6372216266))
   moved kitchen-sink's Codex program lookup into the codex package, put status, account and plan
   under the same no-going-back rule, and named where Claude's status comes from in FIX-2142.

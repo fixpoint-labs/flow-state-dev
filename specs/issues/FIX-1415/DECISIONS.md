@@ -11,7 +11,7 @@ flowchart TD
   I["FIX-1415 explore"] --> D1["D1 · teammates find a minted room<br/>the same way they find a file room"]
   D1 -.->|"rejected"| X1["file rooms only on discover<br/>dynamic rooms need a second question"]
   I --> F["fences already locked"]
-  F --> C["capability + tools<br/>session on an existing kind<br/>declared rooms stay"]
+  F --> C["mixin + tools<br/>session on an existing kind<br/>declared rooms stay"]
   I --> W["four walls, still open"]
   W --> V["verb set"]
   W --> H["who may invite"]
@@ -40,7 +40,7 @@ The inventory is append-only on purpose: a row means *was registered in this org
 
 These are already locked on the issue. Restated so a reviewer does not "open" them.
 
-- **Capability via `uses`, not Channel / ChannelAdmin / ChannelCollection / MessageBoard / TeamFlow as a type.** Door B: the **kind** installs; the **seat** selects presets and names tools. Seats never install.
+- **Mixin via `uses`, not Channel / ChannelAdmin / ChannelCollection / MessageBoard / TeamFlow as a type.** Door B: the **kind** installs; the **seat** selects presets and names tools. Seats never install.
 - **Catalog tools, behind `tools:`.** Empty `tools:` stays empty. Not `controlTools` — those bypass the fence, which is how `discover` works and how room admin must not.
 - **System versus dynamic.** A declared room (file or code, opened at boot) is undeletable from a seat. Create, delete, invite, and uninvite apply only to rooms Collab minted. The lane is where the room came from. A file cannot set it: `system:` is already refused, and the message says the path decides.
 - **Create is a named session on a channel kind the app already registered.** The channel id is the session id. No hot-mint of a new flow kind. No second mega-registry. The inventory stays the lookup store it already is.
@@ -64,7 +64,7 @@ All four refuse an id that is on the declared roster, naming the room.
 
 ### Who may invite
 
-**Pick:** a kind that installed the capability, and a seat that named the verbs in `tools:`. That is the whole grant. One grant covers create, delete, and membership. There is no invite-only role and no manager type.
+**Pick:** a kind that installed the mixin, and a seat that named the verbs in `tools:`. That is the whole grant. One grant covers create, delete, and membership. There is no invite-only role and no manager type.
 
 A tighter "only these seat ids" list can wait until a Lab hits a seat that has the tool and should not.
 
@@ -82,12 +82,12 @@ If Collab's mint is years out and a Lab needs the tool sooner, that is a new dec
 
 ## Considered and dropped
 
-- **A Channel or ChannelAdmin type.** The noun is important and still not a type. Capability is the Door B shape we already have.
-- **Putting the verbs on `createWorkforceCapability`.** That door is a control *because* composing it means "you may ask what is around you." Room admin is a grant a seat must name. Different fence, different factory. Same split seat-hire made for hire versus discover.
+- **A Channel or ChannelAdmin type.** The noun is important and still not a type. Mixin is the Door B shape we already have.
+- **Putting the verbs on `createWorkforceMixin`.** That door is a control *because* composing it means "you may ask what is around you." Room admin is a grant a seat must name. Different fence, different factory. Same split seat-hire made for hire versus discover.
 - **Teaching `CHANNEL.md` as the runtime mint.** Re-open does not update members. A seat editing a file would also be a deploy. Both are the hole this ticket exists to avoid.
 - **Delete that also deletes the inventory row.** The row means *was registered*. Discover's liveness is the declared half, which D1 widens. Reopening "rows never close" is a different ticket.
 - **Merging with seat-hire.** Same door shape. Different noun. A manager who can hire still cannot open a room, and the reverse.
 
 ## How it got here
 
-Architect, 2026-09-16, re-homed 2026-09-19 as related-not-child of W4: shape a capability, keep the four walls open, do not ship from the explore. Declaration, the channel kind, and the inventory join already shipped. This explore is the seat-facing tool on that spine, sibling of the seat-hire brief. The POC did not change the design. It showed the lookup hole D1 is about, and it showed that invite cannot be a second open.
+Architect, 2026-09-16, re-homed 2026-09-19 as related-not-child of W4: shape a mixin, keep the four walls open, do not ship from the explore. Declaration, the channel kind, and the inventory join already shipped. This explore is the seat-facing tool on that spine, sibling of the seat-hire brief. The POC did not change the design. It showed the lookup hole D1 is about, and it showed that invite cannot be a second open.

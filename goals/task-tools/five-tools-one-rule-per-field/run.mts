@@ -91,7 +91,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
   // The field table's state rule off: in the tool's pre-check and inside the guarded write.
   "edit-any-state": [
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`      const locked = ownRule \? \[\] : lockedFields\(current, edits\);`,
       to: "      const locked: TaskEditField[] = []; void ownRule;"
     },
