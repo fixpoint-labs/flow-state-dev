@@ -19,14 +19,15 @@ that fails after that is still not reported (FIX-3145, unchanged).
 
 **No file of the conversation board imports the Error Reporter. Workforce's failure report and
 its midway-question message reach the board's two delivery moments as ordinary hook fills on
-the one session carrier, and a failure no conversation hears is reported exactly once.**
+the one session carrier, and a failure no conversation hears is reported once. That report
+is best effort, as today: one the Error Reporter does not take is logged and lost ([D2](DECISIONS.md#d2)).**
 
 | Is it the right goal? | |
 |---|---|
 | **The real need** | The issue: "no import under `packages/workforce/src/conversation-board/` resolves into `error-reporter/`, and the FIX-3130 / FIX-3136 debt lines are removed." Jake, Dec 10: carry the reporter through `SESSION_HOOK_FILLS`, no per-installation ledger, keep that carrier the only one; move the midway teller onto `orchestration.midwayQuestionAsked`; add the filer-gone, board-remains failure test |
 | **Smaller, and rejected** | Move the import into a helper file the board still calls, or hand the board a reporter function on session config. The import count reads zero while the board still decides reporting, or a second carrier appears beside `SESSION_HOOK_FILLS` |
 | **Bigger, and not this issue's** | The Error Reporter as its own kit (FIX-3118, on hold). Opening the two new points to apps through `workforce.slots.hooks` |
-| **Not done if** | A file under `conversation-board/` reaches `error-reporter/` by any path · a carrier other than `SESSION_HOOK_FILLS` brings a fill · a coding run's question stops reaching its filer · an undeliverable failure is reported twice, or not at all while its board remains · a deleted conversation's task gets reported · the FIX-3130, FIX-3136 or `hooks.md` lines still say "until the ledger is built per installation" |
+| **Not done if** | A file under `conversation-board/` reaches `error-reporter/` by any path · a carrier other than `SESSION_HOOK_FILLS` brings a fill · a coding run's question stops reaching its filer · an undeliverable failure is reported twice, or not at all while its board remains and the Error Reporter takes the report · a deleted conversation's task gets reported · the FIX-3130, FIX-3136 or `hooks.md` lines still say "until the ledger is built per installation" |
 
 ```mermaid
 flowchart LR
@@ -130,7 +131,8 @@ placement rule and two points come in, on the carrier the epic already had.
 ## Need your sign-off
 
 **[The goal](#the-goal-and-how-well-know-its-met), with the aged-out report in it.** If wrong: the
-import goes, and failures whose notice ages out stay unreported, as today.
+import goes, and failures whose notice ages out stay unreported, as today. A report the Error
+Reporter does not take is still lost, as today ([D2](DECISIONS.md#d2)).
 
 **[The debt](#whats-already-here-and-the-debt): down.** Two callbacks and the import out; one walk
 rule and two points in. If wrong: a placement rule only task collections use.

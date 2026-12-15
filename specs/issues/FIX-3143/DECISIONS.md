@@ -40,7 +40,7 @@ It comes down to a writer added later: with explicit placements, it silently rep
 |---|---|
 | **Instead of** | Raise `orchestration.taskSettled` for an undeliverable notice too, with a flag in its value |
 | **Because** | `taskSettled`'s contract is that a fill throws to keep the notice owed, and the notice is resent until the fill passes; that is how a failure report is made exactly once. An undeliverable notice is already settled, and nothing resends it. Every `taskSettled` fill (the subscriptions teardown, an app's own) would also start running for an ending no filer heard. The difference is in what the mechanism does, not a flag |
-| **Locks in** | A second ending point in orchestration's internal surface, with the same value as `taskSettled` (`notice`, `task`, `board`). Its fills run once and are never retried: a report the intake does not take is logged and lost, as today. Not exposed on `workforce.slots.hooks` |
+| **Locks in** | A second ending point in orchestration's internal surface, with the same value as `taskSettled` (`notice`, `task`, `board`). Its fills run once and are never retried: a report the intake does not take is logged and lost, as today. **Accepted loss, kept from today:** if the report write throws or is refused, that failure has no report while its board remains. The goal says so; a durable retry is not this issue. Not exposed on `workforce.slots.hooks` |
 
 ![D2 trade-off: its own point, chosen, beside raising taskSettled again. Decides it: whether the notice is resent. The price: one more point name. Locks in a second ending point whose fills run once; flips if taskSettled dropped its resend-on-throw contract](figures/d2-own-point.svg)
 
@@ -65,6 +65,18 @@ It comes down to the resend: a `taskSettled` fill that throws here waits for a r
   hold ids, so the fill's send stays idempotent per hold, as `sendQuestionToFiler` is now. The
   raise runs the carried hook block as a traced child of the asking block at a path keyed by the
   board, the task and the hold ids, so a replay finds its recorded run.
+- **Where the carried hook blocks sit in the walk.** Each is a placement with no placing block, so
+  it takes kit fills only. A block's or a capability's `hooks` config that names either point is
+  refused when the flow is built, by `resolveHookFills`' existing "places no hook block" refusal;
+  nothing is silently ignored. The placement rule is core and general, but only a collection that
+  declares hook blocks carries any: the conversation ledger carries both points, the plan ledger
+  (`conversationDelivery(PLAN_LEDGER_ID)`, `notices: false`) only `midwayQuestionAsked`, and no
+  other task collection (an app's, a test ledger) gets a placement.
+- **One runner for both raises.** Both raise sites call the one core helper the Adds row names,
+  which runs the carried hook block as a traced child on `raise.ts`'s path rule, the runner
+  `hook(fill, value)` uses. Orchestration supplies only the point, the value and the site's key;
+  it builds no path from `JSON.stringify` keys and no `JSON.parse(JSON.stringify(...))` clone of
+  the task.
 - **The fill reads its flow from the running request.** `midwayQuestionFill(installation)` tells
   only for the conversation and plan ledgers, only on a flow whose message entry hears messages,
   with `ctx.flow`'s kind; otherwise it warns, as the board does now. Every flow that asks today
@@ -124,3 +136,7 @@ a fresh analyst, so it is the author's own pass and weaker evidence than the ski
 - **Draft** — the board's two delivery moments become hook points the ledger carries, filled by
   Workforce on `SESSION_HOOK_FILLS`, per Jake's Dec 10 carrier decision; built on `taskSettled`'s
   value and fills, with PR #6484 read as evidence, not direction.
+
+## Notes from review
+
+- Cursor, [4935610925](https://github.com/fixpoint-labs/flow-state-dev/pull/6497#discussion_r4935610925): "`midwayQuestionFill(installation)` is the only factory in the diff hunk. If `installation` is required only to reach the same session/message wiring the mark uses today, a one-line note in DECISIONS would help implementers avoid an unnecessary factory." Recorded answer: the factory is needed as drafted, because `sendQuestionToFiler` takes the installation to send as, as `routineSeedFill(installation)` does in the same list. If the fill can reach the installation from the running request, a static fill is the implementer's call.
