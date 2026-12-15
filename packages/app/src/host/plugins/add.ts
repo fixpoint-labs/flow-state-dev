@@ -39,7 +39,8 @@ import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpe
 import { resolveScopes } from "../../scopes";
 import { enablePlugin, readEnables, resolveTrust } from "../../trust";
 import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "./manifest";
-import { NOT_PACKED, PLUGIN_ARCHIVE_EXTENSION, pluginFiles } from "./pack";
+import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
+import { NOT_PACKED, pluginFiles } from "./pack";
 
 /** The most files a plugin may hold; its bytes are capped by `PLUGIN_MAX_BYTES`. */
 const MAX_PLUGIN_FILES = 2000;
@@ -221,7 +222,7 @@ export async function inspectPluginTree(tree: string, label: string): Promise<{ 
 /** A source by its shape alone: an archive file, or a remote git may be handed. @throws Error for any other. */
 function sourceOf(source: string): PluginSource {
   const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(source);
-  if (source.endsWith(PLUGIN_ARCHIVE_EXTENSION)) {
+  if (source.endsWith(PLUGIN_PACK_EXTENSION)) {
     if (hasScheme || source.startsWith("-")) {
       throw new Error(`"${source}": an archive is added from a file. Download it, then add the file, or add the plugin from its git remote.`);
     }
@@ -261,7 +262,7 @@ async function extractArchive(file: string, tree: string): Promise<void> {
       },
     });
   } catch (error) {
-    throw new Error(`${file} is not a ${PLUGIN_ARCHIVE_EXTENSION} archive: ${(error as Error).message}`);
+    throw new Error(`${file} is not a ${PLUGIN_PACK_EXTENSION} archive: ${(error as Error).message}`);
   }
   if (count > MAX_PLUGIN_FILES) problems.push(`${file} holds ${count} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
   if (bytes > PLUGIN_MAX_BYTES) problems.push(`${file} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);

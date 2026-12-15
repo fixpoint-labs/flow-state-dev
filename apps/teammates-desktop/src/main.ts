@@ -264,6 +264,7 @@ function sendPacks(): void {
 }
 
 async function pickPack(): Promise<void> {
+  // The filter takes the extension without its dot; `slice(1)` keeps all of it, where `split(".").pop()` keeps only the last part.
   const chosen = await dialog.showOpenDialog({ title: "Install a plugin", properties: ["openFile"], filters: [{ name: "Plugin pack", extensions: [PACK_EXTENSION.slice(1)] }] });
   for (const path of chosen.filePaths) {
     const pick = picked(path);

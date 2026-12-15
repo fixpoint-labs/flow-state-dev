@@ -39,4 +39,5 @@ export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 export { checkPlugin, pluginKits, type PluginKit } from "./plugins/manifest";
 export { startSources } from "./plugins/sources";
 export { packPlugin, sharePlugin } from "./plugins/pack";
+export { PLUGIN_PACK_EXTENSION } from "../admin/contract";
 export { addPlugin, type AddPluginOptions, type PluginShown, type StagedPlugin } from "./plugins/add";

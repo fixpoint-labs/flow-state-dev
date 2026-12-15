@@ -26,9 +26,6 @@ import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { bundleEntry } from "../../ui/bundle-entry";
 import { PLUGIN_BUNDLE, importKit, readPluginManifest } from "./manifest";
 
-/** The extension of a packed plugin, the file you send: one part, `.fsd-plugin` (a gzip tar inside). */
-export const PLUGIN_ARCHIVE_EXTENSION = PLUGIN_PACK_EXTENSION;
-
 /** A plugin's own top-level entries that are never part of its tree: its repository, and installed packages. */
 export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
@@ -52,7 +49,7 @@ export async function pluginFiles(dir: string): Promise<readonly string[]> {
   const { files: listed, refused } = await listFiles(dir, NOT_PACKED, { droppings: true });
   if (refused.length > 0) throw new Error(`${refused.map((entry) => entry.error.message).join("; ")} (${dir})`);
   // FIX-3238: `--out` defaults to the folder packed, so an earlier archive is often in it; it is never part of the tree.
-  const files = listed.filter((file) => !file.endsWith(PLUGIN_ARCHIVE_EXTENSION));
+  const files = listed.filter((file) => !file.endsWith(PLUGIN_PACK_EXTENSION));
   // Refused here, the one listing both an archive and a clone pass through, so no such name is ever shown or enabled.
   const controlled = files.filter((file) => TERMINAL_CONTROL.test(file));
   if (controlled.length > 0) {
@@ -94,7 +91,7 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
 
 /** The file name a plugin is packed and exported as: `<name>-<version>.fsd-plugin`. */
 export function archiveName(manifest: { readonly name: string; readonly version: string }): string {
-  return `${manifest.name}-${manifest.version}${PLUGIN_ARCHIVE_EXTENSION}`;
+  return `${manifest.name}-${manifest.version}${PLUGIN_PACK_EXTENSION}`;
 }
 
 /**

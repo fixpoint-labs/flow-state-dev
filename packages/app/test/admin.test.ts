@@ -849,7 +849,7 @@ describe("plugins from the page", () => {
 
     const response = await op.exported("folder", "release-notes");
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-disposition")).toContain("release-notes-1.0.0.fsd-plugin");
+    expect(response.headers.get("content-disposition")).toBe(`attachment; filename="release-notes-1.0.0.fsd-plugin"`);
     const download = join(box.root, "downloads", "release-notes-1.0.0.fsd-plugin");
     mkdirSync(join(box.root, "downloads"), { recursive: true });
     writeFileSync(download, new Uint8Array(await response.arrayBuffer()));

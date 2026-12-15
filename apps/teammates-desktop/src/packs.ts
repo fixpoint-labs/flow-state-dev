@@ -6,7 +6,7 @@
  */
 import { statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { PLUGIN_PACK_EXTENSION } from "@flow-state-dev/app/react";
+import { PLUGIN_PACK_EXTENSION } from "@flow-state-dev/app/host";
 
 /** Reads what a path is (`statSync` outside a test). */
 type Stat = (path: string) => { isFile(): boolean };
