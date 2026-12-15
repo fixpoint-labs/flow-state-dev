@@ -168,6 +168,13 @@ describe("documents and references", () => {
     ]);
   });
 
+  // A reference is read, never written: a file kept for other tools (an AGENTS.md) has no frontmatter to give it a description.
+  it("read a reference with no frontmatter under a default description, and still refuse a resource with none", async () => {
+    const roster = await read({ "org/references/agents.md": "Ship small.\n" });
+    expect(roster.references).toEqual([{ ref: "agents", declared: { description: "The agents reference" }, body: "Ship small.\n", text: "Ship small.\n" }]);
+    expect(await refusal({ "org/resources/handbook.md": "no frontmatter" })).toMatch(/"handbook\.md" has no frontmatter/);
+  });
+
   it("refuse a document declaring what the convention derives, and a ref claimed from both folders", async () => {
     expect(await refusal({ "org/resources/handbook.md": doc("handbook", "\nref: other") })).toMatch(/"handbook\.md" declares/);
     expect(await refusal({ "org/resources/handbook.md": doc("a"), "org/references/handbook.md": doc("b") })).toContain(
