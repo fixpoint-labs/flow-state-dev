@@ -355,7 +355,12 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
           await change(() => removePlugin(from, options.principals ?? "single", scope, name));
         } catch (error) {
           // The enable goes first: once it is gone, the next start runs without the plugin, whatever the delete did.
-          if ((await readEnables(scopeFolderOf(from, scope)!))[name] === undefined) state.saved = true;
+          try {
+            const folder = scopeFolderOf(from, scope);
+            if (folder !== undefined && (await readEnables(folder))[name] === undefined) state.saved = true;
+          } catch {
+            // Keep the plugin-removal error as the one the caller sees.
+          }
           throw error;
         }
         return { ok: true as const };
