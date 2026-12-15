@@ -26,7 +26,7 @@ _Avoid_: boundary (overloaded with DDD's bounded context).
 A concrete thing that satisfies an interface at a seam. Describes *role* (what slot it fills), not substance (what's inside).
 
 **Leverage**
-What callers get from depth. More mixin per unit of interface they have to learn. One implementation pays back across N call sites and M tests.
+What callers get from depth. More capability per unit of interface they have to learn. One implementation pays back across N call sites and M tests.
 
 **Locality**
 What maintainers get from depth. Change, bugs, knowledge, and verification concentrate at one place rather than spreading across callers. Fix once, fixed everywhere.

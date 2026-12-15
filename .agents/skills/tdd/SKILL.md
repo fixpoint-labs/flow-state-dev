@@ -9,7 +9,7 @@ description: Test-driven development for FSD blocks, patterns, mixins, and flows
 
 Tests verify behaviour through the public interface, not implementation details. Code can change entirely; tests shouldn't.
 
-**Good tests** are integration-style: they exercise real code paths through public surfaces. A good test reads like a behavioural specification — `"handler emits a block_output item with status: failed when the upstream fetch errors"` tells you exactly what mixin exists. These tests survive refactors because they don't care about internal structure.
+**Good tests** are integration-style: they exercise real code paths through public surfaces. A good test reads like a behavioural specification — `"handler emits a block_output item with status: failed when the upstream fetch errors"` tells you exactly what capability exists. These tests survive refactors because they don't care about internal structure.
 
 **Bad tests** are coupled to implementation. They mock internal collaborators, assert on call counts, peek at private state, or check artefacts in storage instead of going through the interface. Warning sign: the test breaks when you rename an internal function even though the observable behaviour didn't change.
 

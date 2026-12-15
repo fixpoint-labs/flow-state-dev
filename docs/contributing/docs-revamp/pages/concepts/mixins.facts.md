@@ -181,7 +181,7 @@ Shape of the four plan examples (names are the page's; the API is cited):
 1. Define: `defineMixin({ name: "orders", resources: { orders: ordersResource }, presets: { context: { context: [formatOrders] }, tools: { tools: [lookUpOrder] }, default: ["context", "tools"] } })`. Pattern from `aut:49-68` and `kb:154-170`.
 2. Use: `generator({ name: "draftReply", model, prompt, uses: [orders] })`. `use:19-27`.
 3. Turn a part off: `uses: [orders.presets({ tools: false })]`. `ct:241-255`, `bi:161-186`; `aut:174-176`.
-4. Factory: `export function createOrdersMixin(options) { return defineMixin({ name: "orders", resources: { orders: defineResource({ scope: options.scope, ... }) }, ... }) }`. Pattern from `aut:294-308`, `kb:80-171`. File layout: `src/lib/` or the flow's folder; the layout in `user-docs.md` has no `mixins/` folder, so the page puts it under `src/flows/<flow>/capabilities/` or `src/lib/`. **[verify]** the owner's preference.
+4. Factory: `export function createOrdersMixin(options) { return defineMixin({ name: "orders", resources: { orders: defineResource({ scope: options.scope, ... }) }, ... }) }`. Pattern from `aut:294-308`, `kb:80-171`. File layout: `src/lib/` or the flow's folder; the layout in `user-docs.md` has no `mixins/` folder, so the page puts it under `src/flows/<flow>/mixins/` or `src/lib/`. **[verify]** the owner's preference.
 
 ## 11. Existing-page claims to leave out or correct
 

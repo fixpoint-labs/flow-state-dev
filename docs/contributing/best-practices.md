@@ -118,7 +118,7 @@ Update policy:
 - Date: 2026-06-27
 - Scope: Universal — applies to any change in any package; every agent should weigh it.
 - Rule:
-  - Before writing glue that wraps an existing mixin (a CLI command, a framework primitive, a documented workflow), ask: "Could a documented recipe over the existing commands replace this code entirely?" If yes, write the recipe — a skill, a runbook, a `goals/` check — not the wrapper.
+  - Before writing glue that wraps an existing capability (a CLI command, a framework primitive, a documented workflow), ask: "Could a documented recipe over the existing commands replace this code entirely?" If yes, write the recipe — a skill, a runbook, a `goals/` check — not the wrapper.
   - Apply the compose-don't-build / necessity discipline to *plumbing*, not just headline features. Every line of bespoke orchestration is a line that can harbor a bug — and reviewers/owners tend to delete it.
   - Reserve bespoke code for the part that genuinely doesn't exist yet — a *new primitive* (e.g. a structured, machine-readable read-back surface), not a re-implementation of subprocess spawning, capture parsing, exit-code handling, or concurrency the tool already does.
   - Automate the *invariant*, teach the *workflow*: a deterministic check belongs in a script (a `goals/` smoke test); an exploratory sequence of existing commands plus judgment about when to escalate cost belongs in a skill/doc.

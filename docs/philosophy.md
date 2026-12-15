@@ -94,7 +94,7 @@ coherence audit.
 ### 2. Composition over features
 
 FSD's power is that a few primitives — the five block kinds, mixins, patterns
-— compose into anything. So the first question for any mixin is not "what
+— compose into anything. So the first question for any capability is not "what
 feature do we add?" but "what composition of what exists already expresses this?"
 Most asks are compositions in disguise. Reserve a genuinely new primitive for what
 cannot be composed from the current ones — and when you do add one, it has to
@@ -129,7 +129,7 @@ can't have it.
 simply are no callers: the surface exists for consumers who are not in this repo, and an
 in-repo count measures our own example apps rather than the addition's worth.
 Consumer-facing surface that serves a real need earns its place with zero callers. What
-fails is a **second seam for a mixin already served** — two routes to one job, which
+fails is a **second seam for a capability already served** — two routes to one job, which
 is the old-and-new pair below arriving together instead of in sequence. Ask "is this a
 duplicate route?", not "does anything call it?"
 
