@@ -32,5 +32,5 @@ export function WorkersTab(): ReactNode {
 /** The `contributors` tab: the teammates that hand no work on. */
 export function ContributorsTab(): ReactNode {
   const sidebar = useContext(SidebarBodiesContext);
-  return sidebar === undefined ? null : sidebar.drawTeammates("Contributors", sidebar.delegates);
+  return sidebar === undefined ? null : sidebar.drawTeammates("Experts", sidebar.delegates);
 }

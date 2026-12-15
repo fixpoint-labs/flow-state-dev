@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The open sidebar moves the workers with no delegates of their own into a
- * Contributors section you can fold away, drawn as the same entries the team list
+ * Experts section you can fold away, drawn as the same entries the team list
  * draws, and leaves them out of the team list so nobody appears twice. A worker
  * that hands work on stays in the team list. The rail draws everyone.
  */
@@ -20,7 +20,7 @@ beforeEach(() => window.localStorage.clear());
 
 const sidebar = () => screen.getByRole("navigation", { name: "Workers" });
 const section = () => within(sidebar()).getByTestId("sidebar-contributors");
-const toggle = () => within(section()).getByRole("button", { name: /^Contributors/ });
+const toggle = () => within(section()).getByRole("button", { name: /^Experts/ });
 /** The names drawn as worker entries under `root`, shown or not. */
 const names = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-worker]")].map((el) => el.dataset.worker);
 /** The entries a viewer can see under `root`: a folded section keeps its entries mounted but hidden. */
@@ -35,7 +35,7 @@ function renderApp() {
   );
 }
 
-describe("the sidebar Contributors section", () => {
+describe("the sidebar Experts section", () => {
   // The scripted lab: Lead declares delegates ("all"); researcher and writer declare none.
   it("moves the workers with no delegates of their own into it, as entries with a status, and out of the team list", async () => {
     renderApp();
@@ -100,7 +100,7 @@ describe("the sidebar Contributors section", () => {
     fireEvent.click(toggle());
     const entry = section().querySelector<HTMLElement>('[data-worker="Writer"]')!;
     fireEvent.click(within(sidebar()).getByRole("button", { name: /Collapse sidebar$/ }));
-    await waitFor(() => expect(within(section()).queryByRole("button", { name: "Contributors" })).toBeNull());
+    await waitFor(() => expect(within(section()).queryByRole("button", { name: "Experts" })).toBeNull());
     expect(shown(sidebar())).toEqual(["Lead", "Researcher", "Writer"]);
     // The same element: the rail didn't remount it.
     expect(section().querySelector('[data-worker="Writer"]')).toBe(entry);

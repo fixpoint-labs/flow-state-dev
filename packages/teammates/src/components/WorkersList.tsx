@@ -40,14 +40,14 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * desktop notification while the tab is in the background.
  *
  * While the sidebar is open, the teammates with no delegates of their own
- * move out of the team list into a Contributors section you can fold away, drawn
+ * move out of the team list into an Experts section you can fold away, drawn
  * as the same entries (`groups`). `collapsed` draws it as a rail: each teammate's icon with its badges, the
  * hire button, and the toggle that opens it again. The rows stay mounted, so
  * the tab's title and the notifications keep counting. With `overlay` it
  * opens over the conversation instead of taking its width. `settings` puts the
  * Settings screen's button in the foot (on the rail, as an icon).
  *
- * The team list and Contributors are tabs (`SidebarTabs`): fills of the
+ * The team list and Experts are tabs (`SidebarTabs`): fills of the
  * `teammates` kit's slots, drawn by the path a plugin's tab is, which draw
  * this list's rows (`SidebarBodies`). An item a tab lists opens its sheet
  * through `onOpenSheet`.
@@ -85,7 +85,7 @@ export function WorkersList({
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
   onHiring: (open: boolean) => void;
-  /** The teammates split for the sidebar: `delegates` in the Contributors section, `team` in the team list. Without it, everyone is in the team list. */
+  /** The teammates split for the sidebar: `delegates` in the Experts section, `team` in the team list. Without it, everyone is in the team list. */
   groups?: { delegates: readonly RosterEntry[]; team: readonly RosterEntry[] };
   /** What a new teammate's model is picked from. */
   choices?: SettingsChoices;
@@ -117,7 +117,7 @@ export function WorkersList({
   const nudge = waiting && !notify.on && supported();
   const teamName = teamNameOf(workers);
   const { delegates, team } = groups ?? { delegates: [], team: workers };
-  // A folded Contributors section hides its entries' pills: its header carries one for them.
+  // A folded Experts section hides its entries' pills: its header carries one for them.
   const delegateWaits = delegates.some((d) => current[d.id]?.alerts.some((alert) => !alert.key.startsWith("ended:")));
   const list = (label: string, entries: readonly RosterEntry[]) => (
     <ul aria-label={label} className="flex flex-col gap-0.5">
@@ -183,7 +183,7 @@ export function WorkersList({
           )}
         </div>
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
-          {/* Every tab, the team list and Contributors included, is a fill of the teammates kit's slots, in both widths; the rail drops only each tab's header. */}
+          {/* Every tab, the team list and Experts included, is a fill of the teammates kit's slots, in both widths; the rail drops only each tab's header. */}
           {/* Every entry stays mounted, on the rail and in a folded tab, so the tab's title and the notifications keep counting. */}
           <SidebarBodiesContext.Provider value={bodies}>
             <SidebarTabs
