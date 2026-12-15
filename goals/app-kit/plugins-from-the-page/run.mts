@@ -274,7 +274,7 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
     check("install", ids.includes(GOOD_WORKER), `the plugin's worker isn't on the served roster: ${ids.join(", ")}`);
     check("install", JSON.stringify(answer).includes("desk notes are served"), `the plugin's flow didn't answer: ${JSON.stringify(answer)}`);
     check("install", enabled?.hash === shown.hash && shown.hash !== "", `the enabled hash ${enabled?.hash} isn't the hash the page showed, ${shown.hash}`);
-    check("install", enabled?.source === `${GOOD}-1.0.0.fsd-plugin.tgz`, `the enable records its source as ${JSON.stringify(enabled?.source)}`);
+    check("install", enabled?.source === `${GOOD}-1.0.0.fsd-plugin`, `the enable records its source as ${JSON.stringify(enabled?.source)}`);
     goodHash.value = shown.hash;
     evidence(`before Apply plugins/ empty and no enable; the page showed ${shown.hash}; after the restart the roster lists ${GOOD_WORKER}, the kit answers ${JSON.stringify(answer)}, enabled at ${enabled?.hash} from ${enabled?.source}`);
   })
@@ -322,7 +322,7 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
     const line = JSON.parse((added.stdout ?? "").trim().split("\n").at(-1) ?? "{}") as { ok?: boolean; error?: string };
     const secondEnable = folderEnables(secondHome, second)[GOOD]?.hash;
     const after = { tree: await treeHash(tree), enable: folderEnables(home, workdir)[GOOD]?.hash };
-    check("export", download.suggestedFilename() === `${GOOD}-1.0.0.fsd-plugin.tgz`, `the download is named ${download.suggestedFilename()}`);
+    check("export", download.suggestedFilename() === `${GOOD}-1.0.0.fsd-plugin`, `the download is named ${download.suggestedFilename()}`);
     check("export", line.ok === true, `adding the download in a second folder failed: ${line.error}`);
     check("export", secondEnable !== undefined && secondEnable === before.enable, `the second folder enabled ${secondEnable}, not the first's ${before.enable}`);
     check("export", after.tree === before.tree && after.enable === before.enable && before.tree === goodHash.value, `the first folder's tree or enable changed: before ${JSON.stringify(before)}, after ${JSON.stringify(after)}`);
@@ -421,7 +421,7 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
       return fetch(`${served.origin}/api/flows/app-admin-guarded/${sessionId}/actions/${action}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ input, userId, sessionId }) });
     };
     const upload = (headers: Record<string, string>) =>
-      fetch(`${served.origin}/api/flows/app-admin-plugin-upload?name=p.fsd-plugin.tgz`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers }, body: readFileSync(packs[GOOD]!) });
+      fetch(`${served.origin}/api/flows/app-admin-plugin-upload?name=p.fsd-plugin`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers }, body: readFileSync(packs[GOOD]!) });
     const exported = (headers: Record<string, string>) => fetch(`${served.origin}/api/flows/app-admin-plugin-export?scope=folder&name=${target}`, { headers });
     const answered: Record<string, number> = {};
     answered["no secret: remove"] = (await act("removePlugin", { scope: "folder", name: target }, {})).status;

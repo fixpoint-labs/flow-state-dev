@@ -85,7 +85,7 @@ function packFixture(): string {
   cpSync(PLUGIN_FIXTURE, source, { recursive: true });
   const command = join(APP, "node_modules", "@flow-state-dev", "teammates", "bin", "teammates.mjs");
   execFileSync(process.execPath, [command, "pack", source, "--out", out], { env: intentFreeEnv(), stdio: "inherit" });
-  const pack = readdirSync(out).find((file) => file.endsWith(".fsd-plugin.tgz"));
+  const pack = readdirSync(out).find((file) => file.endsWith(".fsd-plugin"));
   if (pack === undefined) throw new Error(`teammates pack wrote no pack in ${out}`);
   return join(out, pack);
 }

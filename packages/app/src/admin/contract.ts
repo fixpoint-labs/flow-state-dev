@@ -68,10 +68,12 @@ export const APP_PLUGIN_REMOVE = "removePlugin";
 export const APP_PLUGIN_UPLOAD_PATH = "/api/flows/app-admin-plugin-upload";
 /**
  * Where an installed plugin is exported: `GET ?scope=<user|folder>&name=<plugin>` answers its
- * enabled tree as one `.fsd-plugin.tgz` (`content-disposition: attachment`), unbuilt, so the pack
+ * enabled tree as one `.fsd-plugin` pack (`content-disposition: attachment`), unbuilt, so the pack
  * added in another folder enables the same hash. A tree that no longer matches its enable is refused.
  */
 export const APP_PLUGIN_EXPORT_PATH = "/api/flows/app-admin-plugin-export";
+/** A plugin pack's file extension: `<name>-<version>.fsd-plugin`, one part, so an OS can open it with the app. */
+export const PLUGIN_PACK_EXTENSION = ".fsd-plugin";
 /** The request header that carries the start secret on every guarded action and route. */
 export const APP_START_SECRET_HEADER = "x-fsd-start-secret";
 /**

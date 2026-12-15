@@ -39,7 +39,7 @@ describe("the page's start secret", () => {
     const { sent, fetcher } = recording();
     const send = withStartSecret(fetcher);
     await send("/api/flows/app-admin-guarded/s1/actions/restart", { method: "POST" });
-    await send(`${APP_PLUGIN_UPLOAD_PATH}?name=p.fsd-plugin.tgz`, { method: "POST", headers: { "content-type": "application/octet-stream" } });
+    await send(`${APP_PLUGIN_UPLOAD_PATH}?name=p.fsd-plugin`, { method: "POST", headers: { "content-type": "application/octet-stream" } });
     await send(APP_ADMIN_KEYS_PATH, { method: "POST" });
     await send("/api/flows/teammates/s1/actions/send", { method: "POST" });
     await send("https://elsewhere.example/api/flows/app-admin-guarded/s1/actions/restart", { method: "POST" });

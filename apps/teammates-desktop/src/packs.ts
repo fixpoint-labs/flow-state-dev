@@ -5,13 +5,10 @@
  * file name goes on to the page; its path stays in the main process.
  */
 import { fileURLToPath } from "node:url";
+import { PLUGIN_PACK_EXTENSION } from "@flow-state-dev/app/react";
 
-/**
- * A pack's file name ends in this: the app kit's `PLUGIN_ARCHIVE_EXTENSION` (what `pack` writes and
- * the upload route takes). The desktop goal packs one with the command, so a drift fails it.
- */
-// TODO(FIX-3156 D3): becomes `.fsd-plugin` with the app kit's rename.
-export const PACK_EXTENSION = ".fsd-plugin.tgz";
+/** A pack's file name ends in this, the app kit's one pack extension (what `pack` writes). */
+export const PACK_EXTENSION = PLUGIN_PACK_EXTENSION;
 
 const isPack = (path: string) => path.toLowerCase().endsWith(PACK_EXTENSION);
 

@@ -96,7 +96,7 @@ describe("pack", () => {
     hostLibraries();
     const dir = plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "bundled";` });
     const packed = await packPlugin(dir, join(box.root, "out"));
-    expect(packed.file).toBe(join(box.root, "out", "release-notes-1.2.0.fsd-plugin.tgz"));
+    expect(packed.file).toBe(join(box.root, "out", "release-notes-1.2.0.fsd-plugin"));
     const bundle = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
     expect(bundle).toMatch(/from\s*"zod"/); // f:bundle: zod is the host's, not a copy
     expect(bundle).toContain('"bundled"'); // its own files are inside
@@ -119,7 +119,7 @@ describe("pack", () => {
 
   it("share names the archive, and no git remote for a folder that is not a repository", async () => {
     const shared = await sharePlugin(plugin(), join(box.root, "out"));
-    expect(shared.file).toMatch(/release-notes-1\.2\.0\.fsd-plugin\.tgz$/);
+    expect(shared.file).toMatch(/release-notes-1\.2\.0\.fsd-plugin$/);
     expect(shared.remote).toBeUndefined();
   });
 });
@@ -191,7 +191,7 @@ describe("add", () => {
   it("refuses a kit/ with no bundle: add never builds", async () => {
     // Archived by hand, not by pack, which always builds the bundle.
     const dir = plugin({ "kit/index.ts": `export default 1;` });
-    const tgz = join(box.root, "hand.fsd-plugin.tgz");
+    const tgz = join(box.root, "hand.fsd-plugin");
     const { create } = await import("tar");
     await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes/hello.md", "kit/index.ts"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
@@ -202,7 +202,7 @@ describe("add", () => {
     const dir = plugin();
     const many = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`node_modules/pkg/f${index}.js`, "x"]));
     box.plant(dir, many);
-    const tgz = join(box.root, "with-modules.fsd-plugin.tgz");
+    const tgz = join(box.root, "with-modules.fsd-plugin");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "node_modules"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
@@ -214,7 +214,7 @@ describe("add", () => {
   // Codex 4882895483: a `.DS_Store/` folder the bundle imports from must never be installed unshown and unhashed.
   it("refuses a plugin hiding code in a folder named like an OS dropping", async () => {
     const dir = plugin({ "kit/bundle.mjs": "import './.DS_Store/payload.mjs';", "kit/.DS_Store/payload.mjs": "globalThis.ran = true;" });
-    const tgz = join(box.root, "dropping.fsd-plugin.tgz");
+    const tgz = join(box.root, "dropping.fsd-plugin");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "kit"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
@@ -222,9 +222,9 @@ describe("add", () => {
 
   // FIX-3238: a packed archive is never part of a plugin's tree, by any route in, so it is never shown, hashed or installed.
   it("drops an earlier packed archive an archive carries: the installed hash is the shown hash", async () => {
-    const dir = plugin({ "release-notes-1.1.0.fsd-plugin.tgz": "an earlier archive", "dist/release-notes-1.0.0.fsd-plugin.tgz": "older" });
-    const tgz = join(box.root, "with-archive.fsd-plugin.tgz");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin.tgz"]);
+    const dir = plugin({ "release-notes-1.1.0.fsd-plugin": "an earlier archive", "dist/release-notes-1.0.0.fsd-plugin": "older" });
+    const tgz = join(box.root, "with-archive.fsd-plugin");
+    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
@@ -235,7 +235,7 @@ describe("add", () => {
   // Codex 4883027292: an OS dropping in an archive is shown, hashed and installed like any file.
   it("shows, hashes and installs a regular .DS_Store: the installed hash is the shown hash", async () => {
     const dir = plugin({ "notes/.DS_Store": "a dropping" });
-    const tgz = join(box.root, "with-dropping.fsd-plugin.tgz");
+    const tgz = join(box.root, "with-dropping.fsd-plugin");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
@@ -247,10 +247,10 @@ describe("add", () => {
   it("refuses an archive holding a link or a path outside the plugin, extracting nothing", async () => {
     const dir = plugin();
     symlinkSync("/etc/passwd", join(dir, "notes/link.md"));
-    const linked = join(box.root, "linked.fsd-plugin.tgz");
+    const linked = join(box.root, "linked.fsd-plugin");
     execFileSync("tar", ["czf", linked, "-C", dir, "plugin.json", "notes"]);
     await expect(addPlugin(linked, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/notes\/link\.md is a SymbolicLink/);
-    const escaping = join(box.root, "escaping.fsd-plugin.tgz");
+    const escaping = join(box.root, "escaping.fsd-plugin");
     execFileSync("tar", ["czf", escaping, "-P", "-C", dir, "--transform", "s,^notes/hello.md,../escape.md,", "plugin.json", "notes/hello.md"]);
     await expect(addPlugin(escaping, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/\.\.\/escape\.md points outside the plugin/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
@@ -264,7 +264,7 @@ describe("add", () => {
       "file:///tmp/plugin.git",
       "/tmp/plugin.git",
       "http://example.com/plugin.git",
-      "https://example.com/plugin-1.0.0.fsd-plugin.tgz",
+      "https://example.com/plugin-1.0.0.fsd-plugin",
     ]) {
       await expect(addPlugin(source, { workingRoot: box.root, principals: "single", scope: "user", allow }), source).rejects.toThrow(/https|ssh|not a usable git remote|archive/);
     }

@@ -5,7 +5,7 @@
  *
  * In order, and nothing later runs when an earlier step refuses:
  *
- * 1. **The source's shape.** A path ending `.fsd-plugin.tgz` is an archive. A staged
+ * 1. **The source's shape.** A path ending `.fsd-plugin` is an archive (a pack). A staged
  *    tree ({@link StagedPlugin}, the app's Apply and Turn on) names the hash it must
  *    hash to. Anything
  *    else is a git remote, judged by `checkRemoteShape` and then admitted only as

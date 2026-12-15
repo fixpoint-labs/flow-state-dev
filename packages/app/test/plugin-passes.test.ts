@@ -58,7 +58,7 @@ describe("add, in one pass over the tree", () => {
   // The enable must be the hash of exactly the files installed: a second walk with other rules would record another tree's.
   it("enables the hash of the files it installs, when the listing passes over an entry the drop left behind", async () => {
     const dir = plugin({ ".GIT/config": "[core]\n" });
-    const tgz = join(box.root, "upper-git.fsd-plugin.tgz");
+    const tgz = join(box.root, "upper-git.fsd-plugin");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", ".GIT"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", principals: "single", allow: (tree) => ((shown = tree), true) });

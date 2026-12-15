@@ -36,7 +36,7 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
       options: { scope: { type: "string" } },
       async run({ values, positionals }, io) {
         const [source, folder] = positionals;
-        if (source === undefined) throw new AppHostError(`Name the plugin to add: ${app} add <archive.fsd-plugin.tgz | https or ssh git URL> [folder]`, EXIT_USAGE);
+        if (source === undefined) throw new AppHostError(`Name the plugin to add: ${app} add <pack.fsd-plugin | https or ssh git URL> [folder]`, EXIT_USAGE);
         const scope = values.scope ?? "folder";
         if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
         const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder });
