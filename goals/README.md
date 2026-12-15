@@ -89,7 +89,7 @@ Checks that cannot fail are the common case, not the rare one. A leg asserting `
 GOAL_CONTROL=hollow-run pnpm tsx goals/coordinator-boards/it-runs-a-row-a-file-declared-board-holds/run.mts
 ```
 
-`run.mts` reads `process.env.GOAL_CONTROL` and passes it to the harness, which degrades the one behaviour the control names. Declare each one in `goal.md` under **Controls**, with the assertions it must fail, by name (`a:working`, not leg a) — a leg goes red on any of its assertions, so a control that fails the wrong one is itself a check that cannot fail. Record the run in the **Verdict log** as a `FAIL (expected)` row with what it printed.
+`run.mts` reads `process.env.GOAL_CONTROL` and passes it to the harness, which degrades the one behaviour the control names. A runner written with the goal DSL declares it instead: `.control(name, { patches?, mustFail, alsoRed? })` in `run.mts`. The DSL then grades the run itself: it prints `CONTROL HELD` and exits 0 when every `mustFail` tag went red and nothing else did, and prints `CONTROL BROKEN` and exits 1 otherwise. `alsoRed` lists the co-failures a control is allowed. Declare each one in `goal.md` under **Controls**, with the assertions it must fail, by name (`a:working`, not leg a) — a leg goes red on any of its assertions, so a control that fails the wrong one is itself a check that cannot fail. Record the run in the **Verdict log** as a `FAIL (expected)` row (`CONTROL HELD` for a DSL runner) with what it printed.
 
 **When no control fits, mutate the code — and snapshot first.** `git restore -- <path>` on the one file you touched, never `git restore .` or `git checkout -- .`. The trap is a fix and a mutation living in the same uncommitted file: the revert looks successful, keeps the tree green, and throws the fix away. A commit is the easiest snapshot, but some workflows hold the first commit until a human approves the change — `git stash create` gives you a dangling snapshot commit without touching the tree or the shared stash stack, and copying the file aside works too. Snapshot, mutate, revert the one file, restore.
 
@@ -103,6 +103,7 @@ Every goal repeats the same scaffolding around the part that is actually its own
 
 | Module       | What it covers |
 | ------------ | -------------- |
+| `goal`       | The goal DSL: `goal(title, meta).control(...).setup(...).leg(id, sentence, body).it(sentence, body).run()`. It owns the tags (`a:served`), the controls and their grading, teardown (`defer`, `host`), `GOAL_LEGS` and `--list`; verdicts stay `runGoal`'s. Write new runners with it. **Not re-exported from `index.mts`**: import `../../lib/goal.mts` |
 | `verdict`    | `runGoal` / `pass` / `fail` / `tell.over` — the one PASS / FAIL / CAN'T TELL format and exit protocol (0 / 1 / 3); `pnpm --filter @flow-state-dev/goals check:run-goal-verdict` guards it |
 | `fixture`    | `loadFixture(import.meta.url, "x.json")`, `fixturePath`, `fixtureDir` |
 | `env`        | `intentFreeEnv` / `stripIntentOverrides` — the **prefix** strip of `FSDEV_INTENT_*` + `FSDEV_DEFAULT_MODEL` |
@@ -111,7 +112,7 @@ Every goal repeats the same scaffolding around the part that is actually its own
 | `driver`     | `runHarness` — run a sibling `harness.mts` inside an app; `writeGoalReport` — a host that can import `goals/lib` prints its `__GOAL__` line with it and awaits it before `process.exit`, which drops a write still queued on a pipe. A host its runner copies into an older checkout (`GOAL_COMMIT`) keeps an inline flushed write instead, since that checkout's `goals/lib` may not have it |
 | `durable`    | `durableStores`, `registryFor`, `approvePending`, `approvalContext`, `silentLogger` |
 | `model`      | `DEFAULT_MODEL`, `gatewayModel`, `goalModel`, `goalAttempts` |
-| `server`     | `freePort` finds an unused loopback port. `refuseIfAnswering` detects an occupied HTTP endpoint. `stopProcessGroup` and `crashAndRestart` signal a detached process group. `onClosed` waits for the child's output to drain, with a two-second grace period after exit. |
+| `server`     | `startHost` serves an app the one way: it refuses a port that already answers, spawns the host detached, keeps its log (`onOutput` to forward it), waits for a readiness path to answer 200 while the host is alive, and stops it with the log tail on failure. `freePort` finds an unused loopback port. `refuseIfAnswering` detects an occupied HTTP endpoint. `stopProcessGroup` and `crashAndRestart` signal a detached process group. `onClosed` waits for the child's output to drain, with a two-second grace period after exit. |
 | `provider`   | `isProviderError` — a turn's text is a provider failure (rate limit, 5xx, gateway, stream), not an answer. **Not re-exported from `index.mts`**: that barrel is the scaffolding every goal repeats, and only a few runners retry a provider failure. Import `../../lib/provider.mts` |
 | `crash-reads` | `readConversation`, `readCutTurn`, `readTaskAfterCrash` — after `crashAndRestart`, what a crash goal reads back with the public client: the conversation kept, the cut turn listed by `requests.interrupted()` and not running, the task on a later attempt or ended with a reason. Each returns `undefined` or the FAIL sentence. **Not re-exported from `index.mts`**: import `../../lib/crash-reads.mts` |
 | `module-patch` | `runPatchedGoal` reruns the current goal with source patches applied at load time and verifies they reached the code under test. Use `modulePatchEnv`, `describePatches` and `assertPatched` when the patches must reach a separately launched host. A missing patch target stops the run at setup with `control patch target not found` (exit 4). |
@@ -166,7 +167,7 @@ A model-backed goal check costs real model calls, and that cost is the point —
 
 1. Copy `_template/` to `goals/<describe>/<it>/` — `<describe>` is the feature, `<it>` completes "it …".
 2. Fill in `goal.md` — set the title to `<describe> › it <behaviour>`, and write **Anti-game** first; if you can't, stop and reshape the goal.
-3. Write `run.mts` against the real path, using `goals/lib` for the scaffolding; put inputs in `fixtures/`.
+3. Write `run.mts` with the goal DSL (`goals/lib/goal.mts`) against the real path, using `goals/lib` for the rest of the scaffolding; put inputs in `fixtures/`. Most existing runners still call `runGoal` directly, and both are fine to read and edit.
 4. Run it, and record the result as the first row of the verdict log.
 
 Keep the **Model** field present and machine-readable (`**Model:** …` or `**Model.** …`) — `goal:all` reads it to decide what a `--model-free` sweep may run. `n/a` and `none` both mean model-free. A model-backed goal whose legs split can add `**Model-free run:** `NAME=value`` naming the env that runs only its model-free legs; a `--model-free` sweep then runs it with that env instead of skipping it.

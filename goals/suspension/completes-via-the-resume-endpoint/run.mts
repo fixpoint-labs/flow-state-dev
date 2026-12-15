@@ -1,33 +1,14 @@
-/**
- * Goal check — suspension completes via the HTTP resume endpoint.
- *
- * Real path, no mocking, out of CI. See goal.md for the contract.
- *
- * Drives kitchen-sink's flow router (flowstate.getRouter()) exactly as the
- * DevTool / client does:
- *   POST .../actions/requestApproval     → dispatch (then poll status: suspended)
- *   GET  /sessions/:id/debug/suspensions → the Suspensions tab's source (pending)
- *   POST .../requests/:id/resume         → non-stream 202 (recoveryClient's call)
- *   poll status                          → completed (background continuation)
- *   GET  .../requests/:id/stream         → the reconnect a client issues after a
- *                                          resume; its replay must carry the
- *                                          resumed items (held-out request + note)
- *   GET  /sessions/:id/requests + debug/suspensions → what a reload fetches
- *
- * Grades the re-fetched stream replay CONTENT against the held-out fixture — the
- * exact bytes a reconnecting DevTool receives — not the 202 or the status flag
- * (see goal.md Anti-game). requestApproval has no LLM, so no model credential.
- *
- * The router needs both the kitchen-sink `@/*` aliases and `@flow-state-dev/*`,
- * which only resolve for a file run with that app as cwd — that is `harness.mts`;
- * this file owns the grading.
- *
- * Run: pnpm tsx goals/suspension/completes-via-the-resume-endpoint/run.mts
- */
-import { KITCHEN_SINK, loadFixture, runGoal, runHarness } from "../../lib/index.mts";
+/** What this run proves is `goal.md` beside this file. */
+import { KITCHEN_SINK, loadFixture, runHarness } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const fixture = loadFixture<{ request: string; note: string }>(import.meta.url, "approval.json");
 
+/**
+ * What `harness.mts` saw driving kitchen-sink's flow router. The router needs the
+ * app's `@/*` aliases, which resolve only with the app as cwd, so the harness
+ * drives and this file grades.
+ */
 interface Observation {
   ok: boolean;
   reason?: string;
@@ -40,54 +21,39 @@ interface Observation {
   pendingAfterResume?: number;
 }
 
-await runGoal((failures) => {
-  const r = runHarness<Observation>({
-    app: KITCHEN_SINK,
-    harness: new URL("./harness.mts", import.meta.url),
-    env: {
-      FSD_ENV: "dev",
-      FSDEV_DEBUG_ENDPOINTS: "1",
-      FSDEV_DEBUG_ALLOW_ANONYMOUS_LOCAL: "1",
-      KS_GOAL_REQUEST: fixture.request,
-      KS_GOAL_NOTE: fixture.note,
-    },
-    // The app's own runtime resolves the models it declares; keep its ladder.
-    keepIntents: true,
-  });
+await goal("suspension › it completes via the resume endpoint", { model: "n/a", issue: "FIX-276" })
+  .it("a request approved through the resume endpoint completes, and a re-fetched replay carries the resumed items", ({ check, equal, includes, evidence }) => {
+    const r = runHarness<Observation>({
+      app: KITCHEN_SINK,
+      harness: new URL("./harness.mts", import.meta.url),
+      env: {
+        FSD_ENV: "dev",
+        FSDEV_DEBUG_ENDPOINTS: "1",
+        FSDEV_DEBUG_ALLOW_ANONYMOUS_LOCAL: "1",
+        KS_GOAL_REQUEST: fixture.request,
+        KS_GOAL_NOTE: fixture.note,
+      },
+      // The app's own runtime resolves the models it declares; keep its ladder.
+      keepIntents: true,
+    });
+    if (!check("harness", r.ok === true, r.reason ?? "driver reported failure")) return;
 
-  if (r.ok !== true) return { failures: [r.reason ?? "driver reported failure"], evidence: "" };
+    check("suspended", r.suspended === true, "dispatch did not reach suspended");
+    check("pending-listed", (r.pendingBeforeResume ?? 0) >= 1, "no pending suspension was listed before resume");
+    equal("resume-202", r.resumeStatus, 202, "the resume endpoint's status");
+    check("completed", r.completed === true, "request did not reach completed after the resume endpoint call");
 
-  const stream = String(r.streamText ?? "");
-  if (r.suspended !== true) failures.push("dispatch did not reach suspended");
-  if ((r.pendingBeforeResume ?? 0) < 1) failures.push("no pending suspension was listed before resume");
-  if (r.resumeStatus !== 202) failures.push(`resume endpoint returned ${r.resumeStatus}, expected 202`);
-  if (r.completed !== true) failures.push("request did not reach completed after the resume endpoint call");
+    // Anti-game: grade the bytes a reconnecting client receives, not the 202 or the status flag.
+    const replay = (r.streamText ?? "").toLowerCase();
+    includes("replay-request", replay, fixture.request.toLowerCase(), "the re-fetched stream replay");
+    includes("replay-note", replay, fixture.note.toLowerCase(), "the re-fetched stream replay (a reconnecting DevTool would show a stale view)");
+    includes("replay-completed", r.streamText, "request.completed", "the re-fetched stream replay");
 
-  // Anti-game: the bytes a reconnecting client receives must carry the resumed result.
-  if (!stream.toLowerCase().includes(fixture.request.toLowerCase())) {
-    failures.push(`re-fetched stream replay missing the request "${fixture.request}"`);
-  }
-  if (!stream.toLowerCase().includes(fixture.note.toLowerCase())) {
-    failures.push(
-      `re-fetched stream replay missing the approver note "${fixture.note}" — resumed items not in the reconnect replay (the DevTool would show a stale view)`,
+    equal("reload-completed", r.reloadRequestStatus, "completed", "the request's status on reload");
+    equal("reload-no-pending", r.pendingAfterResume, 0, "pending suspensions on reload");
+    evidence(
+      "resume endpoint completed the request (202 → completed), and a re-fetched stream replay carried the resumed result " +
+        "(held-out request + note) with a request.completed event; reload shows completed and 0 pending suspensions",
     );
-  }
-  if (!stream.includes("request.completed")) {
-    failures.push("re-fetched stream replay has no request.completed event");
-  }
-  if (r.reloadRequestStatus !== "completed") {
-    failures.push(`reload shows request status "${r.reloadRequestStatus}", expected completed`);
-  }
-  if (r.pendingAfterResume !== 0) {
-    failures.push(`reload still lists ${r.pendingAfterResume} pending suspension(s), expected 0`);
-  }
-  if (failures.length > 0) failures.push(`stream sample: ${stream.slice(0, 400)}`);
-
-  return {
-    failures,
-    evidence:
-      `resume endpoint completed the request (202 → completed), and a re-fetched stream replay ` +
-      `carried the resumed result (held-out request + note) with a request.completed event; reload shows ` +
-      `completed and 0 pending suspensions. This is the exact path a reconnecting DevTool client follows.`,
-  };
-});
+  })
+  .run();
