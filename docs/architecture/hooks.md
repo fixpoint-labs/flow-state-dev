@@ -273,8 +273,9 @@ no placing block, so only a kit's fills reach it: a block's or a capability's
 `hooks` config that names it is refused, as any fill for a point its block
 places nowhere is. Orchestration raises one with `raiseCarriedHook`
 (`blocks/hook-block.ts`), which runs it as a traced child of the writing block
-at `hook[<name>][<key>…]`, keyed by the board, the task and the attempt or hold
-ids, so a durable replay finds its recorded run. The conversation ledger
+at `hook[<name>][<key>…]`, keyed by the board (an undeliverable raise adds the
+board's session, since two boards of one ledger may share a task id), the task
+and the attempt or hold ids, so a durable replay finds its recorded run. The conversation ledger
 carries both; the plan ledger only the midway point; no other ledger carries
 any.
 
