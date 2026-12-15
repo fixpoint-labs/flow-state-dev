@@ -53,11 +53,15 @@ export function writeAddress(address: Address, how: AddressWrite): void {
 
 const PLUGINS = "plugins";
 
-/** Whether the address requests the Plugins section open at the staged preview; the request is taken off the address as it is read, so a reload doesn't preview again. */
-export function takePluginPreview(): boolean {
+/** Whether the address requests the Plugins section open at the staged preview. Pure: a state initializer can read it. */
+export function pluginPreviewRequested(): boolean {
+  return new URLSearchParams(window.location.search).get(PLUGINS) === "preview";
+}
+
+/** Take the preview request off the address, so a reload doesn't preview again. */
+export function clearPluginPreviewRequest(): void {
   const url = new URL(window.location.href);
-  if (url.searchParams.get(PLUGINS) !== "preview") return false;
+  if (!url.searchParams.has(PLUGINS)) return;
   url.searchParams.delete(PLUGINS);
   window.history.replaceState(window.history.state, "", url);
-  return true;
 }

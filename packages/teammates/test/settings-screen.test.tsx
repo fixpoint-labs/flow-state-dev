@@ -14,6 +14,7 @@ import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
 import { signInMeta } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
+import { StrictMode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
@@ -199,6 +200,23 @@ describe("the Settings screen", () => {
       await waitFor(() => expect(plugins.querySelector("[data-plugin-problem]")).not.toBeNull(), LOAD);
       expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
       expect(new URLSearchParams(window.location.search).get("screen")).toBe("settings");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  // Teammates renders under StrictMode, which runs a state initializer twice: reading the request must not also clear it.
+  it("opened with plugins=preview under StrictMode, still requests the staged preview", async () => {
+    window.history.replaceState(null, "", "/?screen=settings&plugins=preview");
+    try {
+      await drawn(
+        <StrictMode>
+          <SettingsScreen />
+        </StrictMode>,
+      );
+      const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+      await waitFor(() => expect(plugins.querySelector("[data-plugin-problem]")).not.toBeNull(), LOAD);
+      expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
     } finally {
       window.history.replaceState(null, "", "/");
     }
