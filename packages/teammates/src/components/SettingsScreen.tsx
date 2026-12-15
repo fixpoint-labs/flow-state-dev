@@ -18,7 +18,7 @@ import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
 import { HARNESSES } from "../../server/harnesses.ts";
-import { clearPluginPreviewRequest, pluginPreviewRequested } from "../lib/address";
+import { clearPluginPreviewRequest, pluginPreviewRequested, pluginsRequested } from "../lib/address";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
@@ -62,9 +62,10 @@ export function SettingsScreen() {
   const restart = useRestart();
   // Read once, purely (StrictMode runs an initializer twice); the request leaves the address after the first commit.
   const [openPreview] = useState(pluginPreviewRequested);
+  const [showPlugins] = useState(pluginsRequested);
   useEffect(() => {
-    if (openPreview) clearPluginPreviewRequest();
-  }, [openPreview]);
+    if (showPlugins) clearPluginPreviewRequest();
+  }, [showPlugins]);
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
   const app = settings.app;
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
@@ -78,7 +79,7 @@ export function SettingsScreen() {
             <SettingsGroup key={group.title} group={group} saved={isRecord(app?.folder) ? app.folder : {}} context={context} onSaved={settings.refresh} />
           ))}
           <KeysGroup onSaved={settings.refresh} />
-          <ScreenSection title="Plugins" description="What extends this team, from this folder and your own. A change applies on the restart you approve.">
+          <ScreenSection ref={showPlugins ? (section) => section?.scrollIntoView({ block: "start" }) : undefined} title="Plugins" description="What extends this team, from this folder and your own. A change applies on the restart you approve.">
             <PluginManager settings={settings} onRestart={restart} openPreview={openPreview} />
           </ScreenSection>
           {behindSignIn() ? <SignOut /> : null}

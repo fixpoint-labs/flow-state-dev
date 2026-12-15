@@ -20,6 +20,9 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { _electron, type ElectronApplication, type Page } from "playwright";
 import { readEnables, resolveTrust } from "@flow-state-dev/app/host";
+import { createClient } from "@flow-state-dev/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { startStubModel, stubAnswer, type StubCall } from "../../teammates-install/installs-and-runs-on-a-clean-machine/stub-model.mts";
 import { intentFreeEnv, runGoal } from "../../lib/index.mts";
 import type { Tell } from "../../lib/verdict.mts";
 
@@ -38,6 +41,12 @@ const { name: PLUGIN_NAME, version: PLUGIN_VERSION } = JSON.parse(readFileSync(j
 const START_SECRET_HEADER = "x-fsd-start-secret";
 /** Signal e's bound: everything the app started has exited, and the port refuses, within this. */
 const QUIT_WITHIN_MS = 10_000;
+/** Who the page acts as on a loopback start: the kit's default operator. */
+const USER = "you";
+/** The teammate a turn is taken with: the starter team's lead. */
+const LEAD = "teammates.chief-of-staff";
+/** The key the run starts the app with, so it can tell the stub model's calls carried it. */
+const STUB_KEY = "sk-goal-desktop";
 const LOOPBACK_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]|localhost):(\d+)\//;
 
 /**
@@ -55,6 +64,8 @@ const EXECUTABLE = packagedApp();
 /** The packaged app's resources: Teammates and the Node it runs on. */
 const RESOURCES = process.platform === "darwin" ? join(dirname(EXECUTABLE), "..", "Resources") : join(dirname(EXECUTABLE), "resources");
 const BUNDLED_NODE = join(RESOURCES, "node", "bin", "node");
+/** The scripted model: an OpenAI-compatible stub on loopback, which the app's server is pointed at. */
+const STUB = await startStubModel();
 /** `PATH` with every folder that holds a `node` left out, so no system Node can stand in for the bundled one. */
 const PATH_WITHOUT_NODE = (process.env.PATH ?? "")
   .split(delimiter)
@@ -76,7 +87,7 @@ function freshHome(): string {
 function appStart(home: string, extra: NodeJS.ProcessEnv = {}): { args: string[]; env: Record<string, string> } {
   // No `node` on PATH, so a system Node can't stand in; the system-node control keeps the
   // runner's PATH, so its server runs (on the system's Node) and `a:bundled-node` is what fails.
-  const env: NodeJS.ProcessEnv = { ...intentFreeEnv(), PATH: CONTROL === "system-node" ? process.env.PATH : PATH_WITHOUT_NODE, HOME: home, USERPROFILE: home, ...extra };
+  const env: NodeJS.ProcessEnv = { ...intentFreeEnv(), PATH: CONTROL === "system-node" ? process.env.PATH : PATH_WITHOUT_NODE, HOME: home, USERPROFILE: home, OPENAI_BASE_URL: STUB.base, OPENAI_API_KEY: STUB_KEY, ...extra };
   // The app-data folder in the fresh home, so no launch reads another's. On macOS Chromium puts it
   // under the account's real home whatever HOME says, so the run names it.
   const appData = join(home, "app-data");
@@ -327,6 +338,28 @@ function associated(failures: string[]): string {
   return `.fsd-plugin declared as a ${type?.CFBundleTypeRole ?? "missing"} document type`;
 }
 
+/**
+ * Leg c: one turn with the lead, over the server the app started, answered by the scripted model.
+ * Graded on the reply and on the stub's own record of the call (the model asked for, the key sent).
+ */
+async function turnLeg(failures: string[], origin: string): Promise<string> {
+  const before = STUB.calls.length;
+  const fsd = createClient({ userId: USER, baseUrl: origin });
+  const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: LEAD });
+  const sent = await fsd.flow(session.flowId ?? session.flowKind).send("respond", { message: "Say hello." }, { sessionId: session.id });
+  await sent.wait();
+  const page = (await fsd.sessions.state(session.id, { includeItems: true, limit: 500 })) as { items?: { type: string; role?: string; content?: { text?: string }[] }[] };
+  const reply = (page.items ?? [])
+    .filter((item) => item.type === "message" && item.role === "assistant")
+    .map((item) => (item.content ?? []).map((part) => part.text ?? "").join(""))
+    .join("\n");
+  const calls: StubCall[] = STUB.calls.slice(before);
+  if (calls.length === 0) failures.push("c:answered · the turn made no call to the scripted model");
+  else if (!reply.includes(stubAnswer(calls[0]!.model))) failures.push(`c:answered · the lead's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
+  if (calls.some((call) => call.key !== STUB_KEY)) failures.push(`c:answered · a model call didn't carry the app's key: ${JSON.stringify(calls)}`);
+  return `turn: the lead answered "${stubAnswer(calls[0]?.model ?? "?")}" in ${calls.length} model call(s)`;
+}
+
 /** The surviving processes, for the log: pid, parent, elapsed seconds and command. */
 function survivors(pids: readonly number[]): string {
   try {
@@ -417,6 +450,8 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
     if (!existsSync(settings)) failures.push(`${leg} b:folder · no ${settings}`);
     if (!(await trustedUnder(home, folder))) failures.push(`${leg} b:trusted · ${folder} isn't trusted after the first run`);
     const nodes = bundledNodeOnly(leg, failures, app.process().pid!);
+    // Leg c, on the default launch (the one that also opens a pack).
+    const turn = packed === undefined ? "" : `; ${await turnLeg(failures, new URL(url).origin)}`;
     if (packed !== undefined) packed.evidence.push(await packLeg(failures, packed.tell, page, home, folder, new URL(url).origin, packed.pack));
     const pids = descendants(app.process().pid!);
     const started = Date.now();
@@ -443,7 +478,7 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
         // Already gone.
       }
     }
-    return `${leg}: page ${url} from ${nodes}; ${pids.length} processes gone and the port closed ${result.ms} ms after Quit`;
+    return `${leg}: page ${url} from ${nodes}${turn}; ${pids.length} processes gone and the port closed ${result.ms} ms after Quit`;
   } finally {
     await closeApp(app);
   }
@@ -500,6 +535,7 @@ await runGoal(async (failures, tell) => {
     evidence.push(await standIns(failures));
   } finally {
     for (const helper of helpers) helper.kill();
+    await STUB.close();
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   }
   tell.over("launches graded", evidence);

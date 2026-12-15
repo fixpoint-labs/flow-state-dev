@@ -224,6 +224,28 @@ describe("the Settings screen", () => {
     }
   });
 
+  // The desktop's Plugins menu opens `?screen=settings&plugins=open`: Settings with its Plugins section
+  // brought into view, nothing previewed, and the request off the address so a reload doesn't scroll again.
+  it("opened with plugins=open, brings the Plugins section into view, requests no preview, and forgets the request", async () => {
+    const scrolled: Element[] = [];
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this);
+    });
+    window.history.replaceState(null, "", "/?screen=settings&plugins=open");
+    try {
+      await drawn(<SettingsScreen />);
+      const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+      await waitFor(() => expect(scrolled).toContain(plugins), LOAD);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+      expect(plugins.querySelector("[data-plugin-problem]")).toBeNull();
+      expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
+      expect(new URLSearchParams(window.location.search).get("screen")).toBe("settings");
+    } finally {
+      scrollIntoView.mockRestore();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("opened without the request, requests no preview", async () => {
     await drawn(<SettingsScreen />);
     const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);

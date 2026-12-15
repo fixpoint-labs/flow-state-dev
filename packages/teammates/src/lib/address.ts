@@ -7,7 +7,8 @@
  * `?screen=` names a screen open in the conversation's place: `settings`.
  * `&plugins=preview` is a one-off request from another window (the desktop, after
  * it stages a dropped pack): the Plugins section opens at that preview, and the
- * request leaves the address once read.
+ * request leaves the address once read. `&plugins=open` (the desktop's Plugins
+ * menu) only brings the Plugins section into view, and leaves the address too.
  */
 import { SESSION_ADDRESS_PARAM } from "@flow-state-dev/devtool/react";
 
@@ -58,7 +59,13 @@ export function pluginPreviewRequested(): boolean {
   return new URLSearchParams(window.location.search).get(PLUGINS) === "preview";
 }
 
-/** Take the preview request off the address, so a reload doesn't preview again. */
+/** Whether the address requests the Plugins section, opened or at the staged preview. Pure, as {@link pluginPreviewRequested}. */
+export function pluginsRequested(): boolean {
+  const asked = new URLSearchParams(window.location.search).get(PLUGINS);
+  return asked === "open" || asked === "preview";
+}
+
+/** Take the Plugins request off the address, so a reload doesn't preview or scroll again. */
 export function clearPluginPreviewRequest(): void {
   const url = new URL(window.location.href);
   if (!url.searchParams.has(PLUGINS)) return;

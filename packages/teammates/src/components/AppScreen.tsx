@@ -4,7 +4,7 @@
  * keeps only its restart: *Restart now* asks the server to start again (the app kit's admin flow),
  * waits until the new server answers, and reloads the page.
  */
-import { useCallback, type ReactNode } from "react";
+import { useCallback, type ReactNode, type Ref } from "react";
 import { useAction } from "@flow-state-dev/react";
 import { APP_ADMIN_FLOW, APP_ADMIN_GUARDED_FLOW, APP_ADMIN_RESTART } from "@flow-state-dev/app/react";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
@@ -32,9 +32,9 @@ export function ScreenFrame({ title, description, actions, status, children }: {
 }
 
 /** A titled group of settings, on a card. */
-export function ScreenSection({ title, description, children, className }: { title: string; description?: ReactNode; children: ReactNode; className?: string }) {
+export function ScreenSection({ title, description, children, className, ref }: { title: string; description?: ReactNode; children: ReactNode; className?: string; ref?: Ref<HTMLElement> }) {
   return (
-    <section aria-label={title} className={cn("rounded-lg border border-border bg-surface p-4 shadow-(--shadow-card)", className)}>
+    <section ref={ref} aria-label={title} className={cn("rounded-lg border border-border bg-surface p-4 shadow-(--shadow-card)", className)}>
       <h2 className="text-sm font-semibold text-foreground">{title}</h2>
       {description === undefined ? null : <p className="mt-0.5 text-xs text-text-2">{description}</p>}
       <div className="mt-4 flex flex-col gap-4">{children}</div>
