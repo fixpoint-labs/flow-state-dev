@@ -12,14 +12,14 @@
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/kitchen-sink-chats/run.mts
  * Dry run:  GOAL_SCRIPTED=1 (scripted model and harnesses; always FAILs with a [scripted] line)
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page, Request } from "playwright";
 import { KITCHEN_SINK, goalTmpDir, runGoal } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { refuseIfAnswering, stopProcessGroup } from "../../lib/server.mts";
+import { startHost, type Host } from "../../lib/server.mts";
 import { wordPng } from "../reach-the-model/png.mts";
 
 const PORT = 3054;
@@ -66,9 +66,7 @@ function scratchCheckout(): string {
   return repo;
 }
 
-async function startDev(): Promise<{ stop: () => void; log: () => string }> {
-  await refuseIfAnswering(ORIGIN);
-  let log = "";
+function startDev(): Promise<Host> {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: "development",
@@ -81,22 +79,16 @@ async function startDev(): Promise<{ stop: () => void; log: () => string }> {
   delete env.GOAL_CONTROL;
   if (SCRIPTED) Object.assign(env, { KITCHEN_SINK_TEST_MODE: "1", NEXT_PUBLIC_KITCHEN_SINK_TEST_MODE: "1" });
   else Object.assign(env, { KITCHEN_SINK_REAL_HARNESS: "1" });
-  const child: ChildProcess = spawn("pnpm", ["exec", "next", "dev", "--port", String(PORT)], {
+  return startHost({
+    name: "next dev",
+    command: "pnpm",
+    args: ["exec", "next", "dev", "--port", String(PORT)],
     cwd: KITCHEN_SINK,
     env,
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true,
+    port: PORT,
+    ready: "/api/flows",
+    timeoutMs: 120_000,
   });
-  child.stdout?.on("data", (chunk: Buffer) => (log += chunk.toString()));
-  child.stderr?.on("data", (chunk: Buffer) => (log += chunk.toString()));
-  for (let i = 0; i < 240; i += 1) {
-    const status = await fetch(`${ORIGIN}/api/flows`).then((r) => r.status, () => undefined);
-    if (status === 200) return { stop: () => stopProcessGroup(child), log: () => log };
-    if (child.exitCode !== null) throw new Error(`next dev exited (${child.exitCode}):\n${log}`);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  stopProcessGroup(child);
-  throw new Error(`next dev never served ${ORIGIN}/api/flows:\n${log}`);
 }
 
 /** Flow State draws a mobile and a desktop copy of its composer; only the shown one is the person's. */

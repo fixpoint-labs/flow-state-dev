@@ -1,0 +1,294 @@
+// @vitest-environment happy-dom
+// FIX-3227: the Plugins screen. It changes nothing until the operator approves the batch it shows,
+// and an approved batch is one Apply (named by the hash the preview showed) and one restart. The
+// guarded flow's actions and routes are stood in here; the real ones are admin.test.ts's, and a real
+// browser's against `teammates start` is the goal check's.
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ListedPlugin } from "../src/admin/contract";
+import type { AppSettings } from "../src/react/index";
+
+/** Each guarded action the page ran, in order, with its input. */
+const ran: { action: string; input: unknown }[] = [];
+/** What each guarded action answers; a function answers per input. */
+let answers: Record<string, unknown> = {};
+/** Each request the page sent through the provider's fetch. */
+const fetched: { url: string; init?: RequestInit }[] = [];
+let routeAnswer: (url: string) => Response = () => new Response("{}", { status: 404 });
+
+vi.mock("@flow-state-dev/react", async (original) => {
+  const actual = await original<typeof import("@flow-state-dev/react")>();
+  return {
+    ...actual,
+    useAction: ({ action }: { action: string }) => ({
+      execute: async (input: unknown) => {
+        ran.push({ action, input });
+        const answer = typeof answers[action] === "function" ? (answers[action] as (input: unknown) => unknown)(input) : answers[action];
+        if (answer instanceof Error) return { status: "failed", error: { message: answer.message } };
+        return { status: "completed", output: answer ?? { ok: true } };
+      },
+    }),
+    useFlowContext: () => ({
+      baseUrl: "/base",
+      fetcher: async (url: string, init?: RequestInit) => {
+        fetched.push({ url, init });
+        return routeAnswer(url);
+      },
+    }),
+  };
+});
+
+const { PluginManager } = await import("../src/react/index");
+
+const plugin = (name: string, state: ListedPlugin["state"], scope: ListedPlugin["scope"] = "folder"): ListedPlugin => ({
+  name,
+  scope,
+  key: `plugins.${name}`,
+  state,
+  problem: state === "ready" ? null : `${name} is ${state}`,
+  config: null,
+  value: null,
+});
+
+const settings = (over: Partial<AppSettings> = {}): AppSettings => ({
+  plugins: [],
+  app: null,
+  changed: false,
+  lastFailure: null,
+  folderSettingsFile: "/w/.flow-state/settings.json",
+  failure: undefined,
+  canStageGit: false,
+  folderTrusted: true,
+  refresh: vi.fn(),
+  ...over,
+});
+
+beforeEach(() => {
+  ran.length = 0;
+  fetched.length = 0;
+  answers = {};
+  routeAnswer = () => new Response("{}", { status: 404 });
+});
+afterEach(cleanup);
+
+/** What the screen draws for one plugin. */
+const drawnPlugin = (container: HTMLElement, name: string) => container.querySelector(`[data-plugin-row="${name}"]`) as HTMLElement;
+const buttons = (element: HTMLElement | null) => [...(element?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+
+describe("PluginManager", () => {
+  it("offers off, remove and export on an enabled plugin, on and remove on one that isn't, and nothing on an untrusted one", () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("ready-one", "ready"), plugin("off-one", "refused"), plugin("far", "untrusted")] }) }));
+    expect(buttons(drawnPlugin(container, "ready-one"))).toEqual(["Turn off", "Remove", "Export"]);
+    expect(buttons(drawnPlugin(container, "off-one"))).toEqual(["Turn on", "Remove"]);
+    expect(buttons(drawnPlugin(container, "far"))).toEqual([]);
+    expect(drawnPlugin(container, "far").textContent).toContain("far is untrusted");
+  });
+
+  // `unreadable` is an enabled plugin whose files don't read: it can still be turned off, keeping its files.
+  it("offers off and remove on an enabled plugin whose files don't read", () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("broken", "unreadable")] }) }));
+    expect(buttons(drawnPlugin(container, "broken"))).toEqual(["Turn off", "Remove"]);
+  });
+
+  it("stages a picked pack through the upload route, shows its files and hash, applies nothing until approved, then one Apply by that hash and one restart", async () => {
+    const preview = { ok: true, name: "release-notes", version: "1.2.0", files: ["kit/bundle.mjs", "plugin.json"], hash: "h-shown", source: "release-notes-1.2.0.fsd-plugin.tgz", replaces: { folder: "h-old" } };
+    answers = { previewPlugin: preview, applyPlugin: { ok: true, name: "release-notes", hash: "h-shown", scope: "folder" } };
+    routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "release-notes-1.2.0.fsd-plugin.tgz" }), { status: 200 });
+    const onRestart = vi.fn(async () => {});
+    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart }));
+    const pack = new File([new Uint8Array([1, 2, 3])], "release-notes-1.2.0.fsd-plugin.tgz");
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [pack] } });
+
+    const approval = await vi.waitFor(() => {
+      const found = container.querySelector("[data-plugin-approval]");
+      if (found === null) throw new Error("no approval yet");
+      return found as HTMLElement;
+    });
+    expect(fetched).toHaveLength(1);
+    expect(fetched[0]!.url).toBe("/base/api/flows/app-admin-plugin-upload?name=release-notes-1.2.0.fsd-plugin.tgz");
+    expect(fetched[0]!.init?.method).toBe("POST");
+    expect(approval.textContent).toContain("h-shown");
+    expect(approval.textContent).toContain("h-old");
+    expect([...approval.querySelectorAll("[data-file]")].map((file) => [file.getAttribute("data-file"), file.getAttribute("data-change"), file.textContent])).toEqual([
+      ["kit/bundle.mjs", "added", "kit/bundle.mjs (added)"],
+      ["plugin.json", "added", "plugin.json (added)"],
+    ]);
+    expect(ran.map((call) => call.action)).toEqual(["previewPlugin"]);
+    expect(onRestart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1));
+    expect(ran).toEqual([
+      { action: "previewPlugin", input: {} },
+      { action: "applyPlugin", input: { hash: "h-shown", scope: "folder" } },
+    ]);
+  });
+
+  it("collects off, remove and on into one batch, the on by the tree it showed, and approving makes each in order, then one restart", async () => {
+    answers = { turnPluginOn: (input: { hash?: string }) => (input.hash === undefined ? { enabled: false, name: "dormant", files: ["plugin.json"], hash: "h-dormant" } : { enabled: true, name: "dormant", files: ["plugin.json"], hash: input.hash }) };
+    const onRestart = vi.fn(async () => {});
+    const listed = settings({ plugins: [plugin("noisy", "ready"), plugin("old", "ready", "user"), plugin("dormant", "refused")] });
+    const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
+    const click = (name: string, label: string) => fireEvent.click([...drawnPlugin(container, name).querySelectorAll("button")].find((b) => b.textContent === label)!);
+    click("noisy", "Turn off");
+    click("old", "Remove");
+    click("dormant", "Turn on");
+    await vi.waitFor(() => expect(container.querySelector('[data-change-kind="on"] [data-hash="h-dormant"]')).not.toBeNull());
+    // Shown, not enabled: only the read that shows the tree ran.
+    expect(ran).toEqual([{ action: "turnPluginOn", input: { scope: "folder", name: "dormant" } }]);
+    expect([...container.querySelectorAll('[data-change-kind="on"] [data-file]')].map((file) => [file.getAttribute("data-file"), file.getAttribute("data-change"), file.textContent])).toEqual([
+      ["plugin.json", "in-tree", "plugin.json (in tree)"],
+    ]);
+    expect([...container.querySelectorAll("[data-change-kind]")].map((c) => [c.getAttribute("data-change-kind"), c.getAttribute("data-plugin")])).toEqual([
+      ["off", "noisy"],
+      ["remove", "old"],
+      ["on", "dormant"],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1));
+    expect(ran.slice(1)).toEqual([
+      { action: "turnPluginOff", input: { scope: "folder", name: "noisy" } },
+      { action: "removePlugin", input: { scope: "user", name: "old" } },
+      { action: "turnPluginOn", input: { scope: "folder", name: "dormant", hash: "h-dormant" } },
+    ]);
+    expect(container.querySelector("[data-plugin-approval]")).toBeNull();
+  });
+
+  it("stops at a change the server refuses, says why, keeps what wasn't made, and restarts nothing", async () => {
+    answers = { previewPlugin: { ok: true, name: "p", version: "1.0.0", files: ["plugin.json"], hash: "h1", source: "p.tgz", replaces: {} }, applyPlugin: new Error("The staged tree changed since its preview.") };
+    routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "p.tgz" }), { status: 200 });
+    const onRestart = vi.fn(async () => {});
+    const listed = settings({ plugins: [plugin("noisy", "ready")] });
+    const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
+    fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File([new Uint8Array([1])], "p.tgz")] } });
+    await vi.waitFor(() => expect(container.querySelector('[data-change-kind="install"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-approval-problem]")?.textContent).toContain("changed since its preview"));
+    expect(onRestart).not.toHaveBeenCalled();
+    expect([...container.querySelectorAll("[data-change-kind]")].map((c) => c.getAttribute("data-change-kind"))).toEqual(["install"]);
+    expect(listed.refresh).toHaveBeenCalled();
+  });
+
+  it("exports an enabled plugin through the export route as a download named by the server, changing nothing", async () => {
+    routeAnswer = () => new Response(new Uint8Array([9, 9]), { status: 200, headers: { "content-disposition": 'attachment; filename="noisy-1.0.0.fsd-plugin.tgz"' } });
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("noisy", "ready", "user")] }) }));
+    fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Export")!);
+    await vi.waitFor(() => expect(saved).toEqual(["noisy-1.0.0.fsd-plugin.tgz"]));
+    expect(fetched.map((f) => [f.url, f.init?.method ?? "GET"])).toEqual([["/base/api/flows/app-admin-plugin-export?scope=user&name=noisy", "GET"]]);
+    expect(ran).toEqual([]);
+    expect(container.querySelector("[data-plugin-approval]")).toBeNull();
+    click.mockRestore();
+  });
+
+  it("offers a git address only where the server is this machine's own, and stages it through the guarded action before the preview", async () => {
+    const hidden = render(createElement(PluginManager, { settings: settings({ canStageGit: false }) }));
+    expect(hidden.container.querySelector('input[name="git"]')).toBeNull();
+    hidden.unmount();
+    answers = { previewPlugin: { ok: true, name: "g", version: "1.0.0", files: ["plugin.json"], hash: "h-git", source: "https://example.test/g.git", replaces: {} } };
+    const { container } = render(createElement(PluginManager, { settings: settings({ canStageGit: true }) }));
+    fireEvent.change(container.querySelector('input[name="git"]')!, { target: { value: "https://example.test/g.git" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    await vi.waitFor(() => expect(container.querySelector('[data-hash="h-git"]')).not.toBeNull());
+    expect(ran).toEqual([
+      { action: "stagePlugin", input: { git: "https://example.test/g.git" } },
+      { action: "previewPlugin", input: {} },
+    ]);
+  });
+
+  // The store keeps an action's input: an address carrying a credential never leaves the page.
+  it("refuses a git address carrying a credential before sending it", async () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ canStageGit: true }) }));
+    fireEvent.change(container.querySelector('input[name="git"]')!, { target: { value: "https://someone:ghp_token@example.test/g.git" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("credential"));
+    expect(ran).toEqual([]);
+  });
+
+  // A malformed address can still hold a token, and the store keeps what is sent: it never leaves the page.
+  it("refuses a git address that doesn't parse before sending it", async () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ canStageGit: true }) }));
+    fireEvent.change(container.querySelector('input[name="git"]')!, { target: { value: "https://someone:ghp_token@example.test:bad/g.git" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("isn't a usable git address"));
+    expect(ran).toEqual([]);
+  });
+
+  // A token in any other spelling still reaches the store, and git hands it to ssh: the check fails closed.
+  it.each([
+    ["a one-slash scheme", "https:/someone:ghp_token@example.test/g.git", "credential"],
+    ["an scp user holding a colon", "someone:ghp_token@example.test:g.git", "credential"],
+    ["a port that doesn't parse", "https://someone:ghp_token@example.test:99999/g.git", "isn't a usable git address"],
+    ["a leading byte-order mark", "\uFEFFhttps://someone:ghp_token@example.test/g.git", "credential"],
+    ["an invisible character inside it", "https\u200B://someone:ghp_token@example.test/g.git", "isn't a usable git address"],
+  ])("refuses %s before sending it", async (_, git, problem) => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ canStageGit: true }) }));
+    fireEvent.change(container.querySelector('input[name="git"]')!, { target: { value: git } });
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain(problem));
+    expect(ran).toEqual([]);
+  });
+
+  it("when every change is made but the restart fails, says the changes are saved and a restart applies them", async () => {
+    const onRestart = vi.fn(async () => {
+      throw new Error("the new server never answered");
+    });
+    const listed = settings({ plugins: [plugin("noisy", "ready")] });
+    const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
+    fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
+    fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("saved"));
+    expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("the new server never answered");
+    expect(container.querySelector("[data-restart-needed]")).not.toBeNull();
+  });
+
+  it("with no restart of the app's to call, reads the list again and says the next restart applies the batch", async () => {
+    const listed = settings({ plugins: [plugin("noisy", "ready")] });
+    const { container } = render(createElement(PluginManager, { settings: listed }));
+    fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-restart-needed]")?.textContent).toContain("restart"));
+    expect(listed.refresh).toHaveBeenCalled();
+  });
+
+  // An empty section read as a broken one: it says there is nothing yet, and a pack is chosen through a button, not the browser's bare file field.
+  it("with no plugin yet, says so and offers a pack through a button", () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [] }) }));
+    expect(container.querySelector("[data-plugin-empty]")?.textContent).toContain("No plugins");
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    expect(input.hidden).toBe(true);
+    const picked = vi.spyOn(input, "click");
+    fireEvent.click(screen.getByRole("button", { name: "Choose a plugin pack" }));
+    expect(picked).toHaveBeenCalled();
+  });
+
+  // Another window (the desktop's drop) stages a pack and opens this screen on it: the screen previews
+  // what is staged and offers it behind the same one Approve, so nothing installs without the operator.
+  it("opened at a preview, shows what is staged as the batch's install and runs nothing more", async () => {
+    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["plugin.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin.tgz", replaces: {} } };
+    const { container } = render(createElement(PluginManager, { settings: settings(), openPreview: true }));
+    await vi.waitFor(() => expect(container.querySelector('[data-plugin-approval] [data-plugin="dropped"] [data-hash]')?.getAttribute("data-hash")).toBe("h-dropped"));
+    expect(ran).toEqual([{ action: "previewPlugin", input: {} }]);
+  });
+
+  it("opened at a preview with nothing staged, says why and offers no approval", async () => {
+    answers = { previewPlugin: { ok: false, reason: "Nothing is staged." } };
+    const { container } = render(createElement(PluginManager, { settings: settings(), openPreview: true }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("Nothing is staged."));
+    expect(container.querySelector("[data-plugin-approval]")).toBeNull();
+  });
+
+  it("offers no install on a folder nobody trusted, and still lists its plugins", () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ folderTrusted: false, canStageGit: true, plugins: [plugin("far", "untrusted")] }) }));
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(container.querySelector('input[name="git"]')).toBeNull();
+    expect(drawnPlugin(container, "far")).not.toBeNull();
+    expect(container.textContent).toContain("init");
+  });
+});

@@ -179,4 +179,36 @@ describe("the Settings screen", () => {
       meta.remove();
     }
   });
+
+  // FIX-3227: the Plugins screen is the app kit's, over the plugin list this screen already reads.
+  it("shows a Plugins section that offers an install on a trusted folder", async () => {
+    await drawn(<SettingsScreen />);
+    const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+    await waitFor(() => expect(plugins.querySelector('input[type="file"]')).not.toBeNull(), LOAD);
+  });
+
+  // The desktop stages a dropped pack, then opens `?screen=settings&plugins=preview`: the section requests the
+  // guarded flow for the staged preview on open (the kit's tests hold what it does with the answer), and
+  // the address forgets the request so a reload doesn't preview again. This in-process server holds no start
+  // secret, so the guarded call is refused: a refusal drawn means the call was made; without the request, none is.
+  it("opened with plugins=preview, requests the staged preview and takes the request off the address", async () => {
+    window.history.replaceState(null, "", "/?screen=settings&plugins=preview");
+    try {
+      await drawn(<SettingsScreen />);
+      const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+      await waitFor(() => expect(plugins.querySelector("[data-plugin-problem]")).not.toBeNull(), LOAD);
+      expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
+      expect(new URLSearchParams(window.location.search).get("screen")).toBe("settings");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("opened without the request, requests no preview", async () => {
+    await drawn(<SettingsScreen />);
+    const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+    await waitFor(() => expect(plugins.querySelector('input[type="file"]')).not.toBeNull(), LOAD);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(plugins.querySelector("[data-plugin-problem]")).toBeNull();
+  });
 });

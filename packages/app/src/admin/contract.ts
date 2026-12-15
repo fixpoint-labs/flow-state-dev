@@ -181,6 +181,8 @@ export const settingsAnswer = z.object({
   folderSettingsFile: z.string(),
   /** Whether a git address may be staged here: the server is this machine's own (loopback, one principal, no trusted proxy). */
   canStageGit: z.boolean(),
+  /** Whether the folder is trusted, read per request: only then does a plugin install into its scope, so a page offers one. */
+  folderTrusted: z.boolean(),
 });
 
 /** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */
