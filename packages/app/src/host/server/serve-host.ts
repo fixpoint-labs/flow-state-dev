@@ -35,12 +35,14 @@ import {
   onCloseRequest,
   superviseHost,
   takeHandedSignIn,
+  takeStartSecret,
   takeWatchChild,
   watchLabFiles,
   type ReloadSignal,
   type RestartSupervision,
 } from "./restart-parent";
 import { createVitePages } from "./vite-pages";
+import { makeStartSecret, startAddress, writeStartSecret } from "../../admin/start-secret";
 
 /** The runtime a host serves, and what it takes to print and release it. */
 export interface HostRuntime {
@@ -64,6 +66,8 @@ export interface RuntimeStart {
   readonly afterRestart: boolean;
   /** This is the one start after the restart parent undid a failed restart: its own failure ends the command. */
   readonly recovering: boolean;
+  /** The secret the restart parent made at this command's start ({@link AppHostOptions.startSecret}); absent when it made none. */
+  readonly startSecret?: string;
 }
 
 /** What {@link runAppHost} serves, and how. */
@@ -110,6 +114,13 @@ export interface AppHostOptions {
    * undone (`superviseHost`). Runs in the parent only. Absent: a child that fails ends the command.
    */
   readonly restarts?: RestartSupervision;
+  /**
+   * Make a start secret in the restart parent, once per command: written to `file()` at
+   * 0600 (asked after `check`), put in the address the browser opens and the banner prints, sent in
+   * the launcher's `ready`, and handed to each child, whose runtime gets it as `startSecret`.
+   * Under the restart parent only; absent, none is made.
+   */
+  readonly startSecret?: { readonly file: () => string };
   /** Resolve the runtime. Called once, in the process that serves, with whether its start follows a restart. */
   readonly runtime: (start: RuntimeStart) => Promise<HostRuntime>;
 }
@@ -168,6 +179,11 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
   const app = options.app === undefined ? undefined : await resolveApp(options.app, options.cwd, watch);
 
   if (parent) {
+    let startSecret: string | undefined;
+    if (options.startSecret !== undefined) {
+      startSecret = makeStartSecret();
+      await writeStartSecret(options.startSecret.file(), startSecret);
+    }
     let devtool = false;
     if (app !== undefined && options.devtool !== undefined) devtool = await options.devtool().then(() => true, () => false);
     const supervisor = await superviseHost({
@@ -179,8 +195,9 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
       // The hash goes over the same channel, so no child's environment holds it.
       ...(options.signIn === undefined ? {} : { signIn: { key: randomBytes(32).toString("hex"), hash: options.signIn.passwordHash() } }),
       onFirstReady: (url) => {
-        if (options.open !== false) openBrowser(shownUrl(url, host));
+        if (options.open !== false) openBrowser(startSecret === undefined ? shownUrl(url, host) : startAddress(shownUrl(url, host), startSecret));
       },
+      ...(startSecret === undefined ? {} : { startSecret }),
       onRestarting: () => process.stderr.write(`\n  Restarting...\n`),
       ...(options.restarts === undefined ? {} : { restarts: options.restarts }),
     });
@@ -207,7 +224,9 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
     const handed = child === undefined ? undefined : await takeHandedSignIn().catch((err: unknown) => Promise.reject(new AppHostError(errorText(err))));
     signIn = createSignIn({ ...options.signIn, ...(handed === undefined ? {} : { secret: handed.key, passwordHash: () => handed.hash }) });
   }
-  const runtime = await options.runtime({ afterRestart: child?.restarted === true, recovering: child?.recovering === true });
+  // A child its parent made a start secret for asks for it over their channel, never its environment.
+  const startSecret = child?.startSecret === true ? await takeStartSecret().catch((err: unknown) => Promise.reject(new AppHostError(errorText(err)))) : undefined;
+  const runtime = await options.runtime({ afterRestart: child?.restarted === true, recovering: child?.recovering === true, ...(startSecret === undefined ? {} : { startSecret }) });
   const server = await startListeners({
     ...runtime,
     allowUnauthenticated: options.allowUnauthenticated,
@@ -219,6 +238,7 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
     appPages: app?.pages,
     pageMeta: options.pageMeta,
     banner: options.banner ?? [],
+    startSecret,
     // A child's browser opens from the parent, once.
     open: child === undefined && options.open !== false,
     reload,
@@ -241,6 +261,8 @@ interface ListenerOptions extends HostRuntime {
   appPages: AppPages | undefined;
   pageMeta: Readonly<Record<string, string>> | undefined;
   banner: readonly string[];
+  /** The command's start secret: the App line prints the address that carries it. */
+  startSecret: string | undefined;
   open: boolean;
   /** Set in a `--watch` child: the pages reload when the next child is up. */
   reload: ReloadSignal | undefined;
@@ -379,7 +401,7 @@ async function startListeners(o: ListenerOptions): Promise<AppHost> {
     process.stderr.write(`  ${devtoolAssets === undefined ? "Server" : "DevTool server"} running at ${shown(url)}\n`);
   } else {
     const from = appPages.kind === "built" ? appPages.dir : `${appPages.root}, through Vite`;
-    process.stderr.write(`  App:     ${shown(url)}  (${from})\n`);
+    process.stderr.write(`  App:     ${o.startSecret === undefined ? shown(url) : startAddress(shown(url), o.startSecret)}  (${from})\n`);
     if (o.devtool !== undefined) process.stderr.write(`  DevTool: ${devtoolUrl === undefined ? "not served" : shown(devtoolUrl)}\n`);
   }
   process.stderr.write("\n");

@@ -39,7 +39,7 @@ function undoFlow(title: string) {
 interface Opened {
   settings: { title: string };
   dataRoot: string;
-  admin(options: { operator: string }): { flow: FlowInstance; adapter: InboundTransportAdapter };
+  admin(options: { operator: string }): { flows: readonly FlowInstance[]; adapter: InboundTransportAdapter };
 }
 
 /** The server for an opened folder. */
@@ -49,7 +49,7 @@ export async function undoHost(opened: Opened): Promise<FlowState> {
   if (opened.settings.title.startsWith("bad")) throw new Error("this title is rejected");
   const admin = opened.admin({ operator: OPERATOR });
   return createFlowState({
-    flows: [undoFlow(opened.settings.title), admin.flow],
+    flows: [undoFlow(opened.settings.title), ...admin.flows],
     adapters: [admin.adapter],
     dataRoot: opened.dataRoot,
     resolvePrincipal: () => ({ userId: OPERATOR, orgId: "goal-org" }),

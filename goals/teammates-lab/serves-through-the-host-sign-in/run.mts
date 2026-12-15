@@ -225,9 +225,11 @@ await goal("teammates-lab › serves through the host sign-in", { model: "n/a", 
     });
     const before = servers();
     const sessionId = `goal-${Date.now()}`;
-    const restart = await fetch(`${origin}/api/flows/app-admin/${sessionId}/actions/restart`, {
+    // A guarded action: it takes the start secret `start` wrote for this account (FIX-3227), as the page sends it.
+    const secret = readFileSync(join(root, ".flow-state", "data", "teammates", "start-secret"), "utf8").trim();
+    const restart = await fetch(`${origin}/api/flows/app-admin-guarded/${sessionId}/actions/restart`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin, cookie },
+      headers: { "content-type": "application/json", origin, cookie, "x-fsd-start-secret": secret },
       body: JSON.stringify({ input: {}, sessionId }),
     });
     check("asked", restart.ok, `the admin restart answered ${restart.status}: ${(await restart.text()).slice(0, 300)}`);

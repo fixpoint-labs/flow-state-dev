@@ -62,7 +62,7 @@ function fakeLauncher() {
 }
 
 /** Start the parent over the fixture child, with `plan` as each start's mode. */
-async function supervise(plan: string[], extra: { launcher?: LauncherChannel; restarts?: RestartSupervision; writes?: Record<string, string>; stopTimeoutMs?: number } = {}) {
+async function supervise(plan: string[], extra: { launcher?: LauncherChannel; restarts?: RestartSupervision; writes?: Record<string, string>; stopTimeoutMs?: number; startSecret?: string } = {}) {
   vi.stubEnv("FIXTURE_LOG", join(dir, "log"));
   vi.stubEnv("FIXTURE_PLAN", JSON.stringify(plan));
   vi.stubEnv("FIXTURE_WRITES", JSON.stringify(extra.writes ?? {}));
@@ -77,6 +77,7 @@ async function supervise(plan: string[], extra: { launcher?: LauncherChannel; re
     stopTimeoutMs: extra.stopTimeoutMs ?? 2_000,
     ...(extra.launcher === undefined ? {} : { launcher: extra.launcher }),
     ...(extra.restarts === undefined ? {} : { restarts: extra.restarts }),
+    ...(extra.startSecret === undefined ? {} : { startSecret: extra.startSecret }),
   });
   return supervisor;
 }
@@ -104,6 +105,31 @@ describe("the launcher channel", () => {
     ]);
     // The port reported answers: it is the server the child started.
     expect(await (await fetch(parent.url)).text()).toBe("ok");
+  });
+});
+
+// FIX-3227: the start secret is made once per command: the launcher's ready event carries it, the
+// same after a restart, and each child is handed it over its channel, never its environment.
+describe("the start secret", () => {
+  it("rides every ready event, and each child is handed the same one", async () => {
+    const launcher = fakeLauncher();
+    const parent = await supervise(["serve-then-restart", "serve"], { launcher: launcher.channel, startSecret: "the-secret" });
+    await until(() => launcher.events.filter((event) => event.event === "ready").length === 2);
+    const port = Number(new URL(parent.url).port);
+    expect(launcher.events.filter((event) => event.event === "ready")).toEqual([
+      { event: "ready", port, url: parent.url, startSecret: "the-secret" },
+      { event: "ready", port, url: parent.url, startSecret: "the-secret" },
+    ]);
+    expect([0, 1].map((turn) => readFileSync(join(dir, `secret-${turn}`), "utf8"))).toEqual(["the-secret", "the-secret"]);
+    // Asked over the channel: the child's environment never held it.
+    expect(starts().every((start) => !JSON.stringify(start).includes("the-secret"))).toBe(true);
+  });
+
+  it("is in no ready event when the command made none", async () => {
+    const launcher = fakeLauncher();
+    await supervise(["serve"], { launcher: launcher.channel });
+    await until(() => launcher.events.length === 1);
+    expect(launcher.events[0]).not.toHaveProperty("startSecret");
   });
 });
 

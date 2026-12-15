@@ -85,10 +85,23 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
     manifest = readPluginManifest(dir, { range: false });
     if (!files.includes(PLUGIN_BUNDLE)) files = [...files, PLUGIN_BUNDLE].sort();
   }
-  const file = join(outDir, `${manifest.name}-${manifest.version}${PLUGIN_ARCHIVE_EXTENSION}`);
+  const file = join(outDir, archiveName(manifest));
   await mkdir(outDir, { recursive: true });
-  await create({ gzip: true, file, cwd: dir, portable: true, noMtime: true }, [...files]);
+  await archivePlugin(dir, files, file);
   return { file, name: manifest.name, version: manifest.version };
+}
+
+/** The file name a plugin is packed and exported as: `<name>-<version>.fsd-plugin.tgz`. */
+export function archiveName(manifest: { readonly name: string; readonly version: string }): string {
+  return `${manifest.name}-${manifest.version}${PLUGIN_ARCHIVE_EXTENSION}`;
+}
+
+/**
+ * Pack's archive step alone: `files` of the plugin at `dir`, as they are, into `file`. Nothing is
+ * built or rewritten, so an export of an installed plugin added elsewhere enables the same hash.
+ */
+export async function archivePlugin(dir: string, files: readonly string[], file: string): Promise<void> {
+  await create({ gzip: true, file, cwd: dir, portable: true, noMtime: true }, [...files]);
 }
 
 /**
