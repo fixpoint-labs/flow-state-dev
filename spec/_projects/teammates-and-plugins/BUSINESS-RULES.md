@@ -7,7 +7,7 @@ implements and proves it. Every other epic inherits it. *Checked where* names th
 proves it. PR-6's owner has wrapped, with FIX-3169 and the clean-machine closure FIX-3162 merged.
 PR-2, PR-4 and PR-5's owner, FIX-3165, has wrapped, with its closure FIX-3182
 ([#6478](https://github.com/fixpoint-labs/flow-state-dev/pull/6478)) merged. PR-1 and PR-3's owner,
-FIX-3166, reads Done in Linear with its closure FIX-3175 Done; its wrap is not yet folded here.
+FIX-3166, has wrapped, with its closure FIX-3175 ([#6422](https://github.com/fixpoint-labs/flow-state-dev/pull/6422)) merged.
 
 | | Rule | Owner | Checked where |
 |---|---|---|---|
@@ -29,5 +29,6 @@ record trust as a side effect of anything but the person's confirmation ([PD-6](
 read a model key from anywhere but, highest first, the launch environment, `--dotenv`, the install's
 trusted `.flow-state/.env` and fsdev's trusted `.env.local` walk-up, or write one anywhere but the
 install's `.flow-state/.env`; and never read or write one in a person's or principal's directory,
-`~/.flow-state/` included ([PD-7](DECISIONS.md#pd-7)); or put
+`~/.flow-state/` included ([PD-7](DECISIONS.md#pd-7)); accept a write to the `app-admin-guarded`
+flow, restart or any plugin action, without the `x-fsd-start-secret` header; or put
 an OS-specific step (`/proc`, a shell-only command, a macOS-only path) in code the desktop app runs.

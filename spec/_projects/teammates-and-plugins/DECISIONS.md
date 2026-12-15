@@ -168,11 +168,23 @@ its report; Teammates 1.0 owns refusing its own old layout.
   host OS user's (FIX-3165 D8). Whether per-principal settings stay at all is FIX-3165's to ask.
 - **Sign-in is the app host's.** `teammates serve` and `fsdev serve` are thin commands over one
   sign-in (FIX-3198, FIX-3188), settled as Teammates 1.0 wrapped.
+- **The start secret guards every admin write** (decision b′, settled as plugins wrapped). Every
+  write to the `app-admin-guarded` flow, restart and every plugin action, needs the
+  `x-fsd-start-secret` header, and a host on the default body-`userId` resolver refuses them all.
+  `app-admin` keeps views and saves. It binds the app kit's host, plugins' actions and Plugin
+  Builder's restart.
+- **An app fills its own built-in workers in code**, as Teammates does under the root
+  `teammates:built-in`, rather than shipping them as a plugin. FIX-3219, which asked for the plugin
+  route, was canceled as not a framework gap.
+- **Security findings go to the security epic, FIX-3249**, unless the fix is simple. What plugins
+  carried there is in [the plan](PLAN.md#carried-from-plugins).
 - **Code the desktop app runs stays platform-neutral** (the owner, 2026-12-13): no `/proc`, no
   shell-specific step and nothing macOS-only in the host, the app kit or plugins, because the
   desktop app ships for Windows and Linux too (FIX-3228).
 - **Plugin Builder starts on what the app kit and plugins landed.** Its first issue, FIX-3227, is
-  done; FIX-3161 is next.
+  done: teammates install, export and manage plugins from inside the app, and
+  `?screen=settings&plugins=preview` is the entry point the desktop app (FIX-3156) opens after
+  staging a dropped pack. FIX-3161 is next.
 - **After 1.0**: multi-session conversations (FIX-3168). The owner moved FIX-3236, FIX-3224 and
   FIX-3242 out of Teammates 1.0 on 2026-12-13.
 
@@ -185,4 +197,5 @@ in place of the `workdir` setting, left nav and command palette later) live in
 
 None. Settled since the last refresh: whether a trusted folder asks again when its commands change,
 answered (b) by the owner on 2026-12-10 ([PD-6](#pd-6)); model keys ([PD-7](#pd-7)); a person's own
-plugins and workers on a shared base ([PD-8](#pd-8)).
+plugins and workers on a shared base ([PD-8](#pd-8)). The gaps plugins carried at its wrap each
+have an owner, so they are in [the plan](PLAN.md#carried-from-plugins), not here.

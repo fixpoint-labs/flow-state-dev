@@ -9,17 +9,18 @@ The order the epics run in, what each hands the next, and what is deliberately n
 
 ![The arc](figures/arc.svg)
 
-Teammates 1.0's bar is closed: it ran Dec 8 to Dec 13. The app kit's bar is closed too: it ran
-Dec 10 to Dec 15. Plugins' bar ends at the same day, as Linear reads it Done; its wrap is not yet
-folded here. Plugin Builder's bar starts Dec 13, when its epic spec was approved. Multi-session
-conversations is dashed because it is a backlog issue, not an epic.
+Teammates 1.0's bar is closed: it ran Dec 8 to Dec 13. The app kit's and plugins' bars are closed
+too: both ran Dec 10 to Dec 15. Plugin Builder's bar starts Dec 13, when its epic spec was
+approved. The security epic's lane is empty: it was filed Dec 14 and has not started.
+Multi-session conversations is dashed because it is a backlog issue, not an epic.
 
 | Lane | Consumes | Releases |
 |---|---|---|
 | **Teammates 1.0** · FIX-3151, *done* | Its own package, Settings and restart, the server install; the folder and the app host's sign-in from FIX-3165, plugin folders from FIX-3166, through FIX-3169, FIX-3188 and FIX-3207 | Released: Teammates installed without a clone, on a server behind a sign-in, running from a `.flow-state/` folder with that folder's own workers and plugins, and this repository's own install |
 | **the app kit** · FIX-3165, *done* | Teammates' `server/` and kit screens, `fsdev dev --app`, the files that name `.fsdev` ([the read](SPEC.md#the-outcome)), `buildKitScreens` borrowed from #6285 | Released: `@flow-state-dev/app`, with the UI slot kind and build, `.flow-state/` with scopes, settings, keys per install and the trust record, plugin settings pages, the app CLI, one app host. Six known gaps carried ([below](#carried-from-the-app-kit)) |
-| **plugins** · FIX-3166, *Done in Linear* | `defineKit`'s slots and the hooks epic's kit fills, Workforce's loaders, `resolveScopes` and the trust record from FIX-3165, code borrowed from FIX-3153's draft (#6284) | Slots filled from files, required fills and the install report, the plugin folder, sharing |
+| **plugins** · FIX-3166, *done* | `defineKit`'s slots and the hooks epic's kit fills, Workforce's loaders, `resolveScopes` and the trust record from FIX-3165, code borrowed from FIX-3153's draft (#6284) | Released: slots filled from files, required fills and the install report, the plugin folder with `plugin.json` and a bundled `kit/`, pack, add and share, and the start secret on every admin write. Gaps carried ([below](#carried-from-plugins)) |
 | **Plugin Builder** · FIX-3167 | Both kits above, code borrowed from Kit Builder's draft (#6297) | A teammate that changes Teammates through a plugin, safely (FIX-3161); installing, exporting and managing plugins from inside Teammates (FIX-3227) |
+| **one security model** · FIX-3249, *not started* | The security findings plugins deferred, plugin gate hardening (FIX-3225), the desktop window's guard (FIX-3253) | One security model for the app kit and Teammates |
 
 #6284, #6285 and #6297 are closed drafts, kept only as code to borrow from; none is a dependency.
 
@@ -45,6 +46,26 @@ own.
   reads have changed.
 - **[FIX-3229](https://linear.app/fixpoint-labs/issue/FIX-3229)**. The key-source hardening shelved from the key-source review.
 - **[FIX-3231](https://linear.app/fixpoint-labs/issue/FIX-3231)**. Org-level BYOK, the eventual target for keys ([PD-7](DECISIONS.md#pd-7)).
+
+<a name="carried-from-plugins"></a>
+## Carried from plugins
+
+FIX-3166 wrapped on Dec 15 with these open. Each has an owner.
+
+- **On the security epic, [FIX-3249](https://linear.app/fixpoint-labs/issue/FIX-3249).** The two-principal gap (with FIX-3232); the
+  restart stability window; grants undone while a failing child is still alive; FIX-3246; pages
+  with no start secret cannot restart; the start secret visible in the browser opener's argv; a
+  second principal on Teammates holding the secret. From [#6494](https://github.com/fixpoint-labs/flow-state-dev/pull/6494)'s review: the server-side
+  `shapeOf` in `packages/workspace` still admits credential-bearing one-slash and scp-with-colon
+  git spellings, and the listed request record exposes `input` through an unguarded GET. Plugin
+  gate hardening (FIX-3225: an explicit verdict, hash-only and bounded reads, the kit loaded from
+  the gated bytes) moved there too.
+- **On [FIX-3227](https://linear.app/fixpoint-labs/issue/FIX-3227)**, recorded as a comment there. Dev only: under StrictMode the
+  aborted first preview clears `busy` while the retry runs, so the row buttons are briefly
+  enabled. The fix goes into the next change to `packages/app/src/react/plugin-manager.ts`.
+- **With the desktop app, [FIX-3156](https://linear.app/fixpoint-labs/issue/FIX-3156).** Its D3 renames a plugin pack to
+  `.fsd-plugin` in [#6499](https://github.com/fixpoint-labs/flow-state-dev/pull/6499) (a draft, stacked on #6496). The old `.fsd-plugin.tgz` name is
+  abandoned, not refused by name, because it never shipped.
 
 ## What is deliberately not next
 
