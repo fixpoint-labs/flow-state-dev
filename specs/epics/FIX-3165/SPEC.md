@@ -164,10 +164,15 @@ was updated in #6478.
 | Settings are declared any way but a kit's `config` | They aren't: leg a's settings and plugin page come from the kit's `config`. Teammates and the closure app still read plugin settings by hand ([FIX-3211](https://linear.app/fixpoint-labs/issue/FIX-3211)) |
 | A closure finding is open | **Only by the owner's deferral.** The closure's one finding, FIX-3247, left the epic on 2026-12-15 |
 
-**The set at the wrap.** It had 6 children and a closure at merge, and 16 and a closure at the
-wrap. 15 are Done. [FIX-3204](https://linear.app/fixpoint-labs/issue/FIX-3204) was Canceled (folded into FIX-3212), and
-[FIX-3206](https://linear.app/fixpoint-labs/issue/FIX-3206) is a Duplicate of FIX-3205. Ten joined in build: FIX-3189, 3191, 3198,
-3200, 3203, 3204, 3205, 3206, 3212 and 3230. FIX-3169, FIX-3151's child, is Done. The last merges
+**The set at the wrap** (a dated snapshot as of 2026-12-15; [Linear FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165) is the
+source of truth). It had 6 children and the closure at merge. At the wrap it has 16 children and
+the closure FIX-3182, 17 issues in all:
+- 15 Done, the closure among them.
+- [FIX-3204](https://linear.app/fixpoint-labs/issue/FIX-3204) Canceled, folded into FIX-3212.
+- [FIX-3206](https://linear.app/fixpoint-labs/issue/FIX-3206) a Duplicate of FIX-3205.
+
+Ten joined during the build: FIX-3189, 3191, 3198, 3200, 3203, 3204, 3205, 3206, 3212 and 3230.
+FIX-3169 is not in the set: it is FIX-3151's child, and the closure waited on it. The last merges
 were [#6451](https://github.com/fixpoint-labs/flow-state-dev/pull/6451) (FIX-3230), [#6462](https://github.com/fixpoint-labs/flow-state-dev/pull/6462) (FIX-3239), [#6454](https://github.com/fixpoint-labs/flow-state-dev/pull/6454) (FIX-3235) and
 #6478. FIX-3235 and FIX-3239 are outside the set.
 
@@ -175,9 +180,9 @@ were [#6451](https://github.com/fixpoint-labs/flow-state-dev/pull/6451) (FIX-323
 - [A1 (b)](DECISIONS.md#decided-trust) on 2026-12-10.
 - Keys per app on 2026-12-12, then [keys per install](DECISIONS.md#keys-per-install) on 2026-12-13.
 - FIX-3198's sign-in rules D1 and D2 ([#6403](https://github.com/fixpoint-labs/flow-state-dev/pull/6403)).
-- FIX-3247 deferred on 2026-12-15.
+- [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247) deferred on 2026-12-15.
 
-**Carried, outside the epic:**
+**Carried, outside the epic** (status as of 2026-12-15; Linear is the source of truth):
 - [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247) (High): `scopeFolder`'s user and org scopes key on the id alone. It must
   be fixed before any host serves one user in more than one org or tenant.
 - [FIX-3043](https://linear.app/fixpoint-labs/issue/FIX-3043) (High): `fsdev serve` and `fsdev dev` with a constant resolver bind a
@@ -190,8 +195,8 @@ were [#6451](https://github.com/fixpoint-labs/flow-state-dev/pull/6451) (FIX-323
 - [FIX-3240](https://linear.app/fixpoint-labs/issue/FIX-3240): rollback restores only the files that still hold the failed start's settings (low priority).
 - [FIX-3211](https://linear.app/fixpoint-labs/issue/FIX-3211): the kit hands an app its folders and plugin kits. Its trigger has fired.
 
-**Open with the owner:** whether per-principal settings stay ([D8](DECISIONS.md#d8), ER-11). Filed
-at the wrap as [FIX-3254](https://linear.app/fixpoint-labs/issue/FIX-3254).
+**Open with the owner:** whether per-principal settings stay ([D8](DECISIONS.md#d8), ER-11). Tracked
+since the wrap in [FIX-3254](https://linear.app/fixpoint-labs/issue/FIX-3254).
 
 **Wrap analysis:** right approach. [The comment on FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165/epic-app-kit-ui-slots-the-flow-state-folder-settings-and-cli-for-every#comment-da6aed48) has the findings, with FIX-3254 filed.
 
@@ -214,4 +219,4 @@ and only by your confirmation; a changed `trustedOnly` value (a command, identit
 harness) is held until you confirm again. Accepted risk: other pulled content still loads unasked,
 owned by FIX-3166 and FIX-3174.
 
-Epic · 6 children and a closure at merge, 16 and a closure at the wrap · Teammates and plugins · Goal 1, validate through real usage
+Epic · 6 children and the closure at merge, 16 and the closure at the wrap · Teammates and plugins · Goal 1, validate through real usage
