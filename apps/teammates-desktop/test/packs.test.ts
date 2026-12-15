@@ -27,4 +27,12 @@ describe("a file dropped onto the window", () => {
     expect(packOfDrop("http://127.0.0.1:4100/standup-0.1.0.fsd-plugin.tgz")).toBeUndefined();
     expect(packOfDrop("not a url")).toBeUndefined();
   });
+
+  it("is nothing, never a throw, for a file address no local path names (a host, an encoded slash)", () => {
+    for (const url of ["file://server/share/x.fsd-plugin.tgz", "file:///home/u/a%2Fb.fsd-plugin.tgz"]) {
+      if (process.platform === "win32" && url.startsWith("file://server")) continue;
+      expect(() => packOfDrop(url)).not.toThrow();
+      expect(packOfDrop(url)).toBeUndefined();
+    }
+  });
 });

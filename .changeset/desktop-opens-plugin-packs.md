@@ -1,5 +1,5 @@
 ---
-"@flow-state-dev/app": patch
+"@flow-state-dev/app": minor
 "@flow-state-dev/teammates": patch
 ---
 

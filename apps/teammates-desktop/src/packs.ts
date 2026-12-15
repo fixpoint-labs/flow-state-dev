@@ -27,13 +27,14 @@ export function packName(path: string): string {
 
 /** The pack a drop onto the window opens (the window would navigate to it), or `undefined`. */
 export function packOfDrop(url: string): string | undefined {
-  let parsed: URL;
+  let path: string;
   try {
-    parsed = new URL(url);
+    const parsed = new URL(url);
+    if (parsed.protocol !== "file:") return undefined;
+    // Throws for an address no local path names here: a host (outside Windows), an encoded slash.
+    path = fileURLToPath(parsed);
   } catch {
     return undefined;
   }
-  if (parsed.protocol !== "file:") return undefined;
-  const path = fileURLToPath(parsed);
   return isPack(path) ? path : undefined;
 }
