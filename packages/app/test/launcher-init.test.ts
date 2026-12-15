@@ -17,7 +17,7 @@ const FIXTURE = fileURLToPath(new URL("./fixtures/launcher-init.mjs", import.met
 const box = useSandbox();
 
 /** Run the fixture's `init`; `answer` decides what the launcher does with each question. */
-async function init(answer: (event: Extract<LauncherEvent, { event: "ask" }>) => "yes" | "no" | "close", launcher = true) {
+async function init(answer: (event: Extract<LauncherEvent, { event: "ask" }>) => "yes" | "no" | "close", launcher = true, closeAtOnce = false) {
   const folder = join(box.home, "Notes");
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: box.home, FIXTURE_FOLDER: folder, FIXTURE_DEFAULT_FOLDER: folder };
   if (launcher) env[LAUNCHER_ENV] = "ipc";
@@ -35,6 +35,8 @@ async function init(answer: (event: Extract<LauncherEvent, { event: "ask" }>) =>
     if (reply === "close") child.disconnect();
     else child.send({ fsdevLauncherAnswer: reply });
   });
+  // A launcher gone before `init` asks: the channel is closed before the question exists.
+  if (closeAtOnce) child.disconnect();
   const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
   return { code, asked, out, folder };
 }
@@ -60,6 +62,13 @@ describe("init under a launcher", () => {
     const closed = await init(() => "close");
     expect(closed.code).toBe(0);
     expect(await trusted(closed.folder)).toBe(false);
+  });
+
+  it("takes a channel already closed when it asks as no, at once, and grants nothing", async () => {
+    const run = await init(() => "yes", true, true);
+    expect(run.asked).toHaveLength(0);
+    expect(run.code).toBe(0);
+    expect(await trusted(run.folder)).toBe(false);
   });
 
   it("asks a trusted folder nothing", async () => {

@@ -239,6 +239,8 @@ export function launcherPrompt(): { write(line: string): void; prompt(question: 
     },
     prompt: (question) =>
       new Promise((resolve) => {
+        // A launcher already gone has said no: its `disconnect` fired before anything listened.
+        if (!process.connected) return resolve("");
         const done = (answer: string) => {
           process.off("message", onMessage);
           process.off("disconnect", onGone);
