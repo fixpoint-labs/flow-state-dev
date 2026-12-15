@@ -69,9 +69,11 @@ function changeTitle(change: PluginChange): string {
 }
 
 /** One file's line: its path, what happens to it, and its line counts when counted. */
-function fileLine(file: PluginChangeFile): ReactNode {
+function fileLine(file: PluginChangeFile, kind: PluginChange["kind"]): ReactNode {
   const counts = file.added === null || file.removed === null ? "" : ` +${file.added} −${file.removed}`;
-  return createElement("li", { key: file.path, "data-file": file.path, "data-change": "added" }, `${file.path} (added${counts})`);
+  const label = kind === "install" ? "added" : "in tree";
+  const dataChange = kind === "install" ? "added" : "in-tree";
+  return createElement("li", { key: file.path, "data-file": file.path, "data-change": dataChange }, `${file.path} (${label}${counts})`);
 }
 
 /**
@@ -96,7 +98,7 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
               createElement("p", { "data-hash": change.hash }, `Tree hash ${change.hash}`),
               change.kind === "install" && change.replaces !== undefined ? createElement("p", { "data-replaces": change.replaces }, `Replaces the tree enabled at ${change.replaces}`) : null,
               change.kind === "install" ? createElement("p", null, `From ${change.source}`) : null,
-              createElement("ul", null, ...change.files.map(fileLine)),
+              createElement("ul", null, ...change.files.map((file) => fileLine(file, change.kind))),
             )
           : null,
       ),

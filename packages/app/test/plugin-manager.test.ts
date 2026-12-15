@@ -104,9 +104,9 @@ describe("PluginManager", () => {
     expect(fetched[0]!.init?.method).toBe("POST");
     expect(approval.textContent).toContain("h-shown");
     expect(approval.textContent).toContain("h-old");
-    expect([...approval.querySelectorAll("[data-file]")].map((file) => [file.getAttribute("data-file"), file.getAttribute("data-change")])).toEqual([
-      ["kit/bundle.mjs", "added"],
-      ["plugin.json", "added"],
+    expect([...approval.querySelectorAll("[data-file]")].map((file) => [file.getAttribute("data-file"), file.getAttribute("data-change"), file.textContent])).toEqual([
+      ["kit/bundle.mjs", "added", "kit/bundle.mjs (added)"],
+      ["plugin.json", "added", "plugin.json (added)"],
     ]);
     expect(ran.map((call) => call.action)).toEqual(["previewPlugin"]);
     expect(onRestart).not.toHaveBeenCalled();
@@ -131,6 +131,9 @@ describe("PluginManager", () => {
     await vi.waitFor(() => expect(container.querySelector('[data-change-kind="on"] [data-hash="h-dormant"]')).not.toBeNull());
     // Shown, not enabled: only the read that shows the tree ran.
     expect(ran).toEqual([{ action: "turnPluginOn", input: { scope: "folder", name: "dormant" } }]);
+    expect([...container.querySelectorAll('[data-change-kind="on"] [data-file]')].map((file) => [file.getAttribute("data-file"), file.getAttribute("data-change"), file.textContent])).toEqual([
+      ["plugin.json", "in-tree", "plugin.json (in tree)"],
+    ]);
     expect([...container.querySelectorAll("[data-change-kind]")].map((c) => [c.getAttribute("data-change-kind"), c.getAttribute("data-plugin")])).toEqual([
       ["off", "noisy"],
       ["remove", "old"],
