@@ -38,10 +38,24 @@ vi.mock("@flow-state-dev/engine/host", async (importOriginal) => {
   };
 });
 
+// The folder delete, still run, unless a test arms `rmFault` to fail the delete of a path ending in it.
+const rmFault = vi.hoisted(() => ({ endsWith: undefined as string | undefined }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    rm: vi.fn(async (...args: Parameters<typeof actual.rm>) => {
+      if (rmFault.endsWith !== undefined && String(args[0]).endsWith(rmFault.endsWith)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+      return actual.rm(...args);
+    }),
+  };
+});
+
 const box = useSandbox();
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   writeFault.when = undefined;
+  rmFault.endsWith = undefined;
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -884,6 +898,20 @@ describe("plugins from the page", () => {
     const hash = (await op.change("previewPlugin", {})).output!.hash as string;
     expect((await op.plugins()).changed).toBe(false);
     await op.change("applyPlugin", { hash });
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
+  // Remove drops the enable, then deletes the folder: a delete that fails still leaves the next start without the plugin.
+  it("says a restart is waiting when a removal turned the plugin off but couldn't delete its folder", async () => {
+    const first = await open();
+    await first.as(OPERATOR).upload((await packed()).bytes);
+    await first.as(OPERATOR).change("applyPlugin", { hash: (await first.as(OPERATOR).change("previewPlugin", {})).output!.hash as string });
+    // A later start: nothing waits for a restart yet.
+    const op = (await open()).as(OPERATOR);
+    expect((await op.plugins()).changed).toBe(false);
+    rmFault.endsWith = join("plugins", "release-notes");
+    expect((await op.change("removePlugin", { scope: "folder", name: "release-notes" })).status).not.toBe("completed");
+    expect(await readEnables(folderScope())).toEqual({});
     expect((await op.plugins()).changed).toBe(true);
   });
 

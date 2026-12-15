@@ -85,6 +85,12 @@ describe("PluginManager", () => {
     expect(drawnPlugin(container, "far").textContent).toContain("far is untrusted");
   });
 
+  // `unreadable` is an enabled plugin whose files don't read: it can still be turned off, keeping its files.
+  it("offers off and remove on an enabled plugin whose files don't read", () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("broken", "unreadable")] }) }));
+    expect(buttons(drawnPlugin(container, "broken"))).toEqual(["Turn off", "Remove"]);
+  });
+
   it("stages a picked pack through the upload route, shows its files and hash, applies nothing until approved, then one Apply by that hash and one restart", async () => {
     const preview = { ok: true, name: "release-notes", version: "1.2.0", files: ["kit/bundle.mjs", "plugin.json"], hash: "h-shown", source: "release-notes-1.2.0.fsd-plugin.tgz", replaces: { folder: "h-old" } };
     answers = { previewPlugin: preview, applyPlugin: { ok: true, name: "release-notes", hash: "h-shown", scope: "folder" } };
@@ -203,6 +209,28 @@ describe("PluginManager", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stage" }));
     await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("credential"));
     expect(ran).toEqual([]);
+  });
+
+  // A malformed address can still hold a token, and the store keeps what is sent: it never leaves the page.
+  it("refuses a git address that doesn't parse before sending it", async () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ canStageGit: true }) }));
+    fireEvent.change(container.querySelector('input[name="git"]')!, { target: { value: "https://someone:ghp_token@example.test:bad/g.git" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("isn't a usable git address"));
+    expect(ran).toEqual([]);
+  });
+
+  it("when every change is made but the restart fails, says the changes are saved and a restart applies them", async () => {
+    const onRestart = vi.fn(async () => {
+      throw new Error("the new server never answered");
+    });
+    const listed = settings({ plugins: [plugin("noisy", "ready")] });
+    const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
+    fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
+    fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("saved"));
+    expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("the new server never answered");
+    expect(container.querySelector("[data-restart-needed]")).not.toBeNull();
   });
 
   it("with no restart of the app's to call, reads the list again and says the next restart applies the batch", async () => {

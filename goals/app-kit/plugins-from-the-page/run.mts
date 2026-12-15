@@ -467,7 +467,8 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
       }
     }
     check("refused", gitField === 0, "the page draws a git field on a server behind a trusted proxy");
-    check("refused", !outcome.startsWith("completed"), `staging a git address there ${outcome}`);
+    // Refused means the request ended failed: a stage still running, or a status that didn't read, proves nothing.
+    check("refused", outcome.startsWith("failed"), `staging a git address there ${outcome}`);
     check("refused", !hiddenBefore && !existsSync(join(hidden, ".flow-state", "data", ".plugin-stage")), "a refused git stage left a staging folder");
     proxied.host.stop();
     evidence(`refused: ${Object.entries(answered).map(([k, v]) => `${k} ${v}`).join(", ")}; files unchanged; behind a trusted proxy no git field is drawn and the stage ${outcome.slice(0, 160)}`);

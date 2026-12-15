@@ -36,7 +36,7 @@ import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
 import { resolveScopes, scopeFolderOf } from "../scopes";
 import { kitSettings } from "../settings";
 import { trustedOnlyValues } from "../trusted-only";
-import { resolveTrust } from "../trust";
+import { readEnables, resolveTrust } from "../trust";
 import type { ReadFrom, SettingsPrincipal, SettingsScope } from "../where";
 import { carriesStartSecret } from "./start-secret";
 import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, stageGit, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
@@ -351,7 +351,13 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         return { ok: true as const };
       }),
       [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin: its enable is dropped, then its folder deleted.", pluginNamed, z.object({ ok: z.literal(true) }), async ({ scope, name }, from) => {
-        await change(() => removePlugin(from, options.principals ?? "single", scope, name));
+        try {
+          await change(() => removePlugin(from, options.principals ?? "single", scope, name));
+        } catch (error) {
+          // The enable goes first: once it is gone, the next start runs without the plugin, whatever the delete did.
+          if ((await readEnables(scopeFolderOf(from, scope)!))[name] === undefined) state.saved = true;
+          throw error;
+        }
         return { ok: true as const };
       }),
     },

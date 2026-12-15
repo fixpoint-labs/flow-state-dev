@@ -125,10 +125,14 @@ export interface PluginManagerProps {
 /** What a plugin's row offers: one of these, by where the start puts it. */
 type Offer = "Turn off" | "Turn on" | "Remove" | "Export";
 
-/** What each plugin's row offers: an enabled one, off, remove and export; any other, on and remove; an untrusted one, nothing. */
+/**
+ * What each plugin's row offers: an enabled one, off, remove and export; an enabled one whose files
+ * don't read (`unreadable`), off and remove; any other, on and remove; an untrusted one, nothing.
+ */
 function offers(listed: ListedPlugin): readonly Offer[] {
   if (listed.state === "untrusted") return [];
   if (listed.state === "ready") return ["Turn off", "Remove", "Export"];
+  if (listed.state === "unreadable") return ["Turn off", "Remove"];
   return ["Turn on", "Remove"];
 }
 
@@ -143,17 +147,22 @@ function useGuarded<O>(action: string): (input: unknown) => Promise<O> {
 }
 
 /**
- * Whether a git address carries a credential (`https://user:token@…`): the server keeps an action's
- * input, so the page sends none. An ssh address's user (`git@…`, `ssh://git@…`) is no credential.
+ * Why a git address isn't sent, or `undefined` to send it: the server keeps an action's input, so the
+ * page sends no credential (`https://user:token@…`), and no `scheme://` address that doesn't parse,
+ * since one can still hold a token. An ssh address's user (`git@…`, `ssh://git@…`) is no credential.
  */
-function carriesCredential(git: string): boolean {
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(git)) return false;
+function unsendableGit(git: string): string | undefined {
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(git)) return undefined;
+  let url: URL;
   try {
-    const url = new URL(git);
-    return url.password !== "" || (url.protocol !== "ssh:" && url.username !== "");
+    url = new URL(git);
   } catch {
-    return false;
+    return "This isn't a usable git address. Check it and try again: the server keeps what is sent.";
   }
+  if (url.password !== "" || (url.protocol !== "ssh:" && url.username !== "")) {
+    return "This git address carries a credential. Remove it: the server keeps what is sent, and fetches with this machine's own git login.";
+  }
+  return undefined;
 }
 
 /** A route's refusal, in the words its body gives. */
@@ -222,7 +231,8 @@ export function PluginManager({ settings, onRestart }: PluginManagerProps): Reac
 
   const stageGit = (git: string) =>
     busyWhile(async () => {
-      if (carriesCredential(git)) throw new Error("This git address carries a credential. Remove it: the server keeps what is sent, and fetches with this machine's own git login.");
+      const unsendable = unsendableGit(git);
+      if (unsendable !== undefined) throw new Error(unsendable);
       await stage({ git });
       await stagedInstall();
     });
@@ -278,7 +288,11 @@ export function PluginManager({ settings, onRestart }: PluginManagerProps): Reac
       settings.refresh();
     } catch (error) {
       setBatch(left);
-      setProblem(errorText(error));
+      // Every change made and only the restart failed: they are on disk, and the next restart applies them.
+      if (left.length === 0) {
+        setWaiting(true);
+        setProblem(`The changes are saved, but the restart failed: ${errorText(error)}. Restart the app to apply them.`);
+      } else setProblem(errorText(error));
       // What was made is on disk now: the list shows it.
       settings.refresh();
     } finally {
