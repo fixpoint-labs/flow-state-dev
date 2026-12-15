@@ -471,8 +471,9 @@ export interface InstalledKits {
  * in: each user named by a record, in each organization, wherever the
  * derived cell key is a record's. Keys are compared, never parsed.
  */
-export function kitStartedHost(stores: Pick<StoreRegistry, "user" | "org" | "resourceState">): KitStartedHost {
+export function kitStartedHost(stores: Pick<StoreRegistry, "user" | "org" | "resourceState">, signal: AbortSignal): KitStartedHost {
   return {
+    signal,
     async userCells() {
       const [users, orgs] = await Promise.all([stores.user.list(), stores.org.list()]);
       const recorded = new Set(users.map((user) => user.id));

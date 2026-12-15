@@ -42,7 +42,7 @@ describe("applyClaudeCodeAuthPreference", () => {
     const hasLogin = vi.fn(async () => true);
     expect(await applyClaudeCodeAuthPreference(WITH_KEY, { preference: "prefer-login", hasLogin })).toEqual(WITHOUT_KEY);
     // It asked about the environment the run would have without the key.
-    expect(hasLogin).toHaveBeenCalledWith(WITHOUT_KEY);
+    expect(hasLogin).toHaveBeenCalledWith(WITHOUT_KEY, expect.any(AbortSignal));
   });
 
   it("prefer-login keeps the key when there is no sign-in, so the run can still start", async () => {
@@ -89,5 +89,49 @@ describe("a host's default preference", () => {
   it("is what an unset variable reads as", () => {
     expect(readClaudeCodeAuthPreference({}, "prefer-login")).toBe("prefer-login");
     expect(readClaudeCodeAuthPreference({ FSD_CLAUDE_CODE_AUTH: "login-only" }, "prefer-login")).toBe("login-only");
+  });
+});
+
+// The login probe is shared by every caller with the same environment. A stop is one caller's:
+// it ends that caller's wait, and closes Claude Code only once no caller is waiting.
+describe("a shared login probe and its callers' stops", () => {
+  /** A login probe that answers `answer` when told to, or unknown once its signal aborts; records the abort. */
+  function heldProbe() {
+    const seen = { aborted: false, calls: 0 };
+    let answer!: (found: boolean) => void;
+    const hasLogin = (_env: Record<string, string>, signal?: AbortSignal) => {
+      seen.calls += 1;
+      return new Promise<boolean | undefined>((resolve) => {
+        answer = resolve;
+        signal?.addEventListener("abort", () => {
+          seen.aborted = true;
+          resolve(undefined);
+        });
+      });
+    };
+    return { hasLogin, seen, answer: (found: boolean) => answer(found) };
+  }
+
+  it("gives a caller that didn't stop the real answer when another caller stops", async () => {
+    const probe = heldProbe();
+    const first = new AbortController();
+    const firstAnswer = applyClaudeCodeAuthPreference(WITH_KEY, { preference: "prefer-login", hasLogin: probe.hasLogin, signal: first.signal });
+    const secondAnswer = applyClaudeCodeAuthPreference(WITH_KEY, { preference: "prefer-login", hasLogin: probe.hasLogin, signal: new AbortController().signal });
+    first.abort();
+    // The stopped caller gets no answer: its key stays.
+    expect(await firstAnswer).toEqual(WITH_KEY);
+    expect(probe.seen.aborted).toBe(false);
+    probe.answer(true);
+    expect(await secondAnswer).toEqual(WITHOUT_KEY);
+    expect(probe.seen.calls).toBe(1);
+  });
+
+  it("closes the probe when its only caller stops", async () => {
+    const probe = heldProbe();
+    const stop = new AbortController();
+    const answer = applyClaudeCodeAuthPreference(WITH_KEY, { preference: "prefer-login", hasLogin: probe.hasLogin, signal: stop.signal });
+    stop.abort();
+    expect(await answer).toEqual(WITH_KEY);
+    expect(probe.seen.aborted).toBe(true);
   });
 });
