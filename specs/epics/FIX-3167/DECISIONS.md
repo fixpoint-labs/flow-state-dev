@@ -232,5 +232,11 @@ superseded, found the same rollback gap.
   entries come from a second copy taken after the old child exits and before the new child is
   spawned, so only writes during the
   failing child's life are undone, not legitimate grants made since the last ready.
+- **Amendment (Dec 15, the owner)** — Plugin Builder's approve view may be drawn on a card in the
+  conversation, not only on the Plugins screen: *"I think it should provide a custom card so that I
+  don't have to navigate to an additional screen."* ER-8 and D2 hold as long as it is the same
+  view (`PluginApproval`) and the same guarded stage and Apply, each pressed by the operator with
+  the start secret; "Plugin Builder's diff page" above reads as that card. The model's turn still
+  stages and applies nothing ([FIX-3161 D1](../../issues/FIX-3161/DECISIONS.md#d1)).
 
 **Open: one** — [reviewed and reversible, or contained](#open-containment).

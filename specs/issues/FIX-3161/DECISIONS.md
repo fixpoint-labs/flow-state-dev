@@ -9,8 +9,8 @@ three skills), and this spec does not re-decide it.
 
 ```mermaid
 flowchart TD
-  I["FIX-3161"] --> D1["D1 · write the draft · stage and approve on the Plugins screen"]
-  D1 -.->|"rejected"| X1["an approve card in the conversation · a second place to approve"]
+  I["FIX-3161"] --> D1["D1 · a card in the conversation · FIX-3227's view, stage and Apply"]
+  D1 -.->|"rejected"| X1["a link to the Plugins screen · one more screen between asking and Apply"]
   I --> D2["D2 · a built-in teammate · off by a setting"]
   D2 -.->|"rejected"| X2["a plugin that ships enabled · a hash nobody approved"]
   I --> D3["D3 · code for the builder's plugins · uploads and git keep names"]
@@ -20,20 +20,22 @@ flowchart TD
 Solid edges are what you sign. Dashed edges lost, and the label says why.
 
 <a name="d1"></a>
-## D1 · The builder writes its draft and links you to the Plugins screen; you stage and approve there
+## D1 · You approve on a card in the conversation, which embeds FIX-3227's view and actions
 
 | | |
 |---|---|
-| **Instead of** | An approve card inside the conversation that calls the same Apply |
-| **Because** | One view and one Apply (ER-2, ER-8). The Plugins screen already batches changes, restarts once and shows what a failed restart put back. A card in the chat would be a second place to approve, with its own restart handling |
-| **Locks in** | Staging and approving a plugin are always on the Plugins screen. The builder's reply carries a link to it (`?plugins=preview`, the entry the desktop uses), naming the draft. *Show the change* is the screen's, sent with the start secret; it replaces only a draft in the slot; a pack waiting there is never replaced |
+| **Chosen by** | The owner, 2026-12-15: *"I think it should provide a custom card so that I don't have to navigate to an additional screen"* |
+| **Instead of** | The builder links you to the Plugins screen, and you stage and approve there (this spec's recommendation until 2026-12-15) |
+| **What the link costs** | A screen change between asking and Apply: you leave the conversation for Settings, find the change, and come back to see whether it answers |
+| **What the card costs** | The approve view is drawn in two places. It holds because the card hosts the same `PluginApproval` and calls the same guarded stage and Apply through one hook the Plugins screen also uses: one view, one Apply (ER-2, ER-8). The card approves its one install; batching other changes stays the screen's |
+| **Locks in** | The builder's turn emits a card, data only: the draft's name and scope. *Show the change* on it is the guarded stage, sent by the page's client with the start secret; it replaces only a draft in the slot, and a pack waiting there is never replaced. The diff, Apply and the restart run on the card; after the restart's reload, the card reads the outcome (the enabled hash, or what was put back) from the settings view and shows it. The card links to the Plugins screen (`?plugins=preview`), which still stages and approves the same draft. No approve logic, action, route or apply tool is the card's own |
 
-![D1 trade-off: stage the draft and approve on the Plugins screen, chosen, beside an approve card in the conversation; decided by how many places can approve a plugin](figures/d1-approve-on-plugins.svg)
+![D1 trade-off: a card in the conversation that embeds FIX-3227's approve view, chosen by the owner, beside a link to the Plugins screen; decided by the steps between asking and Apply](figures/d1-card-in-chat.svg)
 
-It comes down to places that approve: a chat card makes two, with two restart paths.
+It comes down to steps from asking: the card keeps you in the conversation, at the cost of a second host for the same view.
 
-**What would change my mind:** operators who never open Settings, so a link out of the chat is
-where they stop.
+**What would change my mind:** the card needing approve logic of its own (its own batch, its own
+restart handling). Then the screen, behind a link, should stay the one place.
 
 <a name="d2"></a>
 ## D2 · Plugin Builder is a built-in teammate, on by default, off by a Teammates setting
@@ -72,11 +74,19 @@ read code for every source (FIX-3263), capping the text and keeping the counts.
 - **Apply is FIX-3227's, unchanged.** The epic's "Apply carries the staged folder" is met by
   staging the draft into the one slot; Apply still names the preview's hash. No new action, route
   or apply tool.
-- **A draft is staged by the Plugins screen, on the guarded path, as an upload is.** The guarded
-  stage action takes `{ draft }` beside `{ git }`: `guardResolver` (the start secret, and the
-  refusal on the development-default resolver), then the operator, then `pluginTurn`. The builder
-  never stages. A chat carries no start secret, and the folder's chat accepts any local process
-  as its user, so a stage from chat would let one choose the tree the operator approves.
+- **A draft is staged by the operator's press, on the guarded path, as an upload is.** The
+  card's *Show the change* (or the Plugins screen's) calls the guarded stage action with
+  `{ draft }` beside `{ git }`: `guardResolver` (the start secret, and the refusal on the
+  development-default resolver), then the operator, then `pluginTurn`. The builder never stages,
+  and its turn never calls the guarded flow. A model's turn carries no start secret, and the
+  folder's chat accepts any local process as its user, so a stage from a turn would let one
+  choose the tree the operator approves. The card's button is a browser action on the page's
+  client, which sends the secret only when the tab was opened from the start's address.
+- **The card is data, the view is the server's.** The card's item holds the draft's name and
+  scope, nothing else. What it draws after *Show the change* (name, version, hash, files, lines,
+  base) comes from the preview's answer, and Apply names that answer's hash. If the slot changed
+  since (another stage), Apply's hash no longer matches and FIX-3227 refuses it; the card says
+  to show the change again.
 - **ER-1's convergence point is the stage.** Every path into the slot (upload, git, draft) and
   the base read only list, hash and diff files. The draft's bundle is built in the slot with
   `bundleEntry`, never `buildKit`. Nothing imports a staged module.
@@ -113,7 +123,7 @@ read code for every source (FIX-3263), capping the text and keeping the counts.
 | Alternative | Why not |
 |---|---|
 | Apply takes the draft folder directly | A second Apply input beside the slot. Staging gives the same one hash |
-| The builder stages its draft from the conversation | The chat carries no start secret, so another local account could choose the tree the operator approves. Staging is the screen's, guarded, one click |
+| The builder stages its draft from its turn | A model's turn carries no start secret, so another local account could choose the tree the operator approves. Staging is the operator's press on the card (or the screen), guarded, one click |
 | Plugin Builder on the `agent` worker flow, its memory turned off in `WORKER.md` | A worker file adds capabilities, never removes one; its answers would land in every worker's recalled context |
 | Check the plugin by running the start before Apply (#6297) | Evaluates code before Apply (ER-1). The supervised restart is the check |
 | The builder reads the last failed start | Not asked for. The operator says what failed |
@@ -137,11 +147,11 @@ Run inline (no sub-agent tool in this session).
    are parameters on existing steps. See [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt).
 2. **Prior art** — Figma plugins and VS Code extensions install from a reviewed package; WordPress
    edits a plugin in place, which D2 of the epic rules out.
-3. **Other shapes** — an in-chat approve card (D1); the builder as a plugin (D2).
+3. **Other shapes** — a link to the Plugins screen, and an in-chat approve card (D1, the owner chose the card); the builder as a plugin (D2).
 4. **New factors** — FIX-3227 built Apply over one slot, not a folder input; folded into
    *Decided, not asked*. The start's `config` check the epic locks in is not on `main`; folded.
 5. **Necessity** — earns its place: it is the epic's substance.
-6. **Ergonomics** — the operator learns no new screen.
+6. **Ergonomics** — the operator learns no new screen and leaves no conversation: the card is the view they already know.
 7. **Concerns** — the build followed imports out of the draft; folded as the confined build.
 
 ## How it got here
@@ -161,5 +171,13 @@ Run inline (no sub-agent tool in this session).
   The Plugins screen stages a draft on the guarded path; the builder only writes and links
   ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937509813)).
   D1's recommendation is unchanged; its wording now says you stage as well as approve there.
+- **The owner (2026-12-15)** — D1 flipped: *"I think it should provide a custom card so that I
+  don't have to navigate to an additional screen."* You approve on a card in the conversation.
+  The card embeds FIX-3227's `PluginApproval` and calls its guarded stage and Apply through one
+  hook the Plugins screen shares; the model's turn emits only the card's data and never stages.
+  The page's client already sends the start secret on every admin request, so the card needs no
+  new carrier. The Plugins screen stays as the link. Leg a now drives the card. Epic: a dated
+  note that the approve view may be hosted in a chat card
+  ([FIX-3167](../../epics/FIX-3167/DECISIONS.md#how-it-got-here)).
 
 **Open: none.** The containment fork is the epic's.

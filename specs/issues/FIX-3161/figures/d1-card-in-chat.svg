@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D1, where you approve what Plugin Builder made. Chosen: it stages its draft and links you to the Plugins screen. Instead of: an approve card in the conversation. It comes down to the first row, places that approve: the Plugins screen is one place with one batch, one restart and one put-back report, while a card makes two places with two restart paths. The price: you follow a link to Settings, where a card keeps you where you asked. A misled builder gets a staged copy either way. Locks in: approving is always on the Plugins screen. Flips if operators stop at the link and never review."
+<svg viewBox="0 0 940 420" role="img" aria-label="D1, where you approve what Plugin Builder made. Chosen, the owner&#x27;s call on 2026-12-15: a card in the conversation that embeds FIX-3227&#x27;s approve view. Instead of: a link to the Plugins screen. It comes down to the first row, steps from asking: with the card you show the change, read the diff and apply where you asked; with the link you leave the conversation for Settings. The price: the approve view is hosted in two places, the card and the Plugins screen, but it is the same view, the same guarded stage and the same Apply, each a button the operator presses with the start secret. A misled builder gets a card, nothing more, either way. Locks in: the card is FIX-3227&#x27;s view and actions, never a copy. Flips if the card needs its own approve logic."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -35,42 +35,42 @@
 
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
-    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL · THE OWNER, 2026-12-15</text>
     <text class="t-q" x="32" y="52">Where do you approve what Plugin Builder made?</text>
   </g>
 
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Plugins screen, after a link</text>
+    <text class="t-h c-code" x="228" y="112">A card in the conversation</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">A card in the conversation</text>
+    <text class="t-h c-lost" x="592" y="112">A link to the Plugins screen</text>
   </g>
 
   <g id="row-decides">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">PLACES THAT</text>
-    <text class="t-lbl" x="32" y="169">APPROVE</text>
+    <text class="t-lbl" x="32" y="156">STEPS FROM</text>
+    <text class="t-lbl" x="32" y="169">ASKING</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">One: the Plugins screen</text>
-    <text class="t-s" x="248" y="179">one batch, one restart, one put-back report</text>
+    <text class="t-b" x="248" y="161">You approve where you asked</text>
+    <text class="t-s" x="248" y="179">show, read the diff, Apply, see the restart</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Two, with two restart paths</text>
-    <text class="t-s" x="612" y="179">the card must also batch and report</text>
+    <text class="t-b" x="612" y="161">You leave for Settings</text>
+    <text class="t-s" x="612" y="179">one more screen between asking and Apply</text>
   </g>
 
   <g id="row-2">
-    <text class="t-lbl" x="32" y="222">STEPS FROM</text>
-    <text class="t-lbl" x="32" y="235">ASKING</text>
+    <text class="t-lbl" x="32" y="222">PLACES THAT</text>
+    <text class="t-lbl" x="32" y="235">HOST THE VIEW</text>
     <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">You follow a link to Settings</text>
-    <text class="t-s" x="248" y="241">the conversation is left for the review</text>
+    <text class="t-b" x="248" y="223">Two: the card and the screen</text>
+    <text class="t-s" x="248" y="241">same view, same stage, same Apply, one install</text>
     <text class="mark plus" x="592" y="224">+</text>
-    <text class="t-b" x="612" y="223">You approve where you asked</text>
-    <text class="t-s" x="612" y="241">no page change</text>
+    <text class="t-b" x="612" y="223">One: the Plugins screen</text>
+    <text class="t-s" x="612" y="241">one batch, one restart report</text>
     <line class="row" x1="16" y1="256" x2="924" y2="256"/>
   </g>
 
@@ -78,25 +78,25 @@
     <text class="t-lbl" x="32" y="280">A MISLED</text>
     <text class="t-lbl" x="32" y="293">BUILDER</text>
     <text class="mark tie" x="228" y="282">=</text>
-    <text class="t-b" x="248" y="281">A staged copy, nothing more</text>
-    <text class="t-s" x="248" y="299">Apply is still the operator&#x27;s</text>
+    <text class="t-b" x="248" y="281">A card, nothing more</text>
+    <text class="t-s" x="248" y="299">its buttons are yours, with the start secret</text>
     <text class="mark tie" x="592" y="282">=</text>
-    <text class="t-b" x="612" y="281">A card, nothing more</text>
-    <text class="t-s" x="612" y="299">Apply is still the operator&#x27;s</text>
+    <text class="t-b" x="612" y="281">A link, nothing more</text>
+    <text class="t-s" x="612" y="299">the screen&#x27;s buttons are yours</text>
     <line class="row" x1="16" y1="314" x2="924" y2="314"/>
   </g>
 
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">Approving a plugin is always on the Plugins screen</text>
-    <text class="t-s" x="32" y="389">the builder links there; it never shows Apply itself</text>
+    <text class="t-b" x="32" y="371">The card embeds FIX-3227&#x27;s view and actions</text>
+    <text class="t-s" x="32" y="389">no second view, action or Apply; the screen stays</text>
   </g>
 
   <g id="flips-if">
     <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="351">FLIPS IF</text>
-    <text class="t-b" x="494" y="371">Operators stop at the link and never review</text>
-    <text class="t-s" x="494" y="389">then a card, as the same view, is worth the second path</text>
+    <text class="t-b" x="494" y="371">The card needs approve logic of its own</text>
+    <text class="t-s" x="494" y="389">then the screen, behind a link, is the one place</text>
   </g>
 </svg>
