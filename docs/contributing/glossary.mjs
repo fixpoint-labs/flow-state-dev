@@ -1782,7 +1782,7 @@ const KEPT_EXAMPLES = /^\.agents\/skills\/concept-doc\/example\//;
  * Tooling the checks can't read as prose: scripts, CI and hook config, other harnesses' settings
  * (`.claude/skills` and `.claude/workflows` are symlinks to `.agents/`, read there), the plugin.
  */
-const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\//;
+const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\/|^integrations\//;
 
 /** Tracked files the sweep deliberately does not read, each with its reason. */
 export const EXCLUDE = [

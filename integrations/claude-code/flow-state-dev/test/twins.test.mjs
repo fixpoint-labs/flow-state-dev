@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust, readKeys, resolveTrust } from "@flow-state-dev/app/host";
-import { trustRoot } from "../../../packages/fsdev/src/load-keys.ts";
+import { trustRoot } from "../../../../packages/fsdev/src/load-keys.ts";
 import {
   FLOW_STATE_DIR,
   FLOW_STATE_ENV_FILE,
@@ -25,7 +25,7 @@ import { parseAsCli, parseAsNextDev } from "../skills/install-fsd/detect/env-par
 import { meetsNodeFloor } from "../skills/install-fsd/detect/report.mjs";
 import { cliTrust } from "../skills/install-fsd/detect/secrets.mjs";
 
-const repoRoot = join(import.meta.dirname, "../../..");
+const repoRoot = join(import.meta.dirname, "../../../..");
 const read = (relativePath) => readFileSync(join(repoRoot, relativePath), "utf-8");
 
 describe("the config precedence order is the CLI's own", () => {

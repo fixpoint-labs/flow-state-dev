@@ -5,10 +5,9 @@ packages:
   - examples/guides/*
   - labs/*
   - goals
-  # The shipped plugin tree. It is a workspace member only so its tests run in CI — nothing
-  # inside it imports from this monorepo, because it runs from an installed plugin on somebody
-  # else's machine.
+  # First-party FSD app plugins and harness-specific integrations.
   - plugins/*
+  - integrations/claude-code/*
 
 # pnpm 11+ no longer reads the "pnpm" field in package.json; settings live here.
 allowBuilds:

@@ -14,7 +14,7 @@ A changeset exists for one reader: somebody who has installed a published `@flow
 |---|---|
 | Public API, capability, block, CLI command, hook, env var, or config key a consumer calls — added, changed, or removed | Yes |
 | Behavior a consumer can observe from outside the package: return value, emitted item, error message they key off, default that shifts | Yes |
-| Anything scoped to a private package — `labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `packages/thought-fabric-core`, `plugins/*`, `goals` | No |
+| Anything scoped to a private package — `labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `packages/thought-fabric-core`, `plugins/*`, `integrations/*/*`, `goals` | No |
 | Internal refactor, test-only change, internal helper, infra, docs-site edit, type tightening behind a public surface | No |
 | Workflow file, lint config, repo-root tooling, agent skills | No |
 

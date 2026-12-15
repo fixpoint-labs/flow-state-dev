@@ -85,8 +85,8 @@
     // Loaded by `fsdev serve --config` when a closure pass runs on one model.
     "goals/closure-smarter-agents/haiku.config.mts",
 
-    "plugins/flow-state-dev/test/**/*.test.mjs",
-    "plugins/flow-state-dev/skills/install-fsd/detect/detect.mjs",
+    "integrations/claude-code/flow-state-dev/test/**/*.test.mjs",
+    "integrations/claude-code/flow-state-dev/skills/install-fsd/detect/detect.mjs",
 
     "goals/scripts/*.mts",
     // The sweep discovers and spawns this runner by path. It sits above the goal-local glob.
@@ -116,7 +116,7 @@
     "!.omp/**",
     "spec-poc/**",
     "specs/**",
-    "plugins/flow-state-dev/skills/install-fsd/templates/**",
+    "integrations/claude-code/flow-state-dev/skills/install-fsd/templates/**",
     "scripts/packed-install/fixtures/**",
     // Files the docs brand lint reads to prove each rule can fail.
     "apps/docs/scripts/brand-lint-fixtures/**",

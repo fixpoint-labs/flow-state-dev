@@ -98,7 +98,7 @@ Read more:
 
 Flow State also mounts inside an existing Next.js App Router or Node project.
 
-The quickest route is [`install-fsd`](plugins/flow-state-dev/skills/install-fsd/SKILL.md), an install routine your coding assistant runs from your project directory. It has nothing to do with the skills workers load. It inspects the project, shows you the files it will write, then writes them. It doesn't commit, so review the result with `git diff`. The [Quick Start](https://flow-state.dev/docs/getting-started/quick-start) builds a streaming chat with a React UI from nothing.
+The quickest route is [`install-fsd`](integrations/claude-code/flow-state-dev/skills/install-fsd/SKILL.md), an install routine your coding assistant runs from your project directory. It has nothing to do with the skills workers load. It inspects the project, shows you the files it will write, then writes them. It doesn't commit, so review the result with `git diff`. The [Quick Start](https://flow-state.dev/docs/getting-started/quick-start) builds a streaming chat with a React UI from nothing.
 
 To wire it by hand, follow [Existing project](https://flow-state.dev/docs/getting-started/existing-project), starting with:
 
@@ -148,7 +148,8 @@ packages/   published packages
 apps/       docs site, DevTool source, kitchen-sink, and other maintained apps
 labs/       the starters and other experimental apps
 examples/   small, copy-able examples
-plugins/    the flow-state-dev plugin, including the install-fsd skill
+plugins/    first-party FSD app-plugin source
+integrations/  harness- and third-party-specific tie-ins, including the Claude Code plugin
 docs/       architecture reference and contributor guides
 ```
 
