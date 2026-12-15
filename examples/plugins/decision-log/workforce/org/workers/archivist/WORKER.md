@@ -4,7 +4,7 @@ description: Tracks architectural and product decisions for the team, grounds th
 icon: tally
 color: iris
 tools: [globProjectSource, readProjectSource, grepProjectSource, recordDecision, updateDecision, listDecisions]
-capabilities:
+mixins:
   decisionLog: [brief]
 ---
 

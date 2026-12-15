@@ -5,7 +5,7 @@ A self-contained Teammates plugin that adds a live architectural & product decis
 ## What it adds
 
 - **Worker (`workforce/org/workers/archivist/WORKER.md`)**: **Archivist**, a teammate that inspects the repo, logs architectural/product decisions with context/alternatives/consequences, and keeps decision statuses accurate.
-- **Tools & context (`kit/capability.ts` via `workforce.uses`)**:
+- **Tools & context (`kit/mixin.ts` via `workforce.uses`)**:
   - `recordDecision` — logs a decision (`DEC-001`, …) and optionally marks an older decision superseded
   - `updateDecision` — accepts, rejects, refines, or retags a decision by ID
   - `listDecisions` — filters/searches decisions by status, tag, or query

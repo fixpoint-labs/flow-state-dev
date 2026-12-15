@@ -127,9 +127,9 @@ describe("examples/plugins/decision-log: pack freshness & config schema", () => 
     expect(entries).toEqual([
       "README.md",
       "kit/bundle.mjs",
-      "kit/capability.ts",
       "kit/flow.ts",
       "kit/index.ts",
+      "kit/mixin.ts",
       "kit/schema.ts",
       "kit/store.ts",
       "plugin.json",

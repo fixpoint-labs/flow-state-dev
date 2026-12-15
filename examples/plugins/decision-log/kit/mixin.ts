@@ -1,13 +1,13 @@
 /**
- * Workforce capability (`decisionLog`) contributed into `workforce.slots.uses`:
+ * Workforce mixin (`decisionLog`) contributed into `workforce.slots.uses`:
  * - `tools` preset (default): adds `recordDecision`, `updateDecision`, and
  *   `listDecisions` to the agent tool catalog so any worker naming them in
  *   `tools:` can call them.
- * - `brief` preset (opt-in via `capabilities: { decisionLog: [brief] }`):
+ * - `brief` preset (opt-in via `mixins: { decisionLog: [brief] }`):
  *   injects a live summary of open proposals and recent accepted decisions into
  *   the worker's turn context.
  */
-import { defineCapability, handler } from "@flow-state-dev/core";
+import { defineMixin, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
   decisionEntrySchema,
@@ -18,8 +18,8 @@ import {
 } from "./schema";
 import { appendDecision, decisionLogResources, patchDecision, readDecisionLog } from "./store";
 
-/** Build the `decisionLog` workforce capability with the plugin's resolved settings. */
-export function createDecisionLogCapability(config: DecisionLogConfig) {
+/** Build the `decisionLog` workforce mixin with the plugin's resolved settings. */
+export function createDecisionLogMixin(config: DecisionLogConfig) {
   const prefix = config.idPrefix ?? "DEC";
   const defaultAuthor = config.defaultAuthor ?? "Team";
 
@@ -97,7 +97,7 @@ export function createDecisionLogCapability(config: DecisionLogConfig) {
     },
   });
 
-  return defineCapability({
+  return defineMixin({
     name: "decisionLog",
     resources: decisionLogResources,
     presets: {
