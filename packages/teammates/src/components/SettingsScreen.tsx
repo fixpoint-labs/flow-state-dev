@@ -18,6 +18,7 @@ import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
 import { HARNESSES } from "../../server/harnesses.ts";
+import { takePluginPreview } from "../lib/address";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
@@ -59,6 +60,8 @@ export function SettingsScreen() {
   // One read of the app kit's settings view: the groups, the keys and the status line all refresh it.
   const settings = useAppSettings();
   const restart = useRestart();
+  // Read once: the ask leaves the address as it is read.
+  const [openPreview] = useState(takePluginPreview);
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
   const app = settings.app;
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
@@ -73,7 +76,7 @@ export function SettingsScreen() {
           ))}
           <KeysGroup onSaved={settings.refresh} />
           <ScreenSection title="Plugins" description="What extends this team, from this folder and your own. A change applies on the restart you approve.">
-            <PluginManager settings={settings} onRestart={restart} />
+            <PluginManager settings={settings} onRestart={restart} openPreview={openPreview} />
           </ScreenSection>
           {behindSignIn() ? <SignOut /> : null}
         </>

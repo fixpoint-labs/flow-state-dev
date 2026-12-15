@@ -268,6 +268,22 @@ describe("PluginManager", () => {
     expect(picked).toHaveBeenCalled();
   });
 
+  // Another window (the desktop's drop) stages a pack and opens this screen on it: the screen previews
+  // what is staged and offers it behind the same one Approve, so nothing installs without the operator.
+  it("opened at a preview, shows what is staged as the batch's install and runs nothing more", async () => {
+    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["plugin.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin.tgz", replaces: {} } };
+    const { container } = render(createElement(PluginManager, { settings: settings(), openPreview: true }));
+    await vi.waitFor(() => expect(container.querySelector('[data-plugin-approval] [data-plugin="dropped"] [data-hash]')?.getAttribute("data-hash")).toBe("h-dropped"));
+    expect(ran).toEqual([{ action: "previewPlugin", input: {} }]);
+  });
+
+  it("opened at a preview with nothing staged, says why and offers no approval", async () => {
+    answers = { previewPlugin: { ok: false, reason: "Nothing is staged." } };
+    const { container } = render(createElement(PluginManager, { settings: settings(), openPreview: true }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("Nothing is staged."));
+    expect(container.querySelector("[data-plugin-approval]")).toBeNull();
+  });
+
   it("offers no install on a folder nobody trusted, and still lists its plugins", () => {
     const { container } = render(createElement(PluginManager, { settings: settings({ folderTrusted: false, canStageGit: true, plugins: [plugin("far", "untrusted")] }) }));
     expect(container.querySelector('input[type="file"]')).toBeNull();

@@ -9,7 +9,7 @@
  * the app for one restart, which applies them. Export downloads a plugin's
  * enabled tree as it is.
  */
-import { createElement, useRef, useState, type ReactNode } from "react";
+import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAction, useFlowContext } from "@flow-state-dev/react";
 import {
@@ -120,6 +120,11 @@ export interface PluginManagerProps {
    * applies the batch.
    */
   readonly onRestart?: () => Promise<void>;
+  /**
+   * Open at what another window staged (a pack dropped on the desktop): on mount the screen previews
+   * the staged tree and puts it in the batch as its install, behind the same one Approve.
+   */
+  readonly openPreview?: boolean;
 }
 
 /** What a plugin's row offers: one of these, by where the start puts it. */
@@ -179,7 +184,7 @@ async function refusal(response: Response, what: string): Promise<Error> {
 }
 
 /** The Plugins screen, over the plugin list `useAppSettings` already reads. */
-export function PluginManager({ settings, onRestart }: PluginManagerProps): ReactNode {
+export function PluginManager({ settings, onRestart, openPreview = false }: PluginManagerProps): ReactNode {
   const { baseUrl = "", fetcher = (input, init) => fetch(input, init) } = useFlowContext();
   const route = (path: string) => `${baseUrl.replace(/\/+$/, "")}${path}`;
   const preview = useGuarded<PreviewAnswer>(APP_PLUGIN_PREVIEW);
@@ -224,6 +229,14 @@ export function PluginManager({ settings, onRestart }: PluginManagerProps): Reac
     };
     setBatch((before) => [...before.filter((change) => change.kind !== "install"), install]);
   };
+
+  // Once per mount, a staged tree another window asked to show; the ref keeps a second effect run (React's dev double-mount) from previewing twice.
+  const previewed = useRef(false);
+  useEffect(() => {
+    if (!openPreview || previewed.current) return;
+    previewed.current = true;
+    void busyWhile(stagedInstall);
+  }, [openPreview]);
 
   const upload = (file: File) =>
     busyWhile(async () => {

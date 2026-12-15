@@ -186,4 +186,29 @@ describe("the Settings screen", () => {
     const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
     await waitFor(() => expect(plugins.querySelector('input[type="file"]')).not.toBeNull(), LOAD);
   });
+
+  // The desktop stages a dropped pack, then opens `?screen=settings&plugins=preview`: the section asks the
+  // guarded flow for the staged preview on open (the kit's tests hold what it does with the answer), and
+  // the address forgets the ask so a reload doesn't preview again. This in-process server holds no start
+  // secret, so the guarded call is refused: a refusal drawn means the call was made; without the ask, none is.
+  it("opened with plugins=preview, asks for the staged preview and takes the ask off the address", async () => {
+    window.history.replaceState(null, "", "/?screen=settings&plugins=preview");
+    try {
+      await drawn(<SettingsScreen />);
+      const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+      await waitFor(() => expect(plugins.querySelector("[data-plugin-problem]")).not.toBeNull(), LOAD);
+      expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
+      expect(new URLSearchParams(window.location.search).get("screen")).toBe("settings");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("opened without the ask, asks for no preview", async () => {
+    await drawn(<SettingsScreen />);
+    const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+    await waitFor(() => expect(plugins.querySelector('input[type="file"]')).not.toBeNull(), LOAD);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(plugins.querySelector("[data-plugin-problem]")).toBeNull();
+  });
 });
