@@ -25,3 +25,11 @@ describe("the default team folder", () => {
     expect(help).toMatch(new RegExp(`else ${DEFAULT_FOLDER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.?\\s*$`));
   });
 });
+
+describe("the controls a build can be made with", () => {
+  // The goal's controls are fixed in a build; the packaged app's two are new in slice 3.
+  it("include the bundled Node's and Quit's", async () => {
+    const { CONTROLS } = await import("../scripts/controls.mjs");
+    expect(CONTROLS).toEqual(expect.arrayContaining(["trust-healthz", "no-secret-header", "system-node", "leave-host"]));
+  });
+});

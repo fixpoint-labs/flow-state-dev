@@ -189,7 +189,10 @@
     { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageFiles"] },
     // Kitchen Sink's byte copy of the registry's message: it re-exports `MessageResponseProps`
     // so installs that typed it from `message` keep compiling; the app itself doesn't name the type.
-    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] }
+    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] },
+    // The desktop goal's controls and the signal each must fail: the workflow reads them by path
+    // (`.github/workflows/teammates-desktop.yml`), which no import reaches.
+    { "file": "apps/teammates-desktop/scripts/controls.mjs", "exports": ["CONTROL_SIGNALS"] }
   ],
 
   // Dead code fails `fallow audit` at its default severity. Complexity reports

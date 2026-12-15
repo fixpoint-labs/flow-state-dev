@@ -26,6 +26,7 @@ import { DEFAULT_FOLDER } from "./default-folder.ts";
 import { willNavigate } from "./navigation.ts";
 import { PACK_EXTENSION, packName, packPath, packsInArgv, picked } from "./packs.ts";
 import { platformDecisions } from "./platform.ts";
+import { nodeFirstOnPath, serverCommand } from "./server-command.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
 import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
 import { withStartSecretHeader, type GrantedSecret } from "./start-secret.ts";
@@ -36,8 +37,6 @@ const APP_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PRELOAD = join(APP_ROOT, "dist", "preload.cjs");
 const PAGES = join(APP_ROOT, "pages");
 const PAGES_URL = pathToFileURL(PAGES).href;
-/** The `teammates` command, as npm installs it beside this app. */
-const COMMAND = join(APP_ROOT, "node_modules", "@flow-state-dev", "teammates", "bin", "teammates.mjs");
 const BACKGROUND = { light: "#f7f5ef", dark: "#0c0b0a" };
 
 const platform = platformDecisions();
@@ -45,15 +44,8 @@ const platform = platformDecisions();
 const memoryFile = () => join(app.getPath("userData"), "desktop.json");
 const logFile = () => join(app.getPath("logs"), "teammates.log");
 
-/**
- * The Node that runs the command. The packaged app's own copy comes with packaging; until then
- * a checkout runs the first `node` on `PATH`, or `TEAMMATES_DESKTOP_NODE`.
- */
-function serverNode(): string {
-  // TODO(FIX-3228): the packaged app runs the Node it bundles (resources/node), never the system's.
-  if (app.isPackaged) throw new Error("This build has no bundled Node yet.");
-  return process.env.TEAMMATES_DESKTOP_NODE ?? "node";
-}
+/** The Node and `teammates` command the server runs on: the packaged app's own, or a checkout's. */
+const serverRun = () => serverCommand({ packaged: app.isPackaged, resources: process.resourcesPath, appRoot: APP_ROOT, control: GOAL_CONTROL, env: process.env, decisions: platform });
 
 /** The folder this app opened last, or `undefined` before the first run finished. */
 function rememberedFolder(): string | undefined {
@@ -117,7 +109,7 @@ async function launch(): Promise<void> {
 }
 
 function env(): NodeJS.ProcessEnv {
-  return launchEnv(process.env, platform.toolPaths, delimiter);
+  return launchEnv(process.env, platform.toolPaths, delimiter, nodeFirstOnPath(serverRun(), app.isPackaged));
 }
 
 /** The app's log: the server's output and Quit's steps, appended through one stream opened at launch. */
@@ -219,7 +211,7 @@ async function runServer(): Promise<void> {
   serverState = { status: "starting" };
   showPage("status.html");
   try {
-    server = await startServer({ node: serverNode(), command: COMMAND, folder, env: env(), onOutput: log, onChange: onServer });
+    server = await startServer({ ...serverRun(), folder, env: env(), onOutput: log, onChange: onServer });
   } catch (error) {
     onServer({ status: "stopped", code: null, log: String(error) });
   }
@@ -230,6 +222,7 @@ async function runServer(): Promise<void> {
 /** Take a pack the person opened or dropped: it goes to the page once the page is up. Every way in comes here. */
 function openPack(path: string): void {
   if (packPath(path) === undefined) return;
+  log(`[desktop] ${new Date().toISOString()} pack opened: ${packName(path)}\n`);
   packs.push(path);
   if (app.isReady()) showWindow();
   sendPacks();
@@ -256,6 +249,7 @@ function sendPacks(): void {
       // Refused before it is read: the upload route takes no more, and the file is never all in memory.
       if (statSync(path).size > PLUGIN_MAX_BYTES) throw new Error(`a plugin pack is at most ${PLUGIN_MAX_BYTES / 1024 / 1024} MB, and this one is larger`);
       target.webContents.send(PAGE_PACK, name, new Uint8Array(readFileSync(path)));
+      log(`[desktop] ${new Date().toISOString()} pack sent to the page: ${name}\n`);
     } catch (error) {
       void dialog.showMessageBox(target, { type: "warning", message: `Teammates can't install ${name}.`, detail: errorText(error) });
     }
@@ -279,8 +273,7 @@ async function firstRun(chosen: string): Promise<void> {
   step = { step: "working", folder: chosen };
   sendShell();
   const result = await initFolder({
-    node: serverNode(),
-    command: COMMAND,
+    ...serverRun(),
     folder: chosen,
     env: env(),
     onOutput: log,
@@ -362,6 +355,12 @@ app.on("window-all-closed", () => {
 });
 app.on("activate", () => void showWindow());
 app.on("before-quit", (event) => {
+  // The goal's leave-host control: Quit closes the window only, and the app and its server stay.
+  if (GOAL_CONTROL === "leave-host") {
+    event.preventDefault();
+    for (const open of BrowserWindow.getAllWindows()) open.destroy();
+    return;
+  }
   if (quitting) return;
   quitting = true;
   answerTrust?.(false);
