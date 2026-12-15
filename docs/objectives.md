@@ -13,9 +13,9 @@ that someone outside the project can install, run and extend — by `<SET A DATE
 | | |
 |---|---|
 | **Winning when** | Every item in [Definition of shipped](#definition-of-shipped) is true |
-| **Lead measure** | **Items true over the six in the definition.** Not epics closed, not PRs merged: an item is true when someone can check it, not when work toward it landed |
-| **Now** | 0 of 6 true (Dec 15, 2026). The name is decided and not yet applied; nothing is on npm |
-| **Kill line** | If a clean machine can't go from `npx` to a working team in one sitting with the docs alone, the release isn't late, it's mis-scoped: cut scope back toward that path rather than adding features around it |
+| **Lead measure** | **Items true over the seven in the definition.** Not epics closed, not PRs merged: an item is true when someone can check it, not when work toward it landed |
+| **Now** | 0 of 7 true (Dec 15, 2026). The name is decided and not yet applied; nothing is on npm |
+| **Kill line** | If a clean machine can't go from the one start command to a working team in one sitting with the docs alone, the release isn't late, it's mis-scoped: cut scope back toward that path rather than adding features around it |
 
 > **The date is a blank on purpose.** It is a business call, and a guessed finish line reads as
 > an agreed one.
@@ -28,6 +28,8 @@ that someone outside the project can install, run and extend — by `<SET A DATE
 - **Outside the release gate:** the macOS desktop app (FIX-3156) ships with it only if it is
   ready, and the Plugin Builder (FIX-3167) comes after.
 - **This release replaces the old Public Launch cut** (Linear project "Public Launch").
+- **Hold on new general-purpose framework concepts** until the release ships, unless a concrete
+  product requirement shows one is needed. See [Rules for the release](#rules-for-the-release).
 
 ## Objectives
 
@@ -41,11 +43,17 @@ waits, however good it is.
 Framework work happens when the app, or the API it publishes, needs it. The app is the real
 usage the framework's earlier objective asked for; it now sets the order of framework work.
 
-### 3. Make it extendable by others
+### 3. Simple to start and to reason about
+
+One obvious way to start. Chat and knowledge work stand on their own, with the coding
+environment as an option you add. Every setup step and every concept a user must hold in mind
+is a cost the work has to justify.
+
+### 4. Make it extendable by others
 
 Someone outside the project can add a plugin to the app and write one, from the docs alone.
 
-### 4. Safe by default, explainable in one page
+### 5. Safe by default, explainable in one page
 
 A plugin runs with your rights, and the docs say so plainly. The security model fits on one
 page that a user can read before they add a plugin.
@@ -54,24 +62,37 @@ page that a user can read before they add a plugin.
 
 1. The name is applied everywhere a user sees it, before the first publish.
 2. The public packages and the app are on npm as 0.x.
-3. The clean-machine check (FIX-3162) passes again, against npm, on macOS and Linux.
-4. The security baseline is done: FIX-3246, FIX-3247 and FIX-3245, plus the one-page map from
+3. There is one documented way to start Flow State, and it takes a clean machine to a running
+   app. The clean-machine check (FIX-3162) passes again with it, against npm, on macOS and Linux.
+4. Chat and knowledge work run without the coding environment, which is an optional add-on.
+5. The security baseline is done: FIX-3246, FIX-3247 and FIX-3245, plus the one-page map from
    FIX-3249.
-5. The docs cover install, a first team, adding a plugin and writing one, and the README, docs
-   and landing page tell one story.
-6. The release is announced.
+6. The docs have three onboarding paths, one each for users, extension developers and framework
+   contributors, and the README, docs and landing page tell one story.
+7. The landing page shows a real Teammates workflow, and the release is announced.
 
 ## Ranked priorities
 
 When two pieces of work compete for the same time, the higher one goes first.
 
 1. **Name and rename** — apply "Flow State" before anything is published under another name
-2. **Security baseline** — item 4 above
-3. **Publish** — the packages and the app on npm (FIX-1187, FIX-1192)
-4. **Docs and landing page** — item 5 above
-5. **Tidy status** — close what is done (FIX-3165), sort the backlog against this list
-6. **macOS desktop app** — only if ready; never holds the release
-7. **Launch** — the announcement
+2. **Security baseline** — item 5 above
+3. **One obvious way to start** — item 3 above
+4. **Separate chat and knowledge work from the coding environment** — item 4 above
+5. **Cut setup and concept load** — streamline what a user must set up and hold in mind to use
+   the product; applies to every UX change, and wins ties against adding a feature
+6. **Publish** — the packages and the app on npm (FIX-1187, FIX-1192)
+7. **Onboarding paths and docs** — item 6 above
+8. **Landing page with a real Teammates workflow** — item 7 above
+9. **Tidy status** — close what is done (FIX-3165), sort the backlog against this list
+10. **macOS desktop app** — only if ready; never holds the release
+11. **Launch** — the announcement
+
+## Rules for the release
+
+- **No new general-purpose framework concepts** until the release ships, unless a concrete
+  product requirement shows one is needed. A spec that adds one names the requirement; one that
+  can't is refused at the gate. Extending an existing concept is not a new concept.
 
 ## Not now
 

@@ -47,6 +47,8 @@ clean** — "nothing to reuse: searched X, Y, Z" is a full answer. Padding is no
 5. **Necessity.** Should this exist at all, and at this size? What is the leaner version?
    Which ranked priority in [`docs/objectives.md`](../../../docs/objectives.md) does it serve?
    Work that serves none, or sits on its not-now list, is a finding to surface, not a refusal.
+   A new general-purpose framework concept needs a concrete product requirement until the
+   release ships (that file's rules); one without it is a finding that changes the approach.
 6. **Developer ergonomics.** How many "WTFs" would a developer say on meeting this? Read it as
    a newcomer to the SDK: write the few lines they'd write for the common case (or use the
    spec's diff, if it shows the change in use), starting from their first import. Count what
