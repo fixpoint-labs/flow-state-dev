@@ -169,9 +169,9 @@ describe("documents and references", () => {
   });
 
   // A reference is read, never written: a file kept for other tools (an AGENTS.md) has no frontmatter to give it a description.
-  it("read a reference with no frontmatter under a default description, and still refuse a resource with none", async () => {
-    const roster = await read({ "org/references/agents.md": "Ship small.\n" });
-    expect(roster.references).toEqual([{ ref: "agents", declared: { description: "The agents reference" }, body: "Ship small.\n", text: "Ship small.\n" }]);
+  // A hand-written reference that lost its `---` would otherwise become a catalogue line that tells the model nothing.
+  it("refuse a hand-written reference or resource with no frontmatter, naming the file", async () => {
+    expect(await refusal({ "org/references/agents.md": "Ship small.\n" })).toMatch(/"agents\.md" has no frontmatter/);
     expect(await refusal({ "org/resources/handbook.md": "no frontmatter" })).toMatch(/"handbook\.md" has no frontmatter/);
   });
 

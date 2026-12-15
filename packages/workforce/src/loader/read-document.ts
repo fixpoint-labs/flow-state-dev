@@ -12,9 +12,10 @@
  * a stored row that then evolves; a `references/` document's file stays the
  * source, so its record carries the file's text as the walk read it
  * ({@link ResourceDoc.text}) and refuses a wider set of declarations. A
- * reference with no frontmatter (a file kept for other tools, an `AGENTS.md`)
- * is read under a default description, "The <name> reference"; a resource
- * still needs one, since it seeds state an author describes.
+ * reference a plugin reads through its `workingRoot` (a file kept for other
+ * tools, an `AGENTS.md`) with no frontmatter is read under a default
+ * description, "The <name> reference"; any other document still needs one,
+ * so a hand-written file that lost its frontmatter fails, naming the file.
  *
  * A `.ts` beside the Markdown in `resources/` is a resource module, `fsdev
  * gen`'s. A reader that throws fails the install, naming the file.
@@ -34,11 +35,12 @@ export const readResource = (file: SlotFile): Record<string, DocumentEntry> => r
 
 /** Read one `references/<name>.md` into its reference, keyed by its ref, carrying the file's text. */
 export const readReference = (file: SlotFile): Record<string, DocumentEntry> =>
-  readDocument(file, refusedReferenceDeclarationMessage, true);
+  readDocument(file, refusedReferenceDeclarationMessage, true, file.workingRoot !== undefined);
 
 /**
  * The reader both folders are, parameterized by the declaration refusal the
- * folder imposes and whether the record carries its file's text.
+ * folder imposes, whether the record carries its file's text, and whether a
+ * file with no frontmatter is read under the default description.
  *
  * @throws When a name breaks the segment rules, the file has no frontmatter or
  *   `description`, or it declares what the convention derives.
@@ -47,12 +49,13 @@ function readDocument(
   file: SlotFile,
   refuseDeclaration: (declared: Record<string, unknown>) => string | undefined,
   carriesText: boolean,
+  defaultDescription = false,
 ): Record<string, DocumentEntry> {
   const place = placeOf(file);
   const fileName = place.rest[place.rest.length - 1]!;
   // Identity first: a document whose segments break the rules has no ref.
   const ref = mintResourceRef(place.team, place.worker, fileName.slice(0, -DOCUMENT_EXTENSION.length));
-  const { declared, body } = parseResourceMd(file.text, fileName, carriesText);
+  const { declared, body } = parseResourceMd(file.text, fileName, defaultDescription);
   const refused = refuseDeclaration(declared);
   if (refused !== undefined) throw new Error(`"${fileName}" ${refused}`);
   return { [ref]: { ref, declared, body, ...(carriesText ? { text: file.text } : {}), root: place.root, at: place.at } };
@@ -66,16 +69,16 @@ function readDocument(
  *
  * `description` is required and everything else is carried verbatim. The
  * settings the convention derives are refused by the caller, which reports them
- * as their own condition. With `reference`, a file with no frontmatter is its
- * body under the description "The <name> reference".
+ * as their own condition. With `defaultDescription`, a file with no frontmatter
+ * is its body under the description "The <name> reference".
  */
 function parseResourceMd(
   text: string,
   fileName: string,
-  reference: boolean,
+  defaultDescription: boolean,
 ): { declared: Record<string, unknown>; body: string } {
   const { yaml, body } = splitFrontmatter(text);
-  if (yaml.trim().length === 0 && reference) {
+  if (yaml.trim().length === 0 && defaultDescription) {
     return { declared: { description: `The ${fileName.slice(0, -DOCUMENT_EXTENSION.length)} reference` }, body };
   }
   if (yaml.trim().length === 0) {

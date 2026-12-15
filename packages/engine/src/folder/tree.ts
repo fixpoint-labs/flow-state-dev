@@ -7,6 +7,12 @@
  * tree that fills slots are read alike. It never follows a symlink: a link or
  * an entry that can't be read is handed back as a refusal, never skipped.
  *
+ * {@link readPluginTree} reads a plugin with the working-root files its
+ * `plugin.json` names. The allow-list of what it may name
+ * ({@link workingRootRefusal}) lives here, naming `.agents/skills/`,
+ * `.claude/skills/` and `AGENTS.md`, because the engine is the gate: one list,
+ * read by the gate and by `add`, so the two can't disagree.
+ *
  * Node-only (`node:fs`).
  */
 import { createHash } from "node:crypto";
@@ -238,6 +244,7 @@ function parsedJson(bytes: Buffer | undefined): unknown {
   try {
     return bytes === undefined ? undefined : JSON.parse(bytes.toString("utf8"));
   } catch {
+    // Read as no workingRoot: the host's manifest check (the gate's `plugin` answer, and `add`) refuses a malformed plugin.json.
     return undefined;
   }
 }

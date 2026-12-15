@@ -92,20 +92,29 @@ describe("library skills", () => {
       "workforce/org/skills/review/SKILL.md": skill("review"),
     });
     plant(folder, lender(folder, "library", ["review"]));
-    await expect(roster(user, folder, ["library"])).rejects.toThrow(/Skill "review" reaches worker "desk" from 2 levels — org\/skills\/review and plugin "library"'s org\/skills\/review/);
+    await expect(roster(user, folder, ["library"])).rejects.toThrow(/Skill "review" reaches worker "desk" from 2 levels — org\/skills\/review and plugin "library"'s org\/skills\/review\. Remove one/);
   });
 
-  // A later scope wins a worker id, so the user-scope plugin's own worker is replaced; the plugin still hired one.
-  it("stays with a plugin that hired a worker the folder overrides", async () => {
+  // A repo often keeps one skill in both .agents/skills/ and .claude/skills/: the fix is a plugin turned off, not a file deleted.
+  it("tells the user to turn one plugin off when two plugins lend the same skill", async () => {
+    const folder = flowState({ "workforce/org/workers/desk/WORKER.md": worker("the front desk") });
+    plant(folder, lender(folder, "agents", ["review"]));
+    plant(folder, { "plugins/claude/plugin.json": JSON.stringify({ name: "claude", workingRoot: { "workforce/org/skills/": ".claude/skills/" } }) });
+    plant(dirname(folder), { ".claude/skills/review/SKILL.md": skill("review") });
+    await expect(roster(flowState({}), folder, ["agents", "claude"])).rejects.toThrow(
+      /plugin "agents"'s org\/skills\/review and plugin "claude"'s org\/skills\/review\. Turn one of the plugins off/,
+    );
+  });
+
+  // `workingRoot` is folder scope only: a user-scope plugin reads nothing outside its folder, so it has nothing to lend.
+  it("never lend from a user-scope plugin", async () => {
     const user = flowState({
-      "plugins/hires/workforce/org/workers/helper/WORKER.md": worker("a plugin's helper"),
-      "plugins/hires/workforce/org/skills/private/SKILL.md": skill("private"),
+      "workforce/org/workers/mine/WORKER.md": worker("my own worker"),
+      "plugins/library/plugin.json": JSON.stringify({ name: "library" }),
+      "plugins/library/workforce/org/skills/review/SKILL.md": skill("review"),
     });
-    const folder = flowState({
-      "workforce/org/workers/helper/WORKER.md": worker("the folder's own helper"),
-      "workforce/org/workers/desk/WORKER.md": worker("the front desk"),
-    });
-    const enables = { hires: { hash: (await readPluginTree(join(user, "plugins/hires"))).hash } };
+    const folder = flowState({ "workforce/org/workers/desk/WORKER.md": worker("the front desk") });
+    const enables = { library: { hash: (await readPluginTree(join(user, "plugins/library"))).hash } };
     const { workers } = await readWorkforceRoster({
       scopes: [
         { path: user, scope: "user" },
@@ -115,7 +124,7 @@ describe("library skills", () => {
       enables: (scope) => (scope === user ? enables : {}),
       plugin: () => ({ fills: true }),
     });
-    expect(Object.fromEntries(workers.map((entry) => [entry.id, entry.skills.map((found) => found.name)]))).toEqual({ helper: [], desk: [] });
+    expect(Object.fromEntries(workers.map((entry) => [entry.id, entry.skills.map((found) => found.name)]))).toEqual({ mine: [], desk: [] });
   });
 
   it("stays with a plugin's own workers when it hires any", async () => {
@@ -127,5 +136,18 @@ describe("library skills", () => {
     });
     const { workers } = await roster(user, folder, ["hires"]);
     expect(Object.fromEntries(workers.map((entry) => [entry.id, entry.skills.map((found) => found.name)]))).toEqual({ desk: [], helper: ["private"] });
+  });
+});
+
+describe("references a plugin reads through workingRoot", () => {
+  // A file kept for other tools, such as `AGENTS.md`, has no frontmatter: it is read under "The <name> reference".
+  it("read a file with no frontmatter under a default description", async () => {
+    const folder = flowState({
+      "workforce/org/workers/desk/WORKER.md": worker("the front desk"),
+      "plugins/agents/plugin.json": JSON.stringify({ name: "agents", workingRoot: { "workforce/org/references/agents.md": "AGENTS.md" } }),
+    });
+    writeFileSync(join(dirname(folder), "AGENTS.md"), "Ship small.\n");
+    const { references } = await roster(flowState({}), folder, ["agents"]);
+    expect(references).toEqual([{ ref: "agents", declared: { description: "The agents reference" }, body: "Ship small.\n", text: "Ship small.\n" }]);
   });
 });

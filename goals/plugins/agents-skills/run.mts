@@ -248,20 +248,20 @@ await runGoal(async (failures, tell) => {
   else if (/plugin "claude-skills"/.test(e.stderr) || existsSync(join(linked, ".flow-state/plugins/claude-skills"))) failures.push("e:link · claude-skills was installed");
   else evidence.push(`e:link: agents-skills alone, ${WORKERS.map((id) => `${id} ${JSON.stringify(names(e.output, id))}`).join(", ")}`);
 
-  // f:dup · one skill name in both real folders, or in .agents/skills and the org folder: the start fails naming both copies.
+  // f:dup · one skill name in both real folders, or in .agents/skills and the org folder: the start fails naming both copies, and the fix (a plugin off, or a copy removed).
   const dupName = set.agents;
   const both = trustedRoot("f-both", set, { [`.claude/skills/${dupName}/SKILL.md`]: skill(dupName, "the .claude copy") });
   for (const archive of [agentsSkills, claudeSkills]) added(archive, both);
   const orgCopy = trustedRoot("f-org", set, { [`.flow-state/workforce/org/skills/${dupName}/SKILL.md`]: skill(dupName, "the org folder's copy") });
   added(agentsSkills, orgCopy);
   const dupCases: Array<[string, string, RegExp[]]> = [
-    ["both folders", both, [new RegExp(`plugin "agents-skills"'s org/skills/${dupName}`), new RegExp(`plugin "claude-skills"'s org/skills/${dupName}`)]],
-    [".agents and the org folder", orgCopy, [new RegExp(`from 2 levels — org/skills/${dupName}`), new RegExp(`plugin "agents-skills"'s org/skills/${dupName}`)]],
+    ["both folders", both, [new RegExp(`plugin "agents-skills"'s org/skills/${dupName}`), new RegExp(`plugin "claude-skills"'s org/skills/${dupName}\\. Turn one of the plugins off`)]],
+    [".agents and the org folder", orgCopy, [new RegExp(`from 2 levels — org/skills/${dupName}`), new RegExp(`plugin "agents-skills"'s org/skills/${dupName}\\. Remove one`)]],
   ];
   for (const [label, dupRoot, copies] of tell.over("f:dup · cases", dupCases)) {
     const f = served(`f-${label.replace(/\W+/g, "-")}`, dupRoot);
     if (f.status === 0) failures.push(`f:dup (${label}) · the start should fail, it served ${JSON.stringify(f.output?.workers)}`);
-    else if (!copies.every((copy) => copy.test(f.stderr))) failures.push(`f:dup (${label}) · stderr should name both copies: ${tail(f.stderr)}`);
+    else if (!copies.every((copy) => copy.test(f.stderr))) failures.push(`f:dup (${label}) · stderr should name both copies and the fix: ${tail(f.stderr)}`);
     else evidence.push(`f:dup (${label}): ${f.stderr.match(new RegExp(`Skill "${dupName}"[^\\n]*`))?.[0]}`);
   }
 
