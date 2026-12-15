@@ -295,6 +295,14 @@ export type DefinedResourceCollection<
 > =
   ResourceCollectionConfig & {
     readonly __brand: "ResourceCollection";
+    /**
+     * @internal The hook blocks this collection carries: every flow that
+     * declares it places them (the flow's walk finds them here), each with no
+     * placing block, so only a kit's fills reach them. The package that
+     * defines the collection raises them where its writes run
+     * (`raiseCarriedHook`). A task ledger's delivery points.
+     */
+    readonly __hookBlocks?: readonly import("./block").BlockDefinition<any, any>[];
     StateType: TState;
     ClientType: TClient;
   };

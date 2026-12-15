@@ -17,6 +17,7 @@ export default defineConfig({
       "@flow-state-dev/core/items": resolve(root, "packages/core/src/items/index.ts"),
       "@flow-state-dev/core/attachments": resolve(root, "packages/core/src/attachments.ts"),
       "@flow-state-dev/core/graph": resolve(root, "packages/core/src/graph/index.ts"),
+      "@flow-state-dev/core/hooks": resolve(root, "packages/core/src/hooks/index.ts"),
       "@flow-state-dev/core/models": resolve(root, "packages/core/src/models/index.ts"),
       "@flow-state-dev/core/mixin": resolve(root, "packages/core/src/mixin/index.ts"),
       "@flow-state-dev/core/helpers": resolve(root, "packages/core/src/helpers/index.ts"),

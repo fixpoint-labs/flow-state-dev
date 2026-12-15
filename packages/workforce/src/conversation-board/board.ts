@@ -1961,7 +1961,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
   const readResolver: TaskCollectionResolver = (ctx) => reachBoard(ctx, false, false);
 
   /** The repairs a pass runs before its drain, and again after (`payBoardDebts`). */
-  const delivery = conversationDelivery(CONVERSATION_LEDGER_ID);
+  const delivery = conversationDelivery();
   const repairs = async (ctx: BlockContext, ref: TaskCollectionRef, filing: string, resend = true): Promise<number | undefined> => {
     const debts = await payBoardDebts(ctx, ref, {
       noticeEntry: delivery.noticeEntry!,

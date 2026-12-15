@@ -142,7 +142,6 @@ async function refsFromBothBackings(): Promise<[string, TaskCollectionRef][]> {
         beforeEnding: async () => {},
         afterEnding: async () => {},
         owePassAt: async () => {},
-        tellMidwayQuestions: async () => {},
       } as never,
     },
   });

@@ -52,7 +52,7 @@ import {
   type TaskCollectionRef,
   type TaskWorkerInput
 } from "@flow-state-dev/orchestration/tasks";
-import { taskLedgerResources } from "@flow-state-dev/orchestration/internal";
+import { midwayQuestionAskedHook, taskLedgerResources } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { CONVERSATION_BOARD_CLIENT_FIELDS, ledgerIn } from "./ledger";
 import { conversationDelivery } from "./delivery";
@@ -77,7 +77,9 @@ const planLedger = Object.assign(
   defineTaskCollection({
     id: PLAN_LEDGER_ID,
     scope: "session",
-    delivery: { ...conversationDelivery(PLAN_LEDGER_ID), notices: false }
+    delivery: { ...conversationDelivery(), notices: false },
+    // A step owes no notice, so none is undeliverable; a step's question still reaches its filer (FIX-3143).
+    carries: [midwayQuestionAskedHook]
   }),
   { client: { state: { read: true }, expose: CONVERSATION_BOARD_CLIENT_FIELDS } }
 );

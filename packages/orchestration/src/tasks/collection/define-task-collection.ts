@@ -14,6 +14,7 @@
  *   const board = taskBoard({ name: "todos", collection: todos, workers });
  */
 
+import type { HookDefinition } from "@flow-state-dev/core";
 import {
   defineResourceCollection,
   type BlockContext,
@@ -121,6 +122,15 @@ export interface DefineTaskCollectionOptions<
    * supplies the defaults when none is declared.
    */
   delivery?: DeclaredDelivery;
+  /**
+   * The delivery points this ledger carries, of the two orchestration raises
+   * (`../notice/points`): `taskUndeliverableHook` and
+   * `midwayQuestionAskedHook`, from `@flow-state-dev/orchestration/internal`.
+   * Every flow that declares the ledger places them, and every block that
+   * writes it raises them, so a kit's fill reaches each moment from any
+   * writer. None carried: none raised.
+   */
+  carries?: readonly HookDefinition<any, any>[];
   /** Schema for each task's `input` payload (the worker's typed payload). Defaults to `z.unknown()`. */
   stateSchema?: TInputSchema;
   /** Maximum number of tasks retained in the collection. Optional. */
@@ -144,6 +154,13 @@ export function defineTaskCollection<
       `[tasks] defineTaskCollection "${options.id}": partitionBy is gone. A board kept per conversation ` +
         `is a session-scoped ledger (scope: "session"); another session's board is reached with ` +
         `ctx.fns.<name>.at({ session }).`
+    );
+  }
+  // A midway question is a point the ledger carries now (FIX-3143), not a delivery callback.
+  if ((options.delivery as { onMidwayQuestion?: unknown } | undefined)?.onMidwayQuestion !== undefined) {
+    throw new Error(
+      `[tasks] defineTaskCollection "${options.id}": delivery.onMidwayQuestion is gone. Carry the point instead, ` +
+        `carries: [midwayQuestionAskedHook] (from @flow-state-dev/orchestration/internal), and fill it from a kit.`
     );
   }
   if (options.recordEnding !== undefined && typeof options.recordEnding !== "function") {
@@ -176,6 +193,8 @@ export function defineTaskCollection<
   });
 
   return Object.assign(collection, {
+    // One placement per point, read once here: core's walk finds them on the declaration.
+    ...(options.carries !== undefined ? { __hookBlocks: options.carries.map((hook) => hook.block) } : {}),
     __taskCollection: {
       id: options.id,
       ...(options.recordEnding !== undefined ? { recordEnding: options.recordEnding } : {}),

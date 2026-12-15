@@ -209,6 +209,8 @@ export { executeBlock as executeChildBlock, joinSideChainPool, sideChainTaskCtx 
 export { hookIdentityOf, type HookFills } from "../hooks/resolve";
 /** The message a hook block's failed fill writes on the request's logger. */
 export { HOOK_FILL_FAILED } from "../blocks/hook-block";
+/** A hook block a collection carries, raised by the package that defines the collection. */
+export { raiseCarriedHook } from "../blocks/hook-block";
 export type { HookDeclaration } from "../hooks/define-hook";
 export { normalizeReactiveBinding } from "../types/resource-change";
 export type { ReactiveBindingKind } from "../types/resource-change";

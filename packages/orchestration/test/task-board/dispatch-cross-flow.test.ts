@@ -17,6 +17,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
+import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import type { MixinRef } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
@@ -36,6 +37,7 @@ import { MIN_LEASE_DURATION_MS } from "../../src/tasks/collection/internal";
 import { openOwnHolds } from "../../src/tasks/collection/holds";
 import { askMidway, taskBoard, taskToolActions, taskWorkerInputSchema } from "../../src/task-board";
 import { currentLeaseRenewal } from "../../src/tasks/lease-renewal-scope";
+import { midwayQuestionAskedHook } from "../../src/tasks/notice/points";
 import { heard } from "../fixtures/heard";
 
 const USER_ID = "u_cross_dispatch";
@@ -220,16 +222,19 @@ const BOB = "bob";
 /** Each telling of a midway question to its filer (FIX-2241): the row, its filer, the questions. */
 const told: Array<{ taskId: string; filer: string | undefined; questions: string[]; prompts: string[] }> = [];
 
-const perSessionLedger = defineTaskCollection({
-  id: PARTITION_LEDGER,
-  scope: "session",
-  // The board's default delivery, plus a declared telling of midway questions.
-  delivery: {
-    onMidwayQuestion: async (_ctx, row, holds) => {
-      told.push({ taskId: row.id, filer: row.filer?.sessionId, questions: holds.map((h) => h.id), prompts: holds.map((h) => h.ask.prompt) });
-    },
+// The board's default delivery; the ledger carries the midway point (FIX-3143).
+const perSessionLedger = defineTaskCollection({ id: PARTITION_LEDGER, scope: "session", carries: [midwayQuestionAskedHook] });
+
+/** A kit's fill of the midway point, on every flow's session config, as Workforce's installation hands it. */
+const tellFiller = handler({
+  name: "tell-filer",
+  inputSchema: midwayQuestionAskedHook.inputSchema,
+  execute: ({ task, holds }) => {
+    told.push({ taskId: task.id, filer: task.filer?.sessionId, questions: holds.map((h) => h.id), prompts: holds.map((h) => h.ask.prompt) });
+    return {};
   },
 });
+const kitSession = { [SESSION_HOOK_FILLS]: [{ hook: midwayQuestionAskedHook, block: tellFiller }] };
 
 /** Each run of the agent-flow entry, with where and as whom it ran. */
 const agentRuns: Array<{ taskId: string; attempt: number; userId: string; sessionId: string; task?: unknown }> = [];
@@ -299,6 +304,7 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
 
   return defineFlow({ internal: { actions: { ...heard } },
     kind: COORD,
+    session: kitSession,
     ...(isolated ? { isolateUserState: true } : {}),
     actions: {
       file,
@@ -385,6 +391,7 @@ function conversationAgent() {
 
   return defineFlow({ internal: { actions: { ...heard } },
     kind: AGENT,
+    session: kitSession,
     actions: { drain: { block: board.drain } },
     task: { actions: { work: { block: worker } } },
   })({ id: AGENT });

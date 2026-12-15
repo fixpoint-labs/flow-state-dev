@@ -2,7 +2,7 @@
 
 **Spec** · [Decisions](DECISIONS.md)
 
-*Amended 2026-12-13: keys per install, the owner's decision ([keys per install](DECISIONS.md#keys-per-install)), replacing 2026-12-12's per-app wording; `~/.flow-state/` is the personal layer, never keys (FIX-3230). Amended 2026-12-12: D8 and ER-11 narrow to settings; FIX-3212 removes the per-principal key path; the closure's controls are FIX-3182's, per leg.*
+*Wrapped 2026-12-15 ([the wrap](#wrapped)): the closure passed; one owner-deferred gap, ER-9's ([FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247)). Amended 2026-12-13: keys per install, the owner's decision ([keys per install](DECISIONS.md#keys-per-install)), replacing 2026-12-12's per-app wording; `~/.flow-state/` is the personal layer, never keys (FIX-3230). Amended 2026-12-12: D8 and ER-11 narrow to settings; FIX-3212 removes the per-principal key path; the closure's controls are FIX-3182's, per leg.*
 
 ## Five teams, before and after
 
@@ -144,6 +144,62 @@ FIX-3169 is FIX-3151's child, and the closure waits for it.
 
 **Net: down.** Three folders, two restart parents and two loaders each become one.
 
+<a name="wrapped"></a>
+## Wrapped · 2026-12-15
+
+**The goal is met, with one gap the owner deferred.** The closure, FIX-3182 ([#6478](https://github.com/fixpoint-labs/flow-state-dev/pull/6478)),
+ran `goals/app-kit/an-app-boots-from-its-folder/` on `main` at `aa7dad526d` (FIX-3230's merge,
+[#6451](https://github.com/fixpoint-labs/flow-state-dev/pull/6451)). Legs a, b, c, d and r pass, and all seven controls fail as designed. Every
+child's goal check was re-run on that commit and passes; `a-plugin-settings-page` was stale and
+was updated in #6478.
+
+| Not done if | At the wrap |
+|---|---|
+| Leg a's app imports `@flow-state-dev/teammates` | It doesn't: leg a's app is built on `createAppCli` alone |
+| Anything writes `.fsdev/` | Nothing does: leg r runs the spelling test uncached, and `.fsdev/`, `teammates.json` and `.teammates/` are refused by name |
+| Teammates keeps host code | It keeps none: leg b finds 0 host files and 0 matches |
+| Two principals' data or settings share a directory | **Holds for the kit's own paths, not for `scopeFolder`.** Leg d: four callers, four folders (`principalFolder`). A bash tool's user workspace (`scopeFolder`) is shared by same-named users across tenants and orgs: [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247), owner-deferred ([ER-9](DECISIONS.md#who-owns-what)) |
+| A folder `.env` or `.env.local` outranks the user's key or sets a refused name | It doesn't: leg a plants 41 refused names and none is held, from the folder `.env` or from fsdev's `.env.local` |
+| A command-valued setting applies untrusted, or after its `trustedOnly` values changed | It doesn't: `folder-keys-and-settings` passes, and its `no-trust-gate` and `no-trusted-only-hash` controls fail |
+| Settings are declared any way but a kit's `config` | They aren't: leg a's settings and plugin page come from the kit's `config`. Teammates and the closure app still read plugin settings by hand ([FIX-3211](https://linear.app/fixpoint-labs/issue/FIX-3211)) |
+| A closure finding is open | **Only by the owner's deferral.** The closure's one finding, FIX-3247, left the epic on 2026-12-15 |
+
+**The set at the wrap** (a dated snapshot as of 2026-12-15; [Linear FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165) is the
+source of truth). It had 6 children and the closure at merge. At the wrap it has 16 children and
+the closure FIX-3182, 17 issues in all:
+- 15 Done, the closure among them.
+- [FIX-3204](https://linear.app/fixpoint-labs/issue/FIX-3204) Canceled, folded into FIX-3212.
+- [FIX-3206](https://linear.app/fixpoint-labs/issue/FIX-3206) a Duplicate of FIX-3205.
+
+Ten joined during the build: FIX-3189, 3191, 3198, 3200, 3203, 3204, 3205, 3206, 3212 and 3230.
+FIX-3169 is not in the set: it is FIX-3151's child, and the closure waited on it. The last merges
+were [#6451](https://github.com/fixpoint-labs/flow-state-dev/pull/6451) (FIX-3230), [#6462](https://github.com/fixpoint-labs/flow-state-dev/pull/6462) (FIX-3239), [#6454](https://github.com/fixpoint-labs/flow-state-dev/pull/6454) (FIX-3235) and
+#6478. FIX-3235 and FIX-3239 are outside the set.
+
+**The owner decided during the build:**
+- [A1 (b)](DECISIONS.md#decided-trust) on 2026-12-10.
+- Keys per app on 2026-12-12, then [keys per install](DECISIONS.md#keys-per-install) on 2026-12-13.
+- FIX-3198's sign-in rules D1 and D2 ([#6403](https://github.com/fixpoint-labs/flow-state-dev/pull/6403)).
+- [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247) deferred on 2026-12-15.
+
+**Carried, outside the epic** (status as of 2026-12-15; Linear is the source of truth):
+- [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247) (High): `scopeFolder`'s user and org scopes key on the id alone. It must
+  be fixed before any host serves one user in more than one org or tenant.
+- [FIX-3043](https://linear.app/fixpoint-labs/issue/FIX-3043) (High): `fsdev serve` and `fsdev dev` with a constant resolver bind a
+  network with no sign-in. FIX-3198 D1 closes this only for apps on the kit.
+- [FIX-3226](https://linear.app/fixpoint-labs/issue/FIX-3226): a token for scripts and agents that call a kit app.
+- [FIX-3209](https://linear.app/fixpoint-labs/issue/FIX-3209): the folder-spelling check replays a cached pass. The closure ran it uncached.
+- [FIX-3229](https://linear.app/fixpoint-labs/issue/FIX-3229): the shelved key-source hardening.
+- [FIX-3231](https://linear.app/fixpoint-labs/issue/FIX-3231): org-level BYOK.
+- [FIX-3233](https://linear.app/fixpoint-labs/issue/FIX-3233): Restart under plain `fsdev dev` kills the server.
+- [FIX-3240](https://linear.app/fixpoint-labs/issue/FIX-3240): rollback restores only the files that still hold the failed start's settings (low priority).
+- [FIX-3211](https://linear.app/fixpoint-labs/issue/FIX-3211): the kit hands an app its folders and plugin kits. Its trigger has fired.
+
+**Open with the owner:** whether per-principal settings stay ([D8](DECISIONS.md#d8), ER-11). Tracked
+since the wrap in [FIX-3254](https://linear.app/fixpoint-labs/issue/FIX-3254).
+
+**Wrap analysis:** right approach. [The comment on FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165/epic-app-kit-ui-slots-the-flow-state-folder-settings-and-cli-for-every#comment-da6aed48) has the findings, with FIX-3254 filed.
+
 ## Sign off
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** an app that is not Teammates
@@ -154,7 +210,7 @@ boots from the folder, and Teammates keeps no copy. If wrong: a kit only one app
 **Not put to you:** [D1](DECISIONS.md#d1) to [D8](DECISIONS.md#d8), engineering calls inside your
 decisions of Dec 10; D6 to D8 fold round 2's security review. D8's keys half is replaced by
 [your decision of Dec 13](DECISIONS.md#keys-per-install): keys per install, replacing Dec 12's per app. Open with you: whether
-per-principal settings stay.
+per-principal settings stay ([FIX-3254](https://linear.app/fixpoint-labs/issue/FIX-3254), filed at the wrap).
 
 **Analysis:** right approach, with changes ([analysis](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596279032), [reuse-review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596266789)); round 1 folded it ([Decided in review](DECISIONS.md#decided-in-review)).
 
@@ -163,4 +219,4 @@ and only by your confirmation; a changed `trustedOnly` value (a command, identit
 harness) is held until you confirm again. Accepted risk: other pulled content still loads unasked,
 owned by FIX-3166 and FIX-3174.
 
-Epic · 6 children and a closure · Teammates and plugins · Goal 1, validate through real usage
+Epic · 6 children and the closure at merge, 16 and the closure at the wrap · Teammates and plugins · Goal 1, validate through real usage

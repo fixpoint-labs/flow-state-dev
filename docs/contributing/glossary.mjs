@@ -1351,6 +1351,13 @@ const EXEMPTIONS = [
     why: "FIX-2131: the worker's question, which holds its task for the user, and the turn-asked fact it is refused on",
   },
   {
+    path: /^(packages\/(orchestration|workforce)\/(src|test)\/|docs\/architecture\/hooks\.md$|docs\/contributing\/docs-revamp\/pages\/reference\/task-board\.facts\.md$|\.changeset\/[^/]+\.md$)/,
+    // The point's name only (the owner's, Dec 10): a worker's question to the user, opened midway.
+    line: /\bmidwayQuestionAsked(Hook|ValueSchema)?\b/,
+    rules: ["ask-symbol", "ask-symbol-in-docs"],
+    why: "FIX-3143: `orchestration.midwayQuestionAsked`, the point askMidway raises once a worker's question to the user is written, which Workforce fills to tell the filer",
+  },
+  {
     // The Task board reference names the midway question helper as orchestration exports it.
     path: /^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/reference\/task-(?:board|collections)(?:\.facts|\.record)?\.md$/,
     line: /\baskMidway\b/,

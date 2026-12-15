@@ -303,6 +303,11 @@ None.
 <a name="decided-3174"></a><a name="open-3174"></a>
 ## Decided: `agents` and `claude` are separate kits, and FIX-3174 leaves the epic
 
+> **Amended 2026-12-15:** the owner picked plugins over kits on FIX-3174's spec PR. FIX-3174 ships
+> `agents-skills` and `claude-skills` as optional plugins that name their files through a
+> `workingRoot` field in `plugin.json`; see [FIX-3174 D0](../../issues/FIX-3174/DECISIONS.md#d0).
+> Where this page says "kits" for them, read "plugins". FIX-3174 still sits outside this epic.
+
 The owner, 2026-12-10, relayed by the coordinator: "Agents/claude plugins are separate kits to
 support them."
 

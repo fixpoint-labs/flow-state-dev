@@ -198,7 +198,7 @@ Six: `pending`, `in_progress`, `held`, `completed`, `errored`, `cancelled`. `com
 | `getCommitted?(id)` | `Promise<TaskHandle \| undefined>` | Optional. The row as stored now, where `get` reads it as this request first did. | `ty:1205` |
 | `refresh?(id)` | `Promise<void>` | Optional (resource backing). Bring one row up to its committed state; writes nothing. | `ty:1194` |
 | `list(filter?)`, `count(filter?)` | | | `mt:919-926` |
-| `clearResumeOwed?`, `markCancelOwed?`, `markWait?`, `lapseWait?`, `releaseWait?`, `dropNoticeReadByWait?`, `takeNotice?`, `filerOf?`, `tellMidwayQuestions?` | | Optional. The wait and notice writes a board uses for `getTask`'s `wait` and a filer's ending notice; both built-in backings implement them. A ref without them cannot host a wait. | `ty:1081-1178` |
+| `clearResumeOwed?`, `markCancelOwed?`, `markWait?`, `lapseWait?`, `releaseWait?`, `dropNoticeReadByWait?`, `takeNotice?`, `filerOf?` | | Optional. The wait and notice writes a board uses for `getTask`'s `wait` and a filer's ending notice; both built-in backings implement them. A ref without them cannot host a wait. | `ty:1081-1178` |
 
 The reference should list the members a pattern or user calls (`createTask` … `list`, `count`, `renewLease`, `reclaim`, `steer`, `takeSteers`, `ask`, `answer`, `retry`) and say that a hand-written ref without the optional wait and notice methods cannot host a wait; both built-in refs have them.
 

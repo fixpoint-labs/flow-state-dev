@@ -45,6 +45,7 @@ import { blockPathBranch, extendBlockPath, ROOT_BLOCK_PATH } from "./internal/bl
 import type { HandlerConfig } from "./handler";
 import { buildHandler } from "./internal/build-handler";
 import { executeBlock as executeChildBlock } from "./sequencer";
+import { blockPathHook } from "../hooks/raise";
 
 /** What a fill of a hook returns to `hook()`: the hook's `outputSchema` output, or nothing on an observe-only hook. */
 export type HookAnswer<TOutputSchema extends ZodTypeAny | undefined> = TOutputSchema extends ZodTypeAny ? z.output<TOutputSchema> : void;
@@ -307,4 +308,30 @@ export function hookHandlerOf(hook: HookDefinition<any, any>, config: HookHandle
       }
     }
   );
+}
+
+// FIX-3143 D1.
+/**
+ * Raise a hook block a collection carries (`DefinedResourceCollection.__hookBlocks`)
+ * from `ctx`'s block: run it as a traced child of that block, through the
+ * child runner `hook(fill, value)` uses, at `hook[<name>][<key>…]` under it
+ * (`blockPathHook`). `key` names what the raise is about (a board, a task, an
+ * attempt), so a durable replay of the same raise finds its recorded run, and
+ * two raises in one block never share a path. The block checks `value`
+ * against its hook's `inputSchema` and runs its fills by the default rules.
+ *
+ * Throws what the block throws: the caller decides whether a failed fill
+ * fails its own work.
+ *
+ * @internal
+ */
+export async function raiseCarriedHook(
+  ctx: BlockContext,
+  block: BlockDefinition<any, any>,
+  value: unknown,
+  key: readonly string[]
+): Promise<void> {
+  const hook = block.hookPlacement?.hook;
+  if (hook === undefined) throw new Error(`raiseCarriedHook: block "${block.name}" is no hook block.`);
+  await executeChildBlock(block, value, ctx, extendBlockPath(ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH, blockPathHook(hook.name, key)));
 }

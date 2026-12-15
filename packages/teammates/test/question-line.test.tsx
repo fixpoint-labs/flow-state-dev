@@ -10,7 +10,7 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { needsOf } from "../src/lib/status";
-import { approval, drawLines, linesOf } from "./lines";
+import { answered, approval, drawLines, linesOf } from "./lines";
 
 afterEach(cleanup);
 
@@ -24,6 +24,14 @@ describe("a question a worker stops its turn on", () => {
     const card = screen.getByRole("region", { name: "Lead asks" });
     expect(card.textContent).toContain(PROMPT);
     expect(screen.getByPlaceholderText("Type your answer…")).toBeTruthy();
+  });
+
+  it("stays answered once you answered it, read from the conversation, so a reload doesn't ask again", () => {
+    drawLines(linesOf([question(), answered("a1", "r1", "sus_1", "submitted")]), { who: "Lead", canAnswer: true });
+    const card = screen.getByRole("region", { name: "Lead asks" });
+    expect(card.textContent).toContain("Submitted");
+    expect(card.textContent).toContain(PROMPT);
+    expect(screen.queryByPlaceholderText("Type your answer…")).toBeNull();
   });
 
   it("says it can't be answered, and how to move on, when it offers no way to send an answer", () => {

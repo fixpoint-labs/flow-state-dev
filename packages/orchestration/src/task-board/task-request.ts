@@ -46,7 +46,8 @@ import { readCommittedTask } from "../tasks/collection/read-committed";
 import { requestStates } from "../tasks/helpers/request-states";
 import { takenByRequest, untakenBy, untakenSteers } from "../tasks/steers";
 import { ticketStillRunsTask } from "../tasks/collection/internal";
-import { askedOnTicket, suspensionHoldOf } from "../tasks/collection/holds";
+import { askedOnTicket, openOwnHolds, suspensionHoldOf } from "../tasks/collection/holds";
+import { midwayQuestionAskedHook, plainTask, raiseLedgerPoint } from "../tasks/notice/points";
 import { isTerminalStatus } from "../tasks/schema/task-status";
 import { advisoryCancel, advisoryComplete, advisoryFail } from "../tasks/collection/advisory-write-back";
 import { settleAtRequestEnd } from "./blocks/record-result";
@@ -868,9 +869,10 @@ export type MidwayAsk =
 /**
  * Ask questions midway from the turn holding the task's claim (server-set, never input): one
  * write opens them, drops the lease and ends the turn unsettled. The next turn starts on the same
- * attempt once every question is answered (or a host deadline passes). A ledger declaring
- * `onMidwayQuestion` is then told the row's open midway questions (a declined replay tells again;
- * implementers dedupe per hold). Once per request per turn (`ctx.runOnce`).
+ * attempt once every question is answered (or a host deadline passes). Then, when the row has a
+ * filer, `orchestration.midwayQuestionAsked` is raised with the row's open midway questions on a
+ * ledger that carries it (a declined replay raises again by the same hold ids; fills dedupe per
+ * hold). Once per request per turn (`ctx.runOnce`).
  *
  * @param ledger The board the task is on.
  */
@@ -895,17 +897,20 @@ export async function askMidway(
     record.askedQuestions = true;
     record.renewal?.stop();
   }
-  // Tell the filer from the committed row; a replay declined because its lease is gone still tells
-  // this turn's questions. Outside `runOnce`, so a durable replay tells again by the same hold ids.
-  if (ledger.tellMidwayQuestions !== undefined) {
-    try {
-      const task = await readCommittedTask(ledger, claim.taskId);
-      if (task !== undefined && (asked.ok || askedOnTicket(task, claim))) await ledger.tellMidwayQuestions(task);
-    } catch (error) {
-      // Best effort: the question stands on the row and in the Inbox either way.
-      console.warn(`[task-board] task "${claim.taskId}" couldn't be read to tell the filer its question; it stays in the Inbox: ${(error as Error).message}`);
-    }
+  // Raise from the committed row; a replay declined because its lease is gone still raises this
+  // turn's questions. Outside `runOnce`, so a durable replay raises again by the same hold ids.
+  let task: Task | undefined;
+  try {
+    task = await readCommittedTask(ledger, claim.taskId);
+  } catch (error) {
+    // Best effort: the question stands on the row and in the Inbox either way.
+    console.warn(`[task-board] task "${claim.taskId}" couldn't be read to tell the filer its question; it stays in the Inbox: ${(error as Error).message}`);
   }
+  if (task === undefined || task.filer?.sessionId === undefined || !(asked.ok || askedOnTicket(task, claim))) return asked;
+  const holds = openOwnHolds(task).filter((hold) => hold.midway === true);
+  if (holds.length === 0) return asked;
+  const boardId = ledger.collectionId;
+  await raiseLedgerPoint(ctx, boardId, midwayQuestionAskedHook, { boardId, task: plainTask(task), holds }, [boardId, task.id, ...holds.map((hold) => hold.id)]);
   return asked;
 }
 

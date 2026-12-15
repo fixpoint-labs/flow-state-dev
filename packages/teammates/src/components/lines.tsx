@@ -446,7 +446,7 @@ function TaskLine({ item }: { item: DataItem }) {
  */
 function CurrentApprovalLine({ item, line }: { item: SuspensionItem; line?: ItemLine }) {
   const kind = suspendForUserKindOf(item);
-  if (kind === "input" || kind === "review") return <QuestionLine item={item} />;
+  if (kind === "input" || kind === "review") return <QuestionLine item={item} {...(line === undefined ? {} : { line })} />;
   const approval = kind === "approval";
   const resolution = line?.kind === "suspension" ? line.resolution : undefined;
   if (approval && resolution !== undefined) return <AnsweredApprovalLine item={item} resolution={resolution} />;
@@ -459,17 +459,20 @@ function CurrentApprovalLine({ item, line }: { item: SuspensionItem; line?: Item
  * card that takes the answer, which then resumes the turn. A wait that
  * offers no way to send an answer says so, rather than leaving the turn
  * waiting with nothing to answer. A task's waits are its popup's, so a screen
- * that doesn't answer draws nothing here.
+ * that doesn't answer draws nothing here. An answered one is its receipt,
+ * read from the conversation's lines, so it stays answered after a reload or
+ * an answer from another tab.
  */
-function QuestionLine({ item }: { item: SuspensionItem }) {
+function QuestionLine({ item, line }: { item: SuspensionItem; line?: ItemLine }) {
   const { who, canAnswer } = useLineContext();
   if (canAnswer !== true) return null;
+  const resolution = line?.kind === "suspension" ? line.resolution : undefined;
   const worker = who ?? "The agent";
   const answerable = item.allow?.includes("submit") === true;
   return (
     <section aria-label={`${worker} asks`} data-line="question">
       {answerable ? (
-        <SuspensionCard item={item} />
+        <SuspensionCard item={item} {...(resolution === undefined ? {} : { isResolved: true, resolution })} />
       ) : (
         <p role="alert" className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">
           {worker} asked “{item.title ?? item.message}”, but the question came with no way to send an answer, so it can't be answered here. Stop the turn to move on.

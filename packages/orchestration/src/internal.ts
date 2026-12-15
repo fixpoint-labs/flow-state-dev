@@ -78,7 +78,15 @@ export {
 } from "./tasks/notice/task-notice";
 // The `orchestration.taskSettled` point and its value: framework packages
 // declare and fill it; an app fills it through a kit's hooks slot, by its key.
-export { takeOwedNotice, taskSettledHook, taskSettledValue, type TaskSettledValue } from "./tasks/notice/task-settled-entry";
+export { takeOwedNotice } from "./tasks/notice/task-settled-entry";
+// The ending's points and their value, and the two a ledger carries (FIX-3143).
+export {
+  midwayQuestionAskedHook,
+  taskSettledHook,
+  taskSettledValue,
+  taskUndeliverableHook,
+  type TaskSettledValue
+} from "./tasks/notice/points";
 export { payBoardDebts, settlePassWake, type BoardDebts, type PayBoardDebtsOptions } from "./tasks/notice/pass";
 
 // The lease-renewal async-context seam (Node-only: `node:async_hooks`).

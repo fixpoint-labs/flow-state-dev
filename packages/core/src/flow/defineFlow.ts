@@ -50,7 +50,7 @@ import { validateSchedulesConfig, type ScheduleConfig, type SchedulesConfig } fr
 import { validateConcurrencyConfig } from "../types/concurrency";
 import { validateWebhookConfig, type WebhookConfig, type WebhookEventBinding } from "../types/webhooks";
 import { hasZodObjectCatchall, introspectStateKeys, isZodObject } from "../helpers/zod-introspect";
-import { walkBlockGraph } from "../helpers/block-graph";
+import { carriedHookBlocks, walkBlockGraph } from "../helpers/block-graph";
 import { isRequestPointFill, resolveHookFills } from "../hooks/resolve";
 import { kitFillsOf } from "../hooks/kit-fills";
 import {
@@ -1445,10 +1445,14 @@ function normalizeFlowConfig(
     definition.configSchema !== undefined
   );
 
+  const flowOwnResources = options?.resources ?? definition.resources;
+  // A collection the flow itself declares places the hook blocks it carries,
+  // as one a block declares does (the walk's resource edge).
   const declaredBlocks = [
     ...actionBlocks(actions, internal, task, webhooks, schedules, request),
     ...viewBlocks,
-    ...kitFillBlocks
+    ...kitFillBlocks,
+    ...carriedHookBlocks(flowOwnResources)
   ];
 
   // Resources are collected off the same walk, taken from `declaredBlocks`
@@ -1471,7 +1475,6 @@ function normalizeFlowConfig(
   // wherever it rides.
   const { fills: hookFills, placers: hookPlacers, joined } = resolveHookFills(kind, declaredReachable, kitBlockFills);
   const joinedKitFills = new Set([...kitRequestFills, ...joined]);
-  const flowOwnResources = options?.resources ?? definition.resources;
   // Accessor keys declared in the flow's OWN `resources` map, captured before
   // block-tree/mixin resources bubble up and merge in (FIX-688). The
   // block-dispatch prefetch hook uses this to distinguish flow-level
