@@ -117,6 +117,8 @@
     "spec-poc/**",
     "specs/**",
     "integrations/claude-code/flow-state-dev/skills/install-fsd/templates/**",
+    // Example app plugins have no package.json of their own; their host libraries resolve from the host app at pack/runtime.
+    "examples/plugins/**",
     "scripts/packed-install/fixtures/**",
     // Files the docs brand lint reads to prove each rule can fail.
     "apps/docs/scripts/brand-lint-fixtures/**",
