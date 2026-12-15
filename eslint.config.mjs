@@ -44,6 +44,7 @@ export default defineConfig(
       "**/.docusaurus/**",
       "**/.turbo/**",
       "**/.fsdev/**",
+      "**/.flow-state/data/**",
       "**/coverage/**",
       "**/storybook-static/**",
       "**/*.d.ts",
