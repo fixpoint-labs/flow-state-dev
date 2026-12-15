@@ -813,6 +813,17 @@ describe("the teammates screen", () => {
     expect(await within(conversation()).findByText("Published.", {}, { timeout: 2000 })).toBeTruthy();
   });
 
+  it("shows a question a worker asks while hiring as a card you can answer, and your answer carries its turn on", async () => {
+    render(<TestProvider server={fast()}><App /></TestProvider>);
+    await tell("Lead", "Please hire a new contributor.");
+    const card = await within(conversation()).findByRole("region", { name: "Lead asks" });
+    expect(card.textContent).toContain("What should the new contributor work on?");
+    const box = within(card).getByPlaceholderText("Type your answer…");
+    fireEvent.change(box, { target: { value: "The docs site" } });
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Submit" })));
+    expect(await within(conversation()).findByText("Hiring a contributor for: The docs site.", {}, { timeout: 2000 })).toBeTruthy();
+  });
+
   it("gives each teammate the bot face and color its file sets, the same in the list, the header, a message line and its popup", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
     await waitFor(() => expect(within(sidebarEntries()).getAllByRole("listitem")).toHaveLength(3));

@@ -54,9 +54,9 @@ export interface Status {
   state: BotStatus;
 }
 
-/** An approval it asked for that you haven't answered yet. */
-const openApproval = (line: ItemLine): line is Extract<ItemLine, { kind: "suspension" }> =>
-  line.kind === "suspension" && suspendForUserKindOf(line.item) === "approval" && line.resolution === undefined;
+/** An approval, question or review it asked you for that you haven't answered yet. */
+const openWait = (line: ItemLine): line is Extract<ItemLine, { kind: "suspension" }> =>
+  line.kind === "suspension" && suspendForUserKindOf(line.item) !== undefined && line.resolution === undefined;
 
 /**
  * Whether a task waits on you: open, with a hold it asked you to answer. The
@@ -65,8 +65,8 @@ const openApproval = (line: ItemLine): line is Extract<ItemLine, { kind: "suspen
  */
 export const waitsOnYou = (t: Pick<CodingBoardTask, "status" | "asks">): boolean => taskStatus(t) === "running" && holdOf(t) !== undefined;
 
-/** One thing a teammate needs from you: its key (one per approval, or per hold of a task, for the notifier), what it asks, and, for a task, the task. */
-export type Need = { key: string; text: string } & ({ kind: "approval" } | { kind: "task"; task: CodingBoardTask });
+/** One thing a teammate needs from you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, and, for a task, the task. */
+export type Need = { key: string; text: string } & ({ kind: "approval" } | { kind: "question" } | { kind: "task"; task: CodingBoardTask });
 
 /**
  * What a teammate needs from you, oldest first: each open approval, then each
@@ -75,7 +75,11 @@ export type Need = { key: string; text: string } & ({ kind: "approval" } | { kin
  */
 export function needsOf({ lines, tasks }: Pick<StatusInputs, "lines" | "tasks">): Need[] {
   return [
-    ...lines.flatMap((line): Need[] => (openApproval(line) ? [{ key: `approval:${line.item.suspensionId}`, text: (line.item as SuspensionItem).message, kind: "approval" }] : [])),
+    ...lines.flatMap((line): Need[] => {
+      if (!openWait(line)) return [];
+      const { suspensionId, message } = line.item as SuspensionItem;
+      return [suspendForUserKindOf(line.item) === "approval" ? { key: `approval:${suspensionId}`, text: message, kind: "approval" } : { key: `question:${suspensionId}`, text: message, kind: "question" }];
+    }),
     ...tasks.flatMap((t): Need[] => {
       const hold = holdOf(t);
       return waitsOnYou(t) && hold !== undefined ? [{ key: `waiting:${t.id}:${hold.id}`, text: hold.ask.prompt, kind: "task", task: t }] : [];
