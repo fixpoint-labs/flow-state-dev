@@ -36,7 +36,7 @@ function scriptedModel(steps: readonly GeneratorModelResult[], seenTools: string
     }
     seenTools.push(toolNames);
     const promptText = options.messages
-      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+      .map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
       .join("\n");
     seenPrompts.push(promptText);
     const next = steps[turn] ?? { text: "Done.", finishReason: "stop" };
@@ -159,10 +159,11 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
     });
 
     // 3. All five custom UI slots built cleanly with zero errors and serve JS + CSS.
-    const fillsView = viewRef<{ slot: string }, Array<{ key: string; title?: string; fields?: Record<string, unknown>; url?: string; css?: string; error?: string }>>("app-ui", "fills");
-    const tabs = (await client.view(fillsView, { slot: "teammates.tabs" })).value;
-    const tabItems = (await client.view(fillsView, { slot: "teammates.tabItems" })).value;
-    const sheets = (await client.view(fillsView, { slot: "teammates.sheets" })).value;
+    type ListedFill = { key: string; title?: string; fields?: Record<string, unknown>; url?: string; css?: string; error?: string };
+    const fillsView = viewRef("app-ui", "fills");
+    const tabs = (await client.view(fillsView, { slot: "teammates.tabs" } as never)).value as ListedFill[];
+    const tabItems = (await client.view(fillsView, { slot: "teammates.tabItems" } as never)).value as ListedFill[];
+    const sheets = (await client.view(fillsView, { slot: "teammates.sheets" } as never)).value as ListedFill[];
 
     const decisionsTab = tabs.find((f) => f.key === "decisions");
     expect(decisionsTab).toMatchObject({ key: "decisions", title: "Decisions", fields: { order: 15 } });
@@ -211,8 +212,9 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
       ]),
     );
 
-    const listView = viewRef<Record<string, never>, { prefix: string; defaultAuthor: string; counts: Record<string, number>; decisions: Array<Record<string, unknown>> }>("decision-log", "list");
-    const afterTool = (await client.view(listView, {})).value;
+    type DecisionLogView = { prefix: string; defaultAuthor: string; counts: Record<string, number>; decisions: Array<Record<string, unknown>> };
+    const listView = viewRef("decision-log", "list");
+    const afterTool = (await client.view(listView, {} as never)).value as DecisionLogView;
     expect(afterTool.prefix).toBe("ADR");
     expect(afterTool.defaultAuthor).toBe("Jake");
     expect(afterTool.counts).toEqual({ total: 1, proposed: 1, accepted: 0, superseded: 0, rejected: 0 });
@@ -249,7 +251,7 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
     ).result();
     expect(supersedeRes.status).toBe("completed");
 
-    const afterSupersede = (await client.view(listView, {})).value;
+    const afterSupersede = (await client.view(listView, {} as never)).value as DecisionLogView;
     expect(afterSupersede.counts).toEqual({ total: 2, proposed: 0, accepted: 1, superseded: 1, rejected: 0 });
     expect(afterSupersede.decisions.find((d) => d.id === "ADR-001")).toMatchObject({
       status: "superseded",
@@ -258,6 +260,6 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
 
     const removeRes = await (await dlFlow.send("remove", { id: "ADR-001" }, { sessionId: "ui-3" })).result();
     expect(removeRes.status).toBe("completed");
-    expect((await client.view(listView, {})).value.counts.total).toBe(1);
+    expect(((await client.view(listView, {} as never)).value as DecisionLogView).counts.total).toBe(1);
   });
 });

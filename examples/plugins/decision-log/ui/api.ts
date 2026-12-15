@@ -65,7 +65,7 @@ export interface UpdateDecisionArgs {
 }
 
 const FLOW = "decision-log";
-const LIST_VIEW = viewRef<Record<string, never>, DecisionLogViewData>(FLOW, "list");
+const LIST_VIEW = viewRef(FLOW, "list");
 
 function oneOffSession(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -76,7 +76,8 @@ function oneOffSession(): string {
 
 /** Live read of the user's Decision Log (updates automatically when Archivist calls tools). */
 export function useDecisionLogView() {
-  return useView(LIST_VIEW, {}, { pollIntervalMs: 2_000 });
+  const result = useView(LIST_VIEW, {} as never, { pollIntervalMs: 2_000 });
+  return { ...result, value: result.value as DecisionLogViewData | undefined };
 }
 
 /** Action helpers for creating, updating, and removing decisions from custom sheets. */
