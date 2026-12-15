@@ -454,7 +454,7 @@ Sections, in order:
    the sentence naming the row it came down to ([`spec-figures.md`](spec-figures.md) → "The
    trade-off"). Every card on `SPEC.md`'s sign-off has one; the PR body pins only the ones its
    own sign-off lists, which in the PR body example above is D1 and D3. A card that decides
-   who owns a value two children read carries the five-row ownership table
+   who owns a value more than one app, person or issue reads carries the five-row ownership table
    ([`spec-template.md`](spec-template.md) → `DECISIONS.md`, item 2), settled before any
    child is specced; that is a different thing from *who owns what* below, which says which
    issue owns a rule.
