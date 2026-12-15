@@ -53,11 +53,27 @@ export function writeAddress(address: Address, how: AddressWrite): void {
 
 const PLUGINS = "plugins";
 
-/** Whether the address requests the Plugins section open at the staged preview; the request is taken off the address as it is read, so a reload doesn't preview again. */
-export function takePluginPreview(): boolean {
+/** Whether the address requests the Plugins section open at the staged preview. Pure: a state initializer can read it. */
+export function pluginPreviewRequested(): boolean {
+  return new URLSearchParams(window.location.search).get(PLUGINS) === "preview";
+}
+
+/** Take the preview request off the address, so a reload doesn't preview again. */
+export function clearPluginPreviewRequest(): void {
   const url = new URL(window.location.href);
-  if (url.searchParams.get(PLUGINS) !== "preview") return false;
+  if (!url.searchParams.has(PLUGINS)) return;
   url.searchParams.delete(PLUGINS);
   window.history.replaceState(window.history.state, "", url);
-  return true;
+}
+
+/**
+ * The address that asks for the Plugins section at the staged preview (the desktop's, after a pack
+ * is opened), from the page's address `href`: its own parameters are kept, so the teammate that was
+ * open is open again when the person leaves Settings.
+ */
+export function pluginPreviewAddress(href: string): string {
+  const url = new URL(href);
+  url.searchParams.set(SCREEN, "settings");
+  url.searchParams.set(PLUGINS, "preview");
+  return `${url.pathname}${url.search}`;
 }

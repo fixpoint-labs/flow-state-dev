@@ -231,12 +231,21 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
     setBatch((before) => [...before.filter((change) => change.kind !== "install"), install]);
   };
 
-  // Once per mount, a staged tree another window requested; the ref keeps a second effect run (React's dev double-mount) from previewing twice.
-  const previewed = useRef(false);
+  // The staged tree another window requested, previewed on open. A remount (StrictMode's) aborts the
+  // first preview's wait, so each mount asks again and a cancelled one's error is dropped.
   useEffect(() => {
-    if (!openPreview || previewed.current) return;
-    previewed.current = true;
-    void busyWhile(stagedInstall);
+    if (!openPreview) return;
+    let mounted = true;
+    void busyWhile(async () => {
+      try {
+        await stagedInstall();
+      } catch (error) {
+        if (mounted) throw error;
+      }
+    });
+    return () => {
+      mounted = false;
+    };
   }, [openPreview]);
 
   const upload = (file: File) =>

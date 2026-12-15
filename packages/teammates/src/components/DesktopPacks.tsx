@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { APP_ADMIN_GUARDED_FLOW, APP_DESKTOP_BRIDGE, APP_PLUGIN_PREVIEW, type DesktopBridge, type PreviewAnswer } from "@flow-state-dev/app/react";
 import { useAppClient } from "../app";
-import { stageOpenedPack } from "../lib/desktop-packs";
+import { oneAtATime, stageOpenedPack } from "../lib/desktop-packs";
 import { useAdminAction } from "./AppScreen";
 
 export function DesktopPacks() {
@@ -19,10 +19,12 @@ export function DesktopPacks() {
   useEffect(() => {
     const bridge = (window as unknown as Record<string, DesktopBridge | undefined>)[APP_DESKTOP_BRIDGE];
     if (bridge === undefined) return;
+    const fetcher = connection.fetcher ?? ((input: string, init?: RequestInit) => fetch(input, init));
+    // One pack at a time: the server stages one, so a pack that arrives while another is on its way is dropped.
+    const stage = oneAtATime((name, bytes) => stageOpenedPack({ basePath: connection.basePath, fetcher, preview: () => preview({}), href: window.location.href }, name, bytes));
     return bridge.onPack((name, bytes) => {
       setRefusal(undefined);
-      const fetcher = connection.fetcher ?? ((input: string, init?: RequestInit) => fetch(input, init));
-      void stageOpenedPack({ basePath: connection.basePath, fetcher, preview: () => preview({}) }, name, bytes).then((staged) => {
+      void stage(name, bytes).then((staged) => {
         if (staged.kind === "preview") window.location.assign(staged.address);
         else setRefusal(`${name}: ${staged.reason}`);
       });
