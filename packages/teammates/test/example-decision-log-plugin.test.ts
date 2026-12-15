@@ -1,11 +1,20 @@
 /**
- * End-to-end verification of the `examples/plugins/decision-log` Teammates plugin:
- * packs the plugin, installs it via `addPlugin`, loads it through `pluginKits`
- * into a real `openTeammates` host, and verifies the Archivist worker, its
- * tools, the shared user-scoped ledger, and all five custom UI slot fills.
+ * Canonical end-to-end test suite for the `examples/plugins/decision-log`
+ * Teammates plugin (server half; UI slot DOM tests live in
+ * `example-decision-log-ui.test.tsx`).
+ *
+ * Covers:
+ * - Pack & committed bundle/manifest freshness (catches kit edits not re-packed)
+ * - Config validation (defaults, invalid prefix, strict unknown-key refusal)
+ * - Real Teammates host startup via `packPlugin` -> `addPlugin` -> `pluginKits` -> `openTeammates`
+ * - Archivist worker registration, tools (`recordDecision`, `updateDecision`, `listDecisions`),
+ *   `brief` context preset, tag normalization/caps, superseding links, and missing-ID handling
+ * - Least-privilege fencing (built-in workers do not receive plugin tools or brief context)
+ * - Multi-user tenant isolation (`scope: "user"` keeps Alice's and Bob's ledgers strictly separate)
+ * - All five custom UI fills built by `buildUiFills` and served over HTTP with valid JS + CSS
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,25 +29,47 @@ import { openTeammates } from "../host.mts";
 
 const PLUGIN_DIR = resolve(import.meta.dirname, "../../../examples/plugins/decision-log");
 
+/** Strip esbuild's `// <path>/kit/...` banner comments so bundle comparisons ignore temp-dir prefixes. */
+const stripBundlePathComments = (source: string) => source.replace(/^\/\/ .*\/kit\/[^\n]+$/gm, "// <kit-file>");
+
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** Scripted GeneratorModel that records Archivist tool names/prompts and runs scripted steps in order. */
-function scriptedModel(steps: readonly GeneratorModelResult[], seenTools: string[][], seenPrompts: string[]): ModelResolver {
+function makeSandbox(): { root: string; repo: string; folderScope: string; pluginCopy: string } {
+  const root = mkdtempSync(join(tmpdir(), "teammates-decision-log-"));
+  const prevHome = process.env.HOME;
+  process.env.HOME = join(root, "home");
+  cleanups.push(() => {
+    process.env.HOME = prevHome;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const repo = join(root, "repo");
+  execFileSync("git", ["init", "-q", repo]);
+  const pluginCopy = join(root, "decision-log");
+  cpSync(PLUGIN_DIR, pluginCopy, { recursive: true, filter: (src) => !src.endsWith(".fsd-plugin") });
+  return { root, repo, folderScope: join(repo, ".flow-state"), pluginCopy };
+}
+
+type ObservedCall = {
+  readonly tools: readonly string[];
+  readonly prompt: string;
+};
+
+/** Scripted GeneratorModel that records tool lists/prompts and replays scripted steps in order. */
+function scriptedModel(steps: readonly GeneratorModelResult[], observed: ObservedCall[]): ModelResolver {
   let turn = 0;
   const runStep: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     const toolNames = (options.tools ?? []).map((t) => t.name).sort();
-    // Only Archivist's own answer turns carry tools; memory/utility helper calls get a quiet stop.
+    // Memory/utility helper calls carry no tools; keep them out of the worker turn script.
     if (toolNames.length === 0) {
       return { text: "{}", finishReason: "stop" };
     }
-    seenTools.push(toolNames);
-    const promptText = options.messages
+    const prompt = options.messages
       .map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
       .join("\n");
-    seenPrompts.push(promptText);
+    observed.push({ tools: toolNames, prompt });
     const next = steps[turn] ?? { text: "Done.", finishReason: "stop" };
     turn += 1;
     return next;
@@ -51,37 +82,127 @@ function scriptedModel(steps: readonly GeneratorModelResult[], seenTools: string
   return Object.assign(() => model, { resolveId: (id: string) => id });
 }
 
-describe("examples/plugins/decision-log plugin inside Teammates", () => {
-  it("packs, installs, registers Archivist + tools + live flow + all custom UI slots", async () => {
-    const root = mkdtempSync(join(tmpdir(), "teammates-decision-log-"));
-    const prevHome = process.env.HOME;
-    const fakeHome = join(root, "home");
-    process.env.HOME = fakeHome;
-    cleanups.push(() => {
-      process.env.HOME = prevHome;
-      rmSync(root, { recursive: true, force: true });
-    });
+type ListedFill = {
+  key: string;
+  title?: string;
+  fields?: Record<string, unknown>;
+  url?: string;
+  css?: string;
+  error?: string;
+};
 
-    const repo = join(root, "repo");
-    execFileSync("git", ["init", "-q", repo]);
-    await grantTrust(repo, []);
+type DecisionLogView = {
+  prefix: string;
+  defaultAuthor: string;
+  counts: { total: number; proposed: number; accepted: number; superseded: number; rejected: number };
+  decisions: Array<{
+    id: string;
+    title: string;
+    status: string;
+    context: string;
+    decision: string;
+    alternatives: string[];
+    consequences: string;
+    tags: string[];
+    decidedBy: string;
+    supersedesId: string | null;
+    supersededById: string | null;
+  }>;
+};
 
-    // 1. Pack & install through the real plugin pipeline from a temp copy so the test never mutates the repo tree.
-    const pluginCopy = join(root, "decision-log");
-    cpSync(PLUGIN_DIR, pluginCopy, { recursive: true, filter: (src) => !src.endsWith(".fsd-plugin") });
-    const packed = await packPlugin(pluginCopy, join(root, "out"));
+describe("examples/plugins/decision-log: pack freshness & config schema", () => {
+  it("keeps committed plugin.json config schema and kit/bundle.mjs in sync with kit/index.ts", async () => {
+    const box = makeSandbox();
+    const committedManifest = JSON.parse(readFileSync(join(PLUGIN_DIR, "plugin.json"), "utf8")) as Record<string, unknown>;
+    const committedBundle = readFileSync(join(PLUGIN_DIR, "kit/bundle.mjs"), "utf8");
+
+    const packed = await packPlugin(box.pluginCopy, join(box.root, "out"));
+    const rebuiltManifest = JSON.parse(readFileSync(join(box.pluginCopy, "plugin.json"), "utf8")) as Record<string, unknown>;
+    const rebuiltBundle = readFileSync(join(box.pluginCopy, "kit/bundle.mjs"), "utf8");
+
+    expect(committedManifest).toEqual(rebuiltManifest);
+    expect(stripBundlePathComments(committedBundle)).toBe(stripBundlePathComments(rebuiltBundle));
+
+    const entries = execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n").sort();
+    expect(entries).toEqual([
+      "README.md",
+      "kit/bundle.mjs",
+      "kit/capability.ts",
+      "kit/flow.ts",
+      "kit/index.ts",
+      "kit/schema.ts",
+      "kit/store.ts",
+      "plugin.json",
+      "ui/api.ts",
+      "ui/decision-log.css",
+      "ui/decisions-tab.tsx",
+      "ui/ledger-item.tsx",
+      "ui/ledger-sheet.tsx",
+      "ui/proposed-item.tsx",
+      "ui/proposed-sheet.tsx",
+      "workforce/org/workers/archivist/WORKER.md",
+    ]);
+  });
+
+  it("refuses a tampered bundle whose hash no longer matches the enabled tree", async () => {
+    const box = makeSandbox();
+    await grantTrust(box.repo, []);
+    const packed = await packPlugin(box.pluginCopy, join(box.root, "out"));
+    await addPlugin(packed.file, { workingRoot: box.repo, scope: "folder", principals: "single", allow: () => true });
+
+    const folders: FolderSources = {
+      scopes: [{ path: box.folderScope, scope: "folder" }],
+      trusted: (p) => p === box.folderScope,
+      enables: readEnables,
+      plugin: checkPlugin,
+    };
+    expect((await pluginKits(folders)).map((k) => k.name)).toEqual(["decision-log"]);
+
+    // Mutate the installed bundle after enabling: gate must refuse to load it.
+    writeFileSync(join(box.folderScope, "plugins/decision-log/kit/bundle.mjs"), "throw new Error('tampered');\n");
+    expect(await pluginKits(folders)).toEqual([]);
+  });
+
+  it("validates plugin config strictly through the packed bundle's defineKit factory", async () => {
+    const box = makeSandbox();
+    await grantTrust(box.repo, []);
+    const packed = await packPlugin(box.pluginCopy, join(box.root, "out"));
+    await addPlugin(packed.file, { workingRoot: box.repo, scope: "folder", principals: "single", allow: () => true });
+
+    const folders: FolderSources = {
+      scopes: [{ path: box.folderScope, scope: "folder" }],
+      trusted: (p) => p === box.folderScope,
+      enables: readEnables,
+      plugin: checkPlugin,
+    };
+    const [loaded] = await pluginKits(folders);
+    const kit = loaded!.kit;
+
+    expect(() => kit({})).not.toThrow();
+    expect(() => kit({ idPrefix: "ADR", defaultAuthor: "Jake" })).not.toThrow();
+    expect(() => kit({ idPrefix: "adr" })).toThrow(/uppercase/i);
+    expect(() => kit({ idPrefix: "A" })).toThrow(/uppercase/i);
+    expect(() => kit({ unknownKey: true })).toThrow(/unrecognized/i);
+  });
+});
+
+describe("examples/plugins/decision-log: end-to-end inside Teammates host", () => {
+  it("runs Archivist tools, brief context, superseding, fencing, and all five custom UI fills", async () => {
+    const box = makeSandbox();
+    await grantTrust(box.repo, []);
+
+    const packed = await packPlugin(box.pluginCopy, join(box.root, "out"));
     const added = await addPlugin(packed.file, {
-      workingRoot: repo,
+      workingRoot: box.repo,
       scope: "folder",
       principals: "single",
       allow: () => true,
     });
     expect(added).toMatchObject({ added: true, name: "decision-log" });
 
-    const folderScope = join(repo, ".flow-state");
     const folders: FolderSources = {
-      scopes: [{ path: folderScope, scope: "folder" }],
-      trusted: (path) => path === folderScope,
+      scopes: [{ path: box.folderScope, scope: "folder" }],
+      trusted: (path) => path === box.folderScope,
       enables: readEnables,
       plugin: checkPlugin,
     };
@@ -90,54 +211,72 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
     expect(loaded.map((k) => k.name)).toEqual(["decision-log"]);
     const pluginKit = loaded[0]!.kit({ idPrefix: "ADR", defaultAuthor: "Jake" }) as KitInstance;
 
-    const seenTools: string[][] = [];
-    const seenPrompts: string[] = [];
+    const observed: ObservedCall[] = [];
     const resolver = scriptedModel(
       [
-        // Turn 1, step 1: Archivist calls recordDecision.
+        // Turn 1 (Archivist): recordDecision with >8 mixed-case/duplicate tags to prove normalization + cap.
         {
           finishReason: "tool-calls",
           toolCalls: [
             {
-              toolCallId: "tc-1",
+              toolCallId: "tc-record",
               toolName: "recordDecision",
               args: {
                 title: "Use SQLite for local Teammates storage",
                 status: "proposed",
                 context: "Need zero-daemon local durability.",
                 decision: "Store state and schedules in local SQLite files.",
-                alternatives: ["Postgres — needs a daemon"],
+                alternatives: ["Postgres — needs a daemon", "  "],
                 consequences: "Single-machine writes only.",
-                tags: ["Architecture", "storage"],
+                tags: ["Architecture", "storage", "STORAGE", "local first", "t4", "t5", "t6", "t7", "t8", "t9-dropped"],
               },
             },
           ],
         },
-        // Turn 1, step 2: Archivist replies to the user.
         { text: "Logged ADR-001 as proposed.", finishReason: "stop" },
-        // Turn 2, step 1: Archivist lists decisions after a UI-side mutation.
+
+        // Turn 2 (Archivist): updateDecision on ADR-001 + missing ADR-999 + filtered listDecisions.
         {
           finishReason: "tool-calls",
           toolCalls: [
             {
-              toolCallId: "tc-2",
+              toolCallId: "tc-update-ok",
+              toolName: "updateDecision",
+              args: {
+                id: "adr-001",
+                consequences: "Single-machine writes only; easy backup via single file.",
+                tags: ["architecture", "storage"],
+              },
+            },
+            {
+              toolCallId: "tc-update-missing",
+              toolName: "updateDecision",
+              args: { id: "ADR-999", status: "accepted" },
+            },
+            {
+              toolCallId: "tc-list-filtered",
               toolName: "listDecisions",
-              args: { status: "accepted" },
+              args: { status: "proposed", tag: "storage", query: "daemon" },
             },
           ],
         },
-        { text: "ADR-001 is now accepted.", finishReason: "stop" },
+        { text: "Updated ADR-001 and confirmed ADR-999 does not exist.", finishReason: "stop" },
+
+        // Turn 3 (Archivist): verifies `brief` context sees UI-side acceptance of ADR-001.
+        { text: "ADR-001 is accepted.", finishReason: "stop" },
+
+        // Turn 4 (built-in Writer): verifies built-in workers are fenced from plugin tools & brief context.
+        { text: "Writer reply.", finishReason: "stop" },
       ],
-      seenTools,
-      seenPrompts,
+      observed,
     );
 
     const flowState = await openTeammates({
-      store: join(root, "teammates.sqlite"),
+      store: join(box.root, "teammates.sqlite"),
       model: "openai/gpt-6-luna",
       userId: "alice",
-      workdir: repo,
-      runsRoot: join(root, "runs"),
+      workdir: box.repo,
+      runsRoot: join(box.root, "runs"),
       scriptedHarnessStepMs: 50,
       modelResolver: resolver,
       folders,
@@ -149,7 +288,7 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
     const client = createClient({ userId: "alice", baseUrl: "", fetcher: (input, init) => loopback(input, init) });
     const workforce = createWorkforceClient(client);
 
-    // 2. Worker joined the roster with expected metadata.
+    // 1. Worker joined the roster with expected metadata.
     const roster = await workforce.roster();
     const archivist = roster.find((w) => w.id === "archivist");
     expect(archivist).toMatchObject({
@@ -158,8 +297,7 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
       settings: { icon: "tally", color: "iris" },
     });
 
-    // 3. All five custom UI slots built cleanly with zero errors and serve JS + CSS.
-    type ListedFill = { key: string; title?: string; fields?: Record<string, unknown>; url?: string; css?: string; error?: string };
+    // 2. All five custom UI slots built cleanly and serve valid JS + CSS without forbidden host imports.
     const fillsView = viewRef("app-ui", "fills");
     const tabs = (await client.view(fillsView, { slot: "teammates.tabs" } as never)).value as ListedFill[];
     const tabItems = (await client.view(fillsView, { slot: "teammates.tabItems" } as never)).value as ListedFill[];
@@ -168,8 +306,6 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
     const decisionsTab = tabs.find((f) => f.key === "decisions");
     expect(decisionsTab).toMatchObject({ key: "decisions", title: "Decisions", fields: { order: 15 } });
     expect(decisionsTab?.error).toBeUndefined();
-    expect(decisionsTab?.url).toBeTruthy();
-    expect(decisionsTab?.css).toBeTruthy();
 
     expect(tabItems.map((f) => ({ key: f.key, opens: f.fields?.opens, err: f.error }))).toEqual([
       { key: "decisions/ledger", opens: "decision-log/ledger", err: undefined },
@@ -180,7 +316,6 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
       { key: "decision-log/proposed", title: "Proposed Decisions", err: undefined },
     ]);
 
-    // Verify built browser bundle & CSS actually serve and only reference allowed host libraries.
     for (const fill of [decisionsTab!, ...tabItems, ...sheets]) {
       const jsRes = await loopback(`${fill.url!}&userId=alice`);
       expect(jsRes.status).toBe(200);
@@ -192,16 +327,13 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
       expect(await cssRes.text()).toContain(".dl-sheet");
     }
 
-    // 4. Archivist turn invokes recordDecision tool -> immediately visible in decision-log.list view.
+    // 3. Turn 1: Archivist gets repo + plugin tools and records ADR-001 with normalized/capped tags.
     const session = await workforce.ensureWorkerSession({ worker: "archivist" });
     const archivistFlow = client.flow(session.flowId ?? session.flowKind);
     const { requestId: turn1Id } = await workforce.send(session.id, "Log our SQLite decision");
-    const turn1Result = await archivistFlow.request(turn1Id).result();
-    expect(turn1Result.error, JSON.stringify({ turn1Result, seenCount: seenTools.length, firstTools: seenTools[0] })).toBeUndefined();
-    expect(turn1Result.status).toBe("completed");
+    expect((await archivistFlow.request(turn1Id).result()).status).toBe("completed");
 
-    // Archivist got both repo inspection tools and our 3 decision-log tools.
-    expect(seenTools[0]).toEqual(
+    expect(observed[0]?.tools).toEqual(
       expect.arrayContaining([
         "globProjectSource",
         "readProjectSource",
@@ -212,31 +344,55 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
       ]),
     );
 
-    type DecisionLogView = { prefix: string; defaultAuthor: string; counts: Record<string, number>; decisions: Array<Record<string, unknown>> };
     const listView = viewRef("decision-log", "list");
-    const afterTool = (await client.view(listView, {} as never)).value as DecisionLogView;
-    expect(afterTool.prefix).toBe("ADR");
-    expect(afterTool.defaultAuthor).toBe("Jake");
-    expect(afterTool.counts).toEqual({ total: 1, proposed: 1, accepted: 0, superseded: 0, rejected: 0 });
-    expect(afterTool.decisions[0]).toMatchObject({
+    const afterRecord = (await client.view(listView, {} as never)).value as DecisionLogView;
+    expect(afterRecord.prefix).toBe("ADR");
+    expect(afterRecord.defaultAuthor).toBe("Jake");
+    expect(afterRecord.counts).toEqual({ total: 1, proposed: 1, accepted: 0, superseded: 0, rejected: 0 });
+    expect(afterRecord.decisions[0]).toMatchObject({
       id: "ADR-001",
-      title: "Use SQLite for local Teammates storage",
       status: "proposed",
       decidedBy: "Jake",
-      tags: ["architecture", "storage"],
+      alternatives: ["Postgres — needs a daemon"],
+      tags: ["architecture", "storage", "local-first", "t4", "t5", "t6", "t7", "t8"],
     });
 
-    // 5. Custom UI sheet actions mutate the exact same shared ledger (accept, supersede, remove).
+    // 4. Turn 2: updateDecision (found + not found) and listDecisions (status + tag + query filters).
+    const { requestId: turn2Id } = await workforce.send(session.id, "Update ADR-001 and search");
+    expect((await archivistFlow.request(turn2Id).result()).status).toBe("completed");
+
+    // Step 2 of turn 2 received the tool outputs in its prompt.
+    const turn2ToolReplyPrompt = observed[3]!.prompt;
+    expect(turn2ToolReplyPrompt).toContain('"found":false');
+    expect(turn2ToolReplyPrompt).toContain("easy backup via single file");
+
+    const afterToolUpdate = (await client.view(listView, {} as never)).value as DecisionLogView;
+    expect(afterToolUpdate.decisions[0]?.tags).toEqual(["architecture", "storage"]);
+    expect(afterToolUpdate.decisions[0]?.consequences).toContain("easy backup via single file");
+
+    // 5. UI action accepts ADR-001 -> Archivist's next turn sees it under accepted in `brief` context.
     const dlFlow = client.flow("decision-log");
     const acceptRes = await (await dlFlow.send("update", { id: "ADR-001", status: "accepted" }, { sessionId: "ui-1" })).result();
     expect(acceptRes.status).toBe("completed");
 
-    // Archivist's next turn sees ADR-001 as accepted in its `brief` capability context!
-    const { requestId: turn2Id } = await workforce.send(session.id, "What is accepted?");
-    expect((await archivistFlow.request(turn2Id).result()).status).toBe("completed");
-    expect(seenPrompts.some((p) => p.includes("ADR-001: Use SQLite for local Teammates storage"))).toBe(true);
+    const { requestId: turn3Id } = await workforce.send(session.id, "What is accepted?");
+    expect((await archivistFlow.request(turn3Id).result()).status).toBe("completed");
+    const turn3Prompt = observed[4]!.prompt;
+    expect(turn3Prompt).toContain("Recent accepted decisions:");
+    expect(turn3Prompt).toContain("ADR-001: Use SQLite for local Teammates storage [architecture, storage]");
 
-    // Recording a superseding decision automatically marks ADR-001 superseded and links both.
+    // 6. Built-in Writer worker is fenced: no decision-log tools and no brief context leaked.
+    const writerSession = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
+    const writerFlow = client.flow(writerSession.flowId ?? writerSession.flowKind);
+    const { requestId: writerTurnId } = await workforce.send(writerSession.id, "Draft a note");
+    expect((await writerFlow.request(writerTurnId).result()).status).toBe("completed");
+    const writerCall = observed[5]!;
+    expect(writerCall.tools).not.toContain("recordDecision");
+    expect(writerCall.tools).not.toContain("updateDecision");
+    expect(writerCall.tools).not.toContain("listDecisions");
+    expect(writerCall.prompt).not.toContain("ADR-001: Use SQLite for local Teammates storage");
+
+    // 7. Superseding (case-insensitive ID + non-existent supersedesId) and remove (existing + missing).
     const supersedeRes = await (
       await dlFlow.send(
         "record",
@@ -244,22 +400,114 @@ describe("examples/plugins/decision-log plugin inside Teammates", () => {
           title: "Add Postgres option for multi-user servers",
           status: "accepted",
           decision: "Keep SQLite for local desktop and use Postgres for multi-user servers.",
-          supersedesId: "ADR-001",
+          supersedesId: "adr-001",
         },
         { sessionId: "ui-2" },
       )
     ).result();
     expect(supersedeRes.status).toBe("completed");
+    expect(supersedeRes.output).toMatchObject({ supersededId: "ADR-001" });
+
+    const orphanSupersedeRes = await (
+      await dlFlow.send(
+        "record",
+        {
+          title: "Document external ADR reference",
+          status: "proposed",
+          decision: "Keep external reference string even if not in local log.",
+          supersedesId: "EXT-404",
+        },
+        { sessionId: "ui-3" },
+      )
+    ).result();
+    expect(orphanSupersedeRes.status).toBe("completed");
+    expect(orphanSupersedeRes.output).toMatchObject({ supersededId: null });
 
     const afterSupersede = (await client.view(listView, {} as never)).value as DecisionLogView;
-    expect(afterSupersede.counts).toEqual({ total: 2, proposed: 0, accepted: 1, superseded: 1, rejected: 0 });
+    expect(afterSupersede.counts).toEqual({ total: 3, proposed: 1, accepted: 1, superseded: 1, rejected: 0 });
     expect(afterSupersede.decisions.find((d) => d.id === "ADR-001")).toMatchObject({
       status: "superseded",
       supersededById: "ADR-002",
     });
+    expect(afterSupersede.decisions.find((d) => d.id === "ADR-002")).toMatchObject({
+      supersedesId: "ADR-001",
+    });
 
-    const removeRes = await (await dlFlow.send("remove", { id: "ADR-001" }, { sessionId: "ui-3" })).result();
-    expect(removeRes.status).toBe("completed");
-    expect(((await client.view(listView, {} as never)).value as DecisionLogView).counts.total).toBe(1);
+    const removeOk = await (await dlFlow.send("remove", { id: "adr-001" }, { sessionId: "ui-4" })).result();
+    expect(removeOk.output).toEqual({ removed: true });
+    const removeMissing = await (await dlFlow.send("remove", { id: "ADR-999" }, { sessionId: "ui-5" })).result();
+    expect(removeMissing.output).toEqual({ removed: false });
+    expect(((await client.view(listView, {} as never)).value as DecisionLogView).counts.total).toBe(2);
+  });
+
+  it("isolates decision ledgers per user (multi-tenant user scope)", async () => {
+    const box = makeSandbox();
+    await grantTrust(box.repo, []);
+
+    const packed = await packPlugin(box.pluginCopy, join(box.root, "out"));
+    await addPlugin(packed.file, { workingRoot: box.repo, scope: "folder", principals: "single", allow: () => true });
+
+    const folders: FolderSources = {
+      scopes: [{ path: box.folderScope, scope: "folder" }],
+      trusted: (path) => path === box.folderScope,
+      enables: readEnables,
+      plugin: checkPlugin,
+    };
+    const [loaded] = await pluginKits(folders);
+    const pluginKit = loaded!.kit({}) as KitInstance;
+
+    const observed: ObservedCall[] = [];
+    const flowState = await openTeammates({
+      store: join(box.root, "teammates.sqlite"),
+      model: "openai/gpt-6-luna",
+      userId: "alice",
+      user: (context) => context.request?.headers.get("x-test-user") ?? "alice",
+      workdir: box.repo,
+      runsRoot: join(box.root, "runs"),
+      scriptedHarnessStepMs: 50,
+      modelResolver: scriptedModel([{ text: "No decisions.", finishReason: "stop" }], observed),
+      folders,
+      kits: [pluginKit],
+    });
+    cleanups.push(async () => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
+
+    const loopback = createInProcessFetch(flowState as never) as unknown as typeof fetch;
+    const asUser = (userId: string) =>
+      createClient({
+        userId,
+        baseUrl: "",
+        fetcher: (input, init) => {
+          const headers = new Headers(init?.headers);
+          headers.set("x-test-user", userId);
+          return loopback(input, { ...init, headers });
+        },
+      });
+
+    const alice = asUser("alice");
+    const bob = asUser("bob");
+    const listView = viewRef("decision-log", "list");
+
+    // Alice records a decision using the default prefix ("DEC") and default author ("Team").
+    const res = await (
+      await alice.flow("decision-log").send(
+        "record",
+        { title: "Alice private roadmap call", status: "accepted", decision: "Ship v2 in Q3." },
+        { sessionId: "alice-ui-1" },
+      )
+    ).result();
+    expect(res.status).toBe("completed");
+    expect(res.output).toMatchObject({ decision: { id: "DEC-001", decidedBy: "Team" } });
+
+    // Alice sees DEC-001; Bob's view and Bob's Archivist turn see an empty log.
+    expect(((await alice.view(listView, {} as never)).value as DecisionLogView).counts.total).toBe(1);
+    expect(((await bob.view(listView, {} as never)).value as DecisionLogView).counts.total).toBe(0);
+
+    const bobWorkforce = createWorkforceClient(bob);
+    const bobSession = await bobWorkforce.ensureWorkerSession({ worker: "archivist" });
+    const bobArchivist = bob.flow(bobSession.flowId ?? bobSession.flowKind);
+    const { requestId } = await bobWorkforce.send(bobSession.id, "What decisions exist?");
+    expect((await bobArchivist.request(requestId).result()).status).toBe("completed");
+    expect(observed[0]!.prompt).toContain("Decision Log: empty");
+    expect(observed[0]!.prompt).not.toContain("Alice private roadmap call");
   });
 });
