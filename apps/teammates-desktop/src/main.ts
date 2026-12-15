@@ -23,7 +23,8 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { GOAL_CONTROL } from "./control.ts";
 import { DEFAULT_FOLDER } from "./default-folder.ts";
-import { isPack, PACK_EXTENSION, packName, packOfDrop, packsInArgv } from "./packs.ts";
+import { willNavigate } from "./navigation.ts";
+import { PACK_EXTENSION, packName, packPath, packsInArgv } from "./packs.ts";
 import { platformDecisions } from "./platform.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
 import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
@@ -89,7 +90,7 @@ const packs: string[] = [];
 // A pack opened from the OS: macOS hands it here (before the app is ready, too), the others in argv.
 app.on("open-file", (event, path) => {
   event.preventDefault();
-  if (isPack(path)) openPack(path);
+  openPack(path);
 });
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -171,17 +172,8 @@ function guard(target: BrowserWindow): void {
   const outside = (url: string) => {
     if (/^https?:/.test(url)) void shell.openExternal(url);
   };
-  target.webContents.on("will-navigate", (event, url) => {
-    // A pack dropped on the window: the drop would open it as a page.
-    const dropped = packOfDrop(url);
-    if (dropped !== undefined) {
-      event.preventDefault();
-      return openPack(dropped);
-    }
-    if (allowed(url)) return;
-    event.preventDefault();
-    outside(url);
-  });
+  // A file is never loaded; a pack dropped on the window is opened as a pack instead.
+  target.webContents.on("will-navigate", (event, url) => willNavigate(event, url, { allowed, pack: openPack, outside }));
   target.webContents.on("will-redirect", (event, url) => {
     if (!allowed(url)) event.preventDefault();
   });
@@ -235,8 +227,9 @@ async function runServer(): Promise<void> {
 
 // --- Plugin packs ----------------------------------------------------------------------------------
 
-/** Take a pack the person opened or dropped: it goes to the page once the page is up. */
+/** Take a pack the person opened or dropped: it goes to the page once the page is up. Every way in comes here. */
 function openPack(path: string): void {
+  if (packPath(path) === undefined) return;
   packs.push(path);
   if (app.isReady()) showWindow();
   sendPacks();
@@ -272,7 +265,7 @@ function sendPacks(): void {
 
 async function pickPack(): Promise<void> {
   const picked = await dialog.showOpenDialog({ title: "Install a plugin", properties: ["openFile"], filters: [{ name: "Plugin pack", extensions: [PACK_EXTENSION.split(".").pop()!] }] });
-  for (const path of picked.filePaths) if (isPack(path)) openPack(path);
+  for (const path of picked.filePaths) openPack(path);
 }
 
 // --- First run -------------------------------------------------------------------------------------
