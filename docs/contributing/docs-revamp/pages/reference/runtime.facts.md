@@ -262,7 +262,7 @@ it a no-op reserved slot (`sa:19-21`); the resolver and the test show it backs a
 docs list `blobs`, `queue` and `scheduler` as reserved no-ops (`rt:99-102`, `su:78`, `api:100`); see section 20.
 
 An adapter that declares a slot it was not asked to fill is fine; a profile slot whose adapter does not declare that
-mixin throws at start (3). `rs:76-85`.
+capability throws at start (3). `rs:76-85`.
 
 Adapters, and the slots each declares (the factory names and their packages are R-16's; listed so the slot rule can
 be checked):
