@@ -16,6 +16,7 @@ import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { freePort, REPO_ROOT, repoPath, sleep, waitFor } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
+import { ask as askWorker, assistantText } from "../../lib/teammates-turn.mts";
 import { baseImage, buildImage, docker, dockerAnswers, Machine, removeRunArtifacts, RUN_LABEL, type Ran } from "./machine.mts";
 import { startStubModel, stubAnswer } from "./stub-model.mts";
 
@@ -79,23 +80,7 @@ const settingsView = async (origin: string) => (((await createClient({ userId: U
 const roster = async (origin: string) => (await createWorkforceClient(createClient({ userId: USER, baseUrl: origin })).roster()).map((entry) => (entry as { id: string }).id);
 
 /** Say `line` to the lead and wait for its turn to end: the assistant text the conversation then holds after it. */
-async function ask(origin: string, line: string): Promise<string> {
-  const fsd = createClient({ userId: USER, baseUrl: origin });
-  const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: LEAD });
-  const before = (await assistantText(fsd, session.id)).length;
-  const sent = await fsd.flow(session.flowId ?? session.flowKind).send("respond", { message: line }, { sessionId: session.id });
-  await sent.wait();
-  return (await assistantText(fsd, session.id)).slice(before);
-}
-
-type Fsd = ReturnType<typeof createClient>;
-async function assistantText(fsd: Fsd, sessionId: string): Promise<string> {
-  const page = (await fsd.sessions.state(sessionId, { includeItems: true, limit: 500 })) as { items?: { type: string; role?: string; content?: { text?: string }[] }[] };
-  return (page.items ?? [])
-    .filter((item) => item.type === "message" && item.role === "assistant")
-    .map((item) => (item.content ?? []).map((part) => part.text ?? "").join(""))
-    .join("\n");
-}
+const ask = (origin: string, line: string) => askWorker(origin, line, { userId: USER, worker: LEAD });
 
 /** Everything the lead's conversation has said so far. */
 async function leadSaid(origin: string): Promise<string> {

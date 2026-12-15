@@ -69,12 +69,13 @@ async function drawn(ui: React.ReactElement, { launch = {} }: { launch?: Record<
   const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;
   const connection = { basePath: "", fetcher: ((input, init) => loopback(input, init)) as typeof fetch };
   const client = createClient({ userId: "you", baseUrl: "", fetcher: connection.fetcher });
-  render(
+  const within = (next: React.ReactElement) => (
     <AppProvider client={client} connection={connection} pollIntervalMs={100}>
-      {ui}
-    </AppProvider>,
+      {next}
+    </AppProvider>
   );
-  return { root };
+  const view = render(within(ui));
+  return { root, rerender: (next: React.ReactElement) => view.rerender(within(next)) };
 }
 
 describe("the Settings screen", () => {
@@ -220,6 +221,51 @@ describe("the Settings screen", () => {
       expect(plugins.querySelector("[data-plugin-problem]")?.textContent).not.toMatch(/abort/i);
       expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
     } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  // The desktop's Plugins menu opens `?screen=settings&plugins=open`: Settings with its Plugins section
+  // brought into view once (the view's polls and any re-render leave the person's scrolling alone),
+  // nothing previewed, and the request off the address so a reload doesn't scroll again.
+  it("opened with plugins=open, brings the Plugins section into view once, requests no preview, and forgets the request", async () => {
+    const scrolled: Element[] = [];
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this);
+    });
+    window.history.replaceState(null, "", "/?screen=settings&plugins=open");
+    try {
+      const { root, rerender } = await drawn(<SettingsScreen />);
+      const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+      await waitFor(() => expect(scrolled).toContain(plugins), LOAD);
+      rerender(<SettingsScreen />);
+      rerender(<SettingsScreen />);
+      // A later settings update, a saved setting and the view's refresh after it, doesn't scroll either.
+      fireEvent.change(await screen.findByLabelText("Team name", undefined, LOAD), { target: { value: "Acme" } });
+      fireEvent.click(within(screen.getByRole("form", { name: "Team" })).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(savedSettings(root).name).toBe("Acme"), LOAD);
+      await screen.findByText(/Settings changed since this server started/, undefined, LOAD);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+      expect(scrolled).toEqual([plugins]);
+      expect(plugins.querySelector("[data-plugin-problem]")).toBeNull();
+      expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
+      expect(new URLSearchParams(window.location.search).get("screen")).toBe("settings");
+    } finally {
+      scrollIntoView.mockRestore();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("opened with plugins=preview, opens the preview without scrolling", async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    window.history.replaceState(null, "", "/?screen=settings&plugins=preview");
+    try {
+      await drawn(<SettingsScreen />);
+      const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+      await waitFor(() => expect(plugins.querySelector("[data-plugin-problem]")).not.toBeNull(), LOAD);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      scrollIntoView.mockRestore();
       window.history.replaceState(null, "", "/");
     }
   });

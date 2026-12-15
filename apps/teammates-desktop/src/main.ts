@@ -26,6 +26,7 @@ import { DEFAULT_FOLDER } from "./default-folder.ts";
 import { willNavigate } from "./navigation.ts";
 import { PACK_EXTENSION, packName, packPath, packsInArgv, picked } from "./packs.ts";
 import { platformDecisions } from "./platform.ts";
+import { pluginsAddress, restartRequest } from "./menu.ts";
 import { nodeFirstOnPath, serverCommand } from "./server-command.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
 import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
@@ -235,14 +236,7 @@ function openPack(path: string): void {
  */
 function sendPacks(): void {
   const target = window;
-  if (packs.length === 0 || target === undefined || pageOrigin === undefined || target.webContents.isLoading()) return;
-  let origin: string | undefined;
-  try {
-    origin = new URL(target.webContents.getURL()).origin;
-  } catch {
-    origin = undefined;
-  }
-  if (origin !== pageOrigin) return;
+  if (packs.length === 0 || target === undefined || target.webContents.isLoading() || reportedPageOrigin(target) === undefined) return;
   for (const path of packs.splice(0)) {
     const name = packName(path);
     try {
@@ -328,6 +322,39 @@ function registerShell(): void {
 
 // --- The menu --------------------------------------------------------------------------------------
 
+/** The menu's Plugins: the reported page, at Settings' Plugins section. Nothing while no page is up. */
+function openPlugins(): void {
+  const target = window;
+  if (target === undefined || reportedPageOrigin(target) === undefined) return;
+  showWindow();
+  void target.loadURL(pluginsAddress(target.webContents.getURL()));
+}
+
+/** The reported page's origin while `target` shows that page; `undefined` on any other page, or before one is reported. */
+function reportedPageOrigin(target: BrowserWindow): string | undefined {
+  if (pageOrigin === undefined) return undefined;
+  try {
+    return new URL(target.webContents.getURL()).origin === pageOrigin ? pageOrigin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The menu's Restart: the app's own restart, asked of the server the window shows. Nothing while none is up. */
+async function restartTeammates(): Promise<void> {
+  const secret = granted;
+  if (secret === undefined) return;
+  const { url, init } = restartRequest(secret.origin, secret.secret);
+  try {
+    const answer = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+    if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+  } catch (error) {
+    const target = window;
+    const message = { type: "warning" as const, message: "Teammates didn't restart.", detail: errorText(error) };
+    void (target === undefined ? dialog.showMessageBox(message) : dialog.showMessageBox(target, message));
+  }
+}
+
 function menu(): MenuItemConstructorOptions[] {
   return [
     ...(process.platform === "darwin" ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
@@ -335,6 +362,9 @@ function menu(): MenuItemConstructorOptions[] {
       label: "File",
       submenu: [
         { label: "Install Plugin…", accelerator: "CmdOrCtrl+O", click: () => void pickPack() },
+        { label: "Plugins", click: () => openPlugins() },
+        { type: "separator" },
+        { label: "Restart Teammates", click: () => void restartTeammates() },
         { type: "separator" },
         { label: "Open Team Folder", click: () => void shell.openPath(folder ?? step.folder) },
         { label: "Show Logs", click: () => void shell.openPath(existsSync(logFile()) ? logFile() : app.getPath("logs")) },
