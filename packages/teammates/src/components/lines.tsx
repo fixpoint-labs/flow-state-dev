@@ -464,15 +464,15 @@ function CurrentApprovalLine({ item, line }: { item: SuspensionItem; line?: Item
 function QuestionLine({ item }: { item: SuspensionItem }) {
   const { who, canAnswer } = useLineContext();
   if (canAnswer !== true) return null;
-  const asker = who ?? "The agent";
+  const worker = who ?? "The agent";
   const answerable = item.allow?.includes("submit") === true;
   return (
-    <section aria-label={`${asker} asks`} data-line="question">
+    <section aria-label={`${worker} asks`} data-line="question">
       {answerable ? (
         <SuspensionCard item={item} />
       ) : (
         <p role="alert" className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">
-          {asker} asked “{item.title ?? item.message}”, but the question came with no way to send an answer, so it can't be answered here. Stop the turn to move on.
+          {worker} asked “{item.title ?? item.message}”, but the question came with no way to send an answer, so it can't be answered here. Stop the turn to move on.
         </p>
       )}
     </section>
