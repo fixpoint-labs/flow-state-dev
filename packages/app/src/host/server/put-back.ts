@@ -19,11 +19,11 @@
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DATA_DIR, flowStateDataPath, PLUGINS_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { readPluginTree } from "@flow-state-dev/engine/folder";
 import { realOrResolved } from "../../real-path";
 import { resolveScopes } from "../../scopes";
 import { readSettingsText, replaceSettingsText, settingsFileIsLink } from "../../settings";
@@ -141,7 +141,7 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
           enables,
           allowFile,
           async (scopePath, name, enable) => {
-            const outcome = await treeOutcome(join(scopePath, PLUGINS_DIR, name), enable);
+            const outcome = await treeOutcome(join(scopePath, PLUGINS_DIR, name), enable, scopeOf.get(scopePath) === "folder" ? dirname(scopePath) : undefined);
             if (outcome !== "kept") plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome });
             return outcome === "kept";
           },
@@ -165,11 +165,15 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
   };
 }
 
-/** Whether a copied enable still fits its tree: `kept`, `replaced` (other files) or `removed` (none). */
-async function treeOutcome(path: string, enable: { readonly hash: string }): Promise<"kept" | "replaced" | "removed"> {
+/**
+ * Whether a copied enable still fits its tree: `kept`, `replaced` (other files) or `removed` (none).
+ * Hashed as the gate hashes it, with the working-root files it names (`workingRoot`, the folder
+ * scope's own folder; absent in the user scope).
+ */
+async function treeOutcome(path: string, enable: { readonly hash: string }, workingRoot: string | undefined): Promise<"kept" | "replaced" | "removed"> {
   if (!existsSync(path)) return "removed";
   try {
-    return (await treeHash(path)) === enable.hash ? "kept" : "replaced";
+    return (await readPluginTree(path, workingRoot === undefined ? {} : { workingRoot })).hash === enable.hash ? "kept" : "replaced";
   } catch {
     // A tree that can't be read (a link in it, say) is never enabled.
     return "replaced";

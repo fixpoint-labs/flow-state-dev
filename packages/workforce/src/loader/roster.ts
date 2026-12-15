@@ -5,8 +5,9 @@
  * walk from every folder in scope. What is left is putting the fills back
  * together: each worker gets the skills, packages and team instructions its
  * folder reaches, matched by path in the root its `WORKER.md` came from, and
- * the documents and references are checked against each other. This walks
- * nothing.
+ * the documents and references are checked against each other. A plugin that
+ * hires no worker lends its org skills to every worker (library skills), so a
+ * skills-only plugin reaches someone. This walks nothing.
  *
  * Pure: no `node:fs`.
  */
@@ -21,6 +22,7 @@ import { teamKey, type TeamEntry } from "./read-team";
 import type { SkillFileEntry } from "./read-skill";
 import type { WorkerEntry } from "./read-worker";
 import { REFERENCES_FOLDER, RESOURCES_FOLDER, WORKERS_LEVEL, siblingFolderPath } from "./resource-convention";
+import { pluginOfRoot } from "./tree-path";
 
 /** What the workforce kit's convention slots hold once merged. */
 export interface WorkforceFills {
@@ -49,7 +51,7 @@ export interface WorkforceRoster {
  *
  * @throws When the fills do not make one roster, every problem named: a skill
  *   folder that does not parse, one skill name reaching a worker from two
- *   levels, anything under a worker folder that has no `WORKER.md`, and a
+ *   levels (a library skill included), anything under a worker folder that has no `WORKER.md`, and a
  *   `resources/` and a `references/` file at one level claiming one ref.
  */
 export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
@@ -63,9 +65,13 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
     folder.files.push({ path: file.path, content: file.content });
     folders.set(key, folder);
   }
+  // A plugin that hires no worker: its org skills are every worker's (library skills).
+  const hiring = new Set(Object.values(fills.workers).map((entry) => entry.root));
+  const libraryRoots = new Set([...folders.values()].filter(({ root, level }) => level === "org" && pluginOfRoot(root) !== undefined && !hiring.has(root)).map(({ root }) => root));
   const skillsAt = new Map<string, { skill: InitialSkill; at: string }[]>();
   for (const { root, level, skill, files } of folders.values()) {
-    const at = `${level}/skills/${skill}`;
+    // A library skill is named with its plugin, so a clash with a worker's own names both copies apart.
+    const at = `${libraryRoots.has(root) ? `plugin "${pluginOfRoot(root)}"'s ` : ""}${level}/skills/${skill}`;
     try {
       const key = `${root}\0${level}`;
       skillsAt.set(key, [...(skillsAt.get(key) ?? []), { skill: skillFromFiles(skill, files), at }]);
@@ -80,10 +86,11 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
     const { team, name } = parseDeclaredWorkerId(worker.id)!;
     const own = team === undefined ? `org/${WORKERS_LEVEL}/${name}` : `teams/${team}/${WORKERS_LEVEL}/${name}`;
     const levels = team === undefined ? ["org", own] : ["org", `teams/${team}`, own];
-    // Org first, then its team, then its own folder; a name seen twice is left out, every copy named.
+    // Org first, then its team, then its own folder, then the library; a name seen twice is left out, every copy named.
     const byName = new Map<string, { skill: InitialSkill; at: string }[]>();
-    for (const level of levels) {
-      for (const found of skillsAt.get(`${root}\0${level}`) ?? []) byName.set(found.skill.name, [...(byName.get(found.skill.name) ?? []), found]);
+    const reached = [...levels.map((level) => `${root}\0${level}`), ...[...libraryRoots].sort().map((library) => `${library}\0org`)];
+    for (const key of reached) {
+      for (const found of skillsAt.get(key) ?? []) byName.set(found.skill.name, [...(byName.get(found.skill.name) ?? []), found]);
     }
     const skills: InitialSkill[] = [];
     for (const [skillName, found] of byName) {

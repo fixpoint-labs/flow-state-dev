@@ -69,6 +69,11 @@ function changeTitle(change: PluginChange): string {
   return `Remove ${change.name} (${change.scope}): its files are deleted`;
 }
 
+/** A shown tree's files as change lines: the plugin's own, then each working-root file it reads, marked as the folder's. */
+function shownFiles(shown: { readonly files: readonly string[]; readonly workingRootFiles: readonly string[] }): PluginChangeFile[] {
+  return [...shown.files, ...shown.workingRootFiles.map((file) => `this folder: ${file}`)].map((path) => ({ path, added: null, removed: null }));
+}
+
 /** One file's line: its path, what happens to it, and its line counts when counted. */
 function fileLine(file: PluginChangeFile, kind: PluginChange["kind"]): ReactNode {
   const counts = file.added === null || file.removed === null ? "" : ` +${file.added} −${file.removed}`;
@@ -226,7 +231,7 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
       hash: shown.hash,
       source: shown.source,
       ...(shown.replaces.folder === undefined ? {} : { replaces: shown.replaces.folder }),
-      files: shown.files.map((path) => ({ path, added: null, removed: null })),
+      files: shownFiles(shown),
     };
     setBatch((before) => [...before.filter((change) => change.kind !== "install"), install]);
   };
@@ -294,7 +299,7 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
     return busyWhile(async () => {
       // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
       const shown = await turnOn(named);
-      queue({ kind: "on", ...named, hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) });
+      queue({ kind: "on", ...named, hash: shown.hash, files: shownFiles(shown) });
     });
   };
 

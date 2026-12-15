@@ -62,7 +62,8 @@
   "license": "MIT",
   "files": [
     "dist",
-    "!dist/**/*.map"
+    "!dist/**/*.map",
+    "plugins"
   ],
   "publishConfig": {
     "access": "public",

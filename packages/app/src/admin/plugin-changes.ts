@@ -137,13 +137,14 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) return { ok: false, reason: NOTHING_STAGED };
   try {
-    const { files, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin");
+    // Previewed for the folder scope, where a plugin that reads working-root files is applied.
+    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin", { workingRoot: from.workingRoot });
     const replaces: { user?: string; folder?: string } = {};
     for (const { path, scope } of resolveScopes(from)) {
       const enabled = (await readEnables(path))[manifest.name];
       if (enabled !== undefined) replaces[scope] = enabled.hash;
     }
-    return { ok: true, name: manifest.name, version: manifest.version, files: [...files], hash, source: slot.source, replaces };
+    return { ok: true, name: manifest.name, version: manifest.version, files: [...files], workingRootFiles: [...workingRootFiles], hash, source: slot.source, replaces };
   } catch (error) {
     return { ok: false, reason: errorText(error) };
   }
@@ -192,11 +193,12 @@ function installed(from: ReadFrom, principals: Principals, scope: SettingsScope,
 export async function turnOn(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, hash: string | undefined): Promise<TurnOnAnswer> {
   const dir = installed(from, principals, scope, name);
   if (hash === undefined) {
-    const shown = await inspectPluginTree(dir, `"${name}"`);
+    const shown = await inspectPluginTree(dir, `"${name}"`, workingRootOf(from, scope));
     if (shown.manifest.name !== name) throw new Error(`plugins/${name}/plugin.json names "${shown.manifest.name}", not "${name}".`);
-    return { enabled: false, name, files: [...shown.files], hash: shown.hash };
+    return { enabled: false, name, files: [...shown.files], workingRootFiles: [...shown.workingRootFiles], hash: shown.hash };
   }
   let files: readonly string[] = [];
+  let workingRootFiles: readonly string[] = [];
   await addPlugin(
     { folder: dir, hash },
     {
@@ -206,11 +208,17 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
       allow: (shown) => {
         if (shown.name !== name) throw new Error(`plugins/${name}/plugin.json names "${shown.name}", not "${name}".`);
         files = shown.files;
+        workingRootFiles = shown.workingRootFiles;
         return true;
       },
     },
   );
-  return { enabled: true, name, files: [...files], hash };
+  return { enabled: true, name, files: [...files], workingRootFiles: [...workingRootFiles], hash };
+}
+
+/** The working root a plugin in `scope` reads named files of: the read's, in the folder scope only. */
+function workingRootOf(from: ReadFrom, scope: SettingsScope): { workingRoot: string | undefined } {
+  return { workingRoot: scope === "folder" ? from.workingRoot : undefined };
 }
 
 /** Drop plugin `name`'s enable in `scope`; its files stay. @throws Error as {@link installed} does. */
@@ -244,7 +252,7 @@ export async function exportPlugin(from: ReadFrom, principals: Principals, scope
   if (enabled === undefined) throw new PluginChangeRefused(`"${name}" isn't enabled in the ${scope} scope, so there is no enabled tree to export.`, 404);
   let shown;
   try {
-    shown = await inspectPluginTree(dir, `"${name}"`);
+    shown = await inspectPluginTree(dir, `"${name}"`, workingRootOf(from, scope));
   } catch (error) {
     throw new PluginChangeRefused(errorText(error), 409);
   }

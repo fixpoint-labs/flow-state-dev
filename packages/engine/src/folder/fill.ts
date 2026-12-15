@@ -13,6 +13,11 @@
  *   no `enables` or no `plugin`, no plugin is read. The gate reads each of its
  *   files once and keeps the bytes it hashed, and the walk fills the plugin
  *   from those bytes, so what fills is exactly what was hashed.
+ * - a plugin whose `plugin.json` names `workingRoot` paths (in a folder scope
+ *   only) takes in those files of the folder holding the `.flow-state/`, by
+ *   the allow-list `workingRootRefusal` keeps, read once into the same bytes
+ *   and under the same hash (`readPluginTree`), so a changed file stops the
+ *   plugin until it is enabled again. A path off the list refuses it, named.
  *
  * A scope whose folder is not a `.flow-state/` is an app's own folder (its
  * source tree, which holds `workforce/` beside everything else): it has no
@@ -50,7 +55,7 @@ import {
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { listFiles, readTree, type ReadTree } from "./tree";
+import { listFiles, PluginRefused, readPluginTree, type ReadTree } from "./tree";
 import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -495,12 +500,17 @@ async function pluginRoots(
     }
     // Hashed only once it could pass: a plugin that can't is never read. Its bytes are kept, so what fills is what was hashed.
     // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap.
+    // A plugin whose plugin.json names working-root paths takes them in here, under the same hash and cap: the folder holding this `.flow-state/`.
     const tooLarge = new Error("over the cap");
     let tree: ReadTree;
     try {
-      tree = await readTree(pluginPath, { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge });
+      tree = await readPluginTree(pluginPath, {
+        ...(scope.scope === "folder" ? { workingRoot: path.dirname(scope.path) } : {}),
+        cap: { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge },
+      });
     } catch (err) {
       if (err === tooLarge) refuse(`its files total more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
+      else if (err instanceof PluginRefused) refuse(err.message);
       else {
         const reason = `plugin "${name}": ${(err as Error).message}`;
         problems.push(reason);

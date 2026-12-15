@@ -19,8 +19,11 @@
  *    before it is checked out, or a staged tree copied; then `.git` and
  *    `node_modules` are dropped, as `pack` never ships them.
  * 4. **Inspect** the tree: no link, the limits, `plugin.json` reads and its host
- *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
- * 5. **Show** the tree and its hash (and the hash it replaces) to `allow`.
+ *    range holds, and a `kit/` carries its built `kit/bundle.mjs`. A `plugin.json`
+ *    that names `workingRoot` paths is added to the folder scope only, each path on
+ *    the gate's allow-list, and the named files of the working root are read and
+ *    hashed with the tree (`readPluginTree`, the gate's own read).
+ * 5. **Show** the tree, the working-root files, and the hash (and the hash it replaces) to `allow`.
  * 6. **On allow**, stage exactly the listed files, swap them in for `<scope>/plugins/<name>/` and record
  *    the hash, with where the tree came from; the copy it replaces is deleted only then, and put back
  *    if any of those steps fails.
@@ -33,14 +36,14 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
 import { DATA_DIR, PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { hashFiles } from "@flow-state-dev/engine/folder";
+import { readPluginTree } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpers, remoteCallConfig, withoutCredential } from "@flow-state-dev/workspace/internal";
 import { resolveScopes } from "../../scopes";
 import { enablePlugin, readEnables, resolveTrust } from "../../trust";
 import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
-import { NOT_PACKED, pluginFiles } from "./pack";
+import { NOT_PACKED, pluginFiles, refuseControls } from "./pack";
 
 /** The most files a plugin may hold; its bytes are capped by `PLUGIN_MAX_BYTES`. */
 const MAX_PLUGIN_FILES = 2000;
@@ -69,7 +72,9 @@ export interface PluginShown {
   readonly version: string;
   /** Every file in the tree, as the walk lists it. */
   readonly files: readonly string[];
-  /** The tree's hash: what is enabled. */
+  /** The working-root files its `plugin.json` names, by path from the working root: read and hashed with the tree, never copied. */
+  readonly workingRootFiles: readonly string[];
+  /** The hash of the tree and the working-root files: what is enabled. */
   readonly hash: string;
   /** Where it would land. */
   readonly path: string;
@@ -127,13 +132,13 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     } else {
       recorded = await fetchPluginTree(from, work, tree);
     }
-    const { files, hash, manifest } = await inspectPluginTree(tree, label);
+    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(tree, label, { workingRoot: scope === "folder" ? options.workingRoot : undefined });
     if (from === undefined && hash !== (source as StagedPlugin).hash) {
       throw new Error(`The staged tree changed since its preview: it hashes to ${hash} now, not ${(source as StagedPlugin).hash}. Preview it again.`);
     }
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
-    const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash, path, ...(enabled ? { replaces: enabled.hash } : {}) };
+    const shown: PluginShown = { name: manifest.name, version: manifest.version, files, workingRootFiles, hash, path, ...(enabled ? { replaces: enabled.hash } : {}) };
     if (!(await options.allow(shown))) return { added: false };
     // FIX-3237: the new tree is staged, swapped in by rename, and enabled before the old copy is deleted;
     // a failure at any step puts the old copy back, so the plugin that was there keeps working.
@@ -203,20 +208,37 @@ export async function fetchPluginTree(from: PluginSource, work: string, tree: st
  * and the hash is of exactly the files installed; `plugin.json` read and its host range held; a
  * `kit/` carrying its bundle. `label` names the tree in each refusal.
  *
+ * The hash is the gate's (`readPluginTree`): with `workingRoot` in `plugin.json`, it covers the
+ * named files of `at.workingRoot` too, under the same cap, each path on the gate's allow-list.
+ *
+ * @param at.workingRoot The folder whose `.flow-state/` the plugin is for; `undefined` for the
+ *   user scope, which refuses a plugin that names working-root paths.
  * @throws Error naming the rule the tree breaks.
  */
-export async function inspectPluginTree(tree: string, label: string): Promise<{ files: readonly string[]; hash: string; manifest: PluginManifest }> {
+export async function inspectPluginTree(
+  tree: string,
+  label: string,
+  at: { readonly workingRoot: string | undefined },
+): Promise<{ files: readonly string[]; workingRootFiles: readonly string[]; hash: string; manifest: PluginManifest }> {
   const files = await pluginFiles(tree);
   if (files.length > MAX_PLUGIN_FILES) throw new Error(`${label} holds ${files.length} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
-  const { hash } = await hashFiles(tree, files, {
-    maxBytes: PLUGIN_MAX_BYTES,
-    tooLarge: () => new Error(`${label} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`),
-  });
+  let read;
+  try {
+    read = await readPluginTree(tree, {
+      files,
+      ...(at.workingRoot === undefined ? {} : { workingRoot: at.workingRoot }),
+      cap: { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => new Error(`${label} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`) },
+    });
+  } catch (error) {
+    throw new Error(`${label}: ${(error as Error).message}`, { cause: error });
+  }
+  const { hash, workingRootFiles } = read;
+  refuseControls(workingRootFiles, at.workingRoot ?? tree);
   const manifest = readPluginManifest(tree);
   if (files.some((file) => file.startsWith(`${PLUGIN_KIT_DIR}/`)) && !files.includes(PLUGIN_BUNDLE)) {
     throw new Error(`${label} has a kit/ with no ${PLUGIN_BUNDLE}. add never builds a plugin: its author packs it, which builds the bundle.`);
   }
-  return { files, hash, manifest };
+  return { files, workingRootFiles, hash, manifest };
 }
 
 /** A source by its shape alone: an archive file, or a remote git may be handed. @throws Error for any other. */

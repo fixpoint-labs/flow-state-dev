@@ -12,6 +12,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
 import { classify, ignoredEntry, openRoot, refusedIgnoredName, refusedSymlink, unreadable, type PathReport } from "./walk";
 
 /** Why an entry under a root can't be read: a link, a failure to read it, or an ignored name that is not a file. */
@@ -136,4 +137,140 @@ export async function hashFiles(root: string, files: readonly string[], cap?: Tr
     tree.update(`${file}\0${createHash("sha256").update(bytes).digest("hex")}\n`);
   }
   return { hash: tree.digest("hex"), bytes: total, contents };
+}
+
+/**
+ * Why a plugin is refused before anything outside its folder is read: its
+ * `workingRoot` names a path off the allow-list, or it is in the user scope.
+ * The gate lists it as not enabled, with this message; `add` refuses it.
+ */
+export class PluginRefused extends Error {}
+
+/** The working-root folders a plugin's `workingRoot` may name, or any path under them. */
+const WORKING_ROOT_FOLDERS: readonly string[] = [".agents/skills/", ".claude/skills/"];
+/** The working-root files a plugin's `workingRoot` may name. */
+const WORKING_ROOT_FILES: ReadonlySet<string> = new Set(["AGENTS.md"]);
+
+/** Whether `rel` is a plain relative path: no leading `/`, drive, backslash, empty, `.` or `..` segment, and no glob character. */
+function plainPath(rel: string): boolean {
+  if (rel.length === 0 || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) || /[\\*?[\]{}()!]/.test(rel)) return false;
+  const segments = (rel.endsWith("/") ? rel.slice(0, -1) : rel).split("/");
+  return segments.every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+
+/**
+ * The one rule for what a plugin's `workingRoot` may name, read by the gate and
+ * by `add` through {@link readPluginTree}: `.agents/skills/`, `.claude/skills/`,
+ * a path under either, or `AGENTS.md`. Anything else (a settings file, `.env`,
+ * `.mcp.json`, hooks, `.flow-state/`) refuses the whole plugin, naming the path.
+ *
+ * @returns Why `target` is refused, or `undefined` when it is allowed.
+ */
+export function workingRootRefusal(target: string): string | undefined {
+  const allowed = plainPath(target) && (WORKING_ROOT_FILES.has(target) || WORKING_ROOT_FOLDERS.some((folder) => target.startsWith(folder)));
+  if (allowed) return undefined;
+  return `its plugin.json's workingRoot names "${target}"; a plugin may name only ${[...WORKING_ROOT_FOLDERS, ...WORKING_ROOT_FILES].map((entry) => `"${entry}"`).join(", ")}, or a path under those folders`;
+}
+
+/** A plugin as the gate and `add` read it: its own tree, and the working-root files its `plugin.json` names. */
+export interface PluginTree extends ReadTree {
+  /** The named working-root files, by path from the working root, sorted; empty for a plugin with no `workingRoot`. */
+  readonly workingRootFiles: readonly string[];
+}
+
+/**
+ * A plugin's tree and its enable hash, the one read the gate, `add` and the
+ * put-back share. With no `workingRoot` in its `plugin.json`, exactly
+ * {@link readTree}'s (or {@link hashFiles}' over `files`). With one, each
+ * named working-root path is checked against {@link workingRootRefusal},
+ * listed (a link anywhere on the way is refused, never followed), and each
+ * file read once; the hash is the sha256 of the plugin folder's digest and the
+ * named files' digest, and `contents` holds the named files under the plugin
+ * paths they map to, so what fills is what was hashed. `cap` covers both.
+ *
+ * @param options.workingRoot The folder holding the plugin's `.flow-state/`; absent in the user scope, which refuses a plugin with `workingRoot`.
+ * @param options.files The plugin's files, when the caller listed them (`add`).
+ * @throws PluginRefused for a path off the allow-list, a malformed map, or no working root;
+ *   Error as {@link readTree} does, naming a link or an unreadable entry; or `cap.tooLarge()`.
+ */
+export async function readPluginTree(
+  pluginPath: string,
+  options: { readonly workingRoot?: string; readonly files?: readonly string[]; readonly cap?: TreeCap } = {},
+): Promise<PluginTree> {
+  const { cap } = options;
+  const own = options.files === undefined ? await readTree(pluginPath, cap) : await hashFiles(pluginPath, options.files, cap);
+  const named = workingRootOf(own.contents.get(PLUGIN_MANIFEST));
+  if (named === undefined) return { ...own, workingRootFiles: [] };
+  if (options.workingRoot === undefined) {
+    throw new PluginRefused("its plugin.json's workingRoot reads files of the folder it is added to, so it is added to a folder scope's .flow-state/ only, never the user scope");
+  }
+  const workingRoot = options.workingRoot;
+  const mapped = new Map<string, string>();
+  for (const [into, target] of Object.entries(named)) {
+    const refusal = workingRootRefusal(target);
+    if (refusal !== undefined) throw new PluginRefused(refusal);
+    const top = into.split("/")[0]!;
+    if (!plainPath(into) || into.endsWith("/") !== target.endsWith("/") || top === PLUGIN_MANIFEST || top === PLUGIN_KIT_DIR) {
+      throw new PluginRefused(`its plugin.json's workingRoot maps "${target}" to "${into}"; a key is a path in the plugin, outside plugin.json and kit/, ending in "/" exactly when its target does`);
+    }
+    for (const file of await workingRootListing(workingRoot, target)) {
+      const at = target.endsWith("/") ? `${into}${file.slice(target.length)}` : into;
+      if (own.contents.has(at) || mapped.has(at)) throw new PluginRefused(`its plugin.json's workingRoot maps "${file}" to "${at}", a path the plugin already has`);
+      mapped.set(at, file);
+    }
+  }
+  const files = [...new Set(mapped.values())].sort();
+  const remaining: TreeCap | undefined = cap === undefined ? undefined : { maxBytes: cap.maxBytes - own.bytes, tooLarge: cap.tooLarge };
+  const namedTree = await hashFiles(workingRoot, files, remaining);
+  const contents = new Map(own.contents);
+  for (const [at, file] of [...mapped].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) contents.set(at, namedTree.contents.get(file)!);
+  const hash = createHash("sha256").update(`${own.hash}\n${namedTree.hash}`).digest("hex");
+  return { hash, bytes: own.bytes + namedTree.bytes, contents, workingRootFiles: files };
+}
+
+/**
+ * The `workingRoot` map of a plugin's `plugin.json` bytes, or `undefined` when
+ * it names none or doesn't read (the host's manifest check refuses that one).
+ *
+ * @throws PluginRefused when `workingRoot` is there but not an object of paths.
+ */
+function workingRootOf(manifest: Buffer | undefined): Readonly<Record<string, string>> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = manifest === undefined ? undefined : JSON.parse(manifest.toString("utf8"));
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || !Object.hasOwn(parsed, "workingRoot")) return undefined;
+  const named = (parsed as { workingRoot: unknown }).workingRoot;
+  if (typeof named !== "object" || named === null || Array.isArray(named) || Object.values(named).some((target) => typeof target !== "string")) {
+    throw new PluginRefused("its plugin.json's workingRoot is not an object of plugin paths to working-root paths");
+  }
+  return named as Record<string, string>;
+}
+
+/**
+ * The files at `target` under `root`, by path from `root`: none when it is
+ * absent, the file itself, or every file under the folder. Every segment on
+ * the way is checked, so a link anywhere is refused, naming it, and never
+ * followed.
+ */
+async function workingRootListing(root: string, target: string): Promise<string[]> {
+  const folder = target.endsWith("/");
+  const segments = (folder ? target.slice(0, -1) : target).split("/");
+  for (let index = 1; index <= segments.length; index++) {
+    const rel = segments.slice(0, index).join("/");
+    const entry = await classify(path.join(root, ...segments.slice(0, index)));
+    if (entry.kind === "absent") return [];
+    if (entry.kind === "symlink") throw refusedSymlink("path", rel);
+    if (entry.kind === "unreadable") throw unreadable("Entry", rel, entry.error);
+    const last = index === segments.length;
+    if (last ? entry.kind !== (folder ? "directory" : "file") : entry.kind !== "directory") {
+      throw new Error(`"${rel}" is not a ${last && !folder ? "file" : "folder"} (${root})`);
+    }
+  }
+  if (!folder) return [target];
+  const { files, refused } = await listFiles(path.join(root, ...segments), new Set(), { droppings: true });
+  if (refused.length > 0) throw new Error(`${refused.map((report) => report.error.message).join("; ")} (${path.join(root, ...segments)})`);
+  return files.map((file) => `${target}${file}`);
 }

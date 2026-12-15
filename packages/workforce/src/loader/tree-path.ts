@@ -36,6 +36,11 @@ export interface TreePlace {
 /** The root a file was found in, as a key: two files share one when they are in the same scope's folder, or the same plugin. */
 const rootKey = (file: Pick<SlotFile, "scope" | "plugin">): string => `${file.scope}:${file.plugin ?? ""}`;
 
+/** The plugin a root key (`placeOf`'s `root`) names, or `undefined` for a scope's own folder or a root a host filled in code. */
+export function pluginOfRoot(root: string): string | undefined {
+  return /^(?:user|folder):(.+)$/.exec(root)?.[1];
+}
+
 /** Where `file`, one a workforce slot's pattern matched, sits. */
 export function placeOf(file: Pick<SlotFile, "path" | "scope" | "plugin">): TreePlace {
   const segments = file.path.split("/").slice(1);
