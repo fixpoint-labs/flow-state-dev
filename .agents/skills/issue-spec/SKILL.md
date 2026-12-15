@@ -436,6 +436,13 @@ How this workflow's research feeds the set:
   and pattern-internal construction sites (tenet 5). An invariant enumerated at one entry
   point is the most expensive review class we have: the reviewer ends up finding the other
   writers for you.
+- **When a decision places a value more than one app, person or issue reads** (a key, a
+  setting, a credential, stored data), its card carries the five-row **ownership table**
+  from [`spec-template.md`](../../../docs/contributing/spec-template.md) → `DECISIONS.md`:
+  who owns it, where it is persisted, who can change it, which apps read it, what happens
+  to values that exist today. A row you can't answer goes to *Open*. Left implicit, the
+  owner gets re-decided across amendments, and each one moves runtime code, UI, tests and
+  specs.
 - **The Step 3.5 verdict shapes `SPEC.md` and `DECISIONS.md`.** A "refine the substrate" or
   "build smaller" verdict changes what the people table promises and what the cards argue
   for — reflect it there, don't bury it.
