@@ -1,78 +1,97 @@
 # Project Objectives
 
+This file is where Flow State's objectives and priorities live. Agents read it at startup
+(`AGENTS.md`), epics name the objective and ranked priority they serve before their gate
+(`epic-lifecycle`), and `analysis` asks whether a spec serves one. It changes by PR, and the
+Linear initiative "Flow State 0.x release" mirrors it: when the two disagree, this file wins.
+
 ## The objective
 
-**From a framework proved by synthetic tests, to one proved by real apps running on real
-models — by `<SET A DATE>`.**
-
-A goal with no finish line can't be finished, and an epic can't be tested against it. So
-this one carries all four parts, and every epic's objective gate asks which of them it
-serves and how much of the gap it closes.
+**Ship Flow State, the app the Teammates, app kit and plugins work built, as a 0.x release
+that someone outside the project can install, run and extend — by `<SET A DATE>`.**
 
 | | |
 |---|---|
-| **Winning when** | `goal:all` is green across the whole defined corpus, and Wave 1.n (cross-package validation) is closed |
-| **Lead measure** | **Goals passing over goals *defined*** — read off one `pnpm goal:all` run. Not packages shipped, not waves closed |
-| **Now** | Waves 1.a–1.m complete · 1.n open · **34 defined, 33 with a runner** · passing `<RUN goal:all ONCE TO SET>` |
-| **Kill line** | If real usage shows the block kinds don't compose into the workflows apps actually need, Phase 1 isn't unfinished — it's mis-shaped, and what changes is the composition model, not the remaining wave list |
+| **Winning when** | Every item in [Definition of shipped](#definition-of-shipped) is true |
+| **Lead measure** | **Items true over the six in the definition.** Not epics closed, not PRs merged: an item is true when someone can check it, not when work toward it landed |
+| **Now** | 0 of 6 true (Dec 15, 2026). The name is decided and not yet applied; nothing is on npm |
+| **Kill line** | If a clean machine can't go from `npx` to a working team in one sitting with the docs alone, the release isn't late, it's mis-scoped: cut scope back toward that path rather than adding features around it |
 
-> **Two blanks are yours, not mine.** The date is a business call; the passing count needs one
-> `pnpm goal:all` run to establish honestly. Both are left visible rather than guessed — a
-> fabricated finish line is worse than an absent one, because it reads as agreed.
+> **The date is a blank on purpose.** It is a business call, and a guessed finish line reads as
+> an agreed one.
 
-**Both lines are the goal corpus, deliberately.** An earlier draft said *"every Phase 1
-subsystem covered"* — unmeasurable, since no subsystem inventory exists and nothing maps 34
-capability-shaped goal files onto one, and a denominator that has to be invented gets invented
-differently every time it's read. The corpus is what we chose to define, so the finish line
-moves when we add a goal; that is the honest trade for a condition someone can evaluate.
+## Decided (owner, 2026-12-15)
 
-**Read the denominator carefully — it is not the ratio the tool prints.** `goal:all` reports
-`X/Y passed` over the goals that **have a runner**, and lists any `goal.md` with no `run.mts`
-separately as *unimplemented* without failing the sweep
-(`goals/scripts/run-all.mts`). Today there are none: the last one was retired because it
-had never told anything. So the measure is **X / (Y + unimplemented)**, both numbers from
-the same run. Taking the printed ratio instead would let
-`33/33 passed` read as complete while a defined goal has never proved anything — a goal you
-wrote and never wired is not a goal you passed.
+- **The app is called Flow State.** "Teammates" stays as the word for the agents in it. "Flow
+  State OS" waits for the later app with separate spaces.
+- **The release is 0.x**, not 1.0.
+- **Outside the release gate:** the macOS desktop app (FIX-3156) ships with it only if it is
+  ready, and the Plugin Builder (FIX-3167) comes after.
+- **This release replaces the old Public Launch cut** (Linear project "Public Launch").
 
-**Its honest limitation, stated so nobody has to discover it:** this counts the goals we have
-*written*, so it moves when we write a goal as well as when one passes, and a subsystem with
-no goal at all is invisible to it. Read it next to "is new work arriving with goal checks?"
-— which is exactly the method-not-number discipline `distill-lessons` applies to the
-cycle-ledger.
+## Objectives
 
-**Why a lead measure and not just the finish line.** *Winning when* is a lag measure: we
-learn it at the end, too late to change it. The lead measure is the running read that
-predicts it, and it counts passing goal checks rather than merged work because merging is
-activity and a passing goal check is evidence. The distinction, and where it came from, is
-[`docs/internal/4dx-process.md`](internal/4dx-process.md).
+### 1. Ship the app
 
-## Goals
+Get Flow State into people's hands. Work that doesn't move an item in the definition below
+waits, however good it is.
 
-### 1. Validate through real usage
+### 2. Let the app pull the framework
 
-Ship working examples and integrations that exercise the framework end-to-end. Synthetic tests aren't enough. The framework needs to handle real workflows with real AI providers to prove it works.
+Framework work happens when the app, or the API it publishes, needs it. The app is the real
+usage the framework's earlier objective asked for; it now sets the order of framework work.
 
-### 2. Differentiate on hard problems
+### 3. Make it extendable by others
 
-Focus on capabilities that other frameworks handle poorly or not at all:
-- Structured multi-block workflows with typed state flow between blocks
-- Resumable streaming with sequence-number-based reconnection
-- Scoped state management (session, user, org) with CAS consistency
-- Block-level retry, rescue routing, and error normalization
-- Composable sequencer/router patterns with declarative DSL
+Someone outside the project can add a plugin to the app and write one, from the docs alone.
 
-### 3. Complete Phase 1 foundation
+### 4. Safe by default, explainable in one page
 
-Finish the remaining wave (1.n cross-package validation) with the same rigor as 1.a–1.m. No shortcuts on the foundation. Every package boundary, type contract, and runtime behavior should be solid before moving to Phase 2.
+A plugin runs with your rights, and the docs say so plainly. The security model fits on one
+page that a user can read before they add a plugin.
 
-### 4. Keep the foundation honest
+## Definition of shipped
 
-Don't paper over gaps. If something doesn't work well, fix it or document the limitation clearly. The framework's value comes from getting the fundamentals right, not from feature count.
+1. The name is applied everywhere a user sees it, before the first publish.
+2. The public packages and the app are on npm as 0.x.
+3. The clean-machine check (FIX-3162) passes again, against npm, on macOS and Linux.
+4. The security baseline is done: FIX-3246, FIX-3247 and FIX-3245, plus the one-page map from
+   FIX-3249.
+5. The docs cover install, a first team, adding a plugin and writing one, and the README, docs
+   and landing page tell one story.
+6. The release is announced.
 
-## Non-Goals (for now)
+## Ranked priorities
 
-- Production deployment guides or infrastructure tooling
-- A third-party plugin or extension ecosystem: publishing, discovery, versioning, a registry. FSD's own installable unit, the kit, is in scope (epic FIX-2618)
+When two pieces of work compete for the same time, the higher one goes first.
+
+1. **Name and rename** — apply "Flow State" before anything is published under another name
+2. **Security baseline** — item 4 above
+3. **Publish** — the packages and the app on npm (FIX-1187, FIX-1192)
+4. **Docs and landing page** — item 5 above
+5. **Tidy status** — close what is done (FIX-3165), sort the backlog against this list
+6. **macOS desktop app** — only if ready; never holds the release
+7. **Launch** — the announcement
+
+## Not now
+
+Not wrong, just not before the release ships. Work on these is surfaced before it starts, not
+refused.
+
+- The Plugin Builder (FIX-3161, FIX-3243), FIX-3228, FIX-3168, FIX-3232, FIX-3231, FIX-3229
+- A second app
+- Framework simplification the published API doesn't need
+- Projects outside the release initiative, moved to Backlog on Dec 15, 2026
+
+## Non-goals (for now)
+
+- A plugin registry, marketplace or discovery service. Plugins come from a folder or a package;
+  a third-party ecosystem beyond that stays out (see the `Kit` and `Plugin` glossary entries)
+- Production deployment guides or infrastructure tooling beyond running the app on a server
+  behind sign-in
 - Performance optimization beyond correctness
-- Multi-provider abstraction (Vercel AI SDK is the Phase 1 provider)
+
+## Keep it honest
+
+Don't paper over gaps. If something doesn't work well, fix it or document the limitation
+clearly. A release that hides a limitation costs more trust than one that names it.

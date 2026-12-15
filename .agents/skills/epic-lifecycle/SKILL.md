@@ -664,8 +664,8 @@ The coordinator coordinates; the **`epic-agent`** (`.claude/agents/epic-agent.md
 
   Either way the coordinator holds only handles, never the spec text.
 - **Name which project objective this serves.** One line, in the dispatch to `epic-agent`, from
-  [`docs/objectives.md`](../../../docs/objectives.md): which objective, and how much of its gap
-  this closes. An epic serving none of them is worth surfacing *before* the gate — a product
+  [`docs/objectives.md`](../../../docs/objectives.md): which objective and which ranked priority,
+  and how much of its gap this closes. An epic serving none of them is worth surfacing *before* the gate — a product
   decision you should make knowingly, not one discovered at the wrap.
 - **Stand up or refresh the project-spec.** The epic's Linear **project** is its epic issue's
   `project`. Dispatch [`project-agent`](../../subagents/project-agent.md) — **create** if that
