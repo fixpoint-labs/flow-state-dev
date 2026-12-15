@@ -17,5 +17,6 @@ export { createPageHtmlTransform } from "./page-html";
 export type { PageHtmlOptions } from "./page-html";
 export { createServerApp } from "./app";
 export type { ServerApp, ServerAppOptions } from "./app";
-export { isLoopbackHost, assertNetworkBindIsAuthenticated } from "./bind-guard";
+export { assertNetworkBindIsAuthenticated } from "./bind-guard";
+export { isLoopbackHost } from "./sign-in";
 export type { NetworkBindGuardOptions } from "./bind-guard";

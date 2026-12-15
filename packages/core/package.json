@@ -52,6 +52,10 @@
       "types": "./dist/attachments.d.ts",
       "default": "./src/attachments.ts"
     },
+    "./flow-state-dir": {
+      "types": "./dist/flow-state-dir.d.ts",
+      "default": "./src/flow-state-dir.ts"
+    },
     "./prompt": {
       "types": "./dist/prompt/index.d.ts",
       "default": "./src/prompt/index.ts"
@@ -134,6 +138,10 @@
       "./attachments": {
         "types": "./dist/attachments.d.ts",
         "default": "./dist/attachments.js"
+      },
+      "./flow-state-dir": {
+        "types": "./dist/flow-state-dir.d.ts",
+        "default": "./dist/flow-state-dir.js"
       },
       "./prompt": {
         "types": "./dist/prompt/index.d.ts",

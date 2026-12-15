@@ -237,8 +237,8 @@ export function createLocalBlobStore(options: LocalBlobStoreOptions): BlobStore 
 /**
  * The local-disk blob store as a profile's `blobs` adapter. The default when a
  * profile with persistent sessions names none is this, under
- * `.fsdev/blobs/<profile>` in the server's working directory; name it to choose
- * another folder:
+ * `blobs/<profile>` in the app's data root (`createFlowState({ dataRoot })`);
+ * name it to choose another folder:
  *
  * ```ts
  * stores: { default: { primary: sqliteStores({ filename }), blobs: localBlobStores({ rootDir: "/var/lib/myapp/blobs" }) } }

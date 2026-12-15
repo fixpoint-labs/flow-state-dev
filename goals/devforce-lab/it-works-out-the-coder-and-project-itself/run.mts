@@ -130,8 +130,8 @@ async function ask(lab: Lab, message: string): Promise<{ reply: string; tools: s
   const reply = textOf(items.filter((item) => item.type === "message" && item.role === "assistant").at(-1) ?? {});
   const tools = items.filter((item) => item.type === "tool_output").map((item) => String(item.toolCall?.name ?? ""));
   const listed = ((await act(LIST_TASKS, {})).output?.tasks ?? []) as Array<{ id: string }>;
-  // The rows as the board stores them, which carry the task's input.
-  const rows = await lab.stored("user", "tasks/");
+  // The rows as the board stores them, which carry the task's input. Each conversation keeps its own board.
+  const rows = await lab.stored("sessions", "tasks/");
   const tasks = listed.map(({ id }) => (Object.entries(rows).find(([key]) => key.endsWith(`/${id}`))?.[1] ?? { id }) as Record<string, any>);
   return { reply, tools, tasks, ...(turn.error === undefined ? {} : { error: turn.error }) };
 }

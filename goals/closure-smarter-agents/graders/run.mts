@@ -394,7 +394,7 @@ const legacyJournal = await legacyJournalIsRestored();
 /**
  * The coder ask's repository, as the Claude Code-style, Teammates and Shift
  * Manager drivers build it, put to the check a harness-manager run makes
- * before it starts: a repository that does not ignore `.fsdev/` is refused,
+ * before it starts: a repository that does not ignore `.flow-state/data/` is refused,
  * so every coder run in it would be. The control is the same files without
  * the ignore line, which must be refused, or the check proves nothing.
  */
@@ -407,7 +407,7 @@ async function coderRepositoryUsable(): Promise<string | undefined> {
     const unignored = await check(gitRepository(join(dir, "unignored"), { ...coderDraw.files, [coderDraw.coder.file]: coderDraw.coder.script }));
     const problems: string[] = [];
     if (!built.usable) problems.push(`the drivers' repository is refused: ${built.problem}`);
-    if (unignored.usable) problems.push("control: a repository that does not ignore .fsdev/ was accepted");
+    if (unignored.usable) problems.push("control: a repository that does not ignore .flow-state/data/ was accepted");
     return problems.length === 0 ? undefined : problems.join("; ");
   } finally {
     rmSync(dir, { recursive: true, force: true });

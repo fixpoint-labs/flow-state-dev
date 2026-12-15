@@ -36,7 +36,9 @@ import {
 } from "../src/workspace";
 import { localRepoWorkspaceHost, WorkspaceRefusedError } from "@flow-state-dev/workspace";
 import { seedRepo } from "./fixtures";
-import { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE } from "../src/ask";
+import { ASK_MARKER_DIR } from "../src/ask";
+import { RUN_FILES_EXCLUDE_RULE } from "../src/run-files";
+import { REPLY_DIR } from "../src/replies";
 
 /** The one repository a test's runs are cut from, and where their checkouts go. */
 interface FixedRepo {
@@ -1251,34 +1253,47 @@ describe("provisioning verifies the branch a reused checkout is actually on", ()
 });
 
 describe("provisioning refuses a repository that would commit the ask marker", () => {
-  /** Drop the ignore rule from the source repo's `main`, and commit that. */
+  /**
+   * Commit a `.gitignore` line to the source repo's `main` that un-ignores the
+   * run files: a repository's own `.gitignore` outranks the `info/exclude` rule
+   * the host writes, so this is the one way a repository can still un-guard them.
+   */
   function dropIgnoreRule(sourceRepo: string): void {
-    execFileSync("git", ["rm", "-q", ".gitignore"], { cwd: sourceRepo, stdio: "pipe" });
-    execFileSync("git", ["commit", "-q", "-m", "drop the rule"], {
+    writeFileSync(join(sourceRepo, ".gitignore"), `!${RUN_FILES_EXCLUDE_RULE}\n`);
+    execFileSync("git", ["add", ".gitignore"], { cwd: sourceRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "un-ignore the run files"], {
       cwd: sourceRepo,
       stdio: "pipe",
     });
   }
 
-  it("refuses a source repository with no rule covering the marker", async () => {
+  // FIX-3177: the fixtures ignore nothing, so every other provision here passes only because the host wrote the rule.
+  it("writes the rule into the source repository's info/exclude, which ignored nothing", async () => {
+    const config = workspace();
+    const checkout = await provision(config, at("FIX-1219", "implement"));
+    expect(readFileSync(join(config.sourceRepo, ".git", "info", "exclude"), "utf8").split("\n")).toContain(RUN_FILES_EXCLUDE_RULE);
+    mkdirSync(join(checkout.path, ASK_MARKER_DIR), { recursive: true });
+    writeFileSync(join(checkout.path, ASK_MARKER_DIR, "1-1.md"), "a question\n");
+    execFileSync("git", ["add", "-A"], { cwd: checkout.path, stdio: "pipe" });
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: checkout.path, encoding: "utf8" })).toBe("");
+  });
+
+  it("refuses a source repository whose .gitignore un-ignores the marker", async () => {
     // The marker lands in the PRODUCT checkout, which this lab requires be a
-    // different repository from the one dispatching the run. Its
-    // do-not-commit guarantee was resting on the dispatching repository's
-    // `.gitignore` — a rule the target has no reason to carry. Without it the
-    // coding agent's own `git add -A` stages the question and it lands in a
-    // commit on the branch, and from there in the pull request.
+    // different repository from the one dispatching the run. A `.gitignore`
+    // there outranks the host's `info/exclude` line, and with it the coding
+    // agent's own `git add -A` stages the question.
     const config = workspace();
     dropIgnoreRule(config.sourceRepo);
 
     await expect(provision(config, at("FIX-1219", "implement"))).rejects.toThrow(
-      /does not ignore the directory "\.fsdev/,
+      /does not ignore the directory "\.flow-state/,
     );
   });
 
-  it("names the rule to add, because the operator owns that repository", async () => {
-    // The refusal is only useful if it says what to do. Nothing here can fix
-    // it: a tracked `.gitignore` is the operator's file, and `info/exclude`
-    // lives in the common directory every worktree of that repository shares.
+  it("says the repository's own line is what outranks the host's, because the operator owns it", async () => {
+    // The refusal is only useful if it says what to do: the host already
+    // wrote its rule, so what is left is a line in the operator's .gitignore.
     const config = workspace();
     dropIgnoreRule(config.sourceRepo);
 
@@ -1287,7 +1302,7 @@ describe("provisioning refuses a repository that would commit the ask marker", (
       (error: Error) => error.message,
     );
 
-    expect(failure).toMatch(/Add `\*\*\/\.fsdev\/` to that repository's \.gitignore/);
+    expect(failure).toMatch(/un-ignores it: remove that line/);
     // And that is the WHOLE instruction here, so it does not carry the branch
     // half. This checkout's branch is deleted on the way out and the next
     // attempt cuts a new one from the fixed base; telling the operator to go
@@ -1345,7 +1360,7 @@ describe("provisioning refuses a repository that would commit the ask marker", (
     dropIgnoreRule(first.path);
 
     await expect(provision(config, at("FIX-1219", "implement"))).rejects.toThrow(
-      /does not ignore the directory "\.fsdev/,
+      /does not ignore the directory "\.flow-state/,
     );
     // Refused, not cleared: the tree may hold the run's real work.
     expect(existsSync(join(first.path, "tracked.txt"))).toBe(true);
@@ -1354,7 +1369,7 @@ describe("provisioning refuses a repository that would commit the ask marker", (
   it("does not read a leaked marker as a missing rule", async () => {
     // `git check-ignore` consults the index by default, and reports a TRACKED
     // path as not ignored — measured, not reasoned about: exit 1 with
-    // `**/.fsdev/` in place. The probe names the first attempt's marker, which
+    // the rule in place. The probe names the first attempt's marker, which
     // is exactly the file this guard exists because agents were committing. So
     // a repository that had already leaked one was refused for missing a rule
     // it had, and the diagnosis pointed at the wrong thing.
@@ -1362,9 +1377,9 @@ describe("provisioning refuses a repository that would commit the ask marker", (
     // Asserted on the MESSAGE, not on "it threw": both states refuse, and the
     // whole finding is that they were refusing with each other's reason.
     const config = workspace();
-    execFileSync("mkdir", ["-p", join(config.sourceRepo, ".fsdev", "ask")]);
-    writeFileSync(join(config.sourceRepo, ".fsdev", "ask", "1-1.md"), "leaked\n");
-    execFileSync("git", ["add", "-f", ".fsdev/ask/1-1.md"], {
+    execFileSync("mkdir", ["-p", join(config.sourceRepo, ASK_MARKER_DIR)]);
+    writeFileSync(join(config.sourceRepo, ASK_MARKER_DIR, "1-1.md"), "leaked\n");
+    execFileSync("git", ["add", "-f", `${ASK_MARKER_DIR}/1-1.md`], {
       cwd: config.sourceRepo,
       stdio: "pipe",
     });
@@ -1437,10 +1452,9 @@ describe("provisioning refuses a repository that would commit the ask marker", (
       }).trim(),
     ).toBe("");
 
-    // And the recovery works: add the rule, provision again, no manual step.
-    writeFileSync(join(config.sourceRepo, ".gitignore"), `${ASK_MARKER_IGNORE_RULE}\n`);
-    execFileSync("git", ["add", ".gitignore"], { cwd: config.sourceRepo, stdio: "pipe" });
-    execFileSync("git", ["commit", "-q", "-m", "restore the rule"], {
+    // And the recovery works: remove the line, provision again, no manual step.
+    execFileSync("git", ["rm", "-q", ".gitignore"], { cwd: config.sourceRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "drop the un-ignore"], {
       cwd: config.sourceRepo,
       stdio: "pipe",
     });
@@ -1497,24 +1511,37 @@ describe("provisioning refuses a repository that would commit the ask marker", (
     expect(failure).not.toMatch(/remove the checkout at /);
   });
 
-  it("refuses a rule that names one marker file rather than the directory", async () => {
-    // A marker is named for the attempt that writes it, so a check on one
-    // filename answers about one attempt. This rule ignores `1.md` and nothing
-    // else: attempt 1 is safe, attempt 2's question gets committed. Probing a
-    // concrete filename accepted this checkout.
-    //
-    // The directory is what is checked now, because git does not descend into
-    // an excluded one — so no enumeration of filenames can satisfy it partway.
+  it("accepts a .gitignore that re-includes one marker file under the host's rule, which git can't act on", async () => {
+    // Git does not descend into an excluded directory, so a negation naming
+    // one file inside it re-includes nothing: the directory is what is checked.
     const config = workspace();
-    writeFileSync(join(config.sourceRepo, ".gitignore"), ".fsdev/ask/1.md\n");
-    execFileSync("git", ["commit", "-q", "-am", "ignore only the first marker"], {
+    writeFileSync(join(config.sourceRepo, ".gitignore"), `!${ASK_MARKER_DIR}/1-1.md\n`);
+    execFileSync("git", ["add", ".gitignore"], { cwd: config.sourceRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "re-include one marker"], {
       cwd: config.sourceRepo,
       stdio: "pipe",
     });
 
-    await expect(provision(config, at("FIX-1219", "implement"))).rejects.toThrow(
-      /does not ignore the directory/,
-    );
+    await expect(provision(config, at("FIX-1219", "implement"))).resolves.toMatchObject({ created: true });
+  });
+
+  it("refuses a repository that tracks a reply draft, as it does a tracked marker", async () => {
+    const config = workspace();
+    const drafts = join(config.sourceRepo, REPLY_DIR, "1-1");
+    mkdirSync(drafts, { recursive: true });
+    writeFileSync(join(drafts, "a.md"), "leaked\n");
+    execFileSync("git", ["add", "-f", "--", `${REPLY_DIR}/1-1/a.md`], { cwd: config.sourceRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "leak a reply"], { cwd: config.sourceRepo, stdio: "pipe" });
+
+    await expect(provision(config, at("FIX-1219", "implement"))).rejects.toThrow(/already tracks/);
+  });
+
+  it("refuses a checkout still holding the old run-file folder, by name", async () => {
+    const config = workspace();
+    const first = await provision(config, at("FIX-1219", "implement"));
+    mkdirSync(join(first.path, ".fsdev", "ask"), { recursive: true });
+
+    await expect(provision(config, at("FIX-1219", "implement"))).rejects.toThrow(/\.fsdev is the old layout/);
   });
 
   it("removes the checkout even when the refusal is the budget running out", async () => {

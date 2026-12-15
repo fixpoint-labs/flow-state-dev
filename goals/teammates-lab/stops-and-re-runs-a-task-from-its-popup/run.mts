@@ -84,7 +84,7 @@ if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; 
  */
 function buildPages(scratch: string, patches: readonly Patch[]): string {
   const root = join(scratch, "source");
-  cpSync(LAB, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.fsdev)$/.test(src) });
+  cpSync(LAB, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.flow-state)$/.test(src) });
   symlinkSync(join(LAB, "node_modules"), join(root, "node_modules"));
   const tsconfig = join(root, "tsconfig.json");
   writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
@@ -204,11 +204,11 @@ await runGoal(async (failures, tell) => {
   if (process.env.AI_GATEWAY_API_KEY === undefined) throw new Error("setup: needs AI_GATEWAY_API_KEY (Lead's woken turns)");
   const scratch = goalTmpDir(`tm-task-buttons${CONTROL === "" ? "" : `-${CONTROL}`}`);
   const pages = buildPages(scratch, CONTROLS[CONTROL]!);
-  // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.fsdev/`.
+  // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.flow-state/data/`.
   const workdir = join(scratch, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "README.md"), "# Team\n");
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");

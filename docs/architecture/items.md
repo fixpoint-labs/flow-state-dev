@@ -349,7 +349,7 @@ A conversation screen draws **lines**, not items. React's `conversationLines(ite
 
 The filters `ItemsRenderer` always applied run first (latest keyed snapshot, sub-agent and trace items out, container-owned items left to their container). Records that draw nothing (`state_change`, `resource_change`, `suspension_resume`, `continuation`) make no line.
 
-**A tool call that wrote a line is that line, not a step.** A `data` item written inside a tool call and keyed by that call's logical id (`${requestId}:${path}`, whose last segment is `tool[name][callId]`) stands for the call, and the call's `tool_output` draws no step. Workforce writes its conversation lines this way:
+**A tool call that wrote a line is that line, not a step.** A `data` item written inside a tool call and keyed by that call's logical id (`${requestId}:${path}`, the path ending at its `tool[name][callId]` segment) stands for the call. A tool that is a sequencer runs its steps under that segment, and a line one of them writes keys by the same id: the key is the call's, however deep the block that wrote it (`callLineKey` in workforce, `toolCallOf` in orchestration and `conversationLines` in react all cut the path there). The call's `tool_output` draws no step. Workforce writes its conversation lines this way:
 
 | `dataType` | Written by | Value |
 |---|---|---|

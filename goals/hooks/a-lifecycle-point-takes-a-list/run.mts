@@ -65,26 +65,23 @@ const points = {
   finished: order([named("requestFinished", 1), named("requestFinished", 2)]),
   errored: order([named("actionErrored", 1), named("actionErrored", 2)]),
   completed: order([named("blockCompleted", 1), named("blockCompleted", 2)]),
-  blockErrored: order([named("blockErrored", 1), named("blockErrored", 2)]),
-  declaredSeq: order([named("sequencerHook", 1), named("sequencerHook", 2)]),
-  declaredHandler: order([named("handlerHook", 1), named("handlerHook", 2)])
+  blockErrored: order([named("blockErrored", 1), named("blockErrored", 2)])
 };
 const fillsOf = (pair: [string, string]) => pair.map(proving);
 
+/** A hook no block of leg c's flow places. */
 const afterStep = defineHook({ name: `afterStep-${stamp}`, inputSchema: z.any() });
-const midway = defineHook({ name: `midway-${stamp}`, inputSchema: z.any() });
 
-/** Leg a's flow: two fills on every request and block point, plus a sequencer's and a handler's own point. */
+/**
+ * Leg a's flow: two fills on every request and block point. A hook a flow
+ * places as a block is `goals/hooks/a-hook-is-placed-as-a-block`.
+ */
 function listFlow(): FlowInstance {
   const work = handler({
     name: "work",
     inputSchema: z.any(),
-    declares: [midway],
-    hooks: { [midway.name]: fillsOf(points.declaredHandler), blockCompleted: fillsOf(points.completed) },
-    execute: async (_input, ctx) => {
-      await ctx.hook(midway, { at: "midway" });
-      return { ok: true };
-    }
+    hooks: { blockCompleted: fillsOf(points.completed) },
+    execute: () => ({ ok: true })
   });
   const breaks = handler({
     name: "breaks",
@@ -100,7 +97,7 @@ function listFlow(): FlowInstance {
     actions: {
       ok: {
         inputSchema: z.any(),
-        block: sequencer({ name: "ok-seq", hooks: { [afterStep.name]: fillsOf(points.declaredSeq) } }).step(work).hook(afterStep)
+        block: sequencer({ name: "ok-seq" }).step(work)
       },
       bad: { inputSchema: z.any(), block: breaks, hooks: { actionErrored: fillsOf(points.errored) } }
     }
@@ -135,8 +132,8 @@ await goal("hooks › a lifecycle point takes a list", { model: "n/a", issue: "F
     patches: [
       {
         module: "packages/engine/src/execution/run-observer.ts",
-        from: String.raw`if \(rescue === "report"\) \{`,
-        to: `if (rescue === "report") { throw error;`
+        from: String.raw`if \(options\.declaration\?\.rescue !== "report" \|\| error instanceof SuspensionError\) throw error;`,
+        to: "throw error;"
       }
     ],
     mustFail: ["b:still-completed"],
@@ -181,7 +178,7 @@ await goal("hooks › a lifecycle point takes a list", { model: "n/a", issue: "F
     };
     return { dispatch, warnings };
   })
-  .leg("a", "two fills on each request and block point, and on a sequencer's and a handler's own point, all run in order", async ({ dispatch, check, equal, over, evidence }) => {
+  .leg("a", "two fills on each request and block point all run in order", async ({ dispatch, check, equal, over, evidence }) => {
     const ok = await dispatch("hooks-goal-list", "ok");
     const bad = await dispatch("hooks-goal-list", "bad");
     check("dispatched", ok.status === "completed" && bad.status === "failed", `ok ended ${ok.status}, bad ended ${bad.status}`);
@@ -189,7 +186,7 @@ await goal("hooks › a lifecycle point takes a list", { model: "n/a", issue: "F
     const ran = (id: string) => proofs.filter((proof) => proof.requestId === id).map((proof) => proof.fill);
     const okRan = over("ok · fills that ran", ran(ok.id));
     const badRan = over("bad · fills that ran", ran(bad.id));
-    const okWants = [...points.started, ...points.declaredHandler, ...points.completed, ...points.declaredSeq, ...points.finished];
+    const okWants = [...points.started, ...points.completed, ...points.finished];
     const badWants = [...points.started, ...points.blockErrored, ...points.errored, ...points.finished];
     const missing = [...okWants.filter((fill) => !okRan.includes(fill)), ...badWants.filter((fill) => !badRan.includes(fill))];
     check("all-fills-ran", missing.length === 0, `fills that wrote no proof: ${missing.join(", ")}`);
@@ -218,7 +215,7 @@ await goal("hooks › a lifecycle point takes a list", { model: "n/a", issue: "F
     );
     evidence(`record ${record?.status}; ${rescue.next} ran; one warn naming requestFinished and ${rescue.thrower}`);
   })
-  .leg("c", "an old field and an undeclared fill are refused as the flow is built, naming the replacement", ({ check, evidence }) => {
+  .leg("c", "an old field and a fill for a hook placed nowhere are refused as the flow is built, naming the replacement", ({ check, evidence }) => {
     const noop = handler({ name: "noop", inputSchema: z.any(), execute: () => null });
     const refusal = (build: () => unknown): string => {
       try {
@@ -235,7 +232,7 @@ await goal("hooks › a lifecycle point takes a list", { model: "n/a", issue: "F
     check("on-completed-refused", completedOld.includes("request.onCompleted") && completedOld.includes("request.hooks.requestFinished"), `request.onCompleted: ${completedOld || "accepted"}`);
     const block = sequencer({ name: "plain", hooks: { [afterStep.name]: [noop] } }).step(noop);
     const undeclared = refusal(() => defineFlow({ kind: "undeclared", actions: { ok: { inputSchema: z.any(), block } } } as never)());
-    check("undeclared-refused", undeclared.includes(`"plain"`) && undeclared.includes(`"${afterStep.name}"`), `a fill on a block that does not declare the point: ${undeclared || "accepted"}`);
-    evidence("request.onFinished and request.onCompleted refused naming request.hooks.requestFinished; an undeclared fill refused naming the block and the point");
+    check("undeclared-refused", undeclared.includes(`"plain"`) && undeclared.includes(`"${afterStep.name}"`), `a fill for a hook its block places nowhere: ${undeclared || "accepted"}`);
+    evidence("request.onFinished and request.onCompleted refused naming request.hooks.requestFinished; a fill for a hook placed nowhere refused naming the block and the point");
   })
   .run();

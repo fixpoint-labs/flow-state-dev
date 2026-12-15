@@ -28,7 +28,7 @@ export default defineConfig({
   // (`apps/super-app`), which rewrites that `<base>` to its prefix.
   base: "./",
   build: { outDir: "dist-client" },
-  // `.fsdev/` holds the Lab's store and its runs' places, worktrees of the
+  // `.flow-state/data/` holds the Lab's store and its runs' places, worktrees of the
   // whole checkout among them: nothing a page imports, and too many files to watch.
-  server: { watch: { ignored: ["**/.fsdev/**"] } },
+  server: { watch: { ignored: ["**/.flow-state/data/**"] } },
 });

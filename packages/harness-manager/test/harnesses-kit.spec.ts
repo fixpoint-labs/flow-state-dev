@@ -9,7 +9,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
@@ -20,6 +20,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "../src/scripted-harness";
 import { codingDrainBudgetMs, harnesses } from "../src/kit";
 import { z } from "zod";
+import { workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -29,8 +30,8 @@ afterEach(async () => {
 });
 
 function tree(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-harness-kit-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-harness-kit-")), "workforce");
+  dirs.push(dirname(dir));
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
     writeFileSync(join(dir, file), body);
@@ -53,23 +54,40 @@ const harness = (id: string, ready: boolean): Harness => ({
   pass: [],
 });
 
+/** A Claude Code harness whose check answers only when aborted, so only a stop ends it; counts its checks. */
+function stopOnlyHarness() {
+  const counts = { started: 0, ended: 0 };
+  const slow: Harness = {
+    ...harness("claude-code", true),
+    readiness: ({ signal } = {}) =>
+      new Promise((resolve) => {
+        counts.started += 1;
+        signal?.addEventListener("abort", () => {
+          counts.ended += 1;
+          resolve({ ready: false, reason: "stopped", unanswered: true });
+        });
+      }),
+  };
+  return { slow, counts };
+}
+
 const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-harness-kit-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
 
-function start(kits: Parameters<typeof createFlowState>[0]["kits"], fill: Record<string, unknown>): FlowState {
-  const state = createFlowState({ kits, fill, stores: { default: { primary: inMemoryStores() } } });
+function start(kits: Parameters<typeof createFlowState>[0]["kits"], fill: Record<string, unknown>, tree?: string): FlowState {
+  const state = createFlowState({ kits, ...(tree === undefined ? {} : { folders: workforceFolders(tree) }), fill, stores: { default: { primary: inMemoryStores() } } });
   states.push(state);
   return state;
 }
 
 /** The readiness view's rows, read as a client reads it: through the router, with no session. */
-async function readinessEntries(state: FlowState): Promise<Array<{ harness: string; label: string; ready: boolean }>> {
+async function readinessEntries(state: FlowState, input: { refresh?: boolean } = {}): Promise<Array<{ harness: string; label: string; ready: boolean }>> {
   const router = await state.getRouter();
   const path = ["harnesses", "views", "readiness"];
   const res = await router.POST(
     new Request(`http://localhost/api/flows/${path.join("/")}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ userId: "alice", input: {} }),
+      body: JSON.stringify({ userId: "alice", input }),
     }),
     { params: { path } },
   );
@@ -80,9 +98,9 @@ async function readinessEntries(state: FlowState): Promise<Array<{ harness: stri
 describe("the harness kit", () => {
   it("serves one coding worker flow and a readiness view with one row per harness filled", async () => {
     const directory = tree(TEAM);
-    const state = start([harnesses({ workspace }), workforce({ directory })], {
+    const state = start([harnesses({ workspace }), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true), harness("cursor", false)],
-    });
+    }, directory);
     await state.ready();
     expect([...state.meta.flowKeys].sort()).toEqual(["agent", "coder", "harnesses", "workforce-roster"]);
     const entries = await readinessEntries(state);
@@ -95,9 +113,9 @@ describe("the harness kit", () => {
 
   it("refuses a coding worker at hire when the kit's coding flow is switched off", async () => {
     const directory = tree(TEAM);
-    const state = start([harnesses({ workspace }).without(workforce.slots.workerFlows, "coder"), workforce({ directory })], {
+    const state = start([harnesses({ workspace }).without(workforce.slots.workerFlows, "coder"), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true)],
-    });
+    }, directory);
     const refused = await state.ready().then(
       () => "started",
       (error: Error) => error.message,
@@ -122,7 +140,7 @@ describe("the harness kit", () => {
           },
         }) as never,
     };
-    const state = start([harnesses({ workspace }), workforce({ directory: tree(TEAM) })], { [harnesses.slots.harnesses]: [attached] });
+    const state = start([harnesses({ workspace }), workforce()], { [harnesses.slots.harnesses]: [attached] }, tree(TEAM));
     const refused = await state.ready().then(
       () => "started",
       (error: Error) => error.message,
@@ -132,9 +150,9 @@ describe("the harness kit", () => {
 
   it("refuses a worker that names a harness nobody filled", async () => {
     const directory = tree(TEAM);
-    const state = start([harnesses({ workspace }), workforce({ directory })], {
+    const state = start([harnesses({ workspace }), workforce()], {
       [harnesses.slots.harnesses]: [harness("cursor", true)],
-    });
+    }, directory);
     const refused = await state.ready().then(
       () => "started",
       (error: Error) => error.message,
@@ -149,9 +167,9 @@ describe("the harness kit", () => {
     const logged: string[] = [];
     const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void logged.push(String(line)));
     try {
-      const state = start([harnesses({ workspace, logReadiness: true }), workforce({ directory: tree(TEAM) })], {
+      const state = start([harnesses({ workspace, logReadiness: true }), workforce()], {
         [harnesses.slots.harnesses]: [harness("codex", true), harness("cursor", false)],
-      });
+      }, tree(TEAM));
       await state.ready();
       await vi.waitFor(() => expect(logged.some((line) => line.includes("CURSOR"))).toBe(true));
     } finally {
@@ -161,15 +179,53 @@ describe("the harness kit", () => {
     expect(table).toContain("CODEX");
     expect(table).toContain("sign cursor in");
   });
+
+  // A real check starts a process (Claude Code's writes under `$HOME`). Stopping the app must end
+  // it, or it outlives the host: a stray process, and writes into a folder the host is done with.
+  it("with logReadiness, stopping the app ends the start check before dispose() returns", async () => {
+    const { slow, counts } = stopOnlyHarness();
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void logged.push(String(line)));
+    try {
+      const state = start([harnesses({ workspace, logReadiness: true }), workforce()], { [harnesses.slots.harnesses]: [slow] }, tree({ "teams/core/workers/lead/WORKER.md": worker("Lead", "") }));
+      await state.ready();
+      await state.dispose();
+      expect(counts.ended).toBe(1);
+      // A stopped app logs no table: it got no answer to give.
+      expect(logged.some((line) => line.includes("CLAUDE-CODE"))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  // The same stop reaches a check a reader of the readiness view started: whichever read starts a
+  // check, the app's stop ends it, so a check the screen asked for can't outlive the host either.
+  for (const logReadiness of [false, true]) {
+    it(`stopping the app ends a check the readiness view started (logReadiness: ${logReadiness})`, async () => {
+      const { slow, counts } = stopOnlyHarness();
+      const spy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      try {
+        const state = start([harnesses({ workspace, logReadiness }), workforce()], { [harnesses.slots.harnesses]: [slow] }, tree({ "teams/core/workers/lead/WORKER.md": worker("Lead", "") }));
+        await state.ready();
+        // With no start check, the view's refresh starts the check; with one, it joins it. Either way one stop ends it.
+        void readinessEntries(state, { refresh: true }).catch(() => undefined);
+        await vi.waitFor(() => expect(counts.started).toBe(1));
+        await state.dispose();
+        expect(counts.ended).toBe(counts.started);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  }
 });
 
 // FIX-2794.
 describe("the harness kit's cap on run time", () => {
   it("takes runTimeoutMs: 0, which turns the cap off", async () => {
     const directory = tree(TEAM);
-    const state = start([harnesses({ workspace, runTimeoutMs: 0 }), workforce({ directory })], {
+    const state = start([harnesses({ workspace, runTimeoutMs: 0 }), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true)],
-    });
+    }, directory);
     await state.ready();
     expect([...state.meta.flowKeys]).toContain("coder");
   });
@@ -198,9 +254,9 @@ describe("the harness kit's cap on run time", () => {
 // FIX-2857.
 describe("the harness kit's branch prefix", () => {
   it("takes an app's own prefix", async () => {
-    const state = start([harnesses({ workspace, branchPrefix: "teammates/" }), workforce({ directory: tree(TEAM) })], {
+    const state = start([harnesses({ workspace, branchPrefix: "teammates/" }), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true)],
-    });
+    }, tree(TEAM));
     await state.ready();
     expect([...state.meta.flowKeys]).toContain("coder");
   });

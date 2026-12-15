@@ -24,7 +24,7 @@ import type { Sandbox } from "./types";
  * Marker file seeded under every mount prefix so the directory exists for the
  * walk even when its collection is empty. Never a projected file.
  */
-export const KEEP_MARKER = ".fsdev-keep";
+export const KEEP_MARKER = ".flow-state-keep";
 
 /** The scratch directory a run may write to without it reaching a collection. */
 export const TMP_DIR = "tmp";
@@ -81,7 +81,7 @@ export function createSandboxPlace(sandbox: Sandbox, destination: string): Place
       // seeds — and no filter can then tell the marker from the file. Whether
       // it matched by basename or by path, hydrate had written and baselined
       // the collection's copy, the listing omitted it, and the flush deleted
-      // the entry. `.fsdev-keep` is reserved, so the collision cannot arise.
+      // the entry. `.flow-state-keep` is reserved, so the collision cannot arise.
       const seeded = new Set(
         [TMP_DIR, ...prefixes].map((p) => path.posix.join(p, KEEP_MARKER)),
       );

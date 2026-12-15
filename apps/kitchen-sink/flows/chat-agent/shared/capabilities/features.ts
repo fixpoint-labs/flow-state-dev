@@ -24,9 +24,11 @@ import { crawl } from "@flow-state-dev/tools/crawl";
 import {
   createSkillActivator,
   createSkillsLibrary,
-  readSkillsDirectory,
+  skillsFromFiles,
   type SkillsBindingConfig,
 } from "@flow-state-dev/orchestration";
+import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
+import { readFile } from "node:fs/promises";
 import { sessionStateSchema } from "../schemas";
 import { artifactsCapability } from "../artifacts";
 import { selectBashProvider } from "./bash";
@@ -47,8 +49,13 @@ const skillsDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../../skills",
 );
-const { skills: initialSkills, errors: skillsLoadErrors } =
-  await readSkillsDirectory(skillsDir);
+// Listed by the engine's shared walk, which never follows a link; each skill is built from its folder's files.
+await openRoot(skillsDir, "skills folder");
+const listedSkills = await listFiles(skillsDir);
+for (const refused of listedSkills.refused) console.warn(`[chat-agent] skills folder: ${refused.error.message}`);
+const { skills: initialSkills, errors: skillsLoadErrors } = skillsFromFiles(
+  await Promise.all(listedSkills.files.map(async (file) => ({ path: file, content: await readFile(path.join(skillsDir, file), "utf8") }))),
+);
 if (skillsLoadErrors.length > 0) {
   for (const { name, error } of skillsLoadErrors) {
     console.warn(`[chat-agent] failed to load initial skill "${name}":`, error.message);

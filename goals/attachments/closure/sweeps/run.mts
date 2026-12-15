@@ -105,7 +105,7 @@ const git = (...args: string[]) => execFileSync("git", ["-C", REPO_ROOT, ...args
 // The source a rule sweeps
 // ---------------------------------------------------------------------------
 
-const SKIP_DIRS = new Set(["node_modules", "dist", ".next", ".turbo", "test", "tests", "e2e", "__tests__", "coverage", ".fsdev", "storybook-static", "build"]);
+const SKIP_DIRS = new Set(["node_modules", "dist", ".next", ".turbo", "test", "tests", "e2e", "__tests__", "coverage", ".flow-state", "storybook-static", "build"]);
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs)$/;
 const NOT_SOURCE = /\.(test|spec|stories)\.[a-z]+$/;
 

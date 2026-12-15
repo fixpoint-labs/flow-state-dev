@@ -116,7 +116,7 @@ function layout(f) {
   const claimed = f.worktree("claimed", { branch: "fix/fix-2" });
   writeFileSync(join(f.primary, ".orchestration", "FIX-2.md"), `issue: FIX-2\nbranch: -\nworktree: ${claimed}\n`);
   // An app-owned run checkout: landed and clean, but outside .claude/worktrees/.
-  const app = f.worktree("run", { at: "labs/teammates/.fsdev/runs", branch: "conductor/run" });
+  const app = f.worktree("run", { at: "packages/teammates/.flow-state/data/teammates/runs", branch: "conductor/run" });
   const gone = f.worktree("gone");
   rmSync(gone, { recursive: true, force: true });
   return { merged, fresh, app, gone };

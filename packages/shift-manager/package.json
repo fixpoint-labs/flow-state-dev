@@ -67,6 +67,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@flow-state-dev/app": "workspace:*",
     "@flow-state-dev/devtool": "workspace:*",
     "@flow-state-dev/fsdev": "workspace:*"
   },

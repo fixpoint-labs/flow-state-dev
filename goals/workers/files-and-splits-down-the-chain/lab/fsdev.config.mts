@@ -35,7 +35,7 @@
  * `run.mts` copies this folder and `fixtures/` into that checkout's `goals/`,
  * so every import resolves to that commit's packages.
  */
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as core from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -214,7 +214,6 @@ function foremanFlow(installation: any) {
  * The foreman files its delegates' tasks.
  */
 const kit = workforceKit({
-  directory: TREE,
   agent: {},
   coordinator: { routeModel: "scripted/route" },
   ...(CHAIN_LIMIT === undefined ? {} : { taskChainLimit: CHAIN_LIMIT }),
@@ -243,6 +242,7 @@ const resolvePrincipal = async (context: unknown) => {
 
 export default engine.createFlowState({
   kits: [kit],
+  folders: { scopes: [{ path: dirname(TREE), scope: "folder" }], trusted: (root: string) => root === dirname(TREE) },
   fill: { [workforceKit.slots.workerFlows]: workerFlows },
   stores: { default: { primary: sqliteStores({ filename: STORE }) } },
   modelResolver,

@@ -123,3 +123,5 @@ export { splitFrontmatter, parseFrontmatterYaml } from "./shared/frontmatter";
 // over a board it reads (the coding board).
 export { taskListEntriesOfBoard } from "./skills/task-tools-capability";
 export { listedTaskSchema } from "./skills/task-listing";
+// One skill from its folder's files, for a kit slot reader handed them one at a time (workforce's skills slot).
+export { SKILL_MD, skillFromFiles } from "./skills/read-directory";

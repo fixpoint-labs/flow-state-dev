@@ -204,9 +204,11 @@ export {
 // FIX-742.
 /** Block-level rescue, for the engine's top-level `executeBlock` on a bare action-root block. */
 export { runRescue } from "../blocks/sequencer";
-/** Hooks: the engine's list runner dispatches a raised point's fills as children, and reads a flow's resolved fills. */
+/** Hooks: the engine's list runner dispatches a lifecycle point's fills as children, and reads a flow's resolved fills. */
 export { executeBlock as executeChildBlock, joinSideChainPool, sideChainTaskCtx } from "../blocks/sequencer";
 export { hookIdentityOf, type HookFills } from "../hooks/resolve";
+/** The message a hook block's failed fill writes on the request's logger. */
+export { HOOK_FILL_FAILED } from "../blocks/hook-block";
 export type { HookDeclaration } from "../hooks/define-hook";
 export { normalizeReactiveBinding } from "../types/resource-change";
 export type { ReactiveBindingKind } from "../types/resource-change";

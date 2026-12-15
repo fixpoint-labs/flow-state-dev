@@ -9,7 +9,7 @@
  * and one loopback rule for the credential.
  */
 import type { DevToolConnectionConfig } from "@flow-state-dev/engine/host";
-import { isLoopbackHost } from "./bind-guard";
+import { isLoopbackHost } from "./sign-in";
 import { injectDevtoolConfig, insertBeforeHeadClose } from "./devtool-config-injection";
 
 /** Options for {@link createPageHtmlTransform}. */

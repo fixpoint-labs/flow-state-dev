@@ -64,18 +64,20 @@ export { canHoldWait };
 /**
  * The tool call this block runs as: its logical id (`ctx.idempotencyKey`, stable across
  * attempts and replays, or derived from the block identity to the same value) and its step key.
+ * A block a tool runs inside it (a tool that is a sequencer) answers its tool call's.
  */
 export function toolCallOf(ctx: BlockContext): { logicalId: string; stepKey: string } | undefined {
   const instanceId = ctx._blockIdentity?.blockInstanceId;
   const parsed = instanceId === undefined ? undefined : parseBlockInstanceId(instanceId);
-  const logicalId = logicalBlockIdOf(ctx);
+  const ownId = logicalBlockIdOf(ctx);
   // No identity that parses: not a tool call this can key, and the caller refuses the wait.
-  if (parsed === undefined || logicalId === undefined) return undefined;
+  if (parsed === undefined || ownId === undefined) return undefined;
   // A generator's tool runs at `<generator>/tool[<name>][<step>%3A<call>]`; calls in one step share
-  // it. Anything else is its own step.
-  const match = /^(.*)\/tool\[[^\]]*\]\[(\d+)%3A[^\]]*\]$/.exec(parsed.path);
-  const stepKey = match === null ? logicalId : `${parsed.requestId}:${match[1]}:${match[2]}`;
-  return { logicalId, stepKey };
+  // it. What the tool runs inside it follows that segment. Anything else is its own step.
+  const match = /^(.*)\/(tool\[[^\]]*\]\[(\d+)%3A[^\]]*\])(\/.*)?$/.exec(parsed.path);
+  if (match === null) return { logicalId: ownId, stepKey: ownId };
+  const logicalId = match[4] === undefined ? ownId : `${parsed.requestId}:${match[1]}/${match[2]}`;
+  return { logicalId, stepKey: `${parsed.requestId}:${match[1]}:${match[3]}` };
 }
 
 /** Why a wait was refused, before anything was written. A model reads the message. */

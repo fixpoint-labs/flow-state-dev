@@ -6,7 +6,7 @@
 
 **Input:** `fixtures/input.json`. The working folder is a git checkout whose last commit changed `docs/pricing.md` and wrote a wrong saving (40%). There are two wordings of the review ask and two of the ask to Lead, and one of each is drawn per run. **Held out**: no worker file, prompt or flow names the PR, the file or the figure.
 
-**Signal:** `fsdev dev --app @flow-state-dev/teammates` on a fresh store over the seeded checkout, driven over HTTP. A conversation is graded once no request in any of the user's conversations has been open for 20s, so a reply that arrives in a later turn, after a teammate's, counts.
+**Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over the seeded checkout, driven over HTTP. A conversation is graded once no request in any of the user's conversations has been open for 20s, so a reply that arrives in a later turn, after a teammate's, counts.
 
 - **Leg 1:** the user hires `reviewer` of their own: a description and nothing else (no instructions, no `tools:`). Asked to review "PR #42, the pricing change the coding task opened", which no tool of its can show:
   - *looked*: it called a tool. Asking a teammate counts.

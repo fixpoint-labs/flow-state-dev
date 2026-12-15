@@ -1,0 +1,94 @@
+<svg viewBox="0 0 940 426" role="img" aria-label="D2, where an app reads a setting only the operator may set, such as Teammates&#x27; plain-HTTP opt-ins. Chosen: launchEnv, a snapshot of the process environment and --dotenv taken before any loader runs, which the host passes to the app&#x27;s start hook. Instead of: a processEnvOnly field on core&#x27;s defineKit that the loader refuses. It comes down to what the core kit carries: nothing new, against a framework-wide field for two Teammates names. A tie: an agent writing the folder .env can&#x27;t set the opt-in either way. The price: the app reads those names from launchEnv, not process.env. Locks in: launchEnv on createAppCli&#x27;s start hook. Flips if many kits need operator-only names."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="426"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D2 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Where does an app read a setting only the operator may set?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">launchEnv, passed to the start hook</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">A processEnvOnly field on defineKit</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">WHAT THE CORE</text>
+    <text class="t-lbl" x="32" y="169">KIT CARRIES</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">Nothing new</text>
+    <text class="t-s" x="248" y="179">the host holds the launch env anyway</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">A field for two names</text>
+    <text class="t-s" x="612" y="179">core&#x27;s kit takes the app kit&#x27;s .env rules</text>
+  </g>
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="222">AN AGENT WRITES</text>
+    <text class="t-lbl" x="32" y="235">THE FOLDER .ENV</text>
+    <text class="mark tie" x="228" y="228">=</text>
+    <text class="t-b" x="248" y="227">The opt-in stays unset</text>
+    <text class="t-s" x="248" y="245">no file reaches launchEnv</text>
+    <text class="mark tie" x="592" y="228">=</text>
+    <text class="t-b" x="612" y="227">The opt-in stays unset</text>
+    <text class="t-s" x="612" y="245">the loader refuses the name</text>
+    <line class="row" x1="16" y1="256" x2="924" y2="256"/>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="284">THE APP&#x27;S CODE</text>
+    <text class="mark minus" x="228" y="290">−</text>
+    <text class="t-b" x="248" y="289">Reads launchEnv</text>
+    <text class="t-s" x="248" y="307">not process.env, for those names</text>
+    <text class="mark plus" x="592" y="290">+</text>
+    <text class="t-b" x="612" y="289">Reads process.env</text>
+    <text class="t-s" x="612" y="307">as before</text>
+    <line class="row" x1="16" y1="318" x2="924" y2="318"/>
+  </g>
+  <g id="locks">
+    <rect class="foot" x="16" y="336" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="357">LOCKS IN</text>
+    <text class="t-b" x="32" y="377">launchEnv on createAppCli&#x27;s start hook</text>
+    <text class="t-s" x="32" y="395">the process env and --dotenv as at launch (ER-3)</text>
+  </g>
+  <g id="flips">
+    <rect class="foot" x="478" y="336" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="357">FLIPS IF</text>
+    <text class="t-b" x="494" y="377">Many kits need operator-only names</text>
+    <text class="t-s" x="494" y="395">then a declared list on the host earns its place</text>
+  </g>
+</svg>

@@ -8,7 +8,7 @@
  * it with no run.
  * What this run proves is `goal.md` beside it.
  *
- * Model-free: `fsdev dev --app @flow-state-dev/teammates`, every coding run on
+ * Model-free: `fsdev dev --app @flow-state-dev/teammates/app`, every coding run on
  * harness-manager's scripted coder (`GOAL_HARNESS=stub`), no model
  * credential, and the GitHub stand-in
  * (`goals/lib/github-stub`): the working folder's `origin` is GitHub-shaped, a

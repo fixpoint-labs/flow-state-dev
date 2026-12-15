@@ -30,7 +30,7 @@ import { z } from "zod";
 import type { WorkerInstallation } from "../../workers/installation";
 import { messageTurnStateSchema } from "../../messages/hop";
 import { workerMessagesResources } from "../../messages/message-log";
-import { payPlace } from "../../messages/send-message";
+import { PAUSE_NOTICE, payPlace } from "../../messages/send-message";
 import { SUBSCRIPTION_ROUTE_ENTRY } from "../../subscriptions/keys";
 import { INTERNAL_PROVIDER, internalThreadKey, undeclared, type InternalTopics } from "./topics";
 import { sha256Hex } from "../../sha256-hex";
@@ -128,7 +128,8 @@ async function publish(ctx: PublishContext, options: PublishingOptions, given: P
   // One place in the turn's chain, however many hear it: the budget is the loop guard (D2).
   const id = await eventIdFor(ctx, await publishKey(given, data));
   const place = await payPlace(ctx, options.installation, id);
-  if (!place.ok) return { refused: place.error.replace("Nothing was sent.", "Nothing was published.") };
+  // A publish has no sent line, so no notice reaches the user.
+  if (!place.ok) return { refused: place.error.replace(PAUSE_NOTICE, "Nothing was published.").replace("Nothing was sent.", "Nothing was published.") };
 
   const thread = internalThreadKey(given.topic);
   const now = Date.now();

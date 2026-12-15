@@ -6,9 +6,9 @@
  *
  * - **Refused by name.** Each deleted attach option, given to the builder
  *   that took it, throws an error naming the option. So do a second
- *   `defineHook` of one name in a flow, a fill for a point its block doesn't
- *   declare, and a capability's fill on a block that lists it but doesn't
- *   declare the point.
+ *   `defineHook` of one name in a flow, a fill for a point its block places
+ *   no hook block of, and a capability's fill on a block that lists it but
+ *   places no hook block of the point.
  * - **One point, four sources.** A point filled from a block's config, two
  *   capabilities, a kit's hooks slot and the app runs its fills in ER-2's
  *   order: the block's own, capabilities in `uses` order, kits in install
@@ -68,13 +68,13 @@ async function main(): Promise<void> {
     const reviewed = defineHook({ name: "closure.reviewed", inputSchema: z.any() });
     const twin = defineHook({ name: "closure.reviewed", inputSchema: z.any() });
     refused("two hooks of one name", [/two hooks are named "closure\.reviewed"/], () =>
-      defineFlow({ kind: "closure-twins", actions: { run: { inputSchema: z.any(), block: sequencer({ name: "twins" }).step(noop("a")).hook(reviewed).step(noop("b")).hook(twin) } } })(),
+      defineFlow({ kind: "closure-twins", actions: { run: { inputSchema: z.any(), block: sequencer({ name: "twins" }).step(noop("a")).tap(reviewed.block).step(noop("b")).tap(twin.block) } } })(),
     );
-    refused("an undeclared fill", [/"plain" does not declare "closure\.reviewed"/], () =>
+    refused("an undeclared fill", [/"plain" places no "closure\.reviewed" hook block/], () =>
       defineFlow({ kind: "closure-undeclared", actions: { run: { inputSchema: z.any(), block: handler({ name: "plain", inputSchema: z.any(), hooks: { "closure.reviewed": [noop("fill")] }, execute: () => ({}) }) } } })(),
     );
     const capability = defineCapability({ name: "closure-audit", presets: { record: { hooks: { "closure.reviewed": [noop("cap-fill")] } } } });
-    refused("a capability on a block that doesn't declare", [/closure-audit/, /does not declare "closure\.reviewed"/], () =>
+    refused("a capability on a block that doesn't declare", [/closure-audit/, /places no "closure\.reviewed" hook block/], () =>
       defineFlow({ kind: "closure-cap", actions: { run: { inputSchema: z.any(), block: sequencer({ name: "lists", uses: [capability] }).step(noop("a")) } } })(),
     );
 
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
     const ran: string[] = [];
     const writes = (label: string) => handler({ name: `closure-${label}`, inputSchema: z.any(), execute: () => (ran.push(label), {}) });
     const cap = (label: string) => defineCapability({ name: `closure-cap-${label}`, presets: { record: { hooks: { "closure.reviewed": [writes(label)] } } } });
-    const block = sequencer({ name: "review", uses: [cap("cap-1"), cap("cap-2")], hooks: { "closure.reviewed": [writes("own")] } }).step(noop("judge")).hook(reviewed);
+    const block = sequencer({ name: "review", uses: [cap("cap-1"), cap("cap-2")], hooks: { "closure.reviewed": [writes("own")] } }).step(noop("judge")).tap(reviewed.block);
     const host = defineKit({
       name: "closure-host",
       slots: { hooks: slot.hooks({ reviewed }) },

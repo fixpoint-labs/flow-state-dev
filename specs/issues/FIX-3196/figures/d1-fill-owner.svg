@@ -1,0 +1,93 @@
+<svg viewBox="0 0 940 420" role="img" aria-label="D1, where a hook block's fills come from. Chosen: the block that places it, its hooks config then the capabilities in its uses, then kit fills. Instead of: fills carried on the hook block itself. It comes down to the first row: today's fillers, the app's hooks option, memory's capture preset and kit and plugin slots, keep working unchanged, while fills on the hook block would move every one of them and a capability in the sequencer's uses would fill nothing. The price is the second row: fills are looked up per placement, not per hook. The third row is a tie: kit fills reach both. Locks in: .at(name) names the hook block. Flips if: authors want fills next to the placement more than in the sequencer's config."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="420"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Where does a hook block get its fills?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">From the block that places it</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">Fills on the hook block itself</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">TODAY'S</text>
+    <text class="t-lbl" x="32" y="169">FILLERS</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">Keep working, unchanged</text>
+    <text class="t-s" x="248" y="179">app hooks option · capability in uses · kit slot</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Every filler moves</text>
+    <text class="t-s" x="612" y="179">a capability in the sequencer's uses fills nothing</text>
+  </g>
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="236">LOOKUP</text>
+    <text class="mark minus" x="228" y="238">−</text>
+    <text class="t-b" x="248" y="237">Per placement, not per hook</text>
+    <text class="t-s" x="248" y="255">one h.block in two sequencers gets two lists</text>
+    <text class="mark plus" x="592" y="238">+</text>
+    <text class="t-b" x="612" y="237">Per hook block</text>
+    <text class="t-s" x="612" y="255">the list travels with the block</text>
+    <line class="row" x1="16" y1="270" x2="924" y2="270"/>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="294">KIT AND PLUGIN</text>
+    <text class="mark tie" x="228" y="296">=</text>
+    <text class="t-b" x="248" y="295">Reach every placement</text>
+    <text class="t-s" x="248" y="313">or the one .at(name) names</text>
+    <text class="mark tie" x="592" y="296">=</text>
+    <text class="t-b" x="612" y="295">Reach every placement</text>
+    <text class="t-s" x="612" y="313">the same</text>
+    <line class="row" x1="16" y1="328" x2="924" y2="328"/>
+  </g>
+  <g id="locks-in">
+    <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="351">LOCKS IN</text>
+    <text class="t-b" x="32" y="371">A placement is named by its hook block</text>
+    <text class="t-s" x="32" y="389">the notice entry keeps .at("task-settled") by naming it</text>
+  </g>
+  <g id="flips-if">
+    <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="351">FLIPS IF</text>
+    <text class="t-b" x="494" y="371">Authors put fills at the point itself</text>
+    <text class="t-s" x="494" y="389">more often than in the sequencer's config</text>
+  </g>
+</svg>

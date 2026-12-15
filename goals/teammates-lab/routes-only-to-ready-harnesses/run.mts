@@ -2,7 +2,7 @@
  * Goal check: the Teammates lab knows which coding harnesses can run on this
  * machine, says so at start, reads it again on request, and Lead
  * files coding work only on a ready one (FIX-2391). Against
- * `fsdev dev --app @flow-state-dev/teammates`, over HTTP. See goal.md for the
+ * `fsdev dev --app @flow-state-dev/teammates/app`, over HTTP. See goal.md for the
  * contract.
  *
  * Cursor is ready (a key in the lab's environment); Codex is not (no key, and

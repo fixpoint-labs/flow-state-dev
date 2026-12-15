@@ -4,7 +4,7 @@
  * A kit installs flows it did not define (an app's own worker flows), so its
  * fills cannot ride a block's config. They ride the session config the kit
  * hands every such flow, under {@link SESSION_HOOK_FILLS}, and `defineFlow`
- * reads them there as one source of the fill resolver, after the declaring
+ * reads them there as one source of the fill resolver, after the placing
  * block's own config and before nothing else: kits in install order, the
  * app's last, as the slot merged them.
  *

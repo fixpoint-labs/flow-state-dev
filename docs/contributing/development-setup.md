@@ -8,6 +8,7 @@ Guide for setting up the Flow State Dev monorepo for local development.
   - Declaring the floor: an app that deploys to Vercel pins its major (`"24.x"`, or `"22.x"` for `build-site`, whose `better-sqlite3` has no Node 24 prebuilt binary), because Vercel reads `engines.node` to pick the runtime and a range would let it upgrade silently; every other app and lab uses `">=24"`.
 - A `.node-version` file at the repository root names Node 24 for hosts that read it. Railway's builder (Railpack) does: without it, it picks the newest LTS, which `better-sqlite3` 11 cannot compile on. See [Deploying on Railway](../../apps/super-app/README.md#deploying-on-railway).
 - **pnpm** 12.18.0 (`corepack enable && corepack prepare pnpm@12.18.0`)
+- **git** >= 2.36 for harness-manager's settlement check, which reads a merge's own changes with `--remerge-diff`; on an older git every coding run's branch is refused, naming the version.
 
 ## Initial Setup
 

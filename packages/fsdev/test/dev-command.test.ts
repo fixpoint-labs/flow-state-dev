@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolve } from "node:path";
 import { executeDevCommand } from "../src/commands/dev";
-import { CliError } from "../src/resolve-block";
+import { AppHostError as CliError } from "@flow-state-dev/app/host";
 import { EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR } from "../src/exit-codes";
 
 const appConfigDir = resolve(import.meta.dirname, "fixtures-config", "app");

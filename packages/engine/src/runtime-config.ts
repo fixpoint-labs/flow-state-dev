@@ -37,6 +37,8 @@ export interface RuntimeConfig {
   voiceProvider?: VoiceProvider;
   /** Instance-level settings threaded onto every block as `ctx.settings`. */
   settings?: FlowStateSettings;
+  /** The app's data root, threaded onto every block as `ctx.dataRoot`. */
+  dataRoot?: string;
   logger?: RuntimeLogger;
   // FIX-406 6H.
   /** Tracing verbosity for observability snapshots. */
@@ -222,6 +224,7 @@ export function createRuntimeConfig(options: RuntimeConfig): RuntimeConfig {
     modelResolver: options.modelResolver,
     voiceProvider: options.voiceProvider,
     settings: options.settings,
+    dataRoot: options.dataRoot,
     logger: options.logger,
     tracingLevel: options.tracingLevel,
     maxResponseBufferSize: options.maxResponseBufferSize,

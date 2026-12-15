@@ -66,7 +66,7 @@
  *   beside the store.
  *
  * - **A store that survives a restart.** SQLite, at `DEVTEAM_STORE` or
- *   `packages/shift-manager/.fsdev/devteam.sqlite` by default. Workers the Shift
+ *   `packages/shift-manager/.flow-state/data/shift-manager/devteam.sqlite` by default. Workers the Shift
  *   Coordinator hired are read back and serve again at the next start, a fire it
  *   made stays made, and an ask still waiting is still in Inbox. Delete the
  *   file for a fresh start.
@@ -78,6 +78,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import { readClaudeCodeUsage } from "@flow-state-dev/claude-code";
 import { readCodexUsage } from "@flow-state-dev/codex";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -115,7 +116,7 @@ function setupFrom(value: string | undefined): WorkspaceSetup | undefined {
 const setup = setupFrom(process.env.DEVTEAM_SETUP);
 
 /** Where this Lab keeps what it was told, across restarts. */
-const STORE = process.env.DEVTEAM_STORE ?? fileURLToPath(new URL("../../.fsdev/devteam.sqlite", import.meta.url));
+const STORE = process.env.DEVTEAM_STORE ?? join(flowStateDataPath(fileURLToPath(new URL("../..", import.meta.url)), "shift-manager"), "devteam.sqlite");
 mkdirSync(dirname(STORE), { recursive: true });
 
 /**

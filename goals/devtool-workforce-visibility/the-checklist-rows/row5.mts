@@ -231,7 +231,7 @@ export async function gradeRow5(options: {
   const fail = (step: string, line: string) => failures.push(`[row 5] ${step}: ${line}`);
 
   // ---- step 1: another organization's rows, before the server starts ------
-  mkdirSync(join(options.workDir, ".fsdev", "data"), { recursive: true });
+  mkdirSync(join(options.workDir, ".flow-state", "data", "app"), { recursive: true });
   const dbFile = join(options.workDir, LAB_DB_PATH);
   const foreign = {
     org: `org-foreign-${randomUUID().slice(0, 8)}`,

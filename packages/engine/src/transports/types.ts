@@ -311,6 +311,13 @@ export interface InboundTransportHost {
   readonly resolvers?: {
     model?: ModelResolver;
     /**
+     * The host-level principal resolver, the one `resolvePrincipal` falls back
+     * to where a flow configures none (`pickPrincipalResolver`). For an
+     * adapter that must know which resolver will read a request before it
+     * hands one over, as `resolveFlowCaller` does.
+     */
+    principal?: PrincipalResolver;
+    /**
      * Router-level voice provider, set once at host construction. Per-action
      * dispatch uses `flow?.voice?.provider ?? voice`; this bag is for adapter
      * introspection only and is not consulted during the per-action merge.

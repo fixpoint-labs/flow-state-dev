@@ -24,14 +24,14 @@
  *          avatars and the click-through; any other red, or one of those
  *          green, is WRONG.
  */
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, Page } from "playwright";
-import { REPO_ROOT, goalTmpDir, intentFreeEnv, refuseIfAnswering, repoPath, runGoal, sleep, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, intentFreeEnv, repoPath, runGoal, sleep, startHost, type Host } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { buildShiftManagerCopy, openShiftManager, startShiftManager, type Patch } from "../../lib/shift-manager.mts";
 import { ANSWER, ASK, CHIEF, CHIEF_NAME } from "./ids.mts";
@@ -143,7 +143,7 @@ async function playConversation(origin: string): Promise<string> {
 /** Teammates' pages built from a scratch copy of its source with `patches` applied. */
 function buildTeammatesCopy(patches: readonly Patch[]): { pages: string; diff: string[] } {
   const root = join(SCRATCH, "teammates", "source");
-  cpSync(TEAMMATES, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.fsdev)$/.test(src) });
+  cpSync(TEAMMATES, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.flow-state)$/.test(src) });
   symlinkSync(join(TEAMMATES, "node_modules"), join(root, "node_modules"));
   const tsconfig = join(root, "tsconfig.json");
   writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
@@ -180,7 +180,7 @@ function labEnv(leg: string): Record<string, string> {
   const dir = join(SCRATCH, leg);
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
-  writeFileSync(join(workdir, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   writeFileSync(join(workdir, "README.md"), "Relay keps your team in sync.\n");
   const git = (...args: string[]) => execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args]);
   execFileSync("git", ["init", "-q", "-b", "main", workdir]);
@@ -191,25 +191,16 @@ function labEnv(leg: string): Record<string, string> {
 
 // ---- leg t: Teammates --------------------------------------------------------------
 
-async function startTeammatesLab(pages: string, env: Record<string, string>): Promise<{ child: ChildProcess; origin: string }> {
+async function startTeammatesLab(pages: string, env: Record<string, string>): Promise<Host> {
   const port = 46_000 + randomInt(0, 9_000);
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
-  let log = "";
-  const child = spawn("npx", ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", pages, "--config", CONFIG, "--port", String(port), "--no-open"], {
+  return startHost({
+    name: "setup: Teammates",
+    command: "npx",
+    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", pages, "--config", CONFIG, "--port", String(port), "--no-open"],
     cwd: TEAMMATES,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
     env: intentFreeEnv(process.env, { GOAL_CONTROL: "", ...env }),
+    port,
   });
-  child.stdout!.on("data", (d) => (log += String(d)));
-  child.stderr!.on("data", (d) => (log += String(d)));
-  for (const end = Date.now() + 120_000; Date.now() < end; await sleep(500)) {
-    if (child.exitCode !== null) throw new Error(`setup: Teammates exited (${child.exitCode}); log tail:\n${log.slice(-2000)}`);
-    if (await fetch(origin, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) return { child, origin };
-  }
-  stopProcessGroup(child);
-  throw new Error(`setup: Teammates did not answer on ${origin}; log tail:\n${log.slice(-2000)}`);
 }
 
 const count = (page: Page, selector: string) => page.locator(selector).count();
@@ -256,7 +247,7 @@ async function legT(browser: Browser, pages: string) {
     check("t:opens-result", result.startsWith("opened"), result);
   } finally {
     await context.close();
-    stopProcessGroup(lab.child);
+    lab.stop();
   }
 }
 

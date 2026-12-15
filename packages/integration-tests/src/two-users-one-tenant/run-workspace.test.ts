@@ -72,7 +72,7 @@ beforeEach(async () => {
   home = process.cwd();
   // A directory per case, so one case's files never count in another's.
   cwd = await mkdtemp(join(tmpdir(), "fsd-run-workspace-"));
-  process.chdir(cwd); // run workspaces land under `.fsdev/workspaces/` here
+  process.chdir(cwd); // run workspaces land under `.flow-state/data/app/workspaces/` here
   server = await startTwoUserServer([scratch()]);
 });
 
@@ -131,7 +131,7 @@ async function leaveAliceFolderBehind(replay: string): Promise<string> {
   const printed = new RegExp(`"stdout":"${SECRET}\\\\n([^"\\\\]+)\\\\n"`).exec(replay);
   expect(printed).not.toBeNull();
   const folder = printed![1]!;
-  expect(folder.startsWith(join(cwd, ".fsdev", "workspaces", "run"))).toBe(true);
+  expect(folder.startsWith(join(cwd, ".flow-state", "data", "app", "workspaces", "run"))).toBe(true);
   await waitFor(async () => (existsSync(folder) ? undefined : true), `${folder} to be removed at request end`);
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, "note.txt"), `${SECRET}\n`);
@@ -140,7 +140,7 @@ async function leaveAliceFolderBehind(replay: string): Promise<string> {
 
 /** Every file under the run workspaces' root whose content is exactly `text`. */
 async function filesHolding(text: string): Promise<string[]> {
-  const root = join(cwd, ".fsdev", "workspaces", "run");
+  const root = join(cwd, ".flow-state", "data", "app", "workspaces", "run");
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   const hits: string[] = [];
   for (const entry of entries) {

@@ -1,10 +1,12 @@
 /**
- * Hooks at definition time: a declaration stays on its block through every
- * rebuild, and a fill is a child the flow walks.
+ * Hooks at definition time: a hook block keeps the hook it places through
+ * every rebuild, each `h.block` read is a placement of its own, and a fill is
+ * a child the flow walks.
  *
- * Why it matters: a rebuild that dropped a declaration would make the flow
- * refuse its fills as undeclared, and a fill the walk missed would run without
- * the resources it declares.
+ * Why it matters: a rebuild that dropped the placement would make the flow
+ * refuse its fills as placed nowhere, one block shared by two placements would
+ * hand one placement the other's fills, and a fill the walk missed would run
+ * without the resources it declares.
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -19,33 +21,33 @@ describe("defineHook", () => {
     expect(() => defineHook({ name: " ", inputSchema: z.any() })).toThrow(/non-empty name/);
     expect(() => defineHook({ name: "x", inputSchema: undefined as never })).toThrow(/needs an inputSchema/);
   });
+
+  it("makes a new default block on each read, named for the hook, taking its input", () => {
+    expect(reviewed.block).not.toBe(reviewed.block);
+    expect(reviewed.block.name).toBe("reviewed");
+    expect(reviewed.block.inputSchema).toBe(reviewed.inputSchema);
+  });
+
+  it("refuses .handler() with no execute", () => {
+    expect(() => reviewed.handler({} as never)).toThrow(/reviewed\.handler\(\): needs an execute/);
+  });
 });
 
-describe("a declaration through rebuilds", () => {
-  it("stays on a sequencer through later steps, .rescue(), .as() and connectInput", () => {
-    const base = sequencer({ name: "review" }).step(noop).hook(reviewed, { rescue: "report" });
-    const rebuilt = [
-      base.step(noop),
-      base.rescue([{ block: noop }]),
-      base.as({ name: "copy" }),
-      base.connectInput((value: unknown) => value)
-    ];
-    for (const block of rebuilt) {
-      expect(block.declaredHooks?.map((declaration) => [declaration.hook, declaration.rescue])).toEqual([[reviewed, "report"]]);
+describe("a hook block through rebuilds", () => {
+  it("keeps the hook it places through .rescue(), .as() and connectInput", () => {
+    const placements = [reviewed.block, reviewed.handler({ name: "settle", execute: (input) => input })];
+    for (const base of placements) {
+      for (const block of [base, base.rescue([{ block: noop }]), base.as({ name: "copy" }), base.connectInput((value: unknown) => value as never)]) {
+        expect(block.hookPlacement?.hook).toBe(reviewed);
+      }
     }
+    expect(reviewed.block.hookPlacement?.isDefault).toBe(true);
+    expect(reviewed.handler({ execute: (input) => input }).hookPlacement?.isDefault).toBe(false);
   });
 
-  it("stays on a handler through .rescue() and .as()", () => {
-    const settle = handler({ name: "settle", inputSchema: z.any(), declares: [{ hook: reviewed, alongside: true }], execute: () => ({}) });
-    for (const block of [settle, settle.rescue([{ block: noop }]), settle.as({ name: "copy" })]) {
-      expect(block.declaredHooks?.map((declaration) => [declaration.hook, declaration.alongside])).toEqual([[reviewed, true]]);
-    }
-  });
-
-  it("refuses a declaration that is not a hook", () => {
-    expect(() => handler({ name: "bad", inputSchema: z.any(), declares: [{ name: "reviewed" } as never], execute: () => ({}) })).toThrow(
-      /declares something that is not a hook/
-    );
+  it("types .handler()'s return from its own outputSchema, else the hook's", () => {
+    const counted = reviewed.handler({ outputSchema: z.object({ n: z.number() }), execute: () => ({ n: 1 }) });
+    expect(counted.outputSchema.parse({ n: 2 })).toEqual({ n: 2 });
   });
 });
 
@@ -53,23 +55,11 @@ describe("a fill is a child", () => {
   it("is reached by the walk, and its resources install on the flow", () => {
     const notes = defineResource({ scope: "session", stateSchema: z.object({ n: z.number().default(0) }) });
     const fill = handler({ name: "fill", inputSchema: z.any(), resources: { notes }, execute: () => ({}) });
-    const block = sequencer({ name: "review", hooks: { reviewed: [fill] } }).step(noop).hook(reviewed);
+    const block = sequencer({ name: "review", hooks: { reviewed: [fill] } }).step(noop).tap(reviewed.block);
 
     expect(walkBlockGraph([block])).toContain(fill);
     const flow = defineFlow({ kind: "fill-resources", actions: { run: { inputSchema: z.any(), block } } } as never)();
     expect(Object.keys(flow.resources ?? {})).toContain("notes");
-  });
-});
-
-describe("a declaration's rescue handler is a child", () => {
-  it("is reached by the walk, and its resources install on the flow", () => {
-    const ledger = defineResource({ scope: "session", stateSchema: z.object({ n: z.number().default(0) }) });
-    const recover = handler({ name: "recover", inputSchema: z.any(), resources: { ledger }, execute: () => ({}) });
-    const block = sequencer({ name: "review" }).step(noop).hook(reviewed, { rescue: [{ block: recover }] });
-
-    expect(walkBlockGraph([block])).toContain(recover);
-    const flow = defineFlow({ kind: "rescue-resources", actions: { run: { inputSchema: z.any(), block } } } as never)();
-    expect(Object.keys(flow.resources ?? {})).toContain("ledger");
   });
 });
 
@@ -114,7 +104,7 @@ describe("the old lifecycle fields, refused by name", () => {
 
   it("refuses a defineHook of a flow's own under a lifecycle point's name", () => {
     const mine = defineHook({ name: "requestFinished", inputSchema: z.any() });
-    const block = sequencer({ name: "own" }).step(noop).hook(mine);
+    const block = sequencer({ name: "own" }).step(noop).tap(mine.block);
     expect(() => defineFlow({ kind: "own-name", actions: { run: { inputSchema: z.any(), block } } } as never)()).toThrow(
       /two hooks are named "requestFinished"/
     );

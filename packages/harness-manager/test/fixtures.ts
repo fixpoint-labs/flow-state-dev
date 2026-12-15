@@ -7,8 +7,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { ASK_MARKER_IGNORE_RULE } from "../src/ask";
+import { basename, dirname, join } from "node:path";
 
 /** A real git repository with one commit, so `worktree add` has something to cut. */
 export function seedRepo(dir: string): void {
@@ -24,14 +23,11 @@ export function seedRepo(dir: string): void {
   // distinction is what the provisioning marker is now corroborated against.
   // Another fixture that had drifted from the thing it stands for.
   writeFileSync(join(dir, "tracked.txt"), "content the checkout should carry\n");
-  // **A stand-in source repository ignores the ask marker, because a real one
-  // has to.** The marker lands in the product checkout, so the rule that keeps
-  // it out of a commit belongs to THAT repository — and provisioning now
-  // refuses a checkout whose repository does not carry it, before the agent
-  // runs. Third fixture in this file that had drifted from the thing it stands
-  // for, and the same tell each time: the specs passed because nothing asked.
-  writeFileSync(join(dir, ".gitignore"), `${ASK_MARKER_IGNORE_RULE}\n`);
-  git("add", "tracked.txt", ".gitignore");
+  // **A stand-in source repository ignores nothing, because a real one needn't.**
+  // The host writes the run files' rule into the repository's info/exclude
+  // before it provisions (epic FIX-3165 D6), so a fixture carrying the rule in
+  // its own .gitignore would pass whether or not the host wrote it.
+  git("add", "tracked.txt");
   git("commit", "-m", "root");
   // **A stand-in source repository has an `origin`, because a real one does.**
   // The implement phase's completion probe reads it, and `conductorFlow` now
@@ -42,4 +38,14 @@ export function seedRepo(dir: string): void {
   // resolves this URL: the phase's `gh` call is replaced in every test that
   // reaches it.
   git("remote", "add", "origin", "https://github.com/fixpoint-labs/conductor-fixture.git");
+}
+
+/**
+ * The folders a test app hands `createFlowState` to read `tree`, a folder
+ * named `workforce`: its parent, as the app's own folder scope, trusted here.
+ */
+export function workforceFolders(tree: string): { scopes: { path: string; scope: "folder" }[]; trusted: (root: string) => boolean } {
+  if (basename(tree) !== "workforce") throw new Error(`workforceFolders: "${tree}" is not a folder named workforce`);
+  const app = dirname(tree);
+  return { scopes: [{ path: app, scope: "folder" }], trusted: (root) => root === app };
 }

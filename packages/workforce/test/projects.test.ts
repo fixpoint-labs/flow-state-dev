@@ -102,7 +102,7 @@ const checkedBlocks = defineProjectBlocks({
     hostChecks.push(repository);
     if (hostDown.has(repository)) throw new Error("git rev-parse timed out");
     return repository.includes("unusable") || brokenSince.has(repository)
-      ? { usable: false, problem: "/srv/unusable does not ignore the directory \".fsdev/ask\". Add `**/.fsdev/` to that repository's .gitignore." }
+      ? { usable: false, problem: "/srv/unusable does not ignore the directory \".flow-state/data/harness-manager\": a .gitignore there un-ignores it, so remove that line." }
       : { usable: true, how: "worktree" };
   }
 });
@@ -531,7 +531,7 @@ describe("a project's files", () => {
       for (const result of [set, create]) {
         expect(result.settled).not.toBe("completed");
         expect(refusal(result)).toContain("repository-unusable");
-        expect(refusal(result)).toContain("Add `**/.fsdev/`");
+        expect(refusal(result)).toContain("un-ignores it");
       }
       expect((await h.inspectRow("apollo")).row).toEqual(before);
       expect((await h.inspectRow("fresh")).row).toBeNull();
@@ -551,7 +551,7 @@ describe("a project's files", () => {
       expect(created.project.repository).toBe("file:///srv/fine");
       const sessions = (await h.stores.session.list({ parentage: "all" })).length;
       expect(await check(h, "file:///srv/fine")).toEqual({ usable: true, how: "worktree" });
-      expect(await check(h, UNUSABLE)).toMatchObject({ usable: false, problem: expect.stringContaining("Add `**/.fsdev/`") });
+      expect(await check(h, UNUSABLE)).toMatchObject({ usable: false, problem: expect.stringContaining("un-ignores it") });
       expect((await h.stores.session.list({ parentage: "all" })).length).toBe(sessions);
     });
 

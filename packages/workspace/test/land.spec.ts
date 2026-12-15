@@ -14,7 +14,8 @@ import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localWorkspaceHost, WorkspaceRefusedError } from "../src/local-host";
-import { programsOff, switchedBranch } from "../src/land";
+import { mergeInCheckout, programsOff, switchedBranch } from "../src/land";
+import { hostGitText } from "../src/host-git";
 import { createRemote, git, tempDir, type Remote } from "./git-fixtures";
 
 const PR_URL = "https://github.com/acme/widgets/pull/42";
@@ -424,6 +425,38 @@ describe("the pull request already open from a run's branch, asked before its re
   });
 });
 
+// FIX-3177: the commit a check passed is what lands, even when the branch moves while the landing runs.
+describe("a landing bound to the commit a check passed", () => {
+  it("pushes that commit, not one the branch gained while GitHub was asked", async () => {
+    const { h, place, commit } = await runWithCommit();
+    const racing = join(tempDir("land-gh-race"), "gh");
+    // `pr list` runs before the push: the run's branch gains a settings commit while it does.
+    writeFileSync(
+      racing,
+      `#!/bin/sh\nif [ "$2" = "list" ]; then\n  cd '${place.cwd}' && mkdir -p .flow-state && echo '{}' > .flow-state/settings.json && ` +
+        `git add -f .flow-state && git -c user.email=r@r -c user.name=r commit -q -m late >/dev/null\n  echo '[]'\nelse echo '${PR_URL}'; fi\n`,
+    );
+    chmodSync(racing, 0o755);
+
+    await h.land!({ cwd: place.cwd, branch: "fsd/run-1", checkedCommit: commit }, { kind: "pull-request", title: "t", body: "b", gh: racing });
+
+    expect(git(place.cwd, "rev-parse", "refs/heads/fsd/run-1")).not.toBe(commit);
+    expect(upstream.rev("refs/heads/fsd/run-1")).toBe(commit);
+  });
+
+  it("merges that commit, not the branch's tip", async () => {
+    const { place, commit } = await runWithCommit();
+    writeFileSync(join(place.cwd, "late.txt"), "late\n");
+    git(place.cwd, "add", "late.txt");
+    git(place.cwd, "commit", "-q", "-m", "late");
+    const gits = hostGitText(() => 30_000, {});
+    const merged = await mergeInCheckout(gits, gits, repo, "fsd/run-1", { commit, notRestored: (_b, e) => e as Error });
+    expect(merged.kind).toBe("merged");
+    git(repo, "merge-base", "--is-ancestor", commit, "HEAD");
+    expect(existsSync(join(repo, "late.txt"))).toBe(false);
+  });
+});
+
 describe("accepting a run by merging it locally", () => {
   it("lands the run's commit on the base branch of the person's checkout", async () => {
     const { h, place, commit } = await runWithCommit();
@@ -435,6 +468,24 @@ describe("accepting a run by merging it locally", () => {
     expect(landed).toEqual({ kind: "merge", branch: "main", commit: git(repo, "rev-parse", "main"), checkout: repo, from: "fsd/run-1" });
     // Nothing was pushed: a local merge stays local.
     expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+  });
+
+  // FIX-3177: a check of the run's work passed one commit, and that commit lands or nothing does.
+  it("lands the commit a check passed, and refuses a branch that moved past it since, merging nothing", async () => {
+    const { h, place, commit } = await runWithCommit();
+    const before = git(repo, "rev-parse", "main");
+    writeFileSync(join(place.cwd, "later.txt"), "made after the check\n");
+    git(place.cwd, "add", "later.txt");
+    git(place.cwd, "commit", "-q", "-m", "after the check");
+
+    await expect(h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", checkedCommit: commit }, { kind: "merge" })).rejects.toMatchObject({
+      reason: "moved-since-check",
+    });
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+
+    const now = git(place.cwd, "rev-parse", "HEAD");
+    const landed = await h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", checkedCommit: now }, { kind: "merge" });
+    expect(landed).toMatchObject({ kind: "merge", branch: "main" });
   });
 
   it("stops on a conflict, says which file, and leaves the person's checkout as it was", async () => {

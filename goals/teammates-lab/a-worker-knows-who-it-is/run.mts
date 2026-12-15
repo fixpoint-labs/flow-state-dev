@@ -1,7 +1,7 @@
 /**
  * Goal check: a worker knows its own name and role, and its teammates, from
  * its prompt. On a real model, over the Teammates lab's HTTP API, against
- * `fsdev dev --app @flow-state-dev/teammates`. See goal.md for the contract.
+ * `fsdev dev --app @flow-state-dev/teammates/app`. See goal.md for the contract.
  *
  * Legs, each graded from the reply and the turn's items:
  *   1. each of Lead, researcher and writer is asked who it is: its

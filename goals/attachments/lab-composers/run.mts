@@ -3,7 +3,7 @@
  * sent to, and the line keeps them after a reload. See goal.md.
  *
  *   Host:   each lab's own host (`labs/claude-code-style/host.mts`,
- *           `labs/teammates/host.mts`), in this process, on a SQLite store in
+ *           `packages/teammates/host.mts`), in this process, on a SQLite store in
  *           a scratch folder, driven through the calls each lab's page makes
  *           (each lab's `src/app/` calls; the Teammates lab's under its
  *           provider, with a follower on Lead's conversation): `upload` for
@@ -18,7 +18,7 @@
  * labs' `send` to carry no files, as on `main` before this change.
  * `names-both` must FAIL in both labs.
  *
- * Run: pnpm tsx --tsconfig labs/teammates/tsconfig.json goals/attachments/lab-composers/run.mts
+ * Run: pnpm tsx --tsconfig packages/teammates/tsconfig.json goals/attachments/lab-composers/run.mts
  *      (the tsconfig resolves the labs' `@/` imports the adapters load)
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -34,9 +34,9 @@ import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
 import { appCalls } from "../../../labs/claude-code-style/src/app/index.ts";
 import { THREAD_ITEMS } from "../../../labs/claude-code-style/src/app/feed.ts";
 import { textOf as ccsTextOf } from "../../../labs/claude-code-style/src/components/lines.tsx";
-import { openTeammates } from "../../../labs/teammates/host.mts";
-import { filesOf, textOf } from "../../../labs/teammates/src/components/lines.tsx";
-import type { ConversationView } from "../../../labs/teammates/src/lib/conversation.ts";
+import { openTeammates } from "../../../packages/teammates/host.mts";
+import { filesOf, textOf } from "../../../packages/teammates/src/components/lines.tsx";
+import type { ConversationView } from "../../../packages/teammates/src/lib/conversation.ts";
 import { teammatesScreen } from "../../teammates-lab/screen.mts";
 import {
   REPO_ROOT,
@@ -69,7 +69,7 @@ const CONTROL = process.env.GOAL_CONTROL ?? "";
 const CONTROLS: Record<string, { patches: ModulePatch[] }> = {
   // Each lab's send carries the line alone, as on main before this change.
   "drop-attachments": {
-    patches: ["labs/claude-code-style/src/app/calls.ts", "labs/teammates/src/app/conversations.ts"].flatMap((module) => [
+    patches: ["labs/claude-code-style/src/app/calls.ts", "packages/teammates/src/app/conversations.ts"].flatMap((module) => [
       { module, from: String.raw`attachments: \[\.\.\.attachments\] \}\);`, to: "attachments: [] });" },
     ]),
   },
@@ -157,7 +157,7 @@ function checkout(dir: string): string {
   const git = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   mkdirSync(dir, { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "main", dir]);
-  writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
   writeFileSync(join(dir, "README.md"), "A scratch checkout.\n");
   execFileSync("git", ["-C", dir, "add", "-A"], { env: git });
   execFileSync("git", ["-C", dir, "commit", "-q", "-m", "init"], { env: git });

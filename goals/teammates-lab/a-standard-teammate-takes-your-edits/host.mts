@@ -1,5 +1,5 @@
 /**
- * The goal's host: the Teammates lab's own host (`labs/teammates/host.mts`) on
+ * The goal's host: the Teammates lab's own host (`packages/teammates/host.mts`) on
  * its own workers, served on `GOAL_PORT`, with only the model scripted, and
  * each request taken as the user it is signed in as (`signedInUser`), so Alice
  * and Bob are two users of one organization. Each
@@ -12,7 +12,7 @@ import { appendFileSync } from "node:fs";
 import { serve } from "@flow-state-dev/node";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import * as contractModule from "../../../labs/test-support/contract.ts";
-import { openTeammates } from "../../../labs/teammates/host.mts";
+import { openTeammates } from "../../../packages/teammates/host.mts";
 import { signedInUser } from "../lab.mts";
 
 // `contract.ts` sits under no `type: module` package, so tsx loads it as CommonJS: its functions

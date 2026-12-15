@@ -245,13 +245,15 @@ entry exports so a screen reads the same resource (`useResource(historySummaryRe
 and draws the "earlier turns summarized" divider beside the session turns view's `historyStart`
 (FIX-2772 D1).
 
-**The answer points (FIX-3134).** `agent-run` declares core's `answerStarted` (after the summary's
-fold, waited for: a fill that throws fails the turn) and `answerCompleted` (after the answer,
-alongside, with the answer text). The agent option `hooks` fills them, then any capability in
-`uses` whose preset carries fills, in `uses` order. Each answer raises both, planned steps and
-answer-again included. `answerCompleted` keeps the after-answer failure split (FIX-2088 D1): its
-`rescue` handler keeps the answer in a task whose result goes to the conversation and rethrows
-anywhere else. The answering generators declare no point, so `splitHookCapabilities`
+**The answer points (FIX-3134, FIX-3196).** `agent-run` places core's `answerStarted`
+(`.tap(answerStarted.block)`, after the summary's fold, waited for: a fill that throws fails the
+turn when it is the only fill, and with several is logged while the next runs) and
+`answerCompleted` (after the answer, alongside, with the answer text). The agent option `hooks`
+fills them, then any capability in `uses` whose preset carries fills, in `uses` order. Each answer
+runs both, planned steps and answer-again included. `answerCompleted` keeps the after-answer
+failure split (FIX-2088 D1) whatever the number of fills: it is placed as a `.handler()` under
+`.sideChain()`, which keeps the answer when a fill fails in a task whose result goes to the
+conversation and rethrows anywhere else. The answering generators place no point, so `splitHookCapabilities`
 (`core/internal`) gives them each fill-carrying capability with its hooks presets off and gives
 `agent-run` a copy with its generator presets off: memory listed once reads on the generator and
 captures on `agent-run`. A worker file naming a hook-carrying preset is refused at the mint.

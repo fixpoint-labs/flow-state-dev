@@ -72,9 +72,11 @@ describe("the install skill exists and starts by running detection", () => {
     expect(firstCode[1]).toMatch(/--json/);
   });
 
-  it("names no fsdev init command and no plugin packaging files", () => {
+  // `fsdev init --trust` is the one init it names: the person's own confirmation that the
+  // repository is trusted (FIX-3181), printed for them to run, never run by the skill.
+  it("names no fsdev init but the person's own trust confirmation, and no plugin packaging files", () => {
     const text = skillText();
-    expect(text).not.toMatch(/fsdev\s+init/);
+    expect(text).not.toMatch(/fsdev\s+init(?!\s+--trust)/);
     expect(text).not.toMatch(/plugin\.json/);
     expect(text).not.toMatch(/marketplace\.json/);
   });

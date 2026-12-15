@@ -7,7 +7,7 @@
  * unreadable (reported)? Those answers live here, once, so a second reader
  * consumes them instead of re-deriving a walk that agrees with the first only
  * by coincidence. Above them sits {@link openRoot}, which opens the folder
- * itself. The claim pass that refuses what no reader used is `./claim`.
+ * itself. The shared walk that fills slots from files is `./fill`.
  *
  * Moved here from workforce's loader so the kit system does not depend on one
  * kit; workforce's readers import them from this subpath.
@@ -52,7 +52,7 @@ function withoutTrailingSeparators(target: string): string {
  * appear at every enumerated level and are skipped before they are read as a
  * name. One list rather than one per reader: a name that is not a team to one
  * reader is not a worker or document to another. It is also the only pass the
- * claim pass gives: every other entry in a kit's folder is used or refused.
+ * shared walk gives: every other file is read by a slot or reported.
  *
  * Published as a view that cannot be written to, not as the set the readers
  * consult. One list shared by every reader in the process is exactly the thing
@@ -253,6 +253,37 @@ export async function openStructuralDirectory(
 /** The one wording for a refused symlink, wherever a walk meets one. */
 export function refusedSymlink(what: string, name: string): Error {
   return new Error(`Symlinked ${what} "${name}" — refused for safety`);
+}
+
+/**
+ * The one rule for an {@link IGNORED_ENTRIES} name met in a walk, once the
+ * entry is classified: `"skip"` for the dropping it names, a regular file;
+ * `"refuse"` for anything else spelled that way (a folder, a link), which can
+ * hold code and so is never passed over unread; `undefined` for any other name.
+ */
+export function ignoredEntry(name: string, entry: Entry): "skip" | "refuse" | undefined {
+  if (!IGNORED_ENTRIES.has(name)) return undefined;
+  return entry.kind === "file" ? "skip" : "refuse";
+}
+
+/**
+ * {@link ignoredEntry} for a walk that lists by name: `"skip"` for the OS
+ * dropping a regular file under an {@link IGNORED_ENTRIES} name is, the
+ * refusal for anything else spelled that way, `undefined` for any other name.
+ */
+export async function ignoredName(dir: string, name: string): Promise<"skip" | Error | undefined> {
+  if (!IGNORED_ENTRIES.has(name)) return undefined;
+  const entry = await classify(path.join(dir, name));
+  return ignoredEntry(name, entry) === "skip" ? "skip" : refusedIgnoredName(name, entry);
+}
+
+/** The one wording for an ignored name that is not the file it names. */
+export function refusedIgnoredName(name: string, entry: Entry): Error {
+  if (entry.kind === "unreadable") {
+    const detail = entry.error === undefined ? "" : `: ${entry.error.message}`;
+    return new Error(`"${name}" could not be read to tell it is the OS dropping that name means — refused${detail}`);
+  }
+  return new Error(`"${name}" is a ${entry.kind === "symlink" ? "link" : entry.kind}, not the OS dropping that name means — refused, so nothing in it is passed over unread`);
 }
 
 /** The one wording for a path that is there and could not be read. */

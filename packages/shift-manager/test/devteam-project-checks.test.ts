@@ -44,7 +44,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 
 /** A Lab whose one project names `checks`, and a coder that commits `state.txt` per attempt. */
 async function open(checks: string[]) {
-  const remote = createBareRemote("project-checks", { seed: { "README.md": "storefront\n", "check.mjs": `${CHECK}\n`, ".gitignore": "**/.fsdev/\n.set-up\n" } });
+  const remote = createBareRemote("project-checks", { seed: { "README.md": "storefront\n", "check.mjs": `${CHECK}\n`, ".gitignore": ".flow-state/data/\n.set-up\n" } });
   const states = ["broken", "ok"];
   const stub = harnessStub({
     duringRun: (run) => {

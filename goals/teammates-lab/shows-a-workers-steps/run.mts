@@ -1,7 +1,7 @@
 /**
  * Goal check: in the Teammates lab, a worker's tool steps show in its
  * conversation during its turn, and fold once the turn is done (FIX-2393).
- * On a real model, against `fsdev dev --app @flow-state-dev/teammates`, graded
+ * On a real model, against `fsdev dev --app @flow-state-dev/teammates/app`, graded
  * on the lab's own conversation lines: what its conversation's follower
  * reads (react's `useSessionFeed` and workforce's session turns view, under
  * the lab's provider), the surface the conversation draws.
@@ -32,8 +32,8 @@ import {
 } from "../../lib/index.mts";
 import type { ItemLine } from "@flow-state-dev/react";
 import { stepRun, stepsOf, type StepRun, type ToolStep } from "../../../packages/ui/registry/components/conversation-lines.tsx";
-import { textOf } from "../../../labs/teammates/src/components/lines.tsx";
-import type { ConversationView } from "../../../labs/teammates/src/lib/conversation.ts";
+import { textOf } from "../../../packages/teammates/src/components/lines.tsx";
+import type { ConversationView } from "../../../packages/teammates/src/lib/conversation.ts";
 import { sleep, startTeammates } from "../lab.mts";
 import { teammatesScreen } from "../screen.mts";
 
@@ -49,7 +49,7 @@ const SETTLE_MS = 3_000;
 /** The `popup-only` control: the conversation draws no tool steps, as before FIX-2393; the popup still does. */
 const POPUP_ONLY: ModulePatch[] = [
   {
-    module: "labs/teammates/src/app/conversations.ts",
+    module: "packages/teammates/src/app/conversations.ts",
     from: String.raw`conversationLines\(items, lineTurns, \{ renderers: teammatesRenderers \}\)`,
     to: `conversationLines(items, lineTurns, { renderers: teammatesRenderers }).filter((line) => line.kind !== "steps")`,
   },

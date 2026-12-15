@@ -59,9 +59,11 @@ export function themeValues(css: string): string[] {
  * `packages/`. The DevTool is FSD's own app, not a component a host skins: it
  * ships the brand look itself (FIX-1928). The registry, react and every other
  * package keep neutral defaults. FIX-1929 moves the DevTool onto the shared
- * token names so this exemption can go. Shared with the goals that run the fence.
+ * token names so this exemption can go. Teammates is the same kind of thing: an
+ * app people run, published as a command, that ships its own theme
+ * (`src/lib/theme.css`). Shared with the goals that run the fence.
  */
-export const FENCE_EXEMPT: readonly string[] = ["devtool/"];
+export const FENCE_EXEMPT: readonly string[] = ["devtool/", "teammates/"];
 
 /** `hits` from `findThemeValues` over `packages/`, less the exempt packages'. */
 export function fencedHits(hits: readonly string[]): string[] {

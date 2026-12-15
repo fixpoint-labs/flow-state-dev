@@ -63,8 +63,8 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[] }> = {
     patches: [
       {
         module: "packages/harness-manager/src/kit/coder-flow.ts",
-        from: String.raw`const id = \(worker\.config\.harness as string \| undefined\) \?\? options\.defaultHarness;`,
-        to: "const id = (worker.config.harness as string | undefined) ?? Object.keys(harnesses)[0];",
+        from: String.raw`\{ defaultHarness: options\.defaultHarness, defaultModel: \(\) => harnesses\[options\.defaultHarness!\]!\.defaultModel \}`,
+        to: "{ defaultHarness: ids[0], defaultModel: () => harnesses[ids[0]!]!.defaultModel }",
       },
     ],
   },
@@ -187,7 +187,7 @@ await runGoal(async (failures, tell) => {
       if (said.error !== undefined) fail(`b:${id}:setup`, `the message was refused: ${String(said.error)}`);
       // The stored task the conversation filed, read from the store once it has ended.
       const task = await within(30_000, async () => {
-        const filed = (Object.values(await lab.stored("user", "tasks/")) as Array<Record<string, any>>).find((stored) => stored.filer?.sessionId === sessionId);
+        const filed = (Object.values(await lab.stored("sessions", "tasks/")) as Array<Record<string, any>>).find((stored) => stored.filer?.sessionId === sessionId);
         return ["completed", "errored", "cancelled", "failed"].includes(filed?.status) ? filed : undefined;
       });
       if (task === undefined) {
@@ -219,7 +219,8 @@ await runGoal(async (failures, tell) => {
       const refusal = await workforce
         .hire({ id: `${fixture.outsideId}-coder`, flow: CODER_FLOW, settings: { document: "teams/eng/feature-brief", harness: fixture.outsideId } })
         .then(() => undefined, (error: Error) => error.message);
-      const named = [...(refusal ?? "").matchAll(/'([^']+)'/g)].map((match) => match[1]).filter((name) => name !== fixture.outsideId);
+      // The refusal lists the ids once per setting that takes one (`harness`, and the lock's), so each id is read once.
+      const named = [...new Set([...(refusal ?? "").matchAll(/'([^']+)'/g)].map((match) => match[1]).filter((name) => name !== fixture.outsideId))];
       if (refusal === undefined) fail("b:hire-refused", `a hire on "${fixture.outsideId}" landed`);
       else if (JSON.stringify(named) !== JSON.stringify(entries)) fail("b:hire-refused", `the refusal names [${named.join(", ")}], readiness lists [${entries.join(", ")}]: ${refusal}`);
       else evidence.push(`readiness lists [${entries.join(", ")}], and a hire on ${fixture.outsideId} is refused naming exactly those`);

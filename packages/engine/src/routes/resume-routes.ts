@@ -1,10 +1,9 @@
 /**
  * Resume endpoint handler for durable action suspension resolution.
  */
-import { Validator } from "@cfworker/json-schema";
-import type { Schema } from "@cfworker/json-schema";
 import type { ResumeAction } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
+import { jsonSchemaIssues, type JsonSchemaIssue } from "../utils/json-schema-issues";
 import { ownsRecord } from "../context/record-owner";
 import { namesSession } from "../context/record-session";
 import type { StoreRegistry } from "../stores/types";
@@ -68,12 +67,9 @@ export function validateResumePayload(
   data: unknown
 ): Record<string, string> | null {
   if (schema === undefined) return null;
-  // Match the draft `zod-to-json-schema` emits (draft-07), and disable
-  // short-circuiting so every failing field is reported, not just the first.
-  const validator = new Validator(schema as Schema, "7", false);
-  let result: ReturnType<Validator["validate"]>;
+  let issues: JsonSchemaIssue[];
   try {
-    result = validator.validate(data);
+    issues = jsonSchemaIssues(schema, data);
   } catch {
     // The validator throws on an unsupported instance (e.g. `undefined` when a
     // `submit` carries no `data`) or an unresolved `$ref`. Treat any such throw
@@ -81,14 +77,14 @@ export function validateResumePayload(
     // schema. Keyed at the root since there is no per-field location.
     return { "": "Resume payload does not satisfy the suspension's resumeSchema" };
   }
-  if (result.valid) return null;
+  if (issues.length === 0) return null;
   const errors: Record<string, string> = {};
-  for (const unit of result.errors) {
-    // `instanceLocation` is a JSON pointer ("" for the root, "/field" for a
+  for (const issue of issues) {
+    // `location` is a JSON pointer ("" for the root, "/field" for a
     // property). Strip the leading slash for a bare field key; keep "" → "".
-    const key = unit.instanceLocation.replace(/^\//, "");
+    const key = issue.location.replace(/^\//, "");
     // Keep the first error per field — the most specific keyword failure.
-    if (errors[key] === undefined) errors[key] = unit.error;
+    if (errors[key] === undefined) errors[key] = issue.message;
   }
   return errors;
 }

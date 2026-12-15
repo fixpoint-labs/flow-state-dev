@@ -57,7 +57,7 @@ function promptsOf(app: App, root: string, scratch: string, check: { command: st
   const { path: placed, cleanup } = placeProbe(join(HERE, `${app}.probe.mts`), REPO_ROOT, root);
   const env: Record<string, string> = { ...(process.env as Record<string, string>), GOAL_CHECK: check.command, GOAL_CHECK_FILE: check.file };
   if (app === "kitchen-sink") {
-    env.KITCHEN_SINK_HARNESS_WORKSPACE = gitRepository(join(scratch, "repo"), { [check.file]: "console.log('ok');\n", ".gitignore": ".fsdev/\n" });
+    env.KITCHEN_SINK_HARNESS_WORKSPACE = gitRepository(join(scratch, "repo"), { [check.file]: "console.log('ok');\n", ".gitignore": ".flow-state/data/\n" });
     env.KITCHEN_SINK_HARNESS_CHECKS = check.command;
     env.XDG_STATE_HOME = join(scratch, "state");
   }

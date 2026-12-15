@@ -1,6 +1,6 @@
 # Facts for Make it yours (S-3, start)
 
-Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `goals/`, one example (`labs/teammates`). No spec, issue, changeset, `docs/internal`, `CLAUDE.md` or PR was read. The kits and CLI are built, so no fact here is a spec's name marked for reconciling.
+Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `goals/`, one example (`packages/teammates`). No spec, issue, changeset, `docs/internal`, `CLAUDE.md` or PR was read. The kits and CLI are built, so no fact here is a spec's name marked for reconciling.
 
 Paths are from the repo root. Abbreviations:
 
@@ -14,7 +14,7 @@ Paths are from the repo root. Abbreviations:
 - `run` = `packages/fsdev/src/commands/run.ts`
 - `dev` = `packages/fsdev/src/commands/dev.ts`
 - `dw` = `packages/fsdev/src/dev-watch.ts`
-- `lab` = `labs/teammates` (the one example: a Teammates app with `researcher`, `writer` and coding workers)
+- `lab` = `packages/teammates` (the one example: a Teammates app with `researcher`, `writer` and coding workers)
 - `wk` = `packages/workforce/src`
 
 Legend: **[page]** the page states it. **[ref]** it belongs on a Reference page (`reference/worker-md`, the CLI reference); the page links, does not state it. **[verify]** not confirmed against running code. **[ran]** observed by running the lab on this machine. **[cut]** mechanism or history; never on the page.
@@ -137,7 +137,7 @@ Same four answers as the `WORKER.md` above (it is one). The id is the folder pat
 
 ## 7. Examples
 
-All run against `labs/teammates` unless marked.
+All run against `packages/teammates` unless marked.
 
 | Example | Command or file | Result | How checked |
 | --- | --- | --- | --- |

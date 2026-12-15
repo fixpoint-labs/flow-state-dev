@@ -1,5 +1,4 @@
 import type { ZodTypeAny } from "zod";
-import { z } from "zod";
 import { edgeListSchema, type EdgeSlotConfig, type ResourceEdgeApi, type Edge } from "../graph";
 import type {
   OrgScopeHandle,
@@ -16,6 +15,7 @@ import { validateClientProjection } from "../helpers/client-projection";
 import type { ProjectedClient } from "../helpers/client-projection";
 import type { ReactiveBindings } from "./resource-change";
 import { validateReactTo } from "./resource-change";
+import { isZodObject } from "../helpers/zod-introspect";
 
 /**
  * The scope a resource is intrinsically bound to. Determines which storage
@@ -850,7 +850,7 @@ export function defineResource<
   let stateSchema: ZodTypeAny = config.stateSchema;
   let defaultValue = config.default;
   if (config.edges) {
-    if (!(stateSchema instanceof z.ZodObject)) {
+    if (!isZodObject(stateSchema)) {
       throw new Error(
         `defineResource() with edges requires an object stateSchema (got ${stateSchema.constructor.name})`
       );

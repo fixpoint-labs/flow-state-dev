@@ -12,7 +12,7 @@ pnpm dev                         # http://localhost:8080, Kitchen Sink on `next 
 | Route                 | App               | Behind it        |
 | --------------------- | ----------------- | ---------------- |
 | `/`                   | Landing page      | the proxy        |
-| `/login`              | Sign-in           | the proxy        |
+| `/sign-in`            | Sign-in           | the proxy        |
 | `/kitchen-sink`       | Kitchen Sink      | `127.0.0.1:3110` |
 | `/shift-manager/`     | Shift Manager     | `127.0.0.1:3120` |
 | `/teammates/`         | Teammates         | `127.0.0.1:3130` |
@@ -32,7 +32,7 @@ follows these settings has deployed and answered at its `*.up.railway.app` addre
 | Build command | `pnpm build` |
 | Start command | `PORT=8080 pnpm serve` |
 | Public domain | generate one with target port `8080` |
-| Variables | `SUPER_APP_USERNAME`, `SUPER_APP_PASSWORD`, `SUPER_APP_SECURE_COOKIE=1`, and the model keys the apps read (`AI_GATEWAY_API_KEY`, `OPENAI_API_KEY`, ...). Add `SUPER_APP_SECRET` so sign-ins survive a redeploy |
+| Variables | `SUPER_APP_USERNAME`, `SUPER_APP_PASSWORD`, `SUPER_APP_SECURE_COOKIE=1`, `SUPER_APP_TEAMMATES_FOLDER` on the volume (for example `/fsdev/flow-state-dev`), and the model keys the apps read (`AI_GATEWAY_API_KEY`, `OPENAI_API_KEY`, ...). Add `SUPER_APP_SECRET` so sign-ins survive a redeploy. `TEAMMATES_WORKDIR` and `TEAMMATES_APP` are no longer read: with either set, Teammates is not started and the log names it |
 
 The first build takes about eight minutes: it installs 51 workspace packages, compiles
 `better-sqlite3` from source on Node 24, and builds every package and app.
@@ -42,21 +42,28 @@ Things that differ from a laptop:
 - The proxy sends each app `Host: 127.0.0.1:<port>` and puts the public hostname in
   `X-Forwarded-Host`. Without that, Shift Manager (and the other labs) answer `403 Forbidden`:
   they bind only on loopback and refuse a public `Host` header.
-- The build has no `.git` folder. Set `TEAMMATES_WORKDIR` to a path on the volume (for example
-  `/fsdev/flow-state-dev`). On start the super app leaves that variable as you set it, and makes
-  the path a shallow checkout of this repository on first start when the folder is missing or empty.
+- Teammates runs as `teammates start <folder>`, on one folder the super app names:
+  `SUPER_APP_TEAMMATES_FOLDER`, or, unset, this checkout. The build has no `.git` folder, so set
+  it to a path on the volume (for example `/fsdev/flow-state-dev`). On start the super app leaves
+  that variable as you set it, and makes the path a shallow checkout of this repository on first
+  start when the folder is missing or empty. The checkout's committed `.flow-state/` makes it a
+  Teammates folder, and Teammates keeps its data in it, under `.flow-state/data/teammates/`.
   Later starts, crash restarts and redeploys keep the existing checkout, including Teammates
   worktrees, branches and unpushed commits, without running git in it. To get a fresh clone,
   delete the folder on the volume. A non-empty folder without `.git` is left alone and reported as an error.
+  A checkout cloned before the repository committed `.flow-state/settings.json` is refused by
+  `teammates start`, by name; pull it, or delete the folder for a fresh clone. The super app never
+  trusts the folder (`teammates init --trust`), so its `setup`, `checks` and `.env` stay unread.
+- A key typed on Teammates' Settings lives in the container's `~/.flow-state/`, which a redeploy
+  loses. Keep keys in Railway's variables.
   The other apps start while that clone runs. The runtime image needs `git`; `railpack.json`
   installs it. In `deploy.aptPackages`, `"..."` [keeps the provider’s packages](https://railpack.com/config/file/#array-extending) and adds `git`.
   The repository is public, so no token is needed to clone. If it is made private, set
   `GITHUB_TOKEN` to a fine-grained token with Contents: Read on `fixpoint-labs/flow-state-dev`, or
   a classic token with the `repo` scope.
-- By default, app data lives under `.fsdev/` in the deployed app tree, which is ephemeral;
-  this is separate from the Teammates checkout on the volume. To keep
-  it, mount a volume and point each app's data variable at it (`TEAMMATES_STORE`,
-  `TEAMMATES_RUNS`, `CLAUDE_CODE_STYLE_DATA`, `STORE_TYPE` and `FSD_DB_URL` for Kitchen Sink).
+- By default, the other apps' data lives under `.fsdev/` in the deployed app tree, which is ephemeral. To keep
+  it, mount a volume and point each app's data variable at it (`CLAUDE_CODE_STYLE_DATA`,
+  `STORE_TYPE` and `FSD_DB_URL` for Kitchen Sink).
   A volume that is mounted but that no variable names is never written to.
 - No coding harness is signed in on a fresh service; the apps' start-up lines say which harnesses
   they found.
@@ -137,6 +144,9 @@ The record is written by a preload on the server step
 `node_modules/.cache/super-app/server-inputs/<id>/build-inputs.json`, the same
 shape as a page build's record. `lifecycle.mjs` checks it and runs the restart.
 Files a server reads without importing them (a `WORKER.md`) aren't recorded.
+`teammates start` runs the app kit's restart parent, which re-runs itself as the
+child that serves; there the child records and the parent records nothing
+(`SUPER_APP_SERVER_INPUTS_CHILD`).
 
 ## Settings
 
@@ -149,14 +159,17 @@ Files a server reads without importing them (a `WORKER.md`) aren't recorded.
 | `SUPER_APP_SECURE_COOKIE` | off | `1` says HTTPS is in front of this server: the cookie is marked `Secure`. Off loopback, this or `SUPER_APP_ALLOW_HTTP` is required. |
 | `SUPER_APP_ALLOW_HTTP` | off | `1` serves plain HTTP off loopback anyway. Use it only on a network you trust: the password and cookie cross it unencrypted. |
 | `SUPER_APP_ONLY` | all | Comma-separated app ids to start, e.g. `teammates,shift-manager`. |
+| `SUPER_APP_TEAMMATES_FOLDER` | this checkout | The folder Teammates opens (`teammates start <folder>`). An absolute path; cloned from this repository when missing or empty. |
+| `SUPER_APP_TEAMMATES_REPO`, `SUPER_APP_TEAMMATES_BRANCH` | this repository, `main` | What that clone fetches. |
 
 Each app also reads its own settings (models, data folders, harness sign-ins);
 see its README. They load `.env.local` the way they do standalone.
 
 ## How it works
 
-- **Sign-in.** Until a request carries the session cookie `POST /login` sets,
-  a page load is sent to `/login` and everything else (API calls, assets,
+- **Sign-in** (`@flow-state-dev/node/sign-in`, shared with `teammates serve`).
+  Until a request carries the session cookie `POST /sign-in` sets,
+  a page load is sent to `/sign-in` and everything else (API calls, assets,
   streams, WebSocket upgrades) gets `401`. The cookie is `HttpOnly`,
   `SameSite=Lax`, lasts seven days, and is signed with HMAC-SHA256, so nothing
   is stored server-side. It is stripped before a request reaches an app.
@@ -201,7 +214,8 @@ port.
 
 ## Limits
 
-- The labs run as `fsdev dev --app`, the way they run standalone. Each one still
+- The labs run as they run standalone: Teammates as `teammates start`, the others as
+  `fsdev dev --app`. Each `fsdev dev --app` lab still
   starts its own DevTool on a random loopback port, which isn't proxied and which
   nothing here uses; use `/devtool/` instead. Their in-app "Open trace" links point
   at that port, so they only work on the machine itself.

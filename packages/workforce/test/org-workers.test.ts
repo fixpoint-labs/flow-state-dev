@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { handler } from "@flow-state-dev/core";
 import { mintWorkers } from "../src/hire";
-import { readWorkforce, readWorkforceDirectory } from "../src/loader/readers";
+import { readTree } from "./read-tree";
 import { WORKER_PACKAGES_KEY, type PackageManifest } from "../src/manifest";
 import { resolveHeldPackages } from "../src/worker-packages";
 import {
@@ -36,11 +36,15 @@ import {
 let root: string;
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), "org-workers-"));
+  root = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "org-workers-")), "workforce");
+  await fs.mkdir(root);
 });
 afterEach(async () => {
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(path.dirname(root), { recursive: true, force: true });
 });
+
+/** The app's refusal as it would start over `root`, or "loaded". */
+const refusal = () => readTree(root).then(() => "loaded", (err: Error) => err.message);
 
 async function write(rel: string, contents: string): Promise<void> {
   const full = path.join(root, ...rel.split("/"));
@@ -61,9 +65,8 @@ describe("the roster reader walks org/workers/ (BR-1, BR-3, BR-6)", () => {
     await write("org/workers/shift-coordinator/WORKER.md", workerMd("the Shift Coordinator"));
     await write("teams/eng/workers/shift-coordinator/WORKER.md", workerMd("eng's own"));
 
-    const { workers, errors } = await readWorkforceDirectory(root);
+    const { workers } = await readTree(root);
 
-    expect(errors).toEqual([]);
     // Org workers first, then each team's — and two workers, not one: the dotless
     // id cannot equal a team-qualified one.
     expect(workers.map((w) => w.id)).toEqual(["shift-coordinator", "eng.shift-coordinator"]);
@@ -71,65 +74,55 @@ describe("the roster reader walks org/workers/ (BR-1, BR-3, BR-6)", () => {
     expect(workers[1]!.declared["description"]).toBe("eng's own");
   });
 
-  it("reports a broken org slot under its path, and keeps every other worker", async () => {
+  it("refuses the app on a broken org worker folder, naming each, and reports a file under workers/", async () => {
     await write("org/workers/shift-coordinator/WORKER.md", workerMd("the Shift Coordinator"));
     await write("teams/eng/workers/lead/WORKER.md", workerMd("the lead"));
-    // No WORKER.md: the slot is a worker that should exist and does not.
+    // No WORKER.md: the folder is a worker that should exist and does not.
     await write("org/workers/build/resources/runbook.md", "---\ndescription: x\n---\nbody");
     // A name the segment rules refuse.
     await write("org/workers/Bad_Name/WORKER.md", workerMd("bad"));
-    // A file under workers/ occupies no slot, so it says nothing.
-    await write("org/workers/README.md", "Org workers live here.\n");
     // A symlinked worker folder is refused, never followed.
     const outside = await fs.mkdtemp(path.join(os.tmpdir(), "org-workers-outside-"));
     try {
       await fs.writeFile(path.join(outside, "WORKER.md"), workerMd("from outside"));
       await fs.symlink(outside, path.join(root, "org", "workers", "linked"), "dir");
-
-      const { workers, errors } = await readWorkforceDirectory(root);
-
-      expect(workers.map((w) => w.id)).toEqual(["shift-coordinator", "eng.lead"]);
-      expect(errors.map((e) => `${e.kind} @ ${e.path}`).sort()).toEqual([
-        "worker-load-failed @ org/workers/Bad_Name",
-        "worker-load-failed @ org/workers/build",
-        "worker-load-failed @ org/workers/linked",
-      ]);
-      const byPath = new Map(errors.map((e) => [e.path, e.error.message]));
-      expect(byPath.get("org/workers/build")).toMatch(/has no WORKER\.md/);
-      expect(byPath.get("org/workers/linked")).toMatch(/Symlinked worker folder/);
+      const refused = await refusal();
+      expect(refused).toMatch(/Worker folder name "Bad_Name"/);
+      expect(refused).toMatch(/Symlinked entry "workforce\/org\/workers\/linked"/);
     } finally {
       await fs.rm(outside, { recursive: true, force: true });
     }
+    // The links and names aside, a folder with no WORKER.md is named by its path.
+    await fs.rm(path.join(root, "org", "workers", "Bad_Name"), { recursive: true });
+    await fs.rm(path.join(root, "org", "workers", "linked"));
+    expect(await refusal()).toMatch(/worker org\/workers\/build: Worker folder "build" has no WORKER\.md/);
+
+    // A file under workers/ occupies no worker folder: a line in the report.
+    await fs.rm(path.join(root, "org", "workers", "build"), { recursive: true });
+    await write("org/workers/README.md", "Org workers live here.\n");
+    const { workers, report } = await readTree(root);
+    expect(workers.map((w) => w.id)).toEqual(["shift-coordinator", "eng.lead"]);
+    expect(report.skipped).toEqual([{ folder: path.join(root, "org", "workers"), files: ["README.md"] }]);
   });
 
   it("refuses a WORKER.md key the framework imposes, by name, as for a team worker (BR-4)", async () => {
     await write("org/workers/shift-coordinator/WORKER.md", workerMd("shift-coordinator", "persona: boss\n"));
     await write("teams/eng/workers/lead/WORKER.md", workerMd("the lead", "persona: boss\n"));
 
-    const { workers, errors } = await readWorkforceDirectory(root);
-
-    expect(workers).toEqual([]);
-    expect(errors.map((e) => `${e.kind} @ ${e.path}`)).toEqual([
-      "refused-declaration @ org/workers/shift-coordinator",
-      "refused-declaration @ teams/eng/workers/lead",
-    ]);
+    const refused = await refusal();
     // The same sentence either way, naming the folder.
-    expect(errors[0]!.error.message.replace("shift-coordinator", "X")).toBe(
-      errors[1]!.error.message.replace("lead", "X"),
-    );
+    expect(refused).toContain('WORKER.md in "shift-coordinator/" declares `persona:`');
+    expect(refused).toContain('WORKER.md in "lead/" declares `persona:`');
   });
 
-  it("reports a symlinked org/ or org/workers/ rather than passing over its workers", async () => {
+  it("refuses a symlinked org/workers/ rather than passing over its workers", async () => {
     const outside = await fs.mkdtemp(path.join(os.tmpdir(), "org-workers-outside-"));
     try {
       await fs.mkdir(path.join(outside, "shift-coordinator"), { recursive: true });
       await fs.writeFile(path.join(outside, "shift-coordinator", "WORKER.md"), workerMd("from outside"));
       await fs.mkdir(path.join(root, "org"), { recursive: true });
       await fs.symlink(outside, path.join(root, "org", "workers"), "dir");
-
-      const { workers, errors } = await readWorkforceDirectory(root);
-      expect(workers).toEqual([]);
-      expect(errors.map((e) => `${e.kind} @ ${e.path}`)).toEqual(["unreadable-slot @ org/workers"]);
+      expect(await refusal()).toMatch(/Symlinked entry "workforce\/org\/workers"/);
     } finally {
       await fs.rm(outside, { recursive: true, force: true });
     }
@@ -141,9 +134,9 @@ describe("the roster reader walks org/workers/ (BR-1, BR-3, BR-6)", () => {
     await write("org/resources/handbook.md", "---\ndescription: h\n---\nbody");
     await write("teams/eng/workers/lead/WORKER.md", workerMd("the lead"));
 
-    const { workers, errors } = await readWorkforceDirectory(root);
+    const { workers, report } = await readTree(root);
 
-    expect(errors).toEqual([]);
+    expect(report.skipped).toEqual([]);
     expect(workers.map((w) => w.id)).toEqual(["eng.lead"]);
   });
 });
@@ -164,10 +157,7 @@ describe("an org worker reads the org level, then its own folder (BR-5)", () => 
   });
 
   it("gets org and own skills, org and own packages, and nothing of a team's", async () => {
-    const { workers, errors, skillErrors, packageErrors } = await readWorkforce(root);
-    expect(errors).toEqual([]);
-    expect(skillErrors).toEqual([]);
-    expect(packageErrors).toEqual([]);
+    const { workers } = await readTree(root);
 
     const shiftCoordinator = workers.find((w) => w.id === "shift-coordinator")!;
     expect((shiftCoordinator.skills ?? []).map((s) => s.name).sort()).toEqual(["hiring", "house-style"]);
@@ -190,7 +180,7 @@ describe("an org worker reads the org level, then its own folder (BR-5)", () => 
   });
 
   it("boots beside the team workers, holding its own package and the library it named", async () => {
-    const { workers } = await readWorkforce(root);
+    const { workers } = await readTree(root);
     const tool = handler({
       name: "add-worker",
       inputSchema: z.object({}),
@@ -212,8 +202,9 @@ describe("an org worker reads the org level, then its own folder (BR-5)", () => 
 
   it("refuses to start an org worker whose own package was refused but whose blocks were generated", async () => {
     await fs.rm(path.join(root, "org/workers/shift-coordinator/packages/roster/PACKAGE.md"));
-    const { workers, packageErrors } = await readWorkforce(root);
-    expect(packageErrors.map((e) => e.path)).toEqual(["org/workers/shift-coordinator/packages/roster"]);
+    const { workers } = await readTree(root);
+    // No PACKAGE.md, no package: the worker's record does not hold it.
+    expect(workers.find((w) => w.id === "shift-coordinator")!.packages!.map((p) => p.path)).toEqual(["org/packages/house"]);
 
     const tool = handler({
       name: "add-worker",

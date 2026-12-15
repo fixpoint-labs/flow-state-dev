@@ -1,10 +1,12 @@
 /**
- * Characterization of both `resources/` doors' complete output over one tree.
+ * Characterization of the `resources/` module door's complete output over one
+ * tree.
  *
- * Door A is the Markdown reader (`readResourcesDirectory`, and
- * `readReferencesDirectory` over the same walk); Door B is the TypeScript module
- * walk (`discoverResourceModules`). The suites beside this one each prove a
- * case. This file pins everything both doors hand back for a tree that has
+ * Door B is `fsdev gen`'s TypeScript module walk (`discoverResourceModules`).
+ * Door A, the Markdown documents, is the workforce kit's `resources` and
+ * `references` slots on the engine's shared walk, characterized beside the
+ * other conventions (`workforce-files.test.ts`). This file pins everything Door
+ * B hands back for a tree that has
  * several workers at each level, a document and a module at all four places,
  * decoy `resources/` folders at non-places, and every structural refusal a
  * symlink can produce — so a change to where either door looks, the order it
@@ -20,7 +22,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverResourceModules } from "../src/codegen/discover-resource-modules";
-import { readReferencesDirectory, readResourcesDirectory, type ReadResourcesDirectoryResult } from "../src/loader/readers";
 
 const roots: string[] = [];
 
@@ -129,119 +130,6 @@ function mainTree(slot: "resources" | "references"): string {
     },
   );
 }
-
-describe("Door A over the main tree", () => {
-  for (const slot of ["resources", "references"] as const) {
-    it(`returns every ${slot}/ document and refusal, in walk order`, async () => {
-      const root = mainTree(slot);
-      const reader = slot === "resources" ? readResourcesDirectory : readReferencesDirectory;
-      const at = (rel: string): string | undefined =>
-        slot === "references" ? join(root, rel) : undefined;
-      const rec = (ref: string, name: string, dir: string) =>
-        record(ref, name, at(`${dir}/${slot}/${name}.md`));
-
-      const result = await reader(root);
-
-      expect(result.documents).toEqual([
-        rec("org-doc", "org-doc", "org"),
-        ...inReaddirOrder(join(root, "org/workers"), {
-          alpha: [rec("workers/alpha/alpha-doc", "alpha-doc", "org/workers/alpha")],
-          beta: [rec("workers/beta/beta-doc", "beta-doc", "org/workers/beta")],
-          resources: [rec("workers/resources/res-doc", "res-doc", "org/workers/resources")],
-        }),
-        ...inReaddirOrder(join(root, "teams"), {
-          eng: [
-            rec("teams/eng/eng-doc", "eng-doc", "teams/eng"),
-            ...inReaddirOrder(join(root, "teams/eng/workers"), {
-              lead: [rec("teams/eng/workers/lead/lead-doc", "lead-doc", "teams/eng/workers/lead")],
-              ic: [rec("teams/eng/workers/ic/ic-doc", "ic-doc", "teams/eng/workers/ic")],
-            }),
-          ],
-          design: [
-            rec(
-              "teams/design/workers/ic/design-ic-doc",
-              "design-ic-doc",
-              "teams/design/workers/ic",
-            ),
-          ],
-          ops: [rec("teams/ops/ops-doc", "ops-doc", "teams/ops")],
-        }),
-      ]);
-
-      const unreadableSlot = (path: string, message: string) => ({
-        path,
-        kind: "unreadable-slot",
-        message,
-      });
-      expect(plainErrors(result)).toEqual([
-        unreadableSlot("org/workers/linked", symlinkMessage("worker folder", "linked")),
-        ...inReaddirOrder(join(root, "teams"), {
-          eng: inReaddirOrder(join(root, "teams/eng/workers"), {
-            linked: [
-              unreadableSlot("teams/eng/workers/linked", symlinkMessage("worker folder", "linked")),
-            ],
-            slotted: [
-              unreadableSlot(
-                `teams/eng/workers/slotted/${slot}`,
-                symlinkMessage("directory", `teams/eng/workers/slotted/${slot}`),
-              ),
-            ],
-          }),
-          design: [
-            unreadableSlot(
-              `teams/design/${slot}`,
-              symlinkMessage("directory", `teams/design/${slot}`),
-            ),
-          ],
-          ops: [
-            unreadableSlot("teams/ops/workers", symlinkMessage("directory", "teams/ops/workers")),
-          ],
-          linked: [unreadableSlot("teams/linked", symlinkMessage("team folder", "linked"))],
-        }),
-      ]);
-    });
-  }
-
-  it("refuses a symlinked org/ and reads the teams beside it", async () => {
-    const root = tree(
-      {
-        "outside/resources/hidden.md": doc("hidden"),
-        "teams/eng/resources/eng-doc.md": doc("eng-doc"),
-      },
-      { org: "outside" },
-    );
-
-    const result = await readResourcesDirectory(root);
-
-    expect(result.documents).toEqual([record("teams/eng/eng-doc", "eng-doc")]);
-    expect(plainErrors(result)).toEqual([
-      { path: "org", kind: "unreadable-slot", message: symlinkMessage("directory", "org") },
-    ]);
-  });
-
-  it("refuses a symlinked org slot and a symlinked org workers/ level", async () => {
-    const root = tree(
-      { "outside/resources/hidden.md": doc("hidden"), "org/WORKFORCE.md": "" },
-      { "org/resources": "outside/resources", "org/workers": "outside" },
-    );
-
-    const result = await readResourcesDirectory(root);
-
-    expect(result.documents).toEqual([]);
-    expect(plainErrors(result)).toEqual([
-      {
-        path: "org/resources",
-        kind: "unreadable-slot",
-        message: symlinkMessage("directory", "org/resources"),
-      },
-      {
-        path: "org/workers",
-        kind: "unreadable-slot",
-        message: symlinkMessage("directory", "org/workers"),
-      },
-    ]);
-  });
-});
 
 describe("Door B over the main tree", () => {
   it("returns every module, sorted by path, and every refusal in walk order", async () => {

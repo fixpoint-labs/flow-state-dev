@@ -26,6 +26,7 @@ import type { FlowRegistry } from "../registry/flow-registry";
 import type { StoreRegistry } from "../stores/types";
 import type { RuntimeConfig } from "../runtime-config";
 import type { ScheduleTickReport } from "../execution/schedule-tick";
+import type { FolderSources, InstallReport } from "../folder/fill";
 
 export type { ScheduleTickReport } from "../execution/schedule-tick";
 
@@ -164,8 +165,11 @@ export interface CreateFlowStateOptions<
    *
    * An order nobody can satisfy, a slot filled twice under one key, a fill by
    * a kit that doesn't require the slot's owner and an entry its slot's schema
-   * refuses throw here. Each kit's folder is read at start-up, and any file in
-   * it no reader used rejects `ready()` and every request, naming each file.
+   * refuses throw here. At start-up the slots that name `files` are filled
+   * from `folders`: a file no slot reads is a line in the install report and
+   * the app still starts, while a reader that rejects a file, a link, or a
+   * `required` slot nothing fills rejects `ready()` and every request, naming
+   * each.
    */
   kits?: readonly KitInstance[];
 
@@ -178,12 +182,29 @@ export interface CreateFlowStateOptions<
   fill?: Readonly<Record<string, unknown>>;
 
   /**
-   * The app's folder, which a kit's default folder is read against: a path,
-   * or a URL such as `import.meta.url` (its directory). Defaults to the
-   * working directory. A `directory` given in a kit's config reads against
-   * the working directory instead.
+   * The app's data root, one folder per app: `dataDir(workingRoot, app)` from
+   * `@flow-state-dev/app/host`, which `createAppCli` and fsdev pass. A
+   * durable profile that names no `blobs` keeps its attachments under it.
+   * Omitted (an embedder's own host): `<cwd>/.flow-state/data/app/`, through
+   * core's `flowStateDataPath`.
    */
-  root?: string | URL;
+  dataRoot?: string;
+
+  /**
+   * The folders the kits' slots are filled from: the host's scopes, lowest
+   * first (the user's `.flow-state/`, then the working root's), and its
+   * answers about them, read from its own records, never a request.
+   *
+   * At start-up one walk per scope matches every slot's `files` pattern
+   * across the scope's folder and its enabled plugins, and hands each file to
+   * its slot's reader. A folder scope is read only when `trusted` says so (so
+   * with `trusted` omitted, none is); a plugin only when its tree hash equals
+   * the one `enables` recorded and `plugin` accepts its manifest. A file no
+   * slot reads, a folder not trusted and a plugin not enabled are listed in
+   * the install report, printed to stderr and on `getRuntime().installReport`.
+   * Omitted: no slot is filled from files.
+   */
+  folders?: FolderSources;
 
   /** Model resolver config. Auto-wires AI Gateway via `AI_GATEWAY_API_KEY`. */
   models?: FlowStateModelsConfig;
@@ -486,6 +507,8 @@ export interface FlowStateRuntime {
    * two declarations agree exactly as the host does.
    */
   resolvePrincipal: NonNullable<CreateFlowApiRouterOptions["resolvePrincipal"]>;
+  /** What the shared walk filled and skipped at start-up; empty when `folders` was not given. */
+  installReport: InstallReport;
 }
 
 /**

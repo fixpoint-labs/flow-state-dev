@@ -19,8 +19,9 @@
  *
  * A tool call that wrote a line is that line, not a step: a `data` item keyed
  * by the logical id of the tool call it was written in (`key` is
- * `${requestId}:${path}`, its provenance's id without the attempt, whose last
- * path segment is `tool[name][callId]`) stands for that call, and the call's
+ * `${requestId}:${path}`, its provenance's id without the attempt, or the
+ * part of it up to the call's own segment when a block inside the call wrote
+ * it; that segment is `tool[name][callId]`) stands for that call, and the call's
  * `tool_output` draws no step. A data item that carries no such key leaves the
  * call a step.
  *
@@ -183,7 +184,9 @@ function callsThatWroteLines(items: readonly OutputItem[]): (call: ToolOutputIte
   for (const item of items) {
     if (item.type !== "data") continue;
     const { key, provenance } = item as DataItem;
-    if (key !== undefined && logicalIdOfInstance(provenance.blockInstanceId) === key) written.add(key);
+    const own = key === undefined ? undefined : logicalIdOfInstance(provenance.blockInstanceId);
+    // Written by the call itself, or by a block the call runs inside it (a tool that is a sequencer).
+    if (key !== undefined && own !== undefined && (own === key || own.startsWith(`${key}/`))) written.add(key);
   }
   if (written.size === 0) return () => false;
   return (call) => {

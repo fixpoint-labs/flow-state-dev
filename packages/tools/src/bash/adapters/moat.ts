@@ -698,7 +698,7 @@ export function resolveMountSource(
   }
   // Match list entries like:
   //   mounts:
-  //     - ./.fsdev/moat:/workspace
+  //     - ./moat:/workspace
   //     - "/host/path:/data:ro"
   // The `target === mountTarget` check below makes false positives
   // impossible — no other yaml field uses `src:dst` shape.
@@ -1226,7 +1226,7 @@ export interface ResolveMoatOptions {
   persist?: boolean;
   /**
    * When true, the caller asserts the workspace path is framework-derived
-   * (e.g. an auto-generated `.fsdev/workspaces/session/<sessionId>` dir)
+   * (e.g. an auto-generated `<data root>/workspaces/session/<sessionId>` dir)
    * and nothing inside it is user-authored. The resolver skips both
    * marker checks and always overwrites the workspace `moat.yaml` from
    * the source `configPath` (or the generated template).

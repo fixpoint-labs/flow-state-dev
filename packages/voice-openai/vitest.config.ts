@@ -17,6 +17,7 @@ export default defineConfig({
       "@flow-state-dev/core/capability": resolve(root, "packages/core/src/capability/index.ts"),
       "@flow-state-dev/core/attachments": resolve(root, "packages/core/src/attachments.ts"),
       "@flow-state-dev/core/helpers": resolve(root, "packages/core/src/helpers/index.ts"),
+      "@flow-state-dev/core/flow-state-dir": resolve(root, "packages/core/src/flow-state-dir.ts"),
       "@flow-state-dev/core": resolve(root, "packages/core/src/index.ts"),
     },
   },

@@ -21,21 +21,9 @@
  * Enforced by `serve()` before it listens, and again on each request so a flow
  * registered later is refused. CLI commands pass the override through.
  */
-import { isIP } from "node:net";
 import { isFlowState, networkAuthenticationError, type FlowApiRouter } from "@flow-state-dev/engine/host";
 import type { FlowState } from "@flow-state-dev/engine";
-
-/**
- * Whether `host` is a loopback interface (127.0.0.0/8, ::1, localhost), reachable
- * only from the same machine and therefore safe to serve without authentication.
- * Any other host is network-exposed.
- */
-export function isLoopbackHost(host: string): boolean {
-  if (host === "localhost") return true;
-  if (isIP(host) === 4) return host === "127.0.0.1" || host.startsWith("127.");
-  if (isIP(host) === 6) return host === "::1";
-  return false;
-}
+import { isLoopbackHost } from "./sign-in";
 
 /** Whether an HTTP Host authority names loopback, with an optional port. */
 export function isLoopbackAuthority(authority: string | null): boolean {

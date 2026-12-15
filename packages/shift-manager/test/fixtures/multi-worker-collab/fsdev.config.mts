@@ -51,7 +51,7 @@ const outbox = process.env.MULTI_WORKER_COLLAB_OUTBOX ?? join(tmpdir(), "multi-w
 
 // Durable across the run: SQLite under the server's working directory, the
 // same shape `fsdev dev` builds when it discovers flows itself.
-mkdirSync(".fsdev/data", { recursive: true });
+mkdirSync(".flow-state/data/app", { recursive: true });
 
 const tree = await readLabTree();
 
@@ -63,6 +63,7 @@ const hired = hireLab({
 
 const flowstate = createFlowState({
   kits: hired.kits,
+  folders: hired.folders,
   fill: hired.fill,
   flows: hired.flows,
   stores: { default: { primary: sqliteStores({ filename: LAB_DB_PATH }) } },

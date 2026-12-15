@@ -18,7 +18,7 @@ const SOURCE = "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}";
 
 /** Where the rule reads: the shipped and app code a live screen is written in, never tests. */
 export const LIVE_READ_SOURCE = {
-  files: [`packages/*/src/**/${SOURCE}`, `labs/**/${SOURCE}`, `apps/**/${SOURCE}`, `examples/**/${SOURCE}`],
+  files: [`packages/*/src/**/${SOURCE}`, `packages/teammates/**/${SOURCE}`, `labs/**/${SOURCE}`, `apps/**/${SOURCE}`, `examples/**/${SOURCE}`],
   ignores: [COALESCER_HOME, "**/test/**", "**/tests/**", "**/__tests__/**", `**/*.test.${SOURCE.slice(2)}`, `**/*.spec.${SOURCE.slice(2)}`],
 };
 

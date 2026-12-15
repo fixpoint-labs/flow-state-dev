@@ -346,7 +346,7 @@ Each row listed under `→ R-27` by the other pages' records (the `grep` in the 
 
 | # | Row (shortened) | Disposition |
 | --- | --- | --- |
-| 1 | Four coder choices, the line each adds to the message, the agent mode each runs in | **Carried** the four ids and modes: `claude-code` `acceptEdits`, `claude-code-plan` `plan`, `codex`, `cursor` (`cck:42-80`, 11b, 11c, 11d). **Dropped** "the line each adds to the message": it is the Teammates app's composer (`labs/teammates/src/lib/harness.ts` `withHarness`), not a harness surface; it belongs on the Teammates page. |
+| 1 | Four coder choices, the line each adds to the message, the agent mode each runs in | **Carried** the four ids and modes: `claude-code` `acceptEdits`, `claude-code-plan` `plan`, `codex`, `cursor` (`cck:42-80`, 11b, 11c, 11d). **Dropped** "the line each adds to the message": it is the Teammates app's composer (`packages/teammates/src/lib/harness.ts` `withHarness`), not a harness surface; it belongs on the Teammates page. |
 | 2 | Where a run's checkout lives: worktree on its own branch, clone under data folder for an unlisted repository, after-run | **Carried**, section 2, 2a, 3. "Clone for an unlisted repository" corrected: a repository left out of `localRepositories` is cloned only when its remote is admitted by `remotes.allow`; a bare local path left out is refused. |
 | 3 | Repository requirements and the verdict contract: checks pass, judge verdict, when a coding thread waits for review | **Carried**, section 2 (the `**/.fsdev/` ignore rule), 5, 8. |
 | 4 | What the harnesses kit adds (coder flow, readiness view) and how each agent fills the slot | **Carried**, section 1a, 11. |

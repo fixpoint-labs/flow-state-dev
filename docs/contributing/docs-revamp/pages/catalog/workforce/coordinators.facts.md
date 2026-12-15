@@ -1,5 +1,11 @@
 # Facts for Coordinators (K-06, catalog, kit template)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: the existing user docs, the exported surface and its doc comments, tests, `goals/`, and one example. No spec, issue, changeset, `docs/internal` or `CLAUDE.md` was read. Every surface named here is built, so no fact is a spec's name marked for reconciling.
 
 Paths are from the repo root. Abbreviations:
@@ -38,7 +44,7 @@ Legend: **[page]** the page states it. **[ref]** it belongs on `reference/workfo
    - `co:97-107`: `userId`, `baseUrl`, `fetcher` are free variables.
    These break the "no phantom names" and "no free variables" rules in `docs/contributing/user-docs.md`. **[checked]** by reading the blocks.
 9. **Most of the existing page is Reference.** At 1,100 words the page keeps routing choice, answers going back out, handing out tasks and making a flow a delegate in a paragraph or example each. The following are Reference rows and stay off the page: the full key and option tables (`co:43-50`, `co:84-89`), the refusal table (`co:287-294`), the recent-lines rules (`co:213-220`), cost arithmetic (`co:320`), the route record's fields (`co:355-365`), task retries, questions, steering and follow-ups (`co:476-555`). **[ref]**
-10. **Starters are early preview.** Labs that show a coordinator (`lab`, `labs/teammates`) are research software, and `labs/README.md:3-7` says so. The page may point at the kitchen-sink support desk (`ks`) as a running example and must not call a lab a supported starter. **[checked]**
+10. **Starters are early preview.** Labs that show a coordinator (`lab`, `packages/teammates`) are research software, and `labs/README.md:3-7` says so. The page may point at the kitchen-sink support desk (`ks`) as a running example and must not call a lab a supported starter. **[checked]**
 
 ## 1. What a coordinator is (opening and "what you get")
 

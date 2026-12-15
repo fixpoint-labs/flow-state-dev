@@ -54,7 +54,7 @@ await runGoal(async (failures) => {
 
   // 2. The store decides. The same filesystem store kitchen-sink wrote through.
   const stores = createFilesystemStores({
-    rootDir: join(KITCHEN_SINK, ".fsdev", "data"),
+    rootDir: join(KITCHEN_SINK, ".flow-state", "data", "app"),
     developmentOnly: true,
   });
   const session = await stores.session.get(sessionId);
@@ -76,6 +76,6 @@ await runGoal(async (failures) => {
     evidence:
       `principal ${JSON.stringify(principal)}; conversation ${sessionId} of ${session?.flowId ?? "nothing"} ` +
       `stored under ${session?.orgId ?? "nothing"} for ${session?.userId ?? "nobody"}; ` +
-      `read from ${join(KITCHEN_SINK, ".fsdev", "data")} with no model`,
+      `read from ${join(KITCHEN_SINK, ".flow-state", "data", "app")} with no model`,
   };
 });

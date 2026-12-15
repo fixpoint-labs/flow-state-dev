@@ -45,7 +45,6 @@ export interface SuspensionRecord {
   suspensionId: string;
   requestId: string;
   flowKind: string;
-  // BP-030.
   /**
    * The flow instance that owns the suspended run — the address a resume must
    * re-enter it through. Two copies of one kind suspend independently, so the

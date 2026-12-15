@@ -61,7 +61,7 @@ export type RunViewOptions = {
   sessionId?: string;
   tenantId?: string;
   stores: StoreRegistry;
-  runtimeConfig?: Pick<RuntimeConfig, "settings" | "logger" | "tracingLevel" | "publicReentrySources" | "hostResolver">;
+  runtimeConfig?: Pick<RuntimeConfig, "settings" | "dataRoot" | "logger" | "tracingLevel" | "publicReentrySources" | "hostResolver">;
   signal?: AbortSignal;
   // FIX-2625 D1.
   /** The change the caller asks the view to answer for: `ctx.view.changed`. A view with no `key` ignores it. */
@@ -294,7 +294,7 @@ type ReadOnlyRun = {
   sessionId?: string;
   tenantId?: string;
   stores: StoreRegistry;
-  runtimeConfig?: Pick<RuntimeConfig, "settings" | "logger" | "tracingLevel" | "publicReentrySources" | "hostResolver">;
+  runtimeConfig?: Pick<RuntimeConfig, "settings" | "dataRoot" | "logger" | "tracingLevel" | "publicReentrySources" | "hostResolver">;
   signal?: AbortSignal;
   /** The run's source label. */
   source: "view";
@@ -343,6 +343,7 @@ async function runReadOnly(run: ReadOnlyRun): Promise<ViewAnswer> {
     refuseModelCalls: true,
     view: run.view,
     settings: run.runtimeConfig?.settings,
+    dataRoot: run.runtimeConfig?.dataRoot,
     logger: run.runtimeConfig?.logger,
     tracingLevel: run.runtimeConfig?.tracingLevel,
     durabilityEnabled: false,

@@ -27,7 +27,8 @@ import { GIT_TIMEOUT_MS } from "./exec";
 import { programsOff, requireGit, type Git } from "./land";
 import type { WorkspacePlace } from "./local-host";
 import { WorkspaceRefusedError } from "./refused";
-import { hostGitText } from "./host-git";
+import { authorEnv, hostGitText } from "./host-git";
+import { writeExcludeRule } from "./worktree";
 
 /** What {@link commitTurn} is told. */
 export interface CommitTurnOptions {
@@ -35,15 +36,18 @@ export interface CommitTurnOptions {
   message: string;
   /** The budget for every git call, together. Default `GIT_TIMEOUT_MS`. */
   timeoutMs?: number;
+  /**
+   * An `info/exclude` line written into the place's common git directory
+   * before anything is staged (`writeExcludeRule`), so a turn that rewrote
+   * that file has its rule back before the host commits.
+   */
+  exclude?: string;
 }
 
 /** What {@link commitTurn} made: the commit, or `null` when the turn changed nothing. */
 export interface TurnCommit {
   commit: string | null;
 }
-
-/** The author a commit names when this host's git names none. */
-const HOST_AUTHOR = { name: "fsdev host", email: "host@fsdev.invalid" } as const;
 
 /**
  * Commit every change in `place`'s checkout, git's ignore rules applied, as one
@@ -77,6 +81,7 @@ export async function commitTurn(place: WorkspacePlace, options: CommitTurnOptio
   const inherited = childEnv({ pass: HOST_GIT_PASS });
   const programs = await programsOff(plain, cwd, inherited, { blankTrusted: true });
   const git = pinnedGit(gitDir, cwd, deadline, { ...programs, ...(await authorEnv(plain, cwd)) });
+  if (options.exclude !== undefined) await writeExcludeRule((args) => plain(cwd, args), cwd, options.exclude);
   if ((await git(cwd, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"])) === "") return { commit: null };
   await git(cwd, ["add", "--all", "--", ".", ...(await submodulePaths(git, cwd)).map((path) => `:(exclude,literal)${path}`)]);
   await git(cwd, ["commit", "--quiet", "--no-verify", "--no-gpg-sign", "--message", options.message]);
@@ -137,16 +142,4 @@ async function submodulePaths(git: Git, cwd: string): Promise<string[]> {
 function pinnedGit(gitDir: string, workTree: string, deadline: number, env: Record<string, string>): Git {
   const git = hostGitText(() => Math.max(1, deadline - Date.now()), env);
   return (cwd, args, extra) => git(cwd, [...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], extra);
-}
-
-/** The author and committer when this host's git names none, so the commit doesn't fail for want of one. */
-async function authorEnv(git: Git, cwd: string): Promise<Record<string, string>> {
-  const email = await git(cwd, ["config", "user.email"]).catch(() => "");
-  if (email !== "") return {};
-  return {
-    GIT_AUTHOR_NAME: HOST_AUTHOR.name,
-    GIT_AUTHOR_EMAIL: HOST_AUTHOR.email,
-    GIT_COMMITTER_NAME: HOST_AUTHOR.name,
-    GIT_COMMITTER_EMAIL: HOST_AUTHOR.email,
-  };
 }

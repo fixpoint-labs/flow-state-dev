@@ -66,6 +66,36 @@ export type RendererRegistry = {
 };
 
 /**
+ * How each registry key holds its renderers: one component (`class`), or a
+ * map of them by name (`map`: a `data` item's `dataType`, a `container`'s
+ * `component`, a suspension's `render.component`). Checked against
+ * {@link RendererRegistry}, so a new key can't be left out.
+ */
+const RENDERER_KEY_SHAPES = {
+  message: "class",
+  reasoning: "class",
+  block_trace: "class",
+  tool_output: "class",
+  status: "class",
+  source: "class",
+  error: "class",
+  suspension: "class",
+  stopped: "class",
+  component: "map",
+  container: "map",
+  data: "map"
+} as const satisfies Record<keyof RendererRegistry, "class" | "map">;
+
+type RendererKey = keyof typeof RENDERER_KEY_SHAPES;
+const keysShaped = (shape: "class" | "map"): ReadonlySet<RendererKey> =>
+  new Set((Object.keys(RENDERER_KEY_SHAPES) as RendererKey[]).filter((key) => RENDERER_KEY_SHAPES[key] === shape));
+
+/** The registry keys that hold one renderer. */
+export const CLASS_KEYS: ReadonlySet<string> = keysShaped("class");
+/** The registry keys that hold renderers by name. */
+export const MAP_KEYS: ReadonlySet<string> = keysShaped("map");
+
+/**
  * Resolves a renderer for a given item type and optional component key (a
  * `data` item's `dataType`).
  *

@@ -1,15 +1,9 @@
 /**
- * `@flow-state-dev/core/hooks`: define a point, declare it in a block, fill
- * it from the block's config. See `docs/architecture/hooks.md`.
+ * `@flow-state-dev/core/hooks`: define a point, place it in a flow as a block
+ * (`h.block`, `h.handler()`), fill it from the placing block's config. See
+ * `docs/architecture/hooks.md`.
  */
-export { defineHook } from "./define-hook";
+export { defineHook } from "./define";
 export { answerStarted, answerCompleted } from "./points";
-export type {
-  HookDefinition,
-  HookDeclaration,
-  HookDeclarationInput,
-  HookDeclarationOptions,
-  HookFillsConfig,
-  HookInput,
-  HookRescue
-} from "./define-hook";
+export type { HookDefinition, HookFillsConfig, HookInput, HookPoint } from "./define-hook";
+export type { HookAnswer, HookBlock, HookHandlerBuilder, HookHandlerConfig, HookPlacement } from "../blocks/hook-block";

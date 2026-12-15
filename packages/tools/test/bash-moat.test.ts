@@ -347,7 +347,7 @@ describe("resolveMoatSandbox preflight", () => {
     // FSDEV_MANAGED_MARKER. The marker check would treat it as
     // user-authored and refuse. `frameworkManaged: true` asserts the
     // workspace is fully framework-derived (e.g. an auto-generated
-    // `.fsdev/workspaces/session/<sessionId>` dir) and the resolver
+    // `<data root>/workspaces/session/<sessionId>` dir) and the resolver
     // overwrites freely.
     const { spawnFn } = makeSpawnFn(({ args }) => {
       if (args[0] === "version") return ok(JSON.stringify({ version: "0.5.1" }));

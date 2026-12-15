@@ -1,7 +1,8 @@
 /**
  * What the ask marker and the reply drafts share as files a run leaves under
- * its checkout's `.fsdev/` for the host to read: where their folder really
- * is, the cap, and why a file was refused.
+ * its checkout's {@link RUN_FILES_DIR} for the host to read: where that
+ * folder is, the `info/exclude` line that keeps it out of git, where their
+ * folder really is, the cap, and why a file was refused.
  *
  * The run writes its checkout, so any folder the host reads a run's files
  * from can be a link, or sit under one, that leads to a host folder. The file
@@ -9,8 +10,29 @@
  * check here holds the folders above it.
  */
 import { realpath } from "node:fs/promises";
+import { join, sep } from "node:path";
+import { DATA_DIR, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { isStrictlyInside } from "@flow-state-dev/workspace";
-import type { RegularFileRefusal } from "@flow-state-dev/workspace/internal";
+import { pathsCommittedUnder, type RegularFileRefusal } from "@flow-state-dev/workspace/internal";
+
+/**
+ * The folder, relative to the checkout, a run's question and reply files live
+ * under: `.flow-state/data/harness-manager/`. In the
+ * checkout, because a run writes only inside its `cwd`; never the app's own
+ * data folder, since a checkout is not the app's.
+ */
+export const RUN_FILES_DIR = join(FLOW_STATE_DIR, DATA_DIR, "harness-manager");
+
+/**
+ * The line the host writes into the checkout's common git directory's
+ * `info/exclude` (`writeExcludeRule` in workspace) when it provisions a
+ * checkout, when it rebuilds one from held work, and before it commits a
+ * contained turn (`commitTurn({ exclude })`), so no target repository needs a
+ * `.gitignore` line. Root-anchored: a checkout's run files are always at its
+ * root. No trailing slash: `git check-ignore` reads a path that doesn't exist
+ * yet as a file, and a directory-only rule would miss it.
+ */
+export const RUN_FILES_EXCLUDE_RULE = `/${RUN_FILES_DIR.split(sep).join("/")}`;
 
 /** The longest run file read (a question, a reply draft); a longer one is refused whole, never cut. */
 export const RUN_FILE_MAX_BYTES = 32 * 1024;
@@ -32,4 +54,30 @@ export const RUN_FILE_REFUSALS: Record<RegularFileRefusal, string> = {
 export async function realFolderInCheckout(workspacePath: string, folder: string): Promise<string | undefined> {
   const [root, real] = await Promise.all([realpath(workspacePath), realpath(folder)]);
   return isStrictlyInside(real, root) ? real : undefined;
+}
+
+/**
+ * Why a run's branch is refused at settlement: its own history up to `head`
+ * (`pathsCommittedUnder`, past `bases`) touches `.flow-state/`, whatever the
+ * ignore state. `undefined` when it doesn't. No `head`, no base, or a history
+ * git can't read is refused too.
+ */
+export async function flowStateChangeProblem(checkout: string, head: string | null, bases: readonly (string | null)[]): Promise<string | undefined> {
+  const known = [...new Set(bases.filter((base): base is string => base !== null))];
+  if (head === null || known.length === 0) {
+    return `the run's branch can't be checked for changes to ${FLOW_STATE_DIR}/: ${head === null ? "its checkout has no commit" : "no base commit was recorded for it"}, so it is not settled.`;
+  }
+  let touched: string[];
+  try {
+    touched = await pathsCommittedUnder(checkout, head, known, FLOW_STATE_DIR);
+  } catch (error) {
+    return `the run's branch can't be checked for changes to ${FLOW_STATE_DIR}/ (${(error as Error).message}), so it is not settled. Reading a merge's own changes needs git 2.36 or later on this host.`;
+  }
+  if (touched.length === 0) return undefined;
+  const shown = touched.slice(0, 5).join(", ") + (touched.length > 5 ? `, and ${touched.length - 5} more` : "");
+  return (
+    `the run's branch changes ${FLOW_STATE_DIR}/ (${shown}). A coding run's branch may not: that folder holds the ` +
+    `run's question and reply files and the repository's own settings, so the branch is refused. Drop those ` +
+    `changes from the branch's commits.`
+  );
 }

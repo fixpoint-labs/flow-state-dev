@@ -46,7 +46,7 @@ pnpm --filter @flow-state-dev/shift-manager dev --config ../my-lab/fsdev.config.
 
 The profile is at `packages/shift-manager/teams/devteam/fsd.fsdev.config.mts`. The Lab has two projects from the start. **FSD** is the framework packages, and **Shift Manager** is this app. Both are shared with everyone in the Lab, and both point at this repository. Inbox is empty until a worker asks you something. The projects and the MCP servers they use are defined in `packages/shift-manager/teams/devteam/fsd-projects.mts`.
 
-The Lab keeps its data in SQLite at `packages/shift-manager/.fsdev/fsd.sqlite`, or wherever `FSD_STORE` points. Delete the file to start fresh.
+The Lab keeps its data in SQLite at `packages/shift-manager/.flow-state/data/shift-manager/fsd.sqlite`, or wherever `FSD_STORE` points. Delete the file to start fresh.
 
 ### Asking for work
 
@@ -90,7 +90,7 @@ Rows run on the scripted coder (`stub`), with no model. Set `DEVFORCE_LAB_HARNES
 
 Usage shows how much of each Codex window your machine's Codex sign-in has used. Opening Usage asks the Codex CLI, at most once a minute. That read works only on your own machine (see [Reading usage left](https://flow-state.dev/docs/catalog/harnesses/codex)).
 
-The Lab keeps its data in SQLite at `packages/shift-manager/.fsdev/devteam.sqlite`, or wherever `DEVTEAM_STORE` points, so projects, their workstreams and your conversations survive a restart. Delete the file to start fresh.
+The Lab keeps its data in SQLite at `packages/shift-manager/.flow-state/data/shift-manager/devteam.sqlite`, or wherever `DEVTEAM_STORE` points, so projects, their workstreams and your conversations survive a restart. Delete the file to start fresh.
 
 ### Its Shift Coordinator's memory
 

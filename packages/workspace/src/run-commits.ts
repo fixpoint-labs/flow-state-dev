@@ -23,7 +23,7 @@
  * is read by `working-tree.ts`, never through git's filters.
  */
 import { z } from "zod";
-import { checkoutGit as git, isolatedMergeTree, pathsOf } from "./safe-git";
+import { checkoutGit as git, checkoutGitBytes, isolatedMergeTree, isolatedRemergePaths, pathsOf } from "./safe-git";
 import { countLines, workingChanges, workingPatch, type WorkingChange } from "./working-tree";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -54,6 +54,28 @@ export interface RunCommits {
   log?: RunCommitEntry[];
   /** Git read the count against a base. `false` when no base or no checkout could be read, and the count is a fallback zero. */
   verified: boolean;
+}
+
+/**
+ * The paths under `dir` (`/`-separated, any case) that the run's own commits
+ * authored: those `head` reaches and none of `exclude` does, each read alone.
+ * A merge counts only what its resolution changed beyond git's own merge.
+ * Throws when git can't answer, so an unreadable history never reads as none.
+ */
+export async function pathsCommittedUnder(cwd: string, head: string, exclude: readonly string[], dir: string): Promise<string[]> {
+  const pathspec = ["--", `:(icase)${dir}`];
+  const listed = async (...shape: string[]) => (await git(cwd, ["rev-list", ...shape, head, "--not", ...exclude])).split("\n").filter((line) => line !== "");
+  const diffTree = async (commits: string[], ...how: string[]) =>
+    commits.length === 0
+      ? []
+      : pathsOf((await checkoutGitBytes(cwd, ["diff-tree", "--stdin", "-r", "--root", ...how, "--no-commit-id", "--name-only", "--no-renames", "-z", ...pathspec], `${commits.join("\n")}\n`)).toString("utf8"));
+  const [single, twoParent, octopus] = await Promise.all([listed("--no-merges"), listed("--min-parents=2", "--max-parents=2"), listed("--min-parents=3")]);
+  const touched = [
+    ...(await diffTree(single)),
+    ...(await isolatedRemergePaths(cwd, twoParent, pathspec)),
+    ...(await diffTree(octopus, "--cc")),
+  ];
+  return [...new Set(touched)];
 }
 
 /** The commit `cwd`'s checkout is on, or `null` when git can't read one there. */

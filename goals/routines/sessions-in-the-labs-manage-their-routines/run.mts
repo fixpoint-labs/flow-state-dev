@@ -14,7 +14,7 @@ import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from
 import * as contract from "../../../labs/test-support/contract.ts";
 import type { ScriptedCall, ScriptedStep } from "../../../labs/test-support/contract.ts";
 import type { ListedRoutine as Routine } from "@flow-state-dev/workforce/browser";
-import { openTeammates } from "../../../labs/teammates/host.mts";
+import { openTeammates } from "../../../packages/teammates/host.mts";
 import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
 import { LAB_USERS, openLab as openDevTeam } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { selectHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
@@ -24,7 +24,7 @@ const CONTROL = process.env.GOAL_CONTROL ?? "";
 /** `GOAL_LEG=scripted` runs legs a–f alone, `GOAL_LEG=real` leg g alone; unset, both. A control runs a–f. */
 const LEG = CONTROL !== "" ? "scripted" : (process.env.GOAL_LEG ?? "");
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("routines-in-the-labs");
-const HOSTS = ["labs/teammates/host.mts", "labs/claude-code-style/host.mts", "packages/shift-manager/teams/devteam/host.mts"];
+const HOSTS = ["packages/teammates/host.mts", "labs/claude-code-style/host.mts", "packages/shift-manager/teams/devteam/host.mts"];
 
 /** The controls: each degrades one behaviour in the hosts under test, as they load. */
 const PATCHES: Record<string, ModulePatch[]> = {
@@ -181,7 +181,7 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
   if (name === "teammates") {
     const workdir = join(dir, "workdir");
     execFileSync("git", ["init", "-q", workdir]);
-    writeFileSync(join(workdir, ".gitignore"), "**/.fsdev/\n");
+    writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
     store = join(dir, "teammates.sqlite");
     clockIndex = join(dir, "teammates-clock.sqlite");
     state = await openTeammates({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, ...github } as never);

@@ -30,7 +30,6 @@ import { DEFAULT_ORG_ID, handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema, type Harness, type HarnessFeeds, type HarnessModel } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import {
-  ASK_MARKER_IGNORE_RULE,
   commitScriptedWork,
   harnessStub,
   type CompletionRunContext,
@@ -42,7 +41,7 @@ import { harnesses, type CoderFlowOptions } from "@flow-state-dev/harness-manage
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { filingConversationBoard, workerConfigOf } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { goalTmpDir, runGoal, runPatchedGoal } from "../../lib/index.mts";
+import { goalTmpDir, runGoal, runPatchedGoal, workforceFolders } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { PATCHES } from "./controls.mts";
 
@@ -92,12 +91,11 @@ const hooks: { during?: (run: StubRun) => void | Promise<void>; child?: { when: 
 async function boot(options: BootOptions) {
   const root = options.again?.root ?? join(APPS, `app-${Math.random().toString(36).slice(2, 8)}`);
   const repo = join(root, "repo");
-  const team = join(root, "team");
+  const team = join(root, "workforce");
   if (options.again === undefined) {
     mkdirSync(repo, { recursive: true });
     git(repo, "init", "-q", "--initial-branch=main", ".");
     writeFileSync(join(repo, "tracked.txt"), "content\n");
-    writeFileSync(join(repo, ".gitignore"), `${ASK_MARKER_IGNORE_RULE}\n`);
     git(repo, "add", ".");
     git(repo, "-c", "user.email=g@example.test", "-c", "user.name=g", "commit", "-q", "-m", "root");
   }
@@ -179,8 +177,9 @@ async function boot(options: BootOptions) {
         defaultHarness: options.defaultHarness ?? "alpha",
         ...modes,
       }),
-      workforce({ directory: team }),
+      workforce(),
     ],
+    folders: workforceFolders(team),
     fill: {
       [harnesses.slots.harnesses]: [
         harness("alpha", alpha, options.alpha),

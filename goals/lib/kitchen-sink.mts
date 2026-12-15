@@ -11,12 +11,11 @@
  * Kitchen Sink goals repeat: building and serving the app and reading its
  * browser panels.
  */
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import type { Locator, Page } from "playwright";
 import { intentFreeEnv } from "./env.mts";
 import { KITCHEN_SINK, REPO_ROOT } from "./paths.mts";
-import { onClosed, refuseIfAnswering, stopProcessGroup } from "./server.mts";
-import { sleep } from "./time.mts";
+import { startHost, type Host } from "./server.mts";
 
 // ---------------------------------------------------------------------------
 // The built app
@@ -40,18 +39,7 @@ export function buildKitchenSink(): void {
 }
 
 /** A running Kitchen Sink server. */
-export interface KitchenSinkServer {
-  /** `http://127.0.0.1:<port>`. */
-  readonly origin: string;
-  /** The spawned `pnpm` shim, leader of the server's own process group: what `crashAndRestart` kills. */
-  readonly child: ChildProcess;
-  /** Resolves when the server command exits. */
-  readonly exited: Promise<void>;
-  /** Everything the server has written to stdout and stderr so far. */
-  log(): string;
-  /** Stop the server. Safe to call twice. */
-  stop(): void;
-}
+export type KitchenSinkServer = Host;
 
 /** Serve the production build on the scripted model and in-memory store by default. */
 export function startKitchenSink(port: number, env: Record<string, string> = {}): Promise<KitchenSinkServer> {
@@ -81,52 +69,17 @@ export function startKitchenSinkHarness(port: number, control: string, workspace
   return startKitchenSinkDev(port, env);
 }
 
-async function serveKitchenSink(mode: "dev" | "start", port: number, env: NodeJS.ProcessEnv): Promise<KitchenSinkServer> {
-  const origin = `http://127.0.0.1:${port}`;
-  const readiness = `${origin}/api/flows`;
-  await refuseIfAnswering(mode === "dev" ? origin : readiness);
-
-  const child = spawn("pnpm", ["exec", "next", mode, "--port", String(port)], {
+function serveKitchenSink(mode: "dev" | "start", port: number, env: NodeJS.ProcessEnv): Promise<KitchenSinkServer> {
+  return startHost({
+    name: `next ${mode}`,
+    command: "pnpm",
+    args: ["exec", "next", mode, "--port", String(port)],
     cwd: KITCHEN_SINK,
     env,
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true
+    port,
+    ready: "/api/flows",
+    timeoutMs: mode === "dev" ? 120_000 : 90_000,
   });
-  let log = "";
-  let error: Error | undefined;
-  child.stdout.on("data", (chunk: Buffer) => { log += chunk.toString(); });
-  child.stderr.on("data", (chunk: Buffer) => { log += chunk.toString(); });
-  child.once("error", (cause) => { error = cause; });
-  const exited = new Promise<void>((resolve) => onClosed(child, () => resolve()));
-  let stopped = false;
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    stopProcessGroup(child);
-  };
-
-  try {
-    const deadline = Date.now() + (mode === "dev" ? 120_000 : 90_000);
-    while (Date.now() < deadline) {
-      const status = await fetch(readiness, { signal: AbortSignal.timeout(2_000) }).then(
-        (response) => {
-          void response.body?.cancel().catch(() => undefined);
-          return response.status;
-        },
-        () => undefined
-      );
-      if (error !== undefined) throw error;
-      if (child.exitCode !== null || child.signalCode !== null) {
-        throw new Error(`next ${mode} exited (${child.exitCode ?? child.signalCode}):\n${log}`);
-      }
-      if (status === 200) return { origin, child, log: () => log, exited, stop };
-      await sleep(500);
-    }
-    throw new Error(`next ${mode} never served ${readiness}:\n${log}`);
-  } catch (cause) {
-    stop();
-    throw cause;
-  }
 }
 
 // ---------------------------------------------------------------------------

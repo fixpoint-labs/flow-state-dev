@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import path from "node:path";
+import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import { runForTest } from "@flow-state-dev/testing";
 import type { CommandResult } from "../src/bash/types";
 
@@ -64,7 +65,7 @@ const expectWorkspace = (
   id: string,
   tenant?: string,
 ) => {
-  const prefix = path.join(process.cwd(), ".fsdev", "workspaces", scope);
+  const prefix = path.join(flowStateDataPath(process.cwd(), "app"), "workspaces", scope);
   expect(actual).toBeDefined();
   expect(actual!.startsWith(tenant === undefined ? prefix : path.join(prefix, tenant))).toBe(
     true,
@@ -137,10 +138,10 @@ describe("scope ids as directory names", () => {
   it("keeps a traversal-shaped request id inside the workspaces root", async () => {
     // The action route takes `requestId` off the request body and validates
     // only that it is a string. That id becomes a path segment under
-    // `.fsdev/workspaces/`, so `../../` in one would put a run's workspace
+    // `workspaces/`, so `../../` in one would put a run's workspace
     // wherever the caller likes (BP-031).
     const { resolveWorkspaceCwdForTest } = await import("../src/bash/blocks");
-    const root = process.cwd() + "/.fsdev/workspaces";
+    const root = path.join(flowStateDataPath(process.cwd(), "app"), "workspaces");
     for (const hostile of ["../../etc", "..", "a/../../b", "/abs/path"]) {
       const resolved = resolveWorkspaceCwdForTest("run", { requestId: hostile, sessionId: "s" });
       expect(resolved.startsWith(root + "/run/enc-none/")).toBe(true);
@@ -158,7 +159,7 @@ describe("scope ids as directory names", () => {
       sessionId: "s",
     });
     expect(resolved).toMatch(
-      /\/\.fsdev\/workspaces\/run\/enc-none\/enc-req_x1y2-[0-9a-f]{12}\/enc-inc_9f-[0-9a-f]{12}$/,
+      /\/\.flow-state\/data\/app\/workspaces\/run\/enc-none\/enc-req_x1y2-[0-9a-f]{12}\/enc-inc_9f-[0-9a-f]{12}$/,
     );
   });
 
@@ -386,7 +387,7 @@ describe("scope ids as directory names", () => {
       userId: "user_123",
     });
     expect(dir).toBe(
-      path.join(process.cwd(), ".fsdev", "workspaces", "user", "enc-user_123-80fba0ae1c48"),
+      path.join(flowStateDataPath(process.cwd(), "app"), "workspaces", "user", "enc-user_123-80fba0ae1c48"),
     );
   });
 

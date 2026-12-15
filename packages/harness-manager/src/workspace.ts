@@ -31,7 +31,7 @@
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createHash } from "node:crypto";
-import { resolve, sep } from "node:path";
+import { basename, resolve, sep } from "node:path";
 import {
   acquireLock,
   encodeSegment,
@@ -45,9 +45,13 @@ import {
   type LockHolder,
   type WorktreeCollection,
   type WorkspaceHost,
+  type WorkspacePlace,
   type RunSourceAnswer,
 } from "@flow-state-dev/workspace";
-import { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, isAskMarkerPath } from "./ask";
+import { ASK_MARKER_DIR, isAskMarkerPath } from "./ask";
+import { REPLY_DIR } from "./replies";
+import { RUN_FILES_DIR, RUN_FILES_EXCLUDE_RULE } from "./run-files";
+import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
 import { DERIVED_IDENTITY, LOCK_SUFFIX, OWNED_SEGMENT } from "./identity";
 
 export { isStrictlyInside } from "@flow-state-dev/workspace";
@@ -542,19 +546,36 @@ export function placeFor(location: RunLocation): string[] {
 }
 
 /**
- * The directory a run writes its question into, which no repository may
- * commit (see `./ask`). Handed to the workspace host on every provision, so a
- * checkout whose repository would commit a question is refused before the
- * agent runs, on a reused branch as well as a new one.
+ * Which tracked paths under {@link RUN_FILES_DIR} are a run's own files, as
+ * `git ls-files` prints them: a marker in `ask/` (`isAskMarkerPath`'s shape),
+ * or any file under `replies/`. The channel segment is compared ignoring case,
+ * as `isAskMarkerPath` is, for a case-folding filesystem.
+ */
+function isRunFilePath(gitPath: string): boolean {
+  const depth = RUN_FILES_DIR.split(sep).length;
+  const segments = gitPath.split("/");
+  const channel = segments[depth]?.toLowerCase();
+  if (channel === basename(ASK_MARKER_DIR)) return isAskMarkerPath(gitPath);
+  return channel === basename(REPLY_DIR) && segments.length > depth + 1;
+}
+
+/**
+ * The directory a run writes its question and reply drafts into, which no
+ * repository may commit (see `./ask`, `./replies`). Handed to the workspace
+ * host on every provision: the host writes its `info/exclude` line first,
+ * then a checkout whose repository tracks a run file there, or un-ignores the
+ * directory, is refused before the agent runs, on a reused branch as well as
+ * a new one. Settlement would refuse such a branch too, but only after the
+ * run worked: this refuses it before the run starts.
  */
 export const ASK_MARKER_IGNORED: IgnoredDirectory = {
-  dir: ASK_MARKER_DIR.split(sep).join("/"),
-  rule: ASK_MARKER_IGNORE_RULE,
-  guards: isAskMarkerPath,
+  dir: RUN_FILES_DIR.split(sep).join("/"),
+  rule: RUN_FILES_EXCLUDE_RULE,
+  guards: isRunFilePath,
   why:
-    "A run writes the question it needs answered to a file named for its attempt and run inside " +
-    "that directory, and the coding agent's `git add -A` would commit it to the branch and " +
-    "the pull request.",
+    "A run writes the question it needs answered, and its replies to review comments, to files " +
+    "named for its attempt and run inside that directory, and the coding agent's `git add -A` " +
+    "would commit them to the branch and the pull request.",
 };
 
 /**
@@ -575,10 +596,20 @@ export async function provisionCheckout(
 ): Promise<Checkout> {
   const branch = branchFor(location);
   const place = await host.provision(answer, { place: placeFor(location), branch, ignored: ASK_MARKER_IGNORED });
-  if (place.repo?.offBranch !== undefined) {
-    throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
-  }
+  refuseUnusablePlace(place);
   return { path: place.cwd, branch, created: place.repo?.created ?? false };
+}
+
+/**
+ * Refuse a provisioned place a run can't work in: a checkout left off the
+ * run's branch with uncommitted changes (`checkout-moved`), whose run would
+ * commit to the wrong branch, or one still holding the old layout's folder,
+ * which nothing reads or moves (`old-layout`).
+ */
+export function refuseUnusablePlace(place: WorkspacePlace): void {
+  if (place.repo?.offBranch !== undefined) throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
+  const oldLayout = oldLayoutProblem(place.cwd);
+  if (oldLayout !== undefined) throw new WorkspaceRefusedError("old-layout", oldLayout);
 }
 
 /** A held checkout. Release it on every exit from the attempt that took it. */

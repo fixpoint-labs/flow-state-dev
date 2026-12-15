@@ -74,11 +74,25 @@ const TRUE_HISTORY = {
 /** Every transport git knows by name: a lazy fetch in a partial clone would start one. */
 const PROTOCOLS = ["ext", "file", "git", "http", "https", "ssh"];
 
+/**
+ * No host config at all: no system or global file, and no runtime config
+ * pairs from the environment (`GIT_CONFIG_COUNT`, which git applies whatever
+ * the files say; `GIT_CONFIG_PARAMETERS` is never forwarded to a child). A
+ * git that touches what someone else chose (a checkout a run wrote, a
+ * plugin's remote) reads none of the host user's settings, so none of its
+ * filters, headers or programs apply there. Set as a child's `env`, it
+ * overrides whatever its `pass` forwarded.
+ */
+export const NO_HOST_CONFIG: Readonly<Record<string, string>> = Object.freeze({
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: devNull,
+  GIT_CONFIG_COUNT: "0",
+});
+
 /** The settings that would run a command on their own, each off by a fixed key; and no system or global config. */
 const NO_COMMANDS = {
   env: {
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: devNull,
+    ...NO_HOST_CONFIG,
     GIT_NO_LAZY_FETCH: "1",
     GIT_PROTOCOL_FROM_USER: "0",
     GIT_TERMINAL_PROMPT: "0",
@@ -175,7 +189,6 @@ async function isolatedGit(cwd: string, args: readonly string[], options: { time
   const empty = await mkdtemp(join(tmpdir(), "hm-isolated-"));
   const env = {
     ...SAFE_ENV,
-    GIT_CONFIG_COUNT: "0",
     GIT_OBJECT_DIRECTORY: join(common, "objects"),
   };
   const timeoutMs = options.timeoutMs ?? GIT_READ_TIMEOUT_MS;
@@ -199,6 +212,18 @@ async function isolatedGit(cwd: string, args: readonly string[], options: { time
  */
 export async function isolatedMergeTree(cwd: string, ours: string, theirs: string): Promise<string> {
   return isolatedGit(cwd, ["merge-tree", "--write-tree", ours, theirs]);
+}
+
+/**
+ * The paths under `pathspec` each two-parent merge of `merges` changed beyond
+ * what git's own merge of its parents gives (`git log --remerge-diff`), in
+ * {@link isolatedGit}: the merge redone here would run a merge driver the
+ * checkout names. A clean merge names nothing; a resolution names what it
+ * edited, a conflicted one every path it settled.
+ */
+export async function isolatedRemergePaths(cwd: string, merges: readonly string[], pathspec: readonly string[]): Promise<string[]> {
+  if (merges.length === 0) return [];
+  return pathsOf(await isolatedGit(cwd, ["log", ...NO_DRIVERS, "--remerge-diff", "--format=", "--name-only", "-z", "--no-renames", "--no-walk", ...merges, ...pathspec]));
 }
 
 /**

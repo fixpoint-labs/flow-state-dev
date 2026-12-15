@@ -61,8 +61,9 @@ describe("the after-answer step in a task (FIX-2088 D1)", () => {
 
       const row = await h.row("alice", filing, taskId);
       expect(row).toMatchObject({ status: "completed", attempts: 2, output: "Otto's answer." });
-      // The failed attempt's feedback names the app's own block, and the point it filled.
-      expect(row?.feedback).toContain('Background work "hook:answerCompleted:flaky-capture" failed: capture timed out');
+      // The failed attempt's feedback names the point's side chain and the fill's error; the
+      // request's logger names the fill itself.
+      expect(row?.feedback).toContain('Background work "answerCompleted" failed: capture timed out');
     } finally {
       await h.dispose();
     }

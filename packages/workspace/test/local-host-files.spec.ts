@@ -67,12 +67,12 @@ describe("a run with no repository works in workspace/", () => {
     // working directory because that is where the worker can write, but
     // they are not the project's work.
     const h = host();
-    const ignored = { dir: join(".fsdev", "ask"), rule: ".fsdev/ask/", why: "the caller's own files" };
+    const ignored = { dir: join(".flow-state", "data", "harness-manager", "ask"), rule: ".flow-state/data/harness-manager/ask/", why: "the caller's own files" };
     const place = await h.provision(files("sandbox"), { place: ["run-1"], ignored });
 
     writeFileSync(join(place.cwd, "index.html"), "<h1>hi</h1>");
-    mkdirSync(join(place.cwd, ".fsdev", "ask"), { recursive: true });
-    writeFileSync(join(place.cwd, ".fsdev", "ask", "1.md"), "Which option?");
+    mkdirSync(join(place.cwd, ".flow-state", "data", "harness-manager", "ask"), { recursive: true });
+    writeFileSync(join(place.cwd, ".flow-state", "data", "harness-manager", "ask", "1.md"), "Which option?");
     await h.save(place);
 
     expect(collection.contents()).toEqual({ "sandbox/index.html": "<h1>hi</h1>" });

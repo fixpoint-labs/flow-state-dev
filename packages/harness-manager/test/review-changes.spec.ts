@@ -8,6 +8,30 @@
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+// A decision no settlement check passed, as one stored before the check reads: off unless a test turns it on.
+const unchecked = vi.hoisted(() => ({ on: false, base: "", refusals: [] as string[] }));
+vi.mock("../src/run-files", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/run-files")>();
+  return { ...actual, flowStateChangeProblem: (...args: Parameters<typeof actual.flowStateChangeProblem>) => (unchecked.on ? Promise.resolve(undefined) : actual.flowStateChangeProblem(...args)) };
+});
+vi.mock("@flow-state-dev/workspace", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@flow-state-dev/workspace")>();
+  return {
+    ...actual,
+    // Records each refusal's reason code while on; `instanceof` still reads the real class.
+    WorkspaceRefusedError: new Proxy(actual.WorkspaceRefusedError, {
+      construct(target, args, newTarget) {
+        if (unchecked.on) unchecked.refusals.push(args[0] as string);
+        return Reflect.construct(target, args, newTarget);
+      },
+    }),
+    headCommit: async (cwd: string) => {
+      const head = await actual.headCommit(cwd);
+      return unchecked.on && head !== unchecked.base ? null : head;
+    },
+  };
+});
 import { heard } from "./heard";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1140,6 +1164,28 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       expect(await h.pullRequests(done.run!.sessionId!)).toEqual([`${OBSERVED_PULL_REQUESTS}/github.com/acme/widgets/42`]);
       expect(h.seen).toHaveLength(1);
     } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("lands nothing for a decision no settlement check passed, and says it must be decided again", async () => {
+    // A decision stored before the check reads `checked` as null; landing it would skip the check.
+    const h = host({ script: ["commits"] });
+    unchecked.on = true;
+    unchecked.base = git(h.sourceRepo, "rev-parse", "main");
+    try {
+      await h.start();
+      const first = await h.until(h.waiting, "the review");
+      const main = git(h.sourceRepo, "rev-parse", "main");
+      await h.answer({ verdict: "accepted", land: "merge" });
+      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== h.review(first)!.id, "the review asked again");
+      expect(h.review(again)!.ask.prompt).toContain("stored before its branch was checked for changes to .flow-state/");
+      // Its own reason, not `moved-since-check`, which names a branch that moved past the checked commit.
+      expect(unchecked.refusals).toContain("decided-before-check");
+      expect(unchecked.refusals).not.toContain("moved-since-check");
+      expect(git(h.sourceRepo, "rev-parse", "main")).toBe(main);
+    } finally {
+      unchecked.on = false;
       await h.dispose();
     }
   }, 60_000);

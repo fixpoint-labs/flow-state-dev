@@ -181,7 +181,7 @@ describe("renderNextSteps", () => {
       for (const line of rendered.split("\n")) {
         const subcommand = /(?:^|\s)fsdev\s+(\w[\w-]*)/.exec(line)?.[1];
         if (subcommand === undefined) continue;
-        if (["run", "block", "chat", "benchmark"].includes(subcommand)) continue;
+        if (["run", "block", "chat", "benchmark", "init"].includes(subcommand)) continue;
         const port = /--port[= ](\d+)/.exec(line)?.[1];
         expect(port, `\`${line.trim()}\` binds a port without naming one`).toBeDefined();
         expect(Number(port)).toBeGreaterThanOrEqual(4210);
@@ -279,7 +279,7 @@ describe("renderNextSteps", () => {
     // an EADDRINUSE on the one command they were told to type.
     expect(() => assertEveryPortIsNamed(CANONICAL_NEXT_STEPS)).not.toThrow();
 
-    const bare = CANONICAL_NEXT_STEPS.replace("fsdev dev --port {{devPort}}", "fsdev dev");
+    const bare = CANONICAL_NEXT_STEPS.replace("fsdev dev{{envFlag}} --port {{devPort}}", "fsdev dev");
     expect(bare).not.toBe(CANONICAL_NEXT_STEPS);
     expect(() => assertEveryPortIsNamed(bare)).toThrow(/prints `fsdev dev` with no --port/);
 
@@ -850,4 +850,19 @@ describe("the printed commands actually run", () => {
       }
     }
   }, 60_000);
+});
+
+// FIX-3176: fsdev reads a repository's .env.local on its own only once the repository is trusted. A
+// fresh install is not, so its shipper passes `envFile`, and every fsdev command must name it.
+describe("envFile", () => {
+  it("adds --dotenv to every fsdev command, in both topologies, and nothing without it", () => {
+    for (const topology of ["mounted-route", "second-process"] as const) {
+      const base = topology === "mounted-route" ? MOUNTED : { topology };
+      const withFile = renderNextSteps({ ...base, packageManager: "pnpm", envFile: ".env.local" });
+      const fsdevLines = withFile.split("\n").filter((line) => /pnpm exec fsdev /.test(line));
+      expect(fsdevLines.length).toBeGreaterThan(1);
+      for (const line of fsdevLines) expect(line).toMatch(/pnpm exec fsdev \w+ --dotenv \.env\.local /);
+      expect(renderNextSteps({ ...base, packageManager: "pnpm" })).not.toMatch(/fsdev \w+ --dotenv/);
+    }
+  });
 });

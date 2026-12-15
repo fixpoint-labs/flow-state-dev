@@ -9,7 +9,8 @@
  *
  * Where a file sits decides what its import means (FIX-2448 D1, the epic's ER-1 reading):
  *   adopter   `apps/` (not `apps/docs/` or `apps/devtool/`), `examples/`, `labs/`: code shaped
- *             like an app someone builds on FSD
+ *             like an app someone builds on FSD; and `packages/teammates/`, that app published
+ *             for people to install, which imports the framework as any adopter's app does
  *   docs      `apps/docs/`: the docs site's pages and their code blocks
  *   ours      everything else (`packages/`, `goals/`, `scripts/`, ...): our own wiring,
  *             which never counts as a use
@@ -27,7 +28,7 @@ export const isHistory = (f) =>
   f.startsWith("specs/") || f.startsWith("docs/internal/") || f.startsWith(".changeset/") || /(^|\/)CHANGELOG\.md$/.test(f);
 
 /** Code shaped like an adopter's app. */
-export const isAdopter = (f) => /^(apps\/(?!docs\/|devtool\/)|examples\/|labs\/)/.test(f);
+export const isAdopter = (f) => /^(apps\/(?!docs\/|devtool\/)|examples\/|labs\/|packages\/teammates\/)/.test(f);
 
 /** The docs site. */
 export const isDocsSite = (f) => f.startsWith("apps/docs/");
@@ -181,7 +182,7 @@ export function importsInCode(text, file) {
 export function importCensus(read) {
   const uses = new Map();
   const internalImports = [];
-  const files = read.grep("@flow-state-dev/", ["apps", "examples", "labs"]).filter((f) => !isHistory(f) && areaOf(f) !== "ours");
+  const files = read.grep("@flow-state-dev/", ["apps", "examples", "labs", "packages/teammates"]).filter((f) => !isHistory(f) && areaOf(f) !== "ours");
   for (const file of files) {
     const raw = read(file);
     if (raw == null) continue;

@@ -40,6 +40,10 @@
     "./aws-lambda": {
       "types": "./dist/aws-lambda.d.ts",
       "default": "./src/aws-lambda.ts"
+    },
+    "./sign-in": {
+      "types": "./dist/sign-in.d.ts",
+      "default": "./src/sign-in.ts"
     }
   },
   "license": "MIT",
@@ -63,6 +67,10 @@
       "./aws-lambda": {
         "types": "./dist/aws-lambda.d.ts",
         "default": "./dist/aws-lambda.js"
+      },
+      "./sign-in": {
+        "types": "./dist/sign-in.d.ts",
+        "default": "./dist/sign-in.js"
       }
     }
   },

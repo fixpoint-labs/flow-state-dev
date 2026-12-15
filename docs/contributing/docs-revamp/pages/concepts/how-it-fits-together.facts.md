@@ -1,5 +1,11 @@
 # Facts for how-it-fits-together.md (concept, C-01)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line, from what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `examples/`. No spec, no `docs/internal/`, no `CLAUDE.md`, no `docs/architecture/`.
 
 Short forms (paths from the repo root): `core` = `packages/core/src`; `engine` = `packages/engine/src`; `react` = `packages/react/src`; `client` = `packages/client/src`; `docs` = `apps/docs/docs`; `hc-cfg` = `examples/hello-chat/fsdev.config.ts`; `hc-flow` = `examples/hello-chat/src/flows/hello-chat/flow.ts`; `hc-app` = `examples/hello-chat/src/app.tsx`; `hc-route` = `examples/hello-chat/app/api/flows/[[...path]]/route.ts`. Names in the example (`hello-chat`, `chat`) come from `examples/hello-chat`; the page's own app (help desk) is the page's choice and carries the same shapes.

@@ -117,7 +117,7 @@ describe("the first run", () => {
     // The person makes it a repository and leaves the field again, same address.
     const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
     execFileSync("git", ["init", "-q", "-b", "main", notes]);
-    writeFileSync(join(notes, ".gitignore"), "**/.fsdev/\n");
+    writeFileSync(join(notes, ".gitignore"), ".flow-state/data/\n");
     execFileSync("git", ["-C", notes, "add", "-A"], { env });
     execFileSync("git", ["-C", notes, "commit", "-q", "-m", "init"], { env });
     fireEvent.blur(field);

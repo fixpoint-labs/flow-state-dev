@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { executeDevCommand, type DevServer } from "../src/commands/dev";
-import { CliError } from "../src/resolve-block";
+import { AppHostError as CliError } from "@flow-state-dev/app/host";
 import { EXIT_CONFIG_ERROR } from "../src/exit-codes";
 
 const devtool = vi.hoisted(() => ({ dir: undefined as string | undefined }));
@@ -163,6 +163,28 @@ describe("fsdev dev --app <dir>", () => {
     expect(html).not.toContain("fsdev-devtool-url");
     expect(stderr).toContain("DevTool not served beside the app");
     expect(stderr).toContain("DevTool assets not found");
+  });
+
+  // A product served through fsdev's app hook (Teammates) shows its users no DevTool, and with no
+  // DevTool to read it, the anonymous debug surface stays closed on loopback too.
+  it("with devtool: false, serves the app alone, hands the page no address, and leaves the debug surface closed", async () => {
+    const server = await dev({ config: unauthConfig, app: await pagesDir(), devtool: false });
+    expect(server.devtoolUrl).toBeUndefined();
+    const html = await text(server.url);
+    expect(html).toContain("ops console");
+    expect(html).not.toContain("fsdev-devtool-url");
+    expect(stderr).not.toContain("DevTool");
+    const debug = await fetch(`${server.url}api/flows/sessions/s1/debug/resources`);
+    expect(await debug.json()).toMatchObject({ error: "debug_endpoints_disabled" });
+  });
+
+  // The shell or a .env file may have turned the debug surface on; a product's server still keeps it closed.
+  it("with devtool: false, keeps the debug surface closed when the environment turned it on", async () => {
+    process.env.FSDEV_DEBUG_ENDPOINTS = "1";
+    process.env.FSDEV_DEBUG_ALLOW_ANONYMOUS_LOCAL = "1";
+    const server = await dev({ config: unauthConfig, app: await pagesDir(), devtool: false });
+    const debug = await fetch(`${server.url}api/flows/sessions/s1/debug/resources`);
+    expect(await debug.json()).toMatchObject({ error: "debug_endpoints_disabled" });
   });
 
   it("refuses a directory with no index.html, exit 3", async () => {

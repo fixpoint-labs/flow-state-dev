@@ -186,8 +186,8 @@ export interface HostOptions {
   harness?: (feeds: HarnessFeeds) => HarnessBlock;
   /** The mode's name, which keys its runs. Default `PHASE`. */
   modeName?: string;
-  /** The mode's done check. Default: always done. */
-  isDone?: (run: { answer?: string | null }) => boolean | Promise<boolean>;
+  /** The mode's done check, handed the run's answer and its checkout. Default: always done. */
+  isDone?: (run: { answer?: string | null; workspacePath: string }) => boolean | Promise<boolean>;
   /** Extra manager options. */
   manager?: Record<string, unknown>;
   /** Give the host durable execution, so a run can wait for a person (`reviewChanges`). */
@@ -298,7 +298,7 @@ export function claimHost(options: HostOptions) {
         check: (run: CompletionRunContext) => {
           const answer = (run as { answer?: string | null }).answer;
           answersSeen.push(answer);
-          return options.isDone?.({ answer }) ?? true;
+          return options.isDone?.({ answer, workspacePath: run.workspacePath }) ?? true;
         },
       },
     },

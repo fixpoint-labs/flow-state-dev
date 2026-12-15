@@ -115,7 +115,7 @@ const OLD_LINES_COMMIT = "f3b19ba46051525ebf31268a95050ddd30c9e82b";
 function makeProjectRepository(dir: string, value: string): string {
   mkdirSync(dir, { recursive: true });
   git(dir, "init", "-q", "-b", "main");
-  const files = { ...fixture.decoys, [fixture.path]: `${fixture.line.replace("{value}", value)}\n`, ".gitignore": ".fsdev/\n" };
+  const files = { ...fixture.decoys, [fixture.path]: `${fixture.line.replace("{value}", value)}\n`, ".gitignore": ".flow-state/data/\n" };
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), text);

@@ -69,7 +69,8 @@ import {
   sleep,
   stripIntentOverrides,
   workforceTree,
-  type ModulePatch
+  type ModulePatch,
+  workforceFolders,
 } from "../../lib/index.mts";
 
 stripIntentOverrides();
@@ -231,7 +232,7 @@ function buildHost(stores: StoreAdapter): FlowState {
   const coder = { id: "codex", label: "Codex", agent: scriptedHarness({ stepEveryMs: 1 }).slot, readiness: async () => ({ ready: true }), pass: [] };
 
   return createFlowState({
-    kits: [harnesses({ workspace, logReadiness: false }), workforce({ directory: TREE, agent: {} })],
+    kits: [harnesses({ workspace, logReadiness: false }), workforce({ agent: {} })], folders: workforceFolders(TREE),
     fill: {
       [harnesses.slots.harnesses]: [coder],
       [workforce.slots.workerFlows]: {

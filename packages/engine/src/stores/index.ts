@@ -291,7 +291,7 @@ export function inMemoryStores(options: CreateStoreOptions = {}): StoreAdapter {
 
 /**
  * Filesystem store adapter for `createFlowState`. Backs the `primary`
- * capability slot with `.fsdev/data`-style on-disk persistence, and the
+ * capability slot with JSON files on disk, and the
  * `blobs` slot with attachment files under `<rootDir>/blobs`, so
  * everything this store keeps sits under one folder.
  */

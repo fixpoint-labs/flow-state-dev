@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'" />
+    <title>Set up Teammates</title>
+    <link rel="stylesheet" href="shell.css" />
+  </head>
+  <body>
+    <main aria-label="Set up Teammates">
+      <section id="folder-step">
+        <h1>Where does your team live?</h1>
+        <p>Teammates keeps your team, its conversations and its plugins in one folder. <code>teammates start</code> in a terminal opens the same one.</p>
+        <div class="folder"><output id="folder"></output><button id="choose" type="button">Choose…</button></div>
+        <div class="actions"><button id="use" class="primary" type="button">Continue</button></div>
+      </section>
+      <section id="working-step" hidden>
+        <h1>Setting up your team…</h1>
+        <p id="working-folder"></p>
+      </section>
+      <section id="trust-step" hidden aria-label="Trust this folder">
+        <h1>Trust this folder?</h1>
+        <pre id="said"></pre>
+        <p id="question"></p>
+        <div class="actions"><button id="trust" class="primary" type="button">Trust</button><button id="distrust" type="button">Don't trust</button></div>
+      </section>
+      <section id="failed-step" hidden>
+        <h1>The folder couldn't be set up</h1>
+        <pre id="failed-log"></pre>
+        <div class="actions"><button id="retry" class="primary" type="button">Try again</button><button id="choose-again" type="button">Choose another folder…</button></div>
+      </section>
+    </main>
+    <script src="first-run.js"></script>
+  </body>
+</html>

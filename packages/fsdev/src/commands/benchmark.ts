@@ -30,7 +30,7 @@ import {
   EXIT_INVALID_ARGS,
   EXIT_DISCOVERY_ERROR,
 } from "../exit-codes";
-import { loadEnvFiles, loadExplicitEnvFiles } from "../load-env";
+import { loadKeys } from "../load-keys";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Raw commander options for `fsdev benchmark`. */
@@ -48,7 +48,7 @@ export interface BenchmarkCommandOptions {
   format?: string;
   /** Force provider-native web search back on, overriding a definition's `disableSearch`. */
   search?: boolean;
-  /** Explicit `--dotenv <path>` entries to load before the cwd `.env.local` walk-up. */
+  /** Explicit `--dotenv <path>` entries, loaded before the user's and the folder's keys. */
   dotenv?: string[];
 }
 
@@ -185,8 +185,7 @@ async function executeBenchmarkCommand(
   options: BenchmarkCommandOptions,
 ): Promise<BenchmarkReport> {
   const cwd = process.cwd();
-  if (options.dotenv !== undefined) loadExplicitEnvFiles(cwd, options.dotenv);
-  loadEnvFiles(cwd);
+  await loadKeys(cwd, options.dotenv);
   const def = await loadBenchmarkDefinition(file);
   const run = buildBenchmarkRun(def, options);
 

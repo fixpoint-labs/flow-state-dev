@@ -25,6 +25,7 @@
       "@flow-state-dev/core": ["./packages/core/src/index.ts"],
       "@flow-state-dev/core/types": ["./packages/core/src/types/index.ts"],
       "@flow-state-dev/core/harness": ["./packages/core/src/harness/index.ts"],
+      "@flow-state-dev/core/flow-state-dir": ["./packages/core/src/flow-state-dir.ts"],
       "@flow-state-dev/core/internal": ["./packages/core/src/internal/index.ts"],
       "@flow-state-dev/core/items": ["./packages/core/src/items/index.ts"],
       "@flow-state-dev/core/models": ["./packages/core/src/models/index.ts"],

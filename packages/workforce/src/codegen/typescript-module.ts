@@ -5,7 +5,7 @@
  * The locked folders (`./discover`), the `resources/` module walk
  * (`./discover-resource-modules`) and the `blocks/` walk
  * (`./discover-worker-blocks`) all read `.ts`, `.tsx` and `.mts` as modules and
- * nothing else: the same set the kit claims (`../loader/read-workforce-folder`),
+ * nothing else: the same set the kit's `code` slot reads (`../loader/slots`),
  * so a code file that starts the app is one `fsdev gen` registers. One
  * definition, so a walk cannot quietly stop finding one while the others still
  * do.

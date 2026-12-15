@@ -118,6 +118,16 @@ describe("a tool call that wrote a line", () => {
     expect(kinds(lines)).toEqual(["steps:c1", "data:d1"]);
   });
 
+  it("is that line when a block the call runs inside it wrote the line, keyed by the call", () => {
+    // A tool that is a sequencer (sendMessage runs its loop check, then the send): the send's own block writes the line.
+    const path = "root/step[0]/tool[sendMessage][tc_A]";
+    const nested = data("d1", "r1", { dataType: "workforce:sent", key: `r1:${path}`, provenance: { blockName: "sendMessage-send", blockInstanceId: `r1:${path}/step[2]:0`, phase: "main" } });
+    expect(kinds(conversationLines([call("c1", "r1", "sendMessage", "tc_A"), nested]))).toEqual(["data:d1"]);
+    // A key that is only a prefix of the segment's text, not of the path, names another call.
+    const other = data("d2", "r1", { dataType: "workforce:sent", key: `r1:${path.slice(0, -2)}`, provenance: { blockName: "x", blockInstanceId: `r1:${path}/step[2]:0`, phase: "main" } });
+    expect(kinds(conversationLines([call("c1", "r1", "sendMessage", "tc_A"), other]))[0]).toBe("steps:c1");
+  });
+
   it("stays a step when the data item written in it carries no such key (a task board's change record)", () => {
     const record = data("d1", "r1", { dataType: "task-change", key: "board/t1", provenance: { blockName: "createTask", blockInstanceId: "r1:root/step[0]/tool[createTask][tc_B]:0", phase: "main" } });
     expect(kinds(conversationLines([call("c1", "r1", "createTask", "tc_B"), record]))).toEqual(["steps:c1", "data:d1"]);

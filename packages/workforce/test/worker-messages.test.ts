@@ -129,7 +129,7 @@ describe("a worker messages another worker", () => {
       expect(rows[0]).toMatchObject({ from: "otto", to: "lead", text: "What is the codename?", status: "delivered", hop: 1, fromSession: otto, toSession: lead!.id });
 
       // Its own item: the sender, the id and the text, drawn by the client only.
-      expect(await receivedIn(h, lead!.id)).toEqual([{ id: rows[0]!.id, from: "otto", text: "What is the codename?", budget: 5 }]);
+      expect(await receivedIn(h, lead!.id)).toEqual([{ id: rows[0]!.id, from: "otto", text: "What is the codename?", budget: 59 }]);
       const items = await itemsOf(h, lead!.id);
       expect(items.find((item) => item.type === "data" && item.dataType === "workforce:received")?.itemVisibility).toEqual({ client: true, history: false });
       // The line the model reads, in history only.
@@ -276,7 +276,7 @@ describe("an answer", () => {
       const rows = await logRows(h, "alice");
       const question = rows.find((row) => row.from === "otto")!;
       const answer = rows.find((row) => row.from === "lead")!;
-      expect(await receivedIn(h, otto)).toEqual([{ id: answer.id, from: "lead", text: "It is Bluebird.", inReplyTo: question.id, budget: 4 }]);
+      expect(await receivedIn(h, otto)).toEqual([{ id: answer.id, from: "lead", text: "It is Bluebird.", inReplyTo: question.id, budget: 58 }]);
       expect(answer).toMatchObject({ to: "otto", inReplyTo: question.id, exchange: question.id, toSession: otto, status: "delivered", hop: 2 });
     } finally {
       await h.dispose();
@@ -430,8 +430,8 @@ function ringScript(options: { answer?: boolean } = {}): MockGeneratorScriptEntr
 }
 
 describe("the hop limit", () => {
-  it("stops a ring through three workers at 6 messages with no user in between, and a user's line lets it go on", async () => {
-    const h = boot({ standard: teamWorkers(), agentAnswer: mockGenerator({ script: ringScript() }) });
+  it("stops a ring through three workers at a budget of 6 messages with no user in between, and a user's line lets it go on", async () => {
+    const h = boot({ standard: teamWorkers(), agentAnswer: mockGenerator({ script: ringScript() }), hire: { messages: { budget: 6 } } });
     try {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
       await h.post("alice", otto.id, "respond", { message: "Please start the ring" }, "agent");
@@ -488,8 +488,8 @@ describe("the hop limit across a branching exchange", () => {
   // from one; each answer wakes its sender, who passes that on as well. The
   // limit is the whole exchange's, so the exchange stops at 6 messages in all,
   // not at 6 down each branch.
-  it("stops everything descending from one user's line at 6 messages in all", async () => {
-    const h = boot({ standard: teamWorkers(), agentAnswer: mockGenerator({ script: ringScript({ answer: true }) }) });
+  it("stops everything descending from one user's line at a budget of 6 messages in all", async () => {
+    const h = boot({ standard: teamWorkers(), agentAnswer: mockGenerator({ script: ringScript({ answer: true }) }), hire: { messages: { budget: 6 } } });
     try {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
       await h.post("alice", otto.id, "respond", { message: "Please start the ring" }, "agent");
@@ -1161,8 +1161,8 @@ describe("a busy recipient", () => {
       await h.settled();
       const heard = await receivedIn(h, lead.id);
       expect(heard.map((item) => [item.text, item.budget])).toEqual([
-        ["First.", 4],
-        ["Second.", 4]
+        ["First.", 58],
+        ["Second.", 58]
       ]);
     } finally {
       release();

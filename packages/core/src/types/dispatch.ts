@@ -262,7 +262,6 @@ export const taskDispatchInputSchema = z.object({
   turn: z.number().int().nonnegative().optional(),
   /** The claimed row's creation stamp. */
   createdAt: z.number(),
-  // BP-030.
   /**
    * The claimed row's incarnation nonce. Optional so an envelope persisted
    * before the field shipped still parses; the gate compares it only when both

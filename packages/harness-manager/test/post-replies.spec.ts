@@ -3,11 +3,12 @@
  * manager's own path, whatever harness wrote them: the brief names the run's
  * reply folder, the drafts there are handed to `replies` with the task,
  * and each one ends as a line in the session. A draft that is a link out of
- * `.fsdev/`, or too long, is refused with a line and never reaches the poster.
+ * the checkout's run-file folder, or too long, is refused with a line and never reaches the poster.
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { existsSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { REPLY_DIR } from "../src/replies";
 import { OBSERVED_PULL_REQUESTS, writePullRequests, type PullRequestCollection } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { ALICE, CONVERSATIONS, claimHost, cleanUpHosts } from "./claim-host";
@@ -163,6 +164,6 @@ describe("a run's replies when its turn ends", () => {
     await host.seed({ ledgerId: CONVERSATIONS, partition: "c1", id: "t1", goal: "anything", input: {} });
     await host.runAttempt(CONVERSATIONS, "t1", "c1");
     expect(host.seen[0]!.prompt).not.toContain("REPLIES:");
-    expect(existsSync(join(host.seen[0]!.cwd, ".fsdev", "replies"))).toBe(false);
+    expect(existsSync(join(host.seen[0]!.cwd, REPLY_DIR))).toBe(false);
   });
 });

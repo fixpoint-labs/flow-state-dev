@@ -143,6 +143,8 @@ export type CreateExecutionContextOptions<
   modelResolver?: ModelResolver;
   /** Instance-level settings exposed on every block as `ctx.settings`. */
   settings?: FlowStateSettings;
+  /** The app's data root, exposed on every block as `ctx.dataRoot`. */
+  dataRoot?: string;
   stores: StoreRegistry;
   logger?: RuntimeLogger;
   // FIX-406 6H.

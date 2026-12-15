@@ -22,7 +22,7 @@ const run = {
   ctx: {},
   task: { title: "Add a greeting", goal: "Add a line that says hi to README.md.", context: "CONTEXT-TOKEN: the README is in the root." },
   answers: [],
-  askMarkerPath: "/work/row-1/.fsdev/ask/q.md",
+  askMarkerPath: "/work/row-1/run-files/ask/q.md",
 } as unknown as PromptRunContext;
 
 describe("a coding run's brief", () => {

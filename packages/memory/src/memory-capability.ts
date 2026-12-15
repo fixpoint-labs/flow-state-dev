@@ -389,10 +389,10 @@ export function buildMemoryCapability(
         : {},
       /**
        * Record each answer into memory: the capture pipeline fills
-       * `answerCompleted`, which the block running the answer declares.
+       * `answerCompleted`, whose hook block the block running the answer places.
        * Default-on, on `system()`'s capability only. `.with({ capture: false })`
        * turns the write half off. A block listing memory with capture on that
-       * does not declare `answerCompleted` is refused as the flow is built.
+       * places no `answerCompleted` hook block is refused as the flow is built.
        */
       // Typed out of the preset keys: present on `system()`'s capability only.
       ...((captureBlock ? { capture: { hooks: { [answerCompleted.name]: [captureBlock] } } } : {}) as Record<never, never>),

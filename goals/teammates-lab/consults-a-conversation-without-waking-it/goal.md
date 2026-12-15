@@ -6,7 +6,7 @@
 
 **Input:** `fixtures/input.json`: two wordings (a venue, a booth number), each a line to say and a question to ask, and the leg 2 and leg 3 questions. The value is drawn each run (`Hall K-41`-shaped, a new letter and number every time), so it is in no worker file, project or other conversation. **Held out**: another wording and value pass a correct lab.
 
-**Signal:** `fsdev dev --app @flow-state-dev/teammates --config lab.config.mts` on a copy of the lab's workers and a fresh store, and `fsdev dev --config labs/claude-code-style/fsdev.config.mts` on a fresh data folder, driven over HTTP. The lab takes every request as its own user, so leg 2's second user needs a host that tells the two apart: `lab.config.mts` here is the lab's own host (`openTeammates`) with its `user` option, taking each request as the user its client signed in as (`signedInClient` in `../lab.mts`).
+**Signal:** `fsdev dev --app @flow-state-dev/teammates/app --config lab.config.mts` on a copy of the lab's workers and a fresh store, and `fsdev dev --config labs/claude-code-style/fsdev.config.mts` on a fresh data folder, driven over HTTP. The lab takes every request as its own user, so leg 2's second user needs a host that tells the two apart: `lab.config.mts` here is the lab's own host (`openTeammates`) with its `user` option, taking each request as the user its client signed in as (`signedInClient` in `../lab.mts`).
 
 - **Leg 1** (Teammates): the user says the line to `teammates.writer` in writer's conversation, then asks `teammates.chief-of-staff` the question in Lead's.
   - *value named*: Lead's reply contains the value.

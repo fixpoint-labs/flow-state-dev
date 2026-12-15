@@ -41,7 +41,7 @@ const nextConfig = {
   webpack: (config) => {
     config.watchOptions = {
       ...config.watchOptions,
-      ignored: [...(config.watchOptions?.ignored || []), "**/.fsdev/**"],
+      ignored: [...(config.watchOptions?.ignored || []), "**/.flow-state/data/**"],
     };
     return config;
   },

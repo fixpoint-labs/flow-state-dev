@@ -1,0 +1,5 @@
+{
+  "name": "writes-setup",
+  "version": "1.0.0",
+  "host": { "flow-state-dev": ">=0.7.0 <0.8.0" }
+}

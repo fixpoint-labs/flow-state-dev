@@ -177,7 +177,7 @@ This app runs as one organization, `kitchen-sink`, and one user, `devuser`. Both
 
 ### Hiring while the app runs
 
-Workers can also be hired while the app is running, which is the other half of the demonstration. The four specialists are declared in files. A worker you hire is a row in your own roster, kept in the database, and it belongs to you. Nothing is registered and nothing restarts: its first turn runs on the flow it names, on every process. Locally it is still there after `pnpm build && pnpm start`, because the default store is a SQLite file at `.fsdev/data/flowstate.db`. Set `STORE_TYPE=memory` for a store that starts empty each time, or point `FSD_DB_URL` at a database.
+Workers can also be hired while the app is running, which is the other half of the demonstration. The four specialists are declared in files. A worker you hire is a row in your own roster, kept in the database, and it belongs to you. Nothing is registered and nothing restarts: its first turn runs on the flow it names, on every process. Locally it is still there after `pnpm build && pnpm start`, because the default store is a SQLite file at `.flow-state/data/app/flowstate.db`. Set `STORE_TYPE=memory` for a store that starts empty each time, or point `FSD_DB_URL` at a database.
 
 Hiring goes through the roster flow, `workforce-roster`. Open a session on it, then run its `hire` action there:
 
@@ -350,7 +350,7 @@ Most are optional. These are the ones you're likely to set:
 | `KITCHEN_SINK_HARNESS_SERVE` | The dev server the host may run in a session's worktree, as `dev`, such as `pnpm --filter @flow-state-dev/kitchen-sink dev`. It gets a free port as `PORT`. Start it with `fsdev worktrees <root> --serve <worktree> --name dev`, where `<root>` is the worktree root above; it runs until `--stop` or the worktree's removal, and each turn's prompt names its address. No shell. |
 | `KITCHEN_SINK_HARNESS_LIVE_USER` | The id of the one user whose harness sessions work in the checkout itself, not a worktree, so the app served from it reloads their edits. Every other user still gets a worktree. One turn works there at a time, and a session there is refused while the checkout is on the preview. Off on Vercel. |
 | `PORT` | The port the server listens on. Defaults to `3000`. |
-| `STORE_TYPE` | The default keeps sessions and hired workers in a SQLite file, `.fsdev/data/flowstate.db`, across restarts. `memory` starts empty each time, and `filesystem` keeps JSON files in `.fsdev/data` instead. Ignored when a database URL is set. |
+| `STORE_TYPE` | The default keeps sessions and hired workers in a SQLite file, `.flow-state/data/app/flowstate.db`, across restarts. `memory` starts empty each time, and `filesystem` keeps JSON files in `.flow-state/data/app` instead. Ignored when a database URL is set. |
 | `FSD_DB_URL` | A Postgres connection string. When set, the app stores everything there. `DATABASE_URL` is read if `FSD_DB_URL` isn't set. |
 | `REDIS_URL` | Redis for BullMQ background jobs, local dev only. `docker compose -f docker-compose.dev.yml up -d`, run from `apps/kitchen-sink`, starts one. |
 | `FSD_BULLMQ_DISPATCH` | `1` sends every action dispatch through the BullMQ queue instead of running it in process. Needs `REDIS_URL`. |

@@ -62,8 +62,8 @@ import { ROUTE_MODEL } from "../../../apps/kitchen-sink/lib/models.ts";
 import * as generated from "../../../apps/kitchen-sink/workforce/workforce.gen.ts";
 import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
 import { useRoster } from "../../../packages/shift-manager/src/lib/roster.ts";
-import { AppProvider as TeammatesProvider } from "../../../labs/teammates/src/app/index.ts";
-import { useWorkforce } from "../../../labs/teammates/src/lib/roster.ts";
+import { AppProvider as TeammatesProvider } from "../../../packages/teammates/src/app/index.ts";
+import { useWorkforce } from "../../../packages/teammates/src/lib/roster.ts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("realtime-roster-follows");
@@ -364,7 +364,7 @@ async function act(on: Host, tab: Tab, write: (workforce: WorkforceClient) => Pr
  * installs its own: its generated module, and `agent` and `coordinator` on its tool catalog.
  */
 async function twoCoordinatorTree(): Promise<FlowInstance[]> {
-  const root = join(SCRATCH, `two-coordinators-${RUN_STAMP}`);
+  const root = join(SCRATCH, `two-coordinators-${RUN_STAMP}`, "workforce");
   rmSync(root, { recursive: true, force: true });
   cpSync(join(workforceRoot, "teams"), join(root, "teams"), { recursive: true });
   mkdirSync(join(root, "teams/support/workers/desk"), { recursive: true });

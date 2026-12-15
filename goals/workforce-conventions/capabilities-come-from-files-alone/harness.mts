@@ -44,7 +44,7 @@ import {
   type WorkerInstallation,
 } from "@flow-state-dev/workforce";
 import { workforce, type WorkforceConfig } from "@flow-state-dev/workforce/kit";
-import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readTree, workforceFolders } from "../../lib/index.mts";
 
 const MODEL = process.env.GOAL_MODEL ?? "vercel:openai/gpt-5.4-mini";
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -122,8 +122,6 @@ function assistantText(items: Item[]): string {
 // The harness runs from the app's root and can't import `goals/lib`, so what
 // it needs of `goals/lib/workers.mts` is written out here.
 
-/** What the workforce kit reads of `directory`. */
-const readTree = (directory: string) => readWorkforceFolder({ path: directory, claim: () => undefined });
 
 /** A copy of the tree at `directory` with every `WORKER.md`'s `key:` line taken out. */
 function treeWithout(directory: string, key: string): string {
@@ -141,10 +139,11 @@ function treeWithout(directory: string, key: string): string {
 }
 
 /** The workforce kit over `directory`, installed as an app's start does, and what it hired and serves. */
-async function installWorkers(directory: string, config: Omit<WorkforceConfig, "directory"> = {}, workerFlows: Record<string, unknown> = {}) {
+async function installWorkers(directory: string, config: WorkforceConfig = {}, workerFlows: Record<string, unknown> = {}) {
   let installation: WorkerInstallation | undefined;
   const state = createFlowState({
-    kits: [workforce({ ...config, directory })],
+    kits: [workforce(config)],
+    folders: workforceFolders(directory),
     fill: {
       [workforce.slots.workerFlows]: workerFlows,
       [workforce.slots.flows]: { harness: (hired: WorkerInstallation) => ((installation = hired), []) },

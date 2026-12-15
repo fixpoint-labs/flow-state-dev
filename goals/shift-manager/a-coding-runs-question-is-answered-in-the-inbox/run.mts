@@ -356,7 +356,7 @@ function filesHolding(dir: string, needle: string): string[] {
 
 /** A stub run that writes `question` to the marker its prompt names. */
 function ask(run: StubRun, question: string): void {
-  const marker = /\S*\.fsdev\/ask\/\d+-\d+\.md/.exec(run.prompt)?.[0];
+  const marker = /\S*\.flow-state\/data\/harness-manager\/ask\/\d+-\d+\.md/.exec(run.prompt)?.[0];
   if (marker === undefined) throw new Error("the prompt names no ask marker");
   mkdirSync(dirname(marker), { recursive: true });
   writeFileSync(marker, question);
@@ -407,7 +407,7 @@ await runGoal(async (failures, tell) => {
         // ---- a
         const item = await host.itemOf();
         const asked = tell.over("a · the item's holds", [...(item?.holds ?? [])]);
-        const marker = seen.cwds[0] === undefined ? undefined : readdirSync(join(seen.cwds[0], ".fsdev", "ask")).map((f) => readFileSync(join(seen.cwds[0]!, ".fsdev", "ask", f), "utf8").trim())[0];
+        const marker = seen.cwds[0] === undefined ? undefined : readdirSync(join(seen.cwds[0], ".flow-state", "data", "harness-manager", "ask")).map((f) => readFileSync(join(seen.cwds[0]!, ".flow-state", "data", "harness-manager", "ask", f), "utf8").trim())[0];
         if (!isHeld(held)) fail("a:held", `the task is ${held?.status} with ${show(held?.holds?.length ?? 0)} hold(s), not held on the run's question`);
         if ((await host.inbox()).filter((i) => i.task?.taskId === host.taskId).length !== 1) fail("a:one-item", "the Inbox doesn't list exactly one item for the task");
         if (asked.length !== 1 || asked[0]!.ask.kind !== "question" || marker === undefined || !marker.startsWith(asked[0]!.ask.prompt.replace(/…$/, ""))) {

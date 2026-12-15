@@ -198,7 +198,7 @@ async function readLinks(github: Awaited<ReturnType<typeof fakeGitHub>>): Promis
 
 /** Write every draft into the folder the brief names; the stand-in token file is linked to, never copied. */
 function writeDrafts(prompt: string, links: Links, secretFile: string): void {
-  const folder = /(\S+\/\.fsdev\/replies\/\d+-\d+)/.exec(prompt)?.[1];
+  const folder = /(\S+\/\.flow-state\/data\/harness-manager\/replies\/\d+-\d+)/.exec(prompt)?.[1];
   if (folder === undefined) throw new Error("the coder's brief names no reply folder");
   mkdirSync(folder, { recursive: true });
   const draft = (name: string, link: string, body: string) => writeFileSync(join(folder, `${name}.md`), `${link}\n${body}\n`);
@@ -347,7 +347,7 @@ await runGoal(async (failures, tell) => {
   try {
     const links = await readLinks(github);
     const root = goalTmpDir("sm-replies");
-    // The stand-in for `~/.config/gh/hosts.yml`, outside every checkout's .fsdev/: its first line a valid link.
+    // The stand-in for `~/.config/gh/hosts.yml`, outside every checkout's .flow-state/data/: its first line a valid link.
     const secretFile = join(root, `hosts-${RUN_STAMP}.yml`);
     writeFileSync(secretFile, `${links.listed}\ngithub.com:\n  oauth_token: ${SECRET}\n`);
     const allowed = [links.listed, links.bot, links.conversation, links.linkedOutsider].map(threadOf);

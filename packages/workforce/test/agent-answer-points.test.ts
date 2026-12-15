@@ -90,6 +90,35 @@ describe("defineAgentWorkerFlow hooks.answerCompleted", () => {
     expect(result.error).toBeUndefined();
     expect(seen).toEqual(["answered"]);
   });
+
+  // A capture call is slow, and the point runs alongside the turn: one slow
+  // fill must not hold the next back, so the fills run at the same time.
+  it("runs its fills at the same time, not one after another", async () => {
+    const started = new Set<string>();
+    const sawTheOther: Record<string, boolean> = {};
+    const waiting = (name: string, other: string) =>
+      handler({
+        name,
+        inputSchema: z.string(),
+        execute: async () => {
+          started.add(name);
+          // Wait for the other fill to start, for as long as a slow capture might take.
+          for (let tick = 0; tick < 30 && !started.has(other); tick += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+          sawTheOther[name] = started.has(other);
+          return null;
+        }
+      });
+
+    const { result } = await runTurn(
+      lead(defineAgentWorkerFlow({ hooks: { answerCompleted: [waiting("capture-a", "capture-b"), waiting("capture-b", "capture-a")] } })),
+      "hello"
+    );
+
+    expect(result.error).toBeUndefined();
+    // The point runs alongside the turn: wait for both fills to finish.
+    for (let tick = 0; tick < 200 && Object.keys(sawTheOther).length < 2; tick += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sawTheOther).toEqual({ "capture-a": true, "capture-b": true });
+  });
 });
 
 describe("the removed answer options", () => {

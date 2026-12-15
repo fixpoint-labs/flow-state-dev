@@ -162,13 +162,13 @@ store). `client/src/types/index.ts:266-274, :283-290`.
 - The conversation helper `conversationLines(items, turns)` draws a failed turn as one `{ kind: "failed", item: ErrorItem, retryable }` line and
   marks `retryable: true` only on the newest turn that drew a line and only when the turn's own `retryable` is `true`; with
   no `turns` argument, no failed line offers Retry. `react/src/components/conversation-lines.ts:222-296`;
-  `labs/teammates/test/failed-turn.test.tsx:36-52` **[test]**. Exported from `@flow-state-dev/react` (the `ItemLine` type is, `labs/teammates/test/failed-turn.test.tsx:15`).
+  `packages/teammates/test/failed-turn.test.tsx:36-52` **[test]**. Exported from `@flow-state-dev/react` (the `ItemLine` type is, `packages/teammates/test/failed-turn.test.tsx:15`).
 - The client call: `handle.retry({ input? })` returns a new handle. `client/src/client.ts:1043-1053`.
 
 **A10. Missing provider key.** A model that cannot be resolved fails the turn with the resolver's message; the exact text is
 a model-resolver row (`core/src/models/createModelResolver.ts:1215-1226` for "No provider available for ..."). Not an R-22
 shape: pointer only. The Teammates test uses `"AI_GATEWAY_API_KEY is not set"` as a fixture reason, **not** the live text.
-`labs/teammates/test/failed-turn.test.tsx:36-40`.
+`packages/teammates/test/failed-turn.test.tsx:36-40`.
 
 **A11. A tool never throws into the generator.** The memory recall tool catches any error in its pipeline and returns
 `{ error, query, strategy }`; the model reads `Recall failed: <error>`. `packages/memory/src/tools/recall-tool.ts:127-159`;

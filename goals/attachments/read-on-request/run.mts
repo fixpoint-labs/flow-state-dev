@@ -27,7 +27,6 @@
  *
  * Run: pnpm tsx goals/attachments/read-on-request/run.mts
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,9 +41,9 @@ import {
   describePatches,
   goalTmpDir,
   modulePatchEnv,
-  refuseIfAnswering,
   runGoal,
-  stopProcessGroup,
+  startHost,
+  type Host,
   type ModulePatch,
 } from "../../lib/index.mts";
 
@@ -94,25 +93,19 @@ const SMALL = 2 * 1024;
 /** A fresh code word per run: ten capital letters, which no other text here holds. */
 const word = () => Array.from({ length: 10 }, () => String.fromCharCode(65 + randomInt(26))).join("");
 
-async function startHost(): Promise<ChildProcess> {
-  await refuseIfAnswering(ORIGIN);
+function serve(): Promise<Host> {
   const control = PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, MARK) : {};
-  const child = spawn(TSX, [HOST], {
+  return startHost({
+    name: "the host",
+    command: TSX,
+    args: [HOST],
     cwd: SCRATCH,
     env: { ...process.env, ...control, PORT: String(PORT), GOAL_DB: DB, GOAL_CALLS: CALLS },
-    stdio: ["ignore", "inherit", "inherit"],
-    detached: true,
+    port: PORT,
+    ready: "/healthz",
+    timeoutMs: 30_000,
+    onOutput: (chunk) => process.stderr.write(chunk),
   });
-  for (let i = 0; i < 120; i += 1) {
-    try {
-      if ((await fetch(`${ORIGIN}/healthz`)).ok) return child;
-    } catch {
-      // not up yet
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  stopProcessGroup(child, "SIGKILL");
-  throw new Error("the host never answered /healthz");
 }
 
 const as =
@@ -159,7 +152,7 @@ const shown = (messages: Message[]): string => {
 /** The tool results a call carries, as text. */
 const toolResults = (messages: Message[]) => messages.filter((m) => m.role === "tool").map((m) => JSON.stringify(m.content));
 
-let host: ChildProcess | undefined;
+let host: Host | undefined;
 await runGoal(async (failures, tell) => {
   try {
     if (CONTROL !== "") console.error(`control ${CONTROL}:\n${describePatches(PATCHES, REPO_ROOT)}`);
@@ -169,7 +162,7 @@ await runGoal(async (failures, tell) => {
     const hasWord = (text: string) => words.filter((w) => text.includes(w));
 
     // --- Server A ---------------------------------------------------------------
-    host = await startHost();
+    host = await serve();
     const alice = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") });
     const docs = async (flow: string) => {
       const handle = alice.flow(flow);
@@ -213,7 +206,7 @@ await runGoal(async (failures, tell) => {
     await turn(b.handle, sessionB, "B4 thanks");
 
     // --- The crash, and Server B on the same store -------------------------------
-    host = await crashAndRestart(host, startHost);
+    host = await crashAndRestart(host.child, serve);
     const after = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") }).flow("with-capability");
     const ask8 = "ASK Q3-Report.pdf";
     await turn(after, sessionA, ask8);
@@ -295,7 +288,7 @@ await runGoal(async (failures, tell) => {
         `"not in this conversation"; without the capability turn 4 carries ${b4Words.length} of 3 words`,
     };
   } finally {
-    stopProcessGroup(host, "SIGKILL");
+    host?.stop("SIGKILL");
     rmSync(SCRATCH, { recursive: true, force: true });
   }
 });

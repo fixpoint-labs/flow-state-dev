@@ -26,11 +26,11 @@ afterEach(async () => {
 /** The file only the test repository commits: a check that finds it ran in a checkout of that repository. */
 const MARKER = "CHECKED-HERE.md";
 
-/** A repository the lab may cut from: committed, ignoring `.fsdev/`, holding {@link MARKER}. */
+/** A repository the lab may cut from: committed, ignoring `.flow-state/data/`, holding {@link MARKER}. */
 function repository(dir: string): string {
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   execFileSync("git", ["init", "-q", "-b", "main", dir]);
-  writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
   writeFileSync(join(dir, MARKER), "# Only this repository has me\n");
   execFileSync("git", ["-C", dir, "add", "-A"], { env });
   execFileSync("git", ["-C", dir, "commit", "-q", "-m", "init"], { env });

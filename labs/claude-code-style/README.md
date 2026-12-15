@@ -115,7 +115,7 @@ are read from the environment, all optional:
 |---|---|---|
 | `CLAUDE_CODE_STYLE_MODEL` | `openai/gpt-5.4` | The model every worker answers with |
 | `CLAUDE_CODE_STYLE_UTILITY_MODEL` | `openai/gpt-6-luna` | The smaller model for background work: session titles, and a consult of another conversation (`intent/utility`) |
-| `CLAUDE_CODE_STYLE_DATA` | `.fsdev/claude-code-style` | The SQLite file, and each coding run's worktree under `runs/` |
+| `CLAUDE_CODE_STYLE_DATA` | `.flow-state/data/claude-code-style` | The SQLite file, and each coding run's worktree under `runs/` |
 | `CLAUDE_CODE_STYLE_REPOSITORIES` | the repository the lab starts in | The repositories coding runs work in a worktree of, as paths separated by `:` |
 | `CLAUDE_CODE_STYLE_USER` | `u_lab` | The person the pages are served for |
 | `CLAUDE_CODE_STYLE_ANSWER_AGAIN` | on | `off` leaves `answerAgain` off the main worker: the goal check's control |
@@ -167,8 +167,7 @@ a GitHub routine is refused, naming `GITHUB_TOKEN`. Clock routines need no token
 folder.
 
 *New session* lists your projects and has a *New project* form: a name and the repository its
-coding runs work on. The host allows `file://` repositories only, and the repository must ignore
-`.fsdev/`. The form checks the repository as you leave its field, with the same check a run's
+coding runs work on. The host allows `file://` repositories only. The form checks the repository as you leave its field, with the same check a run's
 checkout gets, and keeps Create off with the problem shown when it fails; the server refuses the
 same project (`repository-unusable`). The picker also says what its view does and shows which
 coding harnesses can run here, with Re-check, and an empty session offers starter lines that fill

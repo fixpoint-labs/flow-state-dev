@@ -60,7 +60,7 @@
  * the paragraph above.
  */
 
-import { defineFlow, generator, handler, sequencer, MANIFEST_DOMAINS } from "@flow-state-dev/core";
+import { defineFlow, generator, handler, sequencer, MANIFEST_DOMAINS, SuspensionError } from "@flow-state-dev/core";
 import { answerCompleted, answerStarted, splitHookCapabilities } from "@flow-state-dev/core/internal";
 import { flattenCapabilities, getBaseCapability, resolveActivePresets } from "@flow-state-dev/core/capability";
 import { withOutcome } from "@flow-state-dev/core/helpers";
@@ -244,27 +244,46 @@ function workerSkillsOf(ctx: BlockContext): InitialSkill[] {
 }
 
 /**
- * `answerCompleted`'s rescue: a failed fill keeps the answer only in a task
+ * `answerCompleted`'s placement on the agent run, placed alongside the turn:
+ * its fills run at the same time, and a failed one keeps the answer only in a task
  * whose result goes to the conversation. Anywhere else it rethrows, so it
  * fails a task attempt as any background step's failure does; in a
  * conversation turn the point runs alongside, so it never fails the turn.
+ * A `.handler()`, not `answerCompleted.block`, so the rule holds however many
+ * fills the app and its capabilities add.
  */
-const keepTheAnswer = handler({
-  name: "agent-after-answer-rescue",
-  inputSchema: z.unknown(),
-  execute: async (error, ctx) => {
-    if (!(await worksConversationResultTask(ctx))) throw error;
-    // eslint-disable-next-line no-console
-    console.error(
-      "[agent] An answerCompleted fill failed; the task's result goes to the conversation, so it keeps its answer:",
-      error instanceof Error ? error.message : error
+const answerCompletedKeepingTheAnswer = answerCompleted.handler({
+  execute: async (answer, ctx, { fills, hook }) => {
+    // At the same time, as the point's fills always ran: a slow capture must
+    // not hold the next fill back. Each settles before the step does, so a
+    // failure that fails the attempt never leaves a fill running unwatched.
+    const settled = await Promise.allSettled(
+      fills.map(async (fill) => {
+        try {
+          await hook(fill, answer);
+        } catch (error) {
+          if (error instanceof SuspensionError || !(await worksConversationResultTask(ctx))) throw error;
+          // eslint-disable-next-line no-console
+          console.error(
+            "[agent] An answerCompleted fill failed; the task's result goes to the conversation, so it keeps its answer:",
+            error instanceof Error ? error.message : error
+          );
+        }
+      })
     );
+    const failed = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failed !== undefined) throw failed.reason;
+    return answer;
   }
 });
 
 /** The answer points `hooks` fills on the agent flow. */
 export type AgentAnswerHooks = {
-  /** Run before the worker answers, with the turn's input. A fill that throws fails the turn. */
+  /**
+   * Run before the worker answers, with the turn's input. A fill that throws
+   * fails the turn when it is the point's only fill; with several, it is
+   * logged and the next runs.
+   */
   readonly answerStarted?: readonly BlockDefinition<any, any>[];
   /**
    * Run alongside, after the worker answers, with the answer text (a string).
@@ -392,7 +411,8 @@ export interface AgentWorkerFlowOptions {
    * capability in {@link uses} carries:
    *
    * - `answerStarted`, before the worker answers, with the turn's input. A
-   *   fill that throws fails the turn. An app's own history summary puts its
+   *   fill that throws fails the turn when it is the only fill; with several,
+   *   it is logged and the next runs. An app's own history summary puts its
    *   fold here (`answerStarted: [earlier.fold]`, with `earlier.capability`
    *   in {@link uses}), and it replaces the default.
    * - `answerCompleted`, alongside, after the worker answers, with the answer
@@ -1368,7 +1388,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     }
   });
 
-  // `agent-run` declares both answer points. Its fills: the app's `hooks`
+  // `agent-run` places both answer points. Their fills: the app's `hooks`
   // first, then the capabilities that carry fills, in `uses` order.
   const prepared = sequencer({
     name: "agent-run",
@@ -1386,7 +1406,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // After the default summary's fold, so an app's own fold on `answerStarted`
   // runs where the default's would.
   const answered = folded
-    .hook(answerStarted)
+    .tap(answerStarted.block)
     // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
     // and a second conditional step would have to be typed against the first
     // one's result. A branch says what this is — one answer, built two ways —
@@ -1404,7 +1424,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // Alongside: a fill must not change the answer, and its failure (a capture
   // call that times out, say) is not a conversation failure. In a task it
   // fails the attempt unless the task's result goes to the conversation.
-  const answeredRun = answered.hook(answerCompleted, { alongside: true, rescue: [{ block: keepTheAnswer }] });
+  const answeredRun = answered.sideChain(answerCompletedKeepingTheAnswer);
   // On an installation, every turn runs with its plan (FIX-2076 D1, D2): a
   // step the worker files for itself is worked after the turn, in the same
   // request, one turn of `answeredRun` each, and the worker answers once more.

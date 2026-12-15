@@ -10,7 +10,7 @@
  *   beside it (`<folder>.lock`). A live lease is what says "this request is
  *   alive", across processes, so nothing else removes the folder under it.
  * - **A ledger entry.** One small file per folder, under
- *   `.fsdev/workspaces/run-ledger/`, holding the folder's full scope key
+ *   `<data root>/workspaces/run-ledger/`, holding the folder's full scope key
  *   (tenant, request id, incarnation). It is the only list the sweep reads.
  * - **Removal at request end.** A request-end hook removes the folder once the
  *   request's last background work has drained. A request that suspends keeps
@@ -18,7 +18,7 @@
  *
  * The start-up sweep removes a folder only when its ledger entry names it, its
  * lease is stale (the process that held it died) and it is not suspended. It
- * never lists `.fsdev/workspaces/run/`: every tenant's folders share that
+ * never lists `<data root>/workspaces/run/`: every tenant's folders share that
  * parent, and a folder the sweep cannot name from a ledger entry is not its to
  * remove. Each folder's path is rebuilt from its entry with `scopeFolder`, so
  * the sweep removes exactly what a request with that key would have used.

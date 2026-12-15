@@ -154,8 +154,8 @@ async function ask(lab: Lab): Promise<Asked> {
   const turn = await http.act(COORDINATOR_FLOW, sessionId, "respond", { message: fixture.ask });
   const read = turn.requestId === undefined ? { tools: [], reply: "" } : await http.turnOf(sessionId, turn.requestId);
   const listed = ((await http.act(COORDINATOR_FLOW, sessionId, LIST_TASKS, {})).output?.tasks ?? []) as Array<{ id: string }>;
-  // The rows as the board stores them, which carry the task's input.
-  const rows = await lab.stored("user", "tasks/");
+  // The rows as the board stores them, which carry the task's input. Each conversation keeps its own board.
+  const rows = await lab.stored("sessions", "tasks/");
   const tasks = listed.map(({ id }) => (Object.entries(rows).find(([key]) => key.endsWith(`/${id}`))?.[1] ?? { id }) as Record<string, any>);
   return { ...read, tasks, ...(turn.error === undefined ? {} : { error: turn.error }) };
 }

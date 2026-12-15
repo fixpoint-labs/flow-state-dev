@@ -155,7 +155,7 @@ function modulesWithBody17(lab: string, into: string): void {
 function buildLab(lab: LabName): { pages: string; pages17: string; src: string; diff: string[] } {
   const from = LABS[lab].dir;
   const root = join(SCRATCH, lab, "source");
-  cpSync(from, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.fsdev)$/.test(src) });
+  cpSync(from, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
   if (BASELINE !== undefined) {
     rmSync(join(root, "src"), { recursive: true, force: true });
     const archive = execFileSync("git", ["archive", BASELINE, `${relative(REPO_ROOT, from)}/src`], { cwd: REPO_ROOT, maxBuffer: 256 * 1024 * 1024 });
@@ -495,7 +495,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "README.md"), "# Team\n");
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");
@@ -613,7 +613,7 @@ async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildL
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: repo });
   git("init", "-q", "-b", "main");
   writeFileSync(join(repo, "README.md"), "# Goal notes\n");
-  writeFileSync(join(repo, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(repo, ".gitignore"), ".flow-state/data/\n");
   git("add", ".");
   git("commit", "-q", "-m", "start");
   const user = "u_type";

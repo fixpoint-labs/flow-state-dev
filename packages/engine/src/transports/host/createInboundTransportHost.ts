@@ -1629,6 +1629,7 @@ export function createInboundTransportHost(
     stores,
     resolvers: {
       model: runtimeConfig.modelResolver,
+      principal: resolvePrincipal,
       // Router-level provider only — the per-action effective provider (which
       // may be a per-flow override) is merged in `dispatch` and not mirrored
       // here. This bag exists for adapter introspection.

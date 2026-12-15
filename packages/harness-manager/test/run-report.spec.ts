@@ -19,7 +19,7 @@ const REPORT = [
   "",
   "## Checks",
   "- passed: `pnpm typecheck` — no errors",
-  "- **Failed**: vitest labs/teammates — 2 failing",
+  "- **Failed**: vitest packages/teammates — 2 failing",
   "- pre-existing: vitest packages/shift-manager — 21 failures, same without the change",
   "- not done: visual check — no browser here",
   "- ran the linter",
@@ -35,7 +35,7 @@ describe("runReport", () => {
     expect(report.changed).toBe("Adds day dividers to both conversations.\n\n- **Logic**: a small pure helper,\n  `src/lib/days.ts`.");
     expect(report.checks).toEqual([
       { status: "passed", text: "`pnpm typecheck` — no errors" },
-      { status: "failed", text: "vitest labs/teammates — 2 failing" },
+      { status: "failed", text: "vitest packages/teammates — 2 failing" },
       { status: "pre-existing", text: "vitest packages/shift-manager — 21 failures, same without the change" },
       { status: "not done", text: "visual check — no browser here" },
       // A line without a status is still a check; the card can't say how it ended.

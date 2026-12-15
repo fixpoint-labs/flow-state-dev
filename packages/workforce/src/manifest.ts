@@ -364,7 +364,7 @@ export const REFUSED_PERSONA_KEY_MESSAGE =
  * knows, so it is preserved verbatim and never read: an author can write it, be
  * wrong about what it does, and never be told.
  *
- * Refused only at this package's door. `readSkillsDirectory` also serves roots
+ * Refused only at this package's door. `skillsFromFiles` also serves folders
  * with no workforce tree around them, where there is no level and so no derived
  * scope for a file to contradict.
  */
@@ -580,21 +580,14 @@ export interface ResourceDoc {
   /** The document itself: Markdown body verbatim, frontmatter removed. */
   body: string;
   /**
-   * The absolute path the record was read from.
+   * The whole file, frontmatter included, as the walk read it at start: set on
+   * a `references/` document, which is served from it. A reference's text is
+   * what the walk read, so no later read reaches past the walk's checks.
    *
-   * **Absent on a hand-built record**, which is the difference between "read
-   * from this file" and "there was no file" — the same shape
-   * {@link WorkerManifest.skills} uses, and the reason this is optional rather
-   * than `""`.
-   *
-   * A `references/` document needs it: its content is served FROM the file on
-   * every execution context rather than copied into a stored row, so the path
-   * is the thing the install half installs. A `resources/` document carries it
-   * too — the walk knows where it read, and one walk that records provenance
-   * beats two walks that disagree about whether to — but nothing consumes it
-   * there, and {@link ResourceDoc.body} stays that document's source.
+   * **Absent on a `resources/` document**, whose source is
+   * {@link ResourceDoc.body} and then its stored row.
    */
-  filePath?: string;
+  text?: string;
 }
 
 /**

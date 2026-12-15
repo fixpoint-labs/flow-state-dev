@@ -249,6 +249,8 @@ export async function executeRunCommand(
       : undefined;
 
   let closeLocalStores: (() => void) | undefined;
+  /** fsdev's data root when the run opened its local store: its blocks' `ctx.dataRoot`. */
+  let localDataRoot: string | undefined;
   try {
     const storeKind = parseStoreFlag(options.store, resolved.source === "config");
     let flow: FlowInstance;
@@ -315,6 +317,7 @@ export async function executeRunCommand(
       } else {
         const local = await openLocalStores(storeKind);
         closeLocalStores = local.close;
+        localDataRoot = local.dataRoot;
         stores = local.stores;
         answerAt =
           local.kind === "filesystem"
@@ -513,7 +516,7 @@ export async function executeRunCommand(
     const runtimeConfig: RuntimeConfig =
       baseRuntimeConfig !== undefined
         ? { ...baseRuntimeConfig, modelResolver, logger }
-        : { modelResolver, logger };
+        : { modelResolver, logger, ...(localDataRoot !== undefined ? { dataRoot: localDataRoot } : {}) };
 
     const startMs = Date.now();
     let result: ExecutionResult;

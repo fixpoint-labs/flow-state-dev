@@ -10,6 +10,9 @@ import {
   getZodObjectShape,
   getZodArrayElement,
   getZodInnerType,
+  getZodTupleItems,
+  getZodIntersectionSides,
+  getZodInputInnerType,
   getZodUnionOptions,
   getZodRecordValueType,
   compareZodSchemasStructurally,
@@ -171,6 +174,23 @@ describe("getZodInnerType", () => {
     expect(getZodInnerType(z.string())).toBeUndefined();
     expect(getZodInnerType(z.number())).toBeUndefined();
     expect(getZodInnerType(z.object({}))).toBeUndefined();
+    // An array keeps its element on `_def.type`, as a brand keeps its inner schema: read by kind.
+    expect(getZodInnerType(z.array(z.string()))).toBeUndefined();
+  });
+
+  // Every caller that compares kinds, fills defaults or rebuilds a wrapper relies on these stopping.
+  it("does not unwrap a .brand() or a .pipe()", () => {
+    expect(getZodInnerType(z.string().brand("id"))).toBeUndefined();
+    expect(getZodInnerType(z.string().pipe(z.number()))).toBeUndefined();
+  });
+
+  // FIX-3176: the app kit's `trustedOnly` mark has to be found under `.brand()` and `.pipe()` too.
+  it("getZodInputInnerType unwraps a .brand() to the branded schema and a .pipe() to its input", () => {
+    const inner = z.string();
+    expect(getZodInputInnerType(inner.brand("id"))).toBe(inner);
+    expect(getZodInputInnerType(inner.pipe(z.string().min(1)))).toBe(inner);
+    expect(getZodInputInnerType(inner.optional())).toBe(inner);
+    expect(getZodInputInnerType(z.array(inner))).toBeUndefined();
   });
 });
 
@@ -284,6 +304,13 @@ describe("compareZodSchemasStructurally", () => {
 // ---------------------------------------------------------------------------
 
 describe("compareStateFieldKinds", () => {
+  // Gitar on #6331: a pipe's output is part of the field's kind. Read through to its input, a
+  // field that turns a string into a number would pass against a block that needs the string.
+  it("reports a pipe whose output differs, rather than reading only its input", () => {
+    expect(compareStateFieldKinds(z.string().pipe(z.number()), z.string())).not.toBeNull();
+    expect(compareStateFieldKinds(z.array(z.string().pipe(z.number())), z.array(z.string()))).not.toBeNull();
+  });
+
   it("accepts a sequencer field whose wrappers differ from the block's (a default, a brand, a lazy)", () => {
     expect(compareStateFieldKinds(z.number().default(0), z.number())).toBeNull();
     expect(compareStateFieldKinds(z.string().brand("id"), z.string())).toBeNull();
@@ -360,5 +387,19 @@ describe("_def access guard", () => {
       { encoding: "utf-8" }
     ).trim();
     expect(result).toBe("");
+  });
+});
+
+// FIX-3176: the app kit reads a trustedOnly mark inside a tuple or an intersection.
+describe("getZodTupleItems and getZodIntersectionSides", () => {
+  it("return a tuple's items and an intersection's two sides, and undefined for anything else", () => {
+    const a = z.string();
+    const b = z.number();
+    expect(getZodTupleItems(z.tuple([a, b]))).toEqual([a, b]);
+    expect(getZodTupleItems(z.array(a))).toBeUndefined();
+    const left = z.object({ a });
+    const right = z.object({ b });
+    expect(getZodIntersectionSides(z.intersection(left, right))).toEqual([left, right]);
+    expect(getZodIntersectionSides(left)).toBeUndefined();
   });
 });

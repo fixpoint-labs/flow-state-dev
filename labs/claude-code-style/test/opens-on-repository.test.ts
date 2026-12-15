@@ -19,11 +19,11 @@ afterEach(async () => {
   for (const done of cleanup.splice(0)) await done();
 });
 
-/** A repository the lab may cut from: committed, ignoring `.fsdev/`. */
+/** A repository the lab may cut from: committed, ignoring `.flow-state/data/`. */
 function repository(dir: string): string {
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   execFileSync("git", ["init", "-q", "-b", "main", dir]);
-  writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
   execFileSync("git", ["-C", dir, "add", "-A"], { env });
   execFileSync("git", ["-C", dir, "commit", "-q", "-m", "init"], { env });
   return dir;

@@ -14,9 +14,10 @@
  *
  * This module and the `workforce/` tree are the whole of the app's Layer 2
  * usage. Nothing in `app/` reaches into them. It sits outside `workforce/`:
- * that folder holds only the files workforce reads, and every one of them is
- * used or the app refuses to start, naming it. One edge leads in:
- * `fsdev.config.ts` lists the kit in `createFlowState({ kits })`. That edge is
+ * that folder holds only the files workforce reads, and a file none of its
+ * slots reads is named in the install report. One edge leads in:
+ * `fsdev.config.ts` lists the kit in `createFlowState({ kits })`, and names
+ * the app's own folder, where `workforce/` sits, in `folders`. That edge is
  * what makes the demonstration real: it is what makes the bundler resolve
  * `workforce.gen.ts`'s imports, so a generated module of static imports is
  * proven to survive a production build (FIX-1429).
@@ -29,6 +30,7 @@
 import { defineAgentWorkerFlow, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { KitInstance } from "@flow-state-dev/core";
+import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -52,11 +54,19 @@ export function kitchenSinkWorkforce(): KitInstance {
   const agent =
     landingControl(blocks) ?? agentFlowUnderControl((installation: WorkerInstallation) => defineAgentWorkerFlow({ installation, catalog: blocks }));
   return workforce({
-    directory: workforceFolderUnderControl(workforceRoot),
     generated: { ...generated, workerFlows: { ...generated.workerFlows, ...(agent === undefined ? {} : { agent }) } },
     ...(agent === undefined ? { agent: { catalog: blocks } } : {}),
     // `support.help` runs on it: its delegates take its routed tasks on `agent`, and best fit's one
     // evaluator call runs on ROUTE_MODEL. Its judgment turn is the agent's own, from the same catalog.
     coordinator: { routeModel: ROUTE_MODEL, agent: { catalog: blocks } },
   });
+}
+
+/**
+ * The folders the app's kits read: the app's own, where `workforce/` sits (a
+ * copy of it under a coordinator control), trusted in the app's own code.
+ */
+export function kitchenSinkFolders(tree: string = workforceFolderUnderControl(workforceRoot)): FolderSources {
+  const app = dirname(tree);
+  return { scopes: [{ path: app, scope: "folder" }], trusted: (root) => root === app };
 }

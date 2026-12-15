@@ -27,7 +27,7 @@ export interface ResolveSandboxResult {
  * @param options.cwd — explicit working directory (overrides provider.cwd for local)
  * @param options.existingId — reconnect to an existing sandbox (Vercel)
  * @param options.frameworkManaged — caller asserts the workspace path is
- *        framework-derived (e.g. `.fsdev/workspaces/session/<sessionId>`)
+ *        framework-derived (e.g. `<data root>/workspaces/session/<sessionId>`)
  *        and nothing in it is user-authored. Forwarded to the MOAT
  *        resolver so it skips marker checks on the existing `moat.yaml`
  *        (otherwise yamls written by pre-marker framework versions

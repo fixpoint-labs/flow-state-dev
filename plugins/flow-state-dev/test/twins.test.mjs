@@ -7,16 +7,23 @@
  * copies. **Parsed out of the real source, never re-typed**: a test that restated the list would
  * be a third copy rather than a check on the second.
  */
-import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { grantTrust, readKeys, resolveTrust } from "@flow-state-dev/app/host";
+import { trustRoot } from "../../../packages/fsdev/src/load-keys.ts";
 import {
+  FLOW_STATE_DIR,
+  FLOW_STATE_ENV_FILE,
+  FLOW_STATE_TRUST_FILE,
   FSDEV_CONFIG_FILENAMES,
   NEXT_MINIMUM_MAJOR,
   NODE_FLOOR,
 } from "../skills/install-fsd/detect/constants.mjs";
 import { parseAsCli, parseAsNextDev } from "../skills/install-fsd/detect/env-parsers.mjs";
 import { meetsNodeFloor } from "../skills/install-fsd/detect/report.mjs";
+import { cliTrust } from "../skills/install-fsd/detect/secrets.mjs";
 
 const repoRoot = join(import.meta.dirname, "../../..");
 const read = (relativePath) => readFileSync(join(repoRoot, relativePath), "utf-8");
@@ -35,22 +42,98 @@ describe("the config precedence order is the CLI's own", () => {
   });
 });
 
+describe("the .flow-state names are the CLI's own", () => {
+  it.each([
+    ["FLOW_STATE_DIR", FLOW_STATE_DIR],
+    ["ENV_FILE", FLOW_STATE_ENV_FILE],
+    ["TRUST_FILE", FLOW_STATE_TRUST_FILE],
+  ])("matches %s in packages/core/src/flow-state-dir.ts", (name, ours) => {
+    // The report reads the user's keys and the trust record where fsdev does; a renamed file
+    // would leave it reporting keys fsdev no longer reads.
+    const source = read("packages/core/src/flow-state-dir.ts");
+    const declared = new RegExp(`export const ${name} = "([^"]+)"`).exec(source);
+    expect(declared, `${name} is no longer where this check looks for it`).not.toBeNull();
+    expect(ours).toBe(declared[1]);
+  });
+});
+
+describe("cliTrust is a twin of fsdev's own trust rule, asserted rather than described", () => {
+  /**
+   * fsdev decides trust in two steps: `trustRoot` (the nearest git root, else the folder) in
+   * `packages/fsdev/src/load-keys.ts`, then `resolveTrust` on it. Both are run for real here, with
+   * `HOME` pointing at each fixture's home, and the plugin's copy must give the same answer.
+   */
+  const fixture = async (name) => {
+    const top = realpathSync(mkdtempSync(join(tmpdir(), `twins-trust-${name}-`)));
+    const home = join(top, "home");
+    mkdirSync(home, { recursive: true });
+    vi.stubEnv("HOME", home);
+    const cases = {
+      // A fresh repository nobody trusted: the git root is above the folder the run starts in.
+      untrusted: async () => {
+        mkdirSync(join(top, "repo", ".git"), { recursive: true });
+        mkdirSync(join(top, "repo", "apps", "web"), { recursive: true });
+        return join(top, "repo", "apps", "web");
+      },
+      // The same, granted by the real writer at its git root.
+      trusted: async () => {
+        mkdirSync(join(top, "repo", ".git"), { recursive: true });
+        mkdirSync(join(top, "repo", "apps", "web"), { recursive: true });
+        await grantTrust(join(top, "repo"), []);
+        return join(top, "repo", "apps", "web");
+      },
+      // A dotfiles home: a non-git folder under it resolves its trust root to the home folder.
+      "under-git-home": async () => {
+        mkdirSync(join(home, ".git"));
+        mkdirSync(join(home, "scratch"));
+        return join(home, "scratch");
+      },
+      // The home folder itself, whose .flow-state is the user scope: no grant, no trust.
+      "home-itself": async () => home,
+    };
+    return { top, home, cwd: await cases[name]() };
+  };
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(["untrusted", "trusted", "under-git-home", "home-itself"])("agrees with fsdev on the %s fixture", async (name) => {
+    const { top, home, cwd } = await fixture(name);
+    try {
+      const root = trustRoot(cwd);
+      const fsdev = await resolveTrust(root, []);
+      const ours = cliTrust(cwd, { HOME: home });
+      expect(ours).toEqual({ trusted: fsdev.trusted, root });
+      // The fixtures are not all one answer, or agreement would prove nothing.
+      expect(fsdev.trusted).toBe(name === "trusted");
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("parseAsCli is a twin of the CLI's own parser, asserted rather than described", () => {
   /**
-   * The CLI's `parseEnvFile`, lifted out of `load-env.ts` and run as JavaScript.
+   * What the CLI's own loader reads out of a file: `readKeys` (`@flow-state-dev/app/host`), the
+   * one `.env` loader fsdev calls, run on the input as an operator-named file with no launch
+   * environment and no user scope, so its keys are exactly what it parsed.
    *
-   * Extracted from the real source at test time rather than restated here, which is the whole
-   * point: a hand-written expectation is a third copy of the behaviour, and it drifts with the
-   * other two. This is the mechanism that was missing from this file, and all three env defects
-   * in review lived in the one parser it did not cover.
+   * Run, not restated: a hand-written expectation is a third copy of the behaviour, and it drifts
+   * with the other two. If the loader's parser changes, this changes with it and the twin fails.
    */
-  const cliParser = (() => {
-    const source = read("packages/fsdev/src/load-env.ts");
-    const body = /function parseEnvFile\(content: string\): Map<string, string> \{([\s\S]*?)\n\}/.exec(source);
-    expect(body, "parseEnvFile is no longer where this check looks for it").not.toBeNull();
-    const js = body[1].replace(/: Map<string, string>|: string/g, "").replace(/new Map<[^>]*>\(\)/g, "new Map()");
-    return new Function("content", `${js}\n`);
-  })();
+  const cliParser = async (content) => {
+    const dir = mkdtempSync(join(tmpdir(), "twins-"));
+    try {
+      const file = join(dir, "input.env");
+      writeFileSync(file, content);
+      const { keys } = await readKeys(
+        { workingRoot: dir, principal: null, trust: { trusted: false } },
+        { dotenv: [file], launchEnv: {} },
+      );
+      return keys;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
 
   it.each([
     "KEY=value",
@@ -68,8 +151,8 @@ describe("parseAsCli is a twin of the CLI's own parser, asserted rather than des
     "KEY=$OTHER",
     "NOEQUALS",
     "",
-  ])("agrees with the CLI on %j", (input) => {
-    expect(Object.fromEntries(parseAsCli(input))).toEqual(Object.fromEntries(cliParser(input)));
+  ])("agrees with the CLI on %j", async (input) => {
+    expect(Object.fromEntries(parseAsCli(input))).toEqual(await cliParser(input));
   });
 });
 

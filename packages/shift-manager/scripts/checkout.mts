@@ -34,7 +34,7 @@ const PROFILE_CODER = new Map<string, HarnessChoice>([
   [DEVTEAM, "stub"],
   [FSD, "claude-code"],
 ]);
-/** Set by `fsdev dev --watch` (`dev-watch.ts`) on the child it re-runs this file as. */
+/** Set by the app kit's restart parent (`@flow-state-dev/app/host`, `restart-parent.ts`) on the child it re-runs this file as. */
 const WATCH_CHILD_ENV = "FSDEV_DEV_WATCH_CHILD";
 const PAGES = join(PACKAGE, "dist-client");
 

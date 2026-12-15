@@ -4,7 +4,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** Read a file, or `null` if it is absent or unreadable. Never throws. */
 export function readIfPresent(path) {
@@ -59,10 +59,11 @@ export function displayPath(path, root) {
  * Uses `relative()`, so Windows backslashes and a missing trailing separator do not matter.
  * `startsWith(root + "/")` is false when `path` was built with `\\`, which is how a write-root
  * containment check on Windows treated every file as outside and pointed the token at a sibling.
+ * A child named `..cache` is inside: only `..` itself or `..` plus a separator leaves `root`.
  */
 export function isInside(root, path) {
   const rel = relative(resolve(root), resolve(path));
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /**

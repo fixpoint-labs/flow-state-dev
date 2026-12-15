@@ -512,7 +512,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const stub = readsMarker({
       duringRun: (run) => {
         if (stub.runs.length > 1) return;
-        const marker = /\S*\.fsdev\/ask\/\d+-\d+\.md/.exec(run.prompt)?.[0];
+        const marker = /\S*\.flow-state\/data\/harness-manager\/ask\/\d+-\d+\.md/.exec(run.prompt)?.[0];
         if (marker === undefined) throw new Error("the prompt names no ask marker");
         mkdirSync(dirname(marker), { recursive: true });
         writeFileSync(marker, "Which branch should I read?");

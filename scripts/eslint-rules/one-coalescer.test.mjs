@@ -62,7 +62,7 @@ describe("fsd/one-coalescer", () => {
   });
 
   it("through the repo's config, reports a copy in a package, a lab and an app", async () => {
-    for (const at of ["packages/workforce/src/workers/copy.ts", "labs/teammates/src/copy.ts", "apps/kitchen-sink/lib/copy.ts"]) {
+    for (const at of ["packages/workforce/src/workers/copy.ts", "packages/teammates/src/copy.ts", "apps/kitchen-sink/lib/copy.ts"]) {
       assert.equal((await lintAt(at, COPY)).length, 1, at);
     }
   });

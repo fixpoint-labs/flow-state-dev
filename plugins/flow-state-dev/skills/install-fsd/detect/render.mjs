@@ -93,8 +93,10 @@ export function renderReport(report) {
     const divergence = resolution.divergent
       ? `  (next dev sees: ${resolution.next.status}${resolution.next.path === null ? "" : ` at ${displayPath(resolution.next.path, root)}`})`
       : "";
-    lines.push(row(`${key}:`, `${resolution.cli.status} — ${where}${divergence}`));
+    const viaDotenv = resolution.cli.dotenv === true ? ` (fsdev reads it only through --dotenv ${report.cliRun.dotenv}: this repository isn't trusted yet)` : "";
+    lines.push(row(`${key}:`, `${resolution.cli.status} — ${where}${viaDotenv}${divergence}`));
   }
+  if (report.cliRun.dotenv !== null) lines.push(row("fsdev env:", `--dotenv ${report.cliRun.dotenv} on every fsdev command — ${report.cliRun.why}`));
 
   for (const slot of report.routeSlots) {
     if (slot.occupants.length === 0) continue;
