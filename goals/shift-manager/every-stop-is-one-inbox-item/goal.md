@@ -44,7 +44,7 @@
 - `GOAL_CONTROL=new-attempt` (FIX-2132's): an answered coding question starts a new attempt. Must fail **`b:coding-same-attempt`**.
 - `GOAL_CONTROL=cancel-keeps-item`: the cancel is written, but neither the suspension nor the row's holds are resolved. Must fail **`c:item-closes`** and **`c:held-cancel-closes-questions`**.
 - `GOAL_CONTROL=steer-ignores-mark`: steer admission ignores the row's open hold. Must fail **`d:no-request-beside`**.
-- `GOAL_CONTROL=no-question-message` (FIX-2241's): the board's `onMidwayQuestion` hook is gone. Must fail **`j1:filer-hears`** and **`j1b:coder-heard`**.
+- `GOAL_CONTROL=no-question-message` (FIX-2241's): Workforce's fill of `orchestration.midwayQuestionAsked` sends nothing. Must fail **`j1:filer-hears`** and **`j1b:coder-heard`**.
 - `GOAL_CONTROL=default-deadline` (FIX-2129's): a stop with no deadline gets one anyway. Must fail **`a:no-deadline-waits`**.
 - `GOAL_CONTROL=session-only` (FIX-2774's): the inbox view drops every ask with no conversation (no session, or a one-off one). Must fail **`nc:listed`**.
 - `GOAL_CONTROL=wrapper-kill` (FIX-2407's): j3's crash signals only the spawned `tsx` wrapper, and the server under it keeps running on the store. Must fail **`j3:crashed`**.

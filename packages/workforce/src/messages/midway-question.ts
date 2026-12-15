@@ -1,7 +1,8 @@
-// FIX-2241.
+// FIX-2241; FIX-3143.
 /**
- * A task's midway question, told to its filer: the conversation
- * board's `onMidwayQuestion` delivery. Orchestration's `askMidway` calls it in
+ * A task's midway question, told to its filer: Workforce's fill of
+ * `orchestration.midwayQuestionAsked` ({@link midwayQuestionFill}), which the
+ * conversation and plan ledgers carry. Orchestration's `askMidway` raises it in
  * the asking request, in the task's session, with the row's open midway
  * questions read from the committed row, and again when a durable replay of
  * that turn asks again.
@@ -20,8 +21,13 @@
  * A message never stops anything: the Inbox item the hold opens stays the
  * one stop, and a filer that can't be told leaves the question there.
  */
+import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
+import { midwayQuestionAskedHook } from "@flow-state-dev/orchestration/internal";
 import type { WorkerInstallation } from "../workers/installation";
+import { CONVERSATION_LEDGER_ID } from "../conversation-board/ledger";
+import { PLAN_LEDGER_ID } from "../conversation-board/plan";
+import { messageHearingOf } from "./received-mark";
 import type { OwnHold, Task } from "@flow-state-dev/orchestration/tasks";
 import { FILING_WORKER_STATE_KEY } from "../workers/keys";
 import { MAX_MESSAGE_CHARS } from "./log-row";
@@ -86,7 +92,7 @@ function filerOf(ctx: BlockContext, row: Task): MessageTarget | undefined {
  * built by `messageReceivedEntry`. A send refused is said in the log: the
  * question stands in the Inbox.
  */
-export async function sendQuestionToFiler(
+async function sendQuestionToFiler(
   ctx: BlockContext,
   sender: { readonly installation: WorkerInstallation; readonly flowKind: string },
   row: Task,
@@ -111,4 +117,29 @@ export async function sendQuestionToFiler(
       console.warn("[workforce] a task's midway question couldn't be sent to its filer: it is in the Inbox only", { taskId: row.id, questionId: hold.id, error: sent.error });
     }
   }
+}
+
+/**
+ * Workforce's fill of `orchestration.midwayQuestionAsked`, on every worker
+ * flow of `installation` (`installation.session()`): tells the filer of a task
+ * on a conversation's board or plan each open question, as the task's worker,
+ * on the running flow ({@link sendQuestionToFiler}). A flow with no entry
+ * `messageReceivedEntry` built hears no messages and so can't send: the
+ * question is in the Inbox only.
+ */
+export function midwayQuestionFill(installation: WorkerInstallation) {
+  return handler({
+    name: "workforce-tell-midway-question",
+    inputSchema: midwayQuestionAskedHook.inputSchema,
+    execute: async ({ boardId, task, holds }, ctx) => {
+      if (boardId !== CONVERSATION_LEDGER_ID && boardId !== PLAN_LEDGER_ID) return {};
+      const flow = (ctx as { readonly flow?: unknown }).flow;
+      if (messageHearingOf(flow) === undefined) {
+        console.warn("[workforce] a task's midway question has no worker to tell: its flow hears no messages, so it is in the Inbox only", { taskId: task.id });
+        return {};
+      }
+      await sendQuestionToFiler(ctx, { installation, flowKind: (flow as { readonly kind: string }).kind }, task, holds);
+      return {};
+    }
+  });
 }

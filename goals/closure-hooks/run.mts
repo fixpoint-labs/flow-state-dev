@@ -92,7 +92,7 @@ function boardImports(src: string): { ok: boolean; detail: string } {
   const it = (_name: string, body: () => void) => {
     try {
       body();
-      result = { ok: true, detail: "only delivery.ts → ../error-reporter/report-owed" };
+      result = { ok: true, detail: "no import of error-reporter/ or subscriptions/" };
     } catch (error) {
       result = { ok: false, detail: errorText(error) };
     }
@@ -185,7 +185,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     check("titled", tagged("d:titled").length === 0, tagged("d:titled").join(" | "));
     if (run.status === 0) evidence(run.output.split("\n").find((l) => l.startsWith("PASS"))!.slice(0, 220));
   })
-  .leg("b", "a failed task reaches the Error Reporter once; the board imports only its onUndeliverable's reporter", async ({ root, lab, control, check, evidence }) => {
+  .leg("b", "a failed task reaches the Error Reporter once; the board imports no reporter", async ({ root, lab, control, check, evidence }) => {
     const imports = boardImports(join(root, "packages", "workforce", "src"));
     if (check("no-board-import", imports.ok, imports.detail)) evidence(`board imports: ${imports.detail}`);
     if (ON_BASE) return;

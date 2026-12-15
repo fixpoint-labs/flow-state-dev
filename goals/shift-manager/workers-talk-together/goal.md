@@ -32,7 +32,7 @@
 - `GOAL_CONTROL=no-debt` (FIX-2240's): the send owes no wake, so nothing sends the crashed call again. Scene ac must fail **`c:lands-once`**.
 - `GOAL_CONTROL=held-after-wait` (FIX-2318's; was `send-again`, whose wait-again path is gone): a wait that ends at its deadline doesn't say so, so its late answer never lands. Scene ed must fail **`e:kept-once`**.
 - `GOAL_CONTROL=task-to-conversation` (FIX-2160's): a `{ task }` message lands in the conversation that filed the task. Scene b must fail **`b:in-task-session`**.
-- `GOAL_CONTROL=no-question-message` (FIX-2241's): a board tells no filer its task's question. Scene ed must fail **`e:filer-hears`**.
+- `GOAL_CONTROL=no-question-message` (FIX-2241's): Workforce's fill of `orchestration.midwayQuestionAsked` tells no filer its task's question. Scene ed must fail **`e:filer-hears`**.
 - `GOAL_CONTROL=no-hop-cap` (FIX-2238's): an exchange has no budget. Scene ed must fail **`d:seventh-refused`**.
 - `GOAL_CONTROL=call-holds-session` (new): a call holds its turn in-process until its deadline instead of parking on the wait gate (`messages/wait-for-reply.ts`), so its session keeps its place and the question waits for the call to end. Scene ed must fail **`e:heard-while-calling`**.
 - **Before-state:** `GOAL_COMMIT=e2c190e64`, `main` before FIX-2238: legs a, b, c and e must fail, and the sweep. Leg d can pass there, since FIX-1989's hop limit already stopped a ring at 6.

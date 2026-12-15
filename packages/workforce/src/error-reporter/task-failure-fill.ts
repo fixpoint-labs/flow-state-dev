@@ -7,11 +7,12 @@
  *
  * The reach is today's: conversation-board failures only. A refused turn
  * reports through the same {@link reportTaskFailure} (`./refused-failures`);
- * an ending no conversation hears is reported by the board's `onUndeliverable`.
+ * an ending no conversation hears is reported by Workforce's fill of
+ * `orchestration.taskUndeliverable` ({@link reportUndeliverableFill}).
  */
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
+import { taskSettledHook, taskUndeliverableHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
 import { CONVERSATION_LEDGER_ID } from "../conversation-board/ledger";
 import { sendTaskReport } from "./report-owed";
 
@@ -39,6 +40,30 @@ export const reportTaskFailureFill = handler({
   inputSchema: taskSettledHook.inputSchema,
   execute: async (value: TaskSettledValue, ctx) => {
     await reportTaskFailure(ctx, value);
+    return {};
+  }
+});
+
+// FIX-3143 D2.
+/**
+ * The fill of `orchestration.taskUndeliverable`: a final failure no
+ * conversation hears (its filer's record is gone while its board remains, or
+ * its notice aged out), reported once, from the site that settled it. Nothing
+ * resends an undeliverable notice, so a report the intake doesn't take is
+ * logged and lost, never thrown.
+ */
+export const reportUndeliverableFill = handler({
+  name: "workforce-report-undeliverable",
+  inputSchema: taskUndeliverableHook.inputSchema,
+  execute: async (value: TaskSettledValue, ctx) => {
+    try {
+      await reportTaskFailure(ctx, value, "conversation-board-undeliverable");
+    } catch (error) {
+      console.warn("[workforce] an undeliverable task's failure wasn't taken by the Error Reporter, and nothing resends it", {
+        taskId: value.notice.taskId,
+        error: (error as Error).message
+      });
+    }
     return {};
   }
 });

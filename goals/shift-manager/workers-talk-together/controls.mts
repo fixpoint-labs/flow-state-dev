@@ -42,19 +42,19 @@ export const CONTROLS: Record<ControlName, Control> = {
     patches: CHILD["task-to-conversation"].patches,
     does: CHILD["task-to-conversation"].does,
   },
-  // FIX-2241's (every-stop-is-one-inbox-item/controls.mts): a board tells no filer its task's question.
+  // FIX-2241's (every-stop-is-one-inbox-item/controls.mts): Workforce's midway question fill tells no filer its task's question.
   "no-question-message": {
     name: "no-question-message",
     scenes: ["ed"],
     assertion: "e:filer-hears",
     patches: [
       {
-        module: "packages/workforce/src/conversation-board/delivery.ts",
-        from: String.raw`const tell = midwayQuestionTellerOf\(`,
-        to: "const tell = undefined && midwayQuestionTellerOf(",
+        module: "packages/workforce/src/messages/midway-question.ts",
+        from: String.raw`await sendQuestionToFiler\(ctx, \{ installation`,
+        to: "false && await sendQuestionToFiler(ctx, { installation",
       },
     ],
-    does: "a board tells no filer its task's midway question",
+    does: "Workforce's midway question fill tells no filer its task's question",
   },
   // FIX-2238's: an exchange of worker messages has no budget.
   "no-hop-cap": { name: "no-hop-cap", scenes: ["ed"], assertion: "d:seventh-refused", patches: CHILD["no-hop-cap"].patches, does: CHILD["no-hop-cap"].does },
