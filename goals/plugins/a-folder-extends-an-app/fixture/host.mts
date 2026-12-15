@@ -1,8 +1,9 @@
 // On a multi-principal host, FIX-3165 D8.
 /**
  * The fixture host: the workforce kit and `relay`, and nothing that reads a
- * file. Its folders are the app's own source folder (this one, whose
- * `workforce/` holds its own worker, read where it is) and the scopes
+ * file. Its own worker (this folder's `workforce/`) is built in: read once and
+ * filled in code under a root of its own, as Teammates fills its team, so the
+ * one folder scope stays the working root's. Its folders are the scopes
  * `@flow-state-dev/app/host`'s `resolveScopes` gives for the working root,
  * answered from the host's own records: the trust record, the enables `add`
  * wrote, and `checkPlugin`. A plugin's bundled kit loads through `pluginKits`,
@@ -21,6 +22,7 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { checkPlugin, kitSettings, pluginKits, readEnables, resolveScopes, resolveTrust } from "@flow-state-dev/app/host";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { readWorkforceFills } from "@flow-state-dev/workforce/loader";
 import { recorder, relay } from "./kits.mts";
 
 /** The app's own source folder: where its `workforce/` is. */
@@ -33,6 +35,15 @@ export interface HostOptions {
   readonly deadCodeFill?: boolean;
   /** `true` (a control): no user scope is read (`principal: null`), as on a multi-principal host. */
   readonly noUserScope?: boolean;
+}
+
+/** The root key the built-in worker carries: never a scope's (`user:…`, `folder:…`). */
+const BUILT_IN_ROOT = "fixture:built-in";
+
+/** The app's own workers, read from its source folder and filled in code, not walked as a second folder scope. */
+async function builtInWorkers(): Promise<Record<string, unknown>> {
+  const { fills } = await readWorkforceFills({ scopes: [{ path: APP_SOURCE, scope: "folder" }], trusted: (root) => root === APP_SOURCE });
+  return Object.fromEntries(Object.entries(fills.workers).map(([key, entry]) => [key, { ...entry, root: BUILT_IN_ROOT }]));
 }
 
 /** The principal a run was verified as, from its user scope's identity. */
@@ -76,8 +87,8 @@ export async function buildHost(options: HostOptions) {
   const { workingRoot, principals } = options;
   const scopes = resolveScopes({ workingRoot, ...(principals === "multi" || options.noUserScope === true ? { principal: null, principals } : {}) } as never);
   const folders = {
-    scopes: [{ path: APP_SOURCE, scope: "folder" as const }, ...scopes],
-    trusted: async (scopePath: string) => scopePath === APP_SOURCE || (await resolveTrust(dirname(scopePath), [])).trusted,
+    scopes,
+    trusted: async (scopePath: string) => (await resolveTrust(dirname(scopePath), [])).trusted,
     enables: readEnables,
     plugin: checkPlugin,
   };
@@ -86,6 +97,7 @@ export async function buildHost(options: HostOptions) {
     folders,
     fill: {
       [workforce.slots.flows]: { probe: (installation: any) => [probe(installation, options)] },
+      [workforce.slots.workers]: await builtInWorkers(),
       ...(options.deadCodeFill === true ? { [relay.slots.hooks.quiet]: [recorder("from-code")] } : {}),
     },
     stores: { default: { primary: inMemoryStores() } },
