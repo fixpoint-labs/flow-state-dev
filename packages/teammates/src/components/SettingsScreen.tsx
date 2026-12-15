@@ -60,7 +60,7 @@ export function SettingsScreen() {
   // One read of the app kit's settings view: the groups, the keys and the status line all refresh it.
   const settings = useAppSettings();
   const restart = useRestart();
-  // Read once: the ask leaves the address as it is read.
+  // Read once: the request leaves the address as it is read.
   const [openPreview] = useState(takePluginPreview);
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
   const app = settings.app;

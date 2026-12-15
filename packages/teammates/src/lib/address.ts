@@ -5,9 +5,9 @@
  * was filed in (devtool's `SESSION_ADDRESS_PARAM`, so links agree across
  * apps) and the task. A message's popup is not in the address.
  * `?screen=` names a screen open in the conversation's place: `settings`.
- * `&plugins=preview` is a one-off ask from another window (the desktop, after
+ * `&plugins=preview` is a one-off request from another window (the desktop, after
  * it stages a dropped pack): the Plugins section opens at that preview, and the
- * ask leaves the address once read.
+ * request leaves the address once read.
  */
 import { SESSION_ADDRESS_PARAM } from "@flow-state-dev/devtool/react";
 
@@ -53,7 +53,7 @@ export function writeAddress(address: Address, how: AddressWrite): void {
 
 const PLUGINS = "plugins";
 
-/** Whether the address asks the Plugins section to open at the staged preview; the ask is taken off the address as it is read, so a reload doesn't preview again. */
+/** Whether the address requests the Plugins section open at the staged preview; the request is taken off the address as it is read, so a reload doesn't preview again. */
 export function takePluginPreview(): boolean {
   const url = new URL(window.location.href);
   if (url.searchParams.get(PLUGINS) !== "preview") return false;

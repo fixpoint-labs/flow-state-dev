@@ -230,7 +230,7 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
     setBatch((before) => [...before.filter((change) => change.kind !== "install"), install]);
   };
 
-  // Once per mount, a staged tree another window asked to show; the ref keeps a second effect run (React's dev double-mount) from previewing twice.
+  // Once per mount, a staged tree another window requested; the ref keeps a second effect run (React's dev double-mount) from previewing twice.
   const previewed = useRef(false);
   useEffect(() => {
     if (!openPreview || previewed.current) return;
