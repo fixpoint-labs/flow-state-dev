@@ -69,7 +69,7 @@ Take the single action the dispatch calls for:
   and wire every open child to block it.
   Then write the set — `SPEC.md` (the teams table, why now, the goal and how we'll know it's met, *what's in the box* and its figure, the docs line naming the shared story and the child that publishes it, the set table with status, the dependency graph,
   what stays, what's already here and the set's debt, the sign-off), `DECISIONS.md` (the tree, the cross-cutting cards each with its
-  trade-off figure and, when the card decides who owns a value two children read, the five-row
+  trade-off figure and, when the card decides who owns a value more than one app, person or issue reads, the five-row
   ownership table settled before any child is specced, *who owns what* — the ownership matrix figure and the ER-n rules every child
   obeys — and the coordination seams). *What's already here* cites each predecessor by its exact
   prior anchor and says what the set keeps, amends or supersedes.
