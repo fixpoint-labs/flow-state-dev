@@ -7,7 +7,8 @@ spec. Every card below is the product owner's. PD-1 to PD-5 were made on 2026-12
 was re-scoped and FIX-3165 to FIX-3167 were filed, and PD-6 as the answer A1 later that day; they
 are recorded in FIX-3165's and FIX-3166's merged epic specs and in
 [the working map](https://claude.ai/artifact/7Jd6vGDUVV4gDoGywjhPEV). PD-7 and PD-8 are his calls
-of 2026-12-12 and 2026-12-13, recorded in FIX-3212, FIX-3230 and FIX-3232. No epic reopens them.
+of 2026-12-12 and 2026-12-13, recorded in FIX-3212, FIX-3230 and FIX-3232; PD-7 was amended on
+2026-12-15 to match his 2026-12-13 decisions on keys. No epic reopens them.
 
 <a name="pd-1"></a>
 ### PD-1 · Two nouns: a kit declares extension points, a plugin is a folder that fills them
@@ -101,12 +102,23 @@ asking for anything but a changed command setting.
 
 **Binds** FIX-3165, FIX-3151, FIX-3167.
 
-One key file per `.flow-state` install, the install's `.flow-state/.env`, shared by every app run
-from it; keys set at launch override it, for servers and CI. `~/.flow-state/.env` is the install
-for runs outside a project folder, not a layer over a folder's keys. Rejected: keys per person or
-principal, which FIX-3181 shipped and FIX-3212 removed. Org-level keys (FIX-3231) come later;
-nothing built now may close them off. The move from "per app" to "per install" is FIX-3230,
-[#6451](https://github.com/fixpoint-labs/flow-state-dev/pull/6451) in review.
+*Amended 2026-12-15, as FIX-3165 wrapped: `~/.flow-state/.env` is no longer a key location.*
+
+`~/.flow-state/` is the personal layer: settings, plugins, workers and trust. It never holds keys.
+Keys live only in the install folder's `.flow-state/.env`, shared by every app run from that
+install; the launch environment and `--dotenv` override it, for servers and CI. Outside a project
+an app opens its own default folder (`~/Teammates` for Teammates), and that folder is the install.
+A key left in `~/.flow-state/.env` is not read and not migrated; start-up and `doctor` name the
+file and where keys go now.
+
+The owner's decisions of 2026-12-13, recorded in
+[FIX-3165's decisions, "keys per install"](https://github.com/fixpoint-labs/flow-state-dev/blob/main/specs/epics/FIX-3165/DECISIONS.md#keys-per-install): one key file per install; org-level BYOK is the
+eventual target ([FIX-3231](https://linear.app/fixpoint-labs/issue/FIX-3231)); for now,
+single-user setups, with room kept for multiple orgs later. Nothing built now closes off an org's
+keys: a key source above the install slots in after `--dotenv`. Delivered by FIX-3230,
+[#6451](https://github.com/fixpoint-labs/flow-state-dev/pull/6451), merged 2026-12-14. Rejected:
+keys per person or principal, which FIX-3181 shipped and FIX-3212 removed; and `~/.flow-state/.env`
+as the key file for runs outside a project, which this card named until this amendment.
 
 **Costs** everyone on a shared server spends one key, with no per-person attribution. Accepted
 until an org brings its own.
@@ -157,8 +169,8 @@ its report; Teammates 1.0 owns refusing its own old layout.
 - **Code the desktop app runs stays platform-neutral** (the owner, 2026-12-13): no `/proc`, no
   shell-specific step and nothing macOS-only in the host, the app kit or plugins, because the
   desktop app ships for Windows and Linux too (FIX-3228).
-- **Plugin Builder starts on what the app kit and plugins landed.** Its first issues, FIX-3227 and
-  FIX-3161, are next in the owner's queue.
+- **Plugin Builder starts on what the app kit and plugins landed.** Its first issue, FIX-3227, is
+  done; FIX-3161 is next.
 - **After 1.0**: multi-session conversations (FIX-3168). The owner moved FIX-3236, FIX-3224 and
   FIX-3242 out of Teammates 1.0 on 2026-12-13.
 

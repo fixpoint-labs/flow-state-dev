@@ -4,8 +4,10 @@
 
 What every epic under this project obeys. Each rule has exactly one owner: the epic that
 implements and proves it. Every other epic inherits it. *Checked where* names the epic check that
-proves it. PR-6's owner has wrapped, with FIX-3169 and the clean-machine closure FIX-3162 merged;
-the others wait on their owners' closures, FIX-3182 and FIX-3175.
+proves it. PR-6's owner has wrapped, with FIX-3169 and the clean-machine closure FIX-3162 merged.
+PR-2, PR-4 and PR-5's owner, FIX-3165, has wrapped, with its closure FIX-3182
+([#6478](https://github.com/fixpoint-labs/flow-state-dev/pull/6478)) merged. PR-1 and PR-3's owner,
+FIX-3166, reads Done in Linear with its closure FIX-3175 Done; its wrap is not yet folded here.
 
 | | Rule | Owner | Checked where |
 |---|---|---|---|
@@ -24,5 +26,7 @@ declare a slot beside `slot.*`; make a plugin an npm package for anything but na
 `.agents/` or `.claude/` in the foundation rather than through a plugin; add config shared across
 apps before a second app exists; read anything from an untrusted folder but its `settings.json`, or
 record trust as a side effect of anything but the person's confirmation ([PD-6](DECISIONS.md#pd-6));
-read or write a model key in a person's or principal's directory ([PD-7](DECISIONS.md#pd-7)); or put
+read or write a model key anywhere but the install's `.flow-state/.env` (the launch environment and
+`--dotenv` override it), and never in a person's or principal's directory, `~/.flow-state/` included
+([PD-7](DECISIONS.md#pd-7)); or put
 an OS-specific step (`/proc`, a shell-only command, a macOS-only path) in code the desktop app runs.

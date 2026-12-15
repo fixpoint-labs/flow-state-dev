@@ -1,5 +1,5 @@
 <svg viewBox="0 0 940 310" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="The arc of the Teammates and plugins project, Dec 1 2026 to Feb 1 2027. 1.0 is three epics. Lane one, FIX-3151, Teammates 1.0: done, a closed bar from Dec 8 to Dec 13. Lane two, FIX-3165, the app kit: in flight since Dec 10, at its closure. Lane three, FIX-3166, plugins and slots filled from files: in flight since Dec 10, at its closure. Lane four, FIX-3167, Plugin Builder: not started, no bar, its first issues next in the owner's queue. Lane five, dashed, FIX-3168, multi-session conversations: a backlog issue, not an epic, after 1.0, no bar. A now line at Dec 13.">
+     aria-label="The arc of the Teammates and plugins project, Dec 1 2026 to Feb 1 2027. 1.0 is three epics, all done. Lane one, FIX-3151, Teammates 1.0: done, a closed bar from Dec 8 to Dec 13. Lane two, FIX-3165, the app kit: done, a closed bar from Dec 10 to Dec 15, six known gaps carried outside it. Lane three, FIX-3166, plugins and slots filled from files: Done in Linear, a closed bar from Dec 10 to Dec 15, its wrap not yet folded here. Lane four, FIX-3167, Plugin Builder: in flight since Dec 13, FIX-3227 done. Lane five, dashed, FIX-3168, multi-session conversations: a backlog issue, not an epic, after 1.0, no bar. A now line at Dec 15.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -40,41 +40,42 @@
     <text class="t-b" x="28" y="58">FIX-3151</text>
     <text class="t-s" x="28" y="72">Teammates 1.0</text>
     <rect class="done" x="299" y="48" width="57" height="24" rx="3"/>
-    <text class="t-bar" x="368" y="64">done · Dec 8 to Dec 13</text>
+    <text class="t-bar" x="390" y="64">done · Dec 8 to Dec 13</text>
   </g>
 
   <g id="lane-fix-3165">
     <rect class="lane" x="16" y="88" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="106">FIX-3165</text>
     <text class="t-s" x="28" y="120">app kit</text>
-    <rect class="flight" x="322" y="96" width="34" height="24" rx="3"/>
-    <text class="t-bar" x="368" y="112">in flight · since Dec 10 · build children done · closure open</text>
+    <rect class="done" x="322" y="96" width="56" height="24" rx="3"/>
+    <text class="t-bar" x="390" y="112">done · Dec 10 to Dec 15 · six known gaps carried</text>
   </g>
 
   <g id="lane-fix-3166">
     <rect class="lane" x="16" y="136" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="154">FIX-3166</text>
     <text class="t-s" x="28" y="168">plugins, slots from files</text>
-    <rect class="flight" x="322" y="144" width="34" height="24" rx="3"/>
-    <text class="t-bar" x="368" y="160">in flight · since Dec 10 · build children done · closure in development</text>
+    <rect class="done" x="322" y="144" width="56" height="24" rx="3"/>
+    <text class="t-bar" x="390" y="160">Done in Linear · Dec 10 to Dec 15 · wrap not yet folded</text>
   </g>
 
   <g id="lane-fix-3167">
     <rect class="lane" x="16" y="184" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="202">FIX-3167</text>
     <text class="t-s" x="28" y="216">Plugin Builder</text>
-    <text class="t-s" x="368" y="208">not started · FIX-3227 and FIX-3161 next in the queue</text>
+    <rect class="flight" x="356" y="192" width="22" height="24" rx="3"/>
+    <text class="t-bar" x="390" y="208">in flight · since Dec 13 · FIX-3227 done · FIX-3161 next</text>
   </g>
 
   <g id="lane-fix-3168">
     <rect class="lane-x" x="16" y="232" width="904" height="40" rx="4"/>
     <text class="t-mute" x="28" y="250">FIX-3168 · not an epic</text>
     <text class="t-s" x="28" y="264">multi-session conversations</text>
-    <text class="t-s" x="368" y="256">backlog · after 1.0</text>
+    <text class="t-s" x="390" y="256">backlog · after 1.0</text>
   </g>
 
   <g id="now">
-    <path class="now" d="M356 26 V282"/>
-    <text class="t-now" x="362" y="24">now · Dec 13</text>
+    <path class="now" d="M378 26 V282"/>
+    <text class="t-now" x="384" y="24">now · Dec 15</text>
   </g>
 </svg>
