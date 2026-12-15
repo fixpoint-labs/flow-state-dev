@@ -11,13 +11,13 @@
  * Run: pnpm tsx goals/plugins/pack-and-add/run.mts
  * Controls: GOAL_CONTROL=ignore-enable | no-remote-shape | no-trust-check | host-config (see goal.md)
  */
-import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { gitStartRecorder } from "../../lib/git-recorder.mts";
+import { gitServer } from "../../lib/git-server.mts";
 import { assertPatched, describePatches, goalTmpDir, modulePatchEnv, readCapture, REPO_ROOT, runGoal, type ModulePatch } from "../../lib/index.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -56,11 +56,7 @@ const patchEnv = control === undefined ? {} : modulePatchEnv(CONTROLS[control]!,
 if (control !== undefined) console.error(`control ${control}:\n${describePatches(CONTROLS[control]!, REPO_ROOT)}`);
 
 /** A shim `git` first on PATH that records each start, so a leg can tell whether any git process ran. */
-const SHIM = join(TMP, "shim");
-const GIT_STARTED = join(TMP, "git-started.txt");
-mkdirSync(SHIM, { recursive: true });
-writeFileSync(join(SHIM, "git"), `#!/bin/sh\necho "$@" >> "${GIT_STARTED}"\nexec ${execFileSync("which", ["git"], { encoding: "utf8" }).trim()} "$@"\n`);
-chmodSync(join(SHIM, "git"), 0o755);
+const { dir: SHIM, started: GIT_STARTED } = gitStartRecorder(TMP);
 
 /** The environment, without this machine's model overrides. */
 function baseEnv(): Record<string, string> {
@@ -107,53 +103,6 @@ async function addToB(leg: string, source: string, env: Record<string, string> =
   writeFileSync(join(appB, ".flow-state/settings.json"), "{}\n");
   execFileSync(TSX, ["-e", `import("@flow-state-dev/app/host").then((h) => h.grantTrust(${JSON.stringify(appB)}, []))`], { cwd: FIXTURE, env: { ...baseEnv() } });
   return { appB, added: await driver(env, "add", source, appB, "folder") };
-}
-
-/** A git server over https on this machine, serving bare repositories under `repos` through `git http-backend`. */
-async function gitServer(repos: string): Promise<{ url: string; ca: string; headers: string[]; close: () => void }> {
-  const headers: string[] = [];
-  const key = join(TMP, "tls-key.pem");
-  const ca = join(TMP, "tls-cert.pem");
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", ca, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
-  const server = createServer({ key: readFileSync(key), cert: readFileSync(ca) }, (req, res) => {
-    const url = new URL(req.url ?? "/", "https://127.0.0.1");
-    headers.push(...Object.keys(req.headers));
-    const cgi = spawn("git", ["http-backend"], {
-      env: {
-        PATH: process.env.PATH,
-        GIT_PROJECT_ROOT: repos,
-        GIT_HTTP_EXPORT_ALL: "1",
-        PATH_INFO: url.pathname,
-        QUERY_STRING: url.search.slice(1),
-        REQUEST_METHOD: req.method ?? "GET",
-        CONTENT_TYPE: req.headers["content-type"] ?? "",
-        HTTP_CONTENT_ENCODING: String(req.headers["content-encoding"] ?? ""),
-        GIT_PROTOCOL: String(req.headers["git-protocol"] ?? ""),
-        REMOTE_ADDR: "127.0.0.1",
-      },
-    });
-    req.pipe(cgi.stdin);
-    let head = Buffer.alloc(0);
-    let body = false;
-    cgi.stdout.on("data", (chunk: Buffer) => {
-      if (body) return void res.write(chunk);
-      head = Buffer.concat([head, chunk]);
-      const end = head.indexOf("\r\n\r\n");
-      if (end < 0) return;
-      let status = 200;
-      for (const line of head.subarray(0, end).toString().split("\r\n")) {
-        const [name, ...rest] = line.split(":");
-        if (name!.toLowerCase() === "status") status = Number.parseInt(rest.join(":").trim(), 10);
-        else res.setHeader(name!, rest.join(":").trim());
-      }
-      res.writeHead(status);
-      res.write(head.subarray(end + 4));
-      body = true;
-    });
-    cgi.stdout.on("end", () => res.end());
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  return { url: `https://127.0.0.1:${(server.address() as AddressInfo).port}`, ca, headers, close: () => server.close() };
 }
 
 await runGoal(async (failures, tell) => {
@@ -212,7 +161,7 @@ await runGoal(async (failures, tell) => {
   git("commit", "--quiet", "-m", "release-notes 1.2.0");
   git("push", "--quiet", join(repos, "release-notes.git"), "main");
   execFileSync("git", ["-C", join(repos, "release-notes.git"), "symbolic-ref", "HEAD", "refs/heads/main"]);
-  const server = await gitServer(repos);
+  const server = await gitServer(repos, TMP);
   try {
     process.env.GIT_SSL_CAINFO = server.ca;
     const b = await addToB("b", `${server.url}/release-notes.git`);
