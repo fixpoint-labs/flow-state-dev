@@ -14,6 +14,7 @@ import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
 import { signInMeta } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
+import { StrictMode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
@@ -185,5 +186,49 @@ describe("the Settings screen", () => {
     await drawn(<SettingsScreen />);
     const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
     await waitFor(() => expect(plugins.querySelector('input[type="file"]')).not.toBeNull(), LOAD);
+  });
+
+  // The desktop stages a dropped pack, then opens `?screen=settings&plugins=preview`: the section requests the
+  // guarded flow for the staged preview on open (the kit's tests hold what it does with the answer), and
+  // the address forgets the request so a reload doesn't preview again. This in-process server holds no start
+  // secret, so the guarded call is refused: a refusal drawn means the call was made; without the request, none is.
+  it("opened with plugins=preview, requests the staged preview and takes the request off the address", async () => {
+    window.history.replaceState(null, "", "/?screen=settings&plugins=preview");
+    try {
+      await drawn(<SettingsScreen />);
+      const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+      await waitFor(() => expect(plugins.querySelector("[data-plugin-problem]")).not.toBeNull(), LOAD);
+      expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
+      expect(new URLSearchParams(window.location.search).get("screen")).toBe("settings");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  // Teammates renders under StrictMode, which runs a state initializer twice: reading the request must not also clear it.
+  it("opened with plugins=preview under StrictMode, still requests the staged preview", async () => {
+    window.history.replaceState(null, "", "/?screen=settings&plugins=preview");
+    try {
+      await drawn(
+        <StrictMode>
+          <SettingsScreen />
+        </StrictMode>,
+      );
+      const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+      await waitFor(() => expect(plugins.querySelector("[data-plugin-problem]")).not.toBeNull(), LOAD);
+      // The guarded flow's refusal, not the remount's aborted first wait.
+      expect(plugins.querySelector("[data-plugin-problem]")?.textContent).not.toMatch(/abort/i);
+      expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("opened without the request, requests no preview", async () => {
+    await drawn(<SettingsScreen />);
+    const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+    await waitFor(() => expect(plugins.querySelector('input[type="file"]')).not.toBeNull(), LOAD);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(plugins.querySelector("[data-plugin-problem]")).toBeNull();
   });
 });

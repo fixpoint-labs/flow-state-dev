@@ -4,7 +4,7 @@
 // guarded flow's actions and routes are stood in here; the real ones are admin.test.ts's, and a real
 // browser's against `teammates start` is the goal check's.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createElement } from "react";
+import { StrictMode, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListedPlugin } from "../src/admin/contract";
 import type { AppSettings } from "../src/react/index";
@@ -19,16 +19,32 @@ let routeAnswer: (url: string) => Response = () => new Response("{}", { status: 
 
 vi.mock("@flow-state-dev/react", async (original) => {
   const actual = await original<typeof import("@flow-state-dev/react")>();
+  const React = await import("react");
   return {
     ...actual,
-    useAction: ({ action }: { action: string }) => ({
+    // As the real hook does, an unmount (StrictMode's included) aborts every execution still waiting on its result.
+    useAction: ({ action }: { action: string }) => {
+      const live = React.useRef(new Set<{ aborted: boolean }>());
+      React.useEffect(() => {
+        const waiting = live.current;
+        return () => {
+          for (const execution of waiting) execution.aborted = true;
+          waiting.clear();
+        };
+      }, []);
+      return {
       execute: async (input: unknown) => {
+        const execution = { aborted: false };
+        live.current.add(execution);
         ran.push({ action, input });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (execution.aborted) throw new Error("This operation was aborted");
         const answer = typeof answers[action] === "function" ? (answers[action] as (input: unknown) => unknown)(input) : answers[action];
         if (answer instanceof Error) return { status: "failed", error: { message: answer.message } };
         return { status: "completed", output: answer ?? { ok: true } };
       },
-    }),
+      };
+    },
     useFlowContext: () => ({
       baseUrl: "/base",
       fetcher: async (url: string, init?: RequestInit) => {
@@ -266,6 +282,30 @@ describe("PluginManager", () => {
     const picked = vi.spyOn(input, "click");
     fireEvent.click(screen.getByRole("button", { name: "Choose a plugin pack" }));
     expect(picked).toHaveBeenCalled();
+  });
+
+  // Another window (the desktop's drop) stages a pack and opens this screen on it: the screen previews
+  // what is staged and offers it behind the same one Approve, so nothing installs without the operator.
+  it("opened at a preview, shows what is staged as the batch's install and runs nothing more", async () => {
+    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["plugin.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin.tgz", replaces: {} } };
+    const { container } = render(createElement(PluginManager, { settings: settings(), openPreview: true }));
+    await vi.waitFor(() => expect(container.querySelector('[data-plugin-approval] [data-plugin="dropped"] [data-hash]')?.getAttribute("data-hash")).toBe("h-dropped"));
+    expect(ran).toEqual([{ action: "previewPlugin", input: {} }]);
+  });
+
+  // Teammates renders under StrictMode: its remount aborts the first preview's wait, so the remounted effect must ask again.
+  it("opened at a preview under StrictMode, still shows the staged install and no problem", async () => {
+    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["plugin.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin.tgz", replaces: {} } };
+    const { container } = render(createElement(StrictMode, null, createElement(PluginManager, { settings: settings(), openPreview: true })));
+    await vi.waitFor(() => expect(container.querySelector('[data-plugin-approval] [data-plugin="dropped"] [data-hash]')?.getAttribute("data-hash")).toBe("h-dropped"));
+    expect(container.querySelector("[data-plugin-problem]")).toBeNull();
+  });
+
+  it("opened at a preview with nothing staged, says why and offers no approval", async () => {
+    answers = { previewPlugin: { ok: false, reason: "Nothing is staged." } };
+    const { container } = render(createElement(PluginManager, { settings: settings(), openPreview: true }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("Nothing is staged."));
+    expect(container.querySelector("[data-plugin-approval]")).toBeNull();
   });
 
   it("offers no install on a folder nobody trusted, and still lists its plugins", () => {
