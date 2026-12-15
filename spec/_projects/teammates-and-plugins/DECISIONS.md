@@ -105,8 +105,10 @@ asking for anything but a changed command setting.
 *Amended 2026-12-15, as FIX-3165 wrapped: `~/.flow-state/.env` is no longer a key location.*
 
 `~/.flow-state/` is the personal layer: settings, plugins, workers and trust. It never holds keys.
-Keys live only in the install folder's `.flow-state/.env`, shared by every app run from that
-install; the launch environment and `--dotenv` override it, for servers and CI. Outside a project
+The install's key file is its `.flow-state/.env`, shared by every app run from that install. Keys
+are read in this order, highest first: the launch environment, `--dotenv`, the install's trusted
+`.flow-state/.env`, then fsdev's trusted `.env.local` walk-up. The first two are for servers and
+CI. Outside a project
 an app opens its own default folder (`~/Teammates` for Teammates), and that folder is the install.
 A key left in `~/.flow-state/.env` is not read and not migrated; start-up and `doctor` name the
 file and where keys go now.

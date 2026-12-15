@@ -26,7 +26,8 @@ declare a slot beside `slot.*`; make a plugin an npm package for anything but na
 `.agents/` or `.claude/` in the foundation rather than through a plugin; add config shared across
 apps before a second app exists; read anything from an untrusted folder but its `settings.json`, or
 record trust as a side effect of anything but the person's confirmation ([PD-6](DECISIONS.md#pd-6));
-read or write a model key anywhere but the install's `.flow-state/.env` (the launch environment and
-`--dotenv` override it), and never in a person's or principal's directory, `~/.flow-state/` included
-([PD-7](DECISIONS.md#pd-7)); or put
+read a model key from anywhere but, highest first, the launch environment, `--dotenv`, the install's
+trusted `.flow-state/.env` and fsdev's trusted `.env.local` walk-up, or write one anywhere but the
+install's `.flow-state/.env`; and never read or write one in a person's or principal's directory,
+`~/.flow-state/` included ([PD-7](DECISIONS.md#pd-7)); or put
 an OS-specific step (`/proc`, a shell-only command, a macOS-only path) in code the desktop app runs.
