@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-One call is the owner's and open (D0). Three are this issue's to sign. The walk, the trust record
+The owner decided D0 (plugins). Three are this issue's to sign. The walk, the trust record
 and the plugin enable are FIX-3171's, FIX-3165's and FIX-3173's; this spec adds one manifest field
 to them and reopens none.
 
@@ -10,8 +10,8 @@ to them and reopens none.
 
 ```mermaid
 flowchart TD
-  I["FIX-3174"] --> D0["D0 · plugins, pending the owner"]
-  D0 -.->|"alternative · desktop users can't opt in"| X0["kits an app author compiles in"]
+  I["FIX-3174"] --> D0["D0 · plugins, the owner's pick"]
+  D0 -.->|"rejected · desktop users can't opt in"| X0["kits an app author compiles in"]
   I --> D1["D1 · a changed file turns the plugin off"]
   D1 -.->|"rejected · the ship gate refuses it"| X1["trust once, re-accepted"]
   I --> D2["D2 · claude-skills reads skills only"]
@@ -23,11 +23,11 @@ flowchart TD
 Solid edges are what you sign. Dashed edges lost, and the label says why.
 
 <a name="d0"></a>
-## D0 · Plugins or kits (pending the owner's pick, asked on #6489)
+## D0 · Plugins, not kits (the owner's pick, 2026-12-15)
 
-**Record:** pending. Drafted as **(a) plugins**. The alternative, **(b) kits** (`kits: [workforce(), agentsSkills()]`), lets only an app author turn them on at build time, adds a per-kit hash beside `plugins` in `trust.json`, and needs the project spec's PD-1 and its "never in the foundation, only through a plugin" rule amended. Plugins is recommended because PD-1 says something that declares no points is a plugin, a Teammates desktop user can enable a plugin but can't edit app code, and the plugin enable already binds by hash with no second record.
+**Record:** decided by the owner on 2026-12-15, asked on #6489: **(a) plugins**. The rejected alternative, **(b) kits** (`kits: [workforce(), agentsSkills()]`), lets only an app author turn them on at build time, adds a per-kit hash beside `plugins` in `trust.json`, and needs the project spec's PD-1 and its "never in the foundation, only through a plugin" rule amended. Plugins won because PD-1 says something that declares no points is a plugin, a Teammates desktop user can enable a plugin but can't edit app code, and the plugin enable already binds by hash with no second record.
 
-**What (b) could do that (a) can't:** read these folders in every folder an app opens with no per-folder enable, and ship without FIX-3227's Turn on. **Would change my mind:** the owner wants an app to read them by default.
+**What (b) would have done that (a) can't:** read these folders in every folder an app opens with no per-folder enable, and ship without FIX-3227's Turn on.
 
 **PD-1's "carries a kit in `kit/`" does not apply.** A `kit/` declares slots, hooks and conventions, never where the walk reads. So the working-root read is a `plugin.json` field the gate reads (`workingRoot`), and neither plugin carries a `kit/`. The foundation names `.agents/skills/`, `.claude/skills/`
 and `AGENTS.md` only as the gate's allow-list of what `workingRoot` may read; it reads none of

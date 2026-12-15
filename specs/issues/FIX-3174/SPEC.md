@@ -2,8 +2,8 @@
 
 **Spec** · [Decisions](DECISIONS.md)
 
-**Drafted as plugins, pending the owner's pick** ([D0](DECISIONS.md#d0)): the project spec's PD-1 says these are plugins; the
-first draft shipped them as kits. Recommended: plugins.
+**Plugins, the owner's pick** ([D0](DECISIONS.md#d0)): the project spec's PD-1 says these are plugins; the
+first draft shipped them as kits.
 
 ## What's supported
 
@@ -115,7 +115,7 @@ Only the named prefixes are listed (`.agents/skills/`, `AGENTS.md`, `.claude/ski
 | The Settings plugin list (FIX-3214) and FIX-3227's Plugins screen | **Free:** listed with the gate's reason; FIX-3227's Turn on re-shows and enables |
 | `assembleRoster` joins a worker's skills by its own root | **Extends:** a plugin that hires no worker lends its org skills to every worker ([decided](DECISIONS.md#library-skills)) |
 | Workforce's readers (`read-skill.ts`, `read-document.ts`) | **Builds on:** no new reader |
-| [FIX-3166 decided-3174](../../epics/FIX-3166/DECISIONS.md#decided-3174) | **Amended, pending D0:** plugins, not kits |
+| [FIX-3166 decided-3174](../../epics/FIX-3166/DECISIONS.md#decided-3174) | **Amended:** plugins, not kits |
 
 Searched `fillFromFiles`, `readTree`, `hashFiles`, `enablePlugin`, `treeOutcome`, `assembleRoster` in `packages/`: one more field on the one manifest, read by the one gate.
 
@@ -135,14 +135,12 @@ Searched `fillFromFiles`, `readTree`, `hashFiles`, `enablePlugin`, `treeOutcome`
 
 ## Sign off
 
-**[D0](DECISIONS.md#d0) · Plugins or kits.** Asked of the owner on #6489; this draft is (a) plugins. If wrong: desktop users never get these folders, or the project spec says the opposite.
-
 **[The goal](#the-goal-and-how-well-know-its-met):** the folders reach every worker, bound to what the operator enabled. If wrong: trust-once risk ships, or the copy stays.
 
 1. **[D1](DECISIONS.md#d1) · A changed file turns the plugin off until enabled again.** If wrong: workers lose skills after most pulls.
 2. **[D2](DECISIONS.md#d2) · `claude-skills` reads `.claude/skills/` only.** If wrong: Claude Code users wait for subagents.
 3. **[D3](DECISIONS.md#d3) · `AGENTS.md` is an org reference.** If wrong: workers skip it.
 
-**Open: D0.** **Depends on** FIX-3227's Turn on for re-enabling without a terminal; until it lands, re-enabling is `add` on a terminal.
+**Open: none.** **Depends on** FIX-3227's Turn on for re-enabling without a terminal; until it lands, re-enabling is `add` on a terminal.
 
 Feature · `engine` + `app` + `workforce` · medium · no epic (left [FIX-3166](../../epics/FIX-3166/SPEC.md))
