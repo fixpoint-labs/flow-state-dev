@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **asks for a change to Teammates** (a teammate with a tool, a hook, a tab) | Chief of Staff starts a coding task against their project, or they write a plugin by hand, pack it and upload it | Chief of Staff hands it to Plugin Builder. It writes the plugin, then links them to the Plugins screen, where the change waits |
-| **reads the change before Apply** | Sees file names and a hash, for an upload | Sees every file's lines, against the installed plugin of that name when there is one. A bundle Teammates built is folded and marked so ([D3](DECISIONS.md#d3)) |
+| **reads the change before Apply** | Sees file names and a hash, for an upload | For a plugin Plugin Builder wrote, sees every file's lines, against the installed plugin of that name when there is one. A bundle Teammates built is folded and marked so. An upload or a git plugin still shows names and a hash ([D3](DECISIONS.md#d3)) |
 | **asks for a second change to the same plugin** | n/a | Sees only the lines that changed, and Applies again |
 | **asks it to change a plugin a friend sent** | n/a | Gets a copy under a new name. The friend's plugin stays as it is |
 | **doesn't want it** | n/a | Turns it off in Settings, as a Teammates setting ([D2](DECISIONS.md#d2)) |
@@ -74,8 +74,8 @@ The new pieces sit before Apply. Apply, the restart and the put-back are FIX-322
 
 **Docs:** update the Teammates starter page (`apps/docs/docs/catalog/starters/teammates.md`):
 Plugin Builder in *What you get*, and "ask for it" in *Change it*. Add one paragraph to the
-*Plugins* page FIX-3173's changeset publishes: the approve view diffs against the installed
-plugin. No new page; written at release from this issue's changeset, which carries the epic's
+*Plugins* page FIX-3173's changeset publishes: the approve view diffs a plugin Plugin Builder
+wrote against the installed one. No new page; written at release from this issue's changeset, which carries the epic's
 shared story.
 
 ## How a request reaches the running app
@@ -107,7 +107,7 @@ and the start refuses a `config` that disagrees with the kit it loads.
 |---|---|
 | Ways to put a tree in front of the operator: `stageUpload`, `stageGit` (the preview slot), `turnOn`'s show. Searched `stage`, `preview`, `addPlugin`, `PLUGINS_DIR` across `packages/` | **Extends.** A third source for the same slot, a local draft. This is the third way to stage, one slot, one Apply |
 | Ways to write plugin files: none in the app. `pack` rewrites `plugin.json`; #6297's kit tools are closed | **Quarried** from #6297: its confined file tools, minus `applyKits` and its chat-turn gate ([ER-4](../../epics/FIX-3167/DECISIONS.md#who-owns-what)) |
-| `PluginApproval` and the preview answer (FIX-3227, ER-8) | **Extends.** Each file's lines, against a base |
+| `PluginApproval` and the preview answer (FIX-3227, ER-8) | **Extends.** Each file's lines, against a base, for a draft source. Uploads and git keep names and a hash |
 | `scratchDiff` (`workspace`) | **Builds on** for the diff |
 | `bundleEntry` | **Builds on**, confined. `packPlugin`'s `buildKit` is not used: it imports the bundle |
 | `pluginKits` (the start's plugin load) | **Extends.** Refuses a `config` that disagrees with the kit ([epic D2](../../epics/FIX-3167/DECISIONS.md#d2)) |
@@ -120,7 +120,7 @@ and the start refuses a `config` that disagrees with the kit it loads.
 | Plugin Builder, its capability and three skills | A coding task; a hire | A coding task makes a branch and a PR; a hire has no code. Composed from a worker, `createHostPlace` and skill folders |
 | A draft folder per plugin, under `data/` | The preview slot | The slot holds one tree and is swept each start; a draft lasts across turns |
 | A draft as a stage source | `plugins` · `stageUpload` | A parameter on the stage step; Apply is unchanged |
-| A base in the preview | `plugins` · `inspectPluginTree` | One more field on the one view |
+| A base in the preview | `plugins` · `inspectPluginTree` | One more field on the one view, set for a draft source |
 | The start's `config` check | `pluginKits` | Closes the gap hand-written `config` opens |
 | `HostPlace.remove` | `workspace` · `createHostPlace` | #6297's, confined by the same `within()` |
 | The `pluginBuilder` setting | `teammates` kit `config` | One field |
@@ -129,7 +129,7 @@ and the start refuses a `config` that disagrees with the kit it loads.
 |---|---|
 | **Removes** | No code. The pack-and-upload step for a plugin you asked for |
 | **Adds** | A worker whose output runs with the operator's rights after one Apply. A third stage source on one slot. Permanent by design |
-| **Leaves** | `pack` still bundles whatever resolves, outside the plugin too; the builder's build is confined, `pack`'s is not (FIX-3262). The CLI's `add` lists names, not lines. FIX-3225's import gap |
+| **Leaves** | `pack` still bundles whatever resolves, outside the plugin too; the builder's build is confined, `pack`'s is not (FIX-3262). An upload or git plugin still shows names, not lines (FIX-3263); so does the CLI's `add`. FIX-3225's import gap |
 
 **Net: up, by one worker and its skills, a draft source and a base,** with one Apply.
 
@@ -145,9 +145,9 @@ If wrong: a second apply path by the next plugin source.
    you approve there, not in the conversation.** If wrong: one more page between asking and Apply.
 2. **[D2](DECISIONS.md#d2) · A built-in teammate, off by a setting, not a plugin you turn off.**
    If wrong: it can't update apart from Teammates.
-3. **[D3](DECISIONS.md#d3) · You read code for every staged plugin; a bundle Teammates built is
-   folded.** If wrong: a long page for a large pack.
+3. **[D3](DECISIONS.md#d3) · You read code for a plugin Plugin Builder wrote; uploads and git keep
+   names and a hash for now (FIX-3263).** If wrong: a large or foreign pack approved unread.
 
-**Open: none.** D1 is the one to weigh. The containment fork stays the epic's.
+**Open: none.** D1 and D3 are the ones to weigh. The containment fork stays the epic's.
 
 Feature · `app` (host, admin, react) + `teammates` + `workspace` · large · epic [FIX-3167](../../epics/FIX-3167/SPEC.md)

@@ -13,8 +13,8 @@ flowchart TD
   D1 -.->|"rejected"| X1["an approve card in the conversation · a second place to approve"]
   I --> D2["D2 · a built-in teammate · off by a setting"]
   D2 -.->|"rejected"| X2["a plugin that ships enabled · a hash nobody approved"]
-  I --> D3["D3 · code for every staged plugin · a built bundle folded"]
-  D3 -.->|"rejected"| X3["file names only · the approver reads no code"]
+  I --> D3["D3 · code for the builder's plugins · uploads and git keep names"]
+  D3 -.->|"rejected"| X3["code for every staged plugin · every source's preview rebuilt here"]
 ```
 
 Solid edges are what you sign. Dashed edges lost, and the label says why.
@@ -51,19 +51,21 @@ It comes down to the hash: a shipped plugin is enabled without anyone approving 
 **What would change my mind:** a need to update the builder between Teammates releases.
 
 <a name="d3"></a>
-## D3 · You read code for every staged plugin; a bundle Teammates built is folded
+## D3 · You read code for a plugin Plugin Builder wrote; uploads and git keep names and a hash
 
 | | |
 |---|---|
-| **Instead of** | File names and a hash, as uploads show today, with the diff only for the builder's drafts |
-| **Because** | One view (ER-8): an install is a diff with no base, an update a diff against the installed plugin of that name. A bundle Teammates built in the slot, from the source shown, adds nothing to read. A bundle a pack brought is what runs, so it is shown as code |
-| **Locks in** | Every approver reads lines, uploads and git included. A bundle is marked "built here" only when the host built it |
+| **Instead of** | Every file's lines for every staged plugin, uploads, git and packs included |
+| **Because** | The goal is asking Teammates to change itself, and ER-8 has this issue *add the base* to FIX-3227's view, not rebuild it. A line-level view for `source=draft` only, with the base and a host-built bundle folded and marked "built here", meets that goal. Code for every source widens the approve surface for uploads and git in the same issue as the worker: large view work, with no request behind it yet |
+| **The case for the alternative** | One view and one fidelity (ER-8): an install is a diff with no base, an update a diff against the installed plugin. Today an operator approves an upload that runs with their rights having read only its names. That stays true until FIX-3263 |
+| **Locks in** | Only a builder draft shows lines. Uploads, git and packs show names and a hash, as today. A bundle is marked "built here" only when the host built it. The view reads the base and lines through one path, so FIX-3263 widens a source, not the view |
 
-![D3 trade-off: code for every staged plugin with a built bundle folded, chosen, beside file names only; decided by what an approver can read before code runs](figures/d3-read-code.svg)
+![D3 trade-off: code for the builder's plugins with uploads and git keeping names, recommended, beside every file's lines for all sources; decided by this issue's size](figures/d3-read-code.svg)
 
-It comes down to what you read before code runs: names alone show nothing.
+It comes down to this issue's size: one diff source, not every source's preview rebuilt.
 
-**What would change my mind:** packs so large that the page is unusable. Then cap the text, keep the counts.
+**What would change my mind:** large or foreign packs installed without anyone reading them. Then
+read code for every source (FIX-3263), capping the text and keeping the counts.
 
 ## Decided, not asked
 
@@ -102,6 +104,15 @@ It comes down to what you read before code runs: names alone show nothing.
 | The builder reads the last failed start | Not asked for. The operator says what failed |
 | Confine `pack`'s build too | Wider than this issue: FIX-3262 |
 
+## Notes from review
+
+Below the bar; inputs for the implementer, not instructions.
+
+- **Lazy patch load** ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937413860)): "preview should follow FIX-3227's `RunChanges` lazy pattern (`MAX_PATCH_CHARS`, per-file load)—not eager full-file bodies in one action response—or large packs will dominate memory and leg `b:edit` can pass on truncated UI." Also from the review body: `b:edit` goal assertions on hunk structure, not truncated DOM text.
+- **One stage-local-tree path** ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937413855)): "`stageUpload` / `stageGit` / draft should share one internal stage-local-tree path. [...] the risk is implementers adding a fourth preview folder or a builder-only Apply."
+- **One primitive in `plugin-changes.ts`** ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937413837)): "Implementation should stay a single primitive in `plugin-changes.ts` (copy tree → slot → confined `bundleEntry`), not a parallel stage subsystem."
+- **From the review body** ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#pullrequestreview-6360906494)): "extend `PluginApproval` + workspace `scratchDiff`/`countLines` with lazy patches and existing workspace caps—don't add a second diff UI or second Apply route." "skip esbuild when slot already matches draft hash." "optional collapse of `plugin-review` skill overlap with host-enforced rules."
+
 ## Analysis
 
 2026-12-15 · watermark 2026-12-14 (the epic's last amendment) · **Right approach, with changes.**
@@ -122,5 +133,9 @@ Run inline (no sub-agent tool in this session).
 
 - **Draft** — a built-in worker that writes a draft, stages it into FIX-3227's slot and hands off
   to the Plugins screen, with a diff against the installed plugin and a confined build.
+- **Review round 1** — D3 narrowed to line-level code for builder drafts only; uploads and git keep
+  names and a hash, deferred to FIX-3263. Because ER-8 has this issue add the base, and code for
+  every source bundled large view work with the worker
+  ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937413820)).
 
 **Open: none.** The containment fork is the epic's.

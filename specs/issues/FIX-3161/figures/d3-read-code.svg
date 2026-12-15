@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D3, what you read before you Apply a plugin. Chosen: every file&#x27;s lines for every staged plugin, as a diff against the installed plugin of that name, with a bundle Teammates built folded and marked built here. Instead of: file names and a hash, as uploads show today. It comes down to the first row, what you read before code runs: the code, where the other shows names only. A bundle Teammates built adds nothing to read. The price: a long page for a large pack. Locks in: every approver reads lines. Flips if packs are too large for the page."
+<svg viewBox="0 0 940 420" role="img" aria-label="D3, what you read before you Apply a plugin. Recommended: code, as a diff against the installed plugin of that name, for a plugin Plugin Builder wrote, with a bundle Teammates built folded and marked built here; uploads and git keep file names and a hash. Instead of: every file&#x27;s lines for every staged plugin. It comes down to the first row, this issue&#x27;s size: one diff source, where the other rebuilds the preview for every source. The price: an upload or git plugin is still approved without reading its code, deferred to FIX-3263. Locks in: only a plugin Plugin Builder wrote shows lines. Flips if large or foreign packs are installed unread."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -41,62 +41,62 @@
 
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
-    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Every file&#x27;s lines, all sources</text>
+    <text class="t-tag c-code" x="228" y="93">RECOMMENDED</text>
+    <text class="t-h c-code" x="228" y="112">Code for the builder&#x27;s plugins</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">File names, as uploads show</text>
+    <text class="t-h c-lost" x="592" y="112">Every file&#x27;s lines, all sources</text>
   </g>
 
   <g id="row-decides">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">BEFORE CODE</text>
-    <text class="t-lbl" x="32" y="169">RUNS</text>
+    <text class="t-lbl" x="32" y="156">THIS ISSUE&#x27;S</text>
+    <text class="t-lbl" x="32" y="169">SIZE</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">The code, as a diff</text>
-    <text class="t-s" x="248" y="179">against the installed plugin of that name</text>
+    <text class="t-b" x="248" y="161">One diff source, the draft</text>
+    <text class="t-s" x="248" y="179">upload and git stay as FIX-3227 built them</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Names and a hash</text>
-    <text class="t-s" x="612" y="179">nothing that says what it does</text>
+    <text class="t-b" x="612" y="161">Every source&#x27;s preview rebuilt</text>
+    <text class="t-s" x="612" y="179">large view work bundled with the builder</text>
   </g>
 
   <g id="row-2">
-    <text class="t-lbl" x="32" y="222">A BUNDLE</text>
-    <text class="t-lbl" x="32" y="235">TEAMMATES BUILT</text>
-    <text class="mark plus" x="228" y="224">+</text>
-    <text class="t-b" x="248" y="223">Folded, marked built here</text>
-    <text class="t-s" x="248" y="241">built from the source shown above</text>
-    <text class="mark tie" x="592" y="224">=</text>
-    <text class="t-b" x="612" y="223">A name</text>
-    <text class="t-s" x="612" y="241">no different</text>
+    <text class="t-lbl" x="32" y="222">AN UPLOAD</text>
+    <text class="t-lbl" x="32" y="235">OR GIT PLUGIN</text>
+    <text class="mark minus" x="228" y="224">−</text>
+    <text class="t-b" x="248" y="223">Names and a hash, as today</text>
+    <text class="t-s" x="248" y="241">no code read before it runs (FIX-3263)</text>
+    <text class="mark plus" x="592" y="224">+</text>
+    <text class="t-b" x="612" y="223">Its code, as a diff</text>
+    <text class="t-s" x="612" y="241">the same view for every source</text>
     <line class="row" x1="16" y1="256" x2="924" y2="256"/>
   </g>
 
   <g id="row-3">
-    <text class="t-lbl" x="32" y="280">PAGE</text>
-    <text class="t-lbl" x="32" y="293">LENGTH</text>
-    <text class="mark minus" x="228" y="282">−</text>
-    <text class="t-b" x="248" y="281">Long for a large pack</text>
-    <text class="t-s" x="248" y="299">text is capped; counts stay</text>
-    <text class="mark plus" x="592" y="282">+</text>
-    <text class="t-b" x="612" y="281">Short</text>
-    <text class="t-s" x="612" y="299">one line per file</text>
+    <text class="t-lbl" x="32" y="280">A BUNDLE</text>
+    <text class="t-lbl" x="32" y="293">TEAMMATES BUILT</text>
+    <text class="mark tie" x="228" y="282">=</text>
+    <text class="t-b" x="248" y="281">Folded, marked built here</text>
+    <text class="t-s" x="248" y="299">a bundle Teammates built, from the source shown</text>
+    <text class="mark tie" x="592" y="282">=</text>
+    <text class="t-b" x="612" y="281">Folded, the same</text>
+    <text class="t-s" x="612" y="299">a pack&#x27;s own bundle shown as code</text>
     <line class="row" x1="16" y1="314" x2="924" y2="314"/>
   </g>
 
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">Every approver reads lines, packs and git too</text>
+    <text class="t-b" x="32" y="371">Only a plugin Plugin Builder wrote shows lines</text>
     <text class="t-s" x="32" y="389">built here appears only when the host built it</text>
   </g>
 
   <g id="flips-if">
     <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="351">FLIPS IF</text>
-    <text class="t-b" x="494" y="371">Packs too large for the page</text>
-    <text class="t-s" x="494" y="389">then cap the text and keep the counts</text>
+    <text class="t-b" x="494" y="371">Large or foreign packs installed unread</text>
+    <text class="t-s" x="494" y="389">then read code for every source (FIX-3263)</text>
   </g>
 </svg>
