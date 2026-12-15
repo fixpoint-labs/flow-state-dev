@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { willNavigate } from "../src/navigation";
-import { isPack, packName, packOfDrop, packPath, packsInArgv } from "../src/packs";
+import { isPack, packName, packOfDrop, packPath, packsInArgv, picked } from "../src/packs";
 
 /** A filesystem where every path is a regular file: the name and the address decide. */
 const aFile = vi.fn(() => ({ isFile: () => true }));
@@ -19,7 +19,9 @@ describe("a pack the OS hands the app", () => {
 
   it("is a pack only by its name, whichever way it came: macOS's open-file is checked as argv is", () => {
     expect(isPack("/Users/u/Downloads/standup-0.1.0.fsd-plugin")).toBe(true);
-    expect(isPack("/Users/u/Downloads/STANDUP-0.1.0.FSD-PLUGIN")).toBe(true);
+    // The kit's check is case-sensitive, so this one is too: a file the kit would refuse is never offered.
+    expect(isPack("/Users/u/Downloads/STANDUP-0.1.0.FSD-PLUGIN")).toBe(false);
+    expect(isPack("/Users/u/Downloads/standup-0.1.0.Fsd-Plugin")).toBe(false);
     expect(isPack("/Users/u/Documents/notes.txt")).toBe(false);
     expect(isPack("/Users/u/Downloads/archive.tgz")).toBe(false);
   });
@@ -110,5 +112,13 @@ describe("a navigation in the window", () => {
     willNavigate(away, "https://example.com/", calls);
     expect(away.preventDefault).toHaveBeenCalledTimes(1);
     expect(calls.outside).toHaveBeenCalledWith("https://example.com/");
+  });
+});
+
+describe("a file chosen in Install Plugin…", () => {
+  it("is opened when it is a pack, and otherwise the person is told why, never nothing", () => {
+    expect(picked("/home/u/standup-0.1.0.fsd-plugin", aFile)).toEqual({ pack: "/home/u/standup-0.1.0.fsd-plugin" });
+    expect(picked("/home/u/notes.tgz", aFile)).toEqual({ refusal: "notes.tgz isn't a plugin pack." });
+    expect(picked("/home/u/x.fsd-plugin", vi.fn(() => ({ isFile: () => false })))).toEqual({ refusal: "x.fsd-plugin isn't a plugin pack." });
   });
 });

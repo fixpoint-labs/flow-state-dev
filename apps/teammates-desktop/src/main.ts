@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { GOAL_CONTROL } from "./control.ts";
 import { DEFAULT_FOLDER } from "./default-folder.ts";
 import { willNavigate } from "./navigation.ts";
-import { PACK_EXTENSION, packName, packPath, packsInArgv } from "./packs.ts";
+import { PACK_EXTENSION, packName, packPath, packsInArgv, picked } from "./packs.ts";
 import { platformDecisions } from "./platform.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
 import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
@@ -264,8 +264,12 @@ function sendPacks(): void {
 }
 
 async function pickPack(): Promise<void> {
-  const picked = await dialog.showOpenDialog({ title: "Install a plugin", properties: ["openFile"], filters: [{ name: "Plugin pack", extensions: [PACK_EXTENSION.split(".").pop()!] }] });
-  for (const path of picked.filePaths) openPack(path);
+  const chosen = await dialog.showOpenDialog({ title: "Install a plugin", properties: ["openFile"], filters: [{ name: "Plugin pack", extensions: [PACK_EXTENSION.slice(1)] }] });
+  for (const path of chosen.filePaths) {
+    const pick = picked(path);
+    if ("pack" in pick) openPack(pick.pack);
+    else void dialog.showMessageBox({ type: "warning", message: pick.refusal });
+  }
 }
 
 // --- First run -------------------------------------------------------------------------------------

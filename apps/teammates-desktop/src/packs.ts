@@ -14,8 +14,8 @@ type Stat = (path: string) => { isFile(): boolean };
 /** A pack's file name ends in this, the app kit's one pack extension (what `pack` writes). */
 export const PACK_EXTENSION = PLUGIN_PACK_EXTENSION;
 
-/** Whether `path` names a pack, by its file name alone; {@link packPath} is the whole check. */
-export const isPack = (path: string) => path.toLowerCase().endsWith(PACK_EXTENSION);
+/** Whether `path` names a pack, by its file name alone, case and all as the kit checks it; {@link packPath} is the whole check. */
+export const isPack = (path: string) => path.endsWith(PACK_EXTENSION);
 
 /**
  * The one door every pack comes through (argv, macOS's `open-file`, a drop, the picker): `path`
@@ -30,6 +30,12 @@ export function packPath(path: string, stat: Stat = statSync): string | undefine
   } catch {
     return undefined;
   }
+}
+
+/** A file the person chose in Install Plugin…: the pack to open, or what to tell them instead. */
+export function picked(path: string, stat: Stat = statSync): { readonly pack: string } | { readonly refusal: string } {
+  const pack = packPath(path, stat);
+  return pack === undefined ? { refusal: `${packName(path)} isn't a plugin pack.` } : { pack };
 }
 
 /** The packs among a process's arguments. */
