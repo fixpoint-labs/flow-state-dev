@@ -25,7 +25,7 @@ Solid edges are what you sign. Dashed edges lost, and the label says why.
 <a name="d0"></a>
 ## D0 · Plugins, not kits (the owner's pick, 2026-12-15)
 
-**Record:** decided by the owner on 2026-12-15, asked on #6489: **(a) plugins**. The rejected alternative, **(b) kits** (`kits: [workforce(), agentsSkills()]`), lets only an app author turn them on at build time, adds a per-kit hash beside `plugins` in `trust.json`, and needs the project spec's PD-1 and its "never in the foundation, only through a plugin" rule amended. Plugins won because PD-1 says something that declares no points is a plugin, a Teammates desktop user can enable a plugin but can't edit app code, and the plugin enable already binds by hash with no second record.
+**Record:** decided by the owner, who picked "Plugins (project spec)" on a decision card in the FIX-3174 project thread at 2026-12-15 19:27Z (the question raised on #6489): **(a) plugins**. The rejected alternative, **(b) kits** (`kits: [workforce(), agentsSkills()]`), lets only an app author turn them on at build time, adds a per-kit hash beside `plugins` in `trust.json`, and needs the project spec's PD-1 and its "never in the foundation, only through a plugin" rule amended. Plugins won because PD-1 says something that declares no points is a plugin, a Teammates desktop user can enable a plugin but can't edit app code, and the plugin enable already binds by hash with no second record.
 
 **What (b) would have done that (a) can't:** read these folders in every folder an app opens with no per-folder enable, and ship without FIX-3227's Turn on.
 
