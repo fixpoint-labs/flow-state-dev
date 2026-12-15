@@ -1,0 +1,30 @@
+// FIX-3156 slice 2: which opened or dropped files are plugin packs, read once for every OS (macOS's
+// open-file, argv and a second instance elsewhere, a drop onto the window), and that only a pack's
+// name, never its path, goes on to the page.
+import { describe, expect, it } from "vitest";
+import { packName, packOfDrop, packsInArgv } from "../src/packs";
+
+describe("a pack the OS hands the app", () => {
+  it("is a file whose name ends in the pack extension", () => {
+    expect(packsInArgv(["/Applications/Teammates.app/Contents/MacOS/Teammates", "--flag", "/home/u/standup-0.1.0.fsd-plugin.tgz", "/home/u/notes.tgz"])).toEqual(["/home/u/standup-0.1.0.fsd-plugin.tgz"]);
+    expect(packsInArgv(["C:\\Program Files\\Teammates\\Teammates.exe", "C:\\Users\\u\\Downloads\\standup-0.1.0.fsd-plugin.tgz"])).toEqual(["C:\\Users\\u\\Downloads\\standup-0.1.0.fsd-plugin.tgz"]);
+  });
+
+  it("is named to the page by its file name only", () => {
+    expect(packName("/home/u/Downloads/standup-0.1.0.fsd-plugin.tgz")).toBe("standup-0.1.0.fsd-plugin.tgz");
+    expect(packName("C:\\Users\\u\\standup-0.1.0.fsd-plugin.tgz")).toBe("standup-0.1.0.fsd-plugin.tgz");
+  });
+});
+
+describe("a file dropped onto the window", () => {
+  it("is a pack when the window would navigate to a pack file", () => {
+    expect(packOfDrop("file:///home/u/standup-0.1.0.fsd-plugin.tgz")).toBe("/home/u/standup-0.1.0.fsd-plugin.tgz");
+    expect(packOfDrop("file:///C:/Users/u/my%20pack-0.1.0.fsd-plugin.tgz")).toMatch(/my pack-0\.1\.0\.fsd-plugin\.tgz$/);
+  });
+
+  it("is nothing for any other navigation", () => {
+    expect(packOfDrop("file:///home/u/notes.tgz")).toBeUndefined();
+    expect(packOfDrop("http://127.0.0.1:4100/standup-0.1.0.fsd-plugin.tgz")).toBeUndefined();
+    expect(packOfDrop("not a url")).toBeUndefined();
+  });
+});

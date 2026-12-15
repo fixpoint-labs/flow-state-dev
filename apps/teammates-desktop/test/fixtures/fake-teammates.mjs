@@ -20,7 +20,7 @@ if (process.argv[2] === "init") {
     const port = server.address().port;
     const url = plan === "ready-elsewhere" ? `http://example.com:${port}/` : plan === "ready-other-port" ? `http://127.0.0.1:${port + 1}/` : `http://127.0.0.1:${port}/`;
     if (plan === "exit-early") process.exit(4);
-    send({ event: "ready", port, url });
+    send({ event: "ready", port, url, ...(process.env.FAKE_SECRET === undefined ? {} : { startSecret: process.env.FAKE_SECRET }) });
     if (plan === "restart") setTimeout(() => send({ event: "restarting" }), 50);
   });
   // The restart parent stops when its launcher closes the channel; `ignore-close` doesn't.

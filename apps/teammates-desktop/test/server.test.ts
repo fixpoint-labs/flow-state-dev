@@ -64,6 +64,16 @@ describe("starting Teammates", () => {
     });
   }
 
+  it("hands main the start secret beside the ready state, never in it: the app's own pages are sent the state", async () => {
+    const secrets: Array<string | undefined> = [];
+    const states: ServerState[] = [];
+    const env = { ...process.env, FAKE_PLAN: "ready", FAKE_LOG: join(dir, "log"), FAKE_SECRET: "s3cret" };
+    running = await startServer({ node: process.execPath, command: FAKE, folder: join(dir, "team"), env: launchEnv(env, [], delimiter), onChange: (state, secret) => (states.push(state), secrets.push(secret)) });
+    await until(() => states.some((state) => state.status === "ready"));
+    expect(secrets[states.findIndex((state) => state.status === "ready")]).toBe("s3cret");
+    expect(JSON.stringify(states)).not.toContain("s3cret");
+  });
+
   it("leaves the page when `start` reports a restart", async () => {
     const states = await start("restart");
     await until(() => states.at(-1)?.status === "restarting");

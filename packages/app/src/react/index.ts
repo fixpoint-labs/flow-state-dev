@@ -14,7 +14,9 @@
  * host's sign-in carries, for a screen that offers Sign out. The guarded flow's
  * names (restart and the plugin changes), the upload and export routes, and
  * `withStartSecret`, the fetch the page's one client takes so every admin
- * request carries the start secret `start` opened the page with.
+ * request carries the start secret `start` opened the page with. And
+ * `APP_DESKTOP_BRIDGE`, where a desktop app hands the page a pack opened or
+ * dropped on it.
  */
 export { UiSlot, UiFill, useUiSlot, UiRenderers, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
@@ -37,6 +39,8 @@ export {
   APP_PLUGIN_EXPORT_PATH,
   APP_START_SECRET_HEADER,
   APP_START_SECRET_PARAM,
+  APP_DESKTOP_BRIDGE,
+  type DesktopBridge,
   type KeysAnswer,
   type ListedKey,
   type SaveAnswer,
