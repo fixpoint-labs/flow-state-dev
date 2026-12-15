@@ -66,7 +66,6 @@ import { messageLimitsOf } from "./message-limits";
 import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, workerMessagesResources } from "./message-log";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
-import { sendQuestionToFiler } from "./midway-question";
 import { wakeHeldWait } from "./wait-for-reply";
 
 /** What the entry takes: the message's id, and nothing a sender could shape. */
@@ -365,8 +364,7 @@ export function messageReceivedEntry(options: {
   const entry = { inputSchema: messageReceivedInputSchema, block, concurrency: AFTER_REPLY_CONCURRENCY };
   const mark: ReceivedMark = {
     ...(options.hears === undefined ? {} : { hears: options.hears }),
-    runsTurn: options.turn !== undefined,
-    tellMidwayQuestion: (ctx, row, holds) => sendQuestionToFiler(ctx, { installation: options.installation, flowKind: options.flowKind }, row, holds)
+    runsTurn: options.turn !== undefined
   };
   (entry as Record<symbol, unknown>)[RECEIVED_MARK] = mark;
   return entry;

@@ -60,6 +60,22 @@ export function walkBlockGraph(roots: readonly BlockDefinition[]): BlockDefiniti
     // `childBlocks` by `buildBlock`.
     queue.push(...(block.childBlocks ?? []));
     queue.push(...staticTools(block));
+    queue.push(...carriedHookBlocks(block.declaredResources));
   }
   return [...seen];
+}
+
+// FIX-3143 D1.
+/**
+ * The hook blocks the collections in `resources` carry
+ * (`DefinedResourceCollection.__hookBlocks`). A collection is written from
+ * any block that declares it, so the one place every writer shares is the
+ * declaration: a flow that declares the collection places its hook blocks.
+ * Each has no placing block, so only a kit's fills reach it.
+ */
+export function carriedHookBlocks(resources: Readonly<Record<string, unknown>> | undefined): readonly BlockDefinition[] {
+  if (resources === undefined) return [];
+  return Object.values(resources).flatMap(
+    (resource) => (resource as { readonly __hookBlocks?: readonly BlockDefinition[] } | undefined)?.__hookBlocks ?? []
+  );
 }

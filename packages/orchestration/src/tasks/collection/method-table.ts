@@ -845,9 +845,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     ...(delivery !== undefined ? { filerOf: (row: Task) => delivery.hooks.filerOf(row) } : {}),
-    ...(delivery?.hooks.tellMidwayQuestions !== undefined
-      ? { tellMidwayQuestions: (row: Task) => delivery.hooks.tellMidwayQuestions!(row) }
-      : {}),
 
     async markWait(id, slot) {
       // One compare-and-set write: of two requests that read the slot free, one takes it.

@@ -518,8 +518,6 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * rows out from.
    */
   filerOf?(row: Task): string | undefined;
-  /** Tell the filer of `row` its open midway questions through the ledger's `onMidwayQuestion`. */
-  tellMidwayQuestions?(row: Task): Promise<void>;
   /**
    * Take the row's wait slot in one conditional write, so of two requests that read it free one
    * wins. A lapsed slot, or a live one this request holds, is taken over; the same gate replayed

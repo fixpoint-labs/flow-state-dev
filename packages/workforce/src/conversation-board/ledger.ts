@@ -41,7 +41,9 @@ import {
 } from "@flow-state-dev/orchestration/tasks";
 import {
   hasFrozenLedgerAssignee,
+  midwayQuestionAskedHook,
   taskLedgerResources,
+  taskUndeliverableHook,
   withoutNoticeMarkers,
 } from "@flow-state-dev/orchestration/internal";
 import { FILED_HOP, FILED_MARKER, FILED_PROJECT, FILED_SERVER_FIELDS, OPERATOR_LINKS, PIECE_OF, SPLIT_MARKER } from "./board-entries";
@@ -121,7 +123,11 @@ export const conversationLedger = Object.assign(
     scope: "session",
     // Each ending reaches the session that filed it (FIX-2078): orchestration
     // records the notice in the ending's write and delivers it.
-    delivery: conversationDelivery(CONVERSATION_LEDGER_ID),
+    delivery: conversationDelivery(),
+    // A failure no conversation hears, and a task's midway question, raised by
+    // orchestration from any block that writes the ledger; Workforce fills both
+    // on `installation.session()` (FIX-3143).
+    carries: [taskUndeliverableHook, midwayQuestionAskedHook],
     settings: CONVERSATION_BOARD_SETTINGS,
     // The tasks a task's session filed are cancelled with its failure, retry
     // or cancel (FIX-2080 D2).

@@ -27,7 +27,9 @@
  * The caller moves the pass's wake there, or clears it ({@link settlePassWake}).
  *
  * A debt still outstanding past the host's maximum age (`maxDebtAgeMs`,
- * counted from its due time) ends: a notice is settled undeliverable, a marker
+ * counted from its due time) ends: a notice is settled undeliverable (handed to
+ * the board's `onUndeliverable`, then raised as `orchestration.taskUndeliverable`
+ * on a ledger that carries it, naming this board), a marker
  * is cleared, a lapsed wait slot is no longer looked at (counted from its
  * lapse), and it is logged. So every wake clears.
  */
@@ -56,6 +58,7 @@ import {
   type TaskNotice
 } from "./task-notice";
 import { TASK_SETTLED_ENTRY, undeliverableRecord, type DeclaredDelivery } from "./delivery";
+import { raiseLedgerPoint, taskSettledValue, taskUndeliverableHook } from "./points";
 
 /** The default most a debt may stay outstanding past its due time, when the host names none: 24 hours. */
 const DEFAULT_MAX_DEBT_AGE_MS = 86_400_000;
@@ -165,6 +168,14 @@ export async function payBoardDebts(
         log("a notice past the maximum debt age was settled undeliverable", { taskId: row.id, ending: notice.ending });
         await ref.patchMetadata(row.id, { ...clearNotice(notice), ...undeliverableRecord(notice, detail, now) });
         await options.onUndeliverable?.(ctx, row, notice, detail);
+        const session = ref.session ?? ctx.session.identity.id;
+        await raiseLedgerPoint(
+          ctx,
+          ref.collectionId,
+          taskUndeliverableHook,
+          taskSettledValue({ notice, task: row, boardId: ref.collectionId, session }),
+          [ref.collectionId, row.id, String(notice.attempt), notice.ending]
+        );
         continue;
       }
       // Sent again lately: that copy is taken to be on its way.

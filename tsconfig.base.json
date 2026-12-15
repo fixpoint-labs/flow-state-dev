@@ -30,6 +30,7 @@
       "@flow-state-dev/core/items": ["./packages/core/src/items/index.ts"],
       "@flow-state-dev/core/models": ["./packages/core/src/models/index.ts"],
       "@flow-state-dev/core/helpers": ["./packages/core/src/helpers/index.ts"],
+      "@flow-state-dev/core/hooks": ["./packages/core/src/hooks/index.ts"],
       "@flow-state-dev/engine": ["./packages/engine/src/index.ts"],
       "@flow-state-dev/engine/host": ["./packages/engine/src/host.ts"],
       "@flow-state-dev/engine/internal": ["./packages/engine/src/internal.ts"],
