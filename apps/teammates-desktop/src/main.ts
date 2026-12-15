@@ -23,7 +23,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { GOAL_CONTROL } from "./control.ts";
 import { DEFAULT_FOLDER } from "./default-folder.ts";
-import { PACK_EXTENSION, packName, packOfDrop, packsInArgv } from "./packs.ts";
+import { isPack, PACK_EXTENSION, packName, packOfDrop, packsInArgv } from "./packs.ts";
 import { platformDecisions } from "./platform.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
 import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
@@ -89,7 +89,7 @@ const packs: string[] = [];
 // A pack opened from the OS: macOS hands it here (before the app is ready, too), the others in argv.
 app.on("open-file", (event, path) => {
   event.preventDefault();
-  openPack(path);
+  if (isPack(path)) openPack(path);
 });
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -271,8 +271,8 @@ function sendPacks(): void {
 }
 
 async function pickPack(): Promise<void> {
-  const picked = await dialog.showOpenDialog({ title: "Install a plugin", properties: ["openFile", "multiSelections"], filters: [{ name: "Plugin pack", extensions: [PACK_EXTENSION.split(".").pop()!] }] });
-  for (const path of picked.filePaths) if (packOfDrop(pathToFileURL(path).href) !== undefined) openPack(path);
+  const picked = await dialog.showOpenDialog({ title: "Install a plugin", properties: ["openFile"], filters: [{ name: "Plugin pack", extensions: [PACK_EXTENSION.split(".").pop()!] }] });
+  for (const path of picked.filePaths) if (isPack(path)) openPack(path);
 }
 
 // --- First run -------------------------------------------------------------------------------------

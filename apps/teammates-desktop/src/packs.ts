@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
 // TODO(FIX-3156 D3): becomes `.fsd-plugin` with the app kit's rename.
 export const PACK_EXTENSION = ".fsd-plugin.tgz";
 
-const isPack = (path: string) => path.toLowerCase().endsWith(PACK_EXTENSION);
+/** Whether `path` names a pack, by its file name: the one check every way a file arrives goes through. */
+export const isPack = (path: string) => path.toLowerCase().endsWith(PACK_EXTENSION);
 
 /** The packs among a process's arguments. */
 export function packsInArgv(argv: readonly string[]): string[] {

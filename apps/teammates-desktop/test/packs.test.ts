@@ -2,12 +2,19 @@
 // open-file, argv and a second instance elsewhere, a drop onto the window), and that only a pack's
 // name, never its path, goes on to the page.
 import { describe, expect, it } from "vitest";
-import { packName, packOfDrop, packsInArgv } from "../src/packs";
+import { isPack, packName, packOfDrop, packsInArgv } from "../src/packs";
 
 describe("a pack the OS hands the app", () => {
   it("is a file whose name ends in the pack extension", () => {
     expect(packsInArgv(["/Applications/Teammates.app/Contents/MacOS/Teammates", "--flag", "/home/u/standup-0.1.0.fsd-plugin.tgz", "/home/u/notes.tgz"])).toEqual(["/home/u/standup-0.1.0.fsd-plugin.tgz"]);
     expect(packsInArgv(["C:\\Program Files\\Teammates\\Teammates.exe", "C:\\Users\\u\\Downloads\\standup-0.1.0.fsd-plugin.tgz"])).toEqual(["C:\\Users\\u\\Downloads\\standup-0.1.0.fsd-plugin.tgz"]);
+  });
+
+  it("is a pack only by its name, whichever way it came: macOS's open-file is checked as argv is", () => {
+    expect(isPack("/Users/u/Downloads/standup-0.1.0.fsd-plugin.tgz")).toBe(true);
+    expect(isPack("/Users/u/Downloads/STANDUP-0.1.0.FSD-PLUGIN.TGZ")).toBe(true);
+    expect(isPack("/Users/u/Documents/notes.txt")).toBe(false);
+    expect(isPack("/Users/u/Downloads/archive.tgz")).toBe(false);
   });
 
   it("is named to the page by its file name only", () => {
