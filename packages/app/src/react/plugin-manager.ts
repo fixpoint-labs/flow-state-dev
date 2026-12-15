@@ -148,20 +148,26 @@ function useGuarded<O>(action: string): (input: unknown) => Promise<O> {
 
 /**
  * Why a git address isn't sent, or `undefined` to send it: the server keeps an action's input, so the
- * page sends no credential (`https://user:token@…`), and no `scheme://` address that doesn't parse,
- * since one can still hold a token. An ssh address's user (`git@…`, `ssh://git@…`) is no credential.
+ * page fails closed on anything that could hold a credential. It refuses whitespace and invisible
+ * characters, a `scheme://` address that doesn't parse or carries a password or a non-ssh user, and,
+ * without `://`, a user part holding `:` or `/` (`https:/user:token@…`, `user:token@host:path`).
+ * An ssh address's user (`git@…`, `ssh://git@…`) is no credential.
  */
 function unsendableGit(git: string): string | undefined {
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(git)) return undefined;
+  const unusable = "This isn't a usable git address. Check it and try again: the server keeps what is sent.";
+  const credential = "This git address carries a credential. Remove it: the server keeps what is sent, and fetches with this machine's own git login.";
+  if (/[\s\p{Cc}\p{Cf}]/u.test(git)) return unusable;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(git)) {
+    const at = git.lastIndexOf("@");
+    return at !== -1 && /[:/]/.test(git.slice(0, at)) ? credential : undefined;
+  }
   let url: URL;
   try {
     url = new URL(git);
   } catch {
-    return "This isn't a usable git address. Check it and try again: the server keeps what is sent.";
+    return unusable;
   }
-  if (url.password !== "" || (url.protocol !== "ssh:" && url.username !== "")) {
-    return "This git address carries a credential. Remove it: the server keeps what is sent, and fetches with this machine's own git login.";
-  }
+  if (url.password !== "" || (url.protocol !== "ssh:" && url.username !== "")) return credential;
   return undefined;
 }
 

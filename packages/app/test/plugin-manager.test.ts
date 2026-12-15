@@ -220,6 +220,21 @@ describe("PluginManager", () => {
     expect(ran).toEqual([]);
   });
 
+  // A token in any other spelling still reaches the store, and git hands it to ssh: the check fails closed.
+  it.each([
+    ["a one-slash scheme", "https:/someone:ghp_token@example.test/g.git", "credential"],
+    ["an scp user holding a colon", "someone:ghp_token@example.test:g.git", "credential"],
+    ["a port that doesn't parse", "https://someone:ghp_token@example.test:99999/g.git", "isn't a usable git address"],
+    ["a leading byte-order mark", "\uFEFFhttps://someone:ghp_token@example.test/g.git", "credential"],
+    ["an invisible character inside it", "https\u200B://someone:ghp_token@example.test/g.git", "isn't a usable git address"],
+  ])("refuses %s before sending it", async (_, git, problem) => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ canStageGit: true }) }));
+    fireEvent.change(container.querySelector('input[name="git"]')!, { target: { value: git } });
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain(problem));
+    expect(ran).toEqual([]);
+  });
+
   it("when every change is made but the restart fails, says the changes are saved and a restart applies them", async () => {
     const onRestart = vi.fn(async () => {
       throw new Error("the new server never answered");
