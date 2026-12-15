@@ -14,7 +14,9 @@
  * host's sign-in carries, for a screen that offers Sign out. The guarded flow's
  * names (restart and the plugin changes), the upload and export routes, and
  * `withStartSecret`, the fetch the page's one client takes so every admin
- * request carries the start secret `start` opened the page with.
+ * request carries the start secret `start` opened the page with. `PluginManager` is the
+ * Plugins screen over `useAppSettings`' list, and `PluginApproval` the one view a batch of plugin
+ * changes is approved in.
  */
 export { UiSlot, UiFill, useUiSlot, UiRenderers, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
@@ -46,4 +48,5 @@ export {
   type TurnOnAnswer,
 } from "../admin/contract";
 export { withStartSecret, readStartSecret } from "./start-secret";
+export { PluginManager, PluginApproval, type PluginManagerProps, type PluginApprovalProps, type PluginChange, type PluginChangeFile } from "./plugin-manager";
 export { signInMeta } from "../sign-in-meta";

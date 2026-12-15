@@ -42,6 +42,10 @@ export interface AppSettings {
   readonly lastFailure: LastFailureAnswer | null;
   /** Where the folder's settings are saved, built by the server; `undefined` until the first read lands. */
   readonly folderSettingsFile: string | undefined;
+  /** Whether a git address may be staged here: the server is this machine's own. `false` until the first read lands. */
+  readonly canStageGit: boolean;
+  /** Whether the folder is trusted, so a plugin installs into it. `false` until the first read lands. */
+  readonly folderTrusted: boolean;
   /** Why the last read failed (the caller isn't the operator, say). */
   readonly failure: string | undefined;
   /** Read again now. */
@@ -58,6 +62,8 @@ export function useAppSettings(): AppSettings {
     changed: value?.changed ?? false,
     lastFailure: value?.lastFailure ?? null,
     folderSettingsFile: value?.folderSettingsFile,
+    canStageGit: value?.canStageGit ?? false,
+    folderTrusted: value?.folderTrusted ?? false,
     failure: read.stale ? (read.failure?.message ?? "The settings didn't load.") : undefined,
     refresh: read.refresh,
   };

@@ -1,0 +1,370 @@
+// FIX-3227 (ER-8): the Plugins screen and the one approve view.
+/**
+ * The Plugins screen: each plugin `useAppSettings` lists, what can be done
+ * with it, and a pack upload (and, where the server is this machine's own, a
+ * git address) that stages a plugin for preview. Nothing changes on a click:
+ * each change joins a batch the operator sees in {@link PluginApproval}, and
+ * approving it makes the batch's changes through the app kit's guarded admin
+ * flow (at most one Apply, named by the hash its preview showed), then asks
+ * the app for one restart, which applies them. Export downloads a plugin's
+ * enabled tree as it is.
+ */
+import { createElement, useRef, useState, type ReactNode } from "react";
+import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { useAction, useFlowContext } from "@flow-state-dev/react";
+import {
+  APP_ADMIN_GUARDED_FLOW,
+  APP_PLUGIN_APPLY,
+  APP_PLUGIN_OFF,
+  APP_PLUGIN_ON,
+  APP_PLUGIN_PREVIEW,
+  APP_PLUGIN_EXPORT_PATH,
+  APP_PLUGIN_REMOVE,
+  APP_PLUGIN_STAGE,
+  APP_PLUGIN_UPLOAD_PATH,
+  type ListedPlugin,
+  type PreviewAnswer,
+  type TurnOnAnswer,
+} from "../admin/contract";
+import type { AppSettings } from "./plugin-settings";
+
+/**
+ * One file a plugin change brings in: `RunChanges`' file shape. `added` and `removed` are its
+ * line counts, `null` when not counted: an install's preview lists its files, not their lines.
+ */
+export type PluginChangeFile = { readonly path: string; readonly added: number | null; readonly removed: number | null };
+
+/** Which plugin a change is to. */
+type Named = { readonly scope: ListedPlugin["scope"]; readonly name: string };
+
+/**
+ * One change in a batch: an install of the staged tree (Apply, by the hash its preview showed);
+ * turning a plugin on (by the hash its tree showed); turning one off; removing one.
+ */
+export type PluginChange =
+  | (Named & { readonly kind: "install"; readonly version: string; readonly hash: string; readonly source: string; readonly replaces?: string; readonly files: readonly PluginChangeFile[] })
+  | (Named & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
+  | (Named & { readonly kind: "off" | "remove" });
+
+/** Props for {@link PluginApproval}. */
+export interface PluginApprovalProps {
+  /** The batch, in the order its changes are made. */
+  readonly changes: readonly PluginChange[];
+  /** The changes are being made: Approve and Discard wait. */
+  readonly busy?: boolean;
+  /** Why the last approval stopped. */
+  readonly problem?: string;
+  /** Whether approving also restarts: the button says so. */
+  readonly restarts?: boolean;
+  readonly onApprove: () => void;
+  readonly onDiscard: () => void;
+}
+
+/** What a change does, as a heading. */
+function changeTitle(change: PluginChange): string {
+  if (change.kind === "install") return `Install ${change.name} ${change.version} (${change.scope})`;
+  if (change.kind === "on") return `Turn on ${change.name} (${change.scope})`;
+  if (change.kind === "off") return `Turn off ${change.name} (${change.scope}): its files stay`;
+  return `Remove ${change.name} (${change.scope}): its files are deleted`;
+}
+
+/** One file's line: its path, what happens to it, and its line counts when counted. */
+function fileLine(file: PluginChangeFile, kind: PluginChange["kind"]): ReactNode {
+  const counts = file.added === null || file.removed === null ? "" : ` +${file.added} −${file.removed}`;
+  const label = kind === "install" ? "added" : "in tree";
+  const dataChange = kind === "install" ? "added" : "in-tree";
+  return createElement("li", { key: file.path, "data-file": file.path, "data-change": dataChange }, `${file.path} (${label}${counts})`);
+}
+
+/**
+ * The one view a plugin batch is approved in: each change, and for a tree it enables, the tree's
+ * hash, what it replaces, where it came from and every file in it, which an install adds. Plugin
+ * code runs with the operator's rights after the restart, so the view says so.
+ */
+export function PluginApproval({ changes, busy = false, problem, restarts = false, onApprove, onDiscard }: PluginApprovalProps): ReactNode {
+  const runsCode = changes.some((change) => change.kind === "install" || change.kind === "on");
+  return createElement(
+    "div",
+    { "data-plugin-approval": "", role: "region", "aria-label": "Changes to approve" },
+    ...changes.map((change) =>
+      createElement(
+        "section",
+        { key: `${change.kind}:${change.scope}/${change.name}`, "data-change-kind": change.kind, "data-plugin": change.name },
+        createElement("h4", null, changeTitle(change)),
+        change.kind === "install" || change.kind === "on"
+          ? createElement(
+              "div",
+              null,
+              createElement("p", { "data-hash": change.hash }, `Tree hash ${change.hash}`),
+              change.kind === "install" && change.replaces !== undefined ? createElement("p", { "data-replaces": change.replaces }, `Replaces the tree enabled at ${change.replaces}`) : null,
+              change.kind === "install" ? createElement("p", null, `From ${change.source}`) : null,
+              createElement("ul", null, ...change.files.map((file) => fileLine(file, change.kind))),
+            )
+          : null,
+      ),
+    ),
+    runsCode ? createElement("p", { role: "note" }, "A plugin's code runs on this machine, with your rights, from the next start.") : null,
+    problem === undefined ? null : createElement("p", { role: "alert", "data-approval-problem": "" }, problem),
+    createElement("button", { type: "button", "data-approve": "", disabled: busy, onClick: onApprove }, busy ? "Applying…" : restarts ? "Approve and restart" : "Approve"),
+    createElement("button", { type: "button", disabled: busy, onClick: onDiscard }, "Discard"),
+  );
+}
+
+/** Props for {@link PluginManager}. */
+export interface PluginManagerProps {
+  /** What `useAppSettings()` read: the plugin list, and whether git and an install are offered. */
+  readonly settings: AppSettings;
+  /**
+   * The app's restart, as `SettingsStatus` takes it: an approved batch ends with it. It resolves
+   * once the new server answers, or rejects with why not. Without it, the screen says a restart
+   * applies the batch.
+   */
+  readonly onRestart?: () => Promise<void>;
+}
+
+/** What a plugin's row offers: one of these, by where the start puts it. */
+type Offer = "Turn off" | "Turn on" | "Remove" | "Export";
+
+/**
+ * What each plugin's row offers: an enabled one, off, remove and export; an enabled one whose files
+ * don't read (`unreadable`), off and remove; any other, on and remove; an untrusted one, nothing.
+ */
+function offers(listed: ListedPlugin): readonly Offer[] {
+  if (listed.state === "untrusted") return [];
+  if (listed.state === "ready") return ["Turn off", "Remove", "Export"];
+  if (listed.state === "unreadable") return ["Turn off", "Remove"];
+  return ["Turn on", "Remove"];
+}
+
+/** A guarded action, as one call that answers its output or throws its reason. */
+function useGuarded<O>(action: string): (input: unknown) => Promise<O> {
+  const { execute } = useAction({ flowKind: APP_ADMIN_GUARDED_FLOW, action, result: true });
+  return async (input) => {
+    const result = await execute(input, oneOffSessionId());
+    if (result.status !== "completed") throw new Error(result.error?.message ?? `${action} ended ${result.status}.`);
+    return result.output as O;
+  };
+}
+
+/**
+ * Why a git address isn't sent, or `undefined` to send it: the server keeps an action's input, so the
+ * page fails closed on anything that could hold a credential. It refuses whitespace and invisible
+ * characters, a `scheme://` address that doesn't parse or carries a password or a non-ssh user, and,
+ * without `://`, a user part holding `:` or `/` (`https:/user:token@…`, `user:token@host:path`).
+ * An ssh address's user (`git@…`, `ssh://git@…`) is no credential.
+ */
+function unsendableGit(git: string): string | undefined {
+  const unusable = "This isn't a usable git address. Check it and try again: the server keeps what is sent.";
+  const credential = "This git address carries a credential. Remove it: the server keeps what is sent, and fetches with this machine's own git login.";
+  if (/[\s\p{Cc}\p{Cf}]/u.test(git)) return unusable;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(git)) {
+    const at = git.lastIndexOf("@");
+    return at !== -1 && /[:/]/.test(git.slice(0, at)) ? credential : undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(git);
+  } catch {
+    return unusable;
+  }
+  if (url.password !== "" || (url.protocol !== "ssh:" && url.username !== "")) return credential;
+  return undefined;
+}
+
+/** A route's refusal, in the words its body gives. */
+async function refusal(response: Response, what: string): Promise<Error> {
+  const body = (await response.json().catch(() => undefined)) as { message?: unknown; error?: { message?: unknown } } | undefined;
+  const message = typeof body?.message === "string" ? body.message : typeof body?.error?.message === "string" ? body.error.message : undefined;
+  return new Error(message ?? `${what} failed (${response.status}).`);
+}
+
+/** The Plugins screen, over the plugin list `useAppSettings` already reads. */
+export function PluginManager({ settings, onRestart }: PluginManagerProps): ReactNode {
+  const { baseUrl = "", fetcher = (input, init) => fetch(input, init) } = useFlowContext();
+  const route = (path: string) => `${baseUrl.replace(/\/+$/, "")}${path}`;
+  const preview = useGuarded<PreviewAnswer>(APP_PLUGIN_PREVIEW);
+  const apply = useGuarded(APP_PLUGIN_APPLY);
+  const turnOn = useGuarded<TurnOnAnswer>(APP_PLUGIN_ON);
+  const turnOff = useGuarded(APP_PLUGIN_OFF);
+  const remove = useGuarded(APP_PLUGIN_REMOVE);
+  const stage = useGuarded(APP_PLUGIN_STAGE);
+  const [git, setGit] = useState("");
+  const [waiting, setWaiting] = useState(false);
+  const [batch, setBatch] = useState<readonly PluginChange[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const packInput = useRef<HTMLInputElement>(null);
+
+  /** Run `work` with the screen busy, its failure shown. */
+  const busyWhile = async (work: () => Promise<void>) => {
+    setProblem(undefined);
+    setBusy(true);
+    try {
+      await work();
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** The staged tree, previewed, as the batch's one install. */
+  const stagedInstall = async () => {
+    const shown = await preview({});
+    if (!shown.ok) throw new Error(shown.reason);
+    const install: PluginChange = {
+      kind: "install",
+      scope: "folder",
+      name: shown.name,
+      version: shown.version,
+      hash: shown.hash,
+      source: shown.source,
+      ...(shown.replaces.folder === undefined ? {} : { replaces: shown.replaces.folder }),
+      files: shown.files.map((path) => ({ path, added: null, removed: null })),
+    };
+    setBatch((before) => [...before.filter((change) => change.kind !== "install"), install]);
+  };
+
+  const upload = (file: File) =>
+    busyWhile(async () => {
+      const sent = await fetcher(`${route(APP_PLUGIN_UPLOAD_PATH)}?name=${encodeURIComponent(file.name)}`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: file,
+      });
+      if (!sent.ok) throw await refusal(sent, "The upload");
+      await stagedInstall();
+    });
+
+  const stageGit = (git: string) =>
+    busyWhile(async () => {
+      const unsendable = unsendableGit(git);
+      if (unsendable !== undefined) throw new Error(unsendable);
+      await stage({ git });
+      await stagedInstall();
+    });
+
+  /** Download `listed`'s enabled tree, under the file name the server gives it. */
+  const exportPlugin = (listed: ListedPlugin) =>
+    busyWhile(async () => {
+      const got = await fetcher(`${route(APP_PLUGIN_EXPORT_PATH)}?scope=${listed.scope}&name=${encodeURIComponent(listed.name)}`);
+      if (!got.ok) throw await refusal(got, "The export");
+      const named = /filename="([^"]+)"/.exec(got.headers.get("content-disposition") ?? "")?.[1];
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await got.blob());
+      link.download = named ?? `${listed.name}.fsd-plugin.tgz`;
+      link.click();
+      // The download has its own copy once clicked.
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    });
+
+  /** Add `change` to the batch, in place of any change already there for that plugin. */
+  const queue = (change: PluginChange) =>
+    setBatch((before) => [...before.filter((other) => other.kind === "install" || other.scope !== change.scope || other.name !== change.name), change]);
+
+  const offer = async (listed: ListedPlugin, label: Offer) => {
+    setProblem(undefined);
+    const named = { scope: listed.scope, name: listed.name };
+    if (label === "Turn off") return queue({ kind: "off", ...named });
+    if (label === "Remove") return queue({ kind: "remove", ...named });
+    if (label === "Export") return exportPlugin(listed);
+    return busyWhile(async () => {
+      // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
+      const shown = await turnOn(named);
+      queue({ kind: "on", ...named, hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) });
+    });
+  };
+
+  const approve = async () => {
+    setProblem(undefined);
+    setBusy(true);
+    let left = [...batch];
+    try {
+      while (left.length > 0) {
+        const change = left[0]!;
+        const named = { scope: change.scope, name: change.name };
+        if (change.kind === "install") await apply({ hash: change.hash, scope: change.scope });
+        else if (change.kind === "on") await turnOn({ ...named, hash: change.hash });
+        else if (change.kind === "off") await turnOff(named);
+        else await remove(named);
+        left = left.slice(1);
+      }
+      setBatch([]);
+      if (onRestart !== undefined) return await onRestart();
+      setWaiting(true);
+      settings.refresh();
+    } catch (error) {
+      setBatch(left);
+      // Every change made and only the restart failed: they are on disk, and the next restart applies them.
+      if (left.length === 0) {
+        setWaiting(true);
+        setProblem(`The changes are saved, but the restart failed: ${errorText(error)}. Restart the app to apply them.`);
+      } else setProblem(errorText(error));
+      // What was made is on disk now: the list shows it.
+      settings.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return createElement(
+    "section",
+    { "data-plugin-manager": "" },
+    (settings.plugins ?? []).length === 0
+      ? createElement("p", { "data-plugin-empty": "" }, "No plugins installed yet.")
+      : null,
+    createElement(
+      "ul",
+      null,
+      ...(settings.plugins ?? []).map((listed) =>
+        createElement(
+          "li",
+          { key: `${listed.scope}/${listed.name}`, "data-plugin-row": listed.name, "data-scope": listed.scope, "data-state": listed.state },
+          createElement("span", null, listed.name),
+          listed.problem === null ? null : createElement("span", null, listed.problem),
+          ...offers(listed).map((label) => createElement("button", { key: label, type: "button", disabled: busy, onClick: () => void offer(listed, label) }, label)),
+        ),
+      ),
+    ),
+    settings.folderTrusted
+      ? createElement(
+          "div",
+          { "data-plugin-install": "" },
+          // The browser's own file field reads as unstyled text, so a button opens the hidden one.
+          createElement("button", { type: "button", disabled: busy, onClick: () => packInput.current?.click() }, "Choose a plugin pack"),
+          createElement("input", {
+            ref: packInput,
+            type: "file",
+            hidden: true,
+            "aria-label": "Plugin pack",
+            accept: ".tgz,application/gzip",
+            disabled: busy,
+            onChange: (event: { currentTarget: HTMLInputElement }) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file !== undefined) void upload(file);
+            },
+          }),
+          settings.canStageGit
+            ? createElement(
+                "form",
+                {
+                  onSubmit: (event: { preventDefault(): void }) => {
+                    event.preventDefault();
+                    if (git.trim() !== "") void stageGit(git.trim());
+                  },
+                },
+                createElement("label", null, "Or a git address ", createElement("input", { name: "git", value: git, disabled: busy, placeholder: "https://… or git@…", onChange: (event: { currentTarget: HTMLInputElement }) => setGit(event.currentTarget.value) })),
+                createElement("button", { type: "submit", disabled: busy }, "Stage"),
+              )
+            : null,
+        )
+      : createElement("p", { role: "status" }, "This folder isn't trusted, so no plugin installs into it. Trust it with init first."),
+    waiting && batch.length === 0 ? createElement("p", { role: "status", "data-restart-needed": "" }, "Approved. The plugins change when this app next restarts.") : null,
+    batch.length === 0
+      ? problem === undefined
+        ? null
+        : createElement("p", { role: "alert", "data-plugin-problem": "" }, problem)
+      : createElement(PluginApproval, { changes: batch, busy, problem, restarts: onRestart !== undefined, onApprove: () => void approve(), onDiscard: () => setBatch([]) }),
+  );
+}

@@ -38,10 +38,24 @@ vi.mock("@flow-state-dev/engine/host", async (importOriginal) => {
   };
 });
 
+// The folder delete, still run, unless a test arms `rmFault` to fail the delete of a path ending in it.
+const rmFault = vi.hoisted(() => ({ endsWith: undefined as string | undefined }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    rm: vi.fn(async (...args: Parameters<typeof actual.rm>) => {
+      if (rmFault.endsWith !== undefined && String(args[0]).endsWith(rmFault.endsWith)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+      return actual.rm(...args);
+    }),
+  };
+});
+
 const box = useSandbox();
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   writeFault.when = undefined;
+  rmFault.endsWith = undefined;
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -122,7 +136,7 @@ async function open({ trusted = true, restart, dataRoot, workingRoot = box.root,
     const flow = client.flow(APP_ADMIN_FLOW);
     const guarded = client.flow(APP_ADMIN_GUARDED_FLOW);
     return {
-      plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null; folderSettingsFile: string; canStageGit: boolean },
+      plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null; folderSettingsFile: string; canStageGit: boolean; folderTrusted: boolean },
       keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }>; keyFile: string | null },
       send: async (action: string, input: unknown) => {
         const { id: sessionId } = await flow.createSession();
@@ -874,6 +888,39 @@ describe("plugins from the page", () => {
     const withToken = await as(OPERATOR).change("stagePlugin", { git: "https://someone:ghp_token@example.invalid/p.git" });
     expect(withToken.error?.message).toMatch(/password|credential/);
     expect(existsSync(stageSlot())).toBe(false);
+  });
+
+  // The page's restart waits for a server with nothing waiting: a plugin change must count, or it reloads on the old server.
+  it("says a restart is waiting once a plugin change is made, and not for a preview alone", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    await op.upload((await packed()).bytes);
+    const hash = (await op.change("previewPlugin", {})).output!.hash as string;
+    expect((await op.plugins()).changed).toBe(false);
+    await op.change("applyPlugin", { hash });
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
+  // Remove drops the enable, then deletes the folder: a delete that fails still leaves the next start without the plugin.
+  it("says a restart is waiting when a removal turned the plugin off but couldn't delete its folder", async () => {
+    const first = await open();
+    await first.as(OPERATOR).upload((await packed()).bytes);
+    await first.as(OPERATOR).change("applyPlugin", { hash: (await first.as(OPERATOR).change("previewPlugin", {})).output!.hash as string });
+    // A later start: nothing waits for a restart yet.
+    const op = (await open()).as(OPERATOR);
+    expect((await op.plugins()).changed).toBe(false);
+    rmFault.endsWith = join("plugins", "release-notes");
+    expect((await op.change("removePlugin", { scope: "folder", name: "release-notes" })).status).not.toBe("completed");
+    expect(await readEnables(folderScope())).toEqual({});
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
+  // Untrusted folders list plugins and offer no install: the page reads whether this one is trusted from the view.
+  it("says whether the folder is trusted, read per request, so the page offers an install only where Apply can land", async () => {
+    const { as } = await open({ trusted: false });
+    expect((await as(OPERATOR).plugins()).folderTrusted).toBe(false);
+    await grantTrust(box.root, []);
+    expect((await as(OPERATOR).plugins()).folderTrusted).toBe(true);
   });
 
   it("sweeps the slot a previous start left: each start begins with nothing staged", async () => {

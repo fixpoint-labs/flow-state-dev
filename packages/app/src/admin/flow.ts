@@ -36,7 +36,7 @@ import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
 import { resolveScopes, scopeFolderOf } from "../scopes";
 import { kitSettings } from "../settings";
 import { trustedOnlyValues } from "../trusted-only";
-import { resolveTrust } from "../trust";
+import { readEnables, resolveTrust } from "../trust";
 import type { ReadFrom, SettingsPrincipal, SettingsScope } from "../where";
 import { carriesStartSecret } from "./start-secret";
 import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, stageGit, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
@@ -267,6 +267,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
             lastFailure: options.dataRoot === undefined ? null : readLastFailure(options.dataRoot),
             folderSettingsFile: join(folderOf(from), SETTINGS_FILE),
             canStageGit: options.gitSources === true,
+            folderTrusted: from.trust.trusted,
           };
         },
       ),
@@ -299,6 +300,12 @@ function operatorAction<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(state: A
 function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
   const action = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, run: (input: z.infer<I>, from: ReadFrom) => Promise<z.infer<O>>) =>
     operatorAction(state, name, description, inputSchema, outputSchema, run);
+  /** Run a plugin change in its turn; once it has changed what the next start reads, a restart waits for it. */
+  const change = async <T>(run: () => Promise<T>, made: (out: T) => boolean = () => true): Promise<T> => {
+    const out = await state.pluginTurn(run);
+    if (made(out)) state.saved = true;
+    return out;
+  };
   return defineFlow({
     kind: APP_ADMIN_GUARDED_FLOW,
     authentication: { resolvePrincipal: (context) => guardResolver(state, options.startSecret, context) },
@@ -330,21 +337,32 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         "Install and enable the staged plugin, only while it still hashes to the hash its preview showed. A restart applies it.",
         z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder") }).strict(),
         appliedAnswer,
-        ({ hash, scope }, from) => state.pluginTurn(() => applyStage(from, options.principals ?? "single", hash, scope)),
+        ({ hash, scope }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope)),
       ),
       [APP_PLUGIN_ON]: action(
         "turn-plugin-on",
         "Turn an installed plugin on: without a hash, show its tree; with one, enable it only while it still hashes to that.",
         z.object({ scope: z.enum(["user", "folder"]), name: z.string().min(1), hash: z.string().min(1).optional() }).strict(),
         turnOnAnswer,
-        ({ scope, name, hash }, from) => state.pluginTurn(() => turnOn(from, options.principals ?? "single", scope, name, hash)),
+        ({ scope, name, hash }, from) => change(() => turnOn(from, options.principals ?? "single", scope, name, hash), (shown) => shown.enabled),
       ),
       [APP_PLUGIN_OFF]: action("turn-plugin-off", "Turn an installed plugin off: its enable is dropped, its files kept.", pluginNamed, z.object({ ok: z.literal(true) }), async ({ scope, name }, from) => {
-        await state.pluginTurn(() => turnOff(from, options.principals ?? "single", scope, name));
+        await change(() => turnOff(from, options.principals ?? "single", scope, name));
         return { ok: true as const };
       }),
       [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin: its enable is dropped, then its folder deleted.", pluginNamed, z.object({ ok: z.literal(true) }), async ({ scope, name }, from) => {
-        await state.pluginTurn(() => removePlugin(from, options.principals ?? "single", scope, name));
+        try {
+          await change(() => removePlugin(from, options.principals ?? "single", scope, name));
+        } catch (error) {
+          // The enable goes first: once it is gone, the next start runs without the plugin, whatever the delete did.
+          try {
+            const folder = scopeFolderOf(from, scope);
+            if (folder !== undefined && (await readEnables(folder))[name] === undefined) state.saved = true;
+          } catch {
+            // Keep the plugin-removal error as the one the caller sees.
+          }
+          throw error;
+        }
         return { ok: true as const };
       }),
     },
