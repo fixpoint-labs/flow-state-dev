@@ -7,7 +7,7 @@ import { pluginsAddress, restartRequest } from "../src/menu";
 
 describe("the menu's Plugins", () => {
   it("opens Settings at its Plugins section, on the page's own origin and place", () => {
-    expect(pluginsAddress("http://127.0.0.1:4100/?worker=teammates.chief-of-staff")).toBe("http://127.0.0.1:4100/?worker=teammates.chief-of-staff&screen=settings&plugins=open");
+    expect(pluginsAddress("http://127.0.0.1:4100/?worker=teammates.writer")).toBe("http://127.0.0.1:4100/?worker=teammates.writer&screen=settings&plugins=open");
   });
 });
 
