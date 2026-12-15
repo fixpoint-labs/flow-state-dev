@@ -34,8 +34,8 @@ const repo = join(root, "..", "..");
 const bundle = join(root, "build", "bundle");
 const cache = join(root, "build", "cache");
 const { platform, arch } = process;
-const row = platformDecisions(platform);
-const target = values.dir ? "dir" : row.packageTarget;
+const decisions = platformDecisions(platform);
+const target = values.dir ? "dir" : decisions.packageTarget;
 if (target === undefined) throw new Error(`The desktop app isn't packaged for ${platform} yet (FIX-3228).`);
 const step = (text: string) => console.log(`\n▸ ${text}`);
 
@@ -78,15 +78,15 @@ if (!values["reuse-bundle"]) {
   checkNodeArchive(readFileSync(archive), platform, arch);
   const unpacked = mkdtempSync(join(tmpdir(), "teammates-desktop-node-"));
   const top = name.replace(/\.tar\.gz$/, "");
-  execFileSync("tar", ["-xzf", archive, "-C", unpacked, `${top}/${row.bundledNode}`, `${top}/LICENSE`]);
-  mkdirSync(dirname(join(bundle, "node", row.bundledNode)), { recursive: true });
-  cpSync(join(unpacked, top, row.bundledNode), join(bundle, "node", row.bundledNode));
+  execFileSync("tar", ["-xzf", archive, "-C", unpacked, `${top}/${decisions.bundledNode}`, `${top}/LICENSE`]);
+  mkdirSync(dirname(join(bundle, "node", decisions.bundledNode)), { recursive: true });
+  cpSync(join(unpacked, top, decisions.bundledNode), join(bundle, "node", decisions.bundledNode));
   cpSync(join(unpacked, top, "LICENSE"), join(bundle, "node", "LICENSE"));
   rmSync(unpacked, { recursive: true, force: true });
 
   step("Checking the staging: the bundled Node runs the bundled Teammates");
   const command = join(teammates, "node_modules", "@flow-state-dev", "teammates", "bin", "teammates.mjs");
-  console.log(`  ${execFileSync(join(bundle, "node", row.bundledNode), [command, "--version"], { encoding: "utf8" }).trim()}`);
+  console.log(`  ${execFileSync(join(bundle, "node", decisions.bundledNode), [command, "--version"], { encoding: "utf8" }).trim()}`);
 }
 
 const version = (JSON.parse(readFileSync(join(bundle, "teammates", "node_modules", "@flow-state-dev", "teammates", "package.json"), "utf8")) as { version: string }).version;

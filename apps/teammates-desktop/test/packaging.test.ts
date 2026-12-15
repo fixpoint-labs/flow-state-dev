@@ -10,7 +10,7 @@ import { serverCommand } from "../src/server-command";
 const COMMAND_IN = (root: string) => `${root}/node_modules/@flow-state-dev/teammates/bin/teammates.mjs`;
 
 describe("the Node and command the server runs on", () => {
-  const base = { resources: "/Apps/Teammates.app/Contents/Resources", appRoot: "/src/apps/teammates-desktop", control: "", row: PLATFORMS.darwin };
+  const base = { resources: "/Apps/Teammates.app/Contents/Resources", appRoot: "/src/apps/teammates-desktop", control: "", decisions: PLATFORMS.darwin };
 
   it("is the Node packaged with the app, whatever PATH or the environment says", () => {
     expect(serverCommand({ ...base, packaged: true, env: { TEAMMATES_DESKTOP_NODE: "/usr/bin/node", PATH: "/usr/bin" } })).toEqual({

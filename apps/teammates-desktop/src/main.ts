@@ -45,7 +45,7 @@ const memoryFile = () => join(app.getPath("userData"), "desktop.json");
 const logFile = () => join(app.getPath("logs"), "teammates.log");
 
 /** The Node and `teammates` command the server runs on: the packaged app's own, or a checkout's. */
-const serverRun = () => serverCommand({ packaged: app.isPackaged, resources: process.resourcesPath, appRoot: APP_ROOT, control: GOAL_CONTROL, env: process.env, row: platform });
+const serverRun = () => serverCommand({ packaged: app.isPackaged, resources: process.resourcesPath, appRoot: APP_ROOT, control: GOAL_CONTROL, env: process.env, decisions: platform });
 
 /** The folder this app opened last, or `undefined` before the first run finished. */
 function rememberedFolder(): string | undefined {

@@ -23,11 +23,11 @@ export function serverCommand(at: {
   readonly appRoot: string;
   readonly control: string;
   readonly env: NodeJS.ProcessEnv;
-  readonly row: PlatformDecisions;
+  readonly decisions: PlatformDecisions;
 }): { node: string; command: string } {
   if (!at.packaged) return { node: at.env.TEAMMATES_DESKTOP_NODE ?? "node", command: commandIn(at.appRoot) };
   return {
-    node: at.control === "system-node" ? "node" : join(at.resources, "node", at.row.bundledNode),
+    node: at.control === "system-node" ? "node" : join(at.resources, "node", at.decisions.bundledNode),
     command: commandIn(join(at.resources, "teammates")),
   };
 }
