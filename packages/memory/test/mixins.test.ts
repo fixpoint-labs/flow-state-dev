@@ -191,10 +191,10 @@ describe('memory/mixins', () => {
     })
 
     it('createWorkingMemoryMixin() respects custom config', async () => {
-      const customCap = createWorkingMemoryMixin({ capacity: 2 })
+      const customMixin = createWorkingMemoryMixin({ capacity: 2 })
       const wmRef = createMockWmRef()
       const ctx = mockCtx({ wm: wmRef })
-      const fns = customCap.fns!(ctx as any)
+      const fns = customMixin.fns!(ctx as any)
 
       // Fill to capacity
       await fns.add({ content: 'A', importance: 0.3 })
@@ -228,10 +228,10 @@ describe('memory/mixins', () => {
     })
 
     it('org scope sets resource scope to org', () => {
-      const cap = createEpisodicMemoryMixin({ scope: 'org' })
-      expect(cap.resources).toBeDefined()
-      expect(cap.resources!.episodicMemory).toBeDefined()
-      expect((cap.resources!.episodicMemory as any).scope).toBe('org')
+      const mixin = createEpisodicMemoryMixin({ scope: 'org' })
+      expect(mixin.resources).toBeDefined()
+      expect(mixin.resources!.episodicMemory).toBeDefined()
+      expect((mixin.resources!.episodicMemory as any).scope).toBe('org')
     })
 
     it('fns returns bound helpers', () => {
@@ -332,10 +332,10 @@ describe('memory/mixins', () => {
     })
 
     it('org scope sets resource scope to org', () => {
-      const cap = createSemanticMemoryMixin({ scope: 'org' })
-      expect(cap.resources).toBeDefined()
-      expect(cap.resources!.semanticMemory).toBeDefined()
-      expect((cap.resources!.semanticMemory as any).scope).toBe('org')
+      const mixin = createSemanticMemoryMixin({ scope: 'org' })
+      expect(mixin.resources).toBeDefined()
+      expect(mixin.resources!.semanticMemory).toBeDefined()
+      expect((mixin.resources!.semanticMemory as any).scope).toBe('org')
     })
 
     it('fns returns bound helpers', () => {
@@ -617,10 +617,10 @@ describe('memory/mixins', () => {
 
   describe('config propagation', () => {
     it('createWorkingMemoryMixin passes capacity to helpers', async () => {
-      const cap = createWorkingMemoryMixin({ capacity: 3 })
+      const mixin = createWorkingMemoryMixin({ capacity: 3 })
       const wmRef = createMockWmRef()
       const ctx = mockCtx({ wm: wmRef })
-      const fns = cap.fns!(ctx as any)
+      const fns = mixin.fns!(ctx as any)
 
       // Fill to capacity
       await fns.add({ content: 'A', importance: 0.3 })
@@ -635,13 +635,13 @@ describe('memory/mixins', () => {
     })
 
     it('createEpisodicMemoryMixin respects scope and maxEpisodes', async () => {
-      const cap = createEpisodicMemoryMixin({
+      const mixin = createEpisodicMemoryMixin({
         scope: 'org',
         maxEpisodes: 2,
       })
 
-      expect(cap.resources).toBeDefined()
-      expect((cap.resources!.episodicMemory as any).scope).toBe('org')
+      expect(mixin.resources).toBeDefined()
+      expect((mixin.resources!.episodicMemory as any).scope).toBe('org')
 
       // Verify maxEpisodes by encoding 3 episodes
       const epRef = createMockEpRef()
@@ -653,7 +653,7 @@ describe('memory/mixins', () => {
           list: () => Object.values(refs),
         },
       }
-      const fns = cap.fns!(ctx as any)
+      const fns = mixin.fns!(ctx as any)
 
       await fns.encode({
         content: 'E1', occurredAtTurn: 1, significance: 0.5,
@@ -680,10 +680,10 @@ describe('memory/mixins', () => {
     })
 
     it('createSemanticMemoryMixin respects org scope', () => {
-      const cap = createSemanticMemoryMixin({ scope: 'org' })
-      expect(cap.resources).toBeDefined()
-      expect(cap.resources!.semanticMemory).toBeDefined()
-      expect((cap.resources!.semanticMemory as any).scope).toBe('org')
+      const mixin = createSemanticMemoryMixin({ scope: 'org' })
+      expect(mixin.resources).toBeDefined()
+      expect(mixin.resources!.semanticMemory).toBeDefined()
+      expect((mixin.resources!.semanticMemory as any).scope).toBe('org')
     })
   })
 
@@ -693,16 +693,16 @@ describe('memory/mixins', () => {
 
   describe('createMemoryMixin', () => {
     it('returns a defineMixin-branded object named "memory"', () => {
-      const cap = createMemoryMixin({ model: 'intent/utility', working: true })
-      expect(cap.__brand).toBe('Mixin')
-      expect(cap.name).toBe('memory')
+      const mixin = createMemoryMixin({ model: 'intent/utility', working: true })
+      expect(mixin.__brand).toBe('Mixin')
+      expect(mixin.name).toBe('memory')
     })
 
     it('sessionResources holds workingMemory + memorySystem; userResources empty for working-only', () => {
-      const cap = createMemoryMixin({ model: 'intent/utility', working: true })
-      expect(cap.sessionResources.workingMemory).toBeDefined()
-      expect(cap.sessionResources.memorySystem).toBeDefined()
-      expect(Object.keys(cap.userResources)).toHaveLength(0)
+      const mixin = createMemoryMixin({ model: 'intent/utility', working: true })
+      expect(mixin.sessionResources.workingMemory).toBeDefined()
+      expect(mixin.sessionResources.memorySystem).toBeDefined()
+      expect(Object.keys(mixin.userResources)).toHaveLength(0)
     })
 
     it('userResources gains a tier resource only when that tier is configured', () => {
@@ -744,7 +744,7 @@ describe('memory/mixins', () => {
     })
 
     it('attaches the SAME resource reference on userResources and the owning tier (FIX-435)', () => {
-      const cap = createMemoryMixin({
+      const mixin = createMemoryMixin({
         model: 'intent/utility',
         working: true,
         episodic: true,
@@ -753,28 +753,28 @@ describe('memory/mixins', () => {
       })
       // The resource the caller registers must be the exact reference the tier
       // mixin owns — divergent refs would conflict at mergeResourcesInto.
-      expect(cap.sessionResources.workingMemory)
-        .toBe(cap.tiers.working.resources!.workingMemory)
-      expect(cap.userResources.episodicMemory)
-        .toBe(cap.tiers.episodic!.resources!.episodicMemory)
-      expect(cap.userResources.semanticMemory)
-        .toBe(cap.tiers.semantic!.resources!.semanticMemory)
-      expect(cap.userResources.digestMemory)
-        .toBe(cap.tiers.digest!.resources!.digestMemory)
+      expect(mixin.sessionResources.workingMemory)
+        .toBe(mixin.tiers.working.resources!.workingMemory)
+      expect(mixin.userResources.episodicMemory)
+        .toBe(mixin.tiers.episodic!.resources!.episodicMemory)
+      expect(mixin.userResources.semanticMemory)
+        .toBe(mixin.tiers.semantic!.resources!.semanticMemory)
+      expect(mixin.userResources.digestMemory)
+        .toBe(mixin.tiers.digest!.resources!.digestMemory)
       // The tier mixins the composed mixin uses are the same refs.
-      expect(cap.uses).toContain(cap.tiers.working)
-      expect(cap.uses).toContain(cap.tiers.episodic)
+      expect(mixin.uses).toContain(mixin.tiers.working)
+      expect(mixin.uses).toContain(mixin.tiers.episodic)
     })
 
     it('declares the orthogonal presets with the standard default-on set', () => {
-      const cap = createMemoryMixin({
+      const mixin = createMemoryMixin({
         model: 'intent/utility',
         working: true,
         episodic: true,
         semantic: true,
         digest: true,
       })
-      const defs = cap.__presetDefs!
+      const defs = mixin.__presetDefs!
       // `connect` is always declared (a no-op when relations are off), like the
       // tier presets — so it appears in the key set but not the default-on set.
       expect(Object.keys(defs).filter((k) => k !== 'default').sort())
@@ -783,31 +783,31 @@ describe('memory/mixins', () => {
     })
 
     it('connect preset joins the default-on set and carries a tools thunk when relations is enabled', () => {
-      const cap = createMemoryMixin({
+      const mixin = createMemoryMixin({
         model: 'intent/utility',
         working: true,
         episodic: true,
         semantic: { relations: true },
       })
-      const defs = cap.__presetDefs as Record<string, { tools?: unknown }> & { default: string[] }
+      const defs = mixin.__presetDefs as Record<string, { tools?: unknown }> & { default: string[] }
       expect(defs.default).toEqual(['digest', 'working', 'recall', 'connect'])
       expect(typeof defs.connect.tools).toBe('function')
     })
 
     it('connect preset is an empty no-op when relations is disabled', () => {
-      const cap = createMemoryMixin({
+      const mixin = createMemoryMixin({
         model: 'intent/utility',
         working: true,
         episodic: true,
         semantic: true,
       })
-      const defs = cap.__presetDefs as Record<string, { tools?: unknown }>
+      const defs = mixin.__presetDefs as Record<string, { tools?: unknown }>
       expect(defs.connect.tools).toBeUndefined()
     })
 
     it('digest/semantic/episodic presets are empty no-ops when their tier is absent', () => {
-      const cap = createMemoryMixin({ model: 'intent/utility', working: true })
-      const defs = cap.__presetDefs as Record<string, { context?: unknown; tools?: unknown }>
+      const mixin = createMemoryMixin({ model: 'intent/utility', working: true })
+      const defs = mixin.__presetDefs as Record<string, { context?: unknown; tools?: unknown }>
       expect(defs.digest.context).toBeUndefined()
       expect(defs.semantic.context).toBeUndefined()
       expect(defs.episodic.context).toBeUndefined()
@@ -816,18 +816,18 @@ describe('memory/mixins', () => {
     })
 
     it('recall preset tools slot is a thunk returning the recallToolBlock', () => {
-      const cap = createMemoryMixin({ model: 'intent/utility', working: true, episodic: true })
-      const recallPreset = cap.__presetDefs!.recall as { tools: () => unknown[] }
+      const mixin = createMemoryMixin({ model: 'intent/utility', working: true, episodic: true })
+      const recallPreset = mixin.__presetDefs!.recall as { tools: () => unknown[] }
       expect(typeof recallPreset.tools).toBe('function')
       const tools = recallPreset.tools()
       expect(tools).toHaveLength(1)
-      expect(tools[0]).toBe(cap.recallToolBlock)
+      expect(tools[0]).toBe(mixin.recallToolBlock)
     })
 
     it('fns.recall returns [] for an empty store and ranked items when data exists', () => {
-      const cap = createMemoryMixin({ model: 'intent/utility', working: true })
+      const mixin = createMemoryMixin({ model: 'intent/utility', working: true })
 
-      const emptyFns = cap.fns!(mockCtx({}) as any)
+      const emptyFns = mixin.fns!(mockCtx({}) as any)
       expect(emptyFns.recall()).toEqual([])
 
       const wmRef = createMockWmRef({
@@ -837,7 +837,7 @@ describe('memory/mixins', () => {
           durability: 'session', category: 'preference',
         }],
       })
-      const fns = cap.fns!(mockCtx({ wm: wmRef }) as any)
+      const fns = mixin.fns!(mockCtx({ wm: wmRef }) as any)
       const results = fns.recall()
       expect(results[0].content).toBe('User likes pizza')
       expect(results[0].source).toBe('working')
@@ -853,7 +853,7 @@ describe('memory/mixins', () => {
     })
 
     it('hygiene: false ranks semantic facts by raw confidence (no decay)', () => {
-      const cap = createMemoryMixin({
+      const mixin = createMemoryMixin({
         model: 'intent/utility',
         working: true,
         episodic: true,
@@ -869,14 +869,14 @@ describe('memory/mixins', () => {
           { id: 'sf_new', subject: 'user', content: 'fact NEW', confidence: 0.8, category: 'identity', reinforcementCount: 1, sourceEpisodeIds: [], extractedAt: nowIso, lastReinforced: nowIso },
         ],
       })
-      const fns = cap.fns!(mockCtx({ sem: semRef }) as any)
+      const fns = mixin.fns!(mockCtx({ sem: semRef }) as any)
       const results = fns.recall().filter((r: RankedMemoryItem) => r.source === 'semantic')
       // No decay: the higher raw-confidence fact (OLD, 0.9) ranks first despite age.
       expect(results[0].id).toBe('sf_old')
     })
 
     it('hygiene confidenceDecay ranks a fresh fact above an aged one of equal raw confidence', () => {
-      const cap = createMemoryMixin({
+      const mixin = createMemoryMixin({
         model: 'intent/utility',
         working: true,
         episodic: true,
@@ -892,7 +892,7 @@ describe('memory/mixins', () => {
           { id: 'sf_fresh', subject: 'user', content: 'fact fresh', confidence: 0.9, category: 'identity', reinforcementCount: 1, sourceEpisodeIds: [], extractedAt: nowIso, lastReinforced: nowIso },
         ],
       })
-      const fns = cap.fns!(mockCtx({ sem: semRef }) as any)
+      const fns = mixin.fns!(mockCtx({ sem: semRef }) as any)
       const results = fns.recall().filter((r: RankedMemoryItem) => r.source === 'semantic')
       expect(results[0].id).toBe('sf_fresh')
     })
@@ -914,7 +914,7 @@ describe('memory/mixins', () => {
     })
 
     it('AC3: a generator wired with uses:[createMemoryMixin(...)] gains memory resources + recall tool', () => {
-      const cap = createMemoryMixin({
+      const mixin = createMemoryMixin({
         model: 'intent/utility',
         working: true,
         episodic: true,
@@ -924,16 +924,16 @@ describe('memory/mixins', () => {
         name: 'reader',
         model: 'intent/utility',
         prompt: 'You are helpful.',
-        uses: [cap],
+        uses: [mixin],
       })
       // Resources installed through `uses` — no manual plumbing.
-      expect(gen.declaredResources?.workingMemory).toBe(cap.sessionResources.workingMemory)
-      expect(gen.declaredResources?.memorySystem).toBe(cap.sessionResources.memorySystem)
-      expect(gen.declaredResources?.episodicMemory).toBe(cap.userResources.episodicMemory)
-      expect(gen.declaredResources?.semanticMemory).toBe(cap.userResources.semanticMemory)
+      expect(gen.declaredResources?.workingMemory).toBe(mixin.sessionResources.workingMemory)
+      expect(gen.declaredResources?.memorySystem).toBe(mixin.sessionResources.memorySystem)
+      expect(gen.declaredResources?.episodicMemory).toBe(mixin.userResources.episodicMemory)
+      expect(gen.declaredResources?.semanticMemory).toBe(mixin.userResources.semanticMemory)
       // Recall tool reachable via the recall preset (default-on).
-      const recallTools = (cap.__presetDefs!.recall as { tools: () => unknown[] }).tools()
-      expect(recallTools[0]).toBe(cap.recallToolBlock)
+      const recallTools = (mixin.__presetDefs!.recall as { tools: () => unknown[] }).tools()
+      expect(recallTools[0]).toBe(mixin.recallToolBlock)
     })
   })
 })

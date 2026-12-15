@@ -35,8 +35,8 @@ const declaredTool = handler({
   execute: async () => ({}),
 });
 
-const capTool = handler({
-  name: "capTool",
+const mixinTool = handler({
+  name: "mixinTool",
   inputSchema: z.object({}),
   outputSchema: z.object({}),
   execute: async () => ({}),
@@ -48,9 +48,9 @@ const capTool = handler({
  * field, so a default-active preset is what "attaching the mixin hands
  * the model a tool" actually looks like.
  */
-const toolBearingCap = defineMixin({
+const toolBearingMixin = defineMixin({
   name: "tool-bearing",
-  presets: { withTools: { tools: [capTool] }, default: ["withTools"] },
+  presets: { withTools: { tools: [mixinTool] }, default: ["withTools"] },
 });
 
 const controlTool = handler({
@@ -66,7 +66,7 @@ const controlTool = handler({
  * mixin, and the tool is built inside it, so there is no catalog key a
  * `tools:` list could use to let it back in.
  */
-const controlBearingCap = defineMixin({
+const controlBearingMixin = defineMixin({
   name: "control-bearing",
   presets: { withControls: { controlTools: [controlTool] }, default: ["withControls"] },
 });
@@ -76,10 +76,10 @@ const controlBearingCap = defineMixin({
  * it registers the app catalog (fenceable) AND its own loader (a control).
  * A mixin-level exemption would wrongly free the catalog half too.
  */
-const mixedCap = defineMixin({
+const mixedMixin = defineMixin({
   name: "mixed",
   presets: {
-    both: { tools: [capTool], controlTools: [controlTool] },
+    both: { tools: [mixinTool], controlTools: [controlTool] },
     default: ["both"],
   },
 });
@@ -109,7 +109,7 @@ describe("declared `tools:` fences mixin tools", () => {
       name: "empty-fence-static",
       ...genDefaults,
       tools: [],
-      uses: [toolBearingCap],
+      uses: [toolBearingMixin],
     });
 
     const seen = { names: [] as string[] };
@@ -122,7 +122,7 @@ describe("declared `tools:` fences mixin tools", () => {
       name: "empty-fence-dynamic",
       ...genDefaults,
       tools: [],
-      uses: [(): MixinRef[] => [toolBearingCap]],
+      uses: [(): MixinRef[] => [toolBearingMixin]],
     });
 
     const seen = { names: [] as string[] };
@@ -135,7 +135,7 @@ describe("declared `tools:` fences mixin tools", () => {
       name: "narrow-fence",
       ...genDefaults,
       tools: [declaredTool],
-      uses: [toolBearingCap],
+      uses: [toolBearingMixin],
     });
 
     const seen = { names: [] as string[] };
@@ -150,7 +150,7 @@ describe("declared `tools:` fences mixin tools", () => {
       name: "fn-fence",
       ...genDefaults,
       tools: () => [declaredTool],
-      uses: [toolBearingCap],
+      uses: [toolBearingMixin],
     });
 
     const seen = { names: [] as string[] };
@@ -166,13 +166,13 @@ describe("declared `tools:` fences mixin tools", () => {
     const block = generator({
       name: "named-cap-tool",
       ...genDefaults,
-      tools: [capTool],
-      uses: [toolBearingCap],
+      tools: [mixinTool],
+      uses: [toolBearingMixin],
     });
 
     const seen = { names: [] as string[] };
     await runForTest(block, {}, recordingCtx(seen));
-    expect(seen.names).toEqual(["capTool"]);
+    expect(seen.names).toEqual(["mixinTool"]);
   });
 
   it("`tools: []` does NOT hold back a mixin's control tool", async () => {
@@ -183,7 +183,7 @@ describe("declared `tools:` fences mixin tools", () => {
       name: "empty-fence-control",
       ...genDefaults,
       tools: [],
-      uses: [controlBearingCap],
+      uses: [controlBearingMixin],
     });
 
     const seen = { names: [] as string[] };
@@ -198,7 +198,7 @@ describe("declared `tools:` fences mixin tools", () => {
       name: "dynamic-control",
       ...genDefaults,
       tools: [],
-      uses: [(): MixinRef[] => [controlBearingCap]],
+      uses: [(): MixinRef[] => [controlBearingMixin]],
     });
 
     const seen = { names: [] as string[] };
@@ -207,14 +207,14 @@ describe("declared `tools:` fences mixin tools", () => {
   });
 
   it("one mixin's catalog half is fenced while its control half is not", async () => {
-    // The case that rules out a mixin-level exemption. `mixedCap` grants
-    // `capTool` from the catalog and contributes `controlTool` as a control;
+    // The case that rules out a mixin-level exemption. `mixedMixin` grants
+    // `mixinTool` from the catalog and contributes `controlTool` as a control;
     // a declared fence must cut exactly one of them.
     const block = generator({
       name: "mixed-cap",
       ...genDefaults,
       tools: [declaredTool],
-      uses: [mixedCap],
+      uses: [mixedMixin],
     });
 
     const seen = { names: [] as string[] };
@@ -228,12 +228,12 @@ describe("declared `tools:` fences mixin tools", () => {
     const block = generator({
       name: "no-declaration",
       ...genDefaults,
-      uses: [toolBearingCap],
+      uses: [toolBearingMixin],
     });
 
     const seen = { names: [] as string[] };
     await runForTest(block, {}, recordingCtx(seen));
-    expect(seen.names).toEqual(["capTool"]);
+    expect(seen.names).toEqual(["mixinTool"]);
   });
 });
 
@@ -246,7 +246,7 @@ describe("a flow's tool defaults keep the authored tools slot", () => {
       name: "authored-resolver",
       ...genDefaults,
       tools: async () => [declaredTool],
-      uses: [controlBearingCap],
+      uses: [controlBearingMixin],
     });
     const flow = defineFlow({
       kind: "tools-defaults-keep-authored",

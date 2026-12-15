@@ -19,12 +19,12 @@ type Shape = {
 describe("harnessAgentMixin", () => {
   it("exposes the agent as its one default-on tools preset, with no session state", () => {
     const agent = handler({ name: "some-agent", execute: () => null });
-    const cap = harnessAgentMixin("some-agent", agent) as unknown as Shape;
-    expect(cap.name).toBe("some-agent");
-    expect(cap.__presetDefs.default).toEqual(["tools"]);
-    expect(cap.__presetDefs.tools.tools).toEqual([agent]);
-    expect(cap.sessionStateSchema).toBeUndefined();
-    expect(cap.resources).toBeUndefined();
+    const mixin = harnessAgentMixin("some-agent", agent) as unknown as Shape;
+    expect(mixin.name).toBe("some-agent");
+    expect(mixin.__presetDefs.default).toEqual(["tools"]);
+    expect(mixin.__presetDefs.tools.tools).toEqual([agent]);
+    expect(mixin.sessionStateSchema).toBeUndefined();
+    expect(mixin.resources).toBeUndefined();
   });
 
   it("promotes the resources the agent declares through its own mixins", () => {
@@ -36,7 +36,7 @@ describe("harnessAgentMixin", () => {
     });
     const withResources = defineMixin({ name: "note-taking", resources: { "agent-notes": notes } });
     const agent = handler({ name: "some-agent", uses: [withResources], execute: () => null });
-    const cap = harnessAgentMixin("some-agent", agent) as unknown as Shape;
-    expect(Object.keys(cap.resources ?? {})).toContain("agent-notes");
+    const mixin = harnessAgentMixin("some-agent", agent) as unknown as Shape;
+    expect(Object.keys(mixin.resources ?? {})).toContain("agent-notes");
   });
 });

@@ -54,8 +54,8 @@ Same points, same rows. The left column is five mechanisms with one owner each; 
 
 ```diff
   defineFlow({
--   request: { onFinished: bashCap.cleanupBlock },
-+   request: { hooks: { requestFinished: [bashCap.cleanupBlock, flushLogs] } },
+-   request: { onFinished: bashMixin.cleanupBlock },
++   request: { hooks: { requestFinished: [bashMixin.cleanupBlock, flushLogs] } },
     actions: {
 -     report: { block: report, onErrored: releaseClaim },
 +     report: { block: report, hooks: { actionErrored: [releaseClaim] } },

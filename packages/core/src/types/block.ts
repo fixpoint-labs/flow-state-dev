@@ -485,7 +485,7 @@ export interface BlockContext<
   targets: InferTargetStatesFromSchemas<TTargets>;
 
   /** Mixin helper functions, keyed by mixin name.
-   *  Each mixin's fns(ctx) result is memoized on first access. */
+   *  Each mixin's fns(ctx) runs once at block entry; a nested block keeps the names an ancestor already built. */
   fns: TMixinFns;
 
   /**

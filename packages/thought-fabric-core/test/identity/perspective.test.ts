@@ -1258,38 +1258,38 @@ describe('identity/perspective — block execution', () => {
 
 describe('identity/perspective — createPerspectiveMixin', () => {
   it('returns a mixin with the correct name and brand', () => {
-    const cap = createPerspectiveMixin(makeInstance())
-    expect(cap.__brand).toBe('Mixin')
-    expect(cap.name).toBe('perspective')
+    const mixin = createPerspectiveMixin(makeInstance())
+    expect(mixin.__brand).toBe('Mixin')
+    expect(mixin.name).toBe('perspective')
   })
 
   it('declares resources for default scope', () => {
-    const cap = createPerspectiveMixin(makeInstance())
-    expect(cap.resources).toHaveProperty('perspectiveObservations')
-    expect(cap.resources).toHaveProperty('perspectivePositions')
-    expect((cap.resources!.perspectiveObservations as any).scope).toBe('session')
-    expect((cap.resources!.perspectivePositions as any).scope).toBe('session')
+    const mixin = createPerspectiveMixin(makeInstance())
+    expect(mixin.resources).toHaveProperty('perspectiveObservations')
+    expect(mixin.resources).toHaveProperty('perspectivePositions')
+    expect((mixin.resources!.perspectiveObservations as any).scope).toBe('session')
+    expect((mixin.resources!.perspectivePositions as any).scope).toBe('session')
   })
 
   it('positions resource carries user scope when positionScope is user', () => {
-    const cap = createPerspectiveMixin(makeInstance(), { positionScope: 'user' })
-    expect(cap.resources).toHaveProperty('perspectiveObservations')
-    expect(cap.resources).toHaveProperty('perspectivePositions')
-    expect((cap.resources!.perspectiveObservations as any).scope).toBe('session')
-    expect((cap.resources!.perspectivePositions as any).scope).toBe('user')
+    const mixin = createPerspectiveMixin(makeInstance(), { positionScope: 'user' })
+    expect(mixin.resources).toHaveProperty('perspectiveObservations')
+    expect(mixin.resources).toHaveProperty('perspectivePositions')
+    expect((mixin.resources!.perspectiveObservations as any).scope).toBe('session')
+    expect((mixin.resources!.perspectivePositions as any).scope).toBe('user')
   })
 
   it('positions resource carries org scope when positionScope is org', () => {
-    const cap = createPerspectiveMixin(makeInstance(), { positionScope: 'org' })
-    expect(cap.resources).toHaveProperty('perspectiveObservations')
-    expect(cap.resources).toHaveProperty('perspectivePositions')
-    expect((cap.resources!.perspectiveObservations as any).scope).toBe('session')
-    expect((cap.resources!.perspectivePositions as any).scope).toBe('org')
+    const mixin = createPerspectiveMixin(makeInstance(), { positionScope: 'org' })
+    expect(mixin.resources).toHaveProperty('perspectiveObservations')
+    expect(mixin.resources).toHaveProperty('perspectivePositions')
+    expect((mixin.resources!.perspectiveObservations as any).scope).toBe('session')
+    expect((mixin.resources!.perspectivePositions as any).scope).toBe('org')
   })
 
   it('declares static and accumulated presets with default enabled', () => {
-    const cap = createPerspectiveMixin(makeInstance())
-    const presetDefs = (cap as any).__presetDefs
+    const mixin = createPerspectiveMixin(makeInstance())
+    const presetDefs = (mixin as any).__presetDefs
     expect(presetDefs).toHaveProperty('static')
     expect(presetDefs).toHaveProperty('accumulated')
     expect(presetDefs.default).toEqual(['static', 'accumulated'])
@@ -1297,12 +1297,12 @@ describe('identity/perspective — createPerspectiveMixin', () => {
 
   it('fns factory returns typed helpers bound to ctx refs', async () => {
     const instance = makeInstance()
-    const cap = createPerspectiveMixin(instance)
+    const mixin = createPerspectiveMixin(instance)
     const obsRef = createMockObservationsRef()
     const posRef = createMockPositionsRef()
     const ctx = makeCtx({ observations: obsRef, positions: posRef })
 
-    const helpers = cap.fns!(ctx as any)
+    const helpers = mixin.fns!(ctx as any)
     expect(typeof helpers.observe).toBe('function')
     expect(typeof helpers.position).toBe('function')
     expect(typeof helpers.challenge).toBe('function')
@@ -1325,8 +1325,8 @@ describe('identity/perspective — createPerspectiveMixin', () => {
 
   it('static preset context formatter produces perspective framing', () => {
     const instance = makeInstance()
-    const cap = createPerspectiveMixin(instance)
-    const staticPreset = (cap as any).__presetDefs.static
+    const mixin = createPerspectiveMixin(instance)
+    const staticPreset = (mixin as any).__presetDefs.static
     const formatter = staticPreset.context.perspective
     const output = formatter({}, {})
     expect(output).toContain('# Perspective: security-engineer')
@@ -1334,13 +1334,13 @@ describe('identity/perspective — createPerspectiveMixin', () => {
   })
 
   it('accumulated preset formatter reads from resources', async () => {
-    const cap = createPerspectiveMixin(makeInstance())
+    const mixin = createPerspectiveMixin(makeInstance())
     const obsRef = createMockObservationsRef()
     const posRef = createMockPositionsRef()
     await addPerspectiveObservation(obsRef, { content: 'gap', category: 'risk', confidence: 0.9 })
     const ctx = makeCtx({ observations: obsRef, positions: posRef })
 
-    const accumulated = (cap as any).__presetDefs.accumulated
+    const accumulated = (mixin as any).__presetDefs.accumulated
     const formatter = accumulated.context['perspective-history']
     const out = formatter({}, ctx)
     expect(out).toContain('Observations recorded')
@@ -1348,12 +1348,12 @@ describe('identity/perspective — createPerspectiveMixin', () => {
   })
 
   it('accumulated preset returns empty when resources are empty', () => {
-    const cap = createPerspectiveMixin(makeInstance())
+    const mixin = createPerspectiveMixin(makeInstance())
     const ctx = makeCtx({
       observations: createMockObservationsRef(),
       positions: createMockPositionsRef(),
     })
-    const accumulated = (cap as any).__presetDefs.accumulated
+    const accumulated = (mixin as any).__presetDefs.accumulated
     const formatter = accumulated.context['perspective-history']
     expect(formatter({}, ctx)).toBe('')
   })
@@ -1493,10 +1493,10 @@ describe('identity/perspective — system() factory', () => {
 
   it('mixin and system share the same positions resource for non-session scopes', () => {
     const p = system(makeInstance(), { positionScope: 'user' })
-    const capResources = (p.mixin as any).resources
+    const mixinResources = (p.mixin as any).resources
     const systemPositionsResource = p.resources.perspectivePositions
     expect(systemPositionsResource).toBeDefined()
     expect((systemPositionsResource as any).scope).toBe('user')
-    expect(capResources?.perspectivePositions).toBe(systemPositionsResource)
+    expect(mixinResources?.perspectivePositions).toBe(systemPositionsResource)
   })
 })

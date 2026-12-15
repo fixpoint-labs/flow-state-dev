@@ -1,6 +1,6 @@
 /**
  * Runs inside the consumer project for `types.typed-handler`: an adopter's
- * handler that declares `uses: [cap]` hands its own `ctx`, with no cast, to
+ * handler that declares `uses: [mixin]` hands its own `ctx`, with no cast, to
  * `getOrCreateTaskCollection` from `@flow-state-dev/orchestration/tasks`, a
  * helper typed `BlockContext` on a public entry, and the file compiles under
  * `strict` against the INSTALLED declarations.

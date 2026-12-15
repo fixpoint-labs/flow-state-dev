@@ -109,8 +109,8 @@ describe("taskTools mixin", () => {
   });
 
   it("createTaskToolsMixin returns a freshly composable mixin", () => {
-    const cap = createTaskToolsMixin(ownStateResolver);
-    expect(cap.name).toBe("taskTools");
+    const mixin = createTaskToolsMixin(ownStateResolver);
+    expect(mixin.name).toBe("taskTools");
   });
 
   it("createTask documents both creation caps it can return", () => {

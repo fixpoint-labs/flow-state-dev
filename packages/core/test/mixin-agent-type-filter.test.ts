@@ -18,28 +18,28 @@ const resourceB = defineResource({ scope: "session", stateSchema: z.object({ b: 
 
 describe("mixin itemVisibility filter", () => {
   it("unscoped mixin (no itemVisibility) attaches to any block identity", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "shared",
       resources: { resourceA },
     });
 
     const primary = generator({
       name: "primary-gen",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: true, history: true },
       model: "intent/utility",
       prompt: "x",
     });
     const sub = generator({
       name: "sub-gen",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: true, history: false },
       model: "intent/utility",
       prompt: "x",
     });
     const untagged = generator({
       name: "untagged-gen",
-      uses: [cap],
+      uses: [mixin],
       model: "intent/utility",
       prompt: "x",
     });
@@ -50,7 +50,7 @@ describe("mixin itemVisibility filter", () => {
   });
 
   it("itemVisibility: {client:true, history:true} excludes sub-agent generators", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "main-only",
       resources: { resourceA },
       itemVisibility: { client: true, history: true },
@@ -58,14 +58,14 @@ describe("mixin itemVisibility filter", () => {
 
     const primary = generator({
       name: "primary-gen",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: true, history: true },
       model: "intent/utility",
       prompt: "x",
     });
     const sub = generator({
       name: "sub-gen",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: true, history: false },
       model: "intent/utility",
       prompt: "x",
@@ -76,7 +76,7 @@ describe("mixin itemVisibility filter", () => {
   });
 
   it("unset block itemVisibility is treated as {client:true, history:true} for filter purposes", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "main-only",
       resources: { resourceA },
       itemVisibility: { client: true, history: true },
@@ -84,7 +84,7 @@ describe("mixin itemVisibility filter", () => {
 
     const gen = generator({
       name: "untagged-gen",
-      uses: [cap],
+      uses: [mixin],
       model: "intent/utility",
       prompt: "x",
     });
@@ -93,7 +93,7 @@ describe("mixin itemVisibility filter", () => {
   });
 
   it("allowlist array matches any listed itemVisibility", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "primary-or-trace",
       resources: { resourceA },
       itemVisibility: [{ client: true, history: true }, { client: false, history: false }],
@@ -101,21 +101,21 @@ describe("mixin itemVisibility filter", () => {
 
     const primary = generator({
       name: "p",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: true, history: true },
       model: "intent/utility",
       prompt: "x",
     });
     const trace = generator({
       name: "t",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: false, history: false },
       model: "intent/utility",
       prompt: "x",
     });
     const sub = generator({
       name: "s",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: true, history: false },
       model: "intent/utility",
       prompt: "x",
@@ -134,7 +134,7 @@ describe("mixin itemVisibility filter", () => {
       execute: async () => ({}),
     });
 
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "skills-ish",
       itemVisibility: { client: true, history: true },
       presets: {
@@ -145,14 +145,14 @@ describe("mixin itemVisibility filter", () => {
 
     const primary = generator({
       name: "primary-gen",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: true, history: true },
       model: "intent/utility",
       prompt: "x",
     });
     const sub = generator({
       name: "sub-gen",
-      uses: [cap],
+      uses: [mixin],
       itemVisibility: { client: true, history: false },
       model: "intent/utility",
       prompt: "x",
@@ -160,26 +160,26 @@ describe("mixin itemVisibility filter", () => {
 
     // The resolvedMixins list — what merge passes into the generator
     // — should include the cap only on primary.
-    const primaryCaps = (primary.config as any).__resolvedMixins as { name: string }[] | undefined;
-    const subCaps = (sub.config as any).__resolvedMixins as { name: string }[] | undefined;
-    expect(primaryCaps?.some((c) => c.name === "skills-ish")).toBe(true);
-    expect(subCaps?.some((c) => c.name === "skills-ish") ?? false).toBe(false);
+    const primaryMixins = (primary.config as any).__resolvedMixins as { name: string }[] | undefined;
+    const subMixins = (sub.config as any).__resolvedMixins as { name: string }[] | undefined;
+    expect(primaryMixins?.some((c) => c.name === "skills-ish")).toBe(true);
+    expect(subMixins?.some((c) => c.name === "skills-ish") ?? false).toBe(false);
   });
 
   it("filter applies independently to sibling caps — unscoped cap still attaches", () => {
-    const mainCap = defineMixin({
+    const mainMixin = defineMixin({
       name: "main-only",
       resources: { resourceA },
       itemVisibility: { client: true, history: true },
     });
-    const sharedCap = defineMixin({
+    const sharedMixin = defineMixin({
       name: "shared",
       resources: { resourceB },
     });
 
     const sub = generator({
       name: "sub-gen",
-      uses: [mainCap, sharedCap],
+      uses: [mainMixin, sharedMixin],
       itemVisibility: { client: true, history: false },
       model: "intent/utility",
       prompt: "x",
@@ -191,7 +191,7 @@ describe("mixin itemVisibility filter", () => {
 
   it("handler treats unset block itemVisibility as {client:true, history:true} — scoped cap still attaches", () => {
     // Handlers don't have itemVisibility. The filter treats this as {client:true, history:true}.
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "main-only",
       resources: { resourceA },
       itemVisibility: { client: true, history: true },
@@ -199,7 +199,7 @@ describe("mixin itemVisibility filter", () => {
 
     const h = handler({
       name: "h",
-      uses: [cap],
+      uses: [mixin],
       inputSchema: z.any(),
       outputSchema: z.any(),
       execute: async () => ({}),

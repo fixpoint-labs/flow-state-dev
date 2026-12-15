@@ -656,7 +656,7 @@ describe("defineFlow", () => {
         execute: (v) => v
       });
       const control = handler({ name: "control", execute: (v) => v });
-      const cap = defineMixin({
+      const mixin = defineMixin({
         name: "control-bearing",
         presets: { withControls: { controlTools: [control] }, default: ["withControls"] }
       });
@@ -665,7 +665,7 @@ describe("defineFlow", () => {
         model: "mock-model",
         prompt: "p",
         tools: [tool],
-        uses: [cap]
+        uses: [mixin]
       });
 
       const flow = defineFlow({

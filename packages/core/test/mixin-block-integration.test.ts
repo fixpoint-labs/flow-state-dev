@@ -40,14 +40,14 @@ const res3 = defineResource({
 
 describe("handler with uses", () => {
   it("mixin resources appear in declaredResources", () => {
-    const cap = defineMixin({
-      name: "cap1",
+    const mixin = defineMixin({
+      name: "mixin1",
       resources: { res1 },
     });
 
     const block = handler({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       inputSchema: z.any(),
       outputSchema: z.any(),
       execute: async () => ({}),
@@ -57,18 +57,18 @@ describe("handler with uses", () => {
   });
 
   it("multiple mixin resources merge correctly", () => {
-    const capA = defineMixin({
-      name: "capA",
+    const mixinA = defineMixin({
+      name: "mixinA",
       resources: { res1 },
     });
-    const capB = defineMixin({
-      name: "capB",
+    const mixinB = defineMixin({
+      name: "mixinB",
       resources: { res2 },
     });
 
     const block = handler({
       name: "test",
-      uses: [capA, capB],
+      uses: [mixinA, mixinB],
       inputSchema: z.any(),
       outputSchema: z.any(),
       execute: async () => ({}),
@@ -79,14 +79,14 @@ describe("handler with uses", () => {
   });
 
   it("mixin resource + block resource (same ref) deduplicates", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "cap-dedup",
       resources: { res1 },
     });
 
     const block = handler({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       resources: { res1 },
       inputSchema: z.any(),
       outputSchema: z.any(),
@@ -99,7 +99,7 @@ describe("handler with uses", () => {
   });
 
   it("mixin resource + block resource (different ref) throws", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "cap-conflict",
       resources: { res1 },
     });
@@ -107,7 +107,7 @@ describe("handler with uses", () => {
     expect(() =>
       handler({
         name: "test",
-        uses: [cap],
+        uses: [mixin],
         resources: { res1: res2 },
         inputSchema: z.any(),
         outputSchema: z.any(),
@@ -123,14 +123,14 @@ describe("handler with uses", () => {
 
 describe("generator with uses", () => {
   it("mixin resources appear in declaredResources", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "gen-cap",
       resources: { res1 },
     });
 
     const gen = generator({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       model: "intent/utility",
       prompt: "test",
     });
@@ -139,7 +139,7 @@ describe("generator with uses", () => {
   });
 
   it("preset declaring resources merges into declaredResources", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "gen-preset-cap",
       resources: { res1 },
       presets: {
@@ -149,7 +149,7 @@ describe("generator with uses", () => {
 
     const gen = generator({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       model: "intent/utility",
       prompt: "test",
     });
@@ -159,7 +159,7 @@ describe("generator with uses", () => {
   });
 
   it("active preset is skipped when opted out via .with({ name: false })", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "gen-optout",
       resources: { res1 },
       presets: {
@@ -169,7 +169,7 @@ describe("generator with uses", () => {
 
     const gen = generator({
       name: "test",
-      uses: [cap.with({ extra: false })],
+      uses: [mixin.with({ extra: false })],
       model: "intent/utility",
       prompt: "test",
     });
@@ -187,18 +187,18 @@ describe("generator with uses", () => {
 
 describe("sequencer with uses", () => {
   it("mixin resources appear on sequencer declaredResources", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "seq-cap",
       resources: { res1 },
     });
 
-    const seq = sequencer({ name: "test", uses: [cap] });
+    const seq = sequencer({ name: "test", uses: [mixin] });
 
     expect(seq.declaredResources?.res1).toBe(res1);
   });
 
   it("mixin resources + step resources both appear", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "seq-cap-plus-step",
       resources: { res1 },
     });
@@ -209,25 +209,25 @@ describe("sequencer with uses", () => {
       execute: (v) => v,
     });
 
-    const pipeline = sequencer({ name: "test", uses: [cap] }).step(step);
+    const pipeline = sequencer({ name: "test", uses: [mixin] }).step(step);
 
     expect(pipeline.declaredResources?.res1).toBe(res1);
     expect(pipeline.declaredResources?.res2).toBe(res2);
   });
 
   it("same mixin used on sequencer AND a step deduplicates resources", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "shared-cap",
       resources: { res1 },
     });
 
     const step = handler({
       name: "step-block",
-      uses: [cap],
+      uses: [mixin],
       execute: (v) => v,
     });
 
-    const pipeline = sequencer({ name: "test", uses: [cap] }).step(step);
+    const pipeline = sequencer({ name: "test", uses: [mixin] }).step(step);
 
     expect(pipeline.declaredResources?.res1).toBe(res1);
     // Same reference, so only one entry
@@ -241,7 +241,7 @@ describe("sequencer with uses", () => {
 
 describe("router with uses", () => {
   it("mixin resources appear in router declaredResources", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "router-cap",
       resources: { res1 },
     });
@@ -253,7 +253,7 @@ describe("router with uses", () => {
 
     const rt = router({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       routes: [routeBlock],
       execute: () => routeBlock,
     });
@@ -262,7 +262,7 @@ describe("router with uses", () => {
   });
 
   it("mixin resources merge with route block resources", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "router-cap-merge",
       resources: { res1 },
     });
@@ -275,7 +275,7 @@ describe("router with uses", () => {
 
     const rt = router({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       routes: [routeBlock],
       execute: () => routeBlock,
     });
@@ -291,7 +291,7 @@ describe("router with uses", () => {
 
 describe("block-kind compatibility", () => {
   it("generator-only preset (with context) on handler throws", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "gen-only-ctx",
       presets: {
         withCtx: { context: () => "some context" },
@@ -301,7 +301,7 @@ describe("block-kind compatibility", () => {
     expect(() =>
       handler({
         name: "test",
-        uses: [cap],
+        uses: [mixin],
         inputSchema: z.any(),
         outputSchema: z.any(),
         execute: async () => ({}),
@@ -315,7 +315,7 @@ describe("block-kind compatibility", () => {
       execute: () => "tool result",
     });
 
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "gen-only-tools",
       presets: {
         withTools: { tools: [toolBlock] },
@@ -330,7 +330,7 @@ describe("block-kind compatibility", () => {
     expect(() =>
       router({
         name: "test",
-        uses: [cap],
+        uses: [mixin],
         routes: [routeBlock],
         execute: () => routeBlock,
       })
@@ -338,7 +338,7 @@ describe("block-kind compatibility", () => {
   });
 
   it("sequencer-only preset (sequencerStateSchema) on handler throws", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "seq-only",
       presets: {
         seqState: { sequencerStateSchema: z.object({ step: z.number() }) },
@@ -348,7 +348,7 @@ describe("block-kind compatibility", () => {
     expect(() =>
       handler({
         name: "test",
-        uses: [cap],
+        uses: [mixin],
         inputSchema: z.any(),
         outputSchema: z.any(),
         execute: async () => ({}),
@@ -357,7 +357,7 @@ describe("block-kind compatibility", () => {
   });
 
   it("resource-only preset works on all block kinds", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "res-only",
       presets: {
         resources: { resources: { res1 } },
@@ -372,7 +372,7 @@ describe("block-kind compatibility", () => {
     // Handler
     const h = handler({
       name: "h",
-      uses: [cap],
+      uses: [mixin],
       execute: async () => ({}),
     });
     expect(h.declaredResources?.res1).toBe(res1);
@@ -380,20 +380,20 @@ describe("block-kind compatibility", () => {
     // Generator
     const g = generator({
       name: "g",
-      uses: [cap],
+      uses: [mixin],
       model: "intent/utility",
       prompt: "test",
     });
     expect(g.declaredResources?.res1).toBe(res1);
 
     // Sequencer
-    const s = sequencer({ name: "s", uses: [cap] });
+    const s = sequencer({ name: "s", uses: [mixin] });
     expect(s.declaredResources?.res1).toBe(res1);
 
     // Router
     const r = router({
       name: "r",
-      uses: [cap],
+      uses: [mixin],
       routes: [routeBlock],
       execute: () => routeBlock,
     });
@@ -407,7 +407,7 @@ describe("block-kind compatibility", () => {
 
 describe("preset end-to-end", () => {
   it("default-all-on (no default array) — all presets active, resources merged", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "all-on",
       presets: {
         alpha: { resources: { res1 } },
@@ -417,7 +417,7 @@ describe("preset end-to-end", () => {
 
     const block = handler({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       execute: async () => ({}),
     });
 
@@ -426,7 +426,7 @@ describe("preset end-to-end", () => {
   });
 
   it("explicit default array — only listed presets active", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "explicit-default",
       presets: {
         alpha: { resources: { res1 } },
@@ -437,7 +437,7 @@ describe("preset end-to-end", () => {
 
     const block = handler({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       execute: async () => ({}),
     });
 
@@ -446,7 +446,7 @@ describe("preset end-to-end", () => {
   });
 
   it(".with({ nonDefault: true }) adds non-default preset", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "add-non-default",
       presets: {
         alpha: { resources: { res1 } },
@@ -457,7 +457,7 @@ describe("preset end-to-end", () => {
 
     const block = handler({
       name: "test",
-      uses: [cap.with({ beta: true })],
+      uses: [mixin.with({ beta: true })],
       execute: async () => ({}),
     });
 
@@ -467,7 +467,7 @@ describe("preset end-to-end", () => {
   });
 
   it(".with({ defaultPreset: false }) removes default preset", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "remove-default",
       presets: {
         alpha: { resources: { res1 } },
@@ -477,7 +477,7 @@ describe("preset end-to-end", () => {
 
     const block = handler({
       name: "test",
-      uses: [cap.with({ alpha: false })],
+      uses: [mixin.with({ alpha: false })],
       execute: async () => ({}),
     });
 
@@ -493,20 +493,20 @@ describe("preset end-to-end", () => {
 
 describe("mixin composition", () => {
   it("mixin A uses B — block using A gets B's + A's resources", () => {
-    const capB = defineMixin({
-      name: "capB",
+    const mixinB = defineMixin({
+      name: "mixinB",
       resources: { res1 },
     });
 
-    const capA = defineMixin({
-      name: "capA",
-      uses: [capB],
+    const mixinA = defineMixin({
+      name: "mixinA",
+      uses: [mixinB],
       resources: { res2 },
     });
 
     const block = handler({
       name: "test",
-      uses: [capA],
+      uses: [mixinA],
       execute: async () => ({}),
     });
 
@@ -515,26 +515,26 @@ describe("mixin composition", () => {
   });
 
   it("diamond: A uses B, C uses B — B installed once", () => {
-    const capB = defineMixin({
+    const mixinB = defineMixin({
       name: "shared-B",
       resources: { res1 },
     });
 
-    const capA = defineMixin({
-      name: "capA",
-      uses: [capB],
+    const mixinA = defineMixin({
+      name: "mixinA",
+      uses: [mixinB],
       resources: { res2 },
     });
 
-    const capC = defineMixin({
-      name: "capC",
-      uses: [capB],
+    const mixinC = defineMixin({
+      name: "mixinC",
+      uses: [mixinB],
       resources: { res3 },
     });
 
     const block = handler({
       name: "test",
-      uses: [capA, capC],
+      uses: [mixinA, mixinC],
       execute: async () => ({}),
     });
 
@@ -548,26 +548,26 @@ describe("mixin composition", () => {
   });
 
   it("three-level: A uses B, B uses C — block using A gets C + B + A resources", () => {
-    const capC = defineMixin({
+    const mixinC = defineMixin({
       name: "level-C",
       resources: { res3 },
     });
 
-    const capB = defineMixin({
+    const mixinB = defineMixin({
       name: "level-B",
-      uses: [capC],
+      uses: [mixinC],
       resources: { res2 },
     });
 
-    const capA = defineMixin({
+    const mixinA = defineMixin({
       name: "level-A",
-      uses: [capB],
+      uses: [mixinB],
       resources: { res1 },
     });
 
     const block = handler({
       name: "test",
-      uses: [capA],
+      uses: [mixinA],
       execute: async () => ({}),
     });
 
@@ -576,8 +576,8 @@ describe("mixin composition", () => {
     expect(block.declaredResources?.res3).toBe(res3);
   });
 
-  it("factory mixin: capFactory({ scope: 'session' }) works", () => {
-    function capFactory(opts: { scope: "session" | "user" | "org" }) {
+  it("factory mixin: mixinFactory({ scope: 'session' }) works", () => {
+    function mixinFactory(opts: { scope: "session" | "user" | "org" }) {
       // The scope is now intrinsic to defineResource. Pick the right resource
       // for the requested scope and install it under a flat accessor key.
       const resourceForScope =
@@ -591,10 +591,10 @@ describe("mixin composition", () => {
       });
     }
 
-    const sessionCap = capFactory({ scope: "session" });
+    const sessionMixin = mixinFactory({ scope: "session" });
     const block = handler({
       name: "test",
-      uses: [sessionCap],
+      uses: [sessionMixin],
       execute: async () => ({}),
     });
 
@@ -609,20 +609,20 @@ describe("mixin composition", () => {
 
 describe("resolved mixins stored on config", () => {
   it("blockDef.config.__resolvedMixins is an array of flattened mixins", () => {
-    const capB = defineMixin({
+    const mixinB = defineMixin({
       name: "inner-cap",
       resources: { res1 },
     });
 
-    const capA = defineMixin({
+    const mixinA = defineMixin({
       name: "outer-cap",
-      uses: [capB],
+      uses: [mixinB],
       resources: { res2 },
     });
 
     const block = handler({
       name: "test",
-      uses: [capA],
+      uses: [mixinA],
       execute: async () => ({}),
     });
 
@@ -643,7 +643,7 @@ describe("resolved mixins stored on config", () => {
 
 describe("generator singletons via mixin", () => {
   it("mixin provides model when the block omits it", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "model-cap",
       presets: {
         default: ["core"],
@@ -653,7 +653,7 @@ describe("generator singletons via mixin", () => {
 
     const gen = generator({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       prompt: "test",
     });
 
@@ -661,7 +661,7 @@ describe("generator singletons via mixin", () => {
   });
 
   it("block-level model wins over mixin model", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "model-cap",
       presets: {
         default: ["core"],
@@ -671,7 +671,7 @@ describe("generator singletons via mixin", () => {
 
     const gen = generator({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       model: "intent/chat",
       prompt: "test",
     });
@@ -680,7 +680,7 @@ describe("generator singletons via mixin", () => {
   });
 
   it("last-wins among mixins (later preset overrides earlier)", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "model-cap",
       presets: {
         default: ["a", "b"],
@@ -691,7 +691,7 @@ describe("generator singletons via mixin", () => {
 
     const gen = generator({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       prompt: "test",
     });
 
@@ -708,7 +708,7 @@ describe("generator singletons via mixin", () => {
   });
 
   it("mixin providerOptions and caching propagate when block omits them", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "opts-cap",
       presets: {
         default: ["core"],
@@ -722,7 +722,7 @@ describe("generator singletons via mixin", () => {
 
     const gen = generator({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       prompt: "test",
     });
 
@@ -736,7 +736,7 @@ describe("generator singletons via mixin", () => {
   });
 
   it("handler with mixin that declares model throws a clear error", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "bad-cap",
       presets: {
         default: ["core"],
@@ -747,7 +747,7 @@ describe("generator singletons via mixin", () => {
     expect(() =>
       handler({
         name: "test",
-        uses: [cap],
+        uses: [mixin],
         execute: async () => ({}),
       }),
     ).toThrow(/declares model.*only valid on generator/);
@@ -760,14 +760,14 @@ describe("generator singletons via mixin", () => {
 
 describe("own state via mixin (FIX-914 PR2)", () => {
   it("mixin stateSchema becomes the handler's effective ctx.self schema", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "own-state-cap",
       stateSchema: z.object({ loaded: z.array(z.string()).default([]) }),
     });
 
     const block = handler({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       inputSchema: z.any(),
       outputSchema: z.any(),
       execute: async () => ({}),
@@ -778,14 +778,14 @@ describe("own state via mixin (FIX-914 PR2)", () => {
   });
 
   it("mixin stateSchema merges with the block's own stateSchema (disjoint fields)", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "own-state-cap-disjoint",
       stateSchema: z.object({ loaded: z.array(z.string()).default([]) }),
     });
 
     const block = handler({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       stateSchema: z.object({ note: z.string().nullable().default(null) }),
       inputSchema: z.any(),
       outputSchema: z.any(),
@@ -797,7 +797,7 @@ describe("own state via mixin (FIX-914 PR2)", () => {
   });
 
   it("mixin stateSchema + block stateSchema declaring the same field (different reference) throws at build time", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "own-state-conflict",
       stateSchema: z.object({ count: z.string() }),
     });
@@ -805,7 +805,7 @@ describe("own state via mixin (FIX-914 PR2)", () => {
     expect(() =>
       handler({
         name: "test",
-        uses: [cap],
+        uses: [mixin],
         stateSchema: z.object({ count: z.number() }),
         inputSchema: z.any(),
         outputSchema: z.any(),
@@ -815,11 +815,11 @@ describe("own state via mixin (FIX-914 PR2)", () => {
   });
 
   it("two mixins declaring the same field with different schema references throw at build time", () => {
-    const capA = defineMixin({
+    const mixinA = defineMixin({
       name: "own-state-a",
       stateSchema: z.object({ count: z.string() }),
     });
-    const capB = defineMixin({
+    const mixinB = defineMixin({
       name: "own-state-b",
       stateSchema: z.object({ count: z.number() }),
     });
@@ -827,7 +827,7 @@ describe("own state via mixin (FIX-914 PR2)", () => {
     expect(() =>
       handler({
         name: "test",
-        uses: [capA, capB],
+        uses: [mixinA, mixinB],
         inputSchema: z.any(),
         outputSchema: z.any(),
         execute: async () => ({}),
@@ -839,11 +839,11 @@ describe("own state via mixin (FIX-914 PR2)", () => {
     // A shallow structural comparison sees only that both `config` fields are
     // ZodObject and would let `.extend()` silently pick one, diverging from the
     // intersected ctx.self type. Reference-equality rejects it outright.
-    const capA = defineMixin({
+    const mixinA = defineMixin({
       name: "own-state-nested-a",
       stateSchema: z.object({ config: z.object({ nested: z.object({ a: z.string() }) }) }),
     });
-    const capB = defineMixin({
+    const mixinB = defineMixin({
       name: "own-state-nested-b",
       stateSchema: z.object({ config: z.object({ nested: z.object({ b: z.number() }) }) }),
     });
@@ -851,7 +851,7 @@ describe("own state via mixin (FIX-914 PR2)", () => {
     expect(() =>
       handler({
         name: "test",
-        uses: [capA, capB],
+        uses: [mixinA, mixinB],
         inputSchema: z.any(),
         outputSchema: z.any(),
         execute: async () => ({}),
@@ -863,18 +863,18 @@ describe("own state via mixin (FIX-914 PR2)", () => {
     // Reference-equality: to legitimately share a field, both mixins
     // reference one schema constant — matching how targets/resources dedupe.
     const countField = z.number();
-    const capA = defineMixin({
+    const mixinA = defineMixin({
       name: "own-state-c",
       stateSchema: z.object({ count: countField }),
     });
-    const capB = defineMixin({
+    const mixinB = defineMixin({
       name: "own-state-d",
       stateSchema: z.object({ count: countField }),
     });
 
     const block = handler({
       name: "test",
-      uses: [capA, capB],
+      uses: [mixinA, mixinB],
       inputSchema: z.any(),
       outputSchema: z.any(),
       execute: async () => ({}),
@@ -884,14 +884,14 @@ describe("own state via mixin (FIX-914 PR2)", () => {
   });
 
   it("generator: mixin stateSchema becomes the effective stateSchema", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "gen-own-state-cap",
       stateSchema: z.object({ activeSkills: z.array(z.string()).default([]) }),
     });
 
     const gen = generator({
       name: "test",
-      uses: [cap],
+      uses: [mixin],
       model: "intent/utility",
       prompt: "test",
     });
@@ -905,14 +905,14 @@ describe("own state via mixin (FIX-914 PR2)", () => {
       name: "route-a",
       execute: () => ({}),
     });
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "router-own-state-cap",
       stateSchema: z.object({ picks: z.number().default(0) }),
     });
 
     const pickRouter = router({
       name: "pick",
-      uses: [cap],
+      uses: [mixin],
       stateSchema: z.object({ note: z.string().nullable().default(null) }),
       routes: [routeA],
       execute: async () => routeA,
@@ -923,14 +923,14 @@ describe("own state via mixin (FIX-914 PR2)", () => {
   });
 
   it("sequencer: mixin stateSchema is wired into the sequencer's effective stateSchema", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "seq-own-state-cap",
       stateSchema: z.object({ steps: z.number().default(0) }),
     });
 
     const seq = sequencer({
       name: "seq",
-      uses: [cap],
+      uses: [mixin],
     });
 
     const stateSchema = (seq.config as any).stateSchema;

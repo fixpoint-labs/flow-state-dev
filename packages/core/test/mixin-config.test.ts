@@ -69,26 +69,26 @@ describe("config resolver → merged surface", () => {
   });
 
   it("resolver-emitted tools merge into toolEntries", () => {
-    const toolCap = defineMixin({
+    const toolMixin = defineMixin({
       name: "tooler",
       config: {
         schema: z.object({ id: z.string() }),
         resolve: (cfg) => ({ tools: [{ name: `tool-${cfg.id}` } as never] }),
       },
     });
-    const merged = mergeMixins([toolCap.with({ id: "a" })], "generator");
+    const merged = mergeMixins([toolMixin.with({ id: "a" })], "generator");
     expect(merged.toolEntries).toHaveLength(1);
   });
 
   it("resolver-contributed sessionStateSchema is merged", () => {
-    const stateCap = defineMixin({
+    const stateMixin = defineMixin({
       name: "stateful",
       config: {
         schema: z.object({ on: z.boolean() }),
         resolve: () => ({ sessionStateSchema: z.object({ flag: z.boolean() }) }),
       },
     });
-    const merged = mergeMixins([stateCap.with({ on: true })], "generator");
+    const merged = mergeMixins([stateMixin.with({ on: true })], "generator");
     expect(merged.sessionStateSchema).toBeDefined();
   });
 });

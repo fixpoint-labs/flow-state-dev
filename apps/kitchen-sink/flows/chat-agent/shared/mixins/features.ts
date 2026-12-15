@@ -127,7 +127,7 @@ export const skillActivatorBlock = createSkillActivator({
 // python + javascript; the host shell only via BASH_PROVIDER=local). The just-bash default keeps preview environments
 // self-contained so skills that exercise bash are testable without
 // touching the host filesystem.
-export const bashCap = createBashMixin({
+export const bashMixin = createBashMixin({
   provider: selectBashProvider(),
   createState: (relativePath) => ({
     title: path.basename(relativePath),
@@ -140,7 +140,7 @@ export const bashCap = createBashMixin({
  *
  * Static dependencies:
  *   - skills (bound) — skills collection + catalog tools + skill bodies
- *   - bashCap — shell/python execution, always available
+ *   - bashMixin — shell/python execution, always available
  *   - artifactsMixin (inventory preset, tools disabled — bash writes
  *     artifacts via the mounted filesystem)
  *
@@ -169,7 +169,7 @@ export const featuresMixin = defineMixin({
 
     // Static: bash — always available. Skills and Artifacts can rely on
     // shell/python without having to branch on mode.
-    bashCap,
+    bashMixin,
 
     // Dynamic: MCP attached only when servers are configured.
     () => (mcpMixin ? [mcpMixin] : []),

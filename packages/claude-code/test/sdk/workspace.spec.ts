@@ -62,8 +62,8 @@ function scriptedQuery(
 }
 
 /** The tool block the mixin exposes. */
-function toolOf(cap: unknown) {
-  const { __presetDefs } = cap as {
+function toolOf(mixin: unknown) {
+  const { __presetDefs } = mixin as {
     __presetDefs: { tools: { tools: Array<BlockDefinition<ZodType<{ prompt: string }>>> } };
   };
   return __presetDefs.tools.tools[0]!;
@@ -102,12 +102,12 @@ const artifactsCollection = defineResourceCollection({
   client: { state: { read: true }, expose: ["path", "hash", "updatedAt"] },
 });
 
-function flowWith(cap: unknown) {
+function flowWith(mixin: unknown) {
   const gen = generator({
     name: "host",
     model: "openai/gpt-5.4-mini",
     prompt: "x",
-    uses: [cap as never],
+    uses: [mixin as never],
   });
   return defineFlow({
     kind: "workspace-flow",
@@ -181,8 +181,8 @@ describe("what auto-discovery will and will not mount", () => {
 
 describe("createClaudeCodeWorkspaceMixin", () => {
   it("exposes one sequencer that hydrates, runs, and flushes", () => {
-    const cap = createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" });
-    const tool = toolOf(cap) as { kind: string; name: string };
+    const mixin = createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" });
+    const tool = toolOf(mixin) as { kind: string; name: string };
 
     expect(tool.kind).toBe("sequencer");
     expect(tool.name).toBe("workspace-agent");
@@ -193,16 +193,16 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // so declaring it on the blocks alone would leave the read route at 404.
     // Readable, because a caller who cannot read the conflicts is not being
     // told about them; lazy, because a session is reused across runs.
-    const cap = createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" }) as unknown as {
+    const mixin = createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" }) as unknown as {
       resources: Record<
         string,
         { client?: { state?: { read?: boolean } }; prefetchMode?: string }
       >;
     };
 
-    expect(Object.keys(cap.resources)).toEqual([CLAUDE_CODE_WORKSPACE_OUTCOMES]);
-    expect(cap.resources[CLAUDE_CODE_WORKSPACE_OUTCOMES]!.client?.state?.read).toBe(true);
-    expect(cap.resources[CLAUDE_CODE_WORKSPACE_OUTCOMES]!.prefetchMode).toBe("lazy");
+    expect(Object.keys(mixin.resources)).toEqual([CLAUDE_CODE_WORKSPACE_OUTCOMES]);
+    expect(mixin.resources[CLAUDE_CODE_WORKSPACE_OUTCOMES]!.client?.state?.read).toBe(true);
+    expect(mixin.resources[CLAUDE_CODE_WORKSPACE_OUTCOMES]!.prefetchMode).toBe("lazy");
   });
 
   it("hands the run the directory it created, and confines it to the same one", async () => {
@@ -213,7 +213,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     const base = scratch();
     const spy = vi.fn();
     let calls = 0;
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => {
         calls += 1;
@@ -221,7 +221,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       },
     });
 
-    await testBlock(toolOf(cap), { input: { prompt: "go" } });
+    await testBlock(toolOf(mixin), { input: { prompt: "go" } });
 
     const options = spy.mock.calls[0][0].options;
     const expected = join(base, "run-1");
@@ -248,12 +248,12 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     symlinkSync(real, link);
 
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => link,
     });
 
-    await testBlock(toolOf(cap), { input: { prompt: "go" } });
+    await testBlock(toolOf(mixin), { input: { prompt: "go" } });
 
     const options = spy.mock.calls[0][0].options;
     const physical = realpathSync(real);
@@ -269,12 +269,12 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // among them configures the agent reading it.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
     });
 
-    await testBlock(toolOf(cap), { input: { prompt: "go" } });
+    await testBlock(toolOf(mixin), { input: { prompt: "go" } });
 
     expect(spy.mock.calls[0][0].options?.settingSources).toEqual([]);
 
@@ -298,12 +298,12 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // afterwards would be reconciling a tree the run had already left.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
     });
 
-    await testBlock(toolOf(cap), { input: { prompt: "go" } });
+    await testBlock(toolOf(mixin), { input: { prompt: "go" } });
 
     expect(spy.mock.calls[0][0].options?.disallowedTools).toEqual(
       expect.arrayContaining([...RELOCATION_TOOLS]),
@@ -317,13 +317,13 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // responsible for re-adding a boundary they did not know they had.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
       disallowedTools: ["WebFetch"],
     });
 
-    await testBlock(toolOf(cap), { input: { prompt: "go" } });
+    await testBlock(toolOf(mixin), { input: { prompt: "go" } });
 
     const disallowed = spy.mock.calls[0][0].options?.disallowedTools ?? [];
     expect(disallowed).toEqual(expect.arrayContaining(["WebFetch", ...RELOCATION_TOOLS]));
@@ -338,7 +338,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // did get done goes nowhere.
     const base = scratch();
     let callersHookRan = false;
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: () => ({
         query: async function* () {
           // The run wrote something, then died.
@@ -353,9 +353,9 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       hooks: { blockErrored: [callerFill(() => (callersHookRan = true))] },
     });
 
-    const result = (await testBlock(toolOf(cap), {
+    const result = (await testBlock(toolOf(mixin), {
       input: { prompt: "go" },
-      flow: flowWith(cap) as never,
+      flow: flowWith(mixin) as never,
     })) as {
       error?: Error | null;
       resources: Record<string, { list(): Promise<unknown[]> }>;
@@ -398,7 +398,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       client: { state: { read: true }, expose: ["path", "hash", "updatedAt", "title"] },
     });
 
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: () => ({
         query: async function* () {
           mkdirSync(join(base, "artifacts"), { recursive: true });
@@ -414,7 +414,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       name: "host",
       model: "openai/gpt-5.4-mini",
       prompt: "x",
-      uses: [cap as never],
+      uses: [mixin as never],
     });
     const flow = defineFlow({
       kind: "workspace-hook-flow",
@@ -422,7 +422,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       actions: { go: { block: gen } },
     })();
 
-    await testBlock(toolOf(cap), {
+    await testBlock(toolOf(mixin), {
       input: { prompt: "go" },
       flow: flow as never,
     });
@@ -456,7 +456,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       client: { state: { read: true }, expose: ["path", "hash", "updatedAt", "title"] },
     });
 
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: () => ({
         query: async function* () {
           mkdirSync(join(base, "artifacts"), { recursive: true });
@@ -471,7 +471,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       name: "host",
       model: "openai/gpt-5.4-mini",
       prompt: "x",
-      uses: [cap as never],
+      uses: [mixin as never],
     });
     const flow = defineFlow({
       kind: "workspace-strict-flow",
@@ -479,7 +479,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       actions: { go: { block: gen } },
     })();
 
-    const result = (await testBlock(toolOf(cap), {
+    const result = (await testBlock(toolOf(mixin), {
       input: { prompt: "go" },
       flow: flow as never,
     })) as { error?: Error | null };
@@ -495,14 +495,14 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // with `access: "full"`, and keeps the projection.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
       settingSources: ["user"],
       sandbox: { enabled: true, filesystem: { allowWrite: ["/"] } },
     });
 
-    await testBlock(toolOf(cap), { input: { prompt: "go" } });
+    await testBlock(toolOf(mixin), { input: { prompt: "go" } });
 
     const options = spy.mock.calls[0][0].options;
     expect(options?.settingSources).toEqual([]);
@@ -516,13 +516,13 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // be a partial boundary nobody asked for.
     const base = scratch();
     const spy = vi.fn();
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
       access: "full",
     });
 
-    await testBlock(toolOf(cap), { input: { prompt: "go" } });
+    await testBlock(toolOf(mixin), { input: { prompt: "go" } });
 
     const options = spy.mock.calls[0][0].options ?? {};
     expect("settingSources" in options).toBe(false);
@@ -540,7 +540,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     { recordsOutcomes: false, expected: "names the missing outcomes collection" },
   ])("$expected when both writers edit the same file", async ({ recordsOutcomes }) => {
     const base = scratch();
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       root: async (ctx) => {
         // Seed the file before hydrate records its baseline.
         const artifacts = ctx.resources.artifacts;
@@ -561,9 +561,9 @@ describe("createClaudeCodeWorkspaceMixin", () => {
 
     try {
       const flow = recordsOutcomes
-        ? flowWith(cap)
+        ? flowWith(mixin)
         : defineFlow({ kind: "without-outcomes", actions: {}, resources: { artifacts: artifactsCollection } })();
-      const result = await testBlock(toolOf(cap), { input: { prompt: "go" }, flow });
+      const result = await testBlock(toolOf(mixin), { input: { prompt: "go" }, flow });
       if (!recordsOutcomes) {
         expect(result.error?.message).toContain(`The flow must declare the "${CLAUDE_CODE_WORKSPACE_OUTCOMES}" collection`);
         return;
@@ -592,7 +592,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // here simulates the mechanism, only supplies the other party.
     const base = scratch();
     const otherRun = Symbol("other-run");
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       resolveClaudeAgent: (ctx: never) => ({
         query: async function* () {
           mkdirSync(join(base, "artifacts"), { recursive: true });
@@ -611,9 +611,9 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     });
 
     try {
-      const result = (await testBlock(toolOf(cap), {
+      const result = (await testBlock(toolOf(mixin), {
         input: { prompt: "go" },
-        flow: flowWith(cap) as never,
+        flow: flowWith(mixin) as never,
       })) as {
         resources: Record<string, { list(): Promise<Array<{ state: Record<string, unknown> }>> }>;
       };
@@ -644,7 +644,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     // two runs sharing a collection while touching different files.
     const base = scratch();
     const otherRun = Symbol("other-run");
-    const cap = createClaudeCodeWorkspaceMixin({
+    const mixin = createClaudeCodeWorkspaceMixin({
       // Claimed off the same context, for the same reason as above: a key
       // spelled by hand would match nothing the projection asks about, and
       // this test would then pass with no claim held at all.
@@ -666,9 +666,9 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     });
 
     try {
-      const result = (await testBlock(toolOf(cap), {
+      const result = (await testBlock(toolOf(mixin), {
         input: { prompt: "go" },
-        flow: flowWith(cap) as never,
+        flow: flowWith(mixin) as never,
       })) as {
         resources: Record<string, { list(): Promise<Array<{ state: Record<string, unknown> }>> }>;
       };

@@ -73,7 +73,7 @@ The page is about a tool that keeps several things. Each stored part, answered:
 - **How many.** One per registry key. For every provider except `local`, the scope is always
   `session`: `scope` is read only for `local`. `B/blocks.ts:461-463`. Concurrent first calls share
   one in-flight creation. `B/blocks.ts:786-808`.
-- **Lifetime.** Released by `bashCap.cleanupBlock` at request end if wired, or after 30 minutes with
+- **Lifetime.** Released by `bashMixin.cleanupBlock` at request end if wired, or after 30 minutes with
   no command, whichever comes first; a command still running keeps it alive. `B/blocks.ts:216,
   244-270`; `B/mixin.ts:245-259`; `T/bash-sandbox-release.test.ts:178-250`. Release stops the
   sandbox (a local sandbox's background jobs are killed, with SIGKILL after a 2 s grace). `B/blocks.ts:1174-1196`;
@@ -99,7 +99,7 @@ The page is about a tool that keeps several things. Each stored part, answered:
 ## What it is (sitemap question 3: which line gives a generator the tool)
 
 - F1. `createBashMixin(options)` returns a mixin named `bash`. `B/mixin.ts:209,231-232`.
-  Attach it with `uses: [bashCap]` on a generator. `KS/features.ts:129-131,170-172`;
+  Attach it with `uses: [bashMixin]` on a generator. `KS/features.ts:129-131,170-172`;
   `D:17,44-48`; `apps/docs/guides/adding-skills-to-your-app.md:276-290`.
 - F2. The mixin has two presets, both on by default: `tools` (three handler blocks) and
   `guidance` (context text). `B/mixin.ts:234-242`. Turn one off with the preset form (`tools:
@@ -111,12 +111,12 @@ The page is about a tool that keeps several things. Each stored part, answered:
   the block names are `bash`, `bash-read-file`, `bash-write-file`; for providers that need setup
   (`moat`, `vercel`, `upstash`) the `bash` command is a sequencer still named `bash`, with an
   `ensure-sandbox` step shown on a cold start. `B/blocks.ts:821-848,1063-1092`.
-- F4. Bash is not a `tools: [...]` entry. It is `uses: [bashCap]`. The mixin returns an object
+- F4. Bash is not a `tools: [...]` entry. It is `uses: [bashMixin]`. The mixin returns an object
   that is the mixin plus `cleanupBlock`. `B/mixin.ts:261`. Tools-overview fact sheet
   already records this as a contradiction in the old overview table:
   `docs/contributing/docs-revamp/pages/catalog/tools.facts.md:11`.
 - F5. The mixin does not install resources. Attach it beside the mixins that declare the
-  collections. `B/mixin.ts:10-16`. A generator with only `bashCap` has no mounts; the guidance
+  collections. `B/mixin.ts:10-16`. A generator with only `bashMixin` has no mounts; the guidance
   then says "No collections are currently mounted — files you create or modify will not persist
   beyond this session unless placed under a known collection path." `B/mixin.ts:139-143`.
 - F6. Import: `@flow-state-dev/tools/bash`. `B/index.ts:25`; `packages/tools/package.json:46`.
@@ -332,12 +332,12 @@ The answer is per provider. The page opens on the default and names the others.
   above), and the existing page says the schema "needs" them (`D:360`). UNVERIFIED whether a schema
   without them is rejected on write. Either test it or leave the claim out; if the page shows a
   schema, show all three, which is safe.
-- F52. A phantom in the old example: `uses: [artifactsCap, skillsCap, bashCap]` (`D:46`) uses
-  `artifactsCap` and `skillsCap` with no import. The page must declare or import every name. The
+- F52. A phantom in the old example: `uses: [artifactsMixin, skillsMixin, bashMixin]` (`D:46`) uses
+  `artifactsMixin` and `skillsMixin` with no import. The page must declare or import every name. The
   smallest honest example is one collection declared on a block (`resources: { artifacts }`) in the
-  same generator plus `bashCap`. The framework rule that a block's `resources` bubble up to the flow
+  same generator plus `bashMixin`. The framework rule that a block's `resources` bubble up to the flow
   is in `apps/docs/docs/resources/collections.md:14-31` (the example declares on a handler). UNVERIFIED
-  that a generator carrying the collection in `resources` and `uses: [bashCap]` mounts it in
+  that a generator carrying the collection in `resources` and `uses: [bashMixin]` mounts it in
   `bash`: the tool blocks read `ctx.resources`, which holds the flow's merged resources
   (`B/blocks.ts:530`), so it should. Run it with `fsdev run` before the page shows it.
 
@@ -377,7 +377,7 @@ The answer is per provider. The page opens on the default and names the others.
 
 ## Gaps for the writer to resolve by running, not by reading
 
-- Does a generator that declares an `artifacts` collection in `resources` and `uses: [bashCap]` mount
+- Does a generator that declares an `artifacts` collection in `resources` and `uses: [bashMixin]` mount
   it? (F52.) `fsdev run` a tiny flow; also confirm the model-facing filename the tool reports.
 - Does a later request in the same session see a collection change made between requests (F16)?
 - What a `bash` command returns when its flush was refused (F29): confirm `exitCode: 0` with a
@@ -394,7 +394,7 @@ persist, cleanup behaviour, limits), the scope table and workspace paths (tenant
 incarnation, cleanup of old directories, `user` and `org` fallbacks), the sync steps, change detection,
 the refusal cases, the orphan scan depth, the error table, `createBashTool`, and the state fields a
 collection needs. Facts the page does state, and where they sit above: tool names and shapes (F3);
-`uses: [bashCap]` and that the mixin installs no collections (F1, F4, F5); mounting by pattern
+`uses: [bashMixin]` and that the mixin installs no collections (F1, F4, F5); mounting by pattern
 prefix and longest-prefix routing (F14, F20); `tmp/` and orphan handling (F21, F22); no
 `node_modules/` or `.git/` saving (F23); default provider and the `just-bash` fallback (F8, F9);
 `collections` with a read-only entry, and `exclude` (F24, F25); the five provider types in one clause

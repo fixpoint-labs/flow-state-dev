@@ -83,7 +83,7 @@ Then use the Agent tool with `subagent_type=Explore` to walk the codebase. Don't
 | Handler that calls another block inside `execute` | Hidden composition; defeats observability | Lift to a sequencer (`BP-011`) |
 | Handler returning its input unchanged | Items log polluted with echoes | Replace with `.tap()` (BP-012, BP-014) |
 | Wrapper sequencer just to gate a `.step()` on a condition | Indirection that obscures control flow | `.stepIf` / `.sideChainIf` / `.tapIf` (BP-036) |
-| Multiple blocks each plumbing the same tools/context/resources into a generator | Mixin-shaped duplication | Extract a `defineMixin` and use `uses: [cap]` |
+| Multiple blocks each plumbing the same tools/context/resources into a generator | Mixin-shaped duplication | Extract a `defineMixin` and use `uses: [mixin]` |
 | Generator `outputSchema` with `z.record` / `z.optional` / heterogeneous `z.union` | OpenAI strict-mode incompatibility | Collapse to fixed shape + nullable (BP-016) |
 | `useEffect` doing derived-state computation in React layer | Renders out of sync, brittle to deps | `useMemo` (BP-010) |
 | Two near-identical helpers in different packages | Duplication of common utilities | Hoist to shared utils (per CLAUDE.md coding conventions) |

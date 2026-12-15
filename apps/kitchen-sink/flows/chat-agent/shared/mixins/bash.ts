@@ -1,7 +1,7 @@
 /**
  * The bash sandbox provider, selected per environment by `selectBashProvider`
  * so the same code path works in local dev, on Vercel, and in
- * preview/sandbox environments without a real shell. `bashCap` (the bash
+ * preview/sandbox environments without a real shell. `bashMixin` (the bash
  * mixin built from `selectBashProvider()`) lives in
  * `shared/mixins/features.ts` alongside the other tool wiring.
  */
@@ -43,7 +43,7 @@ import type { SandboxProvider } from "@flow-state-dev/tools/bash";
  * hand-authored `moat.yaml` should be used as-is (declaring deps, ports,
  * etc.) point `MOAT_CONFIG_PATH` at it — the framework will leave that
  * file untouched and skip generating one from the env vars above. Any
- * flow that uses this provider must also wire `bashCap.cleanupBlock`
+ * flow that uses this provider must also wire `bashMixin.cleanupBlock`
  * into `defineFlow({ request: { hooks: { requestFinished: [cleanupBlock] } } })` to avoid leaking
  * containers — `chat-agent/flow.ts` does this unconditionally.
  *

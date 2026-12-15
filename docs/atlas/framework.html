@@ -1248,7 +1248,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
   <div class="note">
     <span class="lbl">Declaration bubbling, again</span>
-    <p>Resource declarations behave like state schemas: a leaf block declares what it needs, sequencers merge upward, and the flow collects the union automatically. Mixins contribute into the same merge. This is the mechanism that makes <code>uses: [cap]</code> replace manual plumbing — and it is also the mechanism that makes a same-accessor / different-ref collision a build-time error rather than a runtime surprise.</p>
+    <p>Resource declarations behave like state schemas: a leaf block declares what it needs, sequencers merge upward, and the flow collects the union automatically. Mixins contribute into the same merge. This is the mechanism that makes <code>uses: [mixin]</code> replace manual plumbing — and it is also the mechanism that makes a same-accessor / different-ref collision a build-time error rather than a runtime surprise.</p>
   </div>
 </section>
 
@@ -1467,7 +1467,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
 <section id="mixins">
   <div class="sec-head"><span class="sec-num">14</span><h2>Mixins</h2></div>
-  <p class="lede">A mixin is a portable bundle — resources, state schemas, context, tools, helper functions — installed with one <code>uses: [cap]</code> entry instead of spreading four config slots by hand. It is the framework's answer to "how do I ship a feature that isn't a block?"</p>
+  <p class="lede">A mixin is a portable bundle — resources, state schemas, context, tools, helper functions — installed with one <code>uses: [mixin]</code> entry instead of spreading four config slots by hand. It is the framework's answer to "how do I ship a feature that isn't a block?"</p>
 
   <figure>
     <div class="fig-body">
@@ -1475,7 +1475,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
         <defs><marker id="a11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--ink-3)"/></marker></defs>
 
         <rect class="n-acc" x="286" y="14" width="328" height="46" rx="4"/>
-        <text class="t-b" x="450" y="36" text-anchor="middle">uses: [capA, capB, (ctx) =&gt; [capC]]</text>
+        <text class="t-b" x="450" y="36" text-anchor="middle">uses: [mixinA, mixinB, (ctx) =&gt; [mixinC]]</text>
         <text class="t-xs" x="450" y="51" text-anchor="middle">STATIC ENTRIES AND DYNAMIC RESOLVERS IN ONE ARRAY</text>
 
         <path class="ln" d="M350,60 L350,76 L224,76 L224,96" marker-end="url(#a11)"/>
@@ -1532,7 +1532,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <span class="chip">claudeCli</span>
     <span class="chip">claudeCodeAgent</span>
   </div>
-  <p>Two authoring conventions are established. Configurable mixins export a factory — <code>createXMixin(options) → DefinedMixin</code>. Optional behaviour ships as <strong>presets</strong> the consumer toggles: <code>cap.with({ tools: false })</code>. Both exist so that a mixin stays one entry in <code>uses</code> no matter how much it carries.</p>
+  <p>Two authoring conventions are established. Configurable mixins export a factory — <code>createXMixin(options) → DefinedMixin</code>. Optional behaviour ships as <strong>presets</strong> the consumer toggles: <code>mixin.with({ tools: false })</code>. Both exist so that a mixin stays one entry in <code>uses</code> no matter how much it carries.</p>
 </section>
 
 <section id="utility">

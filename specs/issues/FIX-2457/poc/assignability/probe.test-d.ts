@@ -20,10 +20,10 @@ handler({ name: "p4", ...io, stateSchema: S, execute: (i, ctx) => { readsAnyCtx(
 handler({ name: "p7", ...io, parentStateSchema: S, execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
 
 // The mixin path.
-const capPlain = defineMixin({ name: "plain" });
-const capState = defineMixin({ name: "st", sessionStateSchema: S });
-handler({ name: "u1", ...io, uses: [capPlain], execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
-handler({ name: "u4", ...io, uses: [capState, capPlain], sessionStateSchema: S, requestStateSchema: S,
+const mixinPlain = defineMixin({ name: "plain" });
+const mixinState = defineMixin({ name: "st", sessionStateSchema: S });
+handler({ name: "u1", ...io, uses: [mixinPlain], execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
+handler({ name: "u4", ...io, uses: [mixinState, mixinPlain], sessionStateSchema: S, requestStateSchema: S,
   resources: { n: defineResource({ scope: "session", stateSchema: S }) },
   execute: (i, ctx) => { readsAnyCtx(ctx); return i; } });
 defineMixin({ name: "pre", sessionStateSchema: S,

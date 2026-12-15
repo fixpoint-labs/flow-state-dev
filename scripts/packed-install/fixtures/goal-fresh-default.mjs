@@ -55,7 +55,7 @@ function refusal(kind, a, b) {
 // ── reads ────────────────────────────────────────────────────────────────────
 const mixin = defineMixin({
   name: "goal-cap",
-  sessionStateSchema: z.object({ capLabel: z.string().default("from-mixin") }),
+  sessionStateSchema: z.object({ mixinLabel: z.string().default("from-mixin") }),
 });
 let seen = null;
 const read = handler({
@@ -66,7 +66,7 @@ const read = handler({
   sessionStateSchema: z.object({ blockCount: z.number().default(7) }),
   execute: (_input, ctx) => {
     const state = ctx.session.state;
-    seen = { flowMode: state.flowMode, blockCount: state.blockCount, capLabel: state.capLabel };
+    seen = { flowMode: state.flowMode, blockCount: state.blockCount, mixinLabel: state.mixinLabel };
     return { ok: true };
   },
 });
@@ -104,8 +104,8 @@ try {
 } finally {
   await server.close();
 }
-const want = { flowMode: "from-flow", blockCount: 7, capLabel: "from-mixin" };
-const who = { flowMode: "the flow's stateSchema", blockCount: "the handler's own sessionStateSchema", capLabel: "a mixin the handler uses" };
+const want = { flowMode: "from-flow", blockCount: 7, mixinLabel: "from-mixin" };
+const who = { flowMode: "the flow's stateSchema", blockCount: "the handler's own sessionStateSchema", mixinLabel: "a mixin the handler uses" };
 for (const [field, value] of Object.entries(want))
   if (seen[field] !== value)
     failures.push(`reads: ${field}, declared only by ${who[field]}, reads ${JSON.stringify(seen[field])} on a fresh session, not its default ${JSON.stringify(value)}`);

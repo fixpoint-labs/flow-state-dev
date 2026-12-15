@@ -790,13 +790,13 @@ describe("wiring", () => {
       scope: "user",
       stateSchema: z.object({ term: z.string() }),
     });
-    const glossaryCap = defineMixin({ name: "glossary", resources: { glossary } });
+    const glossaryMixin = defineMixin({ name: "glossary", resources: { glossary } });
     const model = scriptedModel(() => ({ answers: BILLING_OPEN }));
     const triage = evaluator({
       name: "ticket-facets",
       model,
       questions,
-      uses: [glossaryCap],
+      uses: [glossaryMixin],
       state: async (body: string, ctx) => {
         await (ctx.resources as unknown as { glossary: ResourceCollectionRef }).glossary.list();
         return body;

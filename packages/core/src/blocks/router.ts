@@ -219,27 +219,27 @@ export function router<
     }
   }
 
-  const { declaredResources: capResources, resolvedMixins, stateSchema: effectiveStateSchema } = resolveMixins(config, "router");
+  const { declaredResources: mixinResources, resolvedMixins, stateSchema: effectiveStateSchema } = resolveMixins(config, "router");
   // Merge mixin resources with the router's own + route resources.
-  // capResources already includes the router's own declared resources (via resolveMixins).
+  // mixinResources already includes the router's own declared resources (via resolveMixins).
   // mergeRouterResources also includes the router's own resources plus route resources.
   // The overlap is safe because mergeDeclaredResources deduplicates by reference equality.
   const routerResources = mergeRouterResources(config);
-  const declaredResources = capResources
+  const declaredResources = mixinResources
     ? mergeDeclaredResources(
-        { ...capResources },
+        { ...mixinResources },
         routerResources
       )
     : routerResources;
 
   // The router's OWN declarations (FIX-688): its mixin-injected resources
   // plus its own `resources` config, EXCLUDING the resources that bubble up
-  // from route blocks. `capResources` already folds in the router's own
+  // from route blocks. `mixinResources` already folds in the router's own
   // `resources` (via resolveMixins → extractDeclaredResources); merging
   // `extractDeclaredResources(config)` again is a reference-equal no-op that
   // also covers the no-mixins case.
   const ownDeclaredResources = mergeDeclaredResources(
-    capResources ? { ...capResources } : undefined,
+    mixinResources ? { ...mixinResources } : undefined,
     extractDeclaredResources(config)
   );
 

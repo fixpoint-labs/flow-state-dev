@@ -161,8 +161,8 @@ A mixin's top-level fields merge first, then each active preset in declaration o
 | Question | Answer |
 | --- | --- |
 | Which are on with no override? | The names in `default`, or every preset when `default` is absent. `default: []` turns all of them off. |
-| How is one turned off? | `cap.with({ name: false })`. |
-| How is one turned on? | `cap.with({ name: true })`, or a function override. |
+| How is one turned off? | `mixin.with({ name: false })`. |
+| How is one turned on? | `mixin.with({ name: true })`, or a function override. |
 | Does turning one off remove the mixin's top-level `resources`, state or `fns`? | No. A preset that itself declares `resources` or state takes those away when it is off. |
 | What does a preset do to `ctx.fns` helpers? | Nothing. |
 | What if the name is unknown? | A TypeScript caller gets a compile error, because the keys are the declared preset names and config fields. At runtime the `.with()` call throws, unless the mixin's config schema is open, in which case the key is config. [Routing](#with-routing) |
@@ -207,7 +207,7 @@ export const draftReply = generator({
 | --- | --- |
 | What does it return? | A new reference; the original is unchanged. The exception is `.with({})` on a mixin with no `config`, which returns the reference it was called on. |
 | What does the bag accept? | With `config` and presets: the config schema's input type together with `{ presetName: boolean \| fn }`. With no `config`: preset keys only. With no presets: the config value only. Without a schema, the config half is the resolver parameter's type. |
-| What about a config that is not an object? | A string, a number or an array is passed whole: `cap.with("strict")`. It cannot share a call with preset keys. |
+| What about a config that is not an object? | A string, a number or an array is passed whole: `mixin.with("strict")`. It cannot share a call with preset keys. |
 | What does `.with(a).with(b)` keep? | Presets set in `b` replace all of `a`'s presets, and config set in `b` replaces all of `a`'s config. The half `b` leaves out is kept from `a`. |
 | What may the second call hold? | On a reference that already carries config, preset keys alone compile, even when the config has required fields. On a mixin that has not been configured, the bag must supply them. |
 | What is `ConfigCarried`? | A type-only marker on every `.with()` result, saying the reference carries its config. It has no runtime value. |

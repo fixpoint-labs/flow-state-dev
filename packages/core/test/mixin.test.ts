@@ -39,13 +39,13 @@ const otherResource = defineResource({
 
 describe("defineMixin", () => {
   it("returns a branded object with __brand === 'Mixin'", () => {
-    const cap = defineMixin({ name: "test" });
-    expect(cap.__brand).toBe("Mixin");
+    const mixin = defineMixin({ name: "test" });
+    expect(mixin.__brand).toBe("Mixin");
   });
 
   it("preserves the name", () => {
-    const cap = defineMixin({ name: "my-cap" });
-    expect(cap.name).toBe("my-cap");
+    const mixin = defineMixin({ name: "my-cap" });
+    expect(mixin.name).toBe("my-cap");
   });
 
   it("throws on empty name", () => {
@@ -61,63 +61,63 @@ describe("defineMixin", () => {
   });
 
   it("preserves flat resources map", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "res-cap",
       resources: { data: testResource },
     });
-    expect(cap.resources).toEqual({ data: testResource });
+    expect(mixin.resources).toEqual({ data: testResource });
   });
 
   it("preserves fns factory", () => {
     const fnFactory = () => ({ doThing: () => 42 });
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "fns-cap",
       fns: fnFactory,
     });
-    expect(cap.fns).toBe(fnFactory);
+    expect(mixin.fns).toBe(fnFactory);
   });
 
   it(".with() returns a new object via Object.create (does not mutate original)", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "preset-cap",
       presets: {
         alpha: { resources: { data: testResource } },
       },
     });
 
-    const configured = cap.with({ alpha: false });
-    expect(configured).not.toBe(cap);
+    const configured = mixin.with({ alpha: false });
+    expect(configured).not.toBe(mixin);
     // Original should not have __presetOverrides
-    expect("__presetOverrides" in cap).toBe(false);
+    expect("__presetOverrides" in mixin).toBe(false);
     expect("__presetOverrides" in configured).toBe(true);
   });
 
   it("getBaseMixin() recovers original reference via Object.getPrototypeOf()", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "base-test",
       presets: {
         beta: { resources: { data: testResource } },
       },
     });
 
-    const configured = cap.with({ beta: true });
+    const configured = mixin.with({ beta: true });
     const base = getBaseMixin(configured);
-    expect(base).toBe(cap);
+    expect(base).toBe(mixin);
   });
 
   it("getBaseMixin() returns the same ref for an unconfigured mixin", () => {
-    const cap = defineMixin({ name: "plain" });
-    expect(getBaseMixin(cap)).toBe(cap);
+    const mixin = defineMixin({ name: "plain" });
+    expect(getBaseMixin(mixin)).toBe(mixin);
   });
 
   it("stores raw presets in __presetDefs", () => {
     const presetDef = { resources: { data: testResource } };
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "preset-store",
       presets: { alpha: presetDef },
     });
-    expect(cap.__presetDefs).toBeDefined();
-    expect((cap.__presetDefs as any).alpha).toBe(presetDef);
+    expect(mixin.__presetDefs).toBeDefined();
+    expect((mixin.__presetDefs as any).alpha).toBe(presetDef);
   });
 });
 
@@ -127,10 +127,10 @@ describe("defineMixin", () => {
 
 describe("flattenMixins", () => {
   it("flattens a single mixin", () => {
-    const cap = defineMixin({ name: "solo" });
-    const result = flattenMixins([cap]);
+    const mixin = defineMixin({ name: "solo" });
+    const result = flattenMixins([mixin]);
     expect(result).toHaveLength(1);
-    expect(result[0]).toBe(cap);
+    expect(result[0]).toBe(mixin);
   });
 
   it("flattens multiple mixins with no overlap", () => {
@@ -203,12 +203,12 @@ describe("flattenMixins", () => {
 
 describe("resolveActivePresets", () => {
   it("returns empty array when mixin has no presets", () => {
-    const cap = defineMixin({ name: "no-presets" });
-    expect(resolveActivePresets(cap)).toEqual([]);
+    const mixin = defineMixin({ name: "no-presets" });
+    expect(resolveActivePresets(mixin)).toEqual([]);
   });
 
   it("activates all presets by default (no default array)", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "all-default",
       presets: {
         alpha: { resources: { a: testResource } },
@@ -216,14 +216,14 @@ describe("resolveActivePresets", () => {
       },
     });
 
-    const active = resolveActivePresets(cap);
+    const active = resolveActivePresets(mixin);
     const names = active.map((a) => a.name);
     expect(names).toContain("alpha");
     expect(names).toContain("beta");
   });
 
   it("respects explicit default array", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "explicit-default",
       presets: {
         alpha: { resources: { a: testResource } },
@@ -232,14 +232,14 @@ describe("resolveActivePresets", () => {
       },
     });
 
-    const active = resolveActivePresets(cap);
+    const active = resolveActivePresets(mixin);
     const names = active.map((a) => a.name);
     expect(names).toContain("alpha");
     expect(names).not.toContain("beta");
   });
 
   it("boolean override turns preset off", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "bool-off",
       presets: {
         alpha: { resources: { a: testResource } },
@@ -247,7 +247,7 @@ describe("resolveActivePresets", () => {
       },
     });
 
-    const configured = cap.with({ alpha: false });
+    const configured = mixin.with({ alpha: false });
     const active = resolveActivePresets(configured);
     const names = active.map((a) => a.name);
     expect(names).not.toContain("alpha");
@@ -255,7 +255,7 @@ describe("resolveActivePresets", () => {
   });
 
   it("boolean override turns non-default preset on", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "bool-on",
       presets: {
         alpha: { resources: { a: testResource } },
@@ -264,7 +264,7 @@ describe("resolveActivePresets", () => {
       },
     });
 
-    const configured = cap.with({ beta: true });
+    const configured = mixin.with({ beta: true });
     const active = resolveActivePresets(configured);
     const names = active.map((a) => a.name);
     expect(names).toContain("alpha");
@@ -277,14 +277,14 @@ describe("resolveActivePresets", () => {
       stateSchema: z.object({ extra: z.boolean() }),
     });
 
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "fn-override",
       presets: {
         alpha: { resources: { a: testResource } },
       },
     });
 
-    const configured = cap.with({
+    const configured = mixin.with({
       alpha: (preset) => ({
         ...preset,
         resources: { ...preset.resources, extra: extraResource },
@@ -299,7 +299,7 @@ describe("resolveActivePresets", () => {
   });
 
   it("throws on unknown preset name in overrides", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "unknown-preset",
       presets: {
         alpha: { resources: { a: testResource } },
@@ -307,7 +307,7 @@ describe("resolveActivePresets", () => {
     });
 
     // `.with()` refuses the key at the call site, before any merge runs.
-    expect(() => cap.with({ nonexistent: true } as any)).toThrow(
+    expect(() => mixin.with({ nonexistent: true } as any)).toThrow(
       /\[nonexistent\] that match neither a preset nor a config field/
     );
   });
@@ -706,51 +706,51 @@ describe("mergeSurfaceInto", () => {
 
 describe("mergeMixins", () => {
   it("merges required surface from a mixin", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "res-cap",
       resources: { data: testResource },
     });
 
-    const surface = mergeMixins([cap], "handler");
+    const surface = mergeMixins([mixin], "handler");
     expect(surface.resources).toEqual({ data: testResource });
   });
 
   it("merges active preset surfaces", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "preset-cap",
       presets: {
         alpha: { resources: { other: otherResource } },
       },
     });
 
-    const surface = mergeMixins([cap], "handler");
+    const surface = mergeMixins([mixin], "handler");
     expect(surface.resources).toEqual({ other: otherResource });
   });
 
   it("skips disabled preset surfaces", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "skip-cap",
       presets: {
         alpha: { resources: { other: otherResource } },
       },
     });
 
-    const configured = cap.with({ alpha: false });
+    const configured = mixin.with({ alpha: false });
     const surface = mergeMixins([configured], "handler");
     expect(surface.resources).toBeUndefined();
   });
 
   it("merges multiple mixins together", () => {
-    const cap1 = defineMixin({
-      name: "cap1",
+    const mixin1 = defineMixin({
+      name: "mixin1",
       resources: { data: testResource },
     });
-    const cap2 = defineMixin({
-      name: "cap2",
+    const mixin2 = defineMixin({
+      name: "mixin2",
       resources: { other: otherResource },
     });
 
-    const surface = mergeMixins([cap1, cap2], "handler");
+    const surface = mergeMixins([mixin1, mixin2], "handler");
     expect(surface.resources).toEqual({
       data: testResource,
       other: otherResource,
@@ -758,7 +758,7 @@ describe("mergeMixins", () => {
   });
 
   it("merges state schemas from required surface and presets", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "schema-cap",
       sessionStateSchema: z.object({ a: z.string() }),
       presets: {
@@ -766,7 +766,7 @@ describe("mergeMixins", () => {
       },
     });
 
-    const surface = mergeMixins([cap], "handler");
+    const surface = mergeMixins([mixin], "handler");
     const parsed = (surface.sessionStateSchema as any).parse({
       a: "hello",
       b: 42,
@@ -775,14 +775,14 @@ describe("mergeMixins", () => {
   });
 
   it("throws when generator-only fields are merged into non-generator", () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "gen-cap",
       presets: {
         ctx: { context: () => "data" },
       },
     });
 
-    expect(() => mergeMixins([cap], "handler")).toThrow(
+    expect(() => mergeMixins([mixin], "handler")).toThrow(
       "context is only valid on generator blocks"
     );
   });
@@ -824,14 +824,14 @@ describe("extractMergedResources", () => {
 // ---------------------------------------------------------------------------
 
 describe("mergeWithBlockResources", () => {
-  it("returns blockResources when capResources is undefined", () => {
+  it("returns blockResources when mixinResources is undefined", () => {
     const block = { data: testResource };
     expect(mergeWithBlockResources(undefined, block)).toBe(block);
   });
 
-  it("returns capResources when blockResources is undefined", () => {
-    const cap = { data: testResource };
-    expect(mergeWithBlockResources(cap, undefined)).toBe(cap);
+  it("returns mixinResources when blockResources is undefined", () => {
+    const mixin = { data: testResource };
+    expect(mergeWithBlockResources(mixin, undefined)).toBe(mixin);
   });
 
   it("returns undefined when both are undefined", () => {
@@ -839,9 +839,9 @@ describe("mergeWithBlockResources", () => {
   });
 
   it("merges disjoint accessor keys across scopes", () => {
-    const cap = { data: testResource };
+    const mixin = { data: testResource };
     const block = { other: otherResource };
-    const result = mergeWithBlockResources(cap, block);
+    const result = mergeWithBlockResources(mixin, block);
     expect(result).toEqual({
       data: testResource,
       other: otherResource,
@@ -849,25 +849,25 @@ describe("mergeWithBlockResources", () => {
   });
 
   it("allows same resource reference under the same accessor (dedup)", () => {
-    const cap = { data: testResource };
+    const mixin = { data: testResource };
     const block = { data: testResource };
-    expect(() => mergeWithBlockResources(cap, block)).not.toThrow();
-    const result = mergeWithBlockResources(cap, block);
+    expect(() => mergeWithBlockResources(mixin, block)).not.toThrow();
+    const result = mergeWithBlockResources(mixin, block);
     expect(result!.data).toBe(testResource);
   });
 
   it("throws on different resource references with same accessor", () => {
-    const cap = { data: testResource };
+    const mixin = { data: testResource };
     const block = { data: otherResource };
-    expect(() => mergeWithBlockResources(cap, block)).toThrow(
+    expect(() => mergeWithBlockResources(mixin, block)).toThrow(
       "Resource conflict"
     );
   });
 
   it("throws with descriptive error on reference mismatch", () => {
-    const cap = { data: testResource };
+    const mixin = { data: testResource };
     const block = { data: otherResource };
-    expect(() => mergeWithBlockResources(cap, block)).toThrow(
+    expect(() => mergeWithBlockResources(mixin, block)).toThrow(
       'different defineResource() references'
     );
   });

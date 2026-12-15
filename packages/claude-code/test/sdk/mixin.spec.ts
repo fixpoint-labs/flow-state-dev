@@ -8,14 +8,14 @@ import { claudeCodeAgent } from "../../src/sdk/agent";
 
 describe("createClaudeCodeAgentMixin", () => {
   it("is a named mixin with a default-on tools preset", () => {
-    const cap = createClaudeCodeAgentMixin() as unknown as {
+    const mixin = createClaudeCodeAgentMixin() as unknown as {
       name: string;
       __presetDefs: { tools: { tools: unknown[] }; default: string[] };
     };
 
-    expect(cap.name).toBe("claude-code-agent");
-    expect(cap.__presetDefs.default).toContain("tools");
-    expect(cap.__presetDefs.tools.tools).toHaveLength(1);
+    expect(mixin.name).toBe("claude-code-agent");
+    expect(mixin.__presetDefs.default).toContain("tools");
+    expect(mixin.__presetDefs.tools.tools).toHaveLength(1);
   });
 
   it("promotes a resource-declaring `uses` mixin's resources onto itself", () => {
@@ -35,11 +35,11 @@ describe("createClaudeCodeAgentMixin", () => {
       resources: { "agent-notes": notes },
     });
 
-    const cap = createClaudeCodeAgentMixin({ uses: [withResources] }) as unknown as {
+    const mixin = createClaudeCodeAgentMixin({ uses: [withResources] }) as unknown as {
       resources?: Record<string, unknown>;
     };
 
-    expect(Object.keys(cap.resources ?? {})).toContain("agent-notes");
+    expect(Object.keys(mixin.resources ?? {})).toContain("agent-notes");
   });
 
   it("leaves a colliding resource name to the framework's own refusal", () => {
@@ -66,7 +66,7 @@ describe("createClaudeCodeAgentMixin", () => {
     // own prompt must both survive the trip unchanged.
     const promptVia = async (systemPrompt?: string) => {
       const spy = vi.fn();
-      const cap = createClaudeCodeAgentMixin({
+      const mixin = createClaudeCodeAgentMixin({
         ...(systemPrompt !== undefined ? { systemPrompt } : {}),
         resolveClaudeAgent: () => ({
           query: async function* (args) {
@@ -77,7 +77,7 @@ describe("createClaudeCodeAgentMixin", () => {
       }) as unknown as {
         __presetDefs: { tools: { tools: BlockDefinition[] } };
       };
-      const [tool] = cap.__presetDefs.tools.tools;
+      const [tool] = mixin.__presetDefs.tools.tools;
       await testBlock(tool, { input: { prompt: "go" } });
       return spy.mock.calls[0][0].options?.systemPrompt;
     };
@@ -88,22 +88,22 @@ describe("createClaudeCodeAgentMixin", () => {
   });
 
   it("exposes the agent handler block as its tool", () => {
-    const cap = createClaudeCodeAgentMixin() as unknown as {
+    const mixin = createClaudeCodeAgentMixin() as unknown as {
       __presetDefs: { tools: { tools: Array<{ kind: string; name: string }> } };
     };
 
-    const [tool] = cap.__presetDefs.tools.tools;
+    const [tool] = mixin.__presetDefs.tools.tools;
     expect(tool.kind).toBe("handler");
     expect(tool.name).toBe("claude-code-agent");
   });
 
   it("declares a session-state schema with sdkSessionId and sdkAgentRuns", () => {
-    const cap = createClaudeCodeAgentMixin() as unknown as {
+    const mixin = createClaudeCodeAgentMixin() as unknown as {
       sessionStateSchema: { parse: (v: unknown) => Record<string, unknown> };
     };
 
     // Defaults populate both keys when parsing an empty object.
-    const parsed = cap.sessionStateSchema.parse({});
+    const parsed = mixin.sessionStateSchema.parse({});
     expect(parsed).toMatchObject({ sdkSessionId: null, sdkAgentRuns: [] });
   });
 
@@ -113,15 +113,15 @@ describe("createClaudeCodeAgentMixin", () => {
     // see, so a mixin still declaring it would re-add the very key the
     // block just stopped declaring — and the board would accept the worker
     // while the collision it refuses is back.
-    const cap = createClaudeCodeAgentMixin({ detached: true }) as unknown as {
+    const mixin = createClaudeCodeAgentMixin({ detached: true }) as unknown as {
       sessionStateSchema?: unknown;
       __presetDefs: { tools: { tools: Array<{ config?: { sessionStateSchema?: unknown } }> } };
     };
 
-    expect(cap.sessionStateSchema).toBeUndefined();
+    expect(mixin.sessionStateSchema).toBeUndefined();
     // …and the option reaches the block it wraps, rather than only the
     // mixin's own declaration.
-    const [tool] = cap.__presetDefs.tools.tools;
+    const [tool] = mixin.__presetDefs.tools.tools;
     expect(tool.config?.sessionStateSchema).toBeUndefined();
   });
 
@@ -131,13 +131,13 @@ describe("createClaudeCodeAgentMixin", () => {
     // block's. `false` and omitted are different values arriving at that read;
     // only asserting both catches a read that collapses one into the other.
     // (The omitted case is the `sdkSessionId`/`sdkAgentRuns` test above.)
-    const cap = createClaudeCodeAgentMixin({ detached: false }) as unknown as {
+    const mixin = createClaudeCodeAgentMixin({ detached: false }) as unknown as {
       sessionStateSchema?: unknown;
       __presetDefs: { tools: { tools: Array<{ config?: { sessionStateSchema?: unknown } }> } };
     };
 
-    expect(cap.sessionStateSchema).toBeDefined();
-    const [tool] = cap.__presetDefs.tools.tools;
+    expect(mixin.sessionStateSchema).toBeDefined();
+    const [tool] = mixin.__presetDefs.tools.tools;
     expect(tool.config?.sessionStateSchema).toBeDefined();
   });
 
@@ -149,7 +149,7 @@ describe("createClaudeCodeAgentMixin", () => {
     // other, with nothing saying so.
     const spy = vi.fn();
     const seen: string[] = [];
-    const cap = createClaudeCodeAgentMixin({
+    const mixin = createClaudeCodeAgentMixin({
       resolveClaudeAgent: () => ({
         query: async function* (args: unknown) {
           spy(args);
@@ -165,7 +165,7 @@ describe("createClaudeCodeAgentMixin", () => {
       __presetDefs: { tools: { tools: BlockDefinition<any, any, any, any>[] } };
     };
 
-    const [tool] = cap.__presetDefs.tools.tools;
+    const [tool] = mixin.__presetDefs.tools.tools;
     await testBlock(tool, { input: { prompt: "go" } });
 
     expect(spy.mock.calls[0][0].options?.resume).toBe("sess_prev");
@@ -193,14 +193,14 @@ describe("createClaudeCodeAgentMixin", () => {
  */
 describe("createClaudeCodeAgentMixin — recordWork", () => {
   /** Build a flow whose one action is a generator holding the mixin. */
-  function flowUsing(cap: unknown) {
+  function flowUsing(mixin: unknown) {
     const gen = generator({
       name: "coder",
       inputSchema: z.string(),
       outputSchema: z.string(),
       model: "demo-model",
       prompt: "do the thing",
-      uses: [cap as never],
+      uses: [mixin as never],
     });
     return defineFlow({ kind: "recording-flow", actions: { go: { block: gen } } })() as unknown as {
       resources?: Record<string, unknown>;
@@ -208,8 +208,8 @@ describe("createClaudeCodeAgentMixin — recordWork", () => {
   }
 
   it("declares no resources by default", () => {
-    const cap = createClaudeCodeAgentMixin() as unknown as { resources?: unknown };
-    expect(cap.resources).toBeUndefined();
+    const mixin = createClaudeCodeAgentMixin() as unknown as { resources?: unknown };
+    expect(mixin.resources).toBeUndefined();
   });
 
   it("registers every collection on a flow built through it", () => {
@@ -266,7 +266,7 @@ describe("createClaudeCodeAgentMixin — cwd", () => {
     // option and not another fails silently, and a working directory that never
     // reached the query would fail the same way.
     let seen: string | undefined;
-    const cap = createClaudeCodeAgentMixin({
+    const mixin = createClaudeCodeAgentMixin({
       cwd: () => "/work/checkout-a",
       resolveClaudeAgent: () => ({
         query: async function* (args) {
@@ -292,7 +292,7 @@ describe("createClaudeCodeAgentMixin — cwd", () => {
     // test in this file takes the same route for the same reason. That missing
     // accessor is a real gap — named here rather than papered over.
     const [tool] = (
-      cap as unknown as {
+      mixin as unknown as {
         __presetDefs: { tools: { tools: BlockDefinition<any, any>[] } };
       }
     ).__presetDefs.tools.tools;

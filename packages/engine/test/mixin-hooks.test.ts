@@ -67,8 +67,8 @@ function flowOf(kind: string, block: unknown) {
 describe("a mixin preset's hooks", () => {
   it("fill a hook block the listing block places, once per run", async () => {
     const log: string[] = [];
-    const cap = filling("audit", "reviewed", [recording(log, "cap")]);
-    const block = sequencer({ name: "review", uses: [cap] }).step(judge).tap(reviewed.block);
+    const mixin = filling("audit", "reviewed", [recording(log, "cap")]);
+    const block = sequencer({ name: "review", uses: [mixin] }).step(judge).tap(reviewed.block);
     const result = await run(flowOf("cap-fills", block));
     expect(result.status).toBe("completed");
     expect(log).toEqual(["cap:ship"]);
@@ -77,8 +77,8 @@ describe("a mixin preset's hooks", () => {
   it("run after the block's own fills, then mixins in uses order", async () => {
     for (const order of [["one", "two"], ["two", "one"]] as const) {
       const log: string[] = [];
-      const caps = order.map((label) => filling(`cap-${label}`, "reviewed", [recording(log, label)]));
-      const block = sequencer({ name: "review", uses: caps, hooks: { reviewed: [recording(log, "own")] } })
+      const mixins = order.map((label) => filling(`cap-${label}`, "reviewed", [recording(log, label)]));
+      const block = sequencer({ name: "review", uses: mixins, hooks: { reviewed: [recording(log, "own")] } })
         .step(judge)
         .tap(reviewed.block);
       await run(flowOf(`cap-order-${order.join("-")}`, block));
@@ -88,24 +88,24 @@ describe("a mixin preset's hooks", () => {
 
   it("run nothing when the app turns the preset off with .with()", async () => {
     const log: string[] = [];
-    const cap = filling("audit", "reviewed", [recording(log, "cap")]);
-    const block = sequencer({ name: "review", uses: [cap.with({ record: false })] }).step(judge).tap(reviewed.block);
+    const mixin = filling("audit", "reviewed", [recording(log, "cap")]);
+    const block = sequencer({ name: "review", uses: [mixin.with({ record: false })] }).step(judge).tap(reviewed.block);
     await run(flowOf("cap-off", block));
     expect(log).toEqual([]);
   });
 
   it("fill a block lifecycle point the mixin alone fills (blockCompleted)", async () => {
     const log: string[] = [];
-    const cap = filling("audit", "blockCompleted", [recording(log, "cap")]);
-    const block = handler({ name: "judged", inputSchema: z.any(), uses: [cap], execute: () => ({ verdict: "kept" }) });
+    const mixin = filling("audit", "blockCompleted", [recording(log, "cap")]);
+    const block = handler({ name: "judged", inputSchema: z.any(), uses: [mixin], execute: () => ({ verdict: "kept" }) });
     const result = await run(flowOf("cap-block-completed", block));
     expect(result.status).toBe("completed");
     expect(log).toEqual(["cap:kept"]);
   });
 
   it("are refused as the flow is built on a block that lists the mixin but places no hook block of the point", () => {
-    const cap = filling("audit", "reviewed", [recording([], "cap")]);
-    const block = sequencer({ name: "review", uses: [cap] }).step(judge);
+    const mixin = filling("audit", "reviewed", [recording([], "cap")]);
+    const block = sequencer({ name: "review", uses: [mixin] }).step(judge);
     expect(() => flowOf("cap-undeclared", block)).toThrow(
       /mixin "audit".*preset "record".*hook "reviewed".*"review" places no "reviewed" hook block/
     );
@@ -113,10 +113,10 @@ describe("a mixin preset's hooks", () => {
 
   it("never fill a hook block an inner block places when only an outer block lists the mixin", () => {
     const log: string[] = [];
-    const cap = filling("audit", "reviewed", [recording(log, "cap")]);
+    const mixin = filling("audit", "reviewed", [recording(log, "cap")]);
     const inner = sequencer({ name: "inner" }).step(judge).tap(reviewed.block);
     // The outer block lists the mixin but places no hook block: refused, not passed down.
-    const outer = sequencer({ name: "outer", uses: [cap] }).step(inner);
+    const outer = sequencer({ name: "outer", uses: [mixin] }).step(inner);
     expect(() => flowOf("cap-outer", outer)).toThrow(/"outer" places no "reviewed" hook block/);
   });
 });
@@ -128,8 +128,8 @@ describe("a mixin preset's hooks", () => {
 describe("a mixin-filled block wrapped with .asTool()", () => {
   it("runs the mixin's blockCompleted fill once, on the inner block", async () => {
     const log: string[] = [];
-    const cap = filling("audit", "blockCompleted", [recording(log, "cap")]);
-    const inner = handler({ name: "judged", inputSchema: z.any(), uses: [cap], execute: () => ({ verdict: "kept" }) });
+    const mixin = filling("audit", "blockCompleted", [recording(log, "cap")]);
+    const inner = handler({ name: "judged", inputSchema: z.any(), uses: [mixin], execute: () => ({ verdict: "kept" }) });
     const result = await run(flowOf("cap-as-tool", sequencer({ name: "outer" }).step(inner.asTool())));
     expect(result.status).toBe("completed");
     expect(log).toEqual(["cap:kept"]);
@@ -137,8 +137,8 @@ describe("a mixin-filled block wrapped with .asTool()", () => {
 
   it("builds when the mixin fills a hook block only the inner block places", async () => {
     const log: string[] = [];
-    const cap = filling("audit", "reviewed", [recording(log, "cap")]);
-    const inner = sequencer({ name: "review", uses: [cap] }).step(judge).tap(reviewed.block);
+    const mixin = filling("audit", "reviewed", [recording(log, "cap")]);
+    const inner = sequencer({ name: "review", uses: [mixin] }).step(judge).tap(reviewed.block);
     const result = await run(flowOf("cap-as-tool-custom", sequencer({ name: "outer" }).step(inner.asTool())));
     expect(result.status).toBe("completed");
     expect(log).toEqual(["cap:ship"]);

@@ -364,13 +364,13 @@ With no `provider`, all three run commands in the `just-bash` emulator. The host
 
 The destination is `/workspace` (`/vercel/sandbox/workspace` for Vercel, except under `createBashTool`, which always uses `/workspace`). A mixin and blocks read `ctx.resources` at the first command of a sandbox and fix the mounts then.
 
-```ts title="src/flows/research/blocks/bash-cap.ts"
+```ts title="src/flows/research/blocks/bash-mixin.ts"
 import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashMixin({ collections: ["artifacts"], provider: { type: "local", scope: "run" } });
+export const bashMixin = createBashMixin({ collections: ["artifacts"], provider: { type: "local", scope: "run" } });
 ```
 
-`uses: [bashCap]` on the generator gives it the tools. `request: { onFinished: bashCap.cleanupBlock }` on the flow releases the sandbox when the request ends.
+`uses: [bashMixin]` on the generator gives it the tools. `request: { onFinished: bashMixin.cleanupBlock }` on the flow releases the sandbox when the request ends.
 
 `createBashMixin` and `createBashBlocks` options:
 
@@ -510,7 +510,7 @@ When a workspace directory is removed:
 
 One sandbox exists per scope instance, held in the server process. It is created at the first command, is not persisted and is lost when the server restarts. A sandbox no command has used for 30 minutes is released. A command in flight is never released, and the clock restarts when it finishes.
 
-`bashCap.cleanupBlock` is a handler named `bash-cleanup`, returned for every provider. Wire it with `request: { onFinished: bashCap.cleanupBlock }` to release the sandbox when the request ends. It is optional everywhere, because idle release happens anyway. Releasing stops a local sandbox's background jobs and a Vercel sandbox, stops a MOAT container only when `persist` is `false`, calls the optional `stop()` of a `custom` sandbox if it defines one, and does nothing for `just-bash`, which has none. Errors on release are logged, never thrown.
+`bashMixin.cleanupBlock` is a handler named `bash-cleanup`, returned for every provider. Wire it with `request: { onFinished: bashMixin.cleanupBlock }` to release the sandbox when the request ends. It is optional everywhere, because idle release happens anyway. Releasing stops a local sandbox's background jobs and a Vercel sandbox, stops a MOAT container only when `persist` is `false`, calls the optional `stop()` of a `custom` sandbox if it defines one, and does nothing for `just-bash`, which has none. Errors on release are logged, never thrown.
 
 ### MOAT
 

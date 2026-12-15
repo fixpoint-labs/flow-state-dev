@@ -25,7 +25,7 @@ one learns the cast from it.**
 | Is it the right goal? | |
 |---|---|
 | **The real need** | The epic's *Types* row: "a typed handler needs a cast to call an exported helper" must stop being true, for adopters on installed packages ([epic](../../epics/FIX-2447/SPEC.md#the-goal-and-how-well-know-its-met)) |
-| **Smaller, and rejected** | "Delete the casts and add the lint." 182 of the 196 delete today with no type change, so the sweep alone looks done while an adopter's `uses: [cap]` handler still fails |
+| **Smaller, and rejected** | "Delete the casts and add the lint." 182 of the 196 delete today with no type change, so the sweep alone looks done while an adopter's `uses: [mixin]` handler still fails |
 | **Bigger, and not this issue's** | FIX-2197's `ctx.suspend!`, prompt, preset-override and component-data typing (consumed by the epic). About 206 mock casts in `packages/*/test` |
 | **Not done if** | A handler with `uses` or `targetStateSchemas`, or a preset callback, needs a cast · the casts moved to another spelling, `@ts-expect-error` or `@ts-ignore` · `ctx.targets` or a preset's session state went untyped to pass · a helper's parameter or `BlockContext`'s defaults were loosened to `any` so anything fits · leg c's fixture uses only state schemas, which pass on today's control |
 
@@ -44,7 +44,7 @@ The type test reads the compiler, the lint the source, leg c an adopter's projec
 
 | How we verify | |
 |---|---|
-| **Goal check** | `packages/core/test/block-context-resources.test-d.ts` extended (core's `typecheck` runs `tsconfig.test-d.json`, which compiles every `test/*.test-d.ts`) with the [probe](poc/assignability/probe.test-d.ts)'s cases, request, session and user state schemas named among them, plus precision assertions; the `no-restricted-syntax` entry in `eslint.config.mjs`; the [census](poc/cast-census/census.mjs) at zero over `packages/*/src`, shift-manager included (it has none today); the epic's leg c cell `types.typed-handler` flipped to `expect: pass`: a handler with `uses: [cap]` imports `resolveResourceCollection` from `@flow-state-dev/orchestration/tasks`, a public entry with a docs-site example, and passes its `ctx` |
+| **Goal check** | `packages/core/test/block-context-resources.test-d.ts` extended (core's `typecheck` runs `tsconfig.test-d.json`, which compiles every `test/*.test-d.ts`) with the [probe](poc/assignability/probe.test-d.ts)'s cases, request, session and user state schemas named among them, plus precision assertions; the `no-restricted-syntax` entry in `eslint.config.mjs`; the [census](poc/cast-census/census.mjs) at zero over `packages/*/src`, shift-manager included (it has none today); the epic's leg c cell `types.typed-handler` flipped to `expect: pass`: a handler with `uses: [mixin]` imports `resolveResourceCollection` from `@flow-state-dev/orchestration/tasks`, a public entry with a docs-site example, and passes its `ctx` |
 | **Signal** | `pnpm typecheck` passes in core; the census reports 0 for `ctx as never`, `ctx as BlockContext` and `ctx as unknown as BlockContext`; leg c compiles against the tarballs |
 | **Anti-game** | Precision is asserted, not just assignability: a no-target block's `ctx.targets.typo` is an error, a preset's `ctx.session.state.count` is a `number`, and `resolveResourceCollection`'s first parameter is still `BlockContext` with its defaults (`expectTypeOf(...).parameter(0)`), read from the installed `orchestration/tasks` `.d.ts`. Leg c's fixture uses a mixin, or it passes today, and imports only public entries, so the helper is one `orchestration/internal` won't take |
 | **Control that must fail** | `main` at `d6a38c09` (this issue's; the epic's manifest control is `ebec5326`): u1, `pre` and t1 fail to compile, the census reports 196. A `ctx as never` planted in a `packages/*/src` file must make `eslint` exit non-zero, run through ESLint itself, not the census |
@@ -122,7 +122,7 @@ new page.
 | `LooseBlockContext`, 25 uses in `src`, documented as the workaround for typed targets | **The second way to do this job.** Kept; docs stop sending people to it |
 | Mechanism rows | **None fits.** Searched `mechanisms.yaml`; the mixin row is bundling, not typing |
 | FIX-2060: declared `resources` keep a `ctx` assignable | **Kept.** The same fix, for the `targets` slot and the preset ctx; its type test is extended |
-| FIX-2091: `uses: [cap]` breaks assignability on `targets` | **Folded in** by [D1](DECISIONS.md#d1), which says how it leaves the backlog. The cause the probe found for u1 |
+| FIX-2091: `uses: [mixin]` breaks assignability on `targets` | **Folded in** by [D1](DECISIONS.md#d1), which says how it leaves the backlog. The cause the probe found for u1 |
 | FIX-2197 (consumed, ER-8) | **Beside it.** It scopes this gap out; this takes none of its four cases. Both edit `mixin/types.ts`; the second to land rebases |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |

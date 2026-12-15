@@ -1226,10 +1226,10 @@ describe("createBashMixin cleanupBlock", () => {
       stop: stopSpy,
     };
 
-    const cap = createBashMixin({
+    const mixin = createBashMixin({
       provider: { type: "custom", sandbox },
     });
-    expect(cap.cleanupBlock).toBeDefined();
+    expect(mixin.cleanupBlock).toBeDefined();
 
     // Prime the registry: triggering bashCommand builds and registers the sandbox.
     const { bashCommand } = createBashBlocks({
@@ -1244,11 +1244,11 @@ describe("createBashMixin cleanupBlock", () => {
     await runForTest(bashCommand, { command: "true" }, ctx).catch(() => {});
 
     // Run the cleanup block: should stop the sandbox exactly once.
-    await runForTest(cap.cleanupBlock, undefined, ctx);
+    await runForTest(mixin.cleanupBlock, undefined, ctx);
     expect(stopSpy).toHaveBeenCalledTimes(1);
 
     // Idempotent: a second call finds nothing to clean up.
-    await runForTest(cap.cleanupBlock, undefined, ctx);
+    await runForTest(mixin.cleanupBlock, undefined, ctx);
     expect(stopSpy).toHaveBeenCalledTimes(1);
   });
 });

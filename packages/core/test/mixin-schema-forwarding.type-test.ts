@@ -37,12 +37,12 @@ type Assert<T extends true> = T;
 
 // ── Mixins for testing ─────────────────────────────────────────
 
-const sessionCap = defineMixin({
+const sessionMixin = defineMixin({
   name: "session",
   sessionStateSchema: z.object({ ticker: z.string() }),
 });
 
-const otherSessionCap = defineMixin({
+const otherSessionMixin = defineMixin({
   name: "otherSession",
   sessionStateSchema: z.object({ count: z.number() }),
 });
@@ -53,22 +53,22 @@ const memoryResource = defineResource({
   stateSchema: z.object({ entries: z.array(z.string()) }),
 });
 
-const resourcesCap = defineMixin({
+const resourcesMixin = defineMixin({
   name: "withResources",
   resources: { memories: memoryResource },
 });
 
-const targetsCap = defineMixin({
+const targetsMixin = defineMixin({
   name: "withTargets",
   targetStateSchemas: { draft: z.object({ body: z.string() }) },
 });
 
-const sequencerCap = defineMixin({
+const sequencerMixin = defineMixin({
   name: "withSequencer",
   sequencerStateSchema: z.object({ step: z.number() }),
 });
 
-const ownStateCap = defineMixin({
+const ownStateMixin = defineMixin({
   name: "withOwnState",
   stateSchema: z.object({ loaded: z.array(z.string()) }),
 });
@@ -89,13 +89,13 @@ const _emptyOwnState: EmptyOwnState = {};
 
 // ── Single mixin — session state forwarding ─────────────────────
 
-type SingleSession = InferMixinSessionState<readonly [typeof sessionCap]>;
+type SingleSession = InferMixinSessionState<readonly [typeof sessionMixin]>;
 const _ticker: SingleSession["ticker"] = "AAPL";
 
 // ── Multi-mixin — non-overlapping session-state keys merge ──────
 
 type TwoSession = InferMixinSessionState<
-  readonly [typeof sessionCap, typeof otherSessionCap]
+  readonly [typeof sessionMixin, typeof otherSessionMixin]
 >;
 const _twoTicker: TwoSession["ticker"] = "AAPL";
 const _twoCount: TwoSession["count"] = 1;
@@ -106,14 +106,14 @@ const _twoCount: TwoSession["count"] = 1;
 // session-state inference — assert it doesn't.
 
 type ResourcesOnlySession = InferMixinSessionState<
-  readonly [typeof resourcesCap]
+  readonly [typeof resourcesMixin]
 >;
 const _resourcesOnlySession: ResourcesOnlySession = {};
 void _resourcesOnlySession;
 
 // ── .with() forwarding preserves session-state shape ─────────────────
 
-const presetCap = defineMixin({
+const presetMixin = defineMixin({
   name: "preset",
   sessionStateSchema: z.object({ ticker: z.string() }),
   presets: {
@@ -121,14 +121,14 @@ const presetCap = defineMixin({
   },
 });
 
-type RawCap = InferMixinSessionState<readonly [typeof presetCap]>;
-type ConfiguredCapShape = InferMixinSessionState<
-  readonly [ReturnType<typeof presetCap.with>]
+type RawMixin = InferMixinSessionState<readonly [typeof presetMixin]>;
+type ConfiguredMixinShape = InferMixinSessionState<
+  readonly [ReturnType<typeof presetMixin.with>]
 >;
 
 // Both must accept the same value — i.e. the inferred shape survives .with().
-const _raw: RawCap["ticker"] = "AAPL";
-const _configured: ConfiguredCapShape["ticker"] = "AAPL";
+const _raw: RawMixin["ticker"] = "AAPL";
+const _configured: ConfiguredMixinShape["ticker"] = "AAPL";
 
 // ── Escape hatch — `sessionStateType` overrides inferred shape ───────
 
@@ -136,14 +136,14 @@ const _configured: ConfiguredCapShape["ticker"] = "AAPL";
 // `.exact` access would be `string` (or fail) without the escape hatch. The
 // override then forces the type to `{ exact: number }`, and the assertion
 // below would fail to compile if the override path weren't active.
-const escapeCap = defineMixin({
+const escapeMixin = defineMixin({
   name: "escape",
   sessionStateSchema: z.record(z.string()),
   // Carries no runtime value; only the type position matters.
   sessionStateType: undefined as unknown as { exact: number },
 });
 
-type EscapeSession = InferMixinSessionState<readonly [typeof escapeCap]>;
+type EscapeSession = InferMixinSessionState<readonly [typeof escapeMixin]>;
 type _escapeOverrideWins = Assert<Equal<EscapeSession["exact"], number>>;
 
 // ── Escape hatch enforcement (negative) ──────────────────────────────
@@ -157,14 +157,14 @@ defineMixin({
 
 // ── Resources forwarding ─────────────────────────────────────────────
 
-type ResourcesShape = InferMixinResources<readonly [typeof resourcesCap]>;
+type ResourcesShape = InferMixinResources<readonly [typeof resourcesMixin]>;
 const _memoriesRef: ResourcesShape["memories"] =
   {} as ResourceRef<{ entries: string[] }>;
 void _memoriesRef;
 
 // ── Targets forwarding ───────────────────────────────────────────────
 
-type TargetsShape = InferMixinTargets<readonly [typeof targetsCap]>;
+type TargetsShape = InferMixinTargets<readonly [typeof targetsMixin]>;
 const _draftRef: TargetsShape["draft"] =
   {} as StateRef<{ body: string }> | undefined;
 void _draftRef;
@@ -172,17 +172,17 @@ void _draftRef;
 // ── Sequencer state forwarding ───────────────────────────────────────
 
 type SequencerShape = InferMixinSequencerState<
-  readonly [typeof sequencerCap]
+  readonly [typeof sequencerMixin]
 >;
 const _step: SequencerShape["step"] = 0;
 
 // ── Own-state forwarding (FIX-914 PR2) ────────────────────────────────
 
-type OwnStateShape = InferMixinOwnState<readonly [typeof ownStateCap]>;
+type OwnStateShape = InferMixinOwnState<readonly [typeof ownStateMixin]>;
 const _loaded: OwnStateShape["loaded"] = ["a"];
 
 // Wrong-slot regression: a sequencer-only cap must not leak into own-state.
-type SequencerOnlyOwnState = InferMixinOwnState<readonly [typeof sequencerCap]>;
+type SequencerOnlyOwnState = InferMixinOwnState<readonly [typeof sequencerMixin]>;
 const _sequencerOnlyOwnState: SequencerOnlyOwnState = {};
 void _sequencerOnlyOwnState;
 

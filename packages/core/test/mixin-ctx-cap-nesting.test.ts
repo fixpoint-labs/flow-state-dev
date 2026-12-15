@@ -58,7 +58,7 @@ describe("ctx.fns on nested blocks", () => {
       fns: () => ({ tag: () => "from-extra" }),
     });
 
-    let innerCap: Record<string, unknown> = {};
+    let innerMixin: Record<string, unknown> = {};
     const step = handler({
       name: "inner",
       inputSchema: z.any(),
@@ -66,7 +66,7 @@ describe("ctx.fns on nested blocks", () => {
       // Declares `shared` (also declared by the ancestor) plus its own `extra`.
       uses: [shared, extra],
       execute: (_input, ctx) => {
-        innerCap = { ...(ctx.fns as Record<string, unknown>) };
+        innerMixin = { ...(ctx.fns as Record<string, unknown>) };
         return "done";
       },
     });
@@ -81,9 +81,9 @@ describe("ctx.fns on nested blocks", () => {
     // accessor (skip-by-name) instead of rebuilding it.
     expect(sharedBuilds).toBe(1);
     // The nested block additively built the cap it adds...
-    expect((innerCap.extra as { tag: () => string }).tag()).toBe("from-extra");
+    expect((innerMixin.extra as { tag: () => string }).tag()).toBe("from-extra");
     // ...while still seeing the inherited accessor (the ancestor's instance).
-    expect((innerCap.shared as { build: () => number }).build()).toBe(1);
+    expect((innerMixin.shared as { build: () => number }).build()).toBe(1);
   });
 
   it("a sequencer's declared mixin survives .connectInput()", async () => {

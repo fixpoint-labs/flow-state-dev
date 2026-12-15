@@ -101,13 +101,13 @@ export interface MemoryMixinResources {
  * The composed memory mixin returned by `createMemoryMixin`.
  *
  * Extends `DefinedMixin` with the typed resource maps, the per-tier
- * mixins, and the recall tool block. Install via `uses: [memCap]` on a
- * generator; register `{ ...memCap.sessionResources, ...memCap.userResources }`
+ * mixins, and the recall tool block. Install via `uses: [memMixin]` on a
+ * generator; register `{ ...memMixin.sessionResources, ...memMixin.userResources }`
  * on the flow.
  *
  * For type-safe resource access, use `sessionResources` / `userResources` —
  * `tiers.*.resources` is typed broadly (`DeclaredResourceEntry`) and is only
- * for installing a single tier in isolation via `uses: [memCap.tiers.working]`.
+ * for installing a single tier in isolation via `uses: [memMixin.tiers.working]`.
  */
 export interface MemoryMixin extends DefinedMixin {
   readonly sessionResources: MemoryMixinResources['sessionResources']
@@ -286,14 +286,14 @@ export function buildMemoryMixin(
   const captureBlock = buildCapture?.({ resolved, hygiene, userResources })
 
   // Compose the unified memory mixin
-  const capUses: MixinRef[] = [wmMixin]
-  if (epMixin) capUses.push(epMixin)
-  if (semMixin) capUses.push(semMixin)
-  if (digestMixin) capUses.push(digestMixin)
+  const mixinUses: MixinRef[] = [wmMixin]
+  if (epMixin) mixinUses.push(epMixin)
+  if (semMixin) mixinUses.push(semMixin)
+  if (digestMixin) mixinUses.push(digestMixin)
 
   const composedMixin = defineMixin({
     name: 'memory' as const,
-    uses: capUses,
+    uses: mixinUses,
     resources: { memorySystem: memorySystemResource },
     fns: (ctx: any) => {
       // Edge API is present only when the relations tier installed an edge slot

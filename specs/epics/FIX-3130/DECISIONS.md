@@ -50,7 +50,7 @@ It comes down to proof: each door ships with the job that needs it, or it waits.
 `defineResource()` reference, although `flattenMixins` (`mixin/merge.ts:120`) dedups
 only within one block's list. Memory adds no block-own state. The real cost: a sequencer refuses
 a mixin's context and tools (`merge.ts:561-630`). The existing `.with()` handles it, so no new
-public API: `agent-run` takes `cap.with({ <each preset carrying context, tools or history>: false })`.
+public API: `agent-run` takes `mixin.with({ <each preset carrying context, tools or history>: false })`.
 `.with()` keeps the base identity (`mixin/define-mixin.ts:142-156`), so resources install
 once, and a chained `.with()` keeps the app's own toggles. Memory and the history summary keep all
 their generator surfaces in presets. Picking those presets reads preset definitions, so FIX-3134

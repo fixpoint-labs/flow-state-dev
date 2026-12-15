@@ -40,7 +40,7 @@ export const linear = {
   },
 };
 
-export const mcpCap = createMcpMixin({ servers: [linear] });
+export const mcpMixin = createMcpMixin({ servers: [linear] });
 ```
 
 `transport.type` is `"http"` (Streamable HTTP) or `"sse"`. Use `"http"` unless your provider only offers SSE, and check the provider's docs for its endpoint. A server's own key goes in `transport.headers`.
@@ -49,13 +49,13 @@ Then attach the mixin to a generator:
 
 ```typescript title="src/flows/support/blocks/triage.ts"
 import { generator } from "@flow-state-dev/core";
-import { mcpCap } from "../../../lib/mcp";
+import { mcpMixin } from "../../../lib/mcp";
 
 export const triage = generator({
   name: "triage",
   model: "openai/gpt-6-luna",
   prompt: "Help the user find and sort their project work.",
-  uses: [mcpCap],
+  uses: [mcpMixin],
 });
 ```
 
@@ -90,7 +90,7 @@ To turn tools off for a whole session, pass `filterTools`. It receives the block
 import { createMcpMixin, defaultMcpFilterTools } from "@flow-state-dev/tools/mcp";
 import { linear } from "./mcp";
 
-export const sessionMcpCap = createMcpMixin({
+export const sessionMcpMixin = createMcpMixin({
   servers: [linear],
   filterTools: async (ctx, tools) => {
     const sessionDisabled: string[] = ctx.session.state.mcpDisabledTools ?? [];
@@ -111,7 +111,7 @@ import { createMcpMixin, createMcpManager } from "@flow-state-dev/tools/mcp";
 import { linear } from "./mcp";
 
 export const manager = createMcpManager({ servers: [linear] });
-export const managedMcpCap = createMcpMixin({ manager });
+export const managedMcpMixin = createMcpMixin({ manager });
 ```
 
 `manager.getCatalog()` returns each server's name, status (`pending`, `connected` or `errored`), error and tools, as plain data you can send to the client. It does not connect, so call `await manager.getTools()` first. The Tools reference has the manager's other methods.
@@ -123,10 +123,10 @@ Workforce coding runs take their MCP tools from a manager too. See [Workforce pr
 `with` returns a copy of the mixin with parts switched off. Pass the copy to `uses`.
 
 ```typescript title="src/lib/mcp-tools-only.ts"
-import { mcpCap } from "./mcp";
+import { mcpMixin } from "./mcp";
 
-export const toolsOnly = mcpCap.with({ guidance: false });
-export const guidanceOnly = mcpCap.with({ tools: false });
+export const toolsOnly = mcpMixin.with({ guidance: false });
+export const guidanceOnly = mcpMixin.with({ tools: false });
 ```
 
 `guidance: false` drops the system-prompt section and keeps the tools. `tools: false` keeps only the section, which is mostly useful for debugging a prompt.

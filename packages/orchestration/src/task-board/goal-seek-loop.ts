@@ -282,7 +282,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     );
   }
 
-  const boardCapName = board.mixin.name;
+  const boardMixinName = board.mixin.name;
   const merged = mergeStateSchema(stateSchema, name);
 
   // ---- Small state-touching helpers (read/patch the loop-owner container) --
@@ -295,7 +295,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     uses: [board.mixin],
     sequencerStateSchema: goalSeekLoopStateSchema,
     execute: async (_input, ctx) => {
-      const ref = await ctx.fns[boardCapName].tasks();
+      const ref = await ctx.fns[boardMixinName].tasks();
       const rows = ref.list();
       const on = rows.map((row) => holdActorOf(row));
       const waitingOnWho = on.includes("user") ? "user" : on.includes("system") ? "system" : null;
@@ -340,7 +340,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     uses: [board.mixin],
     sequencerStateSchema: goalSeekLoopStateSchema,
     execute: async (_input, ctx) => {
-      const ref = await ctx.fns[boardCapName].tasks();
+      const ref = await ctx.fns[boardMixinName].tasks();
       const projection = projectCollection(ref);
       await ctx.sequencer!.patchState({ goalSeekLoopDrainResult: projection });
     },
@@ -357,7 +357,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
           inputSchema: z.unknown(),
           uses: [board.mixin],
           execute: async (drainResult, ctx) => {
-            const collection = await ctx.fns[boardCapName].tasks();
+            const collection = await ctx.fns[boardMixinName].tasks();
             return judge({ collection, drainResult }, ctx);
           },
         })

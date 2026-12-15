@@ -117,7 +117,7 @@ const DEFAULT_REPAIR_ATTEMPTS = 1;
 // Dynamic mixin helpers — resolve context/tools from runtime-resolved caps
 // ---------------------------------------------------------------------------
 
-interface DynamicCapSurface {
+interface DynamicMixinSurface {
   contextEntries: Array<unknown>;
   // FIX-1613.
   /** History query entries — see `PresetDef.history`. */
@@ -133,7 +133,7 @@ interface DynamicCapSurface {
  * may be a function, so a bucket the caller would discard is not resolved at
  * all: a resolver can be costly or have effects.
  */
-interface DynamicCapCollect {
+interface DynamicMixinCollect {
   tools: boolean;
   controlTools: boolean;
 }
@@ -146,16 +146,16 @@ interface DynamicCapCollect {
  * each one's own presets are read, the mixin's last.
  * Only the tool buckets named in `collect` are resolved; the others come back empty.
  */
-async function resolveDynamicCapSurface(
-  cap: MixinRef,
+async function resolveDynamicMixinSurface(
+  mixin: MixinRef,
   ctx: BlockContext,
-  collect: DynamicCapCollect,
-): Promise<DynamicCapSurface> {
-  const surface: DynamicCapSurface = { contextEntries: [], historyEntries: [], tools: [], controlTools: [] };
-  const nested = cap.uses
-    ? flattenMixins(cap.uses.filter((e): e is MixinRef => typeof e !== "function"))
+  collect: DynamicMixinCollect,
+): Promise<DynamicMixinSurface> {
+  const surface: DynamicMixinSurface = { contextEntries: [], historyEntries: [], tools: [], controlTools: [] };
+  const nested = mixin.uses
+    ? flattenMixins(mixin.uses.filter((e): e is MixinRef => typeof e !== "function"))
     : [];
-  for (const each of [...nested, cap]) {
+  for (const each of [...nested, mixin]) {
     await collectOwnPresets(each, ctx, collect, surface);
   }
   return surface;
@@ -163,10 +163,10 @@ async function resolveDynamicCapSurface(
 
 /** One mixin's own active presets into `surface`, its nested uses left to the caller. */
 async function collectOwnPresets(
-  cap: MixinRef,
+  mixin: MixinRef,
   ctx: BlockContext,
-  collect: DynamicCapCollect,
-  surface: DynamicCapSurface,
+  collect: DynamicMixinCollect,
+  surface: DynamicMixinSurface,
 ): Promise<void> {
   // Open config is a build-time transform resolved by mergeMixins. A
   // config-declaring mixin reaching the dynamic `uses` path — returned
@@ -176,7 +176,7 @@ async function collectOwnPresets(
   // Reject it (whether configured via `.with()` or relying on a schema
   // default) with a clear error; v1 supports config on static uses only
   // (FIX-915).
-  const base = getBaseMixin(cap);
+  const base = getBaseMixin(mixin);
   if (base.__configDef) {
     throw new Error(
       `Mixin "${base.name}" declares open config but was reached through a ` +
@@ -185,7 +185,7 @@ async function collectOwnPresets(
   }
 
   const { contextEntries, historyEntries, tools, controlTools } = surface;
-  for (const { name, preset } of resolveActivePresets(cap)) {
+  for (const { name, preset } of resolveActivePresets(mixin)) {
     // Fills resolve when the flow is built, never per run: a hook-carrying
     // preset selected here would run nowhere. Refused by name (epic ER-2).
     if (presetFills(preset)) {
@@ -236,9 +236,9 @@ async function resolveMixinHistoryQuery(
 ): Promise<ItemQuery | undefined> {
   const entries = [...staticEntries];
   for (const resolver of dynamicUses) {
-    for (const cap of resolver(ctx)) {
-      if (!mixinMatchesAgent(cap, blockItemVisibility)) continue;
-      const surface = await resolveDynamicCapSurface(cap, ctx, { tools: false, controlTools: false });
+    for (const mixin of resolver(ctx)) {
+      if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
+      const surface = await resolveDynamicMixinSurface(mixin, ctx, { tools: false, controlTools: false });
       entries.push(...surface.historyEntries);
     }
   }
@@ -2842,7 +2842,7 @@ export function generator<
     const additions: unknown[] = [...staticContextEntries];
 
     // Dynamic context: a single entry that resolves all dynamic mixins.
-    // Uses resolveDynamicCapSurface for a single-pass traversal. Returns an
+    // Uses resolveDynamicMixinSurface for a single-pass traversal. Returns an
     // array of resolved values (strings + object-form entries) so the
     // aggregator can fold object contributions into shared XML tags rather
     // than collapsing them to flat strings.
@@ -2850,9 +2850,9 @@ export function generator<
       additions.push(async (input: unknown, ctx: BlockContext) => {
         const resolved: unknown[] = [];
         for (const resolver of dynamicUses) {
-          for (const cap of resolver(ctx)) {
-            if (!mixinMatchesAgent(cap, blockItemVisibility)) continue;
-            const surface = await resolveDynamicCapSurface(cap, ctx, {
+          for (const mixin of resolver(ctx)) {
+            if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
+            const surface = await resolveDynamicMixinSurface(mixin, ctx, {
               tools: false,
               controlTools: false,
             });
@@ -2921,7 +2921,7 @@ export function generator<
           )).flat()
         : [];
 
-      // 4. Dynamic mixin tools (single-pass via resolveDynamicCapSurface).
+      // 4. Dynamic mixin tools (single-pass via resolveDynamicMixinSurface).
       // Controls always; catalog tools only behind an unraised fence. Both
       // buckets are collected in the same traversal — a dynamic resolver may
       // contribute either kind, and skipping the walk entirely would also skip
@@ -2930,11 +2930,11 @@ export function generator<
       const dynControlTools: GeneratorTool[] = [];
       if (hasDynamic) {
         for (const resolver of dynamicUses) {
-          for (const cap of resolver(ctx)) {
-            if (!mixinMatchesAgent(cap, blockItemVisibility)) continue;
+          for (const mixin of resolver(ctx)) {
+            if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
             // Behind a raised fence the catalog tools would be dropped, so
             // they are not resolved at all.
-            const surface = await resolveDynamicCapSurface(cap, ctx, {
+            const surface = await resolveDynamicMixinSurface(mixin, ctx, {
               tools: !declaresTools,
               controlTools: true,
             });

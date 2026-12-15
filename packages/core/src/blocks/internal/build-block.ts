@@ -364,14 +364,14 @@ export function buildBlock<
         // caps it adds. Without this, nested blocks — which run only through
         // this core path, never the server's executeBlock — would see an
         // empty ctx.fns even though they declared the mixin.
-        const blockCaps = options.resolvedMixins;
-        if (blockCaps !== undefined && blockCaps.length > 0) {
-          const capCtx = ctx as { fns?: Record<string, unknown> };
-          const capObj = capCtx.fns ?? (capCtx.fns = {});
-          for (const capRef of blockCaps) {
-            const base = getBaseMixin(capRef);
-            if (base.fns !== undefined && !(base.name in capObj)) {
-              capObj[base.name] = base.fns(ctx);
+        const blockMixins = options.resolvedMixins;
+        if (blockMixins !== undefined && blockMixins.length > 0) {
+          const mixinCtx = ctx as { fns?: Record<string, unknown> };
+          const mixinObj = mixinCtx.fns ?? (mixinCtx.fns = {});
+          for (const mixinRef of blockMixins) {
+            const base = getBaseMixin(mixinRef);
+            if (base.fns !== undefined && !(base.name in mixinObj)) {
+              mixinObj[base.name] = base.fns(ctx);
             }
           }
         }

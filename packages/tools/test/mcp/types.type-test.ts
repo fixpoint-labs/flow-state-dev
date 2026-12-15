@@ -13,10 +13,10 @@ const linear: MCPServerConfig = {
   transport: { type: "http", url: "https://mcp.linear.app/mcp" },
 };
 
-const cap = createMcpMixin({ servers: [linear] });
+const mixin = createMcpMixin({ servers: [linear] });
 
 // The mixin exposes a requestStateSchema at runtime.
-const _schema: NonNullable<typeof cap.requestStateSchema> = cap.requestStateSchema!;
+const _schema: NonNullable<typeof mixin.requestStateSchema> = mixin.requestStateSchema!;
 
 // The schema parses the expected shape.
 const _parsed = _schema.parse({ mcp: { disabledTools: ["x"], disabledServers: ["y"] } });

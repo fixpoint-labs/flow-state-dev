@@ -251,11 +251,11 @@ Never dispatch a Claude agent as a stand-in for a bot review. Make sure Codex ha
 
 ## Mixins
 
-- **Prefer mixins over manual plumbing.** Use `defineMixin` + `uses: [cap]` instead of manually spreading `tools`, `context`, `resources` into blocks. Mixins are self-contained, portable, and composable.
+- **Prefer mixins over manual plumbing.** Use `defineMixin` + `uses: [mixin]` instead of manually spreading `tools`, `context`, `resources` into blocks. Mixins are self-contained, portable, and composable.
 - **Factory pattern for configurable mixins.** When a mixin needs config (provider type, resource refs), export a factory: `createXMixin(options)` → `DefinedMixin`.
 - **Prefer static mixin entries over manual context functions.** If a mixin already provides context presets, use the mixin in `uses` rather than reimplementing its formatting in a `context` slot. Gate conditional behavior at the pipeline level (e.g., `sideChainIf` on capture) instead of at the context injection level.
 - **Dynamic `uses` for conditional mixins.** `uses` arrays accept `(ctx) => MixinRef[]` functions. Static entries install resources at build time; dynamic entries add context/tools at runtime. Resources must be declared statically somewhere.
-- **Presets for opt-in/opt-out.** Use presets to bundle context/tools that consumers can enable/disable: `cap.with({ tools: false })`. `.with()` is the one consumer builder (it takes preset flags and config keys in one bag, and rejects a misspelled key).
+- **Presets for opt-in/opt-out.** Use presets to bundle context/tools that consumers can enable/disable: `mixin.with({ tools: false })`. `.with()` is the one consumer builder (it takes preset flags and config keys in one bag, and rejects a misspelled key).
 - **`ToolsSlot` and `UsesSlot`** are framework types exported from `@flow-state-dev/core` for factory interfaces.
 - **Pattern factories accept `uses`.** `planAndExecute`, `supervisor`, `blackboard` all forward `uses` to their default internal generators.
 

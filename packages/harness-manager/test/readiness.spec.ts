@@ -275,8 +275,8 @@ describe("harnessReadinessMixin — the coordinator's context", () => {
   it("puts the rows and the guidance in context, read from the kept rows", async () => {
     const codex = scripted([SIGNED_OUT, READY]);
     const readiness = harnessReadiness({ codex: { label: "Codex", check: codex.check } });
-    const cap = harnessReadinessMixin(readiness);
-    const presets = (cap as any).__presetDefs;
+    const mixin = harnessReadinessMixin(readiness);
+    const presets = (mixin as any).__presetDefs;
     expect(presets.default).toEqual(["context"]);
     const [entry] = presets.context.context as Array<(input: unknown, ctx: unknown) => Promise<{ harnessReadiness: string }>>;
 

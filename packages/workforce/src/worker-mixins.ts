@@ -108,7 +108,7 @@ const BUILD_TIME_ONLY_KEYS = [
  * Kept only so the two lists can be checked against `PresetDef` together.
  *
  * `controlTools` is dynamic because core makes it so —
- * `resolveDynamicCapSurface` collects it alongside `tools` — not as a
+ * `resolveDynamicMixinSurface` collects it alongside `tools` — not as a
  * preference. Build-time-only would refuse a worker naming a control-bearing
  * preset, which inverts what a control is for.
  *

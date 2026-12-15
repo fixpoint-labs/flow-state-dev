@@ -177,7 +177,7 @@ describe('memory/connect tool', () => {
 // ---------------------------------------------------------------------------
 
 describe('memory mixin relation helpers', () => {
-  function buildCapCtx(sem?: ResourceRef<SemanticMemoryState>): any {
+  function buildMixinCtx(sem?: ResourceRef<SemanticMemoryState>): any {
     const refs: Record<string, any> = {}
     if (sem) refs.semanticMemory = sem
     return {
@@ -191,13 +191,13 @@ describe('memory mixin relation helpers', () => {
 
   /** Invoke the composed mixin's fns against a ctx. */
   function fnsFor(sem?: ResourceRef<SemanticMemoryState>) {
-    const cap = createMemoryMixin({
+    const mixin = createMemoryMixin({
       model: 'gpt-5-mini',
       working: true,
       episodic: true,
       semantic: { relations: true },
     })
-    return (cap.fns as (ctx: any) => any)(buildCapCtx(sem))
+    return (mixin.fns as (ctx: any) => any)(buildMixinCtx(sem))
   }
 
   it('connections returns ONLY the direct (1-hop) neighbour edges', () => {
@@ -234,14 +234,14 @@ describe('memory mixin relation helpers', () => {
   })
 
   it('helpers no-op when relations are disabled', () => {
-    const cap = createMemoryMixin({
+    const mixin = createMemoryMixin({
       model: 'gpt-5-mini',
       working: true,
       episodic: true,
       semantic: true, // no relations
     })
     const sem = createMockSemRef() // no edge API
-    const fns = (cap.fns as (ctx: any) => any)({
+    const fns = (mixin.fns as (ctx: any) => any)({
       resources: { semanticMemory: sem, get: () => sem, list: () => [sem] },
     })
     expect(fns.connections('user')).toEqual([])

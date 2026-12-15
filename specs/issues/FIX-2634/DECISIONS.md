@@ -79,7 +79,7 @@ FIX-2636's tool half moves here, and the text comes with it.
 
 | Alternative | Why not |
 |---|---|
-| A mixin, `uses: [attachmentsCap]` | A mixin adds context and tools to a generator; it doesn't run once per turn. FIX-2636 may add one for the model's read |
+| A mixin, `uses: [attachmentsMixin]` | A mixin adds context and tools to a generator; it doesn't run once per turn. FIX-2636 may add one for the model's read |
 | The list as a query over the user lines' file parts | No new storage, but no room for a summary, and a page-at-a-time read of the whole conversation |
 | The block claims the turn's files | A flow without it would lose its files after a day; claiming stays where every flow passes |
 | Bytes in the entry, as FIX-367 proposes | ER-2. A reference reaches the bytes through the read route's session check |

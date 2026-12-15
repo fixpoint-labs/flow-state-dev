@@ -5,8 +5,8 @@ import { makeConceptCollection } from "./helpers";
 
 /** Build the mixin and a minimal ctx whose `resources.concepts` is a real collection. */
 function wire(collection: Awaited<ReturnType<typeof makeConceptCollection>>) {
-  const cap = createKnowledgeBaseMixin() as any;
-  return cap.fns({ resources: { concepts: collection } });
+  const mixin = createKnowledgeBaseMixin() as any;
+  return mixin.fns({ resources: { concepts: collection } });
 }
 
 describe("concept collection user-scope isolation", () => {

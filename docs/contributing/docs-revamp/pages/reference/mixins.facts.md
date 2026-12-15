@@ -93,8 +93,8 @@ Facts about the table:
 | Question | Answer | Cite |
 | --- | --- | --- |
 | Which presets are on with no override? | The names in `default`, or every preset when `default` is absent. `default: []` turns all of them off. | `mg:231-232`, `tc:210-240`, `tbi:409-447`; **[ran]** a mixin with presets `a`, `b` and no `default` merged both |
-| How is one turned off? | `cap.presets({ name: false })` or `cap.with({ name: false })`. Returns a new reference and leaves `cap` as it was. | `ty:435-456`, `dc:146-151`, `tc:80-93`, `tc:241-256`, `tbi:161-186`, `tbi:469-492` |
-| How is one turned on? | `cap.presets({ name: true })`, or a function override. | `mg:239-244`, `tc:257-273`, `tbi:448-467` |
+| How is one turned off? | `mixin.presets({ name: false })` or `mixin.with({ name: false })`. Returns a new reference and leaves `cap` as it was. | `ty:435-456`, `dc:146-151`, `tc:80-93`, `tc:241-256`, `tbi:161-186`, `tbi:469-492` |
+| How is one turned on? | `mixin.presets({ name: true })`, or a function override. | `mg:239-244`, `tc:257-273`, `tbi:448-467` |
 | Does turning a preset off remove the mixin's `resources`, state or `fns`? | No. The required top-level fields install whatever presets say. A preset that itself declares `resources` or state takes those away when it is off. | `mg:725-731`, `tbi:161-186` |
 | What does a preset do to `ctx.fns` helpers? | Nothing. `fns` is not preset-controlled. | `ty:64-148`, `bb:302-312` |
 | Unknown preset name? | Compile error on `.presets()` and `.with()` for a TypeScript caller (`PresetOverrides` keys are the declared names). At runtime `.presets()` itself does not throw; the block that lists the mixin throws when it is built: `Unknown preset "<name>" on mixin "<cap>"`. **[ran]** `.presets({ zz: true })` returned a reference, and `mergeMixins` then threw. | `ty:535-546`, `mg:222-229`, `tc:301-318` |
@@ -159,7 +159,7 @@ Facts about the table:
 | | Static entry | Dynamic entry (function) | Cite |
 | --- | --- | --- | --- |
 | When it is read | Once, when the block is built | Every run of the block, with that run's `ctx` | `rc:84-149`, `gen:2937-2961`, `gen:3017-3033` |
-| `resources` | Installed, bubbled up to the flow | **Not installed.** The block has no declared resources from it and the mixin is not in the block's resolved list | `rc:100-119`, `rc:131-147`; **[ran]** a handler with `uses: [() => [capWithResource]]` had no declared resources; the same mixin listed statically declared `notes` |
+| `resources` | Installed, bubbled up to the flow | **Not installed.** The block has no declared resources from it and the mixin is not in the block's resolved list | `rc:100-119`, `rc:131-147`; **[ran]** a handler with `uses: [() => [mixinWithResource]]` had no declared resources; the same mixin listed statically declared `notes` |
 | State schemas, `stateSchema`, `targetStateSchemas`, `sequencerStateSchema` | Installed | Not installed | same |
 | `fns` / `ctx.fns.<name>` | Built | **Not built** (the helper namespace comes from the static resolved list) | `bb:302-312`, `rc:142-147` |
 | `context`, `tools`, `controlTools`, `history` presets | Merged at build | Resolved each run, from the mixin's active presets, its own and those of its static `uses` dependencies | `gen:144-206`, `gen:217-235`, `gen:2937-3033` |

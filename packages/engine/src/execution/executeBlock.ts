@@ -116,23 +116,23 @@ async function executeByKind(
  * Build the ctx.fns object from a block's resolved mixins.
  * Each mixin with a fns factory gets its helpers evaluated eagerly.
  */
-function buildCapObject(
+function buildMixinObject(
   blockConfig: { __resolvedMixins?: MixinRef[] },
   ctx: BlockContext
 ): Record<string, Record<string, unknown>> {
-  const caps = blockConfig.__resolvedMixins;
-  if (!caps || caps.length === 0) return {};
+  const mixins = blockConfig.__resolvedMixins;
+  if (!mixins || mixins.length === 0) return {};
 
-  const capObj: Record<string, Record<string, unknown>> = {};
+  const mixinObj: Record<string, Record<string, unknown>> = {};
 
-  for (const cap of caps) {
-    const base = getBaseMixin(cap);
+  for (const mixin of mixins) {
+    const base = getBaseMixin(mixin);
     if (base.fns) {
-      capObj[base.name] = base.fns(ctx);
+      mixinObj[base.name] = base.fns(ctx);
     }
   }
 
-  return capObj;
+  return mixinObj;
 }
 
 /**
@@ -213,9 +213,9 @@ export async function executeBlock(
           : undefined;
 
       // Populate ctx.fns from the block's resolved mixins.
-      const blockCaps = (options.block.config as any).__resolvedMixins;
-      if (blockCaps && blockCaps.length > 0) {
-        (options.ctx as any).fns = buildCapObject(
+      const blockMixins = (options.block.config as any).__resolvedMixins;
+      if (blockMixins && blockMixins.length > 0) {
+        (options.ctx as any).fns = buildMixinObject(
           options.block.config as any,
           options.ctx
         );

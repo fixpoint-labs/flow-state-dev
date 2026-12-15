@@ -4532,7 +4532,7 @@ export async function createExecutionContext<
       // (set later by `_withExecutionScope`).
       emit: undefined as unknown as BlockContext["emit"],
       _peekStatus: undefined as unknown as BlockContext["_peekStatus"],
-      // ctx.fns is populated per-block in executeBlock (see buildCapObject below).
+      // ctx.fns is populated per-block in executeBlock (see buildMixinObject below).
       fns: {} as any,
       // FIX-402: idempotency primitives. `idempotencyKey` is populated per
       // block by executeBlock (it depends on the current blockPath, which is

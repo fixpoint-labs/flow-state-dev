@@ -2013,9 +2013,9 @@ describe("createBashBlocks", () => {
     } as unknown as ResourceCollectionRef<ProjectedEntryState>;
   }
 
-  function blocksOf(cap: ReturnType<typeof createBashMixin>) {
+  function blocksOf(mixin: ReturnType<typeof createBashMixin>) {
     const tools =
-      (cap as unknown as { __presetDefs?: { tools?: { tools?: unknown[] } } }).__presetDefs?.tools
+      (mixin as unknown as { __presetDefs?: { tools?: { tools?: unknown[] } } }).__presetDefs?.tools
         ?.tools ?? [];
     const byName = new Map<string, unknown>();
     for (const tool of tools) {
@@ -2029,11 +2029,11 @@ describe("createBashBlocks", () => {
   it("saves every file into a collection whose updatedAt is a string", async () => {
     const artifacts = createStringUpdatedAtCollection("artifacts/**");
     const sandbox = createFlushAwareSandbox("/workspace");
-    const cap = createBashMixin({
+    const mixin = createBashMixin({
       provider: { type: "custom", sandbox },
       destination: "/workspace",
     });
-    const write = blocksOf(cap).get("bash-write-file");
+    const write = blocksOf(mixin).get("bash-write-file");
     const ctx = buildCtx("string-updated-at", { session: { artifacts } });
 
     await runForTest(write as never, { path: "artifacts/notes.md", content: "one" }, ctx);

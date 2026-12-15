@@ -536,8 +536,8 @@ describe("reading one stored record always gives one value", () => {
   });
 
   it("refuses a mixin-only factory default, naming the mixin", () => {
-    const cap = defineMixin({ name: "stamps", sessionStateSchema: z.object({ at: z.number().default(() => Date.now()) }) });
-    const block = handler({ name: "uses-stamps", inputSchema: z.object({}), uses: [cap], execute: () => ({}) });
+    const mixin = defineMixin({ name: "stamps", sessionStateSchema: z.object({ at: z.number().default(() => Date.now()) }) });
+    const block = handler({ name: "uses-stamps", inputSchema: z.object({}), uses: [mixin], execute: () => ({}) });
     expect(() => defineFlow({ kind: "stamps-flow", actions: { a: { inputSchema: z.object({}), block } } })).toThrow(
       /session\.state\.at has a default factory declared by mixin "stamps" \(used by block "uses-stamps"\)/
     );
@@ -926,9 +926,9 @@ describe("declarations that disagree are refused before anything runs", () => {
   });
 
   it("two mixins on one block that disagree name the mixins", () => {
-    const capA = defineMixin({ name: "cap-a", sessionStateSchema: z.object({ n: z.number().default(1) }) });
-    const capB = defineMixin({ name: "cap-b", sessionStateSchema: z.object({ n: z.number().default(2) }) });
-    const block = handler({ name: "both", inputSchema: z.object({}), uses: [capA, capB], execute: () => ({}) });
+    const mixinA = defineMixin({ name: "cap-a", sessionStateSchema: z.object({ n: z.number().default(1) }) });
+    const mixinB = defineMixin({ name: "cap-b", sessionStateSchema: z.object({ n: z.number().default(2) }) });
+    const block = handler({ name: "both", inputSchema: z.object({}), uses: [mixinA, mixinB], execute: () => ({}) });
     expect(() => defineFlow({ kind: "two-caps", actions: { a: { inputSchema: z.object({}), block } } })).toThrow(
       'mixin "cap-a" (used by block "both") defaults it to 1 and mixin "cap-b" (used by block "both") to 2'
     );

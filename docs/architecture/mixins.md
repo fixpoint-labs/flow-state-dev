@@ -18,10 +18,10 @@ top-level `MixinConfig` shares most of the same fields (always-on); the
 A consumer configures a mixin with one verb, `.with({...})`: one flat bag
 whose preset-named keys turn presets on or off (or reshape them with a function)
 and whose other keys are the open config value (see *Open config resolver*
-below). `cap.with({ tools: false })` turns a preset off;
+below). `mixin.with({ tools: false })` turns a preset off;
 `skills.with({ allowed: ["research"], dynamicActivation: true })` sets config
 and turns a preset on in the same call. A chained `.with()` composes preset
-toggles per key (`cap.with({ a: false }).with({ b: false })` leaves both off)
+toggles per key (`mixin.with({ a: false }).with({ b: false })` leaves both off)
 and replaces config whole when it carries config. A key that names neither a preset nor a
 config field throws at the call site, and a preset name that collides with a
 config field name is a `defineMixin` error, so the routing is never
@@ -149,7 +149,7 @@ Mirrors the existing `tools` / `context` block-kind checks.
 
 ### Type-system note
 
-The `model` / `providerOptions` / `caching` fields on `PresetDef` are typed broadly (`ResolvableModel<any, ...>`). TypeScript can't statically know whether a `uses: [cap]` will be attached to a generator or another block kind, so the runtime check at merge time is the load-bearing safety net.
+The `model` / `providerOptions` / `caching` fields on `PresetDef` are typed broadly (`ResolvableModel<any, ...>`). TypeScript can't statically know whether a `uses: [mixin]` will be attached to a generator or another block kind, so the runtime check at merge time is the load-bearing safety net.
 
 The framework exports `ResolvableModel`, `ResolvableProviderOptions`, and `ResolvableCachingConfig` from `@flow-state-dev/core` so mixin authors can type their helper fns over the same shapes the generator config expects.
 
@@ -179,7 +179,7 @@ For most axes the merge intersects mixin contributions with block-own declaratio
 
 `defineMixin` accepts a `config: { schema?, resolve }` field. It is a second, open-valued tuning surface beside presets: presets flip predefined bundles on and off, config carries a typed value and lets the mixin's `resolve(config, ctx)` map it onto a `Partial<PresetDef>` surface. That surface merges through the same `mergeSurfaceInto` choke point presets use, so there is no new runtime channel — config is a **build-time transform**, and resolver-emitted tools/context close over the config value at build time. `generator.ts` and the runtime ctx contract are unchanged.
 
-**Where it runs.** `mergeMixins` merges, per mixin, the required surface, then active presets, then (new) `resolveConfigSurface(cap, { presets, blockKind })`. Config merges *after* presets, so an explicit config value can win over that mixin's own preset defaults; cross-mixin order stays global last-wins. `resolveConfigSurface` parses `schema.safeParse(__config)` (or passes the raw value when schemaless) and calls the resolver, wrapping a throw with the mixin name. The resolver's `ctx.presets` is the set of that mixin's active preset names, so the author owns override-vs-add semantics per setting.
+**Where it runs.** `mergeMixins` merges, per mixin, the required surface, then active presets, then (new) `resolveConfigSurface(mixin, { presets, blockKind })`. Config merges *after* presets, so an explicit config value can win over that mixin's own preset defaults; cross-mixin order stays global last-wins. `resolveConfigSurface` parses `schema.safeParse(__config)` (or passes the raw value when schemaless) and calls the resolver, wrapping a throw with the mixin name. The resolver's `ctx.presets` is the set of that mixin's active preset names, so the author owns override-vs-add semantics per setting.
 
 **Config-is-opt-in / the `.default({})` contract.** The resolver runs whenever a used mixin declares `config`. When no config was passed through `.with()`, the value parsed is `undefined` — and a `z.object({...})` rejects `undefined` even with all-optional fields, so a mixin usable without config must declare `z.object({...}).default({})`. A schema that rejects `undefined`, or a schemaless config, makes config mandatory (build-time error). The config half of the `.with()` argument is typed as `z.input` (a `.default()` field is optional at the call site); the resolver param is `z.output`. A non-object config (scalar or array) is passed to `.with()` whole and carries no preset keys.
 
@@ -187,7 +187,7 @@ For most axes the merge intersects mixin contributions with block-own declaratio
 
 **Diamond with conflicting config throws.** Presets keep first-wins on a diamond. Config carries values, so two paths reaching the same base that would resolve to *different* configuration silently bake one closure and drop the other — `flattenMixins` throws instead; paths that resolve identically deduplicate. `assertConfigCompatible` compares the value each ref would feed its resolver: the **parsed** config when a schema exists (so omitting a defaulted field, or a bare ref vs `.with({})` on a `.default({})` schema, dedups rather than false-conflicting), falling back to the raw config value when the config is schemaless. For schemaless config a bare ref (a mandatory-config error) and a configured ref resolve differently, so that pairing is a conflict.
 
-**Config on dynamic `uses` is rejected at runtime.** A configured ref returned from a dynamic `(ctx) => MixinRef[]` resolver is only known when the generator evaluates it at request time, and that path resolves presets only. `resolveDynamicCapSurface` rejects a ref carrying `__config` with a clear runtime error rather than silently dropping its resolver contributions. Full support is deferred.
+**Config on dynamic `uses` is rejected at runtime.** A configured ref returned from a dynamic `(ctx) => MixinRef[]` resolver is only known when the generator evaluates it at request time, and that path resolves presets only. `resolveDynamicMixinSurface` rejects a ref carrying `__config` with a clear runtime error rather than silently dropping its resolver contributions. Full support is deferred.
 
 ## Dynamic `uses` entries
 
@@ -243,7 +243,7 @@ uses: [
 ] as const,
 ```
 
-Pure-static `uses: [cap1, cap2]` doesn't need this — TypeScript infers the tuple shape fine. The need shows up only with mixed entries.
+Pure-static `uses: [mixin1, mixin2]` doesn't need this — TypeScript infers the tuple shape fine. The need shows up only with mixed entries.
 
 ## Canonical authority
 

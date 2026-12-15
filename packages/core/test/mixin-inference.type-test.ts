@@ -48,39 +48,39 @@ const analyticsMixin = defineMixin({
 
 // ── InferMixinFns with single mixin ─────────────────────────
 
-type SingleCap = InferMixinFns<readonly [typeof memoryMixin]>;
+type SingleMixin = InferMixinFns<readonly [typeof memoryMixin]>;
 
 // Verify the cap has the "memory" namespace
-const _singleAccess: SingleCap["memory"]["remember"] = (fact: string) => { void fact; };
-const _singleRecall: SingleCap["memory"]["recall"] = (query: string): string[] => { void query; return []; };
+const _singleAccess: SingleMixin["memory"]["remember"] = (fact: string) => { void fact; };
+const _singleRecall: SingleMixin["memory"]["recall"] = (query: string): string[] => { void query; return []; };
 
 // ── InferMixinFns with two mixins ──────────────────────────
 
-type TwoCaps = InferMixinFns<readonly [typeof memoryMixin, typeof analyticsMixin]>;
+type TwoMixins = InferMixinFns<readonly [typeof memoryMixin, typeof analyticsMixin]>;
 
 // Both namespaces are accessible
-const _twoMemory: TwoCaps["memory"]["remember"] = (fact: string) => { void fact; };
-const _twoAnalytics: TwoCaps["analytics"]["track"] = (event: string, _data: Record<string, unknown>) => { void event; };
+const _twoMemory: TwoMixins["memory"]["remember"] = (fact: string) => { void fact; };
+const _twoAnalytics: TwoMixins["analytics"]["track"] = (event: string, _data: Record<string, unknown>) => { void event; };
 
 // ── InferMixinFns with dynamic uses entries ───────────────────────
 
 const dynamicMemory = (() => [memoryMixin] as const) satisfies UsesEntry;
-type DynamicOnlyCaps = InferMixinFns<readonly [typeof dynamicMemory]>;
-const _dynamicOnly: DynamicOnlyCaps = {};
+type DynamicOnlyMixins = InferMixinFns<readonly [typeof dynamicMemory]>;
+const _dynamicOnly: DynamicOnlyMixins = {};
 
-type MixedStaticDynamicCaps = InferMixinFns<readonly [typeof analyticsMixin, typeof dynamicMemory]>;
-const _mixedStatic: MixedStaticDynamicCaps["analytics"]["track"] = (event: string, _data: Record<string, unknown>) => { void event; };
+type MixedStaticDynamicMixins = InferMixinFns<readonly [typeof analyticsMixin, typeof dynamicMemory]>;
+const _mixedStatic: MixedStaticDynamicMixins["analytics"]["track"] = (event: string, _data: Record<string, unknown>) => { void event; };
 
 // ── InferMixinFns with empty array ───────────────────────────────
 
-type NoCaps = InferMixinFns<readonly []>;
+type NoMixins = InferMixinFns<readonly []>;
 // Should be assignable to empty object
-const _empty: NoCaps = {};
+const _empty: NoMixins = {};
 void _empty;
 
 // ── .with() builder types (preset keys) ──────────────────────────────
 
-const capWithPresets = defineMixin({
+const mixinWithPresets = defineMixin({
   name: "test",
   presets: {
     alpha: {
@@ -94,15 +94,15 @@ const capWithPresets = defineMixin({
 });
 
 // .with() accepts known preset names
-const _configured1 = capWithPresets.with({ alpha: true });
-const _configured2 = capWithPresets.with({ beta: false });
-const _configured3 = capWithPresets.with({ alpha: true, beta: true });
+const _configured1 = mixinWithPresets.with({ alpha: true });
+const _configured2 = mixinWithPresets.with({ beta: false });
+const _configured3 = mixinWithPresets.with({ alpha: true, beta: true });
 
 // @ts-expect-error - `gamma` is not a declared preset
-capWithPresets.with({ gamma: true });
+mixinWithPresets.with({ gamma: true });
 
 // Function-form override should accept the preset's shape
-const _configured4 = capWithPresets.with({
+const _configured4 = mixinWithPresets.with({
   alpha: (preset) => {
     void preset.resources;
     return {};
@@ -111,14 +111,14 @@ const _configured4 = capWithPresets.with({
 
 // ── Mixin without fns ───────────────────────────────────────────
 
-const capNoFns = defineMixin({
+const mixinNoFns = defineMixin({
   name: "noFns",
   resources: { memories: memoryResource },
 });
 
-type NoFnsCap = InferMixinFns<readonly [typeof capNoFns]>;
+type NoFnsMixin = InferMixinFns<readonly [typeof mixinNoFns]>;
 // noFns namespace should exist (as Record<string, never>)
-const _noFnsAccess: NoFnsCap["noFns"] = {} as Record<string, never>;
+const _noFnsAccess: NoFnsMixin["noFns"] = {} as Record<string, never>;
 void _noFnsAccess;
 
 // ── Block factory ctx.fns type inference ─────────────────────────────

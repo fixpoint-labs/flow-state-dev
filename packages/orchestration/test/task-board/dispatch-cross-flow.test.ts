@@ -322,22 +322,22 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
  * It reaches its task's board through the board's own mixin, at the
  * session `.task` names: the conversation that filed it, never its own.
  */
-function agentWorker(mixin: MixinRef, capName: string) {
+function agentWorker(mixin: MixinRef, mixinName: string) {
   return handler({
     name: "agent-work",
     inputSchema: taskWorkerInputSchema,
     outputSchema: z.object({ handled: z.string() }),
     uses: [mixin],
     execute: async (input: TaskWorkerInput, ctx) => {
-      const cap = (ctx.fns as any)[capName];
+      const boardFns = (ctx.fns as any)[mixinName];
       agentRuns.push({
         taskId: input.taskId,
         attempt: input.attempts,
         userId: ctx.session.identity.userId as string,
         sessionId: ctx.session.identity.id,
-        task: cap.task(),
+        task: boardFns.task(),
       });
-      const boardOfTask = async () => cap.at({ session: cap.task().session }).tasks();
+      const boardOfTask = async () => boardFns.at({ session: boardFns.task().session }).tasks();
       const step = scripts.get(input.taskId)?.(input.attempts) ?? "complete";
       if (step === "die") {
         // The run dies as far as the board can tell: its renewal stops and it

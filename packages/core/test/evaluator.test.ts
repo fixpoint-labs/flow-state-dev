@@ -139,17 +139,17 @@ describe("evaluator — the model fence (BR-10, BR-12)", () => {
 describe("evaluator — mixins", () => {
   it("refuses a mixin that supplies a model, while one that supplies resources installs", () => {
     const { model } = mockEvaluationModel({});
-    const modelCap = defineMixin({
+    const modelMixin = defineMixin({
       name: "picks-a-model",
       presets: { default: ["core"], core: { model: "openai/gpt-5.4-mini" } },
     });
     expect(() =>
-      evaluator({ name: "triage", model, questions: ticketQuestions, uses: [modelCap] })
+      evaluator({ name: "triage", model, questions: ticketQuestions, uses: [modelMixin] })
     ).toThrow(/declares model.*only valid on generator/);
 
     const notes = defineResource({ scope: "session", stateSchema: z.object({ n: z.number() }) });
-    const resourceCap = defineMixin({ name: "notes-cap", resources: { notes } });
-    const block = evaluator({ name: "triage", model, questions: ticketQuestions, uses: [resourceCap] });
+    const resourceMixin = defineMixin({ name: "notes-cap", resources: { notes } });
+    const block = evaluator({ name: "triage", model, questions: ticketQuestions, uses: [resourceMixin] });
     expect(Object.keys(block.declaredResources ?? {})).toEqual(["notes"]);
   });
 });

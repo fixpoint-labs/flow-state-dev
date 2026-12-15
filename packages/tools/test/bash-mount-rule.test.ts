@@ -8,8 +8,8 @@ import { createBashMixin } from "../src/bash/mixin";
 
 const collection = (pattern: string) => ({ pattern, list: () => [] });
 
-function guidanceOf(cap: ReturnType<typeof createBashMixin>, resources: Record<string, unknown>): string {
-  const context = (cap as unknown as { __presetDefs: { guidance: { context: Array<(input: unknown, ctx: unknown) => string> } } })
+function guidanceOf(mixin: ReturnType<typeof createBashMixin>, resources: Record<string, unknown>): string {
+  const context = (mixin as unknown as { __presetDefs: { guidance: { context: Array<(input: unknown, ctx: unknown) => string> } } })
     .__presetDefs.guidance.context;
   return context[0]!(undefined, { resources });
 }
@@ -25,8 +25,8 @@ describe("bash mixin prompt", () => {
   });
 
   it("lists only the named collections, read-only where they are", () => {
-    const cap = createBashMixin({ provider, destination: "/workspace", collections: [{ key: "artifacts", writable: false }] });
-    const text = guidanceOf(cap, resources);
+    const mixin = createBashMixin({ provider, destination: "/workspace", collections: [{ key: "artifacts", writable: false }] });
+    const text = guidanceOf(mixin, resources);
     expect(text).toContain('/workspace/artifacts/ — read-only mount of "artifacts"');
     expect(text).not.toContain("/workspace/drafts/");
   });

@@ -94,14 +94,14 @@ A `ConfiguredMixin` (the `.presets()` result, a prototype-chained `DefinedMixin`
 
 ### 4.2 Pass refs through `resolveMixins`
 
-`materialize-agent.ts` `resolveMixins` (currently `~:44-62`) iterates `capKeys` and does `catalog[key]`. Extend each iteration:
+`materialize-agent.ts` `resolveMixins` (currently `~:44-62`) iterates `mixinKeys` and does `catalog[key]`. Extend each iteration:
 
 ```ts
 for (const entry of usesMixins ?? []) {
   if (typeof entry === "string") {
-    const cap = catalog?.[entry];
-    if (!cap) { console.warn(`[workforce] agent "${agentName}": unknown mixin "${entry}" — skipped`); continue; }
-    out.push(cap);
+    const mixin = catalog?.[entry];
+    if (!mixin) { console.warn(`[workforce] agent "${agentName}": unknown mixin "${entry}" — skipped`); continue; }
+    out.push(mixin);
   } else {
     out.push(entry); // a mixin ref (base or `.presets()`-configured) — used as-is
   }
@@ -123,9 +123,9 @@ All in `packages/workforce/test/`. Build small synthetic fixtures (a structured 
 1. **Structured standalone output.** `defineAgent({ outputSchema: <structured object> })` → `materializeAgent(agent, { shape: "standalone", ... })` → assert the materialized generator's `outputSchema` is the structured schema (not `z.string()`).
 2. **Worker rule.** The same agent materialized with `shape: "worker"` → assert output is `z.string()` (the structured schema is ignored for workers).
 3. **Default (no outputSchema).** Standalone agent without `outputSchema` → `z.string()` (backward-compat).
-4. **Mixin ref with presets.** `defineAgent({ usesMixins: [cap.presets({ a: true })] })` → assert the materialized generator's `uses` carries the *configured* mixin (the preset override is present), with no `mixinCatalog` needed.
+4. **Mixin ref with presets.** `defineAgent({ usesMixins: [mixin.presets({ a: true })] })` → assert the materialized generator's `uses` carries the *configured* mixin (the preset override is present), with no `mixinCatalog` needed.
 5. **Mixin string key still resolves.** `usesMixins: ["k"]` + `mixinCatalog: { k: cap }` → resolves to `cap` (current behavior); unknown key → warned + skipped.
-6. **Mixed.** `usesMixins: ["k", cap.presets({...})]` → both resolve into `uses`.
+6. **Mixed.** `usesMixins: ["k", mixin.presets({...})]` → both resolve into `uses`.
 
 Run `pnpm --filter @flow-state-dev/workforce typecheck && test`, then root `pnpm typecheck` (the type widening must not break any existing Agent usage).
 

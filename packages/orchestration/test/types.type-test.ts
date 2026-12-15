@@ -82,12 +82,12 @@ async function checkBoardAccessorTypes() {
   await accessor.createTask({ goal: "g", input: { q: 123 } });
 
   // Same guarantee through a direct createTaskBoardMixin call.
-  const directCap = createTaskBoardMixin<{ q: string }, { a: number }>({
+  const directMixin = createTaskBoardMixin<{ q: string }, { a: number }>({
     backing: "request",
     boardName: "direct",
     collectionId: "direct",
   });
-  const direct = directCap.fns!(undefined as never);
+  const direct = directMixin.fns!(undefined as never);
   // @ts-expect-error — mismatched payload rejected on the direct accessor too.
   await direct.createTask({ goal: "g", input: { q: 123 } });
 }

@@ -47,7 +47,7 @@ const sendInvoiceTool = handlerBlock({
 });
 ```
 
-In FSD, the framework convention is to wire SDKs into a mixin (`defineMixin({ tools: { stripe: stripeClient } })`) and let blocks consume them via `uses: [cap]` or `ctx.tools.stripe`. That keeps the production wiring and the test substitution at the same seam.
+In FSD, the framework convention is to wire SDKs into a mixin (`defineMixin({ tools: { stripe: stripeClient } })`) and let blocks consume them via `uses: [mixin]` or `ctx.tools.stripe`. That keeps the production wiring and the test substitution at the same seam.
 
 **2. Prefer one mock per operation over a single fetch wrapper.**
 

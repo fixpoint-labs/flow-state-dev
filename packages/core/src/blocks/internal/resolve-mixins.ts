@@ -44,12 +44,12 @@ interface HasResources {
  * the same rule to caps returned by dynamic `uses` functions.
  */
 export function mixinMatchesAgent(
-  cap: MixinRef,
+  mixin: MixinRef,
   blockItemVisibility: ItemVisibility | undefined,
 ): boolean {
-  if (cap.itemVisibility === undefined) return true;
+  if (mixin.itemVisibility === undefined) return true;
   const effective: ItemVisibility = blockItemVisibility ?? PRIMARY_VISIBILITY;
-  const allowed = Array.isArray(cap.itemVisibility) ? cap.itemVisibility : [cap.itemVisibility];
+  const allowed = Array.isArray(mixin.itemVisibility) ? mixin.itemVisibility : [mixin.itemVisibility];
   return allowed.some((v) => deepEqual(v, effective));
 }
 
@@ -126,11 +126,11 @@ export function resolveMixins(
   // excludes the consuming block's itemVisibility. Each cap is filtered
   // independently; filtering is not transitive through `uses` trees.
   const allDynamic = [...topDynamicFns, ...nestedDynamic];
-  const scoped = flattened.filter((cap) => mixinMatchesAgent(cap, config.itemVisibility));
+  const scoped = flattened.filter((mixin) => mixinMatchesAgent(mixin, config.itemVisibility));
 
   const merged = mergeMixins(scoped, blockKind, config.name);
-  const capResources = extractMergedResources(merged);
-  const declaredResources = mergeWithBlockResources(capResources, blockResources);
+  const mixinResources = extractMergedResources(merged);
+  const declaredResources = mergeWithBlockResources(mixinResources, blockResources);
   // FIX-914 PR2: a mixin can contribute to this block's own state
   // (`ctx.self`); merge it with the block's own `stateSchema` declaration.
   const stateSchema = mergeMixinOwnStateWithBlock(

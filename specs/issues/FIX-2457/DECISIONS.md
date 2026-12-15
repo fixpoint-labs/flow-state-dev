@@ -23,7 +23,7 @@ flowchart TD
 | | |
 |---|---|
 | **Instead of** | The issue's proposal: fix `BlockContext`'s variance for request, session and user state schemas, and leave FIX-2091 standalone |
-| **Because** | The probe compiled every state-schema case on today's `main`. With every `ctx as never` stripped, 182 of 196 casts compile; the 14 that don't are preset callbacks and three local narrow types. FIX-2091's `targets` bug is what breaks an adopter's `uses: [cap]` handler, and it is a three-token fix in `InferMixinTargetSchemasEntry`: a target-less mixin's open default schema map is read as "no targets" |
+| **Because** | The probe compiled every state-schema case on today's `main`. With every `ctx as never` stripped, 182 of 196 casts compile; the 14 that don't are preset callbacks and three local narrow types. FIX-2091's `targets` bug is what breaks an adopter's `uses: [mixin]` handler, and it is a three-token fix in `InferMixinTargetSchemasEntry`: a target-less mixin's open default schema map is read as "no targets" |
 | **Locks in** | FIX-2091 closes with this issue: it joins the epic's ER-8 consumed list, and the coordinator moves and closes it in Linear when this merges. Its five `@ts-expect-error` lines go with it |
 
 ![D1: fix the mixin path and fold FIX-2091, chosen, beside fixing variance for state schemas. Decides it: what the probe shows breaks today. Price: an issue joins the epic. Flips if a state-schema case fails on another TypeScript version](figures/d1-cause.svg)

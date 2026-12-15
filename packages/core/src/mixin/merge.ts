@@ -206,15 +206,15 @@ export function flattenMixins(
  * (with function-form overrides applied) ready for surface merging.
  */
 export function resolveActivePresets(
-  cap: MixinRef
+  mixin: MixinRef
 ): Array<{ name: string; preset: PresetDef }> {
-  const base = getBaseMixin(cap);
+  const base = getBaseMixin(mixin);
   const rawPresets = base.__presetDefs as (Record<string, any> & { default?: string[] }) | undefined;
   if (!rawPresets) return [];
 
   const overrides: Record<string, boolean | ((preset: PresetDef) => Partial<PresetDef>)> =
-    "__presetOverrides" in cap
-      ? ((cap as ConfiguredMixin).__presetOverrides as any) ?? {}
+    "__presetOverrides" in mixin
+      ? ((mixin as ConfiguredMixin).__presetOverrides as any) ?? {}
       : {};
 
   const presetEntries = Object.entries(rawPresets).filter(
@@ -379,7 +379,7 @@ export function presetFills(preset: Partial<PresetDef>): boolean {
 function mergeResourcesInto(
   target: Record<string, DeclaredResourceEntry> | undefined,
   source: Record<string, DeclaredResourceEntry>,
-  capName: string,
+  mixinName: string,
   sourceLabel: string
 ): Record<string, DeclaredResourceEntry> {
   const merged = target ? { ...target } : {};
@@ -391,7 +391,7 @@ function mergeResourcesInto(
     }
     if (existing === resource) continue;
     throw new Error(
-      `Resource conflict in mixin "${capName}" (${sourceLabel}): ` +
+      `Resource conflict in mixin "${mixinName}" (${sourceLabel}): ` +
       `accessor "${name}" is declared with different defineResource() references`
     );
   }
@@ -432,7 +432,7 @@ function extendSchema(
 function mergeTargetsInto(
   target: Record<string, ZodTypeAny> | undefined,
   source: Record<string, ZodTypeAny>,
-  capName: string,
+  mixinName: string,
   sourceLabel: string
 ): Record<string, ZodTypeAny> {
   const merged = target ? { ...target } : {};
@@ -444,7 +444,7 @@ function mergeTargetsInto(
     }
     if (existing === schema) continue;
     throw new Error(
-      `Target conflict in mixin "${capName}" (${sourceLabel}): ` +
+      `Target conflict in mixin "${mixinName}" (${sourceLabel}): ` +
       `"${name}" is declared with different schema references`
     );
   }
@@ -509,11 +509,11 @@ function mergeOwnStateShapes(
 function mergeOwnStateSchema(
   target: ZodTypeAny | undefined,
   source: ZodTypeAny,
-  capName: string,
+  mixinName: string,
   sourceLabel: string
 ): ZodTypeAny {
   if (target === undefined) return source;
-  return mergeOwnStateShapes(target, source, `mixin "${capName}" ${sourceLabel}`);
+  return mergeOwnStateShapes(target, source, `mixin "${mixinName}" ${sourceLabel}`);
 }
 
 /**
@@ -524,14 +524,14 @@ function mergeOwnStateSchema(
  * block shape (and its reference-equality collision rule).
  */
 export function mergeMixinOwnStateWithBlock(
-  capStateSchema: ZodTypeAny | undefined,
+  mixinStateSchema: ZodTypeAny | undefined,
   blockStateSchema: ZodTypeAny | undefined,
   blockName: string
 ): ZodTypeAny | undefined {
-  if (capStateSchema === undefined) return blockStateSchema;
-  if (blockStateSchema === undefined) return capStateSchema;
+  if (mixinStateSchema === undefined) return blockStateSchema;
+  if (blockStateSchema === undefined) return mixinStateSchema;
   return mergeOwnStateShapes(
-    capStateSchema,
+    mixinStateSchema,
     blockStateSchema,
     `block "${blockName}" own stateSchema + mixin`
   );
@@ -548,7 +548,7 @@ export function mergeSurfaceInto(
   acc: MergedMixinSurface,
   surface: Partial<PresetDef>,
   blockKind: BlockKind,
-  capName: string,
+  mixinName: string,
   presetName: string,
   sourceKind: "preset" | "config" = "preset",
   blockName = "sequencer"
@@ -562,7 +562,7 @@ export function mergeSurfaceInto(
   // be dropped in silence: refuse it.
   if (sourceKind === "config" && surface.hooks !== undefined) {
     throw new Error(
-      `Mixin "${capName}" config returns hooks. Put a mixin's fills in a preset ` +
+      `Mixin "${mixinName}" config returns hooks. Put a mixin's fills in a preset ` +
       `(presets: { <name>: { hooks } }), so .with({ <name>: false }) can turn them off.`
     );
   }
@@ -572,7 +572,7 @@ export function mergeSurfaceInto(
     for (const key of GENERATOR_ONLY_PRESET_KEYS) {
       if (surface[key] !== undefined) {
         throw new Error(
-          `Mixin "${capName}" ${source} declares ${key}, ` +
+          `Mixin "${mixinName}" ${source} declares ${key}, ` +
           `but the consuming block is a ${blockKind}. ${key} is only valid on generator blocks.`
         );
       }
@@ -583,7 +583,7 @@ export function mergeSurfaceInto(
   // intrinsic via `defineResource({ scope })` (FIX-435).
   if (surface.resources) {
     acc.resources = mergeResourcesInto(
-      acc.resources, surface.resources, capName, source
+      acc.resources, surface.resources, mixinName, source
     );
   }
 
@@ -605,7 +605,7 @@ export function mergeSurfaceInto(
   if (surface.sequencerStateSchema) {
     if (blockKind !== "sequencer") {
       throw new Error(
-        `Mixin "${capName}" ${source} declares sequencerStateSchema, ` +
+        `Mixin "${mixinName}" ${source} declares sequencerStateSchema, ` +
         `but the consuming block is a ${blockKind}. sequencerStateSchema is only valid on sequencer blocks.`
       );
     }
@@ -617,20 +617,20 @@ export function mergeSurfaceInto(
           acc.sequencerStateSchema,
           surface.sequencerStateSchema,
           blockName,
-          `mixin "${capName}"`
+          `mixin "${mixinName}"`
         );
   }
 
   // Own state — valid on all block kinds (FIX-914 PR2: any block can hold
   // its own state, so any block's mixin can contribute to it).
   if (surface.stateSchema) {
-    acc.stateSchema = mergeOwnStateSchema(acc.stateSchema, surface.stateSchema, capName, source);
+    acc.stateSchema = mergeOwnStateSchema(acc.stateSchema, surface.stateSchema, mixinName, source);
   }
 
   // Targets — valid on all block kinds
   if (surface.targetStateSchemas) {
     acc.targetStateSchemas = mergeTargetsInto(
-      acc.targetStateSchemas, surface.targetStateSchemas, capName, source
+      acc.targetStateSchemas, surface.targetStateSchemas, mixinName, source
     );
   }
 
@@ -676,11 +676,11 @@ export type MixinHookFills = {
  *
  * @internal
  */
-export function mixinHookFills(caps: readonly MixinRef[]): MixinHookFills[] {
+export function mixinHookFills(mixins: readonly MixinRef[]): MixinHookFills[] {
   const found: MixinHookFills[] = [];
-  for (const cap of caps) {
-    const base = getBaseMixin(cap);
-    for (const { name, preset } of resolveActivePresets(cap)) {
+  for (const mixin of mixins) {
+    const base = getBaseMixin(mixin);
+    for (const { name, preset } of resolveActivePresets(mixin)) {
       if (!presetFills(preset)) continue;
       for (const [point, list] of Object.entries(preset.hooks!)) {
         if (!Array.isArray(list)) {
@@ -710,15 +710,15 @@ export function mixinHookFills(caps: readonly MixinRef[]): MixinHookFills[] {
  * Resolver throws are wrapped with the mixin name.
  */
 export function resolveConfigSurface(
-  cap: MixinRef,
+  mixin: MixinRef,
   ctx: { presets: ReadonlySet<string>; blockKind: BlockKind }
 ): Partial<PresetDef> | undefined {
-  const base = getBaseMixin(cap);
+  const base = getBaseMixin(mixin);
   const configDef = base.__configDef;
   if (!configDef) return undefined;
 
-  const configured = hasConfig(cap);
-  const rawConfig = configured ? cap.__config : undefined;
+  const configured = hasConfig(mixin);
+  const rawConfig = configured ? mixin.__config : undefined;
 
   let configValue: unknown;
   if (configDef.schema) {
@@ -773,20 +773,20 @@ export function resolveConfigSurface(
  * @param blockName The consuming block, for the sequencer-state conflict error.
  */
 export function mergeMixins(
-  caps: readonly MixinRef[],
+  mixins: readonly MixinRef[],
   blockKind: BlockKind,
   blockName?: string
 ): MergedMixinSurface {
   const acc = createEmptyMergedSurface();
 
-  for (const cap of caps) {
-    const base = getBaseMixin(cap);
+  for (const mixin of mixins) {
+    const base = getBaseMixin(mixin);
 
     // 1. Merge required surface
     mergeSurfaceInto(acc, base, blockKind, base.name, "<required>", "preset", blockName);
 
     // 2. Merge active preset surfaces
-    const activePresets = resolveActivePresets(cap);
+    const activePresets = resolveActivePresets(mixin);
     for (const { name: presetName, preset } of activePresets) {
       mergeSurfaceInto(acc, preset, blockKind, base.name, presetName, "preset", blockName);
     }
@@ -794,7 +794,7 @@ export function mergeMixins(
     // 3. Merge the open-config surface (after presets, so an explicit config
     //    value can win over this mixin's own preset defaults; the resolver
     //    sees which presets are active and owns override-vs-add semantics).
-    const configSurface = resolveConfigSurface(cap, {
+    const configSurface = resolveConfigSurface(mixin, {
       presets: new Set(activePresets.map((p) => p.name)),
       blockKind,
     });
@@ -828,13 +828,13 @@ export function extractMergedResources(
  * resources. Block-level wins on dedup (same reference = ok).
  */
 export function mergeWithBlockResources(
-  capResources: DeclaredResources | undefined,
+  mixinResources: DeclaredResources | undefined,
   blockResources: DeclaredResources | undefined
 ): DeclaredResources | undefined {
-  if (capResources === undefined) return blockResources;
-  if (blockResources === undefined) return capResources;
+  if (mixinResources === undefined) return blockResources;
+  if (blockResources === undefined) return mixinResources;
 
-  const merged: DeclaredResources = { ...capResources };
+  const merged: DeclaredResources = { ...mixinResources };
   for (const [name, resource] of Object.entries(blockResources)) {
     const existing = merged[name];
     if (existing === undefined || existing === resource) {

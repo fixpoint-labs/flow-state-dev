@@ -259,7 +259,7 @@ const flow = defineFlow({
 - `static` (default on) — initial perspective framing (role, salience, reasoning, expertise)
 - `accumulated` (default on) — observations + positions formatted from the resources
 
-Disable either via `cap.with({ accumulated: false })` when token budget is tight.
+Disable either via `mixin.with({ accumulated: false })` when token budget is tight.
 
 | Export | Kind | Description |
 |--------|------|-------------|

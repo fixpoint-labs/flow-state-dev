@@ -329,11 +329,11 @@ describe("an incompatible sequencer stateSchema is refused at build time", () =>
 
 describe("a mixin's sequencerStateSchema is installed on the sequencer that uses it", () => {
   it("makes the mixin's field, with its default, part of the sequencer's state", async () => {
-    const progressCap = defineMixin({
+    const progressMixin = defineMixin({
       name: "progress-cap",
       sequencerStateSchema: z.object({ progress: z.number().default(7) })
     });
-    const seq = sequencer({ name: "cap-owner", inputSchema: z.any(), uses: [progressCap] }).step(reportState);
+    const seq = sequencer({ name: "cap-owner", inputSchema: z.any(), uses: [progressMixin] }).step(reportState);
 
     const result = await run(flowOf("bubble-mixin", seq));
 
@@ -343,11 +343,11 @@ describe("a mixin's sequencerStateSchema is installed on the sequencer that uses
 
   it("keeps the mixin's defaults when it also requires a field with no default", async () => {
     // `current` starts absent until a block writes it; it must not cost `progress` its default.
-    const progressCap = defineMixin({
+    const progressMixin = defineMixin({
       name: "progress-cap-required",
       sequencerStateSchema: z.object({ current: z.string(), progress: z.number().default(7) })
     });
-    const seq = sequencer({ name: "cap-required-owner", inputSchema: z.any(), uses: [progressCap] }).step(
+    const seq = sequencer({ name: "cap-required-owner", inputSchema: z.any(), uses: [progressMixin] }).step(
       reportState
     );
 
@@ -358,7 +358,7 @@ describe("a mixin's sequencerStateSchema is installed on the sequencer that uses
   });
 
   it("refuses a mixin field that conflicts with the sequencer's own stateSchema", () => {
-    const progressCap = defineMixin({
+    const progressMixin = defineMixin({
       name: "progress-cap-number",
       sequencerStateSchema: z.object({ progress: z.number().default(7) })
     });
@@ -368,7 +368,7 @@ describe("a mixin's sequencerStateSchema is installed on the sequencer that uses
         name: "cap-conflict",
         inputSchema: z.any(),
         stateSchema: z.object({ progress: z.string() }),
-        uses: [progressCap]
+        uses: [progressMixin]
       })
     ).toThrow(SequencerSchemaMismatchError);
   });
@@ -376,20 +376,20 @@ describe("a mixin's sequencerStateSchema is installed on the sequencer that uses
   it("refuses two mixins that require different kinds of the same field", () => {
     // Merging the two before the check would keep only the later one, and
     // hand the earlier mixin a field of the wrong kind.
-    const numberCap = defineMixin({
+    const numberMixin = defineMixin({
       name: "progress-number",
       sequencerStateSchema: z.object({ progress: z.number().default(7) })
     });
-    const stringCap = defineMixin({
+    const stringMixin = defineMixin({
       name: "progress-string",
       sequencerStateSchema: z.object({ progress: z.string().default("seven") })
     });
 
     expect(() =>
-      sequencer({ name: "two-cap-conflict", inputSchema: z.any(), uses: [numberCap, stringCap] })
+      sequencer({ name: "two-cap-conflict", inputSchema: z.any(), uses: [numberMixin, stringMixin] })
     ).toThrow(SequencerSchemaMismatchError);
     expect(() =>
-      sequencer({ name: "two-cap-conflict", inputSchema: z.any(), uses: [numberCap, stringCap] })
+      sequencer({ name: "two-cap-conflict", inputSchema: z.any(), uses: [numberMixin, stringMixin] })
     ).toThrow(/mixin "progress-string"/);
   });
 });

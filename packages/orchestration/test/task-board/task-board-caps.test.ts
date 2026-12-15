@@ -53,7 +53,7 @@ function cappedCollection(caps: {
 }
 
 /** A ctx stub for blocks that never touch anything but the injected collection. */
-function bareCtx(cap?: Record<string, unknown>) {
+function bareCtx(mixin?: Record<string, unknown>) {
   return {
     request: { identity: { id: "r1", userId: "u1" }, state: {} },
     session: { identity: { id: "s1", userId: "u1" }, state: {}, patchState: async () => {} },
@@ -62,7 +62,7 @@ function bareCtx(cap?: Record<string, unknown>) {
     resources: { get: () => undefined, list: () => [] },
     signal: new AbortController().signal,
     response: { emit: async () => {}, getItems: () => [] },
-    fns: cap ?? {},
+    fns: mixin ?? {},
     sequencer: { state: {} },
     getTarget: () => undefined,
     getBlockOutput: () => undefined,

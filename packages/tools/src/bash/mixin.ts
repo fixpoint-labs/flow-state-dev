@@ -17,12 +17,12 @@
  * @example
  * ```ts
  * // Zero-config: mount every collection installed on the block.
- * const bashCap = createBashMixin({
+ * const bashMixin = createBashMixin({
  *   provider: { type: "local" },
  * });
  *
  * // Narrow to specific collections:
- * const bashCap = createBashMixin({
+ * const bashMixin = createBashMixin({
  *   provider: { type: "local" },
  *   collections: ["artifacts"],
  * });
@@ -220,7 +220,7 @@ export function createBashMixin(options: CreateBashMixinOptions = {}) {
    * container is stopped, and a local sandbox's background jobs are stopped.
    * A sandbox no command has used for 30 minutes is released anyway, so
    * wiring this only makes the release prompt. Wire it via
-   * `defineFlow({ request: { hooks: { requestFinished: [bashCap.cleanupBlock] } } })`.
+   * `defineFlow({ request: { hooks: { requestFinished: [bashMixin.cleanupBlock] } } })`.
    *
    * Returned unconditionally so the mixin shape is stable across providers.
    */

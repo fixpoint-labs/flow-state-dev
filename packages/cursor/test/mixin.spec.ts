@@ -29,22 +29,22 @@ const GATE_OFF = {
 
 describe("createCursorAgentMixin", () => {
   it("is a named mixin whose default-on tools preset carries the block", () => {
-    const cap = createCursorAgentMixin(GATE_OFF) as unknown as {
+    const mixin = createCursorAgentMixin(GATE_OFF) as unknown as {
       name: string;
       __presetDefs: { tools: { tools: Array<{ name: string }> }; default: string[] };
     };
 
-    expect(cap.name).toBe("cursor-agent");
-    expect(cap.__presetDefs.default).toContain("tools");
-    expect(cap.__presetDefs.tools.tools).toHaveLength(1);
-    expect(cap.__presetDefs.tools.tools[0].name).toBe("cursor-agent");
+    expect(mixin.name).toBe("cursor-agent");
+    expect(mixin.__presetDefs.default).toContain("tools");
+    expect(mixin.__presetDefs.tools.tools).toHaveLength(1);
+    expect(mixin.__presetDefs.tools.tools[0].name).toBe("cursor-agent");
   });
 
   it("declares NO session state — this package keeps none", () => {
-    const cap = createCursorAgentMixin(GATE_OFF) as unknown as {
+    const mixin = createCursorAgentMixin(GATE_OFF) as unknown as {
       sessionStateSchema?: unknown;
     };
-    expect(cap.sessionStateSchema).toBeUndefined();
+    expect(mixin.sessionStateSchema).toBeUndefined();
   });
 
   it("forwards its options to the block, so the version gate still refuses here", () => {
@@ -70,10 +70,10 @@ describe("createCursorAgentMixin", () => {
     });
     const withResources = defineMixin({ name: "note-taking", resources: { "agent-notes": notes } });
 
-    const cap = createCursorAgentMixin({ ...GATE_OFF, uses: [withResources] }) as unknown as {
+    const mixin = createCursorAgentMixin({ ...GATE_OFF, uses: [withResources] }) as unknown as {
       resources?: Record<string, unknown>;
     };
-    expect(Object.keys(cap.resources ?? {})).toContain("agent-notes");
+    expect(Object.keys(mixin.resources ?? {})).toContain("agent-notes");
   });
 
   it("declares the plan record when recordPlan is on, and nothing when it is off", () => {

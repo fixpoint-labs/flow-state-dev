@@ -83,8 +83,8 @@ async function main(): Promise<void> {
     const internal = (await import("@flow-state-dev/core/internal")) as Record<string, any>;
     const ran: string[] = [];
     const writes = (label: string) => handler({ name: `closure-${label}`, inputSchema: z.any(), execute: () => (ran.push(label), {}) });
-    const cap = (label: string) => defineMixin({ name: `closure-cap-${label}`, presets: { record: { hooks: { "closure.reviewed": [writes(label)] } } } });
-    const block = sequencer({ name: "review", uses: [cap("cap-1"), cap("cap-2")], hooks: { "closure.reviewed": [writes("own")] } }).step(noop("judge")).tap(reviewed.block);
+    const mixinFor = (label: string) => defineMixin({ name: `closure-mixin-${label}`, presets: { record: { hooks: { "closure.reviewed": [writes(label)] } } } });
+    const block = sequencer({ name: "review", uses: [mixinFor("mixin-1"), mixinFor("mixin-2")], hooks: { "closure.reviewed": [writes("own")] } }).step(noop("judge")).tap(reviewed.block);
     const host = defineKit({
       name: "closure-host",
       slots: { hooks: slot.hooks({ reviewed }) },
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
         stores: runtime.stores,
         runtimeConfig: runtime.runtimeConfig,
       });
-      const want = ["own", "cap-1", "cap-2", "kit", "app"];
+      const want = ["own", "mixin-1", "mixin-2", "kit", "app"];
       probes.push({
         name: "one point, four sources",
         held: result.error === undefined && JSON.stringify(ran) === JSON.stringify(want),

@@ -31,7 +31,7 @@ What does exist, none of it stored by this package:
 ## What it is
 
 - F1. `createMcpMixin(options)` returns a mixin named `mcp`. You attach it to a generator
-  with `uses: [mcpCap]`. `M/mixin.ts:49-61`; `T/mixin.test.ts:8-12`; import from
+  with `uses: [mcpMixin]`. `M/mixin.ts:49-61`; `T/mixin.test.ts:8-12`; import from
   `@flow-state-dev/tools/mcp`, `M/index.ts:7`, `packages/tools/package.json:50-53`. **[page]**
 - F2. Each tool a connected server publishes becomes a handler block named
   `mcp__<server>__<tool>`, with the server's own description and input schema.
@@ -44,7 +44,7 @@ What does exist, none of it stored by this package:
   `M/manager.ts:335-342`; `T/manager.test.ts:133-148`. **[ref]**
 - F5. The mixin has two presets: `tools` (the tool list) and `guidance` (a system-prompt block).
   `default` turns on both. `M/mixin.ts:64-76`; `T/mixin.test.ts:14-19`. **[page]**
-- F6. Preset use: `mcpCap.with({ guidance: false })` tools only; `mcpCap.with({ tools: false })`
+- F6. Preset use: `mcpMixin.with({ guidance: false })` tools only; `mcpMixin.with({ tools: false })`
   guidance only. `.with` is the mixin builder in core: `packages/core/src/mixin/define-mixin.ts:168`;
   the keys are the preset names (`:102-115,168-200`). The existing page shows both lines.
   `apps/docs/docs/tools/mcp.md` "Presets". **[page]**
@@ -83,7 +83,7 @@ What does exist, none of it stored by this package:
 ## Why the tools may not reach the model: `uses` and `tools`
 
 - F15. **[flag]** The sitemap's example reads "An MCP server in `tools`". The code does not support
-  that wording. The MCP tools arrive through `uses: [mcpCap]`, not through a generator's `tools`
+  that wording. The MCP tools arrive through `uses: [mcpMixin]`, not through a generator's `tools`
   list. The revamp index says the same: "Bash and MCP attach through `uses`".
   `docs/contributing/docs-revamp/pages/catalog/tools/index.md:23`; `M/mixin.ts:64-71`;
   `apps/docs/docs/tools/mcp.md` "Configure a server". The page should show `uses`.

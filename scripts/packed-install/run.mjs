@@ -650,7 +650,7 @@ export const GOAL_CHECKS = [
   },
   {
     id: "types.typed-handler",
-    name: "a uses: [cap] handler passes its ctx to orchestration/tasks' getOrCreateTaskCollection and compiles against the installed .d.ts with no cast",
+    name: "a uses: [mixin] handler passes its ctx to orchestration/tasks' getOrCreateTaskCollection and compiles against the installed .d.ts with no cast",
     run(project) {
       npmInstall(project.dir, [TYPESCRIPT_SPEC]);
       return goalFixture(project, "goal-typed-handler.mjs", "typed-handler");

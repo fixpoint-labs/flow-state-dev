@@ -55,7 +55,7 @@ Four questions per stored part are answered in section 10.
 | `system(config)` | `MemorySystem`: everything above (as `mem.mixin`) plus capture, consolidate, prune, janitor, digest regeneration | Yes | `ms:447-662`, `ms:776-981` |
 
 `system()` builds `createMemoryMixin` internally, so `mem.mixin` is the same object the mixin factory
-returns (`ms:777-791`, comment). `mem.mixin === memCap` holds by construction.
+returns (`ms:777-791`, comment). `mem.mixin === memMixin` holds by construction.
 
 ### 1.1 `createMemoryMixin(options)` (`CreateMemoryMixinOptions`, `mc:65-85`)
 

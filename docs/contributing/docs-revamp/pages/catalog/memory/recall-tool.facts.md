@@ -18,7 +18,7 @@ Abbreviations (all under `packages/memory/`): `rt` = `src/tools/recall-tool.ts` 
 ## 1. What a reader touches (exported surface)
 
 - `createRecallTool(opts: { strategy: RetrievalStrategy; defaults?: { limit?: number; perItemCharCap?: number } })` returns the tool block. `rt:45-55`, `rt:89-165`. Exported from the package root. `src/index.ts:248-262`, `src/tools/index.ts:10-12`. **[page]** (as the by-hand route; the usual route is a preset)
-- `mem.tool.recall()` returns the tool block, ready to put in `tools:`. `ms:643-654`. `mem.tool.recall()` returns the same block the mixin holds (`recall: () => memCap.recallToolBlock`, `ms:907-908`). **[page]**
+- `mem.tool.recall()` returns the tool block, ready to put in `tools:`. `ms:643-654`. `mem.tool.recall()` returns the same block the mixin holds (`recall: () => memMixin.recallToolBlock`, `ms:907-908`). **[page]**
 - `mem` is what `system({ model, ... })` returns. `ms` default export, `ms:757-` (the factory), the `tool` field `ms:651-661`. The page's example imports `system` from `@flow-state-dev/memory` (`ov:25`, `ex:18`). **[page]**
 - `createMemoryMixin({ model, working, episodic?, semantic?, digest?, tool?, hygiene? })` builds the read side and exposes the same tool. `mc:60-80`, `mc:180-183`. `model` is required and the factory throws `createMemoryMixin requires a \`model\` for the recall tool` when it is missing or an empty array. `mc:180-183`. **[ref]**
 - `semantic` requires `episodic`, `digest` requires `semantic`; each throws at factory time. `mc:164-171`. **[ref]**

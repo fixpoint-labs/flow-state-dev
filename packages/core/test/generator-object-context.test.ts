@@ -56,13 +56,13 @@ describe("generator object-form context (FIX-434)", () => {
   });
 
   it("aggregates same-key contributions from two mixins into one tag", async () => {
-    const capA = defineMixin({
+    const mixinA = defineMixin({
       name: "cap-a",
       presets: {
         defaults: { context: () => ({ documents: "from-A" }) },
       },
     });
-    const capB = defineMixin({
+    const mixinB = defineMixin({
       name: "cap-b",
       presets: {
         defaults: { context: () => ({ documents: "from-B" }) },
@@ -74,7 +74,7 @@ describe("generator object-form context (FIX-434)", () => {
       name: "two-caps",
       model: "mock-model",
       prompt: "P",
-      uses: [capA, capB],
+      uses: [mixinA, mixinB],
     });
     const ctx = createMockContext({
       resolveModel: () => makeCapturingModel(captured),
@@ -153,7 +153,7 @@ describe("generator object-form context (FIX-434)", () => {
   });
 
   it("preserves placeholder ordering when a contributor fills it", async () => {
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "filler",
       presets: {
         defaults: { context: () => ({ documents: "filled" }) },
@@ -164,7 +164,7 @@ describe("generator object-form context (FIX-434)", () => {
       name: "ordered",
       model: "mock-model",
       prompt: "P",
-      uses: [cap],
+      uses: [mixin],
       context: { documents: null, memory: "m" },
     });
     const ctx = createMockContext({

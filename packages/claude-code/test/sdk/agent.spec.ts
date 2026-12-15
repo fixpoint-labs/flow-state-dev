@@ -288,17 +288,17 @@ describe("claudeCodeAgent", () => {
     // to abandon the factory and hand-roll the block. The mixin carries
     // session state rather than tools, because the agent is a handler and
     // tools are a generator-only slot.
-    const cap = defineMixin({
+    const mixin = defineMixin({
       name: "agent-uses-probe",
       sessionStateSchema: z.object({
         probe: z.string().nullable().default(null),
       }),
     });
-    const block = claudeCodeAgent({ uses: [cap] }) as unknown as {
+    const block = claudeCodeAgent({ uses: [mixin] }) as unknown as {
       config: { uses?: unknown[]; __resolvedMixins?: unknown[] };
     };
 
-    expect(block.config.uses).toEqual([cap]);
+    expect(block.config.uses).toEqual([mixin]);
     // Stored is not the same as installed: assert it was actually resolved,
     // which is what a mixin has to be to do anything.
     expect(block.config.__resolvedMixins).toHaveLength(1);

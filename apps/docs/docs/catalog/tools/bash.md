@@ -12,7 +12,7 @@ A resource collection is a set of stored files under a path pattern such as `art
 
 ## What you get
 
-`createBashMixin` returns a mixin, a bundle you attach with `uses: [bashCap]`. It adds three tools and some guidance text that tells the model where it may write.
+`createBashMixin` returns a mixin, a bundle you attach with `uses: [bashMixin]`. It adds three tools and some guidance text that tells the model where it may write.
 
 | Tool | Input | Returns |
 | --- | --- | --- |
@@ -52,20 +52,20 @@ export const artifacts = defineResourceCollection({
 ```ts title="src/lib/bash.ts"
 import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashMixin();
+export const bashMixin = createBashMixin();
 ```
 
 ```ts title="src/flows/reports/blocks/report-writer.ts"
 import { generator } from "@flow-state-dev/core";
 import { artifacts } from "../../../lib/artifacts";
-import { bashCap } from "../../../lib/bash";
+import { bashMixin } from "../../../lib/bash";
 
 export const reportWriter = generator({
   name: "reportWriter",
   model: "openai/gpt-6-luna",
   prompt: "Draft reports as files under artifacts/.",
   resources: { artifacts },
-  uses: [bashCap],
+  uses: [bashMixin],
 });
 ```
 
@@ -84,7 +84,7 @@ By default every collection on the generator is mounted and writable. Pass `coll
 ```ts title="src/lib/bash.ts"
 import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashMixin({
+export const bashMixin = createBashMixin({
   collections: ["artifacts", { key: "references", writable: false }],
 });
 ```
@@ -106,7 +106,7 @@ The Tools reference lists the options for each, and the defaults.
 ```ts title="src/lib/bash.ts"
 import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashMixin({
+export const bashMixin = createBashMixin({
   provider: { type: "local", scope: "run" },
 });
 ```
@@ -123,7 +123,7 @@ For `vercel`, you pass in the SDK's `Sandbox` class. Importing the SDK yourself 
 import { Sandbox } from "@vercel/sandbox";
 import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashMixin({
+export const bashMixin = createBashMixin({
   provider: { type: "vercel", Sandbox },
 });
 ```
@@ -137,7 +137,7 @@ For credentials and cost, see the [Deploying to Vercel guide](../../build/deploy
 ```ts title="src/lib/bash.ts"
 import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashMixin({ access: "contained" });
+export const bashMixin = createBashMixin({ access: "contained" });
 ```
 
 - `read-only`: nothing changes. The collections are copied in, and the agent can read them and run commands that only read.
@@ -164,7 +164,7 @@ A write under a read-only mount is refused every time, and `refused` says retryi
 
 A command that exits non-zero returns its `exitCode` and `stderr` rather than throwing. Reading a file that doesn't exist throws, and so does a provider that can't start, on the first call.
 
-To release a sandbox when a request ends, wire `bashCap.cleanupBlock` into the flow's `request.onFinished`. A sandbox with no commands for 30 minutes is released anyway.
+To release a sandbox when a request ends, wire `bashMixin.cleanupBlock` into the flow's `request.onFinished`. A sandbox with no commands for 30 minutes is released anyway.
 
 ## Lower-level pieces
 

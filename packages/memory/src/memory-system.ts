@@ -765,7 +765,7 @@ export function system(config: MemorySystemConfig): MemorySystem {
   })
 
   // Built inside the mixin's construction, so its `capture` preset can
-  // carry `captureFromItems` and `mem.mixin === memCap` still holds.
+  // carry `captureFromItems` and `mem.mixin === memMixin` still holds.
   // `buildMemoryMixin` calls the callback exactly once, synchronously,
   // before it returns, so the three below are assigned by the time they are read.
   let blocksConfig!: ReturnType<typeof blocksConfigOf>
@@ -789,7 +789,7 @@ export function system(config: MemorySystemConfig): MemorySystem {
       return captureFromItems
     },
   )
-  const memCap = built.mixin
+  const memMixin = built.mixin
 
   // Reuse the resolved tier configs, hygiene, and recall helper the mixin
   // already produced — single resolution pass, no drift between the mixin
@@ -814,9 +814,9 @@ export function system(config: MemorySystemConfig): MemorySystem {
     )
   }
 
-  const episodicResource = memCap.userResources.episodicMemory
-  const semanticResource = memCap.userResources.semanticMemory
-  const digestResource = memCap.userResources.digestMemory
+  const episodicResource = memMixin.userResources.episodicMemory
+  const semanticResource = memMixin.userResources.semanticMemory
+  const digestResource = memMixin.userResources.digestMemory
 
   // Build the janitor block exposed as `mem.janitor` (manual scheduling /
   // direct invocation). Auto-wired pipelines (consolidation, capture) build
@@ -867,16 +867,16 @@ export function system(config: MemorySystemConfig): MemorySystem {
       },
     },
     sessionResources: {
-      ...memCap.sessionResources,
+      ...memMixin.sessionResources,
       ...(janitorBlock ? { janitor: janitorResource } : {}),
     },
-    userResources: memCap.userResources,
-    mixin: memCap,
-    workingMemoryMixin: memCap.tiers.working,
+    userResources: memMixin.userResources,
+    mixin: memMixin,
+    workingMemoryMixin: memMixin.tiers.working,
     tool: {
-      recall: () => memCap.recallToolBlock,
-      ...(memCap.connectToolBlock
-        ? { connect: () => memCap.connectToolBlock! }
+      recall: () => memMixin.recallToolBlock,
+      ...(memMixin.connectToolBlock
+        ? { connect: () => memMixin.connectToolBlock! }
         : {}),
     },
   }
@@ -905,8 +905,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     }
   }
 
-  if (memCap.tiers.episodic) {
-    result.episodicMemoryMixin = memCap.tiers.episodic
+  if (memMixin.tiers.episodic) {
+    result.episodicMemoryMixin = memMixin.tiers.episodic
   }
 
   if (semanticConfig && semanticResource) {
@@ -923,8 +923,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     }
   }
 
-  if (memCap.tiers.semantic) {
-    result.semanticMemoryMixin = memCap.tiers.semantic
+  if (memMixin.tiers.semantic) {
+    result.semanticMemoryMixin = memMixin.tiers.semantic
   }
 
   if (digestConfig && digestResource) {
@@ -942,8 +942,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     result.regenerateDigest = manualBlock.connectInput(() => ({ force: true })) as any
   }
 
-  if (memCap.tiers.digest) {
-    result.digestMemoryMixin = memCap.tiers.digest
+  if (memMixin.tiers.digest) {
+    result.digestMemoryMixin = memMixin.tiers.digest
   }
 
   return result

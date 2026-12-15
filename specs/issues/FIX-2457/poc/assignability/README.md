@@ -12,7 +12,7 @@
 | Case | Today | With `core-types.diff` |
 |---|---|---|
 | p1 to p7, scope and own state, parent state | passes | passes |
-| u1, u4, a handler with `uses: [cap]` | fails on `targets` | passes |
+| u1, u4, a handler with `uses: [mixin]` | fails on `targets` | passes |
 | `pre`, a preset `tools` callback | fails: `MixinPresetCtx` lacks 15 members | passes, and `ctx.session.state` is typed |
 | t1, a block that declares `targetStateSchemas` | fails on `targets` | still fails |
 

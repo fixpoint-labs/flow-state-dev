@@ -38,13 +38,13 @@ handler({ name: "parent-state", ...io, parentStateSchema: S, execute: (i, ctx) =
 // Mixins in `uses`
 // ---------------------------------------------------------------------------
 
-const capPlain = defineMixin({ name: "plain" });
-const capState = defineMixin({ name: "st", sessionStateSchema: S });
+const mixinPlain = defineMixin({ name: "plain" });
+const mixinState = defineMixin({ name: "st", sessionStateSchema: S });
 
 handler({
   name: "uses-plain-mixin",
   ...io,
-  uses: [capPlain],
+  uses: [mixinPlain],
   execute: (i, ctx) => {
     readsAnyCtx(ctx);
     // A mixin that declares no targets contributes none: the block's
@@ -59,7 +59,7 @@ handler({
 handler({
   name: "uses-mixins-and-declares",
   ...io,
-  uses: [capState, capPlain],
+  uses: [mixinState, mixinPlain],
   sessionStateSchema: S,
   requestStateSchema: S,
   resources: { n: defineResource({ scope: "session", stateSchema: S }) },

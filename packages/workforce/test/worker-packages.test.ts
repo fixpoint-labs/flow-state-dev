@@ -464,13 +464,13 @@ describe("a package block's name is one tool's name (BR-21, BR-22, BR-23)", () =
   });
 
   it("refuses a package block whose name a picked preset's tool also uses, for a worker with no line", () => {
-    const refundsCap = defineMixin({
+    const refundsMixin = defineMixin({
       name: "billing",
       presets: { refunds: { tools: [tool("issue-refund")] }, default: [] }
     });
     const message = refusal(
       [record({ id: "support.clerk", declared: { mixins: { billing: ["refunds"] } }, packages: clerkReach })],
-      { workerFlows: { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [refundsCap] }) } }
+      { workerFlows: { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [refundsMixin] }) } }
     );
     expect(message).toContain('worker "support.clerk"');
     expect(message).toContain('"issue-refund"');

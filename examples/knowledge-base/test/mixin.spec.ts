@@ -6,17 +6,17 @@ import { makeConceptCollection, FIXTURE_BUNDLE } from "./helpers";
 
 /** Build the mixin and a minimal ctx whose `resources.concepts` is a real collection. */
 function wire(collection: ResourceCollectionRef<ConceptState>) {
-  const cap = createKnowledgeBaseMixin() as any;
+  const mixin = createKnowledgeBaseMixin() as any;
   const ctx = { resources: { concepts: collection } };
-  return { cap, ctx, fns: cap.fns(ctx) };
+  return { mixin, ctx, fns: mixin.fns(ctx) };
 }
 
 describe("createKnowledgeBaseMixin", () => {
   it("defines a knowledgeBase mixin wrapping the concept collection", () => {
-    const cap = createKnowledgeBaseMixin() as any;
-    expect(cap.name).toBe("knowledgeBase");
-    expect(cap.collection).toBeDefined();
-    expect(cap.resources.concepts).toBeDefined();
+    const mixin = createKnowledgeBaseMixin() as any;
+    expect(mixin.name).toBe("knowledgeBase");
+    expect(mixin.collection).toBeDefined();
+    expect(mixin.resources.concepts).toBeDefined();
   });
 
   it("fns import a bundle, list concept IDs, and read content", async () => {
@@ -155,23 +155,23 @@ describe("createKnowledgeBaseMixin", () => {
 
   it("the index preset injects a <knowledge> progressive-disclosure listing", async () => {
     const collection = await makeConceptCollection();
-    const { cap, ctx, fns } = wire(collection);
+    const { mixin, ctx, fns } = wire(collection);
     await fns.importBundle(FIXTURE_BUNDLE);
 
-    const out = await cap.__presetDefs.index.context(undefined, ctx);
+    const out = await mixin.__presetDefs.index.context(undefined, ctx);
     expect(out.knowledge).toContain("Concepts in the knowledge base");
     expect(out.knowledge).toContain("tables/orders");
   });
 
   it("the index preset renders nothing for an empty knowledge base", async () => {
     const collection = await makeConceptCollection();
-    const { cap, ctx } = wire(collection);
-    expect(await cap.__presetDefs.index.context(undefined, ctx)).toBeNull();
+    const { mixin, ctx } = wire(collection);
+    expect(await mixin.__presetDefs.index.context(undefined, ctx)).toBeNull();
   });
 
   it("the search preset exposes the glob/grep/search nav tools plus content read", () => {
-    const cap = createKnowledgeBaseMixin() as any;
-    const tools = cap.__presetDefs.search.tools();
+    const mixin = createKnowledgeBaseMixin() as any;
+    const tools = mixin.__presetDefs.search.tools();
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
       "globResources",
       "grepResourceContent",

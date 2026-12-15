@@ -18,7 +18,7 @@ const mk = (label: string) =>
 const staticBoard = (t: any) =>
   defineMixin({ name: "taskTools", presets: { tools: { controlTools: [t] }, default: ["tools"] } });
 // Dynamic wrapper: same shape, request dependent.
-const wrapperCap = (t: any, asCatalog = false) =>
+const wrapperMixin = (t: any, asCatalog = false) =>
   defineMixin({
     name: "filingWrapper",
     presets: { p: asCatalog ? { tools: [t] } : { controlTools: [t] }, default: ["p"] },
@@ -50,14 +50,14 @@ const fresh = () => ({ names: [] as string[], ran: [] as string[] });
 describe("dynamic uses vs static same-named createTask", () => {
   it("A: static controlTools createTask + dynamic controlTools createTask -> THROWS (no override)", async () => {
     const block = generator({ name: "A", ...base, tools: [],
-      uses: [staticBoard(mk("static")), (): MixinRef[] => [wrapperCap(mk("wrapped"))]] });
+      uses: [staticBoard(mk("static")), (): MixinRef[] => [wrapperMixin(mk("wrapped"))]] });
     await expect(runForTest(block, {}, ctxFor(fresh()))).rejects.toThrow(/two tools named "createTask"/);
   });
 
   it("A-control: distinct name -> no throw (the check can pass)", async () => {
     const other = handler({ name: "createTaskWrapped", inputSchema: z.object({}), outputSchema: z.object({}), execute: async () => ({}) });
     const block = generator({ name: "A2", ...base, tools: [],
-      uses: [staticBoard(mk("static")), (): MixinRef[] => [wrapperCap(other)]] });
+      uses: [staticBoard(mk("static")), (): MixinRef[] => [wrapperMixin(other)]] });
     const seen = fresh();
     await runForTest(block, {}, ctxFor(seen));
     console.log("A-control seen:", seen.names);
@@ -66,7 +66,7 @@ describe("dynamic uses vs static same-named createTask", () => {
 
   it("B: static controlTools + dynamic CATALOG createTask behind a declared tools fence -> wrapper silently dropped, static runs", async () => {
     const block = generator({ name: "B", ...base, tools: [],
-      uses: [staticBoard(mk("static")), (): MixinRef[] => [wrapperCap(mk("wrapped"), true)]] });
+      uses: [staticBoard(mk("static")), (): MixinRef[] => [wrapperMixin(mk("wrapped"), true)]] });
     const seen = fresh();
     await runForTest(block, {}, ctxFor(seen));
     console.log("B seen:", seen.names, "ran:", seen.ran);
@@ -76,7 +76,7 @@ describe("dynamic uses vs static same-named createTask", () => {
 
   it("C: dynamic-only (no static board) -> exactly one createTask, the wrapped one, runs", async () => {
     const block = generator({ name: "C", ...base, tools: [],
-      uses: [(): MixinRef[] => [wrapperCap(mk("wrapped"))]] });
+      uses: [(): MixinRef[] => [wrapperMixin(mk("wrapped"))]] });
     const seen = fresh();
     await runForTest(block, {}, ctxFor(seen));
     console.log("C seen:", seen.names, "ran:", seen.ran);

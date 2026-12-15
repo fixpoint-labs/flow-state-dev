@@ -73,26 +73,26 @@ What lands where, in the old page's own words:
 
 [page: the three rows the example uses; the rest ref]
 
-A resource carried by a mixin reaches the flow through the block: a sequencer built with `uses: [cap]` shows the mixin's resources, and a step's resources too. `bi:188-216`. A mixin used by the sequencer and by a step installs its resource once. `bi:218-240`. A router does the same. `bi:242-290`. A handler, generator, sequencer and router all take `uses`. `bi:41-290`. [page, one sentence]
+A resource carried by a mixin reaches the flow through the block: a sequencer built with `uses: [mixin]` shows the mixin's resources, and a step's resources too. `bi:188-216`. A mixin used by the sequencer and by a step installs its resource once. `bi:218-240`. A router does the same. `bi:242-290`. A handler, generator, sequencer and router all take `uses`. `bi:41-290`. [page, one sentence]
 
 An example mixin, as it is built today (`kb:85-171`): `name`, `resources: { concepts: collection }`, `fns`, `presets: { index: { context: ... }, search: { tools: ... }, default: ["index", "search"] }`. [page: the shape only; this file is not a public export (`kb:18-19`), so the page does not import from it]
 
 ## 3. One line instead of three (the opening claim)
 
 - Without a mixin, a new tool means finding every generator that uses the thing and updating its `tools` array; with one, the tool is added once to the preset and every consumer picks it up. `aut:361`. [page] This is the answer to question 1 ("how many places do you edit?"): one, the mixin. Derived from `aut:354-361`; the test that backs "a preset's tools reach every block that lists the mixin" is `fn:225-236` (a generator that names no `tools:` receives the mixin's tool). [page]
-- A block's one line is `uses: [cap]`. `use:19-27`. [page]
+- A block's one line is `uses: [mixin]`. `use:19-27`. [page]
 - `uses` on a generator, handler, sequencer and router. `bi:41-290`. [page]
 
 ## 4. Turning parts off (presets)
 
 - A preset is a named bundle of block config inside a mixin: `presets: { tools: { tools: [...] }, context: { context: [...] }, default: [...] }`. `ty:34-43`; `aut:49-68`. [page]
 - `default` is a reserved key listing the presets on by default. `ty:300-302`. If `default` is omitted, every preset is on. `aut:121`; `ct:210-223`. If it is given, only those are on. `ct:225-239`. [page]
-- `cap.presets({ name: false })` turns a preset off; `cap.presets({ name: true })` turns a non-default preset on. The call returns a new reference and does not change the original. `ct:80-93`, `ct:241-272`; `bi:448-492`. [page]
+- `mixin.presets({ name: false })` turns a preset off; `mixin.presets({ name: true })` turns a non-default preset on. The call returns a new reference and does not change the original. `ct:80-93`, `ct:241-272`; `bi:448-492`. [page]
 - A preset that is turned off contributes nothing, but the mixin's always-on surface (its top-level `resources`) is still installed. `bi:161-186`. [page]
 - An unknown preset name throws `Unknown preset "<name>" on mixin "<cap>"` when the mixin is resolved. `ct:301-313`. [ref]
 - A preset that sets a field the block kind cannot take throws at build time naming the mixin, preset and field (`context`/`tools` on a handler or router, `sequencerStateSchema` on a handler). `bi:292-357`; `aut:181-183`. A preset with only resources works on every kind. `bi:359-406`. [ref]
 - `.with({ ... })` is a one-call shorthand that routes a flat bag: a key that names a preset toggles it, anything else is config. It equals `.config({...}).presets({...})`. `dc:155-167`; `cw:29-62`. A key matching neither throws. `dc:199-212`; `cw:137-156`. [page one sentence, or ref]
-- Function-form overrides: `cap.presets({ alpha: (preset) => ({ ...preset, ... }) })` rewrites one preset. `ct:274-299`; `aut:244`. [ref]
+- Function-form overrides: `mixin.presets({ alpha: (preset) => ({ ...preset, ... }) })` rewrites one preset. `ct:274-299`; `aut:244`. [ref]
 
 ### Tools are also dropped by a block's own `tools:`
 
@@ -119,7 +119,7 @@ Two mechanisms; the plan's example 4 is the second.
 - A factory can install different resources depending on its argument: the docs' `storageMixin(scope)` builds `store: defineResource({ scope, ... })` and names the mixin `storage:${scope}`. `aut:294-308`. [page]
 - A factory's parameter propagates: a mixin that depends on a parameterized mixin either hardcodes the choice or becomes parameterized itself. `aut:310`. [ref]
 - Two `defineMixin` calls produce two mixins; a factory called twice with different arguments must give them different names, since two different calls with the same name collide (section 1). `mg:158-165`; derived. [ref]
-- **Open config (not a factory).** `config: { schema, resolve }` on `defineMixin`; a consumer passes a typed value with `cap.config(value)`. `ty:173-216`; `dc:63-74`; `aut:187-200`. [ref: the plan links open config to `reference/mixins`]
+- **Open config (not a factory).** `config: { schema, resolve }` on `defineMixin`; a consumer passes a typed value with `mixin.config(value)`. `ty:173-216`; `dc:63-74`; `aut:187-200`. [ref: the plan links open config to `reference/mixins`]
 - Using the same mixin twice in a block with conflicting config throws; identical config dedupes. `aut:238`; `mg:158-165` (`assertConfigCompatible`). [ref]
 
 ## 7. What it gets you (observable, tied to the example)

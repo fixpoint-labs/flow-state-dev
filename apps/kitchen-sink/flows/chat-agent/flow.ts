@@ -27,7 +27,7 @@ import { setSelectedModelHandler, setThinkingEnabledHandler } from "./settings";
 import { taskQueueDemo } from "./task-queue-demo";
 import { approvalGate } from "./approval-gate";
 import { clarifyingQuestion, collectForm, chooseOption } from "./human-input";
-import { bashCap } from "./shared/mixins/features";
+import { bashMixin } from "./shared/mixins/features";
 import { sessionStateSchema, userStateSchema } from "./shared/schemas";
 import { modeStatusView, preferencesView } from "./views";
 
@@ -116,7 +116,7 @@ const chatAgentFlow = defineFlow({
   // provider is MOAT (otherwise containers accumulate across requests);
   // a no-op for `local` / `just-bash` / `vercel`. Wired unconditionally
   // so swapping the provider via env vars doesn't reintroduce a leak.
-  request: { hooks: { requestFinished: [bashCap.cleanupBlock] } },
+  request: { hooks: { requestFinished: [bashMixin.cleanupBlock] } },
 
   user: {
     stateSchema: userStateSchema,
