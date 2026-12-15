@@ -72,17 +72,17 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** The row the screen draws for one plugin. */
-const row = (container: HTMLElement, name: string) => container.querySelector(`[data-plugin-row="${name}"]`) as HTMLElement;
+/** What the screen draws for one plugin. */
+const drawnPlugin = (container: HTMLElement, name: string) => container.querySelector(`[data-plugin-row="${name}"]`) as HTMLElement;
 const buttons = (element: HTMLElement | null) => [...(element?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
 
 describe("PluginManager", () => {
   it("offers off, remove and export on an enabled plugin, on and remove on one that isn't, and nothing on an untrusted one", () => {
     const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("ready-one", "ready"), plugin("off-one", "refused"), plugin("far", "untrusted")] }) }));
-    expect(buttons(row(container, "ready-one"))).toEqual(["Turn off", "Remove", "Export"]);
-    expect(buttons(row(container, "off-one"))).toEqual(["Turn on", "Remove"]);
-    expect(buttons(row(container, "far"))).toEqual([]);
-    expect(row(container, "far").textContent).toContain("far is untrusted");
+    expect(buttons(drawnPlugin(container, "ready-one"))).toEqual(["Turn off", "Remove", "Export"]);
+    expect(buttons(drawnPlugin(container, "off-one"))).toEqual(["Turn on", "Remove"]);
+    expect(buttons(drawnPlugin(container, "far"))).toEqual([]);
+    expect(drawnPlugin(container, "far").textContent).toContain("far is untrusted");
   });
 
   it("stages a picked pack through the upload route, shows its files and hash, applies nothing until approved, then one Apply by that hash and one restart", async () => {
@@ -124,7 +124,7 @@ describe("PluginManager", () => {
     const onRestart = vi.fn(async () => {});
     const listed = settings({ plugins: [plugin("noisy", "ready"), plugin("old", "ready", "user"), plugin("dormant", "refused")] });
     const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
-    const click = (name: string, label: string) => fireEvent.click([...row(container, name).querySelectorAll("button")].find((b) => b.textContent === label)!);
+    const click = (name: string, label: string) => fireEvent.click([...drawnPlugin(container, name).querySelectorAll("button")].find((b) => b.textContent === label)!);
     click("noisy", "Turn off");
     click("old", "Remove");
     click("dormant", "Turn on");
@@ -153,7 +153,7 @@ describe("PluginManager", () => {
     const onRestart = vi.fn(async () => {});
     const listed = settings({ plugins: [plugin("noisy", "ready")] });
     const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
-    fireEvent.click([...row(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
+    fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File([new Uint8Array([1])], "p.tgz")] } });
     await vi.waitFor(() => expect(container.querySelector('[data-change-kind="install"]')).not.toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
@@ -170,7 +170,7 @@ describe("PluginManager", () => {
       saved.push(this.download);
     });
     const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("noisy", "ready", "user")] }) }));
-    fireEvent.click([...row(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Export")!);
+    fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Export")!);
     await vi.waitFor(() => expect(saved).toEqual(["noisy-1.0.0.fsd-plugin.tgz"]));
     expect(fetched.map((f) => [f.url, f.init?.method ?? "GET"])).toEqual([["/base/api/flows/app-admin-plugin-export?scope=user&name=noisy", "GET"]]);
     expect(ran).toEqual([]);
@@ -196,7 +196,7 @@ describe("PluginManager", () => {
   it("with no restart of the app's to call, reads the list again and says the next restart applies the batch", async () => {
     const listed = settings({ plugins: [plugin("noisy", "ready")] });
     const { container } = render(createElement(PluginManager, { settings: listed }));
-    fireEvent.click([...row(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
+    fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await vi.waitFor(() => expect(container.querySelector("[data-restart-needed]")?.textContent).toContain("restart"));
     expect(listed.refresh).toHaveBeenCalled();
@@ -206,7 +206,7 @@ describe("PluginManager", () => {
     const { container } = render(createElement(PluginManager, { settings: settings({ folderTrusted: false, canStageGit: true, plugins: [plugin("far", "untrusted")] }) }));
     expect(container.querySelector('input[type="file"]')).toBeNull();
     expect(container.querySelector('input[name="git"]')).toBeNull();
-    expect(row(container, "far")).not.toBeNull();
+    expect(drawnPlugin(container, "far")).not.toBeNull();
     expect(container.textContent).toContain("init");
   });
 });
