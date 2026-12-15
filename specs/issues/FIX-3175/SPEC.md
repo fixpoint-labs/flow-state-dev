@@ -112,7 +112,7 @@ Left is what passes before the closure: each child alone. Right is what only thi
 | Already here | What this does with it |
 |---|---|
 | The children's goal checks | **Re-run** on one commit |
-| `goals/lib/module-patch` | **Reused** for the controls |
+| `goals/lib/module-patch` | **Not used.** The controls change what the legs run on, not the code: `before-shared-walk` runs them in a worktree of the commit before the shared walk; `no-required` and `linked-node-modules` change the fixture; `no-user-scope` sets an environment variable the fixture host reads |
 | `goals/kits/install-in-any-order/` | **Left alone.** Its `directory` call is moved by FIX-3172 |
 | FIX-3165's `resolveScopes` and `createAppCli` (FIX-3176, FIX-3181) | **Consumed** from `main`. The FIX-3165 epic owns `createAppCli`, built in its child FIX-3181; every app has FIX-3173's `add`, `pack` and `share` built in ([#6377](https://github.com/fixpoint-labs/flow-state-dev/pull/6377) at `1d1e6e3`), and FIX-3173 owns what they do ([Decided, not asked](DECISIONS.md#decided-not-asked)) |
 
