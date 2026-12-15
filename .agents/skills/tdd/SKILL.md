@@ -119,6 +119,7 @@ Rules:
 - One test at a time
 - Only enough code to pass the current test
 - Don't anticipate future tests
+- Don't add an option or export just because a test wants to drive it; a test is not a consumer
 - Each test asserts on **observable** behaviour through the public surface — items emitted, state mutated, return values, lifecycle hooks fired. Not internal data shape, not call order, not private intermediate values
 - For sequencer/router behaviour: assert on the terminal output or stream, not the intermediate `.step()` step shapes
 - For generator behaviour: assert on emitted items (`message`, `block_output`, `step_error`, `state_change`) and on the final `output` — not on which model call was made or the order of mocked responses
@@ -140,7 +141,7 @@ After the refactor:
 - Per-package check: `pnpm --filter @flow-state-dev/<pkg> typecheck && pnpm --filter @flow-state-dev/<pkg> test`
 - Cross-package: root `pnpm typecheck` (also runs the package boundary validator)
 - User-facing API change: write the changeset (BP-022); don't edit `packages/<pkg>/README.md` or `apps/docs`, they're written at release (CLAUDE.md rule)
-- BP-007: any new file gets a header comment and doc-comment on every export
+- BP-007: any new file gets a header comment; doc-comment every published export
 
 ### 5. Verify the goal
 

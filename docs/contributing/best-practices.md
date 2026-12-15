@@ -79,11 +79,10 @@ Update policy:
 - Date: 2026-02-16
 - Scope: Universal — any implementation file.
 - Rule:
-  - Add a concise file header comment explaining the file's role in the runtime.
-  - Document 100% of exported methods/functions/classes with concise doc comments focused on contract and behavior.
-  - Document important internal helpers carrying non-obvious control flow, state transitions, or error semantics.
-  - Keep comments high-signal and short; avoid restating obvious syntax.
-- Why: Lets the next reader (human or agent) grasp a file's role and an API's contract without reverse-engineering it.
+  - Add a short file header comment explaining the file's role.
+  - Document every **published** export — what a package exports from its public entry points and subpaths, the surface an adopter calls — with a concise doc comment on its contract and behavior.
+  - Internal exports and helpers get a comment only when the *why* is non-obvious (control flow, state transitions, error semantics). Never restate what the code says.
+- Why: Lets the next reader (human or agent) grasp a file's role and an API's contract without reverse-engineering it. A comment on every internal export mostly restates the code, and the restatement goes stale.
 
 ### BP-022: Release notes via Changesets
 

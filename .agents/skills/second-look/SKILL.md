@@ -61,7 +61,7 @@ For diff and feature targets, pull the **real line counts** before estimating. E
 |------|----------------------|
 | **Premise** | Was a smaller or different approach enough for the *actual* requirement? |
 | **Requirement origin** | Which requirement/decision drove the size — and was that driver real, or assumed/speculative? Challenge the requirement, not just the code. |
-| **YAGNI / speculative generality** | What abstraction, option, param, extension seam, scope, or schema field has **no present consumer**? |
+| **YAGNI / speculative generality** | What abstraction, option, param, extension seam, scope, or schema field has **no present consumer**? A test is not a consumer: surface only tests use is unused. |
 | **80/20** | What's the version that delivers most of the value at a fraction of the surface? |
 | **Hindsight** | What did building this reveal that opens a now-obvious simpler path? |
 
@@ -83,10 +83,10 @@ For diff and feature targets, pull the **real line counts** before estimating. E
 A candidate becomes a **finding** only if it passes **all five**:
 
 1. **Concrete leaner alternative** — you can describe the smaller shape specifically, not "this could be simpler."
-2. **Net removal worth the row** — the alternative removes meaningfully more than it adds. Quantify it. A net of a handful of lines is not a finding.
+2. **Net removal worth the row** — the alternative removes meaningfully more than it adds. Quantify it. A net of a handful of lines is not a finding — except surface no non-test code uses, and comments the PR adds: those are findings at any size.
 3. **Articulable loss** — you can state what is given up, and argue it isn't needed now. If you can't name the loss, you don't understand it well enough to recommend it.
 4. **Bloat, not taste** — removable surface, not "I'd structure it differently." Taste is dropped.
-5. **Not a documented contract** — `docs/architecture/*` or a BP doesn't deliberately require it.
+5. **Not a documented contract** — `docs/architecture/*` or an active BP doesn't deliberately require it. A retired BP is not a contract.
 
 **"Appropriately scoped" is a valid, common verdict.** Returning zero or two findings beats inventing weak ones. This skill is grounded, not reflexively critical — do not pad to look thorough.
 

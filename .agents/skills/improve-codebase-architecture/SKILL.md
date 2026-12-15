@@ -149,7 +149,7 @@ If any of the three filters fail, skip the record entirely. Ephemeral reasons ("
 ### 4. After the refactor lands (per BP-007 + CLAUDE.md rules)
 
 - Co-located `*.spec.ts` next to the deepened module's source. Old `*.spec.ts` files attached to the now-deleted shallow blocks should be removed in the same commit — see [DEEPENING.md § "Testing strategy"](DEEPENING.md).
-- File header comment + doc comments on every export (BP-007).
+- File header comment + doc comments on every published export (BP-007).
 - Per-package check: `pnpm --filter <pkg> typecheck && pnpm --filter <pkg> test`. Root `pnpm typecheck` if the refactor crossed packages (also runs the boundary validator).
 - Update the per-package `README.md` if the public API changed. Update any affected `apps/docs` pages.
 - Add a `.changeset/*.md` fragment only if a consumer of a published package needs to know. A refactor that preserves the public surface does not — and that is most of what this skill produces. See [`docs/contributing/release-notes-workflow.md`](../../../docs/contributing/release-notes-workflow.md).

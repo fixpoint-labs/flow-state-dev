@@ -203,7 +203,7 @@ with that string at emission time. Existing capabilities without
 ## Context
 
 - Architecture: `docs/architecture/capabilities.md`
-- Best practices: BP-007 (doc-comment exports), BP-016 (no impact —
+- Best practices: BP-007 (doc-comment published exports), BP-016 (no impact —
   contextPrefix isn't on a generator output schema)
 ```
 

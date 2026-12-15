@@ -229,7 +229,7 @@ const agentNoTools = generator({
   - `exitIf(condition)` — early exit from the sequence
 - **BP-012**: If the block only mutates state, use `.tap()`. No `outputSchema`, no `return input`.
 - **BP-014**: Never `return input` from a handler. Return a transformation or use `.tap()`.
-- **BP-007**: File header comment required. Document all exports.
+- **BP-007**: File header comment required. Document every published export.
 - Generators default to an `"intent/<name>"` string, not a specific model — `"intent/utility"` for utility blocks, `"intent/chat"` or a heavier intent where the task needs it. The app declares what each intent resolves to in `createFlowState({ models })`, so a block that names a provider directly bypasses that configuration and pins the app to one provider. Name a model outright only when the block genuinely depends on that specific model, and say why in a comment.
 - Schemas belong with their blocks — define `inputSchema` and `outputSchema` in the same file.
 - Trust the type system. Don't re-validate typed inputs.
