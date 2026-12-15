@@ -19,7 +19,7 @@ const operator = process.env.GOAL_OPERATOR!;
 const control = process.env.GOAL_CONTROL === "no-operator-check";
 const admin = appAdmin({ workingRoot: process.env.GOAL_ROOT!, operator, dataRoot: process.env.GOAL_DATA! });
 const flowState = createFlowState({
-  flows: [admin.flow],
+  flows: [...admin.flows],
   adapters: [admin.adapter],
   resolvePrincipal: ({ request }) => {
     const who = /(?:^|;\s*)goal-session=([^;]+)/.exec(request?.headers.get("cookie") ?? "")?.[1];

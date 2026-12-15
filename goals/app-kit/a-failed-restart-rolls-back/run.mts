@@ -49,11 +49,20 @@ async function buildPages(): Promise<void> {
 }
 
 /** Run one action on the server at `origin` and read its stored output. */
-async function action(origin: string, flow: string, name: string, input: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+/**
+ * The page's restart: the guarded admin action, with the start secret `start` wrote for this account
+ * in the app's data root, as the page sends it.
+ */
+function restart(origin: string, root: string): Promise<Record<string, unknown>> {
+  const secret = readFileSync(join(root, ".flow-state", "data", "undo-app", "start-secret"), "utf8").trim();
+  return action(origin, "app-admin-guarded", "restart", {}, { "x-fsd-start-secret": secret });
+}
+
+async function action(origin: string, flow: string, name: string, input: Record<string, unknown> = {}, headers: Record<string, string> = {}): Promise<Record<string, unknown>> {
   const sessionId = `goal-${Math.random().toString(36).slice(2)}`;
   const sent = await fetch(`${origin}/api/flows/${flow}/${sessionId}/actions/${name}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify({ input, userId: "goal", sessionId }),
     signal: AbortSignal.timeout(15_000),
   });
@@ -61,7 +70,7 @@ async function action(origin: string, flow: string, name: string, input: Record<
   if (!sent.ok) throw new Error(`${name}: ${sent.status} ${JSON.stringify(body)}`);
   const id = body.request?.id;
   for (let i = 0; i < 50; i++) {
-    const status = (await (await fetch(`${origin}/api/flows/${flow}/requests/${id}/status?include_result_output=true&userId=goal`)).json()) as {
+    const status = (await (await fetch(`${origin}/api/flows/${flow}/requests/${id}/status?include_result_output=true&userId=goal`, { headers })).json()) as {
       result?: { output?: unknown };
       status?: string;
       error?: unknown;
@@ -132,7 +141,7 @@ await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FI
     // The page's save, then its restart: the title the start hook rejects.
     await action(started.origin, "app-admin", "saveSettings", { scope: "folder", value: { title: "bad B" } });
     check("saved", readFileSync(settingsFile, "utf8").includes("bad B"), "the save didn't reach settings.json");
-    await action(started.origin, "app-admin", "restart");
+    await restart(started.origin, root);
     say("restart asked; waiting for a new pid");
     const after = await until(
       () => action(started.origin, "undo", "info").catch(() => undefined),
@@ -158,10 +167,10 @@ await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FI
     }
     check("no-value", !drawn.includes("bad B"), `the page shows the value that failed: ${JSON.stringify(drawn)}`);
   })
-  .leg("b", "bad JSON written by hand, then the page's restart: undone the same way", async ({ server, settingsFile, good, check, evidence, until }) => {
+  .leg("b", "bad JSON written by hand, then the page's restart: undone the same way", async ({ server, root, settingsFile, good, check, evidence, until }) => {
     if (!check("served", server.origin !== "", "no server from leg a")) return;
     writeFileSync(settingsFile, "{ this is not json");
-    await action(server.origin, "app-admin", "restart");
+    await restart(server.origin, root);
     const after = await until(
       () => action(server.origin, "undo", "info").catch(() => undefined),
       (answer) => answer !== undefined && answer.pid !== server.pid,
@@ -174,13 +183,13 @@ await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FI
     server.pid = after!.pid;
     evidence(`bad JSON undone: pid ${String(after!.pid)} answers title ${JSON.stringify(after!.title)}`);
   })
-  .leg("c", "when every start now fails, the command exits non-zero after exactly two child starts, settings.json the last good text", async ({ server, settingsFile, good, startsLog, failAll, check, evidence, until }) => {
+  .leg("c", "when every start now fails, the command exits non-zero after exactly two child starts, settings.json the last good text", async ({ server, root, settingsFile, good, startsLog, failAll, check, evidence, until }) => {
     if (!check("served", server.origin !== "", "no server from leg a")) return;
     const host = server.host as { exited: Promise<void>; child: { exitCode: number | null; signalCode: string | null } };
     await action(server.origin, "app-admin", "saveSettings", { scope: "folder", value: { title: "bad C" } });
     const before = starts(startsLog).length;
     writeFileSync(failAll, "");
-    await action(server.origin, "app-admin", "restart");
+    await restart(server.origin, root);
     const ended = await until(
       () => host.child.exitCode !== null || host.child.signalCode !== null,
       (done) => done,

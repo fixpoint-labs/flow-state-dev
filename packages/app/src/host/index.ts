@@ -15,10 +15,11 @@
 export { resolveScopes, dataDir } from "../scopes";
 export { kitSettings, SettingsError, type KitSettings } from "../settings";
 export { readKeys, writeKey, writeKeys, launchEnv, FOLDER_ENV_REFUSED, type ReadKeysOptions, type ReadKeysResult } from "../keys";
-export { resolveTrust, grantTrust, enablePlugin, readEnables, type PluginEnable, type TrustedKit } from "../trust";
+export { resolveTrust, grantTrust, enablePlugin, disablePlugin, readEnables, type PluginEnable, type TrustedKit } from "../trust";
 export type { SettingsScope, SettingsPrincipal, FolderTrust, Where, ReadFrom } from "../where";
 export { buildUiFills, serveUiFills, type UiFills, type BuildUiFillsOptions } from "./ui-fills";
-// The admin flow (mechanism row app-admin): an app's settings and keys, for its operator only.
+// The admin flows (mechanism row app-admin): an app's settings and keys, for its operator only; restart and
+// the plugin changes behind the start secret too (FIX-3227).
 export { appAdmin, type AppAdmin, type AppAdminOptions } from "../admin/flow";
 export { pluginSettingsKey } from "../admin/plugins";
 // The app host (mechanism row app-host): serve a runtime under the one restart parent.
@@ -38,4 +39,4 @@ export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 export { checkPlugin, pluginKits, type PluginKit } from "./plugins/manifest";
 export { startSources } from "./plugins/sources";
 export { packPlugin, sharePlugin } from "./plugins/pack";
-export { addPlugin, type AddPluginOptions, type PluginShown } from "./plugins/add";
+export { addPlugin, type AddPluginOptions, type PluginShown, type StagedPlugin } from "./plugins/add";

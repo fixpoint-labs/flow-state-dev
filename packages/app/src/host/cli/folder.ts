@@ -101,13 +101,15 @@ export interface OpenedFolder<S = unknown> {
     options?: BuildUiFillsOptions,
   ): Promise<{ readonly kit: KitInstance; readonly adapter: InboundTransportAdapter }>;
   /**
-   * The app kit's admin flow over this folder (the app's own kit settings,
+   * The app kit's admin flows over this folder (the app's own kit settings,
    * its plugins', its keys, the last failed start and whether a change waits
-   * for a restart), and its keys route: pass `flow` among the flows and
+   * for a restart; and, guarded, restart and the plugin changes), and their
+   * keys, upload and export routes: pass `flows` among the flows and
    * `adapter` among the adapters `createFlowState` takes.
    * Only `operator` (a verified caller's `userId`; the app's settings name
-   * it) reads or changes anything through them. Its `restart` action asks the
-   * restart parent for a new server (exit 75).
+   * it) reads or changes anything through them, and a guarded change needs the
+   * start secret `start` made too. Its `restart` action asks the restart
+   * parent for a new server (exit 75).
    */
   admin(options: Pick<AppAdminOptions, "operator" | "keys">): AppAdmin;
 }
@@ -136,6 +138,10 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   oldLayout?: readonly string[];
   /** Where the skip and refusal lines go. Default stderr. */
   write?: (line: string) => void;
+  /** The start secret the restart parent made: the admin flow's guarded changes need it. Absent: they are refused. */
+  startSecret?: string;
+  /** Whether the admin flow may stage a git address: `start` decides it from where it listens, whom it serves and its proxy setting. Default `false`. */
+  gitSources?: boolean;
 }): Promise<OpenedFolder<z.output<C>>> {
   const write = o.write ?? ((line: string) => process.stderr.write(`${line}\n`));
   const launched = launchEnv();
@@ -163,6 +169,17 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const uiFills = async (kits: readonly KitInstance[], options?: BuildUiFillsOptions) =>
     serveUiFills(await buildUiFills(kits, join(dataRoot, "ui-fills"), options));
   const admin = (options: Pick<AppAdminOptions, "operator" | "keys">): AppAdmin =>
-    appAdmin({ ...options, app: o.app, kit: o.kit, dataRoot, workingRoot, principals: o.principals, dotenv: o.dotenv ?? [], restart: requestRestart });
+    appAdmin({
+      ...options,
+      app: o.app,
+      kit: o.kit,
+      dataRoot,
+      workingRoot,
+      principals: o.principals,
+      dotenv: o.dotenv ?? [],
+      restart: requestRestart,
+      ...(o.startSecret === undefined ? {} : { startSecret: o.startSecret }),
+      gitSources: o.gitSources === true,
+    });
   return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills, admin };
 }

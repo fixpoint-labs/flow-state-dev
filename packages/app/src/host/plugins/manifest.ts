@@ -44,8 +44,8 @@ const pluginManifestSchema = z
   })
   .strict();
 
-/** `plugin.json`, as read. */
-type PluginManifest = z.infer<typeof pluginManifestSchema>;
+/** A plugin's `plugin.json`, as read. */
+export type PluginManifest = z.infer<typeof pluginManifestSchema>;
 
 /** The FSD version this host runs: `@flow-state-dev/core`'s. */
 function fsdVersion(): string {

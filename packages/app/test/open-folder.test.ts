@@ -112,7 +112,7 @@ describe("openAppFolder", () => {
     box.plant(box.root, { ".flow-state/settings.json": "{}\n", ".flow-state/plugins/team/plugin.json": "{}" });
     const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
     const admin = opened.admin({ operator: "op" });
-    const flowState = createFlowState({ flows: [admin.flow], adapters: [admin.adapter] });
+    const flowState = createFlowState({ flows: [...admin.flows], adapters: [admin.adapter] });
     const fetch = createInProcessFetch(flowState);
     const view = (userId: string) =>
       fetch("http://local/api/flows/app-admin/views/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, input: {} }) });

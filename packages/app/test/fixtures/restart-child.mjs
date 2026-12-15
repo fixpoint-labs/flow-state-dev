@@ -3,7 +3,8 @@
 // start, and the turn is how many starts the log holds already.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { announceReady, onCloseRequest, reportStartFailed, requestRestart, takeWatchChild } from "../../src/host/server/restart-parent.ts";
+import { dirname, join } from "node:path";
+import { announceReady, onCloseRequest, reportStartFailed, requestRestart, takeStartSecret, takeWatchChild } from "../../src/host/server/restart-parent.ts";
 
 const log = process.env.FIXTURE_LOG;
 const plan = JSON.parse(process.env.FIXTURE_PLAN);
@@ -12,6 +13,8 @@ const turn = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Bool
 const mode = plan[turn] ?? "serve";
 const child = takeWatchChild();
 appendFileSync(log, `${JSON.stringify({ turn, mode, child, pid: process.pid })}\n`);
+// A child its parent marked asks for the start secret, as the host's child does, and notes it beside the log.
+if (child?.startSecret === true) writeFileSync(join(dirname(log), `secret-${turn}`), await takeStartSecret());
 
 /** Write the planted files: what a plugin's code could do to the settings and the allow file. */
 const writeAll = () => {

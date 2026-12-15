@@ -6,7 +6,7 @@
  * ```json
  * { "<real path of a .flow-state folder>": { "trusted": true, "grantedAt": "…",
  *     "trustedOnlyHash": { "<settings key>": "<hash>" },
- *     "plugins": { "<name>": { "hash": "…", "enabledAt": "…" } } } }
+ *     "plugins": { "<name>": { "hash": "…", "enabledAt": "…", "source": "…" } } } }
  * ```
  *
  * - **Keyed by the folder's real path**, never its content or its remote: a
@@ -50,13 +50,15 @@ import type { FolderTrust, ReadFrom, SettingsScope } from "./where";
 export interface PluginEnable {
   readonly hash: string;
   readonly enabledAt: string;
+  /** Where the tree came from: a git address without its credential, or the pack's file name. Absent on an enable that recorded none. */
+  readonly source?: string;
 }
 
 const entrySchema = z.object({
   trusted: z.boolean().optional(),
   grantedAt: z.string().optional(),
   trustedOnlyHash: z.record(z.string()).optional(),
-  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string() })).default({}),
+  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string(), source: z.string().optional() })).default({}),
 });
 const fileSchema = z.record(entrySchema);
 type TrustRecord = z.infer<typeof fileSchema>;
@@ -211,25 +213,48 @@ export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[
 /**
  * Record that `scope` of the read `from` (the user's own `.flow-state/`, or
  * the working root's) enables plugin `name` at `hash`, as `writeKey` writes a
- * key. Never records trust.
+ * key, with where its tree came from (`source`) when known. Never records trust.
  *
  * @throws Error naming the folder for a `"folder"` enable in an untrusted folder.
  * @throws Error when `name` is not a legal segment name, or the read has no user scope and `scope` is `"user"`.
  */
-export async function enablePlugin(from: ReadFrom, scope: SettingsScope, name: string, hash: string): Promise<void> {
+export async function enablePlugin(from: ReadFrom, scope: SettingsScope, name: string, hash: string, source?: string): Promise<void> {
+  const { key } = enableTarget(from, scope, name, "enabled");
+  await updateRecord((record) => {
+    const entry = record[key] ?? { plugins: {} };
+    record[key] = { ...entry, plugins: { ...entry.plugins, [name]: { hash, enabledAt: new Date().toISOString(), ...(source === undefined ? {} : { source }) } } };
+  });
+}
+
+// FIX-3227: the drop writer, for off and remove.
+/**
+ * Drop plugin `name`'s enable in `scope` of the read `from`, under the same lock as
+ * {@link enablePlugin}; its files stay. A plugin not enabled there changes nothing.
+ *
+ * @throws Error as {@link enablePlugin} does: a `"folder"` scope in an untrusted folder, a name
+ *   that is no legal segment, or a `"user"` scope the read has none of.
+ */
+export async function disablePlugin(from: ReadFrom, scope: SettingsScope, name: string): Promise<void> {
+  const { key } = enableTarget(from, scope, name, "changed");
+  await updateRecord((record) => {
+    const entry = record[key];
+    if (entry === undefined || !Object.hasOwn(entry.plugins, name)) return;
+    const { [name]: _dropped, ...plugins } = entry.plugins;
+    record[key] = { ...entry, plugins };
+  });
+}
+
+/** The record key an enable of `name` in `scope` is written under, once the name, the scope and its trust allow the write. */
+function enableTarget(from: ReadFrom, scope: SettingsScope, name: string, verb: string): { key: string } {
   const problem = segmentNameProblem(name);
   if (problem !== undefined) throw new Error(`"${name}" can't name a plugin (${problem}).`);
   const scopePath = scopeFolderOf(from, scope);
   if (scopePath === undefined) throw new Error(`This read has no user scope to enable plugin "${name}" in.`);
   // FIX-3176 D:89: the write-time backstop; a commit in an untrusted folder can never enable its own plugin.
   if (scope === "folder" && !from.trust.trusted) {
-    throw new Error(`${scopePath} is not a trusted folder, so its plugins can't be enabled. Trust it with \`init\` first.`);
+    throw new Error(`${scopePath} is not a trusted folder, so its plugins can't be ${verb}. Trust it with \`init\` first.`);
   }
-  const key = recordKey(scopePath);
-  await updateRecord((record) => {
-    const entry = record[key] ?? { plugins: {} };
-    record[key] = { ...entry, plugins: { ...entry.plugins, [name]: { hash, enabledAt: new Date().toISOString() } } };
-  });
+  return { key: recordKey(scopePath) };
 }
 
 /** The plugins the scope at `scopePath` enables, by name; `{}` when it enables none. */

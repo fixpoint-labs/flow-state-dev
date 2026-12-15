@@ -35,7 +35,7 @@ const notesFlow = () =>
 /** What `start` hands the app: the folder it opened. */
 interface Opened {
   dataRoot: string;
-  admin(options: { operator: string }): { flow: FlowInstance; adapter: InboundTransportAdapter };
+  admin(options: { operator: string }): { flows: readonly FlowInstance[]; adapter: InboundTransportAdapter };
 }
 
 /** Run the app named `app` on the kit; `fixed` gives it a resolver that answers {@link OPERATOR}. */
@@ -48,7 +48,7 @@ export function runApp(app: "fixed-app" | "open-app", fixed: boolean): void {
     start: (opened: Opened): FlowState => {
       const admin = opened.admin({ operator: OPERATOR });
       return createFlowState({
-        flows: [notesFlow(), admin.flow],
+        flows: [notesFlow(), ...admin.flows],
         adapters: [admin.adapter],
         dataRoot: opened.dataRoot,
         ...(fixed ? { resolvePrincipal: () => ({ userId: OPERATOR, orgId: "goal-org" }) } : {}),

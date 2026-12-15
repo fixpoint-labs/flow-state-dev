@@ -302,7 +302,9 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     await section.getByRole("button", { name: "Save" }).click({ timeout: 5_000 }).catch(() => undefined);
     const saved = await until(() => (JSON.parse(readFileSync(settingsFile, "utf8")) as { plugins?: { pinned?: { greeting?: string } } }).plugins?.pinned?.greeting, (v) => v === greeting, { ms: 10_000 });
     await page.close();
-    await action(started.origin, "app-admin", "restart", {}, { userId: OPERATOR });
+    // A guarded action: it takes the start secret `start` wrote for this account (FIX-3227), as the page sends it.
+    const secret = readFileSync(join(dataRoot, "start-secret"), "utf8").trim();
+    await action(started.origin, "app-admin-guarded", "restart", {}, { userId: OPERATOR, headers: { "x-fsd-start-secret": secret } });
     const after = await until(
       async () => (await action(started.origin, "boot", "info", {}, { userId: OPERATOR }).catch(() => ({ output: undefined }))).output,
       (answer) => answer !== undefined && answer.pid !== first.pid,
