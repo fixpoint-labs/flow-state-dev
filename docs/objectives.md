@@ -7,8 +7,9 @@ Linear initiative "Flow State 0.x release" mirrors it: when the two disagree, th
 
 ## The objective
 
-**Ship Flow State, the app the Teammates, app kit and plugins work built, as a 0.x release
-that someone outside the project can install, run and extend — by `<SET A DATE>`.**
+**Ship Flow State Workstation, the first Flow State app, built from the Teammates, app kit and
+plugins work, as a 0.x release that someone outside the project can install, run and extend — by
+`<SET A DATE>`.**
 
 | | |
 |---|---|
@@ -22,8 +23,14 @@ that someone outside the project can install, run and extend — by `<SET A DATE
 
 ## Decided (owner, 2026-12-15)
 
-- **The app is called Flow State.** "Teammates" stays as the word for the agents in it. "Flow
-  State OS" waits for the later app with separate spaces.
+- **Flow State is the name of the family of apps and the one backend they share.** More apps
+  will come, possibly as other configurations of the same backend, and each gets its own name.
+- **The first app is Flow State Workstation** ("Workstation" for short). "Teammates" stays as the
+  word for the agents in it. "Flow State OS" waits for the later app with separate spaces. No app
+  is called a harness: in this repository "harness" already means a coding agent a worker hands
+  work to (see the `Harness` glossary entry).
+- **Shift Manager and the Claude Code-style lab are removed, and Kitchen Sink becomes Testbed**,
+  since end-to-end testing is what it is for. See [Rename map](#rename-map).
 - **The release is 0.x**, not 1.0.
 - **Outside the release gate:** the macOS desktop app (FIX-3156) ships with it only if it is
   ready, and the Plugin Builder (FIX-3167) comes after.
@@ -60,7 +67,8 @@ page that a user can read before they add a plugin.
 
 ## Definition of shipped
 
-1. The name is applied everywhere a user sees it, before the first publish.
+1. The [rename map](#rename-map) is applied everywhere a user sees a name, before the first
+   publish.
 2. The public packages and the app are on npm as 0.x.
 3. There is one documented way to start Flow State, and it takes a clean machine to a running
    app. The clean-machine check (FIX-3162) passes again with it, against npm, on macOS and Linux.
@@ -75,7 +83,8 @@ page that a user can read before they add a plugin.
 
 When two pieces of work compete for the same time, the higher one goes first.
 
-1. **Name and rename** — apply "Flow State" before anything is published under another name
+1. **Name and rename** — apply the [rename map](#rename-map) before anything is published under
+   another name
 2. **Security baseline** — item 5 above
 3. **One obvious way to start** — item 3 above
 4. **Separate chat and knowledge work from the coding environment** — item 4 above
@@ -87,6 +96,26 @@ When two pieces of work compete for the same time, the higher one goes first.
 9. **Tidy status** — close what is done (FIX-3165), sort the backlog against this list
 10. **macOS desktop app** — only if ready; never holds the release
 11. **Launch** — the announcement
+
+## Rename map
+
+What the rename changes, decided by the owner on 2026-12-15. The rename PR adds `Workstation`
+and `Testbed` to `docs/contributing/glossary.mjs` and retires the old app names there, so the
+vocabulary checks catch them; it does that in the same PR that renames the code.
+
+| Now | Becomes |
+|---|---|
+| `packages/teammates`, `@flow-state-dev/teammates` | `packages/workstation`, `@flow-state-dev/workstation` |
+| The `teammates` command | `flow-state`, which starts Workstation and can take an app name once a second app exists |
+| `apps/teammates-desktop` | `apps/workstation-desktop` |
+| `TEAMMATES_*` settings (and `SUPER_APP_TEAMMATES_*`) | `WORKSTATION_*` (and `SUPER_APP_WORKSTATION_*`); the old names are still read through 0.x, so running setups keep working |
+| The super-app's `/teammates` route, `goals/teammates-lab` | `/workstation`, `goals/workstation-lab` |
+| Kitchen Sink, `apps/kitchen-sink`, `goals/kitchen-sink-*` | Testbed, `apps/testbed`, `goals/testbed-*` |
+| Shift Manager (`packages/shift-manager`, `goals/shift-manager`) | Removed, with its super-app entry |
+| The Claude Code-style lab (`labs/claude-code-style`, `goals/claude-code-style-lab`) | Removed, with its super-app entry |
+
+"Teammates" stays where it means the agents. Specs and issues already written keep their
+wording, since they record what was decided at the time.
 
 ## Rules for the release
 
@@ -100,7 +129,8 @@ Not wrong, just not before the release ships. Work on these is surfaced before i
 refused.
 
 - The Plugin Builder (FIX-3161, FIX-3243), FIX-3228, FIX-3168, FIX-3232, FIX-3231, FIX-3229
-- A second app
+- A second app. The names and the `flow-state` command leave room for one, but none is built
+  before this release ships
 - Framework simplification the published API doesn't need
 - Projects outside the release initiative, moved to Backlog on Dec 15, 2026
 
