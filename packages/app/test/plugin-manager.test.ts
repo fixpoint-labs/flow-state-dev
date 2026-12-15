@@ -193,6 +193,15 @@ describe("PluginManager", () => {
     ]);
   });
 
+  // The store keeps an action's input: an address carrying a credential never leaves the page.
+  it("refuses a git address carrying a credential before sending it", async () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ canStageGit: true }) }));
+    fireEvent.change(container.querySelector('input[name="git"]')!, { target: { value: "https://someone:ghp_token@example.test/g.git" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-plugin-problem]")?.textContent).toContain("credential"));
+    expect(ran).toEqual([]);
+  });
+
   it("with no restart of the app's to call, reads the list again and says the next restart applies the batch", async () => {
     const listed = settings({ plugins: [plugin("noisy", "ready")] });
     const { container } = render(createElement(PluginManager, { settings: listed }));

@@ -140,6 +140,20 @@ function useGuarded<O>(action: string): (input: unknown) => Promise<O> {
   };
 }
 
+/**
+ * Whether a git address carries a credential (`https://user:token@…`): the server keeps an action's
+ * input, so the page sends none. An ssh address's user (`git@…`, `ssh://git@…`) is no credential.
+ */
+function carriesCredential(git: string): boolean {
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(git)) return false;
+  try {
+    const url = new URL(git);
+    return url.password !== "" || (url.protocol !== "ssh:" && url.username !== "");
+  } catch {
+    return false;
+  }
+}
+
 /** A route's refusal, in the words its body gives. */
 async function refusal(response: Response, what: string): Promise<Error> {
   const body = (await response.json().catch(() => undefined)) as { message?: unknown; error?: { message?: unknown } } | undefined;
@@ -206,6 +220,7 @@ export function PluginManager({ settings, onRestart }: PluginManagerProps): Reac
 
   const stageGit = (git: string) =>
     busyWhile(async () => {
+      if (carriesCredential(git)) throw new Error("This git address carries a credential. Remove it: the server keeps what is sent, and fetches with this machine's own git login.");
       await stage({ git });
       await stagedInstall();
     });
