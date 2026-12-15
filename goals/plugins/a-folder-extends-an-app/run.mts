@@ -193,6 +193,10 @@ await runGoal(async (failures, tell) => {
     const unmatched = new RegExp(`no slot reads 1 file in ${escape(join(root, ".flow-state/plugins/helper/ui"))}: panel\\.tsx`);
     if (!unmatched.test(asked.stderr)) failures.push(`a:report · stderr should list the plugin's ui/panel.tsx as no slot's: ${tail(asked.stderr)}`);
     else evidence.push(`a:report: "${asked.stderr.match(unmatched)![0]}"`);
+    // The walk, on the same run: nothing of the app's own source folder but workforce/ is reported walked.
+    if (/no slot reads[^\n]*(app\.mts|host\.mts|kits\.mts|fsdev\.config\.mts|plugins\/(needs-ui|hooker|stamper))/.test(asked.stderr)) {
+      failures.push(`sweep:walk · the app's own folder was walked past workforce/: ${tail(asked.stderr)}`);
+    }
     // A finding's evidence: init's own `.gitignore` is a report line in every app folder.
     if (/no slot reads 1 file in [^\n]*\/\.flow-state: \.gitignore/.test(asked.stderr)) evidence.push("finding: init's .flow-state/.gitignore is reported as a file no slot reads");
   });
