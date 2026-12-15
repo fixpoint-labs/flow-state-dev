@@ -30,6 +30,8 @@ describe("the workspace root is the outermost declaration, not the nearest signa
       "apps/web/package.json": nextManifest(),
       "apps/web/app/page.tsx": "export default function Page() { return null }\n",
     });
+    // Keep the fixture independent of any workspace containing the temporary directory.
+    initGit(root, { commit: [] });
     expect(resolveWorkspaceRoot(join(root, "apps/web")).path).toBe(root);
   });
 
@@ -42,6 +44,7 @@ describe("the workspace root is the outermost declaration, not the nearest signa
       "apps/web/package.json": nextManifest(),
       "apps/web/package-lock.json": "{}\n",
     });
+    initGit(root, { commit: [] });
     expect(resolveWorkspaceRoot(join(root, "apps/web")).path).toBe(root);
   });
 
@@ -114,6 +117,7 @@ describe("package-manager precedence, one pass over the whole chain", () => {
       "pnpm-lock.yaml": "",
       "package-lock.json": "{}\n",
     });
+    initGit(root, { commit: [] });
     const report = buildReport(root);
     expect(codes(report)).toContain("package-manager-ambiguous");
     const message = report.refusals.find((r) => r.code === "package-manager-ambiguous").message;
@@ -135,6 +139,7 @@ describe("package-manager precedence, one pass over the whole chain", () => {
 
   it("nothing declared and no lockfile anywhere refuses as undeclared", () => {
     const root = makeTree({ "package.json": manifest() });
+    initGit(root, { commit: [] });
     const report = buildReport(root);
     expect(codes(report)).toContain("package-manager-undeclared");
   });
@@ -143,6 +148,7 @@ describe("package-manager precedence, one pass over the whole chain", () => {
     // The fixture that fails if the old fallback is ever restored. Its failure mode in the field
     // is `npm add` fabricating a package-lock.json in a pnpm project.
     const root = makeTree({ "package.json": manifest() });
+    initGit(root, { commit: [] });
     const report = buildReport(root, {
       env: { npm_config_user_agent: "npm/10.9.7 node/v22.22.2 linux x64 workspaces/false" },
     });
@@ -191,6 +197,7 @@ describe("a container of projects refuses; a repository root that is also a host
       "app/page.tsx": "export default function Page() { return null }\n",
       "packages/ui/package.json": manifest(),
     });
+    initGit(root, { commit: [] });
     const report = buildReport(root);
     expect(codes(report)).not.toContain("workspace-root");
     expect(report.host.value).toBe("next");
@@ -244,6 +251,7 @@ describe("a workspace app writes only beneath itself", () => {
       "apps/web/package.json": nextManifest(),
       "apps/web/src/app/page.tsx": "export default function Page() { return null }\n",
     });
+    initGit(root, { commit: [] });
     const app = join(root, "apps/web");
     const report = buildReport(app);
     expect(report.packageManager.value).toBe("pnpm");

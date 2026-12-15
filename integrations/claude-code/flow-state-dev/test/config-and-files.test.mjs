@@ -429,6 +429,7 @@ describe("the entry point", () => {
     // A refusal is not a crash: the report is still the deliverable, because the developer needs
     // to be told which condition failed and what would fix it.
     const root = makeTree({ "package.json": manifest() });
+    initGit(root, { commit: [] });
     const result = run([root, "--json"]);
     expect(result.code).toBe(1);
     expect(JSON.parse(result.stdout).refusals.map((r) => r.code)).toContain("package-manager-undeclared");
