@@ -1,19 +1,22 @@
 /**
- * teammates-desktop › it opens on a clean machine (slice 1: the window, first run, the stop).
+ * teammates-desktop › it opens on a clean machine.
  *
- * Drives the desktop app's real window with Playwright's Electron driver, as a person would: the
- * first run's folder and trust question, Teammates' page, Quit. Grades the folder on disk, the
- * window's own URL and page, and the processes and port after Quit, never the app's own report.
+ * Drives the packaged desktop app's real window with Playwright's Electron driver, as a person
+ * would, with no `node` on `PATH`: the first run's folder and trust question, Teammates' page, a
+ * pack opened with it, Quit. Grades the folder on disk, the window's own URL and page, the
+ * executable of every Node below the app, and the processes and port after Quit, never the app's
+ * own report.
  *
- * Run: pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts
- * (on Linux under a display: `xvfb-run -a pnpm tsx …`). See goal.md.
+ * Run: pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts on Node 24
+ * (on Linux under a display: `xvfb-run -a pnpm tsx …`). It packages the app (`dist --dir`) unless
+ * `TEAMMATES_DESKTOP_APP` names a packaged app's executable (CI: the one copied out of the DMG).
+ * See goal.md.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir, userInfo } from "node:os";
-import { basename, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { _electron, type ElectronApplication, type Page } from "playwright";
 import { readEnables, resolveTrust } from "@flow-state-dev/app/host";
@@ -25,8 +28,11 @@ const REPO = join(HERE, "..", "..", "..");
 const APP = join(REPO, "apps", "teammates-desktop");
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const STAND_IN_MARK = "stand-in-not-teammates";
-/** The plugin leg d opens: `plugins/pack-and-add`'s fixture, packed by the command, and what its `plugin.json` says it is. */
-const PLUGIN_FIXTURE = join(REPO, "goals", "plugins", "pack-and-add", "fixture", "plugin");
+/**
+ * The plugin leg d opens: `app-kit/plugins-from-the-page`'s `desk-notes`, which Teammates loads (it
+ * adds a teammate), packed by the command, and what its `plugin.json` says it is.
+ */
+const PLUGIN_FIXTURE = join(REPO, "goals", "app-kit", "plugins-from-the-page", "fixture", "desk-notes");
 const { name: PLUGIN_NAME, version: PLUGIN_VERSION } = JSON.parse(readFileSync(join(PLUGIN_FIXTURE, "plugin.json"), "utf8")) as { name: string; version: string };
 /** The header the guarded admin actions read the start secret from. */
 const START_SECRET_HEADER = "x-fsd-start-secret";
@@ -34,10 +40,26 @@ const START_SECRET_HEADER = "x-fsd-start-secret";
 const QUIT_WITHIN_MS = 10_000;
 const LOOPBACK_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]|localhost):(\d+)\//;
 
-// The app as this checkout builds it; a control run builds the control into it (never shipped).
-execFileSync(process.execPath, [join(APP, "scripts", "build.mjs"), ...(CONTROL === "" ? [] : ["--control", CONTROL])], { stdio: "inherit" });
-execFileSync(process.execPath, [join(APP, "node_modules", "electron", "install.js")], { stdio: "inherit" });
-const ELECTRON = createRequire(join(APP, "package.json"))("electron") as string;
+/**
+ * The packaged app's executable: the one named, or this checkout packaged as the unpacked app, with
+ * the control built in for a control run (never shipped). A control build reuses the app's staging.
+ */
+function packagedApp(): string {
+  const named = process.env.TEAMMATES_DESKTOP_APP;
+  if (named !== undefined && named !== "") return named;
+  const reuse = existsSync(join(APP, "build", "bundle", "node")) ? ["--reuse-bundle"] : [];
+  execFileSync("pnpm", ["--dir", APP, "dist", "--dir", ...(CONTROL === "" ? [] : ["--control", CONTROL]), ...reuse], { stdio: "inherit" });
+  return (JSON.parse(readFileSync(join(APP, "release", "app.json"), "utf8")) as { executable: string }).executable;
+}
+const EXECUTABLE = packagedApp();
+/** The packaged app's resources: Teammates and the Node it runs on. */
+const RESOURCES = process.platform === "darwin" ? join(dirname(EXECUTABLE), "..", "Resources") : join(dirname(EXECUTABLE), "resources");
+const BUNDLED_NODE = join(RESOURCES, "node", "bin", "node");
+/** `PATH` with every folder that holds a `node` left out, so no system Node can stand in for the bundled one. */
+const PATH_WITHOUT_NODE = (process.env.PATH ?? "")
+  .split(delimiter)
+  .filter((dir) => dir !== "" && !existsSync(join(dir, "node")))
+  .join(delimiter);
 
 const roots: string[] = [];
 const helpers: ChildProcess[] = [];
@@ -52,28 +74,33 @@ function freshHome(): string {
 
 /** How the app is started for the person whose home is `home`: its arguments and environment. */
 function appStart(home: string, extra: NodeJS.ProcessEnv = {}): { args: string[]; env: Record<string, string> } {
-  const env: NodeJS.ProcessEnv = { ...intentFreeEnv(), HOME: home, USERPROFILE: home, ...extra };
+  // No `node` on PATH, so a system Node can't stand in; the system-node control keeps the
+  // runner's PATH, so its server runs (on the system's Node) and `a:bundled-node` is what fails.
+  const env: NodeJS.ProcessEnv = { ...intentFreeEnv(), PATH: CONTROL === "system-node" ? process.env.PATH : PATH_WITHOUT_NODE, HOME: home, USERPROFILE: home, ...extra };
   // The app-data folder in the fresh home, so no launch reads another's. On macOS Chromium puts it
   // under the account's real home whatever HOME says, so the run names it.
   const appData = join(home, "app-data");
   // Chromium refuses its sandbox as root (a container): the run's environment, not the product's.
-  const args = [...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--user-data-dir=${appData}`, APP];
+  const args = [...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--user-data-dir=${appData}`];
   return { args, env: env as Record<string, string> };
 }
 
 /** Launch the app as a person opens it, with `home` as their home folder. */
 function launch(home: string, extra: NodeJS.ProcessEnv = {}): Promise<ElectronApplication> {
-  return _electron.launch({ executablePath: ELECTRON, ...appStart(home, extra), timeout: 60_000 });
+  return _electron.launch({ executablePath: EXECUTABLE, ...appStart(home, extra), timeout: 60_000 });
 }
 
 /**
  * Open `pack` with the app already running, as the OS does when a person double-clicks it: the app
  * is started again with the file, and that second start hands it to the first and leaves.
  */
-async function openWithApp(home: string, pack: string): Promise<void> {
+async function openWithApp(home: string, pack: string): Promise<string> {
   const { args, env } = appStart(home);
-  const second = spawn(ELECTRON, [...args, pack], { env, stdio: "ignore" });
-  await new Promise((resolve) => second.once("exit", resolve));
+  const second = spawn(EXECUTABLE, [...args, pack], { env, stdio: ["ignore", "ignore", "pipe"] });
+  let said = "";
+  second.stderr!.on("data", (chunk) => (said += String(chunk)));
+  const code = await new Promise<number | null>((resolve) => second.once("exit", resolve));
+  return `the second start exited ${code}${said.trim() === "" ? "" : `, saying: ${said.trim().slice(-400)}`}`;
 }
 
 /** The real pack this run opens: the fixture plugin, packed by the command a person runs. */
@@ -150,12 +177,14 @@ async function enabledHash(home: string, folder: string, name: string): Promise<
  * the hash the preview showed, and the new server lists it ready.
  */
 async function packLeg(failures: string[], tell: Tell, page: Page, home: string, folder: string, origin: string, pack: string): Promise<string> {
-  await openWithApp(home, pack);
+  const handed = await openWithApp(home, pack);
   const approval = page.locator("[data-plugin-approval]");
   const shown = await approval.waitFor({ state: "visible", timeout: 60_000 }).then(() => true, () => false);
   if (!shown) {
     const refusal = (await page.locator('[aria-label="Plugin not installed"]').textContent().catch(() => null)) ?? "no refusal shown";
     failures.push(`d:preview-opened · no approval on ${page.url()} (${refusal})`);
+    // Where the pack stopped, for a reader: never graded.
+    process.stderr.write(`d: ${handed}\nd: the app's log, pack lines:\n${logTail(home, 400).split("\n").filter((line) => line.includes("pack")).join("\n")}\n`);
   } else {
     if (new URL(page.url()).origin !== origin) failures.push(`d:preview-opened · the approval is on ${page.url()}, not the reported ${origin}`);
     if (!((await approval.textContent()) ?? "").includes(PLUGIN_NAME)) failures.push(`d:preview-opened · the approval doesn't name ${PLUGIN_NAME}`);
@@ -172,25 +201,26 @@ async function packLeg(failures: string[], tell: Tell, page: Page, home: string,
   for (const refused of refusals) if (refused.status !== 401) failures.push(`d:secret-required · a request without the start secret answered ${refused.status}, not 401`);
   let after = "not approved";
   if (shown) {
-    // The person approves; the screen applies and restarts, and the window comes back on the new server.
+    // The person approves; the screen applies and restarts. The window leaves the page while the
+    // server restarts and comes back on the next ready, so only then is the listing the new server's.
     await approval.locator("[data-approve]").click();
+    const left = await page.waitForURL((url) => url.protocol === "file:", { timeout: 60_000 }).then(() => true, () => false);
+    if (!left) failures.push(`d:enabled · after Approve the window never left ${page.url()} for the restart`);
+    const back = await page
+      .waitForURL((url) => url.origin === origin, { timeout: 180_000 })
+      .then(() => page.waitForFunction(() => document.querySelector("#root")?.childElementCount !== 0, undefined, { timeout: 60_000 }))
+      .then(() => true, () => false);
+    if (!back) failures.push(`d:enabled · after the restart the window is on ${page.url()}, not Teammates at the reported ${origin}`);
     let hash: string | undefined;
-    for (const until = Date.now() + 180_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 500))) {
+    for (const until = Date.now() + 60_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 500))) {
       hash = await enabledHash(home, folder, PLUGIN_NAME);
-      const listed = hash === undefined ? [] : await listedPlugins(origin);
-      if (listed.some((plugin) => plugin.name === PLUGIN_NAME && plugin.state === "ready")) break;
+      if ((await listedPlugins(origin)).some((plugin) => plugin.name === PLUGIN_NAME && plugin.state === "ready")) break;
     }
     const listed = await listedPlugins(origin);
     if (hash !== preview.hash) failures.push(`d:enabled · after Approve the enable is ${JSON.stringify(hash)}, not the previewed ${JSON.stringify(preview.hash)}`);
     if (!existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME, "plugin.json"))) failures.push("d:enabled · the plugin's files aren't in the folder after Approve");
     const state = listed.find((plugin) => plugin.name === PLUGIN_NAME)?.state;
     if (state !== "ready") failures.push(`d:enabled · after the restart the server lists ${PLUGIN_NAME} as ${JSON.stringify(state)}, not ready`);
-    // The window leaves for its status page while the server restarts, and comes back on the next `ready`.
-    const back = await page
-      .waitForURL((url) => url.origin === origin, { timeout: 60_000 })
-      .then(() => page.waitForFunction(() => document.querySelector("#root")?.childElementCount !== 0, undefined, { timeout: 60_000 }))
-      .then(() => true, () => false);
-    if (!back) failures.push(`d:enabled · after the restart the window is on ${page.url()}, not Teammates at the reported ${origin}`);
     after = `approved: enabled at ${String(hash).slice(0, 12)}…, listed ${state} after the restart`;
   }
   return `pack: ${basename(pack)} staged as ${String(preview.name)} ${String(preview.version)} (${String(preview.hash).slice(0, 12)}…), the Plugins screen's approval at ${origin}, nothing installed before Approve; without the secret: ${refusals.map((r) => r.status).join(", ")}; ${after}`;
@@ -215,6 +245,29 @@ async function firstRun(app: ElectronApplication, pick?: string): Promise<{ page
   return { page, question };
 }
 
+/**
+ * Close the app at the end of a launch, graded or not. Playwright's close waits for the app to
+ * leave, which the leave-host control never does, so after a bound it and everything below it are killed.
+ */
+async function closeApp(app: ElectronApplication): Promise<void> {
+  let pid: number | undefined;
+  try {
+    pid = app.process().pid;
+  } catch {
+    return; // Already closed: Playwright has let go of it.
+  }
+  const below = pid === undefined ? [] : [...descendants(pid), pid];
+  const closed = await Promise.race([app.close().then(() => true, () => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 15_000))]);
+  if (closed) return;
+  for (const each of below) {
+    try {
+      process.kill(each, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
 /** Every process below `root`, from `ps` (macOS and Linux alike). */
 function descendants(root: number): number[] {
   const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" })
@@ -228,6 +281,50 @@ function descendants(root: number): number[] {
     frontier = next;
   }
   return found;
+}
+
+/** The executable process `pid` runs, by its path: the kernel's record on Linux, `lsof`'s on macOS. */
+function executableOf(pid: number): string | undefined {
+  try {
+    if (process.platform === "linux") return readlinkSync(`/proc/${pid}/exe`);
+    const text = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"], { encoding: "utf8" });
+    return text.split("\n").find((line) => line.startsWith("n"))?.slice(1);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Signal a's other half: every Node below the app (the restart parent, the serving child, any
+ * check it runs) is the Node packaged with the app, and there is at least one.
+ */
+function bundledNodeOnly(leg: string, failures: string[], appPid: number): string {
+  const nodes = descendants(appPid)
+    .map((pid) => ({ pid, executable: executableOf(pid) }))
+    .filter(({ executable }) => executable !== undefined && basename(executable) === "node");
+  const own = realPath(BUNDLED_NODE);
+  const others = nodes.filter(({ executable }) => realPath(executable!) !== own);
+  if (nodes.length === 0) failures.push(`${leg} a:bundled-node · no Node runs below the app`);
+  for (const { pid, executable } of others) failures.push(`${leg} a:bundled-node · process ${pid} runs ${executable}, not the app's own ${BUNDLED_NODE}`);
+  return `${nodes.length} Node processes, ${others.length === 0 ? "each the bundled one" : `${others.length} not the bundled one`}`;
+}
+
+const realPath = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/** On macOS, the packaged app declares the plugin pack's extension, so Finder opens a pack with it (`d:associated`). */
+function associated(failures: string[]): string {
+  if (process.platform !== "darwin") return "the pack's extension is declared by the macOS package only";
+  const plist = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(RESOURCES, "..", "Info.plist")], { encoding: "utf8" })) as { CFBundleDocumentTypes?: Array<{ CFBundleTypeExtensions?: string[]; CFBundleTypeRole?: string }> };
+  const type = plist.CFBundleDocumentTypes?.find((entry) => entry.CFBundleTypeExtensions?.includes("fsd-plugin"));
+  if (type === undefined) failures.push("d:associated · the app's Info.plist declares no document type for .fsd-plugin");
+  else if (type.CFBundleTypeRole !== "Viewer") failures.push(`d:associated · .fsd-plugin is declared with role ${type.CFBundleTypeRole}, not Viewer`);
+  return `.fsd-plugin declared as a ${type?.CFBundleTypeRole ?? "missing"} document type`;
 }
 
 /** The surviving processes, for the log: pid, parent, elapsed seconds and command. */
@@ -254,10 +351,10 @@ function connections(port: number): string {
 }
 
 /** The app's own log (the server's output and its Quit steps), last lines. */
-function logTail(home: string): string {
+function logTail(home: string, lines = 40): string {
   // Linux keeps logs in the app-data folder; macOS in the account's real ~/Library/Logs.
   const file = [join(home, "app-data", "logs", "teammates.log"), join(userInfo().homedir, "Library", "Logs", "Teammates", "teammates.log")].find(existsSync);
-  return file === undefined ? "(no log)" : readFileSync(file, "utf8").split("\n").slice(-40).join("\n");
+  return file === undefined ? "(no log)" : readFileSync(file, "utf8").split("\n").slice(-lines).join("\n");
 }
 
 const alive = (pid: number) => {
@@ -319,6 +416,7 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
     const settings = join(folder, ".flow-state", "settings.json");
     if (!existsSync(settings)) failures.push(`${leg} b:folder · no ${settings}`);
     if (!(await trustedUnder(home, folder))) failures.push(`${leg} b:trusted · ${folder} isn't trusted after the first run`);
+    const nodes = bundledNodeOnly(leg, failures, app.process().pid!);
     if (packed !== undefined) packed.evidence.push(await packLeg(failures, packed.tell, page, home, folder, new URL(url).origin, packed.pack));
     const pids = descendants(app.process().pid!);
     const started = Date.now();
@@ -337,9 +435,17 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
       process.stderr.write(`${leg}: exits after Quit (ms): ${result.left.map((pid) => `${pid}=${gone.get(pid) ?? "still running"}`).join(", ")}\n`);
     }
     if (result.answers) failures.push(`${leg} e:port-closed · ${url} still answers ${result.ms} ms after Quit`);
-    return `${leg}: page ${url}, ${pids.length} processes gone and the port closed ${result.ms} ms after Quit`;
+    // Graded; now nothing the run started may outlive it (the leave-host control leaves them all).
+    for (const pid of result.left) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    return `${leg}: page ${url} from ${nodes}; ${pids.length} processes gone and the port closed ${result.ms} ms after Quit`;
   } finally {
-    await app.close().catch(() => undefined);
+    await closeApp(app);
   }
 }
 
@@ -372,7 +478,7 @@ async function standIns(failures: string[]): Promise<string> {
     if (outcome === "loaded" || (await page.content()).includes(STAND_IN_MARK)) failures.push(`a:never-the-stand-in · the window loaded ${shows}: ${(await page.content()).includes(STAND_IN_MARK) ? "the stand-in's page" : "a page"} on a port another process held`);
     return `stand-in: ${held.trim()}; the window ${outcome === "stopped" ? "showed its own status page, Teammates stopped" : `loaded ${shows}`}`;
   } finally {
-    await app.close().catch(() => undefined);
+    await closeApp(app);
   }
 }
 
@@ -382,7 +488,7 @@ await runGoal(async (failures, tell) => {
     // A person who takes the default folder.
     const home = freshHome();
     const pack = packFixture();
-    const packEvidence: string[] = [];
+    const packEvidence: string[] = [associated(failures)];
     evidence.push(await oneLaunch("default", failures, home, join(home, "Teammates"), undefined, { tell, pack, evidence: packEvidence }));
     evidence.push(...tell.over("d · a pack opened", packEvidence));
     // One who picks another; the default is never made for them.

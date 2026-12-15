@@ -1,9 +1,12 @@
 name: Teammates desktop
 
-# The desktop app's self-check (FIX-3156): the real window over this checkout's `teammates start`,
-# driven through its first run, Teammates' page and Quit, on Linux and macOS from the same code.
-# The Linux leg is what keeps the app platform-neutral (D1). The control must fail first: a window
-# that trusts `/healthz` on a port it picked loads a stand-in's page.
+# The desktop app's self-check (FIX-3156): the packaged app, with its own Node and Teammates, driven
+# through its first run, Teammates' page, a plugin pack and Quit, with no `node` on PATH, on Linux
+# (the unpacked app) and on macOS (the DMG, for Apple silicon and Intel, mounted and its app copied
+# out as a person drags it to Applications). The Linux leg keeps the app platform-neutral (D1).
+# Every control must fail its signal before the PASS counts.
+#
+# The DMG is ad-hoc signed. Signing with a Developer ID and notarizing are not wired yet.
 on:
   pull_request:
     paths:
@@ -29,53 +32,81 @@ concurrency:
 
 jobs:
   self-check:
-    name: Self-check (${{ matrix.os }})
+    name: Self-check (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+        include:
+          - name: linux-x64
+            runner: ubuntu-latest
+          - name: macos-arm64
+            runner: macos-15
+          - name: macos-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+      # Node 24: the packaged app carries Node 24, and Teammates' native SQLite is built for the Node that installs it.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build Teammates (the command the window runs)
+      - name: Build Teammates (what the app carries)
         run: pnpm turbo run build --filter=@flow-state-dev/teammates
       - name: The window's own tests
         run: pnpm --filter @flow-state-dev/teammates-desktop test
       - name: Let Chromium's sandbox start (Ubuntu restricts unprivileged user namespaces)
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Control (must fail a:never-the-stand-in)
+      - name: Package the app
+        run: pnpm --filter @flow-state-dev/teammates-desktop dist
+      - name: Install it as a person does (macOS, from the DMG)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          dmg=$(node -p 'require("./apps/teammates-desktop/release/app.json").dmg')
+          cp "$dmg" "$RUNNER_TEMP/"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg"
+          mkdir -p "$RUNNER_TEMP/Applications"
+          ditto "$RUNNER_TEMP/dmg/Teammates.app" "$RUNNER_TEMP/Applications/Teammates.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          echo "TEAMMATES_DESKTOP_APP=$RUNNER_TEMP/Applications/Teammates.app/Contents/MacOS/Teammates" >> "$GITHUB_ENV"
+      # Copied out: each control below packages a build of its own over `release/`.
+      - name: The unpacked app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cp -a apps/teammates-desktop/release/linux-unpacked "$RUNNER_TEMP/teammates"
+          echo "TEAMMATES_DESKTOP_APP=$RUNNER_TEMP/teammates/teammates" >> "$GITHUB_ENV"
+      # Each control is a build of its own, packaged by the goal; each must fail its named signal.
+      - name: Controls (each must fail its signal)
         shell: bash
         run: |
           run="pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts"
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a $run"; fi
-          set +e
-          GOAL_CONTROL=trust-healthz $run 2>&1 | tee "$RUNNER_TEMP/control.log"
-          code=${PIPESTATUS[0]}
-          set -e
-          test "$code" = 1
-          grep -q "a:never-the-stand-in" "$RUNNER_TEMP/control.log"
-      - name: Control (must fail d:preview-opened)
-        shell: bash
-        run: |
-          run="pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts"
-          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a $run"; fi
-          set +e
-          GOAL_CONTROL=no-secret-header $run 2>&1 | tee "$RUNNER_TEMP/control-secret.log"
-          code=${PIPESTATUS[0]}
-          set -e
-          test "$code" = 1
-          grep -q "d:preview-opened" "$RUNNER_TEMP/control-secret.log"
-      - name: Self-check
+          for pair in trust-healthz:a:never-the-stand-in no-secret-header:d:preview-opened system-node:a:bundled-node leave-host:e:no-process; do
+            control=${pair%%:*}; signal=${pair#*:}
+            echo "::group::control $control (must fail $signal)"
+            set +e
+            TEAMMATES_DESKTOP_APP= GOAL_CONTROL=$control $run 2>&1 | tee "$RUNNER_TEMP/control-$control.log"
+            code=${PIPESTATUS[0]}
+            set -e
+            echo "::endgroup::"
+            test "$code" = 1 || { echo "control $control exited $code, not 1"; exit 1; }
+            grep -q "$signal" "$RUNNER_TEMP/control-$control.log" || { echo "control $control didn't fail $signal"; exit 1; }
+          done
+      - name: Self-check (the packaged app)
         shell: bash
         run: |
           run="pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts"
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a $run"; fi
           $run
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Teammates-${{ matrix.name }}
+          path: ${{ runner.temp }}/*.dmg
+          retention-days: 14
+          if-no-files-found: error
