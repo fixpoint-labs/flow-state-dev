@@ -9,7 +9,7 @@
  * the app for one restart, which applies them. Export downloads a plugin's
  * enabled tree as it is.
  */
-import { createElement, useState, type ReactNode } from "react";
+import { createElement, useRef, useState, type ReactNode } from "react";
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAction, useFlowContext } from "@flow-state-dev/react";
 import {
@@ -105,7 +105,7 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
     ),
     runsCode ? createElement("p", { role: "note" }, "A plugin's code runs on this machine, with your rights, from the next start.") : null,
     problem === undefined ? null : createElement("p", { role: "alert", "data-approval-problem": "" }, problem),
-    createElement("button", { type: "button", disabled: busy, onClick: onApprove }, busy ? "Applying…" : restarts ? "Approve and restart" : "Approve"),
+    createElement("button", { type: "button", "data-approve": "", disabled: busy, onClick: onApprove }, busy ? "Applying…" : restarts ? "Approve and restart" : "Approve"),
     createElement("button", { type: "button", disabled: busy, onClick: onDiscard }, "Discard"),
   );
 }
@@ -193,6 +193,7 @@ export function PluginManager({ settings, onRestart }: PluginManagerProps): Reac
   const [batch, setBatch] = useState<readonly PluginChange[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const packInput = useRef<HTMLInputElement>(null);
 
   /** Run `work` with the screen busy, its failure shown. */
   const busyWhile = async (work: () => Promise<void>) => {
@@ -309,6 +310,9 @@ export function PluginManager({ settings, onRestart }: PluginManagerProps): Reac
   return createElement(
     "section",
     { "data-plugin-manager": "" },
+    (settings.plugins ?? []).length === 0
+      ? createElement("p", { "data-plugin-empty": "" }, "No plugins installed yet.")
+      : null,
     createElement(
       "ul",
       null,
@@ -326,21 +330,21 @@ export function PluginManager({ settings, onRestart }: PluginManagerProps): Reac
       ? createElement(
           "div",
           { "data-plugin-install": "" },
-          createElement(
-            "label",
-            null,
-            "Install from a plugin pack ",
-            createElement("input", {
-              type: "file",
-              accept: ".tgz,application/gzip",
-              disabled: busy,
-              onChange: (event: { currentTarget: HTMLInputElement }) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file !== undefined) void upload(file);
-              },
-            }),
-          ),
+          // The browser's own file field reads as unstyled text, so a button opens the hidden one.
+          createElement("button", { type: "button", disabled: busy, onClick: () => packInput.current?.click() }, "Choose a plugin pack"),
+          createElement("input", {
+            ref: packInput,
+            type: "file",
+            hidden: true,
+            "aria-label": "Plugin pack",
+            accept: ".tgz,application/gzip",
+            disabled: busy,
+            onChange: (event: { currentTarget: HTMLInputElement }) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file !== undefined) void upload(file);
+            },
+          }),
           settings.canStageGit
             ? createElement(
                 "form",

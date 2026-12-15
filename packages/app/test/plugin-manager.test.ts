@@ -257,6 +257,17 @@ describe("PluginManager", () => {
     expect(listed.refresh).toHaveBeenCalled();
   });
 
+  // An empty section read as a broken one: it says there is nothing yet, and a pack is chosen through a button, not the browser's bare file field.
+  it("with no plugin yet, says so and offers a pack through a button", () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [] }) }));
+    expect(container.querySelector("[data-plugin-empty]")?.textContent).toContain("No plugins");
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    expect(input.hidden).toBe(true);
+    const picked = vi.spyOn(input, "click");
+    fireEvent.click(screen.getByRole("button", { name: "Choose a plugin pack" }));
+    expect(picked).toHaveBeenCalled();
+  });
+
   it("offers no install on a folder nobody trusted, and still lists its plugins", () => {
     const { container } = render(createElement(PluginManager, { settings: settings({ folderTrusted: false, canStageGit: true, plugins: [plugin("far", "untrusted")] }) }));
     expect(container.querySelector('input[type="file"]')).toBeNull();
