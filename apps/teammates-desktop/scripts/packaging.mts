@@ -54,6 +54,12 @@ export function goalDistArgs(at: { readonly control: string; readonly staged: bo
 }
 
 /**
+ * Whether staging leaves `file` out: a source map or a type declaration. Nothing in the app reads
+ * either at run time, and every file is one more for the macOS signing pass to open.
+ */
+export const carriesNothingAtRunTime = (file: string) => file.endsWith(".map") || /\.d\.[mc]?ts$/.test(file);
+
+/**
  * Whether the installed package `name` is a coding agent's own binary: Codex's and Claude Code's
  * per-platform optional packages (about 400 MB each). The app never carries them; an agent that
  * isn't installed says so on the harness pill.
