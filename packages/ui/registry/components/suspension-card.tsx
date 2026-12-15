@@ -2,6 +2,7 @@
 
 import { createElement } from "react";
 import type { SuspensionItem } from "@flow-state-dev/core/items";
+import type { SuspensionStatus } from "@flow-state-dev/core/types";
 import { suspensionShape, useFlowContext } from "@flow-state-dev/react";
 import { Approval } from "./approval";
 import { Question } from "./question";
@@ -27,12 +28,25 @@ import { useSuspensionResolution } from "./suspension-resolution";
  *
  * `user_approval` keeps the existing `Approval` card (which derives its own
  * resolved state). For `user_input`, this derives resolved state once from the
- * session stream and passes it to the chosen non-binary card.
+ * session stream and passes it to the chosen non-binary card, unless the screen
+ * passes `isResolved` (and `resolution`) itself, as one that reads its
+ * conversation's lines does.
  */
-export function SuspensionCard({ item }: { item: SuspensionItem }) {
-  // Called unconditionally (rules of hooks); the Approval branch ignores it and
-  // derives its own resolved state.
-  const { isResolved, resolution } = useSuspensionResolution(item.suspensionId);
+export function SuspensionCard({
+  item,
+  isResolved: givenResolved,
+  resolution: givenResolution,
+}: {
+  item: SuspensionItem;
+  /** Whether it resolved, when the screen knows (its conversation's lines); else read from the session stream. */
+  isResolved?: boolean;
+  /** How it resolved, with `isResolved`. */
+  resolution?: SuspensionStatus;
+}) {
+  // Called unconditionally (rules of hooks); what the screen passes wins.
+  const streamed = useSuspensionResolution(item.suspensionId);
+  const isResolved = givenResolved ?? streamed.isResolved;
+  const resolution = givenResolved === undefined ? streamed.resolution : givenResolution;
   const { renderers } = useFlowContext();
 
   // Escape hatch: an author-supplied component named via `render.component`
@@ -62,6 +76,6 @@ export function SuspensionCard({ item }: { item: SuspensionItem }) {
       return <Question item={item} isResolved={isResolved} resolution={resolution} />;
     case "approval":
     default:
-      return <Approval item={item} />;
+      return givenResolved === undefined ? <Approval item={item} /> : <Approval item={item} isResolved={givenResolved} resolution={givenResolution} />;
   }
 }
