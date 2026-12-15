@@ -33,6 +33,7 @@ import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pu
 import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
 import { Avatar } from "./Avatar";
+import { SuspensionCard } from "@flow-state-dev/ui/components/suspension-card.tsx";
 import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
@@ -385,14 +386,13 @@ function ResultReportLine({ item }: { item: DataItem }) {
 /**
  * Whether the lab's look draws `line`: a stretch of thinking with no tool call
  * draws nothing (the compact steps show calls only), nor does a wait that
- * isn't your yes (the approval line draws only those; the task popup shows
- * the rest), nor an item {@link teammatesRenderers} turns off (a status, a
+ * isn't for you (a block's own `ctx.suspend`), nor an item {@link teammatesRenderers} turns off (a status, a
  * source, a trace). What reads what is on screen reads this: the unread
  * count, the answering line, the empty conversation.
  */
 export function drawsLine(line: ItemLine): boolean {
   if (line.kind === "steps") return line.items.some((item) => item.type === "tool_output");
-  if (line.kind === "suspension") return suspendForUserKindOf(line.item) === "approval";
+  if (line.kind === "suspension") return suspendForUserKindOf(line.item) !== undefined;
   if (line.kind === "item") return (teammatesRenderers as Record<string, unknown>)[line.item.type] !== false;
   return true;
 }
@@ -445,10 +445,38 @@ function TaskLine({ item }: { item: DataItem }) {
  * current one.
  */
 function CurrentApprovalLine({ item, line }: { item: SuspensionItem; line?: ItemLine }) {
-  const approval = suspendForUserKindOf(item) === "approval";
+  const kind = suspendForUserKindOf(item);
+  if (kind === "input" || kind === "review") return <QuestionLine item={item} />;
+  const approval = kind === "approval";
   const resolution = line?.kind === "suspension" ? line.resolution : undefined;
   if (approval && resolution !== undefined) return <AnsweredApprovalLine item={item} resolution={resolution} />;
   return <ApprovalLine item={approval && item.reason !== "user_approval" ? { ...item, reason: "user_approval" } : item} {...(line === undefined ? {} : { line })} />;
+}
+
+/**
+ * A wait for your answer (`suspendForUser` for input or a review), drawn
+ * where the screen answers (`canAnswer`, the conversation): the registry's
+ * card that takes the answer, which then resumes the turn. A wait that
+ * offers no way to send an answer says so, rather than leaving the turn
+ * waiting with nothing to answer. A task's waits are its popup's, so a screen
+ * that doesn't answer draws nothing here.
+ */
+function QuestionLine({ item }: { item: SuspensionItem }) {
+  const { who, canAnswer } = useLineContext();
+  if (canAnswer !== true) return null;
+  const worker = who ?? "The agent";
+  const answerable = item.allow?.includes("submit") === true;
+  return (
+    <section aria-label={`${worker} asks`} data-line="question">
+      {answerable ? (
+        <SuspensionCard item={item} />
+      ) : (
+        <p role="alert" className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">
+          {worker} asked “{item.title ?? item.message}”, but the question came with no way to send an answer, so it can't be answered here. Stop the turn to move on.
+        </p>
+      )}
+    </section>
+  );
 }
 
 /**

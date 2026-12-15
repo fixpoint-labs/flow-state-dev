@@ -12,7 +12,7 @@ import { CheckIcon, CornerDownRightIcon, MinusIcon } from "lucide-react";
  * renderers' `suspensionFormShared` helpers in `@flow-state-dev/react`.
  */
 
-/** Read-only receipt shown once a non-binary suspension has resolved. */
+/** Read-only receipt shown once a non-binary suspension has resolved: how it resolved, with what was asked under it. */
 export function SuspensionReceipt({
   item,
   form,
@@ -32,10 +32,12 @@ export function SuspensionReceipt({
     <div
       data-suspension={item.suspensionId}
       data-resolved="true"
-      className={`my-1.5 inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${tone}`}
+      className={`my-1.5 flex flex-col gap-1 rounded-lg border px-3 py-2 text-sm ${tone}`}
     >
-      <Icon className="size-3.5" aria-hidden />
-      <span className="font-semibold">{form.outcome.label}</span>
+      <span className="inline-flex items-center gap-2 font-semibold">
+        <Icon className="size-3.5" aria-hidden />
+        {form.outcome.label}
+      </span>
       {item.message ? <span className="font-normal opacity-75">{item.message}</span> : null}
     </div>
   );

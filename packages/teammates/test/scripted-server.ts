@@ -311,6 +311,21 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return [[700, say(w, t, "On it.")], [2000, sendMessage(w, t, message.from, "Done. It's in the doc.", message.id)]];
     }
+    // Lead asks which role before it hires: `suspendForUser` for input, its call parked on the stop as the engine parks it.
+    if (w.teammate.id === LEAD && /\bhire a new contributor\b/i.test(job.text)) {
+      return [
+        [
+          600,
+          () => {
+            const suspensionId = nextId("sus");
+            const args = { kind: "input", title: "Contributor role", prompt: "What should the new contributor work on?" };
+            approvals.set(suspensionId, { w, turn: t });
+            store(w, t.id, { type: "tool_output", status: "failed", error: { code: "SUSPENSION", message: "suspended" }, toolCall: { callId: nextId("call"), name: "suspendForUser", arguments: JSON.stringify(args) } });
+            store(w, t.id, { type: "suspension", reason: "user_input", kind: "input", suspensionId, title: args.title, message: args.prompt, allow: ["submit"] });
+          },
+        ],
+      ];
+    }
     // writer waits for your yes before it publishes: `suspendForUser` with an approval.
     if (w.teammate.id === WRITER && /\bpublish\b/i.test(job.text)) {
       return [
@@ -784,10 +799,15 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     }
     const answer = /\/requests\/([^/]+)\/answer$/.exec(path);
     if (answer !== null && init?.method === "POST") {
-      const { suspensionId, action } = JSON.parse(String(init.body)) as { suspensionId: string; action: string };
+      const { suspensionId, action, data } = JSON.parse(String(init.body)) as { suspensionId: string; action: string; data?: unknown };
       const open = approvals.get(suspensionId);
       if (open === undefined) return json({ error: `no approval ${suspensionId}` }, 409);
       approvals.delete(suspensionId);
+      if (action === "submit") {
+        store(open.w, open.turn.id, { type: "suspension_resume", suspensionId, resolution: "submitted", data });
+        store(open.w, open.turn.id, said(`Hiring a contributor for: ${String(data)}.`));
+        return json({ requestId: answer[1] });
+      }
       const approve = action === "approve";
       store(open.w, open.turn.id, { type: "suspension_resume", suspensionId, resolution: approve ? "approved" : "rejected" });
       store(open.w, open.turn.id, said(approve ? "Published." : "Left it unpublished."));
