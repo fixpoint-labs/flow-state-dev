@@ -12,10 +12,11 @@
  * Controls: GOAL_CONTROL=ignore-enable | no-remote-shape | no-trust-check | host-config (see goal.md)
  */
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { gitStartRecorder } from "../../lib/git-recorder.mts";
 import { gitServer } from "../../lib/git-server.mts";
 import { assertPatched, describePatches, goalTmpDir, modulePatchEnv, readCapture, REPO_ROOT, runGoal, type ModulePatch } from "../../lib/index.mts";
 
@@ -55,11 +56,7 @@ const patchEnv = control === undefined ? {} : modulePatchEnv(CONTROLS[control]!,
 if (control !== undefined) console.error(`control ${control}:\n${describePatches(CONTROLS[control]!, REPO_ROOT)}`);
 
 /** A shim `git` first on PATH that records each start, so a leg can tell whether any git process ran. */
-const SHIM = join(TMP, "shim");
-const GIT_STARTED = join(TMP, "git-started.txt");
-mkdirSync(SHIM, { recursive: true });
-writeFileSync(join(SHIM, "git"), `#!/bin/sh\necho "$@" >> "${GIT_STARTED}"\nexec ${execFileSync("which", ["git"], { encoding: "utf8" }).trim()} "$@"\n`);
-chmodSync(join(SHIM, "git"), 0o755);
+const { dir: SHIM, started: GIT_STARTED } = gitStartRecorder(TMP);
 
 /** The environment, without this machine's model overrides. */
 function baseEnv(): Record<string, string> {

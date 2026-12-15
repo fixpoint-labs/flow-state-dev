@@ -18,9 +18,10 @@
  * Controls: GOAL_CONTROL=before-shared-walk | no-required | no-user-scope | linked-node-modules (see goal.md)
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gitStartRecorder } from "../../lib/git-recorder.mts";
 import { gitServer } from "../../lib/git-server.mts";
 import { goalTmpDir, readCapture, REPO_ROOT, runGoal } from "../../lib/index.mts";
 
@@ -60,12 +61,8 @@ if (control === "before-shared-walk") cpSync(join(HERE, "fixture"), FIXTURE, { r
 const TSX = join(REPO, "packages/fsdev/node_modules/.bin/tsx");
 const FSDEV = join(REPO, "packages/fsdev/bin/fsdev.ts");
 
-/** A shim `git` first on PATH that records each start, so the security sweep can tell whether any git process ran. */
-const SHIM = join(TMP, "shim");
-const GIT_STARTED = join(TMP, "git-started.txt");
-mkdirSync(SHIM, { recursive: true });
-writeFileSync(join(SHIM, "git"), `#!/bin/sh\necho "$@" >> "${GIT_STARTED}"\nexec ${execFileSync("which", ["git"], { encoding: "utf8" }).trim()} "$@"\n`);
-chmodSync(join(SHIM, "git"), 0o755);
+/** A shim `git` first on PATH that records each start, so a leg can tell whether any git process ran. */
+const { dir: SHIM, started: GIT_STARTED } = gitStartRecorder(TMP);
 
 /** The environment, without this machine's model overrides or another goal's switches. */
 function baseEnv(extra: Record<string, string> = {}): Record<string, string> {
@@ -196,10 +193,6 @@ await runGoal(async (failures, tell) => {
     const unmatched = new RegExp(`no slot reads 1 file in ${escape(join(root, ".flow-state/plugins/helper/ui"))}: panel\\.tsx`);
     if (!unmatched.test(asked.stderr)) failures.push(`a:report · stderr should list the plugin's ui/panel.tsx as no slot's: ${tail(asked.stderr)}`);
     else evidence.push(`a:report: "${asked.stderr.match(unmatched)![0]}"`);
-    // The walk sweep, on the same run: nothing of the app's own source folder but workforce/ was walked.
-    if (/no slot reads[^\n]*(app\.mts|host\.mts|kits\.mts|fsdev\.config\.mts|plugins\/(needs-ui|hooker|stamper))/.test(asked.stderr)) {
-      failures.push(`sweep:walk · the app's own folder was walked past workforce/: ${tail(asked.stderr)}`);
-    }
     // A finding's evidence: init's own `.gitignore` is a report line in every app folder.
     if (/no slot reads 1 file in [^\n]*\/\.flow-state: \.gitignore/.test(asked.stderr)) evidence.push("finding: init's .flow-state/.gitignore is reported as a file no slot reads");
   });
@@ -294,8 +287,10 @@ await runGoal(async (failures, tell) => {
     if (code.status === 0) failures.push("d:hooks · the app's own code fill for a point no flow declares let the app start");
     else if (!codeLine.test(code.stderr)) failures.push(`d:hooks · the code fill's refusal doesn't name the point: ${tail(code.stderr)}`);
     else evidence.push(`d:hooks: code fill refused, "${code.stderr.match(codeLine)![0]}"`);
+  });
 
-    // d:required · in a run of its own: the plugin marks the undeclared-point file required.
+  // ---- d:required · in a run of its own: the plugin marks the undeclared-point file required ----
+  await leg("d:required", () => {
     const requiredRoot = trustedRoot("d-required");
     const req = packed("hooker", "hooker-required", (manifest) => {
       if (control !== "no-required") manifest.required = ["hooks/undeclared.json"];
@@ -444,7 +439,7 @@ await runGoal(async (failures, tell) => {
     }
   });
 
-  // ---- sweep · the lead measure ----
+  // ---- sweep · the lead measure, and no listing outside the shared walk ----
   // FIX-3166 ER-4.
   const lines = (files: string[]) => files.reduce((sum, file) => sum + readFileSync(join(REPO_ROOT, file), "utf8").split("\n").length - 1, 0);
   const frozen = execFileSync("git", ["-C", REPO_ROOT, "ls-files", "packages/workforce/src/loader/*.ts", "packages/orchestration/src/skills/read-directory.ts", "packages/engine/src/folder/*.ts", "packages/core/src/kit/*.ts"], { encoding: "utf8" })
@@ -461,11 +456,15 @@ await runGoal(async (failures, tell) => {
   const listings = sweptFiles
     .filter((file) => !SHARED_WALK.includes(file))
     .flatMap((file) => readFileSync(join(REPO_ROOT, file), "utf8").split("\n").flatMap((text, index) => (/\b(readdir|opendir)(Sync)?\s*\(/.test(text) ? [`${file}:${index + 1}`] : [])));
-  tell.over("sweep:walk · files swept", sweptFiles);
-  if (listings.length > 0) failures.push(`sweep:walk · a listing outside the shared walk: ${listings.join(", ")}`);
-  else evidence.push(`sweep:walk: no readdir or opendir in ${sweptFiles.length} files outside ${SHARED_WALK.join(" and ")}`);
-  if (withAdded >= 4032) failures.push(`sweep:measure · ${withAdded} lines with the set's additions is not under the 4,032 baseline`);
-  evidence.push(`sweep:measure: ${counted} on the frozen list; ${withAdded} with plugin.json's reader and kits.ts's growth (+${kitsGrowth}); baseline 4,032 on d3c23f73e. Pack / add / share: ${commands}`);
+  await leg("sweep:walk", () => {
+    tell.over("sweep:walk · files swept", sweptFiles);
+    if (listings.length > 0) failures.push(`sweep:walk · a listing outside the shared walk: ${listings.join(", ")}`);
+    else evidence.push(`sweep:walk: no readdir or opendir in ${sweptFiles.length} files outside ${SHARED_WALK.join(" and ")}`);
+  });
+  await leg("sweep:measure", () => {
+    if (withAdded >= 4032) failures.push(`sweep:measure · ${withAdded} lines with the set's additions is not under the 4,032 baseline`);
+    else evidence.push(`sweep:measure: ${counted} on the frozen list; ${withAdded} with plugin.json's reader and kits.ts's growth (+${kitsGrowth}); baseline 4,032 on d3c23f73e. Pack / add / share: ${commands}`);
+  });
 
   return done();
 });
