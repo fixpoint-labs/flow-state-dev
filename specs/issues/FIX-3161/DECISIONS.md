@@ -1,0 +1,126 @@
+# FIX-3161 · Decisions
+
+[Spec](SPEC.md) · **Decisions**
+
+Three calls are the sign-off. The epic already decided the rest (ER-1 to ER-4, ER-8, D2, the
+three skills), and this spec does not re-decide it.
+
+## The tree
+
+```mermaid
+flowchart TD
+  I["FIX-3161"] --> D1["D1 · stage the draft · approve on the Plugins screen"]
+  D1 -.->|"rejected"| X1["an approve card in the conversation · a second place to approve"]
+  I --> D2["D2 · a built-in teammate · off by a setting"]
+  D2 -.->|"rejected"| X2["a plugin that ships enabled · a hash nobody approved"]
+  I --> D3["D3 · code for every staged plugin · a built bundle folded"]
+  D3 -.->|"rejected"| X3["file names only · the approver reads no code"]
+```
+
+Solid edges are what you sign. Dashed edges lost, and the label says why.
+
+<a name="d1"></a>
+## D1 · The builder stages its draft and links you to the Plugins screen; you approve there
+
+| | |
+|---|---|
+| **Instead of** | An approve card inside the conversation that calls the same Apply |
+| **Because** | One view and one Apply (ER-2, ER-8). The Plugins screen already batches changes, restarts once and shows what a failed restart put back. A card in the chat would be a second place to approve, with its own restart handling |
+| **Locks in** | Approving a plugin is always on the Plugins screen. The builder's reply carries a link to it (`?plugins=preview`, the entry the desktop uses). "Show the change" replaces only a draft of its own in the slot; a pack waiting there is never replaced |
+
+![D1 trade-off: stage the draft and approve on the Plugins screen, chosen, beside an approve card in the conversation; decided by how many places can approve a plugin](figures/d1-approve-on-plugins.svg)
+
+It comes down to places that approve: a chat card makes two, with two restart paths.
+
+**What would change my mind:** operators who never open Settings, so a link out of the chat is
+where they stop.
+
+<a name="d2"></a>
+## D2 · Plugin Builder is a built-in teammate, on by default, off by a Teammates setting
+
+| | |
+|---|---|
+| **Instead of** | A plugin that ships in `plugins/` enabled, turned off on the Plugins screen (the issue's first wording) |
+| **Because** | A plugin is enabled by a hash the operator approved; one that ships enabled was approved by nobody. Its tools must be the built-in team's alone, as the reviewers' tool is: a folder or plugin worker that claims `pluginBuilder` is refused at start |
+| **Locks in** | The off switch is `teammates.pluginBuilder` in Settings, not a row on the Plugins screen. The builder updates with Teammates, not apart from it |
+
+![D2 trade-off: a built-in teammate off by a setting, chosen, beside a plugin that ships enabled; decided by who approved its hash](figures/d2-built-in.svg)
+
+It comes down to the hash: a shipped plugin is enabled without anyone approving it.
+
+**What would change my mind:** a need to update the builder between Teammates releases.
+
+<a name="d3"></a>
+## D3 · You read code for every staged plugin; a bundle Teammates built is folded
+
+| | |
+|---|---|
+| **Instead of** | File names and a hash, as uploads show today, with the diff only for the builder's drafts |
+| **Because** | One view (ER-8): an install is a diff with no base, an update a diff against the installed plugin of that name. A bundle Teammates built in the slot, from the source shown, adds nothing to read. A bundle a pack brought is what runs, so it is shown as code |
+| **Locks in** | Every approver reads lines, uploads and git included. A bundle is marked "built here" only when the host built it |
+
+![D3 trade-off: code for every staged plugin with a built bundle folded, chosen, beside file names only; decided by what an approver can read before code runs](figures/d3-read-code.svg)
+
+It comes down to what you read before code runs: names alone show nothing.
+
+**What would change my mind:** packs so large that the page is unusable. Then cap the text, keep the counts.
+
+## Decided, not asked
+
+- **Apply is FIX-3227's, unchanged.** The epic's "Apply carries the staged folder" is met by
+  staging the draft into the one slot; Apply still names the preview's hash. No new action, route
+  or apply tool. A draft stage takes the folder's plugin turn, as the guarded actions do. It
+  needs no start secret: it enables nothing, and Apply still needs the secret and the operator.
+- **ER-1's convergence point is the stage.** Every path into the slot (upload, git, draft) and
+  the base read only list, hash and diff files. The draft's bundle is built in the slot with
+  `bundleEntry`, never `buildKit`. Nothing imports a staged module.
+- **The build is confined.** Every import resolves inside the draft or to a host library; any
+  other is refused by name. The build reads no `tsconfig`, `package.json` or esbuild options from
+  the draft or above it. Else a kit could bundle the operator's files into a plugin that exports.
+- **The start checks `config`.** `pluginKits` refuses a plugin whose `plugin.json` → `config`
+  differs from its kit's `configSchema` as `pack` writes it. A refused start is put back (ER-3).
+- **What the tools reach.** A draft per plugin, `.flow-state/data/.plugin-drafts/<name>/`, through
+  `createHostPlace`. Never `plugins/`, `kit/bundle.mjs`, hidden files, settings, keys or the trust
+  record. Installed plugins read as examples. The builder edits in place only a plugin whose enable
+  source is Plugin Builder; any other it copies under a new name. No shell, git, network or task.
+- **Where it lands.** The folder scope; the person's own on a one-person install when they ask
+  (epic). The draft records the scope, and the preview and Apply carry it.
+- **Trusted folders only.** On an untrusted folder its tools refuse, and say why.
+- **Chief of Staff** routes "change Teammates" to `teammates.plugin-builder`.
+- **The skills.** Exactly the epic's three, held by a test. `plugin-kit` carries Teammates'
+  slots as a reference; a test fails when the `teammates` kit gains a slot it does not name.
+- **The draft's owner.** The folder; persisted under its `data/`, not in git; changed by the
+  builder's tools; read by the stage. Nothing exists today.
+
+## Considered and dropped
+
+| Alternative | Why not |
+|---|---|
+| Apply takes the draft folder directly | A second Apply input beside the slot. Staging gives the same one hash |
+| The operator stages the draft from the Plugins screen | One more click for nothing: a staged copy is the most a misled builder can do (the epic's control) |
+| Check the plugin by running the start before Apply (#6297) | Evaluates code before Apply (ER-1). The supervised restart is the check |
+| The builder reads the last failed start | Not asked for. The operator says what failed |
+| Confine `pack`'s build too | Wider than this issue: FIX-3262 |
+
+## Analysis
+
+2026-12-15 · watermark 2026-12-14 (the epic's last amendment) · **Right approach, with changes.**
+Run inline (no sub-agent tool in this session).
+
+1. **Reuse** — every Adds row extends a FIX-3227 or workforce piece; the stage source and base
+   are parameters on existing steps. See [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt).
+2. **Prior art** — Figma plugins and VS Code extensions install from a reviewed package; WordPress
+   edits a plugin in place, which D2 of the epic rules out.
+3. **Other shapes** — an in-chat approve card (D1); the builder as a plugin (D2).
+4. **New factors** — FIX-3227 built Apply over one slot, not a folder input; folded into
+   *Decided, not asked*. The start's `config` check the epic locks in is not on `main`; folded.
+5. **Necessity** — earns its place: it is the epic's substance.
+6. **Ergonomics** — the operator learns no new screen.
+7. **Concerns** — the build followed imports out of the draft; folded as the confined build.
+
+## How it got here
+
+- **Draft** — a built-in worker that writes a draft, stages it into FIX-3227's slot and hands off
+  to the Plugins screen, with a diff against the installed plugin and a confined build.
+
+**Open: none.** The containment fork is the epic's.
