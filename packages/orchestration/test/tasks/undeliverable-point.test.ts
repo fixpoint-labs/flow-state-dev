@@ -19,6 +19,8 @@ vi.mock("@flow-state-dev/core/internal", async (original) => ({
   ...(await original<typeof import("@flow-state-dev/core/internal")>()),
   raiseCarriedHook: async (_ctx: unknown, block: { hookPlacement: { hook: { name: string } } }, value: unknown, key: readonly string[]) => {
     if (raised.fail) throw new Error("report failed");
+    // As a request's recorded runs: a raise at a key that already ran in it doesn't run again.
+    if (raised.calls.some((call) => call.key.join("\u0000") === key.join("\u0000"))) return;
     raised.calls.push({ hook: block.hookPlacement.hook.name, value, key });
   },
 }));
@@ -82,7 +84,7 @@ afterEach(() => {
 });
 
 describe("a notice that ages out in the filer's pass", () => {
-  it("raises taskUndeliverable once, naming the board the pass read, keyed by board, task, attempt and ending", async () => {
+  it("raises taskUndeliverable once, naming the board the pass read, keyed by board, session, task, attempt and ending", async () => {
     const clock = { t: 10_000 };
     const ref = board([failed(0)], clock);
     const told: string[] = [];
@@ -97,9 +99,18 @@ describe("a notice that ages out in the filer's pass", () => {
           task: expect.objectContaining({ id: "t1" }),
           board: { boardId: "tasks", session: "conv_a" },
         }),
-        key: ["tasks", "t1", "1", "errored"],
+        key: ["tasks", "conv_a", "t1", "1", "errored"],
       },
     ]);
+  });
+
+  it("raises once for each of two boards of the ledger that hold the same task id", async () => {
+    // Two filers' boards, paid in one request: one board's recorded raise must not stand for the other's.
+    const clock = { t: 10_000 };
+    const running = request("conv_a", carrying);
+    await payBoardDebts(running as never, board([failed(0, "conv_a")], clock, "conv_a") as never);
+    await payBoardDebts(running as never, board([failed(0, "conv_b")], clock, "conv_b") as never);
+    expect(raised.calls.map((call) => (call.value as { board: { session: string } }).board.session)).toEqual(["conv_a", "conv_b"]);
   });
 
   it("raises nothing on a ledger that doesn't carry it", async () => {
@@ -132,8 +143,19 @@ describe("an ending whose filer's session is gone", () => {
       expect.objectContaining({
         hook: "orchestration.taskUndeliverable",
         value: expect.objectContaining({ board: { boardId: "tasks", session: "conv_a" } }),
-        key: ["tasks", "t1", "1", "errored"],
+        key: ["tasks", "conv_a", "t1", "1", "errored"],
       }),
     ]);
+  });
+
+  it("raises once for each of two filers' boards that hold the same task id", async () => {
+    const running = request("task_session", carrying, "session-not-found");
+    for (const session of ["conv_a", "conv_b"]) {
+      const task = failed(NOTICE_DUE_MS, session);
+      const ref = board([task], { t: 0 }, session);
+      const hooks = createDelivery(running as never, {}, { collectionId: "tasks", session });
+      await hooks.afterEnding(task, ref.list(), (id, patch) => ref.patchMetadata(id, patch).then(() => undefined));
+    }
+    expect(raised.calls.map((call) => (call.value as { board: { session: string } }).board.session)).toEqual(["conv_a", "conv_b"]);
   });
 });

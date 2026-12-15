@@ -47,7 +47,7 @@ import { requestStates } from "../tasks/helpers/request-states";
 import { takenByRequest, untakenBy, untakenSteers } from "../tasks/steers";
 import { ticketStillRunsTask } from "../tasks/collection/internal";
 import { askedOnTicket, openOwnHolds, suspensionHoldOf } from "../tasks/collection/holds";
-import { midwayQuestionAskedHook, raiseLedgerPoint } from "../tasks/notice/points";
+import { midwayQuestionAskedHook, plainTask, raiseLedgerPoint } from "../tasks/notice/points";
 import { isTerminalStatus } from "../tasks/schema/task-status";
 import { advisoryCancel, advisoryComplete, advisoryFail } from "../tasks/collection/advisory-write-back";
 import { settleAtRequestEnd } from "./blocks/record-result";
@@ -910,9 +910,7 @@ export async function askMidway(
   const holds = openOwnHolds(task).filter((hold) => hold.midway === true);
   if (holds.length === 0) return asked;
   const boardId = ledger.collectionId;
-  // The row's data: a ref's read also carries its live `items()` reader, which a recorded input can't hold.
-  const { items: _reader, ...taskData } = task as Task & { readonly items?: unknown };
-  await raiseLedgerPoint(ctx, boardId, midwayQuestionAskedHook, { boardId, task: taskData, holds }, [boardId, task.id, ...holds.map((hold) => hold.id)]);
+  await raiseLedgerPoint(ctx, boardId, midwayQuestionAskedHook, { boardId, task: plainTask(task), holds }, [boardId, task.id, ...holds.map((hold) => hold.id)]);
   return asked;
 }
 

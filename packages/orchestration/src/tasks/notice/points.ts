@@ -59,6 +59,14 @@ export const taskSettledValueSchema = z.object({
 export type TaskSettledValue = Omit<z.infer<typeof taskSettledValueSchema>, "notice"> & { readonly notice: TaskNotice };
 
 /**
+ * `task` as plain data, for a hook's value: a stored task can't be recorded as
+ * it is read (a ref's read carries its live `items()` reader).
+ */
+export function plainTask(task: Task): Task {
+  return JSON.parse(JSON.stringify(task)) as Task;
+}
+
+/**
  * The value every site that settles a notice raises `taskSettled` with, or
  * reports with: the one builder, so the sites can't drift. The task is copied
  * as plain data, since a stored task can't be recorded as it is read, and the
@@ -75,7 +83,7 @@ export function taskSettledValue(input: {
   const { cancelled, ...notice } = input.notice;
   return {
     notice: { ...notice, ...(cancelled !== undefined ? { cancelled: [...cancelled] } : {}) },
-    task: JSON.parse(JSON.stringify(input.task)) as Task,
+    task: plainTask(input.task),
     board: { boardId: input.boardId, session: input.session }
   };
 }
@@ -112,6 +120,21 @@ export const taskSettledHook = defineHook({ name: "orchestration.taskSettled", i
  * @internal On `@flow-state-dev/orchestration/internal`: a ledger carries it, a kit fills it.
  */
 export const taskUndeliverableHook = defineHook({ name: "orchestration.taskUndeliverable", inputSchema: taskSettledValueSchema });
+
+/**
+ * Raise {@link taskUndeliverableHook} for `notice` on `task`'s board: the
+ * delivery's write and the filer's pass both raise it here. Keyed by the board
+ * (its ledger and its session), the task, the attempt and the ending: two
+ * boards of one ledger may hold the same task id, and one board's recorded
+ * raise must never stand for the other's.
+ */
+export async function raiseUndeliverable(
+  ctx: BlockContext,
+  input: { readonly notice: TaskNotice; readonly task: Task; readonly boardId: string; readonly session: string }
+): Promise<void> {
+  const { notice, task, boardId, session } = input;
+  await raiseLedgerPoint(ctx, boardId, taskUndeliverableHook, taskSettledValue(input), [boardId, session, task.id, String(notice.attempt), notice.ending]);
+}
 
 /** What `orchestration.midwayQuestionAsked` is raised with. */
 const midwayQuestionAskedValueSchema = z.object({

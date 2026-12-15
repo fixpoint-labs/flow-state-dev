@@ -58,7 +58,7 @@ import {
   type TaskNotice
 } from "./task-notice";
 import { TASK_SETTLED_ENTRY, undeliverableRecord, type DeclaredDelivery } from "./delivery";
-import { raiseLedgerPoint, taskSettledValue, taskUndeliverableHook } from "./points";
+import { raiseUndeliverable } from "./points";
 
 /** The default most a debt may stay outstanding past its due time, when the host names none: 24 hours. */
 const DEFAULT_MAX_DEBT_AGE_MS = 86_400_000;
@@ -169,13 +169,7 @@ export async function payBoardDebts(
         await ref.patchMetadata(row.id, { ...clearNotice(notice), ...undeliverableRecord(notice, detail, now) });
         await options.onUndeliverable?.(ctx, row, notice, detail);
         const session = ref.session ?? ctx.session.identity.id;
-        await raiseLedgerPoint(
-          ctx,
-          ref.collectionId,
-          taskUndeliverableHook,
-          taskSettledValue({ notice, task: row, boardId: ref.collectionId, session }),
-          [ref.collectionId, row.id, String(notice.attempt), notice.ending]
-        );
+        await raiseUndeliverable(ctx, { notice, task: row, boardId: ref.collectionId, session });
         continue;
       }
       // Sent again lately: that copy is taken to be on its way.

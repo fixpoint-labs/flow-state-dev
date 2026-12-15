@@ -119,6 +119,16 @@ describe("the midway point's raise", () => {
     expect(told).toEqual([{ hook: "orchestration.midwayQuestionAsked", value: { boardId: "board", task: held, holds: [hold] }, key: ["board", "t1", hold!.id] }]);
   });
 
+  it("is raised with the row as plain data when the committed read carries its live items() reader", async () => {
+    // A recorded input is cloned: a function on the value would fail the raise (DataCloneError).
+    const held = heldRow(2);
+    const { ledger, told } = fakeLedger({ outcome: "recorded", questions: ["hold_1"] } as never, { ...held, items: () => [] } as unknown as Task);
+    await questionAsWorker(ledger);
+    const { task } = told[0]!.value as { task: Task };
+    expect(() => structuredClone(task)).not.toThrow();
+    expect(task).toEqual(held);
+  });
+
   it("logs a throwing fill and never fails the question", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { ledger } = fakeLedger({ outcome: "recorded", questions: ["hold_1"] } as never, heldRow(2));

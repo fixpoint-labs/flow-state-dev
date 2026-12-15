@@ -27,7 +27,7 @@ import { requestHostOf, dispatchThroughSeam, onRequestEnded, REQUEST_END_SEAM, r
 import type { BlockContext, DispatchOutcome, SessionTarget } from "@flow-state-dev/core/types";
 import type { Task } from "../schema/task";
 import { clearNotice, NOTICE_DUE_MS, owedNotices, UNDELIVERABLE_PREFIX, type TaskNotice } from "./task-notice";
-import { raiseLedgerPoint, taskSettledValue, taskUndeliverableHook } from "./points";
+import { raiseUndeliverable } from "./points";
 
 /** The internal entry a notice arrives on in the filer's session, unless a board names another. Pinned. */
 export const TASK_SETTLED_ENTRY = "onTaskSettled";
@@ -166,13 +166,7 @@ export function createDelivery(
     // The board this resolution read the row from, never a guess from birth state.
     const session = board.session ?? runningSessionOf(ctx)?.id;
     if (session === undefined) return;
-    await raiseLedgerPoint(
-      ctx,
-      board.collectionId,
-      taskUndeliverableHook,
-      taskSettledValue({ notice, task: row, boardId: board.collectionId, session }),
-      [board.collectionId, row.id, String(notice.attempt), notice.ending]
-    );
+    await raiseUndeliverable(ctx, { notice, task: row, boardId: board.collectionId, session });
   };
 
   // A ledger that owes no notices owes its filer's pass only for a request

@@ -92,7 +92,7 @@ function filerOf(ctx: BlockContext, row: Task): MessageTarget | undefined {
  * built by `messageReceivedEntry`. A send refused is said in the log: the
  * question stands in the Inbox.
  */
-export async function sendQuestionToFiler(
+async function sendQuestionToFiler(
   ctx: BlockContext,
   sender: { readonly installation: WorkerInstallation; readonly flowKind: string },
   row: Task,
