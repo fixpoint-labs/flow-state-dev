@@ -9,7 +9,7 @@ three skills), and this spec does not re-decide it.
 
 ```mermaid
 flowchart TD
-  I["FIX-3161"] --> D1["D1 · stage the draft · approve on the Plugins screen"]
+  I["FIX-3161"] --> D1["D1 · write the draft · stage and approve on the Plugins screen"]
   D1 -.->|"rejected"| X1["an approve card in the conversation · a second place to approve"]
   I --> D2["D2 · a built-in teammate · off by a setting"]
   D2 -.->|"rejected"| X2["a plugin that ships enabled · a hash nobody approved"]
@@ -20,13 +20,13 @@ flowchart TD
 Solid edges are what you sign. Dashed edges lost, and the label says why.
 
 <a name="d1"></a>
-## D1 · The builder stages its draft and links you to the Plugins screen; you approve there
+## D1 · The builder writes its draft and links you to the Plugins screen; you stage and approve there
 
 | | |
 |---|---|
 | **Instead of** | An approve card inside the conversation that calls the same Apply |
 | **Because** | One view and one Apply (ER-2, ER-8). The Plugins screen already batches changes, restarts once and shows what a failed restart put back. A card in the chat would be a second place to approve, with its own restart handling |
-| **Locks in** | Approving a plugin is always on the Plugins screen. The builder's reply carries a link to it (`?plugins=preview`, the entry the desktop uses). "Show the change" replaces only a draft of its own in the slot; a pack waiting there is never replaced |
+| **Locks in** | Staging and approving a plugin are always on the Plugins screen. The builder's reply carries a link to it (`?plugins=preview`, the entry the desktop uses), naming the draft. *Show the change* is the screen's, sent with the start secret; it replaces only a draft in the slot; a pack waiting there is never replaced |
 
 ![D1 trade-off: stage the draft and approve on the Plugins screen, chosen, beside an approve card in the conversation; decided by how many places can approve a plugin](figures/d1-approve-on-plugins.svg)
 
@@ -71,8 +71,12 @@ read code for every source (FIX-3263), capping the text and keeping the counts.
 
 - **Apply is FIX-3227's, unchanged.** The epic's "Apply carries the staged folder" is met by
   staging the draft into the one slot; Apply still names the preview's hash. No new action, route
-  or apply tool. A draft stage takes the folder's plugin turn, as the guarded actions do. It
-  needs no start secret: it enables nothing, and Apply still needs the secret and the operator.
+  or apply tool.
+- **A draft is staged by the Plugins screen, on the guarded path, as an upload is.** The guarded
+  stage action takes `{ draft }` beside `{ git }`: `guardResolver` (the start secret, and the
+  refusal on the development-default resolver), then the operator, then `pluginTurn`. The builder
+  never stages. A chat carries no start secret, and the folder's chat accepts any local process
+  as its user, so a stage from chat would let one choose the tree the operator approves.
 - **ER-1's convergence point is the stage.** Every path into the slot (upload, git, draft) and
   the base read only list, hash and diff files. The draft's bundle is built in the slot with
   `bundleEntry`, never `buildKit`. Nothing imports a staged module.
@@ -81,12 +85,22 @@ read code for every source (FIX-3263), capping the text and keeping the counts.
   the draft or above it. Else a kit could bundle the operator's files into a plugin that exports.
 - **The start checks `config`.** `pluginKits` refuses a plugin whose `plugin.json` → `config`
   differs from its kit's `configSchema` as `pack` writes it. A refused start is put back (ER-3).
-- **What the tools reach.** A draft per plugin, `.flow-state/data/.plugin-drafts/<name>/`, through
-  `createHostPlace`. Never `plugins/`, `kit/bundle.mjs`, hidden files, settings, keys or the trust
-  record. Installed plugins read as examples. The builder edits in place only a plugin whose enable
+- **What the tools reach.** A draft per plugin, `.flow-state/data/.plugin-drafts/<name>/`. One
+  `createHostPlace` opened on the fixed `.plugin-drafts` directory, never on a model-chosen path:
+  the place makes its root and confines only below it. `<name>` passes `segmentNameProblem`
+  first, and every tool path goes through the place's `within`, so `..` or an absolute name or
+  path is refused before anything is written. The same check refuses a dotfile segment,
+  `kit/bundle.mjs`, and the settings, keys and trust-record names. Installed plugins read as
+  examples through a second place on the installed-plugins directory, read-only, with the same
+  name check, so no secret reaches a reply. The builder edits in place only a plugin whose enable
   source is Plugin Builder; any other it copies under a new name. No shell, git, network or task.
 - **Where it lands.** The folder scope; the person's own on a one-person install when they ask
   (epic). The draft records the scope, and the preview and Apply carry it.
+- **No shared memory.** Plugin Builder is hired on its own worker flow, `plugin-builder`, which
+  does not use the teammates' memory capability. On the `agent` flow every answer is captured
+  into user-scoped episodes shared across the team's workers and recalled into their prompts,
+  and a worker file cannot drop a capability its flow installs. A builder turn records nothing and
+  recalls nothing.
 - **Trusted folders only.** On an untrusted folder its tools refuse, and say why.
 - **Chief of Staff** routes "change Teammates" to `teammates.plugin-builder`.
 - **The skills.** Exactly the epic's three, held by a test. `plugin-kit` carries Teammates'
@@ -99,7 +113,8 @@ read code for every source (FIX-3263), capping the text and keeping the counts.
 | Alternative | Why not |
 |---|---|
 | Apply takes the draft folder directly | A second Apply input beside the slot. Staging gives the same one hash |
-| The operator stages the draft from the Plugins screen | One more click for nothing: a staged copy is the most a misled builder can do (the epic's control) |
+| The builder stages its draft from the conversation | The chat carries no start secret, so another local account could choose the tree the operator approves. Staging is the screen's, guarded, one click |
+| Plugin Builder on the `agent` worker flow, its memory turned off in `WORKER.md` | A worker file adds capabilities, never removes one; its answers would land in every worker's recalled context |
 | Check the plugin by running the start before Apply (#6297) | Evaluates code before Apply (ER-1). The supervised restart is the check |
 | The builder reads the last failed start | Not asked for. The operator says what failed |
 | Confine `pack`'s build too | Wider than this issue: FIX-3262 |
@@ -137,5 +152,14 @@ Run inline (no sub-agent tool in this session).
   names and a hash, deferred to FIX-3263. Because ER-8 has this issue add the base, and code for
   every source bundled large view work with the worker
   ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937413820)).
+
+- **Review round 2** (Cursor security review) — three folds. The drafts place opens on the fixed
+  directory and every name and path is checked
+  ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937509795)).
+  The builder runs on a worker flow without memory
+  ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937509804)).
+  The Plugins screen stages a draft on the guarded path; the builder only writes and links
+  ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6516#discussion_r4937509813)).
+  D1's recommendation is unchanged; its wording now says you stage as well as approve there.
 
 **Open: none.** The containment fork is the epic's.
