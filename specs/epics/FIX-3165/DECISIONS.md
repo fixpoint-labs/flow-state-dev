@@ -157,7 +157,7 @@ It comes down to a cloned env file, in `.flow-state/` or a `.env.local`: unrestr
 | **Instead of** | One `~/.flow-state/` for the process, as round 1's `resolveScopes` and `kitSettings` read it |
 | **Because** | Neither took a principal, so on a server the second user reads the first's settings, and a user-scope `write` replaces them |
 | **Locks in** | A single-user install keeps `~/.flow-state/`. A host declared multi-principal resolves the user scope to `~/.flow-state/principals/<tenant>/<org>/<user>/`, each segment from `scopeFolder`'s encoder (`workspace/src/segments.ts`, absence tagged). `scopeFolder`'s own user scope keys on the user alone, so FIX-3176 adds the tenant- and org-keyed path beside it rather than calling it. `resolveScopes` and `kitSettings` take the principal; a multi-principal host that omits it throws, never falls back. The principal comes from the verified identity (BP-031). An anonymous request gets no user scope. The per-principal directory holds settings only. The user scope is not read for keys on any host: keys are per install ([keys per install](#keys-per-install)), and `writeKey` to the user scope refuses by name. Folder trust stays in the host OS user's `~/.flow-state/` ([A1](#decided-trust)). Leg d reads settings and data |
-| **Open with the owner** | Whether per-principal settings stay at all. They stay until he decides; if they go, this card and ER-11 go with them ([keys per install](#keys-per-install)) |
+| **Open with the owner** | Whether per-principal settings stay at all. They stay until he decides; if they go, this card and ER-11 go with them ([keys per install](#keys-per-install)). Tracked as [FIX-3254](https://linear.app/fixpoint-labs/issue/FIX-3254) since the wrap |
 
 **What would change my mind:** no host ever serving more than one principal from one process; then the principal is dead weight on every call.
 
@@ -179,7 +179,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | ER-6 | A UI slot is a keyed kit slot ([D4](#d4)); one bundler, leaving out `HOST_LIBRARIES` | FIX-3178 · 3179 uses | FIX-3179's, FIX-3166's spec reviews |
 | ER-7 | A coined name enters the glossary in its PR; settings scopes are not state scopes | FIX-3176 · 3178 uses | PR checks |
 | ER-8 | Settings are declared one way, a kit's `config`, through `kitSettings` ([D5](#d5)) | FIX-3176 · 3180, 3181 use | Closure legs a, b |
-| ER-9 | `data/<app>/` is a root only: per-principal paths under it come from `scopeFolder` (`workspace/src/segments.ts`) or `checkoutPathFor` (`harness-manager/src/workspace.ts`), tenant, org and user kept | FIX-3177 | Closure leg d |
+| ER-9 | `data/<app>/` is a root only: per-principal paths under it come from `scopeFolder` (`workspace/src/segments.ts`) or `checkoutPathFor` (`harness-manager/src/workspace.ts`), tenant, org and user kept. **Known gap at the wrap:** `scopeFolder`'s user and org scopes key on the id alone, so they break this rule. The fix is [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247), owner-deferred on 2026-12-15. The rule's text is unchanged | FIX-3177 | Closure leg d, through `principalFolder`. It never reached `scopeFolder` (FIX-3247) |
 | ER-10 | A plugin's page reads only `plugin.json` → `config`, never its code; fields from `analyzeResumeSchema`; values under `plugins.<name>` | FIX-3180 | The closure |
 | ER-11 | On a multi-principal host user-scope settings are per principal, from the verified identity; no settings call falls back to `~/.flow-state/`. Keys are the install's, never a principal's ([D8](#d8), [keys per install](#keys-per-install)) | FIX-3176 · 3180, 3181 use | Closure leg d |
 
@@ -343,6 +343,11 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   (`uiSlotValueWith`, `UiFill`, the fold's key), FIX-3181 (no plugin commands mounted; a debt line
   for evaluators on a multi-principal host). The debt lines are FIX-3203 and FIX-3204. FIX-3176's
   owner ask (does fsdev read an untrusted `.env.local`?) was answered (a) on 2026-12-12, as #6331 built it (FIX-3176 D3).
+- **At the wrap, 2026-12-15** ([the wrap](SPEC.md#wrapped)). The closure (#6478)
+  found that `scopeFolder`'s user and org scopes key on the id alone, against [ER-9](#who-owns-what).
+  The owner deferred the fix, [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247), and moved it out of the epic. ER-9 is marked
+  with the gap and its text is unchanged: narrowing it would change direction. FIX-3198's D1 and
+  D2 are the owner's sign-in rules ([#6403](https://github.com/fixpoint-labs/flow-state-dev/pull/6403)).
 - **Amendment, 2026-12-13: keys per install** ([the owner's decision](#keys-per-install)). It
   replaces the per-app wording below; [FIX-3230](https://linear.app/fixpoint-labs/issue/FIX-3230)
   builds it, D7's user-file half and the user-scope key paths go, and FIX-3182's leg d checks it.
