@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@flow-state-dev/app": "workspace:*",
+    "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/teammates": "workspace:*",
     "@types/node": "^22.0.0",
     "electron": "45.6.1",

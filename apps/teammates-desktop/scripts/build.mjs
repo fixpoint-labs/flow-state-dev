@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const CONTROLS = ["trust-healthz"];
+const CONTROLS = ["trust-healthz", "no-secret-header"];
 const { values } = parseArgs({ options: { control: { type: "string" } } });
 const control = values.control ?? "";
 if (control !== "" && !CONTROLS.includes(control)) throw new Error(`Unknown control "${control}". Known: ${CONTROLS.join(", ")}`);

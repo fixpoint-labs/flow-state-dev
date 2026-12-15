@@ -65,3 +65,15 @@ export function clearPluginPreviewRequest(): void {
   url.searchParams.delete(PLUGINS);
   window.history.replaceState(window.history.state, "", url);
 }
+
+/**
+ * The address that asks for the Plugins section at the staged preview (the desktop's, after a pack
+ * is opened), from the page's address `href`: its own parameters are kept, so the teammate that was
+ * open is open again when the person leaves Settings.
+ */
+export function pluginPreviewAddress(href: string): string {
+  const url = new URL(href);
+  url.searchParams.set(SCREEN, "settings");
+  url.searchParams.set(PLUGINS, "preview");
+  return `${url.pathname}${url.search}`;
+}

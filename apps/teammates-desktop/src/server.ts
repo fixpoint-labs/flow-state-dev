@@ -171,12 +171,17 @@ function healthy(port: number, alive: () => boolean): Promise<void> {
  * state. Under the `trust-healthz` control build, the window picks the port itself and counts a
  * `/healthz` answer as ready instead.
  */
-export async function startServer(o: CommandOptions & { readonly onChange: (state: ServerState) => void }): Promise<RunningServer> {
+export async function startServer(
+  o: CommandOptions & {
+    /** Each state, and with `ready` the start secret `start` reported: main's only, never put in the state. */
+    readonly onChange: (state: ServerState, startSecret?: string) => void;
+  },
+): Promise<RunningServer> {
   const log = { text: "" };
   let state: ServerState = { status: "starting" };
-  const set = (next: ServerState) => {
+  const set = (next: ServerState, startSecret?: string) => {
     state = next;
-    o.onChange(next);
+    o.onChange(next, startSecret);
   };
   const trustHealthz = GOAL_CONTROL === "trust-healthz";
   const port = trustHealthz ? await pickPort() : 0;
@@ -198,14 +203,24 @@ export async function startServer(o: CommandOptions & { readonly onChange: (stat
     });
   });
   if (trustHealthz) {
-    void healthy(port, () => !exited).then(() => set({ status: "ready", url: `http://127.0.0.1:${port}/`, origin: `http://127.0.0.1:${port}` }));
+    // The control trusts the port it picked; it still takes the start secret `ready` carries, so it
+    // fails only what it names (the page it loads), not the plugin leg.
+    let secret: string | undefined;
+    const page = { status: "ready" as const, url: `http://127.0.0.1:${port}/`, origin: `http://127.0.0.1:${port}` };
+    child.on("message", (message) => {
+      const event = eventOf(message);
+      if (event?.event !== "ready" || exited) return;
+      secret = event.startSecret;
+      if (state.status === "ready") set(page, secret);
+    });
+    void healthy(port, () => !exited).then(() => set(page, secret));
   } else {
     child.on("message", (message) => {
       const event = eventOf(message);
       if (event === undefined || exited) return;
       if (event.event === "ready") {
         const page = reportedPage(event);
-        if (page !== undefined) set({ status: "ready", ...page });
+        if (page !== undefined) set({ status: "ready", ...page }, event.startSecret);
         else log.text += `The window didn't load ${event.url}: not a loopback page on the reported port.\n`;
       } else if (event.event === "restarting") set({ status: "restarting" });
       else if (event.event === "exited") set({ status: "stopped", code: event.code, log: log.text });

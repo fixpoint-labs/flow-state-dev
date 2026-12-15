@@ -17,6 +17,9 @@ export const SHELL = {
   openFolder: "shell:open-folder",
 } as const;
 
+/** Main → the Teammates page, over its one receive-only bridge: a pack's file name and bytes. */
+export const PAGE_PACK = "page:pack";
+
 /** The global the app's own pages call main through. */
 export const SHELL_GLOBAL = "teammatesShell";
 

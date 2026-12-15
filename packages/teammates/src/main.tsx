@@ -6,6 +6,7 @@ import { provideHostLibraries, withStartSecret } from "@flow-state-dev/app/react
 import { AppProvider } from "./app";
 import * as sidebarBodies from "./components/sidebar-bodies";
 import { App } from "./components/App";
+import { DesktopPacks } from "./components/DesktopPacks";
 import { applyTheme, initialTheme } from "./lib/theme";
 import "./styles.css";
 
@@ -25,6 +26,8 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppProvider client={client} connection={connection}>
       <App />
+      {/* A pack opened or dropped on the desktop app; nothing outside it. */}
+      <DesktopPacks />
     </AppProvider>
   </StrictMode>,
 );

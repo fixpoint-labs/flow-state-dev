@@ -16,7 +16,8 @@
  * `withStartSecret`, the fetch the page's one client takes so every admin
  * request carries the start secret `start` opened the page with. `PluginManager` is the
  * Plugins screen over `useAppSettings`' list, and `PluginApproval` the one view a batch of plugin
- * changes is approved in.
+ * changes is approved in. And `APP_DESKTOP_BRIDGE`, where a desktop app hands the page a pack
+ * opened or dropped on it.
  */
 export { UiSlot, UiFill, useUiSlot, UiRenderers, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
@@ -39,6 +40,8 @@ export {
   APP_PLUGIN_EXPORT_PATH,
   APP_START_SECRET_HEADER,
   APP_START_SECRET_PARAM,
+  APP_DESKTOP_BRIDGE,
+  type DesktopBridge,
   type KeysAnswer,
   type ListedKey,
   type SaveAnswer,

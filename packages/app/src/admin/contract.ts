@@ -80,6 +80,19 @@ export const APP_START_SECRET_HEADER = "x-fsd-start-secret";
  */
 export const APP_START_SECRET_PARAM = "fsd-start-secret";
 /**
+ * The page global a desktop app sets on the page it serves: the one receive-only bridge,
+ * {@link DesktopBridge}. A plugin pack the person opens or drops on the app arrives through it as
+ * its file name and bytes, never a path; the page sends them to {@link APP_PLUGIN_UPLOAD_PATH}.
+ * Absent outside a desktop app.
+ */
+export const APP_DESKTOP_BRIDGE = "fsdDesktop";
+
+/** What {@link APP_DESKTOP_BRIDGE} holds: packs only, received. `onPack` answers a function that stops listening. */
+export interface DesktopBridge {
+  onPack(listener: (name: string, bytes: Uint8Array) => void): () => void;
+}
+
+/**
  * Where a key is set: a route of its own, so a key's value is never an
  * action's input, which the store keeps. `POST` `{ scope?, keys: { NAME: value | null } }`.
  * `scope` defaults to `"user"`; on a host that serves more than one principal model keys are the

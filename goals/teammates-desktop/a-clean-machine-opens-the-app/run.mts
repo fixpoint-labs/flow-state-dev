@@ -9,21 +9,27 @@
  * (on Linux under a display: `xvfb-run -a pnpm tsx …`). See goal.md.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { _electron, type ElectronApplication, type Page } from "playwright";
-import { resolveTrust } from "@flow-state-dev/app/host";
+import { readEnables, resolveTrust } from "@flow-state-dev/app/host";
 import { intentFreeEnv, runGoal } from "../../lib/index.mts";
+import type { Tell } from "../../lib/verdict.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const REPO = join(HERE, "..", "..", "..");
 const APP = join(REPO, "apps", "teammates-desktop");
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const STAND_IN_MARK = "stand-in-not-teammates";
+/** The plugin leg d opens: `plugins/pack-and-add`'s fixture, packed by the command, and what its `plugin.json` says it is. */
+const PLUGIN_FIXTURE = join(REPO, "goals", "plugins", "pack-and-add", "fixture", "plugin");
+const { name: PLUGIN_NAME, version: PLUGIN_VERSION } = JSON.parse(readFileSync(join(PLUGIN_FIXTURE, "plugin.json"), "utf8")) as { name: string; version: string };
+/** The header the guarded admin actions read the start secret from. */
+const START_SECRET_HEADER = "x-fsd-start-secret";
 /** Signal e's bound: everything the app started has exited, and the port refuses, within this. */
 const QUIT_WITHIN_MS = 10_000;
 const LOOPBACK_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]|localhost):(\d+)\//;
@@ -44,15 +50,150 @@ function freshHome(): string {
   return join(root, "home");
 }
 
-/** Launch the app as a person opens it, with `home` as their home folder. */
-function launch(home: string, extra: NodeJS.ProcessEnv = {}): Promise<ElectronApplication> {
+/** How the app is started for the person whose home is `home`: its arguments and environment. */
+function appStart(home: string, extra: NodeJS.ProcessEnv = {}): { args: string[]; env: Record<string, string> } {
   const env: NodeJS.ProcessEnv = { ...intentFreeEnv(), HOME: home, USERPROFILE: home, ...extra };
   // The app-data folder in the fresh home, so no launch reads another's. On macOS Chromium puts it
   // under the account's real home whatever HOME says, so the run names it.
   const appData = join(home, "app-data");
   // Chromium refuses its sandbox as root (a container): the run's environment, not the product's.
   const args = [...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--user-data-dir=${appData}`, APP];
-  return _electron.launch({ executablePath: ELECTRON, args, env: env as Record<string, string>, timeout: 60_000 });
+  return { args, env: env as Record<string, string> };
+}
+
+/** Launch the app as a person opens it, with `home` as their home folder. */
+function launch(home: string, extra: NodeJS.ProcessEnv = {}): Promise<ElectronApplication> {
+  return _electron.launch({ executablePath: ELECTRON, ...appStart(home, extra), timeout: 60_000 });
+}
+
+/**
+ * Open `pack` with the app already running, as the OS does when a person double-clicks it: the app
+ * is started again with the file, and that second start hands it to the first and leaves.
+ */
+async function openWithApp(home: string, pack: string): Promise<void> {
+  const { args, env } = appStart(home);
+  const second = spawn(ELECTRON, [...args, pack], { env, stdio: "ignore" });
+  await new Promise((resolve) => second.once("exit", resolve));
+}
+
+/** The real pack this run opens: the fixture plugin, packed by the command a person runs. */
+function packFixture(): string {
+  const out = mkdtempSync(join(tmpdir(), "teammates-desktop-pack-"));
+  roots.push(out);
+  // `pack` builds the kit's bundle in the folder it packs, so it packs a copy: the fixture is shared.
+  const source = join(out, "plugin");
+  cpSync(PLUGIN_FIXTURE, source, { recursive: true });
+  const command = join(APP, "node_modules", "@flow-state-dev", "teammates", "bin", "teammates.mjs");
+  execFileSync(process.execPath, [command, "pack", source, "--out", out], { env: intentFreeEnv(), stdio: "inherit" });
+  const pack = readdirSync(out).find((file) => file.endsWith(".fsd-plugin.tgz"));
+  if (pack === undefined) throw new Error(`teammates pack wrote no pack in ${out}`);
+  return join(out, pack);
+}
+
+/** Run a guarded admin action as a script on this machine would, with `secret` (or none), and read its status and output. */
+async function guarded(origin: string, name: string, secret: string | undefined): Promise<{ status: number; output?: Record<string, unknown> }> {
+  const sessionId = `goal-${Math.random().toString(36).slice(2)}`;
+  const headers: Record<string, string> = secret === undefined ? {} : { [START_SECRET_HEADER]: secret };
+  const sent = await fetch(`${origin}/api/flows/app-admin-guarded/${sessionId}/actions/${name}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ input: {}, userId: "goal", sessionId }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!sent.ok) return { status: sent.status };
+  const id = ((await sent.json()) as { request?: { id?: string } }).request?.id;
+  for (let i = 0; i < 100; i++) {
+    const read = (await (await fetch(`${origin}/api/flows/app-admin-guarded/requests/${id}/status?include_result_output=true&userId=goal`, { headers })).json()) as { result?: { output?: unknown } };
+    if (read.result?.output !== undefined) return { status: sent.status, output: read.result.output as Record<string, unknown> };
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return { status: sent.status };
+}
+
+/** The plugins the app's admin settings view lists now, read as its operator's page reads them. */
+async function listedPlugins(origin: string): Promise<Array<{ name: string; state: string }>> {
+  try {
+    return await readListed(origin);
+  } catch {
+    return [];
+  }
+}
+
+async function readListed(origin: string): Promise<Array<{ name: string; state: string }>> {
+  const sent = await fetch(`${origin}/api/flows/app-admin/views/settings`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ userId: "goal", input: {} }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!sent.ok) return [];
+  return ((await sent.json()) as { output?: { plugins?: Array<{ name: string; state: string }> } }).output?.plugins ?? [];
+}
+
+/** Whether `name` is enabled in the folder's scope, in the trust record of the person whose home is `home`; its hash when it is. */
+async function enabledHash(home: string, folder: string, name: string): Promise<string | undefined> {
+  const own = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    return (await readEnables(join(folder, ".flow-state")))[name]?.hash;
+  } finally {
+    process.env.HOME = own;
+  }
+}
+
+/**
+ * Leg d: a pack opened with the running app. The page sends it to the upload route, and the window
+ * opens the Plugins screen's preview at the reported origin, behind its one Approve. What is staged
+ * is that pack, read back as the operator's own scripts can (the secret in the folder's data), and
+ * nothing is installed or enabled before Approve; the same read without the secret, or with a wrong
+ * one, is refused. Then the person approves: after the restart the plugin is installed, enabled at
+ * the hash the preview showed, and the new server lists it ready.
+ */
+async function packLeg(failures: string[], tell: Tell, page: Page, home: string, folder: string, origin: string, pack: string): Promise<string> {
+  await openWithApp(home, pack);
+  const approval = page.locator("[data-plugin-approval]");
+  const shown = await approval.waitFor({ state: "visible", timeout: 60_000 }).then(() => true, () => false);
+  if (!shown) {
+    const refusal = (await page.locator('[aria-label="Plugin not installed"]').textContent().catch(() => null)) ?? "no refusal shown";
+    failures.push(`d:preview-opened · no approval on ${page.url()} (${refusal})`);
+  } else {
+    if (new URL(page.url()).origin !== origin) failures.push(`d:preview-opened · the approval is on ${page.url()}, not the reported ${origin}`);
+    if (!((await approval.textContent()) ?? "").includes(PLUGIN_NAME)) failures.push(`d:preview-opened · the approval doesn't name ${PLUGIN_NAME}`);
+  }
+  const secret = readFileSync(join(folder, ".flow-state", "data", "teammates", "start-secret"), "utf8").trim();
+  const staged = await guarded(origin, "previewPlugin", secret);
+  const preview = staged.output ?? {};
+  if (preview.ok !== true || preview.name !== PLUGIN_NAME || preview.version !== PLUGIN_VERSION) failures.push(`d:staged · the preview is ${JSON.stringify(preview).slice(0, 300)}, not ${PLUGIN_NAME} ${PLUGIN_VERSION}`);
+  if (preview.source !== basename(pack)) failures.push(`d:staged · its source is ${JSON.stringify(preview.source)}, not the pack ${basename(pack)}`);
+  if (existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME))) failures.push("d:not-applied · the plugin was installed before anyone approved it");
+  if ((await enabledHash(home, folder, PLUGIN_NAME)) !== undefined) failures.push("d:not-applied · the plugin is enabled before anyone approved it");
+  // The control: the server refuses the same read from a script that lacks the secret.
+  const refusals = tell.over("d · requests without the secret", [await guarded(origin, "previewPlugin", undefined), await guarded(origin, "previewPlugin", "not-the-secret")]);
+  for (const refused of refusals) if (refused.status !== 401) failures.push(`d:secret-required · a request without the start secret answered ${refused.status}, not 401`);
+  let after = "not approved";
+  if (shown) {
+    // The person approves; the screen applies and restarts, and the window comes back on the new server.
+    await approval.locator("[data-approve]").click();
+    let hash: string | undefined;
+    for (const until = Date.now() + 180_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 500))) {
+      hash = await enabledHash(home, folder, PLUGIN_NAME);
+      const listed = hash === undefined ? [] : await listedPlugins(origin);
+      if (listed.some((plugin) => plugin.name === PLUGIN_NAME && plugin.state === "ready")) break;
+    }
+    const listed = await listedPlugins(origin);
+    if (hash !== preview.hash) failures.push(`d:enabled · after Approve the enable is ${JSON.stringify(hash)}, not the previewed ${JSON.stringify(preview.hash)}`);
+    if (!existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME, "plugin.json"))) failures.push("d:enabled · the plugin's files aren't in the folder after Approve");
+    const state = listed.find((plugin) => plugin.name === PLUGIN_NAME)?.state;
+    if (state !== "ready") failures.push(`d:enabled · after the restart the server lists ${PLUGIN_NAME} as ${JSON.stringify(state)}, not ready`);
+    // The window leaves for its status page while the server restarts, and comes back on the next `ready`.
+    const back = await page
+      .waitForURL((url) => url.origin === origin, { timeout: 60_000 })
+      .then(() => page.waitForFunction(() => document.querySelector("#root")?.childElementCount !== 0, undefined, { timeout: 60_000 }))
+      .then(() => true, () => false);
+    if (!back) failures.push(`d:enabled · after the restart the window is on ${page.url()}, not Teammates at the reported ${origin}`);
+    after = `approved: enabled at ${String(hash).slice(0, 12)}…, listed ${state} after the restart`;
+  }
+  return `pack: ${basename(pack)} staged as ${String(preview.name)} ${String(preview.version)} (${String(preview.hash).slice(0, 12)}…), the Plugins screen's approval at ${origin}, nothing installed before Approve; without the secret: ${refusals.map((r) => r.status).join(", ")}; ${after}`;
 }
 
 /** The first run, as a person does it: the folder offered (or `pick`), Continue, then Trust. */
@@ -165,7 +306,7 @@ async function trustedUnder(home: string, folder: string): Promise<boolean> {
 }
 
 /** One person's first launch on `home`, through Quit, grading a, b and e for the folder it ends on. */
-async function oneLaunch(leg: string, failures: string[], home: string, folder: string, pick?: string): Promise<string> {
+async function oneLaunch(leg: string, failures: string[], home: string, folder: string, pick?: string, packed?: { tell: Tell; pack: string; evidence: string[] }): Promise<string> {
   const app = await launch(home);
   try {
     const { page, question } = await firstRun(app, pick);
@@ -178,6 +319,7 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
     const settings = join(folder, ".flow-state", "settings.json");
     if (!existsSync(settings)) failures.push(`${leg} b:folder · no ${settings}`);
     if (!(await trustedUnder(home, folder))) failures.push(`${leg} b:trusted · ${folder} isn't trusted after the first run`);
+    if (packed !== undefined) packed.evidence.push(await packLeg(failures, packed.tell, page, home, folder, new URL(url).origin, packed.pack));
     const pids = descendants(app.process().pid!);
     const started = Date.now();
     pids.push(app.process().pid!);
@@ -239,7 +381,10 @@ await runGoal(async (failures, tell) => {
   try {
     // A person who takes the default folder.
     const home = freshHome();
-    evidence.push(await oneLaunch("default", failures, home, join(home, "Teammates")));
+    const pack = packFixture();
+    const packEvidence: string[] = [];
+    evidence.push(await oneLaunch("default", failures, home, join(home, "Teammates"), undefined, { tell, pack, evidence: packEvidence }));
+    evidence.push(...tell.over("d · a pack opened", packEvidence));
     // One who picks another; the default is never made for them.
     const other = freshHome();
     const picked = join(other, "work", "our-team");

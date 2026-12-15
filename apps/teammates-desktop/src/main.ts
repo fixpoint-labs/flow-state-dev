@@ -15,14 +15,20 @@
  */
 // Spec: specs/issues/FIX-3156/ (slice 1: the window, first run and the stop).
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, type WriteStream } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync, type WriteStream } from "node:fs";
+import { PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { GOAL_CONTROL } from "./control.ts";
 import { DEFAULT_FOLDER } from "./default-folder.ts";
+import { willNavigate } from "./navigation.ts";
+import { PACK_EXTENSION, packName, packPath, packsInArgv } from "./packs.ts";
 import { platformDecisions } from "./platform.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
-import { SHELL, type FirstRunStep } from "./shell.ts";
+import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
+import { withStartSecretHeader, type GrantedSecret } from "./start-secret.ts";
 import { pageOnOpen } from "./window-page.ts";
 
 /** This app's folder: `dist/..`. */
@@ -76,15 +82,33 @@ let folder: string | undefined;
 let step: FirstRunStep = { step: "folder", folder: expand(DEFAULT_FOLDER) };
 let answerTrust: ((yes: boolean) => void) | undefined;
 let quitting = false;
+/** The start secret `ready` reported, for its page's origin only; `undefined` while no page is ready. */
+let granted: GrantedSecret | undefined;
+/** Packs opened or dropped, by path, until the page is up to take them. */
+const packs: string[] = [];
+
+// A pack opened from the OS: macOS hands it here (before the app is ready, too), the others in argv.
+app.on("open-file", (event, path) => {
+  event.preventDefault();
+  openPack(path);
+});
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", () => showWindow());
+  app.on("second-instance", (_event, argv) => {
+    showWindow();
+    for (const path of packsInArgv(argv.slice(1))) openPack(path);
+  });
   void app.whenReady().then(launch);
 }
 
 async function launch(): Promise<void> {
   openLog();
+  // The secret goes on requests to the page's own origin only, added here: the page never reads it.
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) =>
+    callback({ requestHeaders: withStartSecretHeader(details.url, details.requestHeaders, GOAL_CONTROL === "no-secret-header" ? undefined : granted) }),
+  );
+  for (const path of packsInArgv(process.argv.slice(1))) openPack(path);
   Menu.setApplicationMenu(Menu.buildFromTemplate(menu()));
   registerShell();
   folder = rememberedFolder();
@@ -134,6 +158,7 @@ function showWindow(): BrowserWindow {
   });
   window = opened;
   guard(opened);
+  opened.webContents.on("did-finish-load", () => sendPacks());
   opened.on("closed", () => (window = undefined));
   const page = pageOnOpen({ serverReady: serverState.status === "ready", folderSet: folder !== undefined });
   if (page === "teammates" && serverState.status === "ready") void opened.loadURL(serverState.url);
@@ -147,11 +172,8 @@ function guard(target: BrowserWindow): void {
   const outside = (url: string) => {
     if (/^https?:/.test(url)) void shell.openExternal(url);
   };
-  target.webContents.on("will-navigate", (event, url) => {
-    if (allowed(url)) return;
-    event.preventDefault();
-    outside(url);
-  });
+  // A file is never loaded; a pack dropped on the window is opened as a pack instead.
+  target.webContents.on("will-navigate", (event, url) => willNavigate(event, url, { allowed, pack: openPack, outside }));
   target.webContents.on("will-redirect", (event, url) => {
     if (!allowed(url)) event.preventDefault();
   });
@@ -177,8 +199,9 @@ function sendShell(): void {
 
 // --- The server ------------------------------------------------------------------------------------
 
-function onServer(state: ServerState): void {
+function onServer(state: ServerState, startSecret?: string): void {
   serverState = state;
+  granted = state.status === "ready" && startSecret !== undefined ? { origin: state.origin, secret: startSecret } : undefined;
   if (state.status === "ready") {
     pageOrigin = state.origin;
     if (window !== undefined && new URL(window.webContents.getURL() || "about:blank").origin !== state.origin) void window.loadURL(state.url);
@@ -200,6 +223,49 @@ async function runServer(): Promise<void> {
   } catch (error) {
     onServer({ status: "stopped", code: null, log: String(error) });
   }
+}
+
+// --- Plugin packs ----------------------------------------------------------------------------------
+
+/** Take a pack the person opened or dropped: it goes to the page once the page is up. Every way in comes here. */
+function openPack(path: string): void {
+  if (packPath(path) === undefined) return;
+  packs.push(path);
+  if (app.isReady()) showWindow();
+  sendPacks();
+}
+
+/**
+ * Hand each waiting pack to the page, as its file name and bytes, over the one receive-only bridge
+ * (the page sends it on to the upload route; the Plugins screen's preview then asks the person).
+ * Only to the reported page, once it has loaded; a pack the app can't read is said here.
+ */
+function sendPacks(): void {
+  const target = window;
+  if (packs.length === 0 || target === undefined || pageOrigin === undefined || target.webContents.isLoading()) return;
+  let origin: string | undefined;
+  try {
+    origin = new URL(target.webContents.getURL()).origin;
+  } catch {
+    origin = undefined;
+  }
+  if (origin !== pageOrigin) return;
+  for (const path of packs.splice(0)) {
+    const name = packName(path);
+    try {
+      // Refused before it is read: the upload route takes no more, and the file is never all in memory.
+      if (statSync(path).size > PLUGIN_MAX_BYTES) throw new Error(`a plugin pack is at most ${PLUGIN_MAX_BYTES / 1024 / 1024} MB, and this one is larger`);
+      target.webContents.send(PAGE_PACK, name, new Uint8Array(readFileSync(path)));
+    } catch (error) {
+      void dialog.showMessageBox(target, { type: "warning", message: `Teammates can't install ${name}.`, detail: errorText(error) });
+    }
+  }
+  target.show();
+}
+
+async function pickPack(): Promise<void> {
+  const picked = await dialog.showOpenDialog({ title: "Install a plugin", properties: ["openFile"], filters: [{ name: "Plugin pack", extensions: [PACK_EXTENSION.split(".").pop()!] }] });
+  for (const path of picked.filePaths) openPack(path);
 }
 
 // --- First run -------------------------------------------------------------------------------------
@@ -270,8 +336,8 @@ function menu(): MenuItemConstructorOptions[] {
     {
       label: "File",
       submenu: [
-        // FIX-3156 slice 2: *Install plugin…* and opening a `.fsd-plugin` hand the pack's bytes to the
-        // Plugins screen's upload route (FIX-3227's preview, then enable by hash). No path crosses.
+        { label: "Install Plugin…", accelerator: "CmdOrCtrl+O", click: () => void pickPack() },
+        { type: "separator" },
         { label: "Open Team Folder", click: () => void shell.openPath(folder ?? step.folder) },
         { label: "Show Logs", click: () => void shell.openPath(existsSync(logFile()) ? logFile() : app.getPath("logs")) },
         { type: "separator" },

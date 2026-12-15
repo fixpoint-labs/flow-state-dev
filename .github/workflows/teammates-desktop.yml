@@ -62,6 +62,17 @@ jobs:
           set -e
           test "$code" = 1
           grep -q "a:never-the-stand-in" "$RUNNER_TEMP/control.log"
+      - name: Control (must fail d:preview-opened)
+        shell: bash
+        run: |
+          run="pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts"
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a $run"; fi
+          set +e
+          GOAL_CONTROL=no-secret-header $run 2>&1 | tee "$RUNNER_TEMP/control-secret.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" = 1
+          grep -q "d:preview-opened" "$RUNNER_TEMP/control-secret.log"
       - name: Self-check
         shell: bash
         run: |
