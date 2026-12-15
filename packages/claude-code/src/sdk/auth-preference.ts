@@ -103,6 +103,8 @@ export async function applyClaudeCodeAuthPreference<E extends Record<string, str
   const { [KEY]: _key, ...rest } = env;
   const withoutKey = rest as E;
   if (preference === "login-only") return withoutKey;
+  // Already stopped: no answer is waited for, so no probe is started that nobody would stop.
+  if (options.signal?.aborted === true) return env;
 
   const hasLogin = options.hasLogin ?? ((e: Record<string, string>, signal: AbortSignal) => probeLogin(e, options.importSdk, signal));
   const cacheKey = JSON.stringify(Object.entries(withoutKey).sort(([a], [b]) => a.localeCompare(b)));
@@ -123,7 +125,6 @@ export async function applyClaudeCodeAuthPreference<E extends Record<string, str
     probe.unstoppable = true;
     return (await probe.answer) === true ? withoutKey : env;
   }
-  if (signal.aborted) return env;
   const shared = probe;
   shared.waiting += 1;
   let leave!: () => void;

@@ -204,6 +204,25 @@ describe("a failed restart's enables", () => {
     expect((await resolveTrust(box.root, [])).trusted).toBe(true);
   });
 
+  it("names a plugin applied after the last ready as turned off, though the failing child left the allow file unreadable", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    await installPlugin("kept", `{"v":1}`);
+    const hooks = putBack();
+    await hooks.onReady();
+    // The operator applies a plugin after that ready; the restart's copy holds its enable.
+    await installPlugin("applied", `{"v":1}`);
+    await hooks.onOldChildExited();
+    // Killed mid-write: what the child enabled can't be read back from it.
+    writeFileSync(join(box.home, ".flow-state", "trust.json"), `{"half": `);
+
+    expect(await hooks.onRestartFailed("failed")).toBe(true);
+
+    expect(Object.keys(await readEnables(folderFlowState()))).toEqual(["kept"]);
+    expect(readLastFailure(dataRoot())!.plugins).toEqual([{ scope: "folder", name: "applied", outcome: "off" }]);
+  });
+
   it("leaves an allow file that already didn't read before this start as it is, and puts back nothing more", async () => {
     vi.spyOn(process.stderr, "write").mockReturnValue(true);
     box.plant(box.root, { ".flow-state/settings.json": "{}\n" });

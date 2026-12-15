@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'" />
+    <title>Teammates</title>
+    <link rel="stylesheet" href="shell.css" />
+  </head>
+  <body>
+    <main aria-label="Teammates status">
+      <h1 id="title">Starting Teammates…</h1>
+      <p id="detail"></p>
+      <pre id="log" hidden></pre>
+      <div class="actions" id="actions" hidden>
+        <button id="again" class="primary" type="button">Start again</button>
+        <button id="logs" type="button">Show logs</button>
+        <button id="folder" type="button">Open team folder</button>
+      </div>
+    </main>
+    <script src="status.js"></script>
+  </body>
+</html>

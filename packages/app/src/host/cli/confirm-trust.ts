@@ -1,6 +1,7 @@
 /**
  * Trust's one confirmation (the epic's A1): `init` asks the operator, on a
- * terminal, whether to trust a folder, and records it with `grantTrust` only
+ * terminal or in the window of a launcher that started it over its launcher
+ * channel, whether to trust a folder, and records it with `grantTrust` only
  * on yes, or on `--trust`. Without a terminal and without `--trust`, the
  * folder stays untrusted and `init` says how to trust it later.
  *

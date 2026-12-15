@@ -35,7 +35,7 @@ import { signInMeta } from "../../sign-in-meta";
 import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
 import { restartPutBack } from "../server/put-back";
-import { reportStartFailed, signInFromParent } from "../server/restart-parent";
+import { launcherPrompt, reportStartFailed, signInFromParent } from "../server/restart-parent";
 import { DEFAULT_HOST, runAppHost, type AppHostSignIn } from "../server/serve-host";
 import { START_SECRET_FILE } from "../../admin/start-secret";
 import { dataDir } from "../../scopes";
@@ -611,8 +611,10 @@ function pathTaken(path: string): boolean {
   }
 }
 
-/** The process's io: a question only where both ends are a terminal. */
+/** The process's io: a question in the launcher's window when one started it, else only where both ends are a terminal. */
 function processIo(): AppCliIo {
+  const launcher = launcherPrompt();
+  if (launcher !== undefined) return { cwd: process.cwd(), ...launcher };
   const prompt = terminalPrompt(process.stdout);
   return {
     cwd: process.cwd(),

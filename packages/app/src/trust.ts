@@ -290,7 +290,7 @@ export async function copyAllowFile(): Promise<AllowFileCopy> {
 }
 
 // FIX-3227 ER-3.
-/** What {@link putBackEnables} found each scope enabling just before, beside its copy: the names it turned off. */
+/** The names {@link putBackEnables} turned off in each scope: enabled just before it, or when the failing start began, and not in its copy. */
 export type EnablesTurnedOff = ReadonlyMap<string, readonly string[]>;
 
 /**
@@ -322,7 +322,10 @@ export async function putBackEnables(
       }
       for (const [scopePath, copied] of enables ?? []) {
         const key = recordKey(scopePath);
-        off.set(scopePath, Object.keys(found[key]?.plugins ?? {}).filter((name) => !Object.hasOwn(copied, name)));
+        // Named from the child's record and from the copy taken before it was spawned, which it can't
+        // touch: an enable made since the last ready is named even when the child left the record unreadable.
+        const since = new Set([...Object.keys(found[key]?.plugins ?? {}), ...Object.keys(started?.record[key]?.plugins ?? {})]);
+        off.set(scopePath, [...since].filter((name) => !Object.hasOwn(copied, name)));
         const plugins: Record<string, PluginEnable> = {};
         for (const [name, enable] of Object.entries(copied)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
         record[key] = { ...(record[key] ?? {}), plugins };
