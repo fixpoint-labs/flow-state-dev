@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Three calls are the sign-off. The epic already decided the rest (ER-1 to ER-4, ER-8, D2, the
+Four calls are the sign-off. The epic already decided the rest (ER-1 to ER-4, ER-8, D2, the
 three skills), and this spec does not re-decide it.
 
 ## The tree
@@ -15,6 +15,9 @@ flowchart TD
   D2 -.->|"rejected"| X2["a plugin that ships enabled · a hash nobody approved"]
   I --> D3["D3 · code for the builder's plugins · uploads and git keep names"]
   D3 -.->|"rejected"| X3["code for every staged plugin · every source's preview rebuilt here"]
+  I --> D4["D4 · Teammates checks what the code can reach · unreadable code refused, the rest shown and ticked"]
+  D4 -.->|"rejected"| X4a["the builder's own review only · a misled model reports what it was told to"]
+  D4 -.->|"rejected"| X4b["refuse all network and process use · most useful plugins call a service"]
 ```
 
 Solid edges are what you sign. Dashed edges lost, and the label says why.
@@ -69,6 +72,26 @@ It comes down to this issue's size: one diff source, not every source's preview 
 **What would change my mind:** large or foreign packs installed without anyone reading them. Then
 read code for every source (FIX-3263), capping the text and keeping the counts.
 
+<a name="d4"></a>
+## D4 · Teammates checks what the plugin's code can reach before you can Apply it
+
+| | |
+|---|---|
+| **Chosen by** | The owner, 2026-12-15: *"The plugin builder should also have a special check as part of its process that ensures we didn't build anything that would do something dubious, like send data to a 3rd party or try to do something on the local machine that isn't desired."* The policy below is my recommendation, put to you at sign-off |
+| **What it is** | When you press *Show the change*, Teammates reads the draft's code, without running it, and lists what it can reach outside Teammates: **the network** (Node's network modules, `fetch`, `WebSocket`, and every host its code names), **your machine** (starting programs or workers, writing, deleting or reading files, with the path when the code spells it, stopping or moving the process, native add-ons, and each environment variable it reads, keys and tokens flagged), and **Teammates libraries** it uses, by name. Each line points at its file and line |
+| **The policy** | Code the check can't read is **refused**: `eval`, `new Function`, an import or `require` whose name is computed, a global reached by a computed name, very long encoded strings, `String.fromCharCode` chains. The card names the line, and the builder rewrites it; a builder has no reason to write any of these. Everything else is **allowed but shown** at the top of the card, and Apply stays off until you tick *I've read what this plugin can reach*. A plugin that reaches nothing reads *Reaches nothing outside Teammates*, with no tick |
+| **Instead of** | (a) The builder's `plugin-review` skill alone saying what the plugin reaches. (b) Refusing any network or process use outright |
+| **What (a) costs** | The model is the thing the check guards against: a builder misled by a page it read can write a fetch and describe it as harmless. Its review stays, as the builder's stated intent, beside the host's list; it is not the gate |
+| **What (b) costs** | A teammate that calls a weather or ticket service is a fair request. Refusing every network call turns the useful plugins away to block the dubious ones |
+| **What it is not** | Containment. It reads what the code says, not everything it could do once running: a host library it calls, a URL that arrives in a message, a file path built at run time. That is why unreadable code refuses rather than warns. After Apply the plugin still runs with your rights; [the epic's open fork](../../epics/FIX-3167/DECISIONS.md#open-containment) is unchanged |
+| **Locks in** | The check is host code, run inside the guarded stage after the confined build, on the slot's copy (what Apply would enable, by hash). It never evaluates a module (ER-1). Its sources are the confined build's import graph and a parse of the draft's own files. The refusal is `PluginChangeRefused`, named, and the slot is left as it was. The preview answer carries the list for a draft source; the card and the Plugins screen draw it and hold the tick. No fourth skill: the epic fixes three |
+
+It comes down to who you trust to say what the code reaches: Teammates reading the code, or the model that wrote it.
+
+**What would change my mind:** a useful plugin the builder can't write without a computed import
+(then allow-list the case by name, not the pattern), or findings so routine that the tick is
+pressed unread (then the epic's containment fork, not a longer list).
+
 ## Decided, not asked
 
 - **Apply is FIX-3227's, unchanged.** The epic's "Apply carries the staged folder" is met by
@@ -115,6 +138,24 @@ read code for every source (FIX-3263), capping the text and keeping the counts.
 - **Chief of Staff** routes "change Teammates" to `teammates.plugin-builder`.
 - **The skills.** Exactly the epic's three, held by a test. `plugin-kit` carries Teammates'
   slots as a reference; a test fails when the `teammates` kit gains a slot it does not name.
+- **The reach check's parts** ([D4](#d4)). The import graph comes from the confined build:
+  `bundleEntry` returns esbuild's metafile, so every module the bundle holds and every import it
+  leaves out (Node's built-ins, host libraries) is listed with its kind. The calls come from
+  parsing each draft file after esbuild strips its types, with `acorn`, which `packages/ui`
+  already uses, mapped back to the draft's file and line. The confined build already refuses any
+  third-party package, so the parse reads every byte of code the bundle carries. The list is
+  written into the slot beside its source record, and the preview reads it back; nothing
+  rebuilds at preview.
+- **The tick is the page's.** It is attention, not authority: the operator's own browser holds
+  it, and Apply's action is unchanged. The host's part is the refusal and the list.
+- **The builder gets no check tool.** It learns a refusal from the card, as the operator does,
+  and `plugin-kit` names what is refused. A tool that runs the build from a model's turn is more
+  reach for the builder, for a faster loop nobody asked for.
+- **`plugin-review` states intent.** Its summary says what the builder meant the plugin to
+  reach. The card shows the host's list under Teammates' name, not the model's.
+- **Uploads and git, later.** The same check could read an upload's or a git plugin's sources,
+  but an upload ships a built bundle, and a minified bundle trips the obfuscation markers, so
+  there it would show, not refuse. It belongs with [FIX-3263](https://linear.app/fixpoint-labs/issue/FIX-3263), not here.
 - **The draft's owner.** The folder; persisted under its `data/`, not in git; changed by the
   builder's tools; read by the stage. Nothing exists today.
 
@@ -128,6 +169,7 @@ read code for every source (FIX-3263), capping the text and keeping the counts.
 | Check the plugin by running the start before Apply (#6297) | Evaluates code before Apply (ER-1). The supervised restart is the check |
 | The builder reads the last failed start | Not asked for. The operator says what failed |
 | Confine `pack`'s build too | Wider than this issue: FIX-3262 |
+| A manifest that declares the hosts a plugin may reach (Figma's `allowedDomains`), checked against the code | Without containment nothing enforces a declaration at run time, so it reads as a promise. The host's list of what the code names is the same information, from the code |
 
 ## Notes from review
 
@@ -153,6 +195,8 @@ Run inline (no sub-agent tool in this session).
 5. **Necessity** — earns its place: it is the epic's substance.
 6. **Ergonomics** — the operator learns no new screen and leaves no conversation: the card is the view they already know.
 7. **Concerns** — the build followed imports out of the draft; folded as the confined build.
+   A plugin that reaches the network or the machine without the operator noticing; folded as the
+   reach check ([D4](#d4)).
 
 ## How it got here
 
@@ -178,6 +222,14 @@ Run inline (no sub-agent tool in this session).
   The page's client already sends the start secret on every admin request, so the card needs no
   new carrier. The Plugins screen stays as the link. Leg a now drives the card. Epic: a dated
   note that the approve view may be hosted in a chat card
+  ([FIX-3167](../../epics/FIX-3167/DECISIONS.md#how-it-got-here)).
+
+- **The owner (2026-12-15), D4** — *"The plugin builder should also have a special check as part
+  of its process that ensures we didn't build anything that would do something dubious, like send
+  data to a 3rd party or try to do something on the local machine that isn't desired."* Added as a
+  host check at stage: code it can't read is refused; network, machine and environment reach is
+  listed on the card, each with its line, and Apply waits for a tick. Leg f and two controls added.
+  Epic: a dated note that the host's check, not `plugin-review`, is the gate
   ([FIX-3167](../../epics/FIX-3167/DECISIONS.md#how-it-got-here)).
 
 **Open: none.** The containment fork is the epic's.

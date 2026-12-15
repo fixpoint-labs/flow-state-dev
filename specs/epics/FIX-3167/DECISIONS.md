@@ -238,5 +238,12 @@ superseded, found the same rollback gap.
   view (`PluginApproval`) and the same guarded stage and Apply, each pressed by the operator with
   the start secret; "Plugin Builder's diff page" above reads as that card. The model's turn still
   stages and applies nothing ([FIX-3161 D1](../../issues/FIX-3161/DECISIONS.md#d1)).
+- **Amendment (Dec 15, the owner)** — Plugin Builder's work gets a check that it built nothing
+  dubious: *"send data to a 3rd party or try to do something on the local machine that isn't
+  desired."* Teammates' host reads the staged draft's code at stage, without evaluating it (ER-1
+  holds), refuses code it can't read, and lists the rest on the approve view for a tick before
+  Apply. That check is the gate; `plugin-review`'s summary above reads as the builder's stated
+  intent beside it. The skill set stays three. Containment stays [open](#open-containment)
+  ([FIX-3161 D4](../../issues/FIX-3161/DECISIONS.md#d4)).
 
 **Open: one** — [reviewed and reversible, or contained](#open-containment).
