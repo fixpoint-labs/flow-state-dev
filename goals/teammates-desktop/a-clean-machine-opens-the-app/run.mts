@@ -25,6 +25,8 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { startStubModel, stubAnswer, type StubCall } from "../../teammates-install/installs-and-runs-on-a-clean-machine/stub-model.mts";
 import { intentFreeEnv, runGoal } from "../../lib/index.mts";
 import type { Tell } from "../../lib/verdict.mts";
+import { goalDistArgs } from "../../../apps/teammates-desktop/scripts/packaging.mts";
+import { platformDecisions } from "../../../apps/teammates-desktop/src/platform.ts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const REPO = join(HERE, "..", "..", "..");
@@ -51,19 +53,18 @@ const LOOPBACK_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]|localhost):(\d+)\//;
 
 /**
  * The packaged app's executable: the one named, or this checkout packaged as the unpacked app, with
- * the control built in for a control run (never shipped). A control build reuses the app's staging.
+ * the control built in for a control run (never shipped). Only a control build reuses the staging.
  */
 function packagedApp(): string {
   const named = process.env.TEAMMATES_DESKTOP_APP;
   if (named !== undefined && named !== "") return named;
-  const reuse = existsSync(join(APP, "build", "bundle", "node")) ? ["--reuse-bundle"] : [];
-  execFileSync("pnpm", ["--dir", APP, "dist", "--dir", ...(CONTROL === "" ? [] : ["--control", CONTROL]), ...reuse], { stdio: "inherit" });
+  execFileSync("pnpm", ["--dir", APP, "dist", ...goalDistArgs({ control: CONTROL, staged: existsSync(join(APP, "build", "bundle", "node")) })], { stdio: "inherit" });
   return (JSON.parse(readFileSync(join(APP, "release", "app.json"), "utf8")) as { executable: string }).executable;
 }
 const EXECUTABLE = packagedApp();
 /** The packaged app's resources: Teammates and the Node it runs on. */
 const RESOURCES = process.platform === "darwin" ? join(dirname(EXECUTABLE), "..", "Resources") : join(dirname(EXECUTABLE), "resources");
-const BUNDLED_NODE = join(RESOURCES, "node", "bin", "node");
+const BUNDLED_NODE = join(RESOURCES, "node", platformDecisions().bundledNode);
 /** The scripted model: an OpenAI-compatible stub on loopback, which the app's server is pointed at. */
 const STUB = await startStubModel();
 /** `PATH` with every folder that holds a `node` left out, so no system Node can stand in for the bundled one. */
@@ -148,24 +149,20 @@ async function guarded(origin: string, name: string, secret: string | undefined)
   return { status: sent.status };
 }
 
-/** The plugins the app's admin settings view lists now, read as its operator's page reads them. */
-async function listedPlugins(origin: string): Promise<Array<{ name: string; state: string }>> {
+/** The plugins the app's admin settings view lists now, read as its operator's page reads them; or why the read failed. */
+async function listedPlugins(origin: string): Promise<Array<{ name: string; state: string }> | { failed: string }> {
   try {
-    return await readListed(origin);
-  } catch {
-    return [];
+    const sent = await fetch(`${origin}/api/flows/app-admin/views/settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId: "goal", input: {} }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!sent.ok) return { failed: `the settings view answered ${sent.status}` };
+    return ((await sent.json()) as { output?: { plugins?: Array<{ name: string; state: string }> } }).output?.plugins ?? [];
+  } catch (error) {
+    return { failed: `the settings view didn't answer: ${String(error)}` };
   }
-}
-
-async function readListed(origin: string): Promise<Array<{ name: string; state: string }>> {
-  const sent = await fetch(`${origin}/api/flows/app-admin/views/settings`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ userId: "goal", input: {} }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!sent.ok) return [];
-  return ((await sent.json()) as { output?: { plugins?: Array<{ name: string; state: string }> } }).output?.plugins ?? [];
 }
 
 /** Whether `name` is enabled in the folder's scope, in the trust record of the person whose home is `home`; its hash when it is. */
@@ -225,13 +222,15 @@ async function packLeg(failures: string[], tell: Tell, page: Page, home: string,
     let hash: string | undefined;
     for (const until = Date.now() + 60_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 500))) {
       hash = await enabledHash(home, folder, PLUGIN_NAME);
-      if ((await listedPlugins(origin)).some((plugin) => plugin.name === PLUGIN_NAME && plugin.state === "ready")) break;
+      const now = await listedPlugins(origin);
+      if (Array.isArray(now) && now.some((plugin) => plugin.name === PLUGIN_NAME && plugin.state === "ready")) break;
     }
     const listed = await listedPlugins(origin);
     if (hash !== preview.hash) failures.push(`d:enabled · after Approve the enable is ${JSON.stringify(hash)}, not the previewed ${JSON.stringify(preview.hash)}`);
     if (!existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME, "plugin.json"))) failures.push("d:enabled · the plugin's files aren't in the folder after Approve");
-    const state = listed.find((plugin) => plugin.name === PLUGIN_NAME)?.state;
-    if (state !== "ready") failures.push(`d:enabled · after the restart the server lists ${PLUGIN_NAME} as ${JSON.stringify(state)}, not ready`);
+    const state = Array.isArray(listed) ? listed.find((plugin) => plugin.name === PLUGIN_NAME)?.state : undefined;
+    if (!Array.isArray(listed)) failures.push(`d:enabled · after the restart ${listed.failed}, so nothing says ${PLUGIN_NAME} is ready`);
+    else if (state !== "ready") failures.push(`d:enabled · after the restart the server lists ${state === undefined ? `no ${PLUGIN_NAME} among ${listed.length} plugin(s)` : `${PLUGIN_NAME} as ${state}`}, not ready`);
     after = `approved: enabled at ${String(hash).slice(0, 12)}…, listed ${state} after the restart`;
   }
   return `pack: ${basename(pack)} staged as ${String(preview.name)} ${String(preview.version)} (${String(preview.hash).slice(0, 12)}…), the Plugins screen's approval at ${origin}, nothing installed before Approve; without the secret: ${refusals.map((r) => r.status).join(", ")}; ${after}`;
@@ -312,13 +311,38 @@ function executableOf(pid: number): string | undefined {
 function bundledNodeOnly(leg: string, failures: string[], appPid: number): string {
   const nodes = descendants(appPid)
     .map((pid) => ({ pid, executable: executableOf(pid) }))
-    .filter(({ executable }) => executable !== undefined && basename(executable) === "node");
+    .filter(({ executable }) => executable !== undefined && basename(executable) === basename(BUNDLED_NODE));
   const own = realPath(BUNDLED_NODE);
   const others = nodes.filter(({ executable }) => realPath(executable!) !== own);
   if (nodes.length === 0) failures.push(`${leg} a:bundled-node · no Node runs below the app`);
+  // From the server's side: the first `node` on each one's own PATH is the bundled one, so a
+  // `node` it or a child runs by name can't be the system's (macOS adds Homebrew's folders).
+  for (const { pid } of nodes) {
+    const found = firstNodeOn(pathOf(pid));
+    if (found === undefined || realPath(found) !== own) failures.push(`${leg} a:bundled-node · on process ${pid}'s PATH, node is ${found ?? "nowhere"}, not the app's own ${BUNDLED_NODE}`);
+  }
   for (const { pid, executable } of others) failures.push(`${leg} a:bundled-node · process ${pid} runs ${executable}, not the app's own ${BUNDLED_NODE}`);
   return `${nodes.length} Node processes, ${others.length === 0 ? "each the bundled one" : `${others.length} not the bundled one`}`;
 }
+
+/** Process `pid`'s own PATH: the kernel's record on Linux, `ps eww` on macOS. */
+function pathOf(pid: number): string {
+  try {
+    if (process.platform === "linux") return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").find((entry) => entry.startsWith("PATH="))?.slice(5) ?? "";
+    const line = execFileSync("ps", ["eww", "-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+    return / PATH=(\S*)/.exec(line)?.[1] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** The `node` a name lookup on `path` finds first, or `undefined`. */
+const firstNodeOn = (path: string) =>
+  path
+    .split(delimiter)
+    .filter(Boolean)
+    .map((dir) => join(dir, "node"))
+    .find((candidate) => existsSync(candidate));
 
 const realPath = (path: string) => {
   try {

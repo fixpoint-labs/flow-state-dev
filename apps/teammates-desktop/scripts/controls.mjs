@@ -8,4 +8,12 @@
  * - `leave-host`: Quit closes the window only; the app and its server keep running (fails `e:no-process`, `e:port-closed`).
  */
 // The goal: goals/teammates-desktop/a-clean-machine-opens-the-app (FIX-3156).
-export const CONTROLS = ["trust-healthz", "no-secret-header", "system-node", "leave-host"];
+/** Each control, and the signal its run must fail. */
+export const CONTROL_SIGNALS = {
+  "trust-healthz": "a:never-the-stand-in",
+  "no-secret-header": "d:preview-opened",
+  "system-node": "a:bundled-node",
+  "leave-host": "e:no-process",
+};
+
+export const CONTROLS = Object.keys(CONTROL_SIGNALS);

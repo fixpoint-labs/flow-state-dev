@@ -5,28 +5,31 @@
  *     pnpm --filter @flow-state-dev/teammates-desktop dist [--dir] [--control NAME] [--reuse-bundle]
  *
  * 1. Bundle the main process and preload (`build.mjs`, with the goal's `--control` if given).
- * 2. Stage `build/bundle/teammates`: Teammates packed from this checkout (`pack-install.mjs`, from
- *    the packages as built: `pnpm turbo run build --filter=@flow-state-dev/teammates` first) and
- *    installed from those tarballs as npm installs it, its native SQLite built for this Node, which
- *    must be the pinned Node's major (same ABI). The coding agents' own binaries are left out.
+ * 2. Stage `build/bundle/teammates`: Teammates deployed from this checkout's lockfile (`pnpm deploy
+ *    --prod`, from the packages as built: `pnpm turbo run build --filter=@flow-state-dev/teammates`
+ *    first), so its versions and integrity hashes are the lockfile's and only the install scripts
+ *    `allowBuilds` names run; each workspace package given its `publishConfig`, as packing does;
+ *    the coding agents' own binaries left out; and refused if any package's version isn't the
+ *    lockfile's. Its native SQLite is built for this Node, which must be the pinned Node's major.
  * 3. Stage `build/bundle/node`: the pinned Node release for this OS and architecture, checked
  *    against its pinned sha256 (`packaging.mts`).
  * 4. Package with electron-builder: this OS's target from the per-OS table (a DMG on macOS, the
  *    unpacked app on Linux; `--dir` for the unpacked app anywhere), both staged folders in its
  *    resources, ad-hoc signed.
  *
- * `--reuse-bundle` skips 2 and 3 (a control build reuses the app's staging). Prints, and writes to
+ * `--reuse-bundle` skips 2 and 3 (a control build reuses the app's staging); delete `build/bundle`
+ * when Teammates changes, or it packages the old one. CI always stages afresh. Prints, and writes to
  * `release/app.json`, the path of the packaged app's executable.
  */
 // FIX-3156 slice 3; Windows and Linux installers are FIX-3228.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { platformDecisions } from "../src/platform.ts";
-import { builderConfig, checkNodeArchive, isAgentBinary, NODE_RELEASE, nodeArchiveName } from "./packaging.mts";
+import { applyPublishConfig, builderConfig, checkNodeArchive, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "./packaging.mts";
 
 const { values } = parseArgs({ options: { dir: { type: "boolean" }, control: { type: "string" }, "reuse-bundle": { type: "boolean" } } });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,21 +52,32 @@ if (!values["reuse-bundle"]) {
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(bundle, { recursive: true });
 
-  step("Installing Teammates from this checkout's packed packages");
-  const packed = mkdtempSync(join(tmpdir(), "teammates-desktop-packed-"));
-  execFileSync(process.execPath, [join(repo, "packages", "teammates", "scripts", "pack-install.mjs"), packed, "--skip-build"], { stdio: "inherit" });
+  step("Installing Teammates from the lockfile");
   const teammates = join(bundle, "teammates");
-  mkdirSync(teammates);
-  writeFileSync(join(teammates, "package.json"), `${JSON.stringify({ private: true }, null, 2)}\n`);
-  const tarballs = readdirSync(join(packed, "tarballs")).map((file) => join(packed, "tarballs", file));
-  execFileSync("npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error", ...tarballs], { cwd: teammates, stdio: "inherit" });
-  rmSync(packed, { recursive: true, force: true });
-  // The coding agents' own binaries come as their SDKs' optional packages; the app carries none.
-  for (const scope of readdirSync(join(teammates, "node_modules")).filter((entry) => entry.startsWith("@"))) {
-    for (const entry of readdirSync(join(teammates, "node_modules", scope))) if (isAgentBinary(`${scope}/${entry}`)) rmSync(join(teammates, "node_modules", scope, entry), { recursive: true, force: true });
-  }
+  // better-sqlite3 has no prebuilt binary for every Node; its install script (the one allowBuilds
+  // runs) builds it with node-gyp, which pnpm doesn't carry: the copy npm ships with this Node does.
+  const gyp = join(dirname(process.execPath), "..", "lib", "node_modules", "npm", "node_modules", "node-gyp", "bin", "node-gyp.js");
+  if (!existsSync(gyp)) throw new Error(`No node-gyp beside this Node (${gyp}): package on a Node release as nodejs.org ships it.`);
+  const shims = mkdtempSync(join(tmpdir(), "teammates-desktop-gyp-"));
+  writeFileSync(join(shims, "node-gyp"), `#!/bin/sh\nexec "${process.execPath}" "${gyp}" "$@"\n`, { mode: 0o755 });
+  // The side-effects cache would hand back a native build made for whichever Node built it last.
+  execFileSync("pnpm", ["--filter", "@flow-state-dev/teammates", "deploy", "--prod", "--config.side-effects-cache=false", teammates], {
+    cwd: repo,
+    stdio: "inherit",
+    env: { ...process.env, PATH: `${shims}${delimiter}${process.env.PATH ?? ""}` },
+  });
+  rmSync(shims, { recursive: true, force: true });
+  applyPublishConfig(teammates);
+  console.log(`  left out: ${pruneAgentBinaries(teammates).join(", ") || "no coding agent binaries"}`);
+  const workspace = new Set(
+    readdirSync(join(repo, "packages"))
+      .filter((dir) => existsSync(join(repo, "packages", dir, "package.json")))
+      .map((dir) => (JSON.parse(readFileSync(join(repo, "packages", dir, "package.json"), "utf8")) as { name: string }).name),
+  );
+  const unlocked = unlockedPackages(stagedPackages(teammates), lockedPackages(readFileSync(join(repo, "pnpm-lock.yaml"), "utf8")), workspace);
+  if (unlocked.length > 0) throw new Error(`Staged at versions pnpm-lock.yaml doesn't hold: ${unlocked.join(", ")}`);
   // Source maps only help a debugger attached to the server; the app never attaches one.
-  for (const file of readdirSync(teammates, { recursive: true, encoding: "utf8" })) if (file.endsWith(".map")) rmSync(join(teammates, file));
+  for (const file of readdirSync(teammates, { recursive: true, encoding: "utf8" })) if (file.endsWith(".map")) rmSync(join(teammates, file), { force: true });
 
   const name = nodeArchiveName(platform, arch);
   step(`Bundling ${name}`);
@@ -85,15 +99,15 @@ if (!values["reuse-bundle"]) {
   rmSync(unpacked, { recursive: true, force: true });
 
   step("Checking the staging: the bundled Node runs the bundled Teammates");
-  const command = join(teammates, "node_modules", "@flow-state-dev", "teammates", "bin", "teammates.mjs");
+  const command = join(teammates, "bin", "teammates.mjs");
   console.log(`  ${execFileSync(join(bundle, "node", decisions.bundledNode), [command, "--version"], { encoding: "utf8" }).trim()}`);
 }
 
-const version = (JSON.parse(readFileSync(join(bundle, "teammates", "node_modules", "@flow-state-dev", "teammates", "package.json"), "utf8")) as { version: string }).version;
+const version = (JSON.parse(readFileSync(join(bundle, "teammates", "package.json"), "utf8")) as { version: string }).version;
 step(`Packaging Teammates ${version} for ${platform}-${arch} (${target})`);
 rmSync(join(root, "release"), { recursive: true, force: true });
 const { build, Platform, Arch } = await import("electron-builder");
-await build({ projectDir: root, targets: Platform.current().createTarget([target], Arch[arch as keyof typeof Arch]), config: builderConfig({ version }) as never });
+await build({ projectDir: root, targets: Platform.current().createTarget([target], Arch[arch as keyof typeof Arch]), config: builderConfig({ version }) });
 
 const release = join(root, "release");
 const unpackedDir = readdirSync(release).find((entry) => /^(mac|linux)/.test(entry) && !entry.endsWith(".yml"));

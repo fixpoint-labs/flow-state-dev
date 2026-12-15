@@ -1,11 +1,11 @@
 /**
  * What runs the server: which Node, and which `teammates` command. The packaged app runs the Node
  * packaged with it (`resources/node`, pinned and checked when it is packaged) and the Teammates
- * installed beside it (`resources/teammates`), never the system's: a person with no Node has one,
+ * deployed beside it (`resources/teammates`, the package itself at its root), never the system's: a person with no Node has one,
  * and its native SQLite build matches it. A checkout runs its own command on the developer's Node.
  */
 // FIX-3156 slice 3.
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { PlatformDecisions } from "./platform.ts";
 
 /** The `teammates` command, as npm installs it under `root`. */
@@ -28,6 +28,16 @@ export function serverCommand(at: {
   if (!at.packaged) return { node: at.env.TEAMMATES_DESKTOP_NODE ?? "node", command: commandIn(at.appRoot) };
   return {
     node: at.control === "system-node" ? "node" : join(at.resources, "node", at.decisions.bundledNode),
-    command: commandIn(join(at.resources, "teammates")),
+    command: join(at.resources, "teammates", "bin", "teammates.mjs"),
   };
+}
+
+/**
+ * The folders the server's `PATH` starts with: the packaged app's own Node's, so any `node` the
+ * server or a child runs by name is that one, wherever the OS's tool folders (Homebrew's, on
+ * macOS) hold another. None outside a package, or when `node` is itself the `PATH`'s (the goal's
+ * system-node control).
+ */
+export function nodeFirstOnPath(run: { readonly node: string }, packaged: boolean): string[] {
+  return packaged && isAbsolute(run.node) ? [dirname(run.node)] : [];
 }

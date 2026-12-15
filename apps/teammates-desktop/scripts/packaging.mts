@@ -4,7 +4,10 @@
  */
 // FIX-3156 slice 3; Windows and Linux installers are FIX-3228.
 import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, join, sep } from "node:path";
 import { PLUGIN_PACK_EXTENSION } from "@flow-state-dev/app/host";
+import type { Configuration } from "electron-builder";
 
 /** A pinned Node release: its version, its ABI (`process.versions.modules`), and each archive's sha256 by `<os>-<arch>`. */
 export interface NodeRelease {
@@ -37,6 +40,17 @@ export function checkNodeArchive(bytes: Uint8Array, os: string, arch: string, re
   if (pinned === undefined) throw new Error(`There is no pinned Node for ${os}-${arch}.`);
   const sha = createHash("sha256").update(bytes).digest("hex");
   if (sha !== pinned) throw new Error(`${nodeArchiveName(os, arch, release)} doesn't match the pinned sha256 (${sha}, not ${pinned}).`);
+}
+
+/**
+ * The `dist` arguments the desktop goal packages with: the unpacked app, and a control's build.
+ * Only a control build reuses the staging (`staged`: `build/bundle` holds it), made afresh for the
+ * app earlier in the same run; the app itself is always staged afresh, so a check never passes on
+ * a stale Teammates.
+ */
+export function goalDistArgs(at: { readonly control: string; readonly staged: boolean }): string[] {
+  if (at.control === "") return ["--dir"];
+  return ["--dir", "--control", at.control, ...(at.staged ? ["--reuse-bundle"] : [])];
 }
 
 /**
@@ -74,5 +88,117 @@ export function builderConfig(options: { readonly version?: string } = {}) {
     },
     dmg: { artifactName: "Teammates-${version}-${arch}.${ext}" },
     linux: { executableName: "teammates" },
+  } satisfies Configuration;
+}
+
+/** A package staged on disk: its name and version, from its own package.json. */
+export interface StagedPackage {
+  readonly name: string;
+  readonly version: string;
+}
+
+/** Every `name@version` in a pnpm lockfile's `packages:` section (its `snapshots:` are the same packages, resolved). */
+export function lockedPackages(lockText: string): Set<string> {
+  const locked = new Set<string>();
+  let inPackages = false;
+  for (const line of lockText.split("\n")) {
+    if (/^\S/.test(line)) inPackages = line.startsWith("packages:");
+    if (!inPackages) continue;
+    const key = /^ {2}'?((?:@[^/\s']+\/)?[^@\s'(]+)@([^\s'(:]+)/.exec(line);
+    if (key !== null) locked.add(`${key[1]}@${key[2]}`);
+  }
+  return locked;
+}
+
+/**
+ * Every package installed under `root`'s `node_modules`, read from the folders themselves: npm's
+ * nested layout and pnpm's `.pnpm` store alike. A link is the folder it points to, read once there.
+ */
+export function stagedPackages(root: string): StagedPackage[] {
+  const found: StagedPackage[] = [];
+  const atPackage = (dir: string) => {
+    const file = join(dir, "package.json");
+    if (!existsSync(file)) return;
+    const { name, version } = JSON.parse(readFileSync(file, "utf8")) as { name?: string; version?: string };
+    if (name !== undefined && version !== undefined) found.push({ name, version });
+    if (existsSync(join(dir, "node_modules"))) inModules(join(dir, "node_modules"));
   };
+  const inModules = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.name === ".pnpm") {
+        for (const stored of readdirSync(path, { withFileTypes: true })) if (stored.isDirectory() && stored.name !== "node_modules") inModules(join(path, stored.name, "node_modules"));
+      } else if (entry.isDirectory() && entry.name.startsWith("@")) {
+        for (const scoped of readdirSync(path, { withFileTypes: true })) if (scoped.isDirectory()) atPackage(join(path, scoped.name));
+      } else if (entry.isDirectory() && !entry.name.startsWith(".")) atPackage(path);
+    }
+  };
+  if (existsSync(join(root, "node_modules"))) inModules(join(root, "node_modules"));
+  return found;
+}
+
+/** The staged packages at a version `locked` doesn't hold, as `name@version`; `workspace` packages are this repository's own. */
+export function unlockedPackages(staged: readonly StagedPackage[], locked: ReadonlySet<string>, workspace: ReadonlySet<string>): string[] {
+  return [...new Set(staged.filter(({ name, version }) => !workspace.has(name) && !locked.has(`${name}@${version}`)).map(({ name, version }) => `${name}@${version}`))];
+}
+
+/**
+ * Remove the coding agents' own binaries from a pnpm tree under `root`: each link named for one
+ * ({@link isAgentBinary}, the name its SDK depends on it by) and the store folder it points to.
+ * Answers the names removed.
+ */
+export function pruneAgentBinaries(root: string): string[] {
+  const links: Array<{ path: string; name: string }> = [];
+  const visit = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const name = basename(dir).startsWith("@") ? `${basename(dir)}/${entry.name}` : entry.name;
+      if (entry.isSymbolicLink()) {
+        if (isAgentBinary(name)) links.push({ path: join(dir, entry.name), name });
+      } else if (entry.isDirectory()) visit(join(dir, entry.name));
+    }
+  };
+  visit(root);
+  const store = `${sep}node_modules${sep}.pnpm${sep}`;
+  for (const { path } of links) {
+    let target: string | undefined;
+    try {
+      target = realpathSync(path);
+    } catch {
+      target = undefined; // Its folder went with an earlier link.
+    }
+    unlinkSync(path);
+    if (target === undefined || !target.includes(store)) continue;
+    const at = target.indexOf(store) + store.length;
+    const end = target.indexOf(sep, at);
+    rmSync(end === -1 ? target : target.slice(0, end), { recursive: true, force: true });
+  }
+  return [...new Set(links.map(({ name }) => name))].sort();
+}
+
+/**
+ * Give the root package and each workspace package staged under `root` its `publishConfig`
+ * fields, as packing does: `pnpm deploy` copies a workspace package with its development
+ * `exports`. Answers how many it changed.
+ */
+export function applyPublishConfig(root: string): number {
+  const dirs = [root];
+  const store = join(root, "node_modules", ".pnpm");
+  if (existsSync(store)) {
+    for (const entry of readdirSync(store)) {
+      if (!entry.startsWith("@flow-state-dev+")) continue;
+      const scope = join(store, entry, "node_modules", "@flow-state-dev");
+      if (!existsSync(scope)) continue;
+      for (const name of readdirSync(scope)) if (!lstatSync(join(scope, name)).isSymbolicLink()) dirs.push(join(scope, name));
+    }
+  }
+  let changed = 0;
+  for (const dir of dirs) {
+    const file = join(dir, "package.json");
+    const manifest = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown> & { publishConfig?: Record<string, unknown> };
+    if (manifest.publishConfig === undefined) continue;
+    const { access: _access, registry: _registry, tag: _tag, provenance: _provenance, ...fields } = manifest.publishConfig;
+    writeFileSync(file, `${JSON.stringify({ ...manifest, ...fields }, null, 2)}\n`);
+    changed++;
+  }
+  return changed;
 }
