@@ -20,10 +20,10 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { _electron, type ElectronApplication, type Page } from "playwright";
 import { readEnables, resolveTrust } from "@flow-state-dev/app/host";
-import { createClient } from "@flow-state-dev/client";
-import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { startStubModel, stubAnswer, type StubCall } from "../../teammates-install/installs-and-runs-on-a-clean-machine/stub-model.mts";
 import { intentFreeEnv, runGoal } from "../../lib/index.mts";
+import { ask } from "../../lib/teammates-turn.mts";
 import type { Tell } from "../../lib/verdict.mts";
 import { goalDistArgs } from "../../../apps/teammates-desktop/scripts/packaging.mts";
 import { platformDecisions } from "../../../apps/teammates-desktop/src/platform.ts";
@@ -368,15 +368,14 @@ function associated(failures: string[]): string {
  */
 async function turnLeg(failures: string[], origin: string): Promise<string> {
   const before = STUB.calls.length;
-  const fsd = createClient({ userId: USER, baseUrl: origin });
-  const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: LEAD });
-  const sent = await fsd.flow(session.flowId ?? session.flowKind).send("respond", { message: "Say hello." }, { sessionId: session.id });
-  await sent.wait();
-  const page = (await fsd.sessions.state(session.id, { includeItems: true, limit: 500 })) as { items?: { type: string; role?: string; content?: { text?: string }[] }[] };
-  const reply = (page.items ?? [])
-    .filter((item) => item.type === "message" && item.role === "assistant")
-    .map((item) => (item.content ?? []).map((part) => part.text ?? "").join(""))
-    .join("\n");
+  let reply: string;
+  try {
+    reply = await ask(origin, "Say hello.", { userId: USER, worker: LEAD });
+  } catch (error) {
+    failures.push(`c:answered · ${errorText(error)}`);
+    return "turn: no answer";
+  }
+  // Only this turn's reply, and only the calls made since it started.
   const calls: StubCall[] = STUB.calls.slice(before);
   if (calls.length === 0) failures.push("c:answered · the turn made no call to the scripted model");
   else if (!reply.includes(stubAnswer(calls[0]!.model))) failures.push(`c:answered · the lead's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);

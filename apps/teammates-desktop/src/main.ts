@@ -236,14 +236,7 @@ function openPack(path: string): void {
  */
 function sendPacks(): void {
   const target = window;
-  if (packs.length === 0 || target === undefined || pageOrigin === undefined || target.webContents.isLoading()) return;
-  let origin: string | undefined;
-  try {
-    origin = new URL(target.webContents.getURL()).origin;
-  } catch {
-    origin = undefined;
-  }
-  if (origin !== pageOrigin) return;
+  if (packs.length === 0 || target === undefined || target.webContents.isLoading() || reportedPageOrigin(target) === undefined) return;
   for (const path of packs.splice(0)) {
     const name = packName(path);
     try {
@@ -332,16 +325,19 @@ function registerShell(): void {
 /** The menu's Plugins: the reported page, at Settings' Plugins section. Nothing while no page is up. */
 function openPlugins(): void {
   const target = window;
-  if (target === undefined || pageOrigin === undefined) return;
-  let href: string;
-  try {
-    href = target.webContents.getURL();
-    if (new URL(href).origin !== pageOrigin) return;
-  } catch {
-    return;
-  }
+  if (target === undefined || reportedPageOrigin(target) === undefined) return;
   showWindow();
-  void target.loadURL(pluginsAddress(href));
+  void target.loadURL(pluginsAddress(target.webContents.getURL()));
+}
+
+/** The reported page's origin while `target` shows that page; `undefined` on any other page, or before one is reported. */
+function reportedPageOrigin(target: BrowserWindow): string | undefined {
+  if (pageOrigin === undefined) return undefined;
+  try {
+    return new URL(target.webContents.getURL()).origin === pageOrigin ? pageOrigin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The menu's Restart: the app's own restart, asked of the server the window shows. Nothing while none is up. */

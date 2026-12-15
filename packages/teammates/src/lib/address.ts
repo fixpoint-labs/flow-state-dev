@@ -54,19 +54,18 @@ export function writeAddress(address: Address, how: AddressWrite): void {
 
 const PLUGINS = "plugins";
 
-/** Whether the address requests the Plugins section open at the staged preview. Pure: a state initializer can read it. */
-export function pluginPreviewRequested(): boolean {
-  return new URLSearchParams(window.location.search).get(PLUGINS) === "preview";
-}
-
-/** Whether the address requests the Plugins section, opened or at the staged preview. Pure, as {@link pluginPreviewRequested}. */
-export function pluginsRequested(): boolean {
+/**
+ * What the address requests of the Plugins section, read once: `open` (the desktop's Plugins menu:
+ * bring it into view), `preview` (open it at the staged preview), or `undefined`. Pure: a state
+ * initializer can read it.
+ */
+export function pluginsRequest(): "open" | "preview" | undefined {
   const asked = new URLSearchParams(window.location.search).get(PLUGINS);
-  return asked === "open" || asked === "preview";
+  return asked === "open" || asked === "preview" ? asked : undefined;
 }
 
 /** Take the Plugins request off the address, so a reload doesn't preview or scroll again. */
-export function clearPluginPreviewRequest(): void {
+export function clearPluginsRequest(): void {
   const url = new URL(window.location.href);
   if (!url.searchParams.has(PLUGINS)) return;
   url.searchParams.delete(PLUGINS);
