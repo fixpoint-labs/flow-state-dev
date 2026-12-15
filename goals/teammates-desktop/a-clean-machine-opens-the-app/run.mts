@@ -28,8 +28,6 @@ const STAND_IN_MARK = "stand-in-not-teammates";
 /** The plugin leg d opens: `plugins/pack-and-add`'s fixture, packed by the command, and what its `plugin.json` says it is. */
 const PLUGIN_FIXTURE = join(REPO, "goals", "plugins", "pack-and-add", "fixture", "plugin");
 const { name: PLUGIN_NAME, version: PLUGIN_VERSION } = JSON.parse(readFileSync(join(PLUGIN_FIXTURE, "plugin.json"), "utf8")) as { name: string; version: string };
-/** Where the window opens a staged pack: the Plugins screen's preview, which asks the person. */
-const PLUGINS_PREVIEW = "/?screen=settings&plugins=preview";
 /** The header the guarded admin actions read the start secret from. */
 const START_SECRET_HEADER = "x-fsd-start-secret";
 /** Signal e's bound: everything the app started has exited, and the port refuses, within this. */
@@ -112,18 +110,55 @@ async function guarded(origin: string, name: string, secret: string | undefined)
   return { status: sent.status };
 }
 
+/** The plugins the app's admin settings view lists now, read as its operator's page reads them. */
+async function listedPlugins(origin: string): Promise<Array<{ name: string; state: string }>> {
+  try {
+    return await readListed(origin);
+  } catch {
+    return [];
+  }
+}
+
+async function readListed(origin: string): Promise<Array<{ name: string; state: string }>> {
+  const sent = await fetch(`${origin}/api/flows/app-admin/views/settings`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ userId: "goal", input: {} }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!sent.ok) return [];
+  return ((await sent.json()) as { output?: { plugins?: Array<{ name: string; state: string }> } }).output?.plugins ?? [];
+}
+
+/** Whether `name` is enabled in the folder's scope, in the trust record of the person whose home is `home`; its hash when it is. */
+async function enabledHash(home: string, folder: string, name: string): Promise<string | undefined> {
+  const own = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    return (await readEnables(join(folder, ".flow-state")))[name]?.hash;
+  } finally {
+    process.env.HOME = own;
+  }
+}
+
 /**
  * Leg d: a pack opened with the running app. The page sends it to the upload route, and the window
- * ends on the Plugins screen's preview at the reported origin. What is staged is that pack, read
- * back as the operator's own scripts can (the secret in the folder's data); nothing is installed or
- * enabled before Approve. And the same read without the secret, or with a wrong one, is refused.
+ * opens the Plugins screen's preview at the reported origin, behind its one Approve. What is staged
+ * is that pack, read back as the operator's own scripts can (the secret in the folder's data), and
+ * nothing is installed or enabled before Approve; the same read without the secret, or with a wrong
+ * one, is refused. Then the person approves: after the restart the plugin is installed, enabled at
+ * the hash the preview showed, and the new server lists it ready.
  */
 async function packLeg(failures: string[], tell: Tell, page: Page, home: string, folder: string, origin: string, pack: string): Promise<string> {
   await openWithApp(home, pack);
-  try {
-    await page.waitForURL(`${origin}${PLUGINS_PREVIEW}`, { timeout: 60_000 });
-  } catch {
-    failures.push(`d:preview-opened · the window is on ${page.url()}, not ${origin}${PLUGINS_PREVIEW}${(await page.locator('[aria-label="Plugin not installed"]').textContent().catch(() => null)) ?? ""}`);
+  const approval = page.locator("[data-plugin-approval]");
+  const shown = await approval.waitFor({ state: "visible", timeout: 60_000 }).then(() => true, () => false);
+  if (!shown) {
+    const refusal = (await page.locator('[aria-label="Plugin not installed"]').textContent().catch(() => null)) ?? "no refusal shown";
+    failures.push(`d:preview-opened · no approval on ${page.url()} (${refusal})`);
+  } else {
+    if (new URL(page.url()).origin !== origin) failures.push(`d:preview-opened · the approval is on ${page.url()}, not the reported ${origin}`);
+    if (!((await approval.textContent()) ?? "").includes(PLUGIN_NAME)) failures.push(`d:preview-opened · the approval doesn't name ${PLUGIN_NAME}`);
   }
   const secret = readFileSync(join(folder, ".flow-state", "data", "teammates", "start-secret"), "utf8").trim();
   const staged = await guarded(origin, "previewPlugin", secret);
@@ -131,17 +166,34 @@ async function packLeg(failures: string[], tell: Tell, page: Page, home: string,
   if (preview.ok !== true || preview.name !== PLUGIN_NAME || preview.version !== PLUGIN_VERSION) failures.push(`d:staged · the preview is ${JSON.stringify(preview).slice(0, 300)}, not ${PLUGIN_NAME} ${PLUGIN_VERSION}`);
   if (preview.source !== basename(pack)) failures.push(`d:staged · its source is ${JSON.stringify(preview.source)}, not the pack ${basename(pack)}`);
   if (existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME))) failures.push("d:not-applied · the plugin was installed before anyone approved it");
-  const own = process.env.HOME;
-  process.env.HOME = home;
-  try {
-    if (Object.hasOwn(await readEnables(join(folder, ".flow-state")), PLUGIN_NAME)) failures.push("d:not-applied · the plugin is enabled before anyone approved it");
-  } finally {
-    process.env.HOME = own;
-  }
+  if ((await enabledHash(home, folder, PLUGIN_NAME)) !== undefined) failures.push("d:not-applied · the plugin is enabled before anyone approved it");
   // The control: the server refuses the same read from a script that lacks the secret.
   const refusals = tell.over("d · requests without the secret", [await guarded(origin, "previewPlugin", undefined), await guarded(origin, "previewPlugin", "not-the-secret")]);
   for (const refused of refusals) if (refused.status !== 401) failures.push(`d:secret-required · a request without the start secret answered ${refused.status}, not 401`);
-  return `pack: ${basename(pack)} staged as ${String(preview.name)} ${String(preview.version)} (${String(preview.hash).slice(0, 12)}…), window on ${PLUGINS_PREVIEW}, nothing installed; without the secret: ${refusals.map((r) => r.status).join(", ")}`;
+  let after = "not approved";
+  if (shown) {
+    // The person approves; the screen applies and restarts, and the window comes back on the new server.
+    await approval.locator("[data-approve]").click();
+    let hash: string | undefined;
+    for (const until = Date.now() + 180_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 500))) {
+      hash = await enabledHash(home, folder, PLUGIN_NAME);
+      const listed = hash === undefined ? [] : await listedPlugins(origin);
+      if (listed.some((plugin) => plugin.name === PLUGIN_NAME && plugin.state === "ready")) break;
+    }
+    const listed = await listedPlugins(origin);
+    if (hash !== preview.hash) failures.push(`d:enabled · after Approve the enable is ${JSON.stringify(hash)}, not the previewed ${JSON.stringify(preview.hash)}`);
+    if (!existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME, "plugin.json"))) failures.push("d:enabled · the plugin's files aren't in the folder after Approve");
+    const state = listed.find((plugin) => plugin.name === PLUGIN_NAME)?.state;
+    if (state !== "ready") failures.push(`d:enabled · after the restart the server lists ${PLUGIN_NAME} as ${JSON.stringify(state)}, not ready`);
+    // The window leaves for its status page while the server restarts, and comes back on the next `ready`.
+    const back = await page
+      .waitForURL((url) => url.origin === origin, { timeout: 60_000 })
+      .then(() => page.waitForFunction(() => document.querySelector("#root")?.childElementCount !== 0, undefined, { timeout: 60_000 }))
+      .then(() => true, () => false);
+    if (!back) failures.push(`d:enabled · after the restart the window is on ${page.url()}, not Teammates at the reported ${origin}`);
+    after = `approved: enabled at ${String(hash).slice(0, 12)}…, listed ${state} after the restart`;
+  }
+  return `pack: ${basename(pack)} staged as ${String(preview.name)} ${String(preview.version)} (${String(preview.hash).slice(0, 12)}…), the Plugins screen's approval at ${origin}, nothing installed before Approve; without the secret: ${refusals.map((r) => r.status).join(", ")}; ${after}`;
 }
 
 /** The first run, as a person does it: the folder offered (or `pick`), Continue, then Trust. */

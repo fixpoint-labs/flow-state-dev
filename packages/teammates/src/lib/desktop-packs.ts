@@ -11,18 +11,16 @@ import { errorText } from "@flow-state-dev/core/helpers";
 /** The Plugins screen's preview of what is staged: it previews it itself and puts it behind its one Approve. */
 export const PLUGINS_PREVIEW_ADDRESS = "/?screen=settings&plugins=preview";
 
-/** Where a staged pack goes next, or why it stops. */
-export type StagedPack = { readonly kind: "preview"; readonly address: string } | { readonly kind: "refused"; readonly reason: string };
-
-/** What staging a pack uses: the page's connection, and the guarded `previewPlugin` action. */
-export interface StageIo {
-  readonly basePath?: string;
-  readonly fetcher: (input: string, init?: RequestInit) => Promise<Response>;
-  readonly preview: () => Promise<PreviewAnswer>;
-}
-
-/** Send pack `name`'s `bytes` to the upload route, then preview what was staged. Never throws. */
-export async function stageOpenedPack(io: StageIo, name: string, bytes: Uint8Array): Promise<StagedPack> {
+/**
+ * Send pack `name`'s `bytes` to the upload route over the page's connection (`basePath`, `fetcher`),
+ * then preview what was staged with the guarded `previewPlugin` action. Answers where the page goes
+ * next (`preview`, with the address) or why it stops (`refused`, with the reason). Never throws.
+ */
+export async function stageOpenedPack(
+  io: { readonly basePath?: string; readonly fetcher: (input: string, init?: RequestInit) => Promise<Response>; readonly preview: () => Promise<PreviewAnswer> },
+  name: string,
+  bytes: Uint8Array,
+) {
   let response: Response;
   try {
     response = await io.fetcher(`${(io.basePath ?? "").replace(/\/+$/, "")}${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(name)}`, {
@@ -31,17 +29,20 @@ export async function stageOpenedPack(io: StageIo, name: string, bytes: Uint8Arr
       body: bytes as BodyInit,
     });
   } catch (error) {
-    return { kind: "refused", reason: `Teammates couldn't send ${name}: ${errorText(error)}` };
+    return refused(`Teammates couldn't send ${name}: ${errorText(error)}`);
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => undefined)) as { message?: unknown } | undefined;
-    return { kind: "refused", reason: typeof body?.message === "string" ? body.message : `${name} wasn't taken (${response.status}).` };
+    return refused(typeof body?.message === "string" ? body.message : `${name} wasn't taken (${response.status}).`);
   }
   let preview: PreviewAnswer;
   try {
     preview = await io.preview();
   } catch (error) {
-    return { kind: "refused", reason: errorText(error) };
+    return refused(errorText(error));
   }
-  return preview.ok ? { kind: "preview", address: PLUGINS_PREVIEW_ADDRESS } : { kind: "refused", reason: preview.reason };
+  return preview.ok ? { kind: "preview" as const, address: PLUGINS_PREVIEW_ADDRESS } : refused(preview.reason);
 }
+
+/** A staged pack that stops here, and why. */
+const refused = (reason: string) => ({ kind: "refused" as const, reason });

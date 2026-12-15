@@ -203,7 +203,17 @@ export async function startServer(
     });
   });
   if (trustHealthz) {
-    void healthy(port, () => !exited).then(() => set({ status: "ready", url: `http://127.0.0.1:${port}/`, origin: `http://127.0.0.1:${port}` }));
+    // The control trusts the port it picked; it still takes the start secret `ready` carries, so it
+    // fails only what it names (the page it loads), not the plugin leg.
+    let secret: string | undefined;
+    const page = { status: "ready" as const, url: `http://127.0.0.1:${port}/`, origin: `http://127.0.0.1:${port}` };
+    child.on("message", (message) => {
+      const event = eventOf(message);
+      if (event?.event !== "ready" || exited) return;
+      secret = event.startSecret;
+      if (state.status === "ready") set(page, secret);
+    });
+    void healthy(port, () => !exited).then(() => set(page, secret));
   } else {
     child.on("message", (message) => {
       const event = eventOf(message);
