@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
@@ -465,17 +465,35 @@ function PanelPlace({ drawer, drawerRef, onDismiss, children }: { drawer: boolea
     <div
       className="fixed inset-0 z-30"
       onKeyDown={(event) => {
+        if (event.key === "Tab") return holdTab(event);
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.stopPropagation();
         onDismiss();
       }}
     >
       <div aria-hidden data-panel-backdrop onClick={onDismiss} className="absolute inset-0 bg-black/50" />
-      <div ref={drawerRef} tabIndex={-1} data-panel-drawer className="absolute inset-y-0 right-0 w-[min(22rem,100%)] shadow-2xl outline-none">
+      {/* A dialog while it covers the conversation: the page's keys (`/`, Alt+arrows) leave it be, and Tab stays in it. */}
+      <div ref={drawerRef} role="dialog" aria-modal="true" aria-label="Panel" tabIndex={-1} data-panel-drawer className="absolute inset-y-0 right-0 w-[min(22rem,100%)] shadow-2xl outline-none">
         {children}
       </div>
     </div>
   );
+}
+
+/** Tab past either end of an open drawer comes round to its other end, so the covered page can't take the cursor. */
+function holdTab(event: KeyboardEvent<HTMLElement>) {
+  const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, textarea, select, [tabindex="0"]')];
+  const first = stops[0];
+  const last = stops.at(-1);
+  if (first === undefined || last === undefined) return;
+  const at = document.activeElement;
+  if (event.shiftKey && (at === first || !event.currentTarget.contains(at) || at === event.currentTarget.querySelector("[data-panel-drawer]"))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && at === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 /** The screen an address names, when it is one the page has. */

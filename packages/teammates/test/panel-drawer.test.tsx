@@ -78,6 +78,32 @@ describe("the teammate's panel on a narrow window", () => {
     expect(panel()).toBeNull();
   });
 
+  it("holds the cursor while open: the page's `/` leaves it be, and Tab past its last stop comes round to its first", async () => {
+    fakeWindow(true);
+    renderApp();
+    await waitFor(() => expect(opener()).not.toBeNull());
+    await screen.findByLabelText(/^Message /);
+    fireEvent.click(opener()!);
+    const drawer = document.querySelector<HTMLElement>("[data-panel-drawer]")!;
+    await waitFor(() => expect(document.activeElement).toBe(drawer));
+
+    // `/` puts the cursor in the composer from the page, never from under a drawer that covers it.
+    fireEvent.keyDown(drawer, { key: "/" });
+    // The composer takes the cursor a frame later, when it does.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(drawer.contains(document.activeElement)).toBe(true);
+
+    const stops = [...drawer.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]')];
+    stops.at(-1)!.focus();
+    fireEvent.keyDown(stops.at(-1)!, { key: "Tab" });
+    expect(document.activeElement).toBe(stops[0]);
+    fireEvent.keyDown(stops[0]!, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(stops.at(-1));
+    // Escape still closes it from anywhere inside.
+    fireEvent.keyDown(stops.at(-1)!, { key: "Escape" });
+    expect(panel()).toBeNull();
+  });
+
   it("closes on a task picked in it, so the task's sheet is what shows, centred over the conversation", async () => {
     fakeWindow(true);
     const LEAD = "teammates.chief-of-staff";
