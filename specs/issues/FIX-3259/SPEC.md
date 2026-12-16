@@ -39,10 +39,10 @@ The check reads the browser and the disk. Only a real tool read can put the draw
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/a-first-time-user-runs-the-demo/` · scripted model · a real browser · run by the implementer, and in a new CI job (pages built, Chromium) · verdict in the implementation PR |
-| **Signal** | `1` Chief of Staff shows Researcher's answer with the date. `2` Researcher's conversation shows the message and answer. `3` one Writer task ends *Done*; its draft with the date reaches Chief of Staff. `4` after a reload, all of it again. `5` the *Demo* label is on screen. `6` with a bogus provider key set, a recording `gh` shim on `PATH` and a temp `HOME`: the shim is never called and `HOME/.flow-state` is unchanged. `7` the real `teammates demo` reaches `1` within five minutes of launch |
+| **Signal** | `1` Chief of Staff shows Researcher's answer with the date. `2` Researcher's conversation shows the message and answer. `3` one Writer task ends *Done*; its draft with the date reaches Chief of Staff. `4` after a reload, all of it again. `5` the *Demo* label is on screen. `6` with a bogus provider key set, a recording `gh` shim on `PATH`, and a temp `HOME` whose `.flow-state` holds a personal worker: the shim is never called, that worker is not on the demo's roster, and `HOME/.flow-state` is unchanged. `7` the real `teammates demo` reaches `1` within five minutes of launch |
 | **Input** | The demo's own sample. The demo prints its folder; the check redraws the README's date there before the first ask. Another date or product name must pass too |
 | **Anti-game** | Read the browser and the disk, never server state or the script |
-| **Control that must fail** | `GOAL_CONTROL=no-script` (real resolver, no key): `1` to `4` FAIL. `GOAL_CONTROL=read-host` (the user's `HOME` passed through): `6` FAILS. `main` has no `demo`, so `7` fails |
+| **Control that must fail** | `GOAL_CONTROL=no-script` (real resolver, no key): `1` to `4` FAIL. `GOAL_CONTROL=read-host` (the temp `HOME` passed through to the server): `6` FAILS on the personal worker showing on the roster. `main` has no `demo`, so `7` fails |
 
 "Prepared checkout" means `pnpm install` and the pages built; the five minutes start at launch.
 
