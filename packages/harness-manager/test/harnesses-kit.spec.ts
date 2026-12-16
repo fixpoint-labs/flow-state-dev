@@ -11,14 +11,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { handler } from "@flow-state-dev/core";
+import { defineFlow, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { messageReceivedEntry, workerConfigSchema, workerFlow, workerMessagesResources, type WorkerInstallation } from "@flow-state-dev/workforce";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "../src/scripted-harness";
-import { codingDrainBudgetMs, harnesses } from "../src/kit";
+import { codingDrainBudgetMs, harnesses, type HarnessesInHand } from "../src/kit";
 import { z } from "zod";
 import { workforceFolders } from "./fixtures";
 
@@ -220,6 +221,56 @@ describe("the harness kit", () => {
 });
 
 // FIX-2794.
+/** A worker flow that does nothing: what a test of the `workerFlows` slot needs to install. */
+function idleWorkerFlow(installation: WorkerInstallation) {
+  const door = handler({
+    name: "reviewer-door",
+    inputSchema: z.object({ message: z.string() }),
+    outputSchema: z.object({ reply: z.string() }),
+    execute: () => ({ reply: "ok" }),
+  });
+  return defineFlow({
+    kind: "reviewer",
+    cardinality: "collection",
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources, ...workerMessagesResources },
+    actions: { respond: { block: door, userMessage: (input: { message: string }) => input.message } },
+    internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "reviewer", hears: "task-sessions" }) } },
+  } as never);
+}
+
+describe("the harness kit's workerFlows slot", () => {
+  // A worker flow that runs a harness itself (a reviewer that reads another task's folder) can't
+  // reach the `harnesses` slot, which only this kit sees: the entry is built with them in hand.
+  it("builds each entry with the app's harnesses and their readiness, and serves it beside the coder", async () => {
+    let inHand: HarnessesInHand | undefined;
+    const state = start([harnesses({ workspace }), workforce()], {
+      [harnesses.slots.harnesses]: [harness("codex", true), harness("cursor", false)],
+      [harnesses.slots.workerFlows]: {
+        reviewer: (given: HarnessesInHand) => {
+          inHand = given;
+          return workerFlow(idleWorkerFlow);
+        },
+      },
+    }, tree(TEAM));
+    await state.ready();
+    expect([...state.meta.flowKeys].sort()).toEqual(["agent", "coder", "harnesses", "reviewer", "workforce-roster"]);
+    expect(Object.keys(inHand!.harnesses)).toEqual(["codex", "cursor"]);
+    expect(await inHand!.refusal("codex")).toBeUndefined();
+    expect(await inHand!.refusal("cursor")).toContain("cursor is signed out");
+  });
+
+  it("refuses an entry named for the kit's own coding flow, which it would replace", () => {
+    expect(() =>
+      start([harnesses({ workspace }), workforce()], {
+        [harnesses.slots.harnesses]: [harness("codex", true)],
+        [harnesses.slots.workerFlows]: { coder: () => workerFlow(idleWorkerFlow) },
+      }, tree(TEAM)),
+    ).toThrow('named "coder"');
+  });
+});
+
 describe("the harness kit's cap on run time", () => {
   it("takes runTimeoutMs: 0, which turns the cap off", async () => {
     const directory = tree(TEAM);

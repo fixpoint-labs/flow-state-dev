@@ -193,7 +193,7 @@ async function bootBuiltPluginUi(): Promise<BuiltPluginUi> {
         autoReview: true,
         preferredHarnesses: ["codex", "claude-code", "cursor"],
         defaultAspects: ["Security", "Code Quality", "Anti-Bloat", "Over Engineering"],
-        reviewModel: "preset/fast",
+        reviewModel: "openai/gpt-6-luna",
         codeFileExtensions: [".ts", ".tsx"],
       }),
       seedFlow,
@@ -314,7 +314,7 @@ describe("examples/plugins/code-reviewer: built browser UI fills against real co
         codedHarness: "claude-code",
         reviewerMode: "model",
         reviewerHarness: null,
-        reviewerModel: "preset/fast",
+        reviewerModel: "openai/gpt-6-luna",
         changedFiles: ["src/currency.ts"],
         aspectReports: [
           {
@@ -323,7 +323,7 @@ describe("examples/plugins/code-reviewer: built browser UI fills against real co
             status: "completed",
             reviewerMode: "model",
             reviewerHarness: null,
-            reviewerModel: "preset/fast",
+            reviewerModel: "openai/gpt-6-luna",
             summary: "Clean implementation with clear types.",
             findings: [],
             completedAt: "2026-12-15T18:00:00.000Z",

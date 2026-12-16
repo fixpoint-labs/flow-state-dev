@@ -2,7 +2,10 @@
  * Code Reviewer plugin kit (`kit/index.ts`).
  *
  * Contributes:
- * - `workforce.workerFlows`: `review-manager` and `code-reviewer` worker flows
+ * - `workforce.workerFlows`: the `review-manager` worker flow
+ * - `harnesses.workerFlows`: the `code-reviewer` worker flow, built with the
+ *   app's harnesses so it runs a reviewer harness read-only in the coding
+ *   task's own folder
  * - `harnesses.hooks.reviewRequested`: triggers Review Manager as soon as a
  *   coding task finishes coding with changed code files and enters the Review
  *   dialog (before the user merges or marks it done, and again on revision rounds)
@@ -53,6 +56,9 @@ export default defineKit({
     return {
       [workforce.slots.workerFlows]: {
         [REVIEW_MANAGER_FLOW]: createReviewManagerWorkerFlow(resolved),
+      },
+      // Through the harnesses kit, which hands the flow the app's harnesses to review with.
+      [harnesses.slots.workerFlows]: {
         [CODE_REVIEWER_FLOW]: createCodeReviewerWorkerFlow(resolved),
       },
       [harnesses.slots.hooks.reviewRequested]: [createReviewRequestedHook(resolved)],

@@ -153,12 +153,11 @@ function makeCodingHarness(options: {
   onRun?: (run: StubRun) => Promise<void> | void;
   finalMessage: (run: StubRun) => string;
 }): { harness: Harness; runs: StubRun[] } {
-  const runs: StubRun[] = [];
   const stub = harnessStub({
     steps: ["Running harness step."],
     stepEveryMs: 10,
+    // Called on a writing run only: a read-only run does nothing in its folder.
     duringRun: async (run) => {
-      runs.push(run);
       await options.onRun?.(run);
     },
     finalMessage: options.finalMessage,
@@ -173,7 +172,8 @@ function makeCodingHarness(options: {
         : { ready: true },
     pass: [],
   };
-  return { harness, runs };
+  // Every run, read-only ones included.
+  return { harness, runs: stub.runs };
 }
 
 /** Commit a file in a harness run's checkout. */
@@ -223,6 +223,12 @@ function reviewTestModelResolver(observed: Array<{ role: string; tools: string[]
         }),
         finishReason: "stop",
       };
+    }
+
+    // Review Manager naming the review task from the coding task.
+    if (toolNames.length === 0 && prompt.includes("review task's title")) {
+      observed.push({ role: "review-title", tools: toolNames, prompt });
+      return { text: JSON.stringify({ title: "User auth lookup." }), finishReason: "stop" };
     }
 
     // Ignore background memory/utility calls.
@@ -665,6 +671,23 @@ describe("examples/plugins/code-reviewer: end-to-end automated cross-harness & f
     // `test-reviewer` actually executed all 4 read-only aspect reviews; `test-unready` never ran.
     expect(alternateReviewer.runs.length).toBe(4);
     expect(unreadyReviewer.runs.length).toBe(0);
+
+    // Each reviewer ran read-only in the coding task's OWN checkout, where the change is, never in a
+    // fresh coding checkout of its own: that checkout lacks the change, and a coding task's run can
+    // stop for a user review nobody sees, which is how a review hung.
+    const reviewRecord = completedReview as unknown as { workspacePath: string | null };
+    expect(reviewRecord.workspacePath).toBeTruthy();
+    for (const run of alternateReviewer.runs) {
+      expect(run.cwd).toBe(reviewRecord.workspacePath);
+      expect(run.access).toBe("read-only");
+      expect(existsSync(join(run.cwd, "src/auth.ts"))).toBe(true);
+    }
+
+    // The review task has a short title the model named, and a brief carrying the coding task's full ask.
+    const orchestratorBrief = observed.find((c) => c.role === "code-reviewer-orchestrator")?.prompt ?? "";
+    expect(orchestratorBrief).toContain("Review: User auth lookup\n");
+    expect(orchestratorBrief).toContain("> CODE_CHANGE_AUTH: implement src/auth.ts");
+    expect(orchestratorBrief).toContain("src/auth.ts");
 
     // Review Manager NEVER ran a model turn in its main UI session during automated review!
     expect(observed.filter((c) => c.role === "review-manager-chat")).toHaveLength(0);
