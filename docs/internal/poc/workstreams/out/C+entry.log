@@ -1,0 +1,29 @@
+# C+entry. Typed tasks, publishing an entry
+  filed typed task "Sidebar polish" (type project) on session-71's board
+  [run of "Sidebar polish"] asks owner: task-72:objective-agreed
+> project view: project @ objective-set
+> Jake agrees the objective
+  filed typed task "Fix: sidebar overflows at narrow widths" (type issue) on session-73's board
+  filed typed task "Land a PR for: Sidebar overflows at narrow widths" (type pull-request) on session-76's board
+  [agent] task "Push the branch and open a draft PR": pushed fix/sidebar-width, opened draft #6501
+  [agent] task "Mark ready and request review": marked #6501 ready, asked matt
+> Matt reviews with 2 comments
+  [agent] task "Answer review thread 1": answered and resolved thread 1
+  [agent] task "Answer review thread 2": answered and resolved thread 2
+> CI goes red
+  [agent] task "Fix the failing check": pushed a CI fix to #6501
+  [agent] task "Rerun flaky e2e" started (slow)
+> mid-way: Jake sees pull-request @ ci; Alice sees pull-request @ ci
+> Matt adds a comment while the PR is in CI, with the e2e rerun still running
+  [agent] task "Answer review thread 3": answered and resolved thread 3
+> in flight: e2e rerun kept running; the PR task's phase moved back on its row, its run's work board has no phases
+  slow task "Rerun flaky e2e" finished
+> CI goes green
+> agent says PR is done before merge: refused by the board: not merged
+> agent says Project is done early: refused by the board: 0/1 children done
+> a person merges the PR
+  [run of "Sidebar polish"] asks owner: task-72:objective-met
+> before owner confirms: Jake sees project @ objective-met; Alice sees project @ objective-met
+> Jake confirms the objective is met
+> final: project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)
+> PR history: pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE

@@ -1,0 +1,29 @@
+# B+. B with declared types
+  opened project as a session of the one workstream worker; entry workstreams/sidebar/~jake/ws-29
+  [workstream] asks owner: session-28:objective-agreed
+> project view: project @ objective-set
+> Jake agrees the objective
+  opened issue as a session of the one workstream worker; entry workstreams/sidebar/~jake/ws-31
+  opened pull-request as a session of the one workstream worker; entry workstreams/sidebar/~jake/ws-34
+  [workstream] task "Push the branch and open a draft PR": pushed fix/sidebar-width, opened draft #6501
+  [workstream] task "Mark ready and request review": marked #6501 ready, asked matt
+> Matt reviews with 2 comments
+  [workstream] task "Answer review thread 1": answered and resolved thread 1
+  [workstream] task "Answer review thread 2": answered and resolved thread 2
+> CI goes red
+  [workstream] task "Fix the failing check": pushed a CI fix to #6501
+  [workstream] task "Rerun flaky e2e" started (slow)
+> mid-way: Jake sees pull-request @ ci; Alice sees pull-request @ ci
+> Matt adds a comment while the PR is in CI, with the e2e rerun still running
+  [workstream] task "Answer review thread 3": answered and resolved thread 3
+> in flight: e2e rerun kept running; the session's board has no phases, so nothing reacts to it
+  slow task "Rerun flaky e2e" finished
+> CI goes green
+> agent says PR is done before merge: refused: not merged
+> agent says Project is done early: refused: 0/1 children done
+> a person merges the PR
+  [workstream] asks owner: session-28:objective-met
+> before owner confirms: Jake sees project @ objective-met; Alice sees project @ objective-met
+> Jake confirms the objective is met
+> final: project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)
+> PR history: pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE
