@@ -1,0 +1,14 @@
+---
+"@flow-state-dev/teammates": minor
+"@flow-state-dev/app": patch
+---
+
+Plugin Builder joins the built-in team: ask Teammates for a change to itself (a teammate with a tool, a hook, a sidebar tab) and Chief of Staff hands it over (FIX-3161, the worker half).
+
+- **It writes a draft, never a live plugin.** Plugin Builder writes a plugin's files under `.flow-state/data/.plugin-drafts/<name>/`, outside `plugins/` and git, and puts a card in the conversation holding the draft's name and scope. It stages, shows and applies nothing: *Show the change* and Apply on the card are the operator's.
+- **What it can touch.** Only its drafts. A name or path that leaves the drafts folder, a hidden file, `kit/bundle.mjs` (Teammates builds it) and the settings, keys and trust files are refused with nothing written. Installed plugins are read as examples, never their hidden files. A plugin someone else wrote stays as it is: Plugin Builder copies it under a new name. It changes in place only a plugin it wrote.
+- **No shared memory.** It runs on its own worker flow, `plugin-builder`, so its turns are not captured into the team's memory and recall none of it.
+- **Trusted folders only.** On a folder nobody trusted its tools refuse and say why.
+- **Off switch.** `teammates.pluginBuilder: false` in `.flow-state/settings.json` takes it off the team at the next restart. Only the built-in team may hold its tools: a folder or plugin worker that picks its mixin or runs on its flow stops the start, naming the file.
+- **Three skills** ship with it: `plugin-manifest`, `plugin-kit` and `plugin-review`.
+- `@flow-state-dev/app/host` exports `pluginDraftsDir` and `PLUGIN_DRAFT_SOURCE_PREFIX`, so an app writes drafts where the stage reads them.

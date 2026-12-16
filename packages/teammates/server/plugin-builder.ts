@@ -1,0 +1,197 @@
+/**
+ * Plugin Builder: the built-in teammate that changes Teammates by writing plugins, as a draft the
+ * operator reads and applies on a card in the conversation. Two pieces:
+ *
+ * - the mixin `pluginBuilder`, its tools over the drafts (`plugin-drafts.ts`): list, start, read,
+ *   write and delete a draft's files, read installed plugins as examples, and put a draft's card in
+ *   the conversation (`offerPluginDraft`, a `data` item holding `{ draft, scope }` and nothing else);
+ * - the `plugin-builder` worker flow it runs on: the agent's turn with this mixin and no memory, so
+ *   a builder turn neither records an episode nor recalls one (a worker file can add a mixin to the
+ *   `agent` flow, never drop its memory).
+ *
+ * No tool stages, previews or applies: the card's *Show the change* is the operator's press on the
+ * guarded admin action, which a model's turn can't reach. No shell, git, network or task tool.
+ *
+ * Only the workers whose own file picks the mixin hold the tools (`holders`, read off the server's
+ * session state, never the input), and only on a trusted folder: on an untrusted one, or a server
+ * running from no folder, every tool refuses and says why.
+ */
+import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { defineAgentWorkerFlow, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
+import { z } from "zod";
+import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
+import {
+  deleteDraftFile,
+  installedPluginFiles,
+  installedPlugins,
+  listDrafts,
+  readDraftFile,
+  readInstalledFile,
+  readyDraft,
+  startDraft,
+  writeDraftFile,
+  type PluginScope,
+} from "./plugin-drafts.ts";
+
+/** The mixin's name, as a worker file picks it: `mixins: { pluginBuilder: [tools] }`. */
+export const PLUGIN_BUILDER_MIXIN = "pluginBuilder";
+/** The worker flow Plugin Builder runs on, as its file names it: `flow: plugin-builder`. */
+export const PLUGIN_BUILDER_FLOW = "plugin-builder";
+/** Plugin Builder's worker id on the built-in team. */
+export const PLUGIN_BUILDER_WORKER = "teammates.plugin-builder";
+
+/** The folder the tools change: where `teammates` was started, whether it is trusted, and its plugin scopes. */
+export interface PluginBuilderFolder {
+  readonly workingRoot: string;
+  readonly trusted: boolean;
+  /** The scopes plugins install in: the person's `~/.flow-state/` and the folder's `.flow-state/`. */
+  readonly scopes: readonly PluginScope[];
+}
+
+/** What {@link pluginBuilderMixin} is built over. */
+export interface PluginBuilderOptions {
+  /** The folder; absent when the server runs from none, and every tool says so. */
+  readonly folder: PluginBuilderFolder | undefined;
+  /** The workers whose own file picks the mixin: the only ones that may call its tools. */
+  readonly holders: readonly string[];
+}
+
+/** A draft card's data, as `offerPluginDraft` emits it: the draft's name (its folder under `data/.plugin-drafts/`) and its scope. */
+export interface PluginDraftValue {
+  readonly draft: string;
+  readonly scope: "user" | "folder";
+}
+
+/** The most entries a listing names: a tool's answer is recorded. */
+const MAX_LISTED = 200;
+
+const scopeSchema = z.enum(["user", "folder"]).describe('Where the plugin lands: "folder" (this folder, the default) or "user" (yours, in every folder).');
+const draftSchema = z.string().min(1).max(64).describe("The draft's name, which is the plugin's: lowercase letters, digits and single hyphens.");
+const pathSchema = z.string().min(1).max(500).describe("The file's path in the plugin, with / between names, such as kit/index.ts.");
+const pluginSchema = z.string().min(1).max(64).describe("An installed plugin's name.");
+
+const capped = <T>(list: readonly T[]) => ({ list: list.slice(0, MAX_LISTED), more: Math.max(0, list.length - MAX_LISTED) });
+
+/** The drafts tools over `options.folder`, as the mixin `pluginBuilder`, for the workers in `options.holders`. */
+export function pluginBuilderMixin(options: PluginBuilderOptions) {
+  /** The folder, when this worker may change it. @throws Naming why not. */
+  const folderFor = (ctx: BlockContext): PluginBuilderFolder => {
+    // The worker the session runs, as the server wrote it, never the tool's input (BP-031).
+    const worker = ctx.session.state?.[WORKER_ID_STATE_KEY];
+    if (typeof worker !== "string" || !options.holders.includes(worker)) throw new Error(`Only ${options.holders.join(" or ") || "Plugin Builder"} can write plugins; this worker can't.`);
+    const folder = options.folder;
+    if (folder === undefined) throw new Error("Teammates isn't running from a folder here, so there is nowhere to write a plugin. Start it with `teammates start`.");
+    if (!folder.trusted) throw new Error(`${folder.workingRoot} isn't a trusted folder, so Plugin Builder writes nothing here: a plugin runs with the operator's rights once applied. Trust it with \`teammates init --trust\`, then restart.`);
+    return folder;
+  };
+  const tool = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, execute: (input: z.infer<I>, folder: PluginBuilderFolder, ctx: BlockContext) => Promise<z.infer<O>>) =>
+    handler({ name, description, inputSchema, outputSchema, execute: async (input: z.infer<I>, ctx: BlockContext) => execute(input, folderFor(ctx), ctx) });
+
+  const listDraftsTool = tool(
+    "listPluginDrafts",
+    "Every plugin draft you have written in this folder, and its files.",
+    z.object({}),
+    z.object({ drafts: z.array(z.object({ name: z.string(), files: z.array(z.string()), moreFiles: z.number() })), moreDrafts: z.number() }),
+    async (_input, folder) => {
+      const { list, more } = capped(await listDrafts(folder.workingRoot));
+      return { drafts: list.map((draft) => ({ name: draft.name, files: draft.files.slice(0, MAX_LISTED), moreFiles: Math.max(0, draft.files.length - MAX_LISTED) })), moreDrafts: more };
+    },
+  );
+  const startDraftTool = tool(
+    "startPluginDraft",
+    "Start a plugin draft: a plugin.json naming it, or with `from`, a copy of an installed plugin under this new name. A plugin you didn't write is always copied under a new name; it stays as it is.",
+    z.object({ name: draftSchema, from: z.object({ plugin: pluginSchema, scope: scopeSchema }).optional().describe("An installed plugin to start from.") }),
+    z.object({ name: z.string(), files: z.array(z.string()) }),
+    async ({ name, from }, folder) => {
+      const started = await startDraft(folder.workingRoot, folder.scopes, name, from);
+      return { name: started.name, files: [...started.files].slice(0, MAX_LISTED) };
+    },
+  );
+  const readDraftTool = tool(
+    "readPluginDraftFile",
+    "Read one file of a draft, by its path in the plugin.",
+    z.object({ draft: draftSchema, path: pathSchema }),
+    z.object({ path: z.string(), content: z.string() }),
+    ({ draft, path }, folder) => readDraftFile(folder.workingRoot, draft, path),
+  );
+  const writeDraftTool = tool(
+    "writePluginDraftFile",
+    "Write one file of a draft, whole, making its folders. Only inside the draft; never a hidden file, kit/bundle.mjs (Teammates builds it), or settings, keys or trust files. plugin.json's name is the draft's.",
+    z.object({ draft: draftSchema, path: pathSchema, content: z.string().describe("The file's whole text.") }),
+    z.object({ path: z.string(), bytes: z.number(), created: z.boolean() }),
+    ({ draft, path, content }, folder) => writeDraftFile(folder.workingRoot, folder.scopes, draft, path, content),
+  );
+  const deleteDraftTool = tool(
+    "deletePluginDraftFile",
+    "Delete one file of a draft.",
+    z.object({ draft: draftSchema, path: pathSchema }),
+    z.object({ path: z.string(), deleted: z.literal(true) }),
+    async ({ draft, path }, folder) => ({ ...(await deleteDraftFile(folder.workingRoot, folder.scopes, draft, path)), deleted: true as const }),
+  );
+  const listInstalledTool = tool(
+    "listInstalledPlugins",
+    "The plugins installed here and for you, with whether you wrote each (only those you change in place), to read as examples.",
+    z.object({}),
+    z.object({ plugins: z.array(z.object({ name: z.string(), scope: z.string(), source: z.string().nullable(), builtByPluginBuilder: z.boolean() })), more: z.number() }),
+    async (_input, folder) => {
+      const { list, more } = capped(await installedPlugins(folder.scopes));
+      return { plugins: list.map((plugin) => ({ ...plugin })), more };
+    },
+  );
+  const listInstalledFilesTool = tool(
+    "listInstalledPluginFiles",
+    "An installed plugin's files, to read as examples. Hidden files and secrets are left out.",
+    z.object({ plugin: pluginSchema, scope: scopeSchema }),
+    z.object({ files: z.array(z.string()), more: z.number() }),
+    async ({ plugin, scope }, folder) => {
+      const { list, more } = capped(await installedPluginFiles(folder.scopes, scope, plugin));
+      return { files: list, more };
+    },
+  );
+  const readInstalledTool = tool(
+    "readInstalledPluginFile",
+    "Read one file of an installed plugin, as an example. You never change an installed plugin: a change is a draft.",
+    z.object({ plugin: pluginSchema, scope: scopeSchema, path: pathSchema }),
+    z.object({ path: z.string(), content: z.string() }),
+    ({ plugin, scope, path }, folder) => readInstalledFile(folder.scopes, scope, plugin, path),
+  );
+  const offerDraftTool = tool(
+    "offerPluginDraft",
+    "Put the draft's card in this conversation once its files are written. The operator presses Show the change on it to see the diff and what the code can reach, then Apply. It stages, shows and applies nothing itself.",
+    z.object({ draft: draftSchema, scope: scopeSchema.default("folder") }),
+    z.object({ draft: z.string(), scope: z.string(), offered: z.literal(true) }),
+    async ({ draft, scope }, folder, ctx) => {
+      await readyDraft(folder.workingRoot, draft);
+      const value: PluginDraftValue = { draft, scope };
+      // Data only: the card draws everything else from the guarded preview, after the operator's press.
+      ctx.emit?.data(PLUGIN_DRAFT_DATA_TYPE, { ...value }, { key: `plugin-draft:${draft}`, itemVisibility: { client: true, history: false } });
+      return { draft, scope, offered: true as const };
+    },
+  );
+
+  return defineMixin({
+    name: PLUGIN_BUILDER_MIXIN,
+    presets: {
+      tools: { tools: [listDraftsTool, startDraftTool, readDraftTool, writeDraftTool, deleteDraftTool, listInstalledTool, listInstalledFilesTool, readInstalledTool, offerDraftTool] },
+    },
+  });
+}
+
+/** What the `plugin-builder` worker flow is built with: the team's model, and the mixin. */
+export interface PluginBuilderFlowOptions {
+  readonly model: string;
+  readonly mixin: MixinRef;
+}
+
+/** A worker's look, as on the `agent` flow: its file may set them, and the roster shows them with its model. */
+const LOOK = { icon: z.string().optional(), color: z.string().optional() };
+
+/** The `plugin-builder` worker flow: the agent's turn with only Plugin Builder's mixin, and no memory. */
+export function pluginBuilderFlow(options: PluginBuilderFlowOptions) {
+  return workerFlow(
+    (installation) =>
+      defineAgentWorkerFlow({ installation, kind: PLUGIN_BUILDER_FLOW, model: options.model, maxSteps: 100, settings: LOOK, uses: [options.mixin] }),
+    { showSettings: ["icon", "color", "model"] },
+  );
+}

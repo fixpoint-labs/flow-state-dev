@@ -53,7 +53,7 @@ const REACH_FILE = "reach.json";
 /** The drafts' folder, under the folder scope's `data/`: one folder per plugin Plugin Builder writes. */
 const DRAFTS = ".plugin-drafts";
 /** A draft's source, as its preview shows it and its enable records it: `plugin-builder:<name>`. */
-const DRAFT_SOURCE_PREFIX = "plugin-builder:";
+export const PLUGIN_DRAFT_SOURCE_PREFIX = "plugin-builder:";
 
 /** Whether the host serves one person or many: `addPlugin` refuses the user scope on many. */
 type Principals = "single" | "multi";
@@ -136,7 +136,7 @@ export async function stageGit(workingRoot: string, remote: string): Promise<str
 }
 
 /** The folder Plugin Builder's drafts are written in: `.flow-state/data/.plugin-drafts/`, outside `plugins/` and git. */
-function pluginDraftsDir(workingRoot: string): string {
+export function pluginDraftsDir(workingRoot: string): string {
   return join(workingRoot, FLOW_STATE_DIR, DATA_DIR, DRAFTS);
 }
 
@@ -159,7 +159,7 @@ export async function stageDraft(workingRoot: string, name: string, scope: Setti
   if (waiting !== undefined && waiting.draft === undefined) {
     throw new PluginChangeRefused(`The plugin from ${waiting.source} is staged and waiting for its Apply on the Plugins screen, and a draft never replaces it. Apply it there, or restart to clear it, then show the change again.`, 409);
   }
-  const source = `${DRAFT_SOURCE_PREFIX}${name}`;
+  const source = `${PLUGIN_DRAFT_SOURCE_PREFIX}${name}`;
   dataFolder(workingRoot);
   const next = await mkdtemp(`${stageSlot(workingRoot)}-`);
   try {

@@ -32,5 +32,6 @@ export const configSchema = z
     checks: trustedOnly(z.array(command)).optional().describe("The commands a coding run must pass before its task is done."),
     runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
+    pluginBuilder: z.boolean().optional().describe("Plugin Builder on the team, the teammate that changes Teammates by writing plugins you apply. Default on; a change applies on the next restart."),
   })
   .strict();
