@@ -46,10 +46,12 @@ teammate's next turn and *Code with* always agree.**
 - *Hire a teammate* gets the same switch, off by default. On, the hire carries
   `settings.delegates: [coder]`, the worker's default list, which its conversation copies on
   first read ([D2](DECISIONS.md#d2)).
-- The page reads each conversation's live delegate list (workforce's delegates view). *Code
-  with* shows while that list holds a delegate that takes a task, replacing FIX-3294's read of
-  the built-in team's declared delegates. The empty conversation's "starts coding tasks on …"
-  line reads the same list ([D3](DECISIONS.md#d3)).
+- The page reads the open conversation's live delegate list (workforce's delegates view; the
+  open *Edit teammate* reads its teammate's). *Code with* shows while that list holds the coder,
+  the roster worker on `CODER_FLOW`, exactly as the switch reads it. "Takes a task" is not
+  enough: other workers may take tasks too. This replaces FIX-3294's read of the built-in team's
+  declared delegates. The empty conversation's "starts coding tasks on …" line reads the same
+  list ([D3](DECISIONS.md#d3)).
 
 **Docs:** the Teammates page on teammates and settings gains one line on the switch. Written at
 release.
@@ -66,7 +68,7 @@ release.
 | Already here | What this does with it |
 |---|---|
 | A conversation's delegate list, server-written session state, copied from the worker's `delegates:` on first read (`packages/workforce/src/delegates/delegate-list.ts`) | **Is the switch.** A teammate files tasks only for delegates on that list that take one (`board.ts`: `available.size > 0`), so "coder on the list" is exactly "can start coding tasks" |
-| `workforce.addDelegate` / `removeDelegate` and `delegatesViewRef` (FIX-2776) | **Used as built.** Teammates has never called them |
+| `workforce.addDelegate` / `removeDelegate` and `delegatesViewRef` (FIX-2776) | **Used as built.** Teammates has never called them. Shift Manager's `DelegatesPanel.tsx` already pairs the view with the two calls: the pattern to follow |
 | Hire's `settings`, where `delegates` is a normal setting (`hire-blocks.ts`) | **Used** for the new teammate's default |
 | FIX-3294's gate: `delegatesOf(worker, workers, context).some(takesTasks)` on the lab context's declared delegates | **Replaced** by the live list, so the gate and the switch can't disagree |
 

@@ -22,8 +22,9 @@ workforce's existing `addDelegate` / `removeDelegate`.**
   copies that list once, so an existing conversation would not change. And Chief of Staff's
   `all` can't be written back by a tool.
 - **What it locks in:** turning it off for Chief of Staff turns its conversation's `all` into a
-  written list without the coder. That list then doesn't follow later hires, which costs nothing
-  today because only the coder takes tasks. Turning it back on adds the coder again.
+  written list without the coder. That list then doesn't follow later hires: a teammate hired
+  afterwards is not one Chief of Staff can file a task for until the list is changed again.
+  Messaging any teammate is unaffected (FIX-1989). Turning the switch back on adds the coder.
 - **Would change my mind:** Teammates giving a teammate more than one conversation. Then the
   switch would have to set the worker default too.
 
@@ -52,7 +53,13 @@ switch's value and the empty conversation's coder line all read it.**
   don't hard-code `teammates.coder`.
 - `addDelegate` refuses a worker already on the list, and `removeDelegate` one that isn't: send
   only a real change.
-- Reading the delegates view copies the defaults into a never-read conversation. That is the
-  documented first use, not a side effect to avoid.
-- Check whether *Reset* of a teammate touches its conversation's list; say what it does in the PR.
+- The delegates view writes nothing (FIX-2776: a read leaves the list unwritten and never pins
+  `all`). Display through the view; persist only through `addDelegate` / `removeDelegate`, and
+  `settings.delegates` at hire. Don't call the `listDelegates` action to read: it pins the list.
+- Watch the view for the open conversation and the open *Edit teammate* only, not every
+  conversation.
+- *Edit teammate* saving both settings and the switch is two writes: send the delegate change
+  last, and say in the form which one failed.
+- *Reset* of a teammate resets its worker settings, not its conversation's state, so the switch
+  survives a Reset. Confirm in the PR.
 - If coding is switched off for the whole lab (FIX-3258), there is no coder: hide the switch.
