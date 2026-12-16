@@ -13,7 +13,7 @@
 | **wants more room for the conversation** | Collapses the left sidebar to a strip of every teammate's icon. The right panel can't fold | Folds the left list panel to the rail and folds the right panel by clicking its open tab |
 | **comes back tomorrow** | Sees the sidebar as they left it, in the same browser | Sees the same pins, the same open sidebar and the same folds, in the same browser. The desktop app keeps them across a relaunch once it keeps one address (FIX-3286) |
 | **has a teammate waiting on them** | Sees the *you* pill on that teammate's row | Same row, plus a dot on Team's rail icon, or on its pin, when the list holding it is out of sight |
-| **uses a narrow window** | The sidebar starts as the icon strip and opens over the conversation | The list panel starts folded to the rail and opens over the conversation |
+| **uses a narrow window** | The sidebar starts as the icon strip and opens over the conversation. Below 1280px the right panel becomes a drawer from a notch button (FIX-3260, #6554) | Both sides behave alike: the list panel starts folded to the left rail, and below 1280px the right panel lies over the conversation as #6554's drawer, opened from the right rail, not the notch ([D5](DECISIONS.md#d5)) |
 
 ## The goal, and how we'll know it's met
 
@@ -44,7 +44,7 @@ The check reads only what the browser draws after a real reload. The dashed path
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/pins-a-teammate-to-the-rail/` · model n/a · run by the implementer at completion · verdict in the build PR |
-| **Signal** | `a:pinned` the rail starts with no pins and gains the pinned teammate; clicking it opens its conversation · `a:plugin-sidebar` the plugin's sidebar is a rail icon after Team whose body replaces the default sidebar, and the plugin's section is no icon · `a:reload` the pin is still there after a reload, with the same open sidebar · `a:right-fold` clicking the open right tab folds the panel and leaves its rail; clicking again opens it. And in `goals/app-kit/a-plugin-section-in-teammates/` (today's plugin-tab goal, renamed): `a:no-rail` with a plugin section but no plugin sidebar and no pin, no rail is drawn |
+| **Signal** | `a:pinned` the rail starts with no pins and gains the pinned teammate; clicking it opens its conversation · `a:plugin-sidebar` the plugin's sidebar is a rail icon after Team whose body replaces the default sidebar, and the plugin's section is no icon · `a:reload` the pin is still there after a reload, with the same open sidebar · `a:right-fold` clicking the open right tab folds the panel and leaves its rail; clicking again opens it · `a:folds-kept` the left panel folded and the right panel folded are both still folded after a reload. And in `goals/app-kit/a-plugin-section-in-teammates/` (today's plugin-tab goal, renamed): `a:no-rail` with a plugin section but no plugin sidebar and no pin, no rail is drawn |
 | **Input** | Teammates' own host on a fresh store, with a plugin kit that fills a section and one that fills a sidebar. Any other teammate, title or order must pass too |
 | **Anti-game** | Reads the drawn page only, never `localStorage` or the fills view |
 | **Control that must fail** | Today's `main`: fails `a:pinned` (no Pin in the header) |
@@ -106,7 +106,8 @@ retaken.
 | `ConversationNotch` actions (Edit, More) | **Extends.** Gains Pin |
 | Anything that pins today | **None.** Searched `pin`, `favorite`, `star` in `packages/teammates`, `packages/app`, `packages/ui`. Shift Manager pins nothing either |
 | FIX-3179's tab and item slots, unreleased | **Renames** them to `sections` and `sectionItems` and keeps every decision: built-ins are fills of the same slot, a withheld one is left out |
-| FIX-1822: left nav and content sidebar each collapse (Shift Manager) | **Leaves alone.** A different app; the same idea, here for Teammates |
+| FIX-1822: left nav and content sidebar each collapse (Shift Manager, `packages/shift-manager/lib/panels.ts`) | **Leaves alone.** A different app; the nearest prior art for the fold and narrow rules, copied as a pattern, not shared |
+| FIX-3260 (#6554): below 1280px the right panel is a drawer, opened from a notch `aside` button, its open state reset when the window crosses 1280px | **Composes** ([D5](DECISIONS.md#d5)). Keeps the drawer (no column, backdrop, Escape). Removes the notch button: the right rail opens it. Removes the resetting drawer state: one fold, the rail's. #6554 can land first |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
@@ -118,7 +119,7 @@ retaken.
 |---|---|
 | **Removes** | The collapse-to-teammate-icons rail and its compact rows; the `collapsed` prop a tab's body got (`TeammatesTabProps`), since a body is never drawn while the panel is folded, and the decision-log example's rail form that read it; the word "tab" for what is a section |
 | **Adds** | Pins kept per browser, so a second browser starts with none. On the desktop app every kept choice, pins included, is lost on relaunch today because each launch gets a new port: FIX-3286 pays that for all of them at once. FIX-3279 decides whether pins move to the server with panel pins |
-| **Leaves** | The conversation is 0px wide on a phone (FIX-3260). The sidebar-tabs test race (FIX-3248) |
+| **Leaves** | The sidebar-tabs test race (FIX-3248) |
 
 **Net: flat.** One slot, one remembered list and two rails are added; the icon-strip mode and the tab body's fold prop go.
 
@@ -141,6 +142,9 @@ to the desktop app until FIX-3286 lands.
    wanted every teammate's icon in the strip loses it, and pins it instead.
 4. **[D4](DECISIONS.md#d4) · No rail while the default sidebar is all there is.** If wrong: the
    rail appears the first time you pin, which can surprise.
+
+5. **[D5](DECISIONS.md#d5) · On a narrow window the right panel is #6554's drawer, opened from
+   its rail; the notch button goes.** If wrong: one more click on a phone than #6554 alone.
 
 **Open: none.** Number 2 is the one to weigh.
 
