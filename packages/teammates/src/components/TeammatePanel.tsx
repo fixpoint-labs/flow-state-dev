@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { Tooltip } from "radix-ui";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -47,8 +48,15 @@ const SECTIONS = [
 type Section = (typeof SECTIONS)[number]["id"];
 const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open])) as Record<Section, boolean>;
 
-/** Each tab's name: its accessible name and tooltip, as the rail shows only its icon. */
+/** Each tab's name: its accessible name and the title of its hover preview, as the rail shows only its icon. */
 const PANEL_NAMES: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull requests", routines: "Routines" };
+
+/** What each tab holds: the line under its name in the rail's hover preview. */
+const PANEL_HINTS: Record<PanelTab, string> = {
+  tasks: "This teammate's coding tasks, by where each stands",
+  "pull-requests": "The pull requests this teammate's tasks opened",
+  routines: "What this teammate runs on a schedule",
+};
 
 /** What each tab's count, beside its name in the header, counts. */
 const PANEL_COUNTED: Record<PanelTab, string> = { tasks: "active", "pull-requests": "open", routines: "scheduled" };
@@ -402,12 +410,14 @@ export function TeammatePanel({
         </div>
       </div>
       <div role="tablist" aria-label="Panel" aria-orientation="vertical" hidden={!rail} className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
+        <Tooltip.Provider delayDuration={300}>
         {visibleTabs.map((id) => {
           const selected = panelTab === id;
           const Icon = PANEL_ICONS[id];
           return (
+            <Tooltip.Root key={id}>
+            <Tooltip.Trigger asChild>
             <button
-              key={id}
               ref={(el) => {
                 panelTabs.current[id] = el;
               }}
@@ -418,7 +428,6 @@ export function TeammatePanel({
               aria-expanded={selected ? !folded : undefined}
               aria-controls="panel-tabpanel"
               aria-label={`${PANEL_NAMES[id]} ${panelCounts[id]}`}
-              title={selected && !folded ? `${PANEL_NAMES[id]} · click to fold the panel` : PANEL_NAMES[id]}
               tabIndex={selected ? 0 : -1}
               onClick={() => {
                 if (selected && !folded) onFold?.(true);
@@ -439,8 +448,23 @@ export function TeammatePanel({
                 </span>
               ) : null}
             </button>
+            </Tooltip.Trigger>
+            <Tooltip.Portal>
+              <Tooltip.Content
+                side="left"
+                sideOffset={8}
+                className="z-50 w-max max-w-64 rounded-md border border-border-strong bg-popover px-3 py-2 text-popover-foreground shadow-lg"
+              >
+                <p className="text-sm font-medium">{PANEL_NAMES[id]}</p>
+                <p className="text-xs text-text-2">{PANEL_HINTS[id]}</p>
+                {selected && !folded ? <p className="mt-1 text-xs text-text-3">Click to fold the panel</p> : null}
+                <Tooltip.Arrow className="fill-popover" />
+              </Tooltip.Content>
+            </Tooltip.Portal>
+            </Tooltip.Root>
           );
         })}
+        </Tooltip.Provider>
       </div>
     </aside>
   );

@@ -83,6 +83,19 @@ describe("a teammate's panel tabs", () => {
     expect(screen.getByRole("tabpanel").querySelector("[data-panel-header]")?.textContent).toBe("Pull requests2 open");
   });
 
+  it("previews a rail tab on hover: a card beside the rail with its name and what it holds, as the rail shows only icons", async () => {
+    renderPanel();
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(top("Pull requests"));
+    const tip = await screen.findByRole("tooltip");
+    expect(tip.textContent).toBe("Pull requestsThe pull requests this teammate's tasks opened");
+    // The open tab's preview also says a click folds the panel.
+    fireEvent.blur(top("Pull requests"));
+    fireEvent.focus(top("Tasks"));
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("TasksThis teammate's coding tasks, by where each standsClick to fold the panel"));
+  });
+
   it("draws Tasks, PRs and Routines in that order, each with its count (PRs counts the open ones), Tasks selected first", async () => {
     renderPanel();
     await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
@@ -91,8 +104,8 @@ describe("a teammate's panel tabs", () => {
       ["Pull requests 2", "false"],
       ["Routines 1", "false"],
     ]);
-    // An icon on the rail, its whole name to a screen reader and in the tooltip.
-    expect(top("Pull requests").getAttribute("title")).toBe("Pull requests");
+    // An icon on the rail, its whole name to a screen reader and in the tooltip, not a second browser one.
+    expect(top("Pull requests").getAttribute("title")).toBeNull();
     // Tasks is one list of sections: no second tab list inside it.
     expect(await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ)).toBeTruthy();
     expect(screen.queryByRole("tablist", { name: "Task status" })).toBeNull();
