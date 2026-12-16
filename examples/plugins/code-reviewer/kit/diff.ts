@@ -32,9 +32,10 @@ async function gitText(cwd: string, args: readonly string[]): Promise<string | n
 }
 
 /**
- * Inspect which files a completed coding task changed between `baseCommit` and
- * `HEAD` in `workspacePath`, plus any working-tree changes, and return the
- * filtered list of code files plus a bounded unified diff.
+ * Inspect which files a completed coding task committed between `baseCommit`
+ * (or `HEAD~1` when there is none) and `HEAD` in `workspacePath`, and return
+ * the filtered list of code files plus a bounded unified diff. Uncommitted
+ * working-tree changes are not included.
  */
 export async function inspectTaskCodeDiff(options: {
   readonly workspacePath: string | null;

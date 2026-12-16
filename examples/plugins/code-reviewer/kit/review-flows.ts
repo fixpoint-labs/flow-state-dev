@@ -30,7 +30,6 @@ import type { HarnessWorkerFlow, HarnessesInHand } from "@flow-state-dev/harness
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import {
-  answerTextOf,
   defineSessionBoard,
   doorTask,
   workerConfigOf,
