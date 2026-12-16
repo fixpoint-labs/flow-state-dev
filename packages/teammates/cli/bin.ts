@@ -48,7 +48,7 @@ const cli = createAppCli({
   gitRepository: true,
   // The sign-in page shows the team's own name, as the Settings screen does.
   signInName: (workingRoot) => teamName(workingRoot, launchEnv()),
-  readiness: (workingRoot) => teammatesReadiness(workingRoot).read(),
+  readiness: (workingRoot) => teammatesReadiness(workingRoot),
   // FIX-3258: coding off, and why, after init and in the start banner.
   notices: async (workingRoot) => {
     const off = codingOffLine(await folderCodingState(workingRoot, launchEnv()));

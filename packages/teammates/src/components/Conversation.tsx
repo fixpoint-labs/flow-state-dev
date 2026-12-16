@@ -442,6 +442,7 @@ export function Conversation({
         codeWith={codeWith}
         readModels={readModels}
         replyModel={model}
+        codingOff={context?.coding.on === false ? context.coding : undefined}
         onSend={async (text, attachments, fields) => {
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();

@@ -596,7 +596,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return rosterEntries();
     },
-    context: () => ({ folder: "/work/launch-site", folderProblem: null, githubProblem: null, model: "openai/gpt-6-luna", models: [], harness: "cursor", setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
+    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], harness: "cursor", setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },

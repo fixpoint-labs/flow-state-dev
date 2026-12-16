@@ -157,3 +157,15 @@ describe("the composer", () => {
     expect(onSend).toHaveBeenCalledWith("how is it going?", []);
   });
 });
+
+// FIX-3258: with coding off, the composer offers no coder and says why coding is off.
+describe("the composer with coding off", () => {
+  it("has no Code with picker or harness warning, and says coding is off, why and what to do", () => {
+    render(
+      <Composer sessionId="s1" workerName="Lead" running={false} onStop={() => {}} onSend={vi.fn(async () => {})} harnesses={CHIPS} defaultHarness="cursor" codingOff={{ reason: "git isn't installed", remedy: "Install it and restart." }} />,
+    );
+    expect(screen.queryByRole("button", { name: /^Code with/ })).toBeNull();
+    expect(screen.queryByTestId("harness-warning")).toBeNull();
+    expect(screen.getByTestId("coding-off").textContent).toBe("Coding is off: git isn't installed. Install it and restart.");
+  });
+});

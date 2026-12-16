@@ -7,23 +7,34 @@ import { harnessReadiness } from "@flow-state-dev/harness-manager";
 import { launchEnv } from "@flow-state-dev/app/host";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
-import { folderCodingState } from "./coding-state.ts";
+import { folderCodingState, type CodingState } from "./coding-state.ts";
 
-/** The rows `doctor` prints for `workingRoot`, in order: coding, each coding agent, GitHub. */
-export function teammatesReadiness(workingRoot: string) {
-  const agents = Object.fromEntries(
-    codingAgents(undefined)
-      .harnesses()
-      .map((harness) => [harness.id, { label: `Coding agent ${harness.label ?? harness.id}`, check: () => harness.readiness() }]),
+/**
+ * The rows `doctor` prints for `workingRoot`, in order: coding, each coding agent, GitHub. With coding
+ * off there are no agent rows: their packages aren't loaded and no agent is checked.
+ */
+export async function teammatesReadiness(workingRoot: string) {
+  // The coding state `start` resolves: git, the repository and the `coding` setting. Its refusals
+  // (a `.git` above the folder with no git, the home repository) read as the reason.
+  const state: { answer: CodingState } | { error: unknown } = await folderCodingState(workingRoot, launchEnv()).then(
+    (answer) => ({ answer }),
+    (error: unknown) => ({ error }),
   );
+  const on = "answer" in state && state.answer.on;
+  const agents = on
+    ? Object.fromEntries(
+        (await codingAgents(undefined))
+          .harnesses()
+          .map((harness) => [harness.id, { label: `Coding agent ${harness.label ?? harness.id}`, check: () => harness.readiness() }]),
+      )
+    : {};
   return harnessReadiness({
-    // The coding state `start` resolves: git, the repository and the `coding` setting. Its refusals
-    // (a `.git` above the folder with no git, the home repository) read as the reason.
     coding: {
       label: "Coding",
       check: async () => {
-        const state = await folderCodingState(workingRoot, launchEnv());
-        return state.on ? { ready: true } : { ready: false, reason: state.reason, remedy: state.remedy };
+        if ("error" in state) throw state.error;
+        const { answer } = state;
+        return answer.on ? { ready: true } : { ready: false, reason: answer.reason, remedy: answer.remedy };
       },
     },
     ...agents,
@@ -36,5 +47,5 @@ export function teammatesReadiness(workingRoot: string) {
           : { ready: false, reason: "no GITHUB_TOKEN, so routines that follow pull requests are off", remedy: "Set GITHUB_TOKEN in Settings, or sign in with gh auth login" };
       },
     },
-  });
+  }).read();
 }

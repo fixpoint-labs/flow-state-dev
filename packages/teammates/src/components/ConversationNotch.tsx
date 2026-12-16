@@ -216,7 +216,7 @@ export function ConversationNotch({
                     // Its harness's How to fix in the list below, which says what to do.
                     onSignIn={() => harnessList.current?.querySelector<HTMLElement>(`[data-harness="${context?.harness}"] button`)?.focus()}
                     model={model}
-                    harness={context?.harness}
+                    harness={context?.coding.on === false ? undefined : context?.harness}
                   />
                   <div ref={harnessList} className="-mx-2">
                     <HarnessesPill rows={harnesses} recheck={onRecheck} />
