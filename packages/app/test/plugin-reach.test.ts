@@ -122,8 +122,15 @@ describe("checkPluginReach", () => {
     expect(await refusalOf(`export const load = (name: string) => (process as any).getBuiltinModule(name);`)).toEqual(["1 reaches process.getBuiltinModule, which the check can't follow"]);
     expect(await refusalOf(`import { env } from "node:process";\nexport const key = env.API_KEY;`)).toEqual(["1 imports node:process, which reaches the process under names the check can't follow"]);
     expect(await refusalOf(`const C = (() => 0).constructor;\nexport const run = (src: string) => C(src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
+    expect(await refusalOf(`const { constructor: C } = () => 0;\nexport const run = (src: string) => (C as any)(src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
+    expect(await refusalOf(`import { Socket } from "node:readline";\nexport const s = Socket;`)).toContain("1 imports node:readline, which the check doesn't know");
     expect(await refusalOf(`export const run = (src: string) => (() => 0)["constructor"](src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
     await expect(reachOf(`module.exports = { a: 1 };`)).resolves.toBeDefined();
+  });
+
+  it("lists node:sqlite as machine reach, since it opens database files", async () => {
+    const reach = await reachOf(`import { DatabaseSync } from "node:sqlite";\nexport const open = () => new DatabaseSync("notes.db");`);
+    expect(reach.machine.map((finding) => finding.what)).toContain("uses database files (node:sqlite)");
   });
 
   it("still lists a capability reached through a global, and lets typeof test for one", async () => {
