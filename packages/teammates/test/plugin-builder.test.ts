@@ -326,8 +326,9 @@ describe("its files and its setting", () => {
     for (const slot of slots) expect(skill, slot).toContain(`\`${slot}\``);
   });
 
-  it("is where Chief of Staff routes a change to Teammates", () => {
-    const lead = readFileSync(fileURLToPath(new URL("../workforce/teams/teammates/workers/chief-of-staff/WORKER.md", import.meta.url)), "utf8");
+  it("is where the team's lead routes a change to Teammates", () => {
+    const leadId = "teammates.chief-of-staff";
+    const lead = readFileSync(fileURLToPath(new URL(`../workforce/teams/teammates/workers/${leadId.split(".")[1]}/WORKER.md`, import.meta.url)), "utf8");
     expect(lead).toContain(`\`${PLUGIN_BUILDER_WORKER}\``);
   });
 
