@@ -46,6 +46,7 @@ const MACHINE_MODULES: Readonly<Record<string, string>> = {
 const UNREADABLE_MODULES: Readonly<Record<string, string>> = {
   vm: "runs code from a string",
   module: "loads modules by a name the check can't follow",
+  process: "reaches the process under names the check can't follow",
   inspector: "drives the process's debugger",
   v8: "reaches the engine's internals",
 };
@@ -66,6 +67,8 @@ const PROCESS_MEMBERS: Readonly<Record<string, string>> = {
   setuid: "changes the process's user",
   setgid: "changes the process's group",
 };
+/** The process's members a draft may read without being refused: the environment, what's listed above, and plain facts about the runtime. */
+const PROCESS_READABLE = new Set(["env", ...Object.keys(PROCESS_MEMBERS), "platform", "arch", "version", "versions", "nextTick", "hrtime", "uptime", "memoryUsage", "cwd", "emitWarning", "stdout", "stderr"]);
 /** Constructors that open a connection. */
 const NETWORK_CONSTRUCTORS = new Set(["WebSocket", "EventSource", "XMLHttpRequest"]);
 /** Globals the check follows only where they are called, so it refuses them used as a value. */
@@ -252,9 +255,6 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
         else if (global === "navigator.sendBeacon") networkCall("navigator.sendBeacon", args, node);
         else if (global === "String.fromCharCode") refuse("builds a string from character codes", node);
         else if (global?.startsWith("process.") && PROCESS_MEMBERS[global.slice(8)] !== undefined) add(reach.machine, PROCESS_MEMBERS[global.slice(8)]!, node);
-        if (callee.type === "MemberExpression" && !callee.computed && ((callee.property as AnyNode).name as string) === "constructor") {
-          refuse("calls a constructor reached through .constructor, which can run code from a string", node);
-        }
         if (callee.type === "Identifier" && bound.has(callee.name as string)) {
           const binding = bound.get(callee.name as string)!;
           called(binding.module, binding.member, args, node);
@@ -275,7 +275,8 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
         }
         capability(node, parent);
         if (objectGlobal === "module" && propertyName(node) !== "exports") refuse("reaches module beyond module.exports, which can load modules the check can't follow", node);
-        if (objectGlobal === "process" && propertyName(node) === "mainModule") refuse("reaches process.mainModule, which can load modules the check can't follow", node);
+        if (propertyName(node) === "constructor") refuse("reaches .constructor, which can run code from a string", node);
+        if (objectGlobal === "process" && !PROCESS_READABLE.has(propertyName(node) ?? "")) refuse(`reaches process.${propertyName(node) ?? "[computed]"}, which the check can't follow`, node);
         if (objectGlobal === "process" && propertyName(node) === "env") {
           const outer = parent?.type === "MemberExpression" && parent.object === node ? parent : undefined;
           const name = outer === undefined ? undefined : propertyName(outer);

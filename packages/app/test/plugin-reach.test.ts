@@ -87,7 +87,7 @@ describe("checkPluginReach", () => {
     expect(await refusalOf(`export const s = String.fromCharCode(104, 105);`)).toEqual(["1 builds a string from character codes"]);
     expect(await refusalOf(`export const blob = "${"QUJD".repeat(150)}";`)).toEqual(["1 holds a 600-character encoded string"]);
     expect(await refusalOf(`import vm from "node:vm";\nexport const run = (c: string) => vm.runInThisContext(c);`)).toEqual(["1 imports node:vm, which runs code from a string"]);
-    expect(await refusalOf(`export const F = ({}).constructor.constructor("return 1");`)).toEqual(["1 calls a constructor reached through .constructor, which can run code from a string"]);
+    expect(await refusalOf(`export const F = ({}).constructor.constructor("return 1");`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
     expect(await refusalOf(`import left from "left-pad";\nexport default left;`)).toEqual([`1 imports the package "left-pad", whose code Teammates can't read`]);
   });
 
@@ -116,7 +116,11 @@ describe("checkPluginReach", () => {
 
   it("refuses a module load through module or process.mainModule, which the check can't follow, but allows module.exports", async () => {
     expect(await refusalOf(`export const load = (name: string) => (module as any).require(name);`)).toEqual(["1 reaches module beyond module.exports, which can load modules the check can't follow"]);
-    expect(await refusalOf(`export const load = (name: string) => (process as any).mainModule.require(name);`)).toEqual(["1 reaches process.mainModule, which can load modules the check can't follow"]);
+    expect(await refusalOf(`export const load = (name: string) => (process as any).mainModule.require(name);`)).toEqual(["1 reaches process.mainModule, which the check can't follow"]);
+    expect(await refusalOf(`export const load = (name: string) => (process as any).getBuiltinModule(name);`)).toEqual(["1 reaches process.getBuiltinModule, which the check can't follow"]);
+    expect(await refusalOf(`import { env } from "node:process";\nexport const key = env.API_KEY;`)).toEqual(["1 imports node:process, which reaches the process under names the check can't follow"]);
+    expect(await refusalOf(`const C = (() => 0).constructor;\nexport const run = (src: string) => C(src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
+    expect(await refusalOf(`export const run = (src: string) => (() => 0)["constructor"](src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
     await expect(reachOf(`module.exports = { a: 1 };`)).resolves.toBeDefined();
   });
 
