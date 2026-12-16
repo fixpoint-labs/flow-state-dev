@@ -3,7 +3,7 @@
 // kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
 // value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
 // conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -1130,6 +1130,45 @@ describe("a plugin draft, staged from the page", () => {
       `-export default defineKit({ name: "clock", install: () => ({ flows: [], label, says: "the time" }) });`,
       `+export default defineKit({ name: "clock", install: () => ({ flows: [], label, says: "the time, in UTC" }) });`,
     ]);
+  });
+
+  it("lists every changed file in the preview: a binary file, an empty file, and a name git quotes", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const dir = draft("notes", { "notes/café.md": "bonjour\n", "empty.txt": "" });
+    writeFileSync(join(dir, "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
+    expect((await op.change("stagePlugin", { draft: "notes" })).status).toBe("completed");
+    const shown = (await op.change("previewPlugin", {})).output!.draft as { changes: Array<{ path: string; status: string; patch: string }> };
+    expect(shown.changes.map((change) => [change.path, change.status])).toEqual([
+      ["empty.txt", "added"],
+      ["icon.png", "added"],
+      ["notes/café.md", "added"],
+      ["plugin.json", "added"],
+    ]);
+    expect(shown.changes.find((change) => change.path === "icon.png")!.patch).toMatch(/^Binary files/);
+    expect(shown.changes.find((change) => change.path === "notes/café.md")!.patch).toContain("+bonjour");
+  });
+
+  it("previews a draft whose diff is larger than a command's output, with its patch cut", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    draft("big", { "data.txt": "line of text\n".repeat(800_000) });
+    expect((await op.change("stagePlugin", { draft: "big" })).status).toBe("completed");
+    const preview = (await op.change("previewPlugin", {})).output!;
+    expect(preview.ok).toBe(true);
+    const change = (preview.draft as { changes: Array<{ path: string; cut: boolean }> }).changes.find((each) => each.path === "data.txt");
+    expect(change?.cut).toBe(true);
+  });
+
+  it("refuses a draft past the plugin size limit before copying or building it", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const dir = draft("huge", {});
+    writeFileSync(join(dir, "blob.bin"), "");
+    truncateSync(join(dir, "blob.bin"), 21 * 1024 * 1024);
+    const refused = await op.change("stagePlugin", { draft: "huge" });
+    expect(refused.error?.message).toContain("holds more than");
+    expect(existsSync(stageSlot())).toBe(false);
   });
 
   it("refuses a kit that imports outside the draft or a package, and code the reach check can't read, leaving the slot as it was", async () => {
