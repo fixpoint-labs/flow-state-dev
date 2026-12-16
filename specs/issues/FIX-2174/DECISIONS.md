@@ -170,6 +170,12 @@ error type (now read off the per-model causes).
 - "The client expose list (`throughRequestId`, `complete`, `folds`) needs to grow for the reasons." — validation
 - "`.rescue` placed after the branch would skip the `answerCompleted` side chain on a retried turn." — validation (answered by wrapping each arm)
 
+- "Reserve a v1 mitigation for D2's flip condition — pin readable history after the first tool, or a Mastra-style `blockAfter` ceiling — so `w:beside` passing doesn't require discovering tool-loop regressions only in production." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6552#discussion_r4939605188))
+- "Treat lowering `foldAt` as first-line tuning for small-window workers, not an edge case; optionally compact before the first doomed answer when the estimate already says over limit." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6552#discussion_r4939605175))
+- "Name `.waitForSideChain()` explicitly for the drain before compact/retry; document that `historySummary.compact` and the workforce `compact` action share one write path, and that this is conversation compaction, not `flowPolicy.compact`." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6552#discussion_r4939605201))
+- "Net up, small is right on mechanism count; the integration surface is medium (fold reasons and client view, batched compact, classifier move, per-arm `answering`, coordinator instructions passthrough). Size the PR accordingly." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6552#discussion_r4939605162))
+- "Consider collapsing fold reasons to `turns | tokens | compact`; consider whether `answering` must be a core export or a workforce-local wrapper with a documented recipe; a phased delivery is possible if risk spikes." — cursor (review)
+
 These are inputs, not instructions.
 
 **Open: none.**
