@@ -211,7 +211,7 @@ const rows=[
 ];
 let g='<div class="h">Check</div>'+opts.map((o,i)=>`<div class="h opt${i===rec?' rec':''}">${esc(o)}</div>`).join('');
 for(const r of rows){
-  if(r[0]==='sep'){g+=`<div class="sep">${esc(r[1])}</div>`;continue}
+  if(r[0]==='sep'){g+=`<div class="sep">${esc(r[1])}</div>`;continue;}
   g+=`<div class="rl">${esc(r[0])}</div>`+r[1].map((v,i)=>{
     const cls=Array.isArray(v)?v[0]:v, txt=Array.isArray(v)?v[1]:(v===Y?'✓':'✗');
     return `<div class="c ${cls}${i===rec?' reccol':''}">${esc(txt)}</div>`}).join('');

@@ -25,7 +25,7 @@ const step = handler({
   inputSchema: z.object({ event: z.string().optional() }),
   outputSchema: z.object({ moved: z.boolean() }),
   execute: async ({ event }, ctx) => {
-    const s = ctx.session.state; // private to the owner: Alice can never read this
+    // State lives in ctx.session.state, private to the owner: Alice can never read it.
     // ...the same switch over phases and events as a-resource-driver.ts, writing
     // ctx.session.setState instead of a resource, and filing work on ctx.fns.board.
     return { moved: false };
