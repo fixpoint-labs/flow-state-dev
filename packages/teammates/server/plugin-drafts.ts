@@ -152,14 +152,22 @@ export async function startDraft(workingRoot: string, scopes: readonly PluginSco
     return { name: draft, files: [PLUGIN_MANIFEST] };
   }
   const installed = installedPlace(scopes, from.scope, from.plugin);
-  const files = (await installed.list([from.plugin])).map((file) => file.slice(from.plugin.length + 1)).filter(readable).sort();
-  // Renamed before any file is copied, so a plugin.json that doesn't read leaves no half-made draft.
-  const manifest = renamed(from.plugin, await installed.read(`${from.plugin}/${PLUGIN_MANIFEST}`), draft);
-  for (const file of files) {
-    const text = file === PLUGIN_MANIFEST ? manifest : await installed.read(`${from.plugin}/${file}`);
-    if (text === null) continue;
-    await place.write(`${draft}/${file}`, text);
+  const all = (await installed.list([from.plugin])).map((file) => file.slice(from.plugin.length + 1));
+  if (all.includes(BUNDLE) && !all.includes("kit/index.ts")) {
+    throw new PluginDraftRefused(`The installed plugin "${from.plugin}" ships its kit built, with no kit/index.ts, so Plugin Builder can't change its code: its author has the source.`);
   }
+  const files = all.filter(readable).sort();
+  // Every file read and checked before any is copied, so a refusal leaves no half-made draft.
+  const copies: [string, string][] = [];
+  for (const file of files) {
+    const text = await installed.read(`${from.plugin}/${file}`);
+    if (text === null) continue;
+    // A file that doesn't read as UTF-8 text would be damaged by the copy, and Plugin Builder only writes text.
+    if (text.includes("\uFFFD")) throw new PluginDraftRefused(`The installed plugin "${from.plugin}" holds ${file}, which isn't text, so Plugin Builder can't copy it without damaging it.`);
+    copies.push([file, file === PLUGIN_MANIFEST ? renamed(from.plugin, text, draft) : text]);
+  }
+  if (!copies.some(([file]) => file === PLUGIN_MANIFEST)) renamed(from.plugin, null, draft);
+  for (const [file, text] of copies) await place.write(`${draft}/${file}`, text);
   return { name: draft, files };
 }
 
