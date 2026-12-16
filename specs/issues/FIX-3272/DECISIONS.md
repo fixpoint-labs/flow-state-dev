@@ -20,7 +20,7 @@ flowchart LR
 |---|---|
 | **Instead of** | Keeping pins on the server, per person |
 | **Because** | Everything else the sidebar remembers (folds, the panel's tab) is kept in the browser today, and the app kit has no per-person store yet; whether per-person settings on a shared server stay is itself open (FIX-3254). A browser key is undone by clearing it |
-| **Locks in** | A person on two browsers, or the desktop app and a browser, pins on each. The default pin (the team list's first teammate) shows until they change pins |
+| **Locks in** | A person on two browsers, or the desktop app and a browser, pins on each. The default pin (the team list's first teammate) shows until they change pins. On the desktop app, every launch serves the page on a new port, so a relaunch loses pins along with every other choice the page keeps (theme, unread, folds). FIX-3286 gives the desktop one address and fixes all of them at once; a server store for pins alone would leave the rest broken |
 
 | Question | Answer |
 |---|---|
@@ -54,7 +54,9 @@ flowchart LR
 - **Pin control:** a Pin / Unpin button in the conversation notch's actions. Pinning to a panel is FIX-3279.
 - **Attention never unmounts:** every tab's rows stay mounted, hidden, so the tab title and notifications keep counting. A rail tab or pin shows the *needs you* dot when something it holds waits on you.
 - **Remembered:** the open rail tab (`teammates.railTab`), the list panel's fold (today's `teammates.sidebar`), and the right panel's fold (`teammates.panelFolded`), all per browser.
-- **Labels kept:** the left side stays `nav` "Workers" with one `button[data-worker]` per teammate in the list; a pin is `data-rail-pin`, so a teammate is never two matches. The right rail stays `tablist` "Panel", now vertical.
+- **Labels kept:** the list panel stays `nav` "Workers" with one `button[data-worker]` per teammate; the rail is its own `nav` "Rail", and a pin is `data-rail-pin`, so a teammate is never two matches in "Workers". The right rail stays `tablist` "Panel", now vertical.
+- **The Pin button** sits on the notch's own row, not in its opened actions, so it is one click.
+- **A tab's body gets no props.** `collapsed` (`TeammatesTabProps`) is retired: a body is never drawn while the panel is folded. A plugin that wants a badge on its rail icon is FIX-3278's.
 - **The logo** is the brand mark only; opening the Team directory from it is FIX-3276.
 
 ## Considered and dropped
@@ -64,6 +66,7 @@ flowchart LR
 | Panel pins now (a *Pinned* group at the top of Team) | No panel in today's app needs one: the Team list is short. Lands with Workstreams (FIX-3279) |
 | A pin menu (*rail* or *panel*) | One target today, so a toggle button. The menu comes with panel pins |
 | Pins in the page's address | A pin is a preference, not what's open |
+| Pins on the server, per person, now | Fixes pins alone on the desktop; every other kept choice would still reset on relaunch. The desktop's one address (FIX-3286) fixes them all |
 
 ## Analysis
 
@@ -72,3 +75,8 @@ flowchart LR
 ## How it got here
 
 - 2026-12-16 · drafted from the Full prototype page; Jake pre-approved the epic's specs, pending one round of bot review.
+- 2026-12-16 · Codex round 1: the desktop serves a new port each launch, so browser-kept pins reset on relaunch. D1 kept; its cost restated and filed as FIX-3286, which covers every kept choice. The build settled the rail as its own `nav` and retired the tab body's `collapsed` prop.
+
+## Notes from review
+
+- Codex (P2): "Give desktop pins persistence across app launches." Folded into D1's *Locks in*; fix filed as FIX-3286. [thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6548#discussion_r4939563651)

@@ -9,7 +9,7 @@
 | **talks to two teammates all day** | Finds them in the team list each time, among everyone else | Pins both to the rail from their headers. One click, or ⌥0 for the first, from any tab |
 | **installed a plugin that adds a sidebar tab** | Gets one more section stacked under the team list, so the list grows long | Gets one more icon on the rail, below a divider. Clicking it shows only that tab's list |
 | **wants more room for the conversation** | Collapses the left sidebar to a strip of every teammate's icon. The right panel can't fold | Folds the left list panel (the rail stays) and folds the right panel by clicking its open tab |
-| **comes back tomorrow** | Sees the sidebar as they left it | Sees the same pins, the same rail tab and the same folds |
+| **comes back tomorrow** | Sees the sidebar as they left it, in the same browser | Sees the same pins, the same rail tab and the same folds, in the same browser. The desktop app keeps them across a relaunch once it keeps one address (FIX-3286) |
 | **has a teammate waiting on them** | Sees the *you* pill on that teammate's row | Same row, plus a dot on its rail tab, or on its pin, when the list holding it is out of sight |
 | **uses a narrow window** | The sidebar starts as the icon strip and opens over the conversation | The rail stays; the list panel starts folded and opens over the conversation |
 
@@ -85,7 +85,7 @@ retaken.
 |---|---|
 | `SidebarTabs` draws every `tabs` fill, stacked, each in a `SidebarSection` with a fold | **Extends.** Draws the open rail tab's fills; the others stay mounted and hidden |
 | `useSidebar`: collapse the sidebar to a rail of every teammate's icon | **Replaces.** Folds the list panel; the rail is pins and tabs ([D3](DECISIONS.md#d3)) |
-| `useSidebarSectionOpen`: remembered fold per stacked tab | **Leaves alone** for Contributors under Team; a plugin tab is never folded, so its fold goes |
+| `useSidebarSectionOpen`: remembered fold per stacked tab | **Leaves alone.** Every tab keeps its header and fold inside the list panel |
 | `usePanelTab`: the right panel's open tab per teammate | **Builds on.** The fold is one more remembered value beside it |
 | `ConversationNotch` actions (Edit, More) | **Extends.** Gains Pin |
 | Anything that pins today | **None.** Searched `pin`, `favorite`, `star` in `packages/teammates`, `packages/app`, `packages/ui`. Shift Manager pins nothing either |
@@ -99,8 +99,8 @@ retaken.
 
 | The debt | |
 |---|---|
-| **Removes** | The collapse-to-teammate-icons rail and its compact rows; the per-tab fold for plugin tabs |
-| **Adds** | Pins kept per browser, so a second browser starts on the default pin. Paid by FIX-3279 if pins move to the server with panel pins |
+| **Removes** | The collapse-to-teammate-icons rail and its compact rows; the `collapsed` prop a tab's body got (`TeammatesTabProps`), since a tab's body is never drawn while the panel is folded, and the decision-log example's rail form that read it |
+| **Adds** | Pins kept per browser, so a second browser starts on the default pin. On the desktop app every kept choice, pins included, is lost on relaunch today because each launch gets a new port: FIX-3286 pays that for all of them at once. FIX-3279 decides whether pins move to the server with panel pins |
 | **Leaves** | The conversation is 0px wide on a phone (FIX-3260). The sidebar-tabs test race (FIX-3248) |
 
 **Net: flat.** One remembered list and two rails are added; the icon-strip mode and plugin-tab folds go.
@@ -112,7 +112,8 @@ at a time, both panels fold, all of it remembered. If wrong: a rail that looks l
 prototype and saves nobody a click.
 
 **[The debt](#whats-already-here-and-the-debt), net flat:** browser-kept pins are added, the
-icon-strip mode goes. If wrong: pins that don't follow a person to the desktop app.
+icon-strip mode and the tab body's `collapsed` prop go. If wrong: pins that don't follow a person
+to the desktop app until FIX-3286 lands.
 
 1. **[D1](DECISIONS.md#d1) · Pins are yours, kept in this browser, and the first teammate is
    pinned until you change them.** If wrong: someone on two machines pins twice.
