@@ -345,6 +345,12 @@ export function historySummary(options: HistorySummaryOptions) {
     throw new Error(`historySummary "${name}": foldAt.tokens must be a positive number, got ${String(foldAt.tokens)}.`);
   }
 
+  // The mark of the summary each answer's prompt holds, read where the
+  // summary was: a fold that lands beside the answer between its context and
+  // its history reads would otherwise move the history past turns that
+  // summary does not hold.
+  const markGiven = new WeakMap<object, string | null>();
+
   const mixin = defineMixin({
     name,
     resources,
@@ -368,13 +374,16 @@ export function historySummary(options: HistorySummaryOptions) {
                 `(\`.tap(${name}.fold)\`, or on workforce's agent option \`hooks: { answerStarted: [${name}.fold] }\`).`
             );
           }
+          markGiven.set(ctx, state.throughRequestId);
           return state.summary === null ? null : wrapSummary(state.summary);
         },
       },
       // The summary stands for every turn up to its mark.
       history: {
         history: (ctx) => {
-          const { throughRequestId } = (ctx.resources[name] as ResourceRef<HistorySummaryState>).state;
+          const throughRequestId = markGiven.has(ctx)
+            ? (markGiven.get(ctx) as string | null)
+            : (ctx.resources[name] as ResourceRef<HistorySummaryState>).state.throughRequestId;
           return throughRequestId === null ? {} : { afterRequestId: throughRequestId };
         },
       },
