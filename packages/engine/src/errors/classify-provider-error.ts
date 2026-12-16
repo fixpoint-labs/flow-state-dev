@@ -6,16 +6,19 @@
  * timeout, an oversized prompt, or a provider outage. Consumers — retry
  * policy, monitoring, UI — need that distinction, so this module inspects the
  * error shape and re-maps it onto `RateLimitError` / `TimeoutError` /
- * `ContextLengthError` / `ProviderUnavailableError`.
+ * `ContextLengthError` / `ProviderUnavailableError`. `ContextLengthError` and
+ * its pattern are core's, where the generator raises the class at the model
+ * call; this reports the same class for a raw provider error that reached
+ * the request.
  *
  * Detection is structural (marker symbol + `name` tag + `statusCode`) rather
  * than `instanceof`, so it stays correct when the AI SDK arrives from a
  * different module realm (a common bundler/monorepo hazard).
  */
-import { FlowError } from "@flow-state-dev/core";
+import { ContextLengthError, FlowError } from "@flow-state-dev/core";
 import { stripAnsi } from "@flow-state-dev/core/helpers";
+import { CONTEXT_LENGTH_PATTERN } from "@flow-state-dev/core/internal";
 import {
-  ContextLengthError,
   ProviderUnavailableError,
   RateLimitError,
   TimeoutError
@@ -31,9 +34,6 @@ export type ProviderErrorContext = {
   scope?: FlowError["scope"];
   details?: Record<string, unknown>;
 };
-
-const CONTEXT_LENGTH_PATTERN =
-  /context length|context_length|context window|maximum context|too many tokens|maximum.*tokens|reduce the (?:length|number of|prompt)/i;
 
 const TIMEOUT_PATTERN = /timed?\s?out|timeout|ETIMEDOUT/i;
 

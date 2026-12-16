@@ -1,6 +1,7 @@
 import { z, type ZodTypeAny } from "zod";
 import { OutputValidationError } from "../errors/output-validation-error";
 import { isAbortLike, rootCause } from "../errors/abort";
+import { ContextLengthError, contextLengthErrorFrom } from "../errors/context-length-error";
 import { SuspensionError, SuspensionRejectedError, SuspensionTimeoutError } from "../errors/suspension-error";
 import { jsonSchema } from "ai";
 import { jsonrepair } from "jsonrepair";
@@ -869,6 +870,7 @@ function compileToolsWithExecute(
   generatorBlockName: string,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
+  progress?: { pastFirstCall: boolean },
 ): GeneratorModelTool[] {
   const statusGuard = { active: 0, saved: "" };
   return tools.map((tool) => {
@@ -885,7 +887,7 @@ function compileToolsWithExecute(
         : {}),
       execute: buildToolExecutor(
         tool,
-        { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard },
+        { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress },
         ctx,
       ),
     };
@@ -1214,7 +1216,7 @@ function buildSourceItem(
  * the existing `block_trace` failure surface fires unchanged — only its
  * message gets clearer. Genuine non-abort errors pass through untouched.
  */
-function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: string): never {
+function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: string, progress: ModelCallProgress): never {
   if (isAbortLike(err) && ctx.signal?.aborted) {
     const root = rootCause(err);
     const message = errorText(root);
@@ -1222,8 +1224,22 @@ function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: strin
     console.warn(`[generator] "${blockName}" model call aborted: ${message}`);
     throw new Error(message, { cause: err });
   }
-  throw err;
+  // A prompt past the model's window is raised here as its class, so a flow
+  // can rescue it (FIX-2174), saying whether this generator had got past its
+  // first model call. One a nested generator raised inside a tool is past it.
+  const firstModelCall = !progress.pastFirstCall;
+  if (err instanceof ContextLengthError) {
+    throw err.firstModelCall === firstModelCall ? err : new ContextLengthError(err.message, { cause: err, firstModelCall });
+  }
+  throw contextLengthErrorFrom(err, { firstModelCall }) ?? err;
 }
+
+/**
+ * Whether a generator's run has got past its first model call: a step came
+ * back, a chunk streamed or a tool ran. An overflow before that repeats
+ * nothing when answered again; one after it would.
+ */
+type ModelCallProgress = { pastFirstCall: boolean };
 
 // ---------------------------------------------------------------------------
 // Framework-owned step loop (FIX-814 PR2)
@@ -1959,6 +1975,7 @@ async function runOwnedGenerateLoop(params: {
   /** Leading system-prefix length of the initial `messages`, persisted on the
    * step-0 artifact so resume can slice the persisted prelude correctly. */
   systemPrefixCount: number | undefined;
+  progress: ModelCallProgress;
 }): Promise<GeneratorModelResult> {
   const { model, ctx, blockName } = params;
   const toolset = compileOwnedLoopToolset(
@@ -1996,6 +2013,8 @@ async function runOwnedGenerateLoop(params: {
   if (resumeStartStep !== undefined) {
     startStepNumber = resumeStartStep;
   }
+  // A resumed run's earlier steps and their tools already ran.
+  if (startStepNumber > 0) params.progress.pastFirstCall = true;
 
   for (let stepNumber = startStepNumber; stepNumber < params.maxSteps; stepNumber += 1) {
     throwIfAborted(ctx);
@@ -2023,6 +2042,7 @@ async function runOwnedGenerateLoop(params: {
       providerOptions: params.providerOptions,
       caching: params.caching,
     });
+    params.progress.pastFirstCall = true;
 
     last = step;
     if (params.outputSchema === undefined && step.text) {
@@ -2456,6 +2476,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
   ctx: BlockContext,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
+  progress: ModelCallProgress,
   prepareStep?: PrepareStepFn,
   resolvedProviderOpts?: Record<string, unknown>,
   resolvedCaching?: CachingConfig
@@ -2475,6 +2496,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
     prepareStep
   })) {
     await handleGeneratorStreamChunk(chunk, s, ctx);
+    progress.pastFirstCall = true;
   }
 
   const output = await finalizeStreamedMessage(s, ctx, outputSchema, blockName);
@@ -2546,6 +2568,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
   ctx: BlockContext,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
+  progress: ModelCallProgress,
   prepareStep?: PrepareStepFn,
   resolvedProviderOpts?: Record<string, unknown>,
   resolvedCaching?: CachingConfig,
@@ -2581,6 +2604,8 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     onStep: (st) => { steps.push(st); },
   });
   if (resumeStartStep !== undefined) startStepNumber = resumeStartStep;
+  // A resumed run's earlier steps and their tools already ran.
+  if (startStepNumber > 0) progress.pastFirstCall = true;
 
   for (let stepNumber = startStepNumber; stepNumber < maxSteps; stepNumber += 1) {
     throwIfAborted(ctx);
@@ -2619,6 +2644,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
         chunk = { ...chunk, textDelta: `\n\n${chunk.textDelta}` };
       }
       await handleGeneratorStreamChunk(chunk, s, ctx);
+      progress.pastFirstCall = true;
     }
 
     // Widened read: the handler mutates `s.finalResult` inside the loop, so
@@ -3188,10 +3214,13 @@ export function generator<
       // (the real AI-SDK adapter always takes the owned path). `hasTools`
       // gates on the raw block/provider-tool counts (1:1 with what would be
       // compiled), so streaming/emission decisions are unaffected.
+      // Marked once a step comes back, a chunk streams or a tool runs, so an
+      // overflow says whether answering again would repeat anything.
+      const progress: ModelCallProgress = { pastFirstCall: false };
       const compileLegacyTools = (): GeneratorModelTool[] =>
         toolBlocks.length > 0
           ? (runTools
-              ? compileToolsWithExecute(toolBlocks, ctx, normalizedConfig.flowTools, blockName, itemVisibility, agentName)
+              ? compileToolsWithExecute(toolBlocks, ctx, normalizedConfig.flowTools, blockName, itemVisibility, agentName, progress)
               : compileToolsForModel(toolBlocks))
           : [];
 
@@ -3259,6 +3288,7 @@ export function generator<
               ctx,
               itemVisibility,
               agentName,
+              progress,
               prepareStepFn,
               resolvedProviderOpts,
               resolvedCaching,
@@ -3277,12 +3307,13 @@ export function generator<
             ctx,
             itemVisibility,
             agentName,
+            progress,
             prepareStepFn,
             resolvedProviderOpts,
             resolvedCaching
           );
         } catch (err) {
-          surfaceModelCallError(err, ctx, blockName);
+          surfaceModelCallError(err, ctx, blockName, progress);
         }
       }
 
@@ -3330,6 +3361,7 @@ export function generator<
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
               systemPrefixCount,
+              progress,
             })
           : await (async () => {
               const legacyTools = compileLegacyTools();
@@ -3347,7 +3379,7 @@ export function generator<
             });
             })();
       } catch (err) {
-        surfaceModelCallError(err, ctx, blockName);
+        surfaceModelCallError(err, ctx, blockName, progress);
       }
 
       const candidate = resolveGenerationCandidate(generation);
