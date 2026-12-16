@@ -274,6 +274,7 @@ export type { SplitHookMixins } from "../mixin/split";
 /**
  * The one recognizer of a provider's context-overflow message: the generator
  * raises `ContextLengthError` from it at the model call, and the engine's
- * provider-error classifier reports the same class with the same pattern.
+ * provider-error classifier reports the same class through the same function.
+ * The pattern is exported for the goal check that grades a real overflow.
  */
 export { CONTEXT_LENGTH_PATTERN, contextLengthErrorFrom } from "../errors/context-length-error";
