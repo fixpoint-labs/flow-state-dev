@@ -52,7 +52,7 @@
     <rect class="new" x="16" y="226" width="180" height="66" rx="5"/>
     <text class="t-tag c-acc" x="28" y="244">NEW</text>
     <text class="t-h" style="fill:var(--ink)" x="28" y="264">A sample folder</text>
-    <text class="t-s" x="28" y="282">temp repo · README · trusted</text>
+    <text class="t-s" x="28" y="282">temp repo · README · own HOME</text>
     <path class="arrow" d="M106,196 L106,224"/>
     <path class="head" d="M106.0,224.0 L110.0,216.0 L102.0,216.0 z"/>
   </g>
@@ -96,8 +96,8 @@
   <g id="not-read">
     <rect class="off" x="680" y="258" width="244" height="58" rx="5"/>
     <text class="t-tag c-gone" x="692" y="276">NOT READ</text>
-    <text class="t-h" style="fill:var(--ink)" x="692" y="296">Keys · gh token · providers</text>
-    <text class="t-s" x="692" y="314">even when the machine has them</text>
+    <text class="t-h" style="fill:var(--ink)" x="692" y="296">Keys · gh · ~/.flow-state</text>
+    <text class="t-s" x="692" y="314">HOME is inside the sample</text>
     <path class="cut" d="M620,287 L678,287"/>
   </g>
 </svg>
