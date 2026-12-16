@@ -2,7 +2,7 @@
 // misled by a page can describe a fetch as harmless, so the list comes from the code, with its
 // file and line; code the check can't read is refused rather than listed.
 import { describe, expect, it } from "vitest";
-import { pluginReach, UnreadablePluginCode } from "../src/admin/plugin-reach";
+import { checkPluginReach, UnreadablePluginCode } from "../src/admin/plugin-reach";
 import { useSandbox } from "./helpers";
 
 const box = useSandbox();
@@ -10,7 +10,7 @@ const box = useSandbox();
 /** Read one file's reach, planted as `kit/index.ts`. */
 async function reachOf(code: string, file = "kit/index.ts") {
   box.plant(box.root, { [file]: code });
-  return pluginReach(box.root, [file], undefined);
+  return checkPluginReach(box.root, [file], undefined);
 }
 
 /** The findings that refuse one file. */
@@ -24,7 +24,7 @@ async function refusalOf(code: string): Promise<string[]> {
   return [];
 }
 
-describe("pluginReach", () => {
+describe("checkPluginReach", () => {
   it("lists programs, files and environment variables with the line the TypeScript source has them on", async () => {
     const reach = await reachOf(
       [
@@ -107,6 +107,6 @@ describe("pluginReach", () => {
   it("refuses a bundle whose import graph holds a module from outside the draft", async () => {
     box.plant(box.root, { "kit/index.ts": `export default 1;\n` });
     const metafile = { inputs: { "kit/index.ts": { bytes: 1, imports: [] }, "../../settings.json": { bytes: 1, imports: [] } }, outputs: {} };
-    await expect(pluginReach(box.root, ["kit/index.ts"], metafile)).rejects.toThrow(`bundles "../../settings.json", which is outside the plugin`);
+    await expect(checkPluginReach(box.root, ["kit/index.ts"], metafile)).rejects.toThrow(`bundles "../../settings.json", which is outside the plugin`);
   });
 });
