@@ -22,6 +22,7 @@
  *   from `./browser` only: it is an app's, and the server never calls it.
  */
 export {
+  COMPACT_ACTION,
   DERIVED_WORKER_SESSION_PREFIX,
   FILING_FLOW_STATE_KEY,
   FILING_WORKER_STATE_KEY,

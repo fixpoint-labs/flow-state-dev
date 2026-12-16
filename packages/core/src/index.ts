@@ -423,6 +423,7 @@ export type {
 
 export {
   FlowError,
+  ContextLengthError,
   OutputValidationError,
   StrictSchemaError,
   SequencerOutputSchemaError,

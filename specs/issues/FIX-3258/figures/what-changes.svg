@@ -1,0 +1,110 @@
+<svg viewBox="0 0 940 440" role="img" aria-label="Two panels. Today: teammates start checks for a git checkout. Without one it stops, with no conversation. With one it loads three coding agents, a worktree host and Coder, then the conversation starts. After: teammates start resolves one coding state from git, the repository and the coding setting. The conversation starts either way. When coding is off, the team is told the reason and the remedy. When it is on, the coding agents, worktrees and Coder are added, and the harness kit picks the agent from the pick, the setting and readiness."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <style>
+    .box  { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; }
+    .gate { fill:var(--surface-2); stroke:var(--ink-3); stroke-width:1.4; }
+    .stop { fill:var(--surface); stroke:var(--gone); stroke-width:1.6; }
+    .new  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .opt  { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .arr  { stroke:var(--ink-2); stroke-width:1.4; fill:none; }
+    .arr-gone { stroke:var(--gone); stroke-width:1.4; fill:none; }
+    .c-gone { fill:var(--gone); }
+    .head { fill:var(--ink-2); }
+    .head-gone { fill:var(--gone); }
+    .divide { stroke:var(--rule); stroke-width:1; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="440"/>
+  <line class="divide" x1="470" y1="16" x2="470" y2="424"/>
+
+  <g id="today">
+    <text class="t-lbl" x="32" y="34">TODAY</text>
+    <rect class="box" x="140" y="48" width="200" height="40" rx="5"/>
+    <text class="t-b" x="240" y="73" text-anchor="middle">teammates start</text>
+    <path class="arr" d="M240 88 L240 112"/>
+    <rect class="gate" x="120" y="114" width="240" height="44" rx="5"/>
+    <text class="t-b" x="240" y="134" text-anchor="middle">A git checkout?</text>
+    <text class="t-s" x="240" y="150" text-anchor="middle">git installed, a repository holds the folder</text>
+    <path class="arr-gone" d="M120 136 L76 136 L76 190"/>
+    <text class="t-s c-gone" x="40" y="128">no</text>
+    <rect class="stop" x="24" y="192" width="104" height="58" rx="5"/>
+    <text class="t-b c-gone" x="76" y="214" text-anchor="middle">Stops</text>
+    <text class="t-s" x="76" y="231" text-anchor="middle">no</text>
+    <text class="t-s" x="76" y="244" text-anchor="middle">conversation</text>
+    <path class="arr" d="M240 158 L240 192"/>
+    <text class="t-s" x="248" y="180">yes</text>
+    <rect class="box" x="150" y="194" width="290" height="60" rx="5"/>
+    <text class="t-b" x="295" y="216" text-anchor="middle">3 coding agents · worktree host · Coder</text>
+    <text class="t-s" x="295" y="234" text-anchor="middle">loaded for every install</text>
+    <text class="t-s" x="295" y="248" text-anchor="middle">default: the setting, else Cursor</text>
+    <path class="arr" d="M295 254 L295 300"/>
+    <rect class="box" x="195" y="302" width="200" height="40" rx="5"/>
+    <text class="t-b" x="295" y="327" text-anchor="middle">Conversation</text>
+  </g>
+
+  <g id="after">
+    <text class="t-lbl" x="494" y="34">AFTER</text>
+    <rect class="box" x="597" y="48" width="200" height="40" rx="5"/>
+    <text class="t-b" x="697" y="73" text-anchor="middle">teammates start</text>
+    <path class="arr" d="M697 88 L697 112"/>
+    <rect class="new" x="567" y="114" width="260" height="44" rx="5"/>
+    <text class="t-b" x="697" y="134" text-anchor="middle">One coding state</text>
+    <text class="t-s" x="697" y="150" text-anchor="middle">git · the repository · the coding setting</text>
+    <path class="arr" d="M600 158 L556 340"/>
+    <text class="t-s" x="490" y="236">off + reason</text>
+    <text class="t-s" x="490" y="250">and remedy</text>
+    <path class="arr" d="M780 158 L780 192"/>
+    <text class="t-s" x="788" y="180">on</text>
+    <rect class="opt" x="660" y="194" width="250" height="60" rx="5"/>
+    <text class="t-b" x="785" y="216" text-anchor="middle">Coding agents · worktrees · Coder</text>
+    <text class="t-s" x="785" y="234" text-anchor="middle">added only when coding is on</text>
+    <rect class="new" x="660" y="268" width="250" height="60" rx="5"/>
+    <text class="t-b" x="785" y="290" text-anchor="middle">Harness kit picks the agent</text>
+    <text class="t-s" x="785" y="306" text-anchor="middle">pick · setting · first ready</text>
+    <text class="t-s" x="785" y="320" text-anchor="middle">a chosen agent is never swapped</text>
+    <path class="arr" d="M785 254 L785 266"/>
+    <path class="arr" d="M660 314 L622 314 L622 340"/>
+    <rect class="box" x="490" y="342" width="200" height="40" rx="5"/>
+    <text class="t-b" x="590" y="367" text-anchor="middle">Conversation</text>
+    <text class="t-s" x="590" y="400" text-anchor="middle">starts either way</text>
+  </g>
+  <path class="head" d="M236 105 L244 105 L240 112 z"/>
+  <path class="head-gone" d="M72 183 L80 183 L76 190 z"/>
+  <path class="head" d="M236 185 L244 185 L240 192 z"/>
+  <path class="head" d="M291 293 L299 293 L295 300 z"/>
+  <path class="head" d="M693 105 L701 105 L697 112 z"/>
+  <path class="head" d="M552 333 L560 333 L556 340 z"/>
+  <path class="head" d="M776 185 L784 185 L780 192 z"/>
+  <path class="head" d="M781 259 L789 259 L785 266 z"/>
+  <path class="head" d="M618 333 L626 333 L622 340 z"/>
+</svg>

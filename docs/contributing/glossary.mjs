@@ -1136,6 +1136,13 @@ export const ENTRIES = [
     decision: "FIX-2630 D1",
     retires: [],
   },
+  {
+    term: "Compact",
+    means:
+      "Fold every settled turn of a conversation into its history summary now, rather than when a trigger is due: core's `historySummary(...).compact`, optionally with `instructions` for the summarize block. It moves the mark the model reads from and deletes no stored item. The turn trigger, the token budget (`foldAt`) and a compact all write through the one fold; `answering(answer)` compacts once when the answer's first model call overflows the model's window. Conversation compaction, not orchestration's `flowPolicy.compact` over a task ledger.",
+    decision: "FIX-2174 (D3: compact on request; one fold, three triggers)",
+    retires: [],
+  },
 ];
 
 // ---------------------------------------------------------------------------------------------
