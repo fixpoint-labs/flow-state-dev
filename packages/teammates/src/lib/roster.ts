@@ -29,5 +29,11 @@ export function settingOf(worker: RosterEntry, key: string): string | undefined 
   return typeof value === "string" ? value : undefined;
 }
 
+/** The first asks its file offers an empty conversation (`starters`): its non-empty strings, at most three. */
+export function startersOf(worker: RosterEntry): string[] {
+  const value = worker.settings.starters;
+  return Array.isArray(value) ? value.filter((line): line is string => typeof line === "string" && line.trim() !== "").slice(0, 3) : [];
+}
+
 /** Workforce's client over the app's one client, the one a conversation sends and stops through: hire, edit, reset and fire, and the roster's own watch. */
 export const useWorkforce = () => useAppClient().workforce;
