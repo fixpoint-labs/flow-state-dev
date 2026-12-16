@@ -112,3 +112,60 @@ describe("agent on one copy for every worker", () => {
     }
   });
 });
+
+describe("the agent's turn on a flow of another name", () => {
+  // An app runs some workers on the agent's turn without a mixin the `agent` flow carries
+  // (memory, say): a worker file can add a mixin, never drop one, so they need a flow of their own.
+  it("runs a worker whose file names that flow, under the name it was given", async () => {
+    let flows: Record<string, unknown> = {};
+    const installation = createWorkerInstallation({
+      standardWorkers: [{ id: "desk.quiet", declared: { flow: "quiet" }, body: "You are Quiet." }],
+      workerFlows: () => flows as never
+    });
+    const quiet = defineAgentWorkerFlow({ installation, kind: "quiet" });
+    flows = { agent: defineAgentWorkerFlow({ installation }), quiet };
+    expect(quiet.kind).toBe("quiet");
+    const copy = quiet({ id: "quiet" }) as unknown as FlowInstance;
+    const prompts: string[] = [];
+    const state = createFlowState({
+      flows: [copy],
+      stores: { default: { primary: inMemoryStores() } },
+      modelResolver: createMockModelResolver({
+        generators: {
+          "agent-answer": mockGenerator({
+            name: "agent-answer",
+            script: [{ when: (input: unknown) => (prompts.push(JSON.stringify(input)), true), then: { text: "ok" } }]
+          })
+        },
+        policy: "allow"
+      })
+    });
+    try {
+      const runtime = await state.getRuntime();
+      const router = await state.getRouter();
+      const created = await router.POST(
+        new Request("http://localhost/api/flows/quiet/sessions", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId: "alice", sessionId: "conversation-quiet", state: { workerId: "desk.quiet" } })
+        }),
+        { params: { path: ["quiet", "sessions"] } }
+      );
+      expect(created.status).toBe(201);
+      const ran = await runAction({
+        orgId: DEFAULT_ORG_ID,
+        flow: copy,
+        actionName: "respond",
+        input: { message: "hello" },
+        userId: "alice",
+        sessionId: "conversation-quiet",
+        stores: runtime.stores,
+        runtimeConfig: { ...runtime.runtimeConfig }
+      });
+      expect(ran.error).toBeUndefined();
+      expect(prompts.join("\n"), "the worker's own instructions reached its turn").toContain("You are Quiet.");
+    } finally {
+      await state.dispose();
+    }
+  });
+});
