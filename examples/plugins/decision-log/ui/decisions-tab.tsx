@@ -1,30 +1,14 @@
 /**
  * Sidebar tab body (`teammates.slots.tabs` → `decisions`).
- * Shows live counts and the latest 3 decisions; adapts cleanly when the
- * sidebar is collapsed to its rail (`collapsed: true`).
+ * Shows live counts and the latest 3 decisions.
  */
 import "./decision-log.css";
 import { useDecisionLogView } from "./api";
 
-export default function DecisionsTab({ collapsed }: { collapsed: boolean }) {
+export default function DecisionsTab() {
   const { value } = useDecisionLogView();
   const counts = value?.counts ?? { total: 0, proposed: 0, accepted: 0, superseded: 0, rejected: 0 };
   const recent = (value?.decisions ?? []).slice(0, 3);
-
-  if (collapsed) {
-    const badge = counts.proposed > 0 ? counts.proposed : counts.total;
-    const title =
-      counts.proposed > 0
-        ? `${counts.proposed} proposed decision${counts.proposed === 1 ? "" : "s"} awaiting sign-off`
-        : `${counts.total} recorded decision${counts.total === 1 ? "" : "s"}`;
-    return (
-      <div className="dl-rail" title={title}>
-        <span className="dl-rail-pill" data-attention={counts.proposed > 0 ? "true" : "false"}>
-          {badge}
-        </span>
-      </div>
-    );
-  }
 
   return (
     <div className="dl-tab">

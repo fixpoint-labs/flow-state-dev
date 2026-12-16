@@ -47,10 +47,7 @@ const SECTIONS = [
 type Section = (typeof SECTIONS)[number]["id"];
 const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open])) as Record<Section, boolean>;
 
-/** The panel's own tabs' names as drawn, short enough to sit side by side in the narrow pane. */
-const PANEL_LABELS: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "PRs", routines: "Routines" };
-
-/** Each tab's whole name: its accessible name and tooltip, where a short label would lose meaning. */
+/** Each tab's name: its accessible name and tooltip, as the rail shows only its icon. */
 const PANEL_NAMES: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull requests", routines: "Routines" };
 
 /** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
@@ -107,7 +104,9 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
  * (the open tasks, the routines, the open pull requests), the open one kept per
- * teammate in this browser. No tab carries a yellow count: on *Tasks* the
+ * teammate in this browser. The tabs are icons on a rail at the far right;
+ * clicking the open one folds the panel to that rail (`folded`), and any tab
+ * opens it again. Folded, the lists stay mounted and hidden. No tab carries a yellow count: on *Tasks* the
  * *Waiting on You* title and each card under it carry a small yellow dot, and
  * *PRs* lists what the runs of this conversation's tasks recorded opening
  * (`PullRequestsList`), which has nothing to answer here, it only links out.
@@ -138,6 +137,8 @@ export function TeammatePanel({
   nameOf,
   onOpen,
   onNewRoutine,
+  folded = false,
+  onFold,
 }: {
   worker: RosterEntry;
   /** The teammate's one conversation: the tasks listed are the ones it filed. */
@@ -149,6 +150,10 @@ export function TeammatePanel({
   onOpen: (popup: Popup) => void;
   /** *New routine*: routines are asked for in words, so this hands the teammate's composer a start. */
   onNewRoutine?: () => void;
+  /** Folded to its rail: only the tab icons show. */
+  folded?: boolean;
+  /** Fold or open the panel; without it the open tab never folds it. */
+  onFold?: (folded: boolean) => void;
 }) {
   // The board's read can fail while the conversation's feed is live: its rows are then the last read, and stale too.
   const board = useTasks(sessionId);
@@ -180,7 +185,7 @@ export function TeammatePanel({
   // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
   const openPullRequests = useMemo(() => openPullRequestsByTask(pullRequests ?? []), [pullRequests]);
   const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
     e.preventDefault();
     const next = visibleTabs[(visibleTabs.indexOf(panelTab) + step + visibleTabs.length) % visibleTabs.length]!;
@@ -279,39 +284,8 @@ export function TeammatePanel({
   };
 
   return (
-    <aside aria-label={`${name}'s panel`} className="flex h-full min-h-0 flex-col border-l border-border bg-inspector">
-      <div role="tablist" aria-label="Panel" className="flex shrink-0 gap-5 border-b border-border px-4" onKeyDown={onPanelTabKey}>
-        {visibleTabs.map((id) => {
-          const selected = panelTab === id;
-          const Icon = PANEL_ICONS[id];
-          return (
-            <button
-              key={id}
-              ref={(el) => {
-                panelTabs.current[id] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`panel-tab-${id}`}
-              aria-selected={selected}
-              aria-controls="panel-tabpanel"
-              aria-label={`${PANEL_NAMES[id]} ${panelCounts[id]}`}
-              title={PANEL_NAMES[id]}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => setPanelTab(id)}
-              className={cn(
-                "-mb-px flex items-center gap-1.5 border-b-2 pt-3.5 pb-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                selected ? "border-brand font-semibold text-foreground" : "border-transparent text-text-2 hover:text-foreground",
-              )}
-            >
-              <Icon aria-hidden data-tab-icon={id} className="size-3.5 shrink-0" />
-              {PANEL_LABELS[id]}{" "}
-              <span className="font-mono text-xs font-normal text-text-3 tabular-nums">{panelCounts[id]}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div role="tabpanel" id="panel-tabpanel" aria-labelledby={`panel-tab-${panelTab}`} className="flex-1 overflow-y-auto px-4 pt-4 pb-4">
+    <aside aria-label={`${name}'s panel`} data-folded={folded ? "" : undefined} className="flex h-full min-h-0 flex-row border-l border-border bg-inspector">
+      <div role="tabpanel" id="panel-tabpanel" aria-labelledby={`panel-tab-${panelTab}`} hidden={folded} className="min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
         {panelTab === "tasks" ? (
           <section aria-label="Tasks" className="flex flex-col gap-3">
             <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
@@ -397,6 +371,47 @@ export function TeammatePanel({
           </section>
         ) : null}
         {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
+      </div>
+      <div role="tablist" aria-label="Panel" aria-orientation="vertical" className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
+        {visibleTabs.map((id) => {
+          const selected = panelTab === id;
+          const Icon = PANEL_ICONS[id];
+          return (
+            <button
+              key={id}
+              ref={(el) => {
+                panelTabs.current[id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`panel-tab-${id}`}
+              aria-selected={selected}
+              aria-expanded={selected ? !folded : undefined}
+              aria-controls="panel-tabpanel"
+              aria-label={`${PANEL_NAMES[id]} ${panelCounts[id]}`}
+              title={selected && !folded ? `${PANEL_NAMES[id]} · click to fold the panel` : PANEL_NAMES[id]}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => {
+                if (selected && !folded) onFold?.(true);
+                else {
+                  setPanelTab(id);
+                  if (folded) onFold?.(false);
+                }
+              }}
+              className={cn(
+                "relative flex size-9 flex-col items-center justify-center rounded-md border border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                selected && !folded ? "border-border bg-card text-foreground shadow-(--shadow-card)" : "text-text-2 hover:bg-accent hover:text-foreground",
+              )}
+            >
+              <Icon aria-hidden data-tab-icon={id} className="size-4 shrink-0" />
+              {panelCounts[id] > 0 ? (
+                <span aria-hidden className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-xs leading-none text-text-2 tabular-nums">
+                  {panelCounts[id]}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
       </div>
     </aside>
   );

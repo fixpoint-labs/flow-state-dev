@@ -65,7 +65,7 @@ async function buildModule(entry: string, outDir: string): Promise<string> {
 }
 
 type BuiltPluginUi = {
-  readonly DecisionsTab: ComponentType<{ collapsed: boolean }>;
+  readonly DecisionsTab: ComponentType<Record<string, never>>;
   readonly LedgerItem: ComponentType<Record<string, never>>;
   readonly ProposedItem: ComponentType<Record<string, never>>;
   readonly LedgerSheet: ComponentType<Record<string, never>>;
@@ -108,7 +108,7 @@ async function bootBuiltPluginUi(config: { idPrefix?: string; defaultAuthor?: st
   };
 
   const [DecisionsTab, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet] = await Promise.all([
-    loadUi<{ collapsed: boolean }>("decisions-tab.tsx"),
+    loadUi<Record<string, never>>("decisions-tab.tsx"),
     loadUi<Record<string, never>>("ledger-item.tsx"),
     loadUi<Record<string, never>>("proposed-item.tsx"),
     loadUi<Record<string, never>>("ledger-sheet.tsx"),
@@ -131,12 +131,12 @@ async function bootBuiltPluginUi(config: { idPrefix?: string; defaultAuthor?: st
 }
 
 describe("examples/plugins/decision-log: built browser UI fills against real decision-log flow", () => {
-  it("renders DecisionsTab (expanded and rail), LedgerItem, and ProposedItem with live counts", async () => {
+  it("renders DecisionsTab, LedgerItem, and ProposedItem with live counts", async () => {
     const { DecisionsTab, LedgerItem, ProposedItem, client, fetcher } = await bootBuiltPluginUi();
 
-    const { rerender } = render(
+    render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <DecisionsTab collapsed={false} />
+        <DecisionsTab />
         <LedgerItem />
         <ProposedItem />
       </FlowProvider>,
@@ -166,25 +166,6 @@ describe("examples/plugins/decision-log: built browser UI fills against real dec
     const proposedBadge = screen.getByText("Review proposed").closest(".dl-item")!.querySelector(".dl-badge")!;
     await waitFor(() => expect(proposedBadge.getAttribute("data-attention")).toBe("true"), { timeout: 4_000 });
     expect(proposedBadge.textContent).toBe("1");
-
-    // Collapsed rail mode renders compact attention badge pill.
-    rerender(
-      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <DecisionsTab collapsed={true} />
-      </FlowProvider>,
-    );
-    const railPill = await screen.findByTitle(/1 proposed decision awaiting sign-off/i, {}, { timeout: 4_000 });
-    expect(railPill.querySelector(".dl-rail-pill")?.getAttribute("data-attention")).toBe("true");
-    expect(railPill.textContent).toBe("1");
-
-    // Accept the decision -> rail pill clears attention state.
-    await (
-      await client.flow("decision-log").send("update", { id: "DEC-001", status: "accepted" }, { sessionId: "seed-2" })
-    ).result();
-    await waitFor(
-      () => expect(screen.getByTitle(/1 recorded decision/i).querySelector(".dl-rail-pill")?.getAttribute("data-attention")).toBe("false"),
-      { timeout: 4_000 },
-    );
   });
 
   it("supports creating, filtering, searching, accepting, copying ADR, reopening, and deleting in LedgerSheet", async () => {
@@ -335,6 +316,8 @@ describe("examples/plugins/decision-log: sidebar placement and sheet dialogs ins
       expect(keys).toEqual(["workers", "decisions", "contributors"]);
     });
 
+    // The plugin's tab is its own icon on the rail; its list shows once it is picked.
+    fireEvent.click(await within(screen.getByRole("navigation", { name: "Rail" })).findByRole("button", { name: "Decisions" }));
     fireEvent.click(await within(sidebar).findByRole("button", { name: /Open decision log/i }));
     const ledgerDialog = await screen.findByRole("dialog", { name: "Decision Log" });
     expect(await within(ledgerDialog).findByRole("button", { name: "+ New decision" })).toBeTruthy();

@@ -12,11 +12,6 @@ import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { z } from "zod";
 import { configSchema } from "./server/config-schema.ts";
 
-/** What a tab's body is drawn with; items and sheets get no props. `collapsed`: the sidebar is its rail. */
-export interface TeammatesTabProps {
-  readonly collapsed: boolean;
-}
-
 /**
  * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`
  * (`server/config-schema.ts`, read by `server/kit.ts`). Tabs go lowest `order` first, unordered

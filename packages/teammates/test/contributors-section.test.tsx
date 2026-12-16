@@ -94,15 +94,15 @@ describe("the sidebar Contributors section", () => {
     expect(within(toggle()).getByText("you")).toBeTruthy();
   });
 
-  it("keeps every entry, in place, on the rail, with the section's header gone and its fold ignored", async () => {
+  it("keeps every entry mounted, in place, while the list panel is folded", async () => {
     renderApp();
     await waitFor(() => expect(names(section())).toEqual(["Researcher", "Writer"]));
-    fireEvent.click(toggle());
-    const entry = section().querySelector<HTMLElement>('[data-worker="Writer"]')!;
-    fireEvent.click(within(sidebar()).getByRole("button", { name: /Collapse sidebar$/ }));
-    await waitFor(() => expect(within(section()).queryByRole("button", { name: "Contributors" })).toBeNull());
-    expect(shown(sidebar())).toEqual(["Lead", "Researcher", "Writer"]);
-    // The same element: the rail didn't remount it.
-    expect(section().querySelector('[data-worker="Writer"]')).toBe(entry);
+    const contributors = section();
+    const entry = contributors.querySelector<HTMLElement>('[data-worker="Writer"]')!;
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Rail" })).getByRole("button", { name: /Collapse sidebar$/ }));
+    await waitFor(() => expect(entry.closest("[hidden]")).not.toBeNull());
+    // The same element: folding didn't remount it, so what it reports keeps counting.
+    expect(entry.isConnected).toBe(true);
+    expect(contributors.querySelector('[data-worker="Writer"]')).toBe(entry);
   });
 });

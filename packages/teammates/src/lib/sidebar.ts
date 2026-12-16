@@ -2,15 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const KEY = "teammates.sidebar";
 
-/** Below this width the sidebar starts as a rail of icons, so the conversation keeps the space. */
+/** Below this width the list panel starts folded, so the conversation keeps the space. */
 export const NARROW_QUERY = "(max-width: 1023px)";
 
 /**
- * The sidebar's two widths: open, and the rail. The rail fits one 36px button
- * between the list's 6px gutters, with the badge on its corner; the grid's
- * column and an opened sidebar's overlay both read these.
+ * The left side's widths: the rail, which never folds, fits one 36px button with a badge on its
+ * corner; the list panel beside it; and both together, the grid's column while the panel is open.
  */
-export const SIDEBAR_WIDTH = { open: "17rem", rail: "3.75rem" } as const;
+export const SIDEBAR_WIDTH = { rail: "3.5rem", panel: "17rem", open: "20.5rem" } as const;
 
 const narrowNow = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW_QUERY).matches;
 
@@ -24,7 +23,7 @@ function stored(): boolean {
 }
 
 /**
- * Whether the left sidebar is collapsed to its rail, and the toggle.
+ * Whether the left list panel is folded, leaving only the rail, and the toggle.
  *
  * A narrow window collapses it, and crossing back to a wide one opens it again,
  * or collapses it if that's what this viewer last chose there. Between those,
@@ -32,9 +31,9 @@ function stored(): boolean {
  * browser storage, so a blocked store still keeps it until reload; a choice on a
  * narrow screen lasts until the window crosses the line.
  *
- * Returns `collapsed`; `narrow`, when an opened sidebar lies over the
- * conversation rather than taking its width; `toggle`; and `collapse`, which
- * folds it the way a narrow window's opened sidebar closes once a teammate is picked.
+ * Returns `collapsed` (the panel is folded); `narrow`, when an opened panel lies over the
+ * conversation rather than taking its width; `toggle`; `collapse`, which folds it the way a
+ * narrow window's opened panel closes once a teammate is picked; and `open`.
  */
 export function useSidebar() {
   const [saved] = useState(stored);
@@ -65,5 +64,8 @@ export function useSidebar() {
     }
   }, [collapsed, narrow]);
   const collapse = useCallback(() => setCollapsed(true), []);
-  return { collapsed, narrow, toggle, collapse };
+  const open = useCallback(() => {
+    if (collapsed) toggle();
+  }, [collapsed, toggle]);
+  return { collapsed, narrow, toggle, collapse, open };
 }

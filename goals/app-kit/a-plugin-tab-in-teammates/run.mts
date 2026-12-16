@@ -114,11 +114,11 @@ async function startTeammates(scratch: string, pages: string, port: number, plug
   });
 }
 
-/** What the sidebar draws: each tab's key, its header's text and class, and its text. */
+/** What the sidebar draws, each rail tab's list included: each tab's key, its header's text and class, and its text. */
 async function readSidebar(page: Page): Promise<{ key: string; header: string | null; headerClass: string | null; text: string }[]> {
   const nav = page.getByRole("navigation", { name: "Workers" });
-  // Every tab had its chance to load: the team list's rows are the last to land.
-  await nav.locator("[data-worker]").first().waitFor({ timeout: 30_000 });
+  // Every tab had its chance to load: the team list's rows are the last to land, drawn even while the rail shows another tab.
+  await nav.locator("[data-worker]").first().waitFor({ state: "attached", timeout: 30_000 });
   await page.waitForTimeout(1_000);
   return nav.locator("[data-sidebar-section]").evaluateAll((sections) =>
     sections.map((section) => {
@@ -127,14 +127,20 @@ async function readSidebar(page: Page): Promise<{ key: string; header: string | 
         key: (section as HTMLElement).dataset.sidebarSection ?? "",
         header: header?.textContent ?? null,
         headerClass: header?.getAttribute("class") ?? null,
-        text: (section as HTMLElement).innerText,
+        // Its text whether or not its rail tab is the one showing.
+        text: (section.textContent ?? "").replace(/\s+/g, " ").trim(),
       };
     }),
   );
 }
 
-/** Click the sidebar item named `item`, and read the sheet named `sheet` it opens; `undefined` when none opens. */
-async function openSheet(page: Page, item: string, sheet: string): Promise<string | undefined> {
+/**
+ * Open the rail tab named `tab`, click its item named `item`, and read the sheet named `sheet` it
+ * opens; `undefined` when none opens. The list panel shows one rail tab at a time.
+ */
+async function openSheet(page: Page, tab: string, item: string, sheet: string): Promise<string | undefined> {
+  const railTab = page.getByRole("navigation", { name: "Rail" }).getByRole("button", { name: tab, exact: true });
+  if ((await railTab.getAttribute("aria-pressed")) !== "true") await railTab.click({ timeout: 10_000 });
   await page.getByRole("navigation", { name: "Workers" }).getByRole("button", { name: item }).click({ timeout: 10_000 });
   const dialog = page.getByRole("dialog", { name: sheet });
   const opened = await dialog.waitFor({ timeout: 10_000 }).then(() => true, () => false);
@@ -168,7 +174,7 @@ await runGoal(async (failures, tell) => {
       failures.push(`a:tab: the usage tab's header isn't the frame the built-in Team tab has: ${JSON.stringify({ usage: [usage.header, usage.headerClass], team: [team?.header, team?.headerClass] })}`);
     } else notes.push(`a:tab: tabs ${first.map((tab) => tab.key).join(", ")}; usage header "${usage.header}" in Team's frame`);
 
-    const spend = await openSheet(page, "Spend by teammate", "Spend this week");
+    const spend = await openSheet(page, "Usage", "Spend by teammate", "Spend this week");
     if (spend === undefined || !spend.includes("Chief of staff spent $9.10")) failures.push(`a:item-opens: the usage tab's item didn't open its sheet; read ${JSON.stringify(spend)}`);
     else notes.push(`a:item-opens: ${JSON.stringify(spend.split("\n").filter(Boolean))}`);
 
@@ -185,7 +191,7 @@ await runGoal(async (failures, tell) => {
     if (placed === "absent") failures.push(`a:item-only: the team-notes item isn't in the Team tab; it reads ${JSON.stringify(team?.text)}`);
     else if (placed === "before") failures.push(`a:item-only: the team-notes item is drawn before the team's rows: ${JSON.stringify(team?.text)}`);
     else {
-      const sheet = await openSheet(page, "Team notes", "Team notes");
+      const sheet = await openSheet(page, "Team", "Team notes", "Team notes");
       if (sheet === undefined || !sheet.includes("Standup moves to Thursday")) failures.push(`a:item-only: the team-notes item didn't open its sheet; read ${JSON.stringify(sheet)}`);
       else notes.push("a:item-only: Team tab item opens its sheet");
     }
