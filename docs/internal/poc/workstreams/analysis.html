@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workstreams POC results</title>
+<meta name="claude:search" content="Results of five proof-of-concept builds of workstream designs for an agent framework, run through one shared scenario: a project that nests an issue and a pull request, with phases, gates, back-moves and a checked done. A pass/fail grid compares the options, bars show what each costs, and a recommendation closes it. Dark plum page with rose accents, a companion to the workstreams spec page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--p1:#24172a;--p2:#2e1f35;--ln:#46334f;--ink:#f7eef8;--mu:#bfaecb;--rose:#ff8fa3;--dusk:#8f7aa8;--dusk2:#b7a4d0;--ok:#9fe0c4;--bad:#ff8fa3}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;margin:0}
+h1{font-weight:300;font-size:clamp(32px,5vw,50px);letter-spacing:-.01em}
+h2{font-weight:500;font-size:clamp(24px,3.2vw,32px);margin-bottom:10px}
+h3{font-weight:600;font-size:18px}
+p{margin:0 0 12px;max-width:72ch}
+a{color:var(--rose)}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dusk2);overflow-wrap:anywhere}
+.w{max-width:1240px;margin:0 auto;padding:0 20px}
+section{padding:48px 0;border-top:1px solid var(--ln)}
+.lead{color:var(--mu);font-size:17px}
+.note{font-size:14px;color:var(--mu)}
+.pill{display:inline-block;font-size:13px;padding:2px 10px;border-radius:99px;border:1px solid var(--ln);color:var(--mu)}
+.pill.r{border-color:var(--rose);color:var(--rose)}
+.hero{padding:40px 0 36px}
+.verdict{background:var(--p1);border-left:3px solid var(--rose);padding:14px 18px;border-radius:0 10px 10px 0;max-width:84ch;margin:16px 0 24px}
+.verdict b{color:var(--rose);font-weight:600}
+.nav{border-bottom:1px solid var(--ln);background:var(--bg)}
+.nav .w{display:flex;gap:18px;overflow-x:auto;padding-block:12px;white-space:nowrap}
+.nav a{color:var(--mu);text-decoration:none;font-size:14px;flex:none}
+.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:5}}
+/* grid */
+.gridwrap{overflow-x:auto;border:1px solid var(--ln);border-radius:14px;background:var(--p1)}
+.grid{display:grid;grid-template-columns:minmax(190px,1.6fr) repeat(7,minmax(74px,1fr));min-width:760px}
+.grid>div{padding:9px 10px;border-top:1px solid var(--ln);font-size:14px;display:flex;align-items:center}
+.grid .h{border-top:0;font-weight:600;font-size:13px;color:var(--mu);align-items:flex-end}
+.grid .h.opt{color:var(--ink);justify-content:center;text-align:center}
+.grid .h.rec{color:var(--rose)}
+.grid .rl{color:var(--mu)}
+.grid .c{justify-content:center;text-align:center;font-weight:600}
+.c.y{color:var(--ok)}
+.c.n{color:var(--bad);background:#341c2b}
+.c.m{color:var(--dusk2);font-weight:500;font-size:13px}
+.grid .sep{grid-column:1/-1;background:var(--p2);color:var(--mu);font-size:13px;font-weight:600}
+.grid .reccol{box-shadow:inset 1px 0 0 var(--rose),inset -1px 0 0 var(--rose)}
+/* steps */
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+.step{flex:1 1 150px;background:var(--p1);border:1px solid var(--ln);border-radius:10px;padding:10px;font-size:14px;position:relative}
+.step b{display:block;font-family:"Inter Tight",sans-serif;font-weight:600;font-size:15px;margin-bottom:4px}
+.step.back{border-color:var(--rose)}
+.step.back b::before{content:"↩ ";color:var(--rose)}
+/* bars */
+.bars{display:grid;gap:22px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.bar-set{background:var(--p1);border:1px solid var(--ln);border-radius:14px;padding:16px}
+.bar-set h3{margin-bottom:4px}
+.row{display:grid;grid-template-columns:5.2em minmax(0,1fr) 3em;gap:8px;align-items:center;margin-top:8px;font-size:14px}
+.row .t{height:14px;background:var(--p2);border-radius:7px;overflow:hidden}
+.row .t i{display:block;height:100%;background:var(--dusk);border-radius:7px}
+.row.hi .t i{background:var(--rose)}
+.row .v{text-align:right;color:var(--mu)}
+/* cards */
+.cards{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+.card{background:var(--p1);border:1px solid var(--ln);border-radius:14px;padding:18px}
+.card.rec{border-color:var(--rose)}
+.card h3 small{display:block;font-family:Inter,sans-serif;font-weight:400;font-size:14px;color:var(--mu);margin-top:4px}
+.card ul{margin:10px 0 0;padding-left:18px}
+.card li{margin:5px 0;font-size:15px}
+.card .v{margin-top:12px;font-size:14px;color:var(--mu)}
+.card .v b{color:var(--rose);font-weight:600}
+/* finds */
+.finds{display:grid;gap:12px}
+.find{background:var(--p1);border:1px solid var(--ln);border-radius:12px;padding:14px 16px}
+.find b{display:block;margin-bottom:4px}
+.find span{color:var(--mu);font-size:15px}
+/* ask */
+.ask{background:var(--p1);border:1px solid var(--rose);border-radius:14px;padding:20px}
+.ask h3{font-size:22px;margin-bottom:14px}
+.ask dl{margin:0;display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:10px 18px}
+.ask dt{color:var(--mu);font-size:14px;font-weight:600}
+.ask dd{margin:0}
+@media(max-width:600px){.ask dl{grid-template-columns:minmax(0,1fr)}.ask dd{margin-bottom:8px}}
+.two{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+ul.plain{margin:0;padding-left:18px}
+ul.plain li{margin:6px 0}
+footer{padding:28px 0 48px;color:var(--mu);font-size:14px;border-top:1px solid var(--ln)}
+:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+</style>
+</head>
+<body>
+
+<div class="hero"><div class="w">
+  <span class="pill r">Proof-of-concept results · Dec 16, 2026 · for Jake to decide</span>
+  <h1 style="margin-top:14px">All five designs reach a checked done. Who else can read it, and where the code lands, is what separates them.</h1>
+  <div class="verdict">
+    <p style="margin:0 0 8px"><b>Recommendation: build B with declared types first, starting with the Pull request type.</b> It passed every check with no change to the task board. It runs on what FIX-1883 and FIX-1793 already built, and project members can read progress through the entry.</p>
+    <p style="margin:0">D (phased boards) also works, but it changes the task board in four places, and the POC hit two snags with it. The type data is the same file under B-declared, C and D, so starting with B-declared doesn't rule out moving phases onto boards later.</p>
+  </div>
+
+  <div class="gridwrap" role="table" aria-label="Scenario checks by option">
+    <div class="grid" id="grid"></div>
+  </div>
+  <p class="note" style="margin-top:10px">C+ and D+ are C and D with one change: they publish FIX-1793's entry the same way B-declared does. Each POC ran the same scenario on the same in-memory model of boards, sessions and entries.</p>
+</div></div>
+
+<nav class="nav" aria-label="Sections"><div class="w scroll">
+  <a href="#scenario">The scenario</a>
+  <a href="#cost">What each costs</a>
+  <a href="#options">Option by option</a>
+  <a href="#found">Found while building</a>
+  <a href="#decide">Your decision</a>
+  <a href="#limits">What this doesn't prove</a>
+</div></nav>
+
+<section id="scenario"><div class="w">
+  <h2>One scenario, three levels deep, with two back-moves and two early "done" claims</h2>
+  <p class="lead">Jake opens a Project in a shared project. The Project files an Issue and the Issue files a Pull request. Each level is a task on its parent's board, linked to the child. Alice is a member of the project but owns none of the work. She reads progress twice.</p>
+  <div class="steps" id="steps"></div>
+  <p class="note">Gates are the same code in every option: GitHub checks for the PR, a stub "agent judgment" that has to cite evidence for the Issue, and owner questions for the Project. The options differ only in where the workstream lives and what moves it.</p>
+</div></section>
+
+<section id="cost"><div class="w">
+  <h2>B-declared adds the least: no task-board change and one worker for every type</h2>
+  <p class="lead">Lines are what the POC needed, not production estimates. They're good for comparing options, not for sizing the work.</p>
+  <div class="bars" id="bars"></div>
+</div></section>
+
+<section id="options"><div class="w">
+  <h2>Option by option: what the build showed</h2>
+  <div class="cards" id="cards"></div>
+</div></section>
+
+<section id="found"><div class="w">
+  <h2>Four things only building it showed</h2>
+  <div class="finds" id="finds"></div>
+</div></section>
+
+<section id="decide"><div class="w">
+  <h2>Need your sign-off</h2>
+  <div class="ask">
+    <h3>Ship workstreams as a declared-type worker now, or put phases on every task board first?</h3>
+    <dl>
+      <dt>Plain terms</dt>
+      <dd>Both make "a pull request is done when it's merged, not when an agent says so" real, with phases and back-moves. In B-declared, one Workstream teammate runs any type you describe. Each workstream is one of its sessions, and it posts its phase where project members can see it. In D, any board can hold phases. Each task says which phase it belongs to, and it waits until that phase opens.</dd>
+      <dt>The trade-off</dt>
+      <dd>B-declared ships the Workstreams tab's need (list streams by type and phase) without touching the task board, which every flow depends on. D gives you a board where you can line up work for later phases ahead of time. Getting there means changing the board's schema, its claim rule and its completion rule, all while the hold on new concepts is in place.</dd>
+      <dt>My recommendation</dt>
+      <dd>B-declared, Pull request type first: every gate is a code check, so it proves the shape with no judgment calls. Write the type as data in the format these POCs used. If D becomes worth it later, the same type file moves to boards unchanged, apart from saying which phase each piece of work runs in.</dd>
+      <dt>What would change my mind</dt>
+      <dd>A real need to plan work for later phases ahead of time and show it waiting on the board, for example a Feature that queues "write docs" for its Accepted phase on day one. That is the one thing D does that the others can't.</dd>
+      <dt>What being wrong costs</dt>
+      <dd>Moderate and recoverable. Moving from B-declared to D later means moving about 30 lines of type runtime from the workstream flow into the board. Type files and entries stay as they are. Going D-first and being wrong means backing a phase model out of the task board.</dd>
+    </dl>
+  </div>
+  <div class="two" style="margin-top:16px">
+    <div class="card"><h3>Smaller calls I made</h3><ul class="plain">
+      <li>A failing gate is reported before the owner is asked, so nobody is asked to confirm a Project whose children aren't done.</li>
+      <li>A back-move only goes backward. A review comment that lands while the PR is still in review moves nothing.</li>
+      <li>C and D got an entry-publishing variant instead of being scored on reads they were never designed to serve.</li>
+    </ul></div>
+    <div class="card"><h3>Ruled out by the build</h3><ul class="plain">
+      <li><b>A</b> is B plus a resource: it still needs a session per workstream for the work, plus a narrower write rule.</li>
+      <li><b>B</b> as written: a hand-written machine and a worker for every type, and no way for others to read progress. B-declared beats it on every row.</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section id="limits"><div class="w">
+  <h2>What this doesn't prove</h2>
+  <div class="two">
+    <div class="card"><h3>Modelled faithfully</h3><ul class="plain">
+      <li>Task statuses and allowed moves, copied from the orchestration package (completed is final; a running task can't be put back on hold)</li>
+      <li>Sessions private to their owner; FIX-1793's entry rule (owner writes, project members read)</li>
+      <li>Task links to a child's run, and dependency gating on claims</li>
+    </ul></div>
+    <div class="card"><h3>Not modelled</h3><ul class="plain">
+      <li>Leases, retries, concurrent writes, real model calls, the real engine. Everything runs in one process, in order</li>
+      <li>A retried run. In the real board a retry can start a fresh session (<code>session: "new"</code> is the default), and D's phases live on that session's board. Untested; check gates would re-pass quickly, but judge and owner gates would ask again. C keeps the phase on the parent's row. B-declared routes work to the workstream session through the task's <code>target</code>, which a retry keeps</li>
+      <li>Mirror lag under real timing. Here the entry is published at the end of each turn</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<footer><div class="w">
+  Code: <a href="https://github.com/fixpoint-labs/flow-state-dev/tree/claude/project-thread-t3ijlb/docs/internal/poc/workstreams">docs/internal/poc/workstreams on branch claude/project-thread-t3ijlb</a>. A copy is in the project's files under <code>workstreams-poc/</code>. Run it with <code>node run.ts</code> (Node 22.18 or later). Companion to the Workstreams spec page. Background: FIX-1786, FIX-1883, FIX-1793, FIX-3279, FIX-3168.
+</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const opts=['A','B','B-decl','C','D','C+','D+'];
+const rec=2;
+const Y='y',N='n';
+const rows=[
+ ['sep','From the scenario run'],
+ ['PR walks its phases, both back-moves',[Y,Y,Y,Y,Y,Y,Y]],
+ ['Early "done" refused (PR and Project)',[['m','driver only'],Y,Y,Y,Y,Y,Y]],
+ ['Project waits for the owner',[Y,Y,Y,Y,Y,Y,Y]],
+ ['Three levels roll up to done',[Y,Y,Y,Y,Y,Y,Y]],
+ ["Parent's task closes when the PR is done",[Y,Y,Y,Y,Y,Y,Y]],
+ ["Alice reads the PR's phase",[Y,N,Y,N,N,Y,Y]],
+ ["Alice reads the Project's phase",[Y,N,Y,N,N,Y,Y]],
+ ['sep','What it takes'],
+ ['Task board changes',[['m','0'],['m','0'],['m','0'],['m','3'],['m','4'],['m','3'],['m','4']]],
+ ['Workers for 3 types',[['m','3'],['m','3'],['m','1'],['m','0 new'],['m','0 new'],['m','0 new'],['m','0 new']]],
+ ['Lines to add the PR type',[['m','54'],['m','54'],['m','15'],['m','15'],['m','15'],['m','15'],['m','15']]]
+];
+let g='<div class="h">Check</div>'+opts.map((o,i)=>`<div class="h opt${i===rec?' rec':''}">${esc(o)}</div>`).join('');
+for(const r of rows){
+  if(r[0]==='sep'){g+=`<div class="sep">${esc(r[1])}</div>`;continue}
+  g+=`<div class="rl">${esc(r[0])}</div>`+r[1].map((v,i)=>{
+    const cls=Array.isArray(v)?v[0]:v, txt=Array.isArray(v)?v[1]:(v===Y?'✓':'✗');
+    return `<div class="c ${cls}${i===rec?' reccol':''}">${esc(txt)}</div>`}).join('');
+}
+document.getElementById('grid').innerHTML=g;
+
+const steps=[
+ ['Objective agreed','Jake answers the Project\'s first owner gate'],
+ ['Issue, then PR filed','Judge gates pass; each child is a task on its parent\'s board'],
+ ['Pushed, in review, feedback','2 review threads answered'],
+ ['CI red','Back to CI: fix the check, rerun the flaky e2e (left running)',1],
+ ['New comment in CI','Back to feedback with the e2e still running',1],
+ ['CI green','An agent says the PR and the Project are done. Both must be refused'],
+ ['Merged','The Issue is verified and the Project waits for Jake'],
+ ['Objective met','Jake confirms; all three are done']
+];
+document.getElementById('steps').innerHTML=steps.map(([b,s,back])=>`<div class="step${back?' back':''}"><b>${esc(b)}</b>${esc(s)}</div>`).join('');
+
+const bars=[
+ ['Task board changes','Schema, claim and completion rules in orchestration',[['A',0],['B',0],['B-decl',0,1],['C',3],['D',4]],4],
+ ['Lines to add a type','The PR type: a hand-written machine, or a data declaration',[['A',54],['B',54],['B-decl',15,1],['C',15],['D',15]],54],
+ ['Option-specific code','Lines in each option\'s own file, the shared model and gates excluded',[['A',127],['B',104],['B-decl',161,1],['C',158],['D',178]],180]
+];
+document.getElementById('bars').innerHTML=bars.map(([t,s,vals,max])=>`<div class="bar-set"><h3>${esc(t)}</h3><div class="note">${esc(s)}</div>${vals.map(([k,v,hi])=>`<div class="row${hi?' hi':''}"><span>${esc(k)}</span><span class="t"><i style="width:${Math.max(v/max*100,v?3:0)}%"></i></span><span class="v">${v}</span></div>`).join('')}</div>`).join('');
+
+const cards=[
+ ['A. Resource plus a driver','State in a resource; a driver worker per type',0,[
+  'Alice reads progress directly, with no mirror.',
+  'The driver still needs a session per workstream to hold its work, so A carries B\'s sessions as well as a resource: two things to keep in step.',
+  'FIX-1793\'s rule lets the owner write the entry, so anything running as the owner can mark it done. The POC wrote <code>done: true</code> straight to the resource and the store accepted it. A safe A needs a new rule: only the driver writes phase and done.'],
+  'Ruled out: B plus a resource, plus a new write rule.'],
+ ['B. Worker per type','State in session state',0,[
+  'It works for Jake, but Alice is refused every time: session state is private by design.',
+  'Every type needs its own worker and a hand-written phase machine. The PR machine is 54 lines against 15 of data.',
+  'It fits FIX-1883 as built: a workstream is a session.'],
+  'Ruled out: B-declared keeps everything B gets right and removes both costs.'],
+ ['B with declared types','One Workstream worker, types as data, entry as the report',1,[
+  'Passes all seven checks. No orchestration change; the type runtime (about 30 lines) lives in the workstream flow.',
+  'Alice reads FIX-1793\'s entry with three fields added (type, phase, done), published by the session at the end of each turn.',
+  'The entry is a report. A false "done" written to it was accepted by the store and lasted until the next publish. The session\'s own state never moved, so it can\'t finish early, but a reader can see a wrong answer for a turn. Limiting entry writes to the flow fixes that, and C+ and D+ need the same fix.',
+  'The workstream\'s own board knows nothing about phases. A task from an earlier phase, such as the e2e rerun, just finishes.'],
+  'Recommended first step.'],
+ ['C. Typed tasks','Type, phase and gate results on the task row',0,[
+  'Done is strongest here: the board itself refuses to complete a typed task until its done check passes, whatever path tries.',
+  'The phase sits on the parent\'s row, so it survives a retried run (by reading the code; not tested).',
+  'The first run caught a bug: the board\'s normal worker claimed the typed Issue as plain work and completed it. Typed tasks need their own claim path.',
+  'Rows live on private session boards, so Alice is refused unless an entry is published (C+).'],
+  'Viable. Three task-board changes for no gain over B-declared in this scenario.'],
+ ['D. Phased boards','Phases, active phase and gates on the board; tasks name a phase',0,[
+  'Passes everything B-declared does once it publishes the entry (D+).',
+  'It is the only design where work for a later phase can wait visibly on the board, and where reopening a phase reads naturally.',
+  'The page\'s Project and Issue phases didn\'t work as written. The child\'s task was filed into the phase that planned it, the phase closed on its "child filed" gate, and the task never ran. D needs each type to say which phase its work runs in.',
+  'Four task-board changes: phases on the board, a phase on each task, a claim rule that skips inactive phases, and a completion rule for runs of phased boards.'],
+  'Viable, and the best fit if planned-ahead work becomes a product need.']
+];
+document.getElementById('cards').innerHTML=cards.map(([t,s,r,items,v])=>`<div class="card${r?' rec':''}"><h3>${esc(t)}<small>${esc(s)}</small></h3><ul>${items.map(i=>`<li>${i}</li>`).join('')}</ul><div class="v"><b>Verdict:</b> ${esc(v)}</div></div>`).join('');
+
+const finds=[
+ ['D: work must say which phase it runs in, not only which phase planned it','D closes a phase only when its tasks are done. With the page\'s Project phases, "Planned" filed the Issue\'s task into "Planned", then closed on its gate, and the task sat in an inactive phase forever. The fix is one field per phase (into: "running"). It also means a child\'s task holds its phase open until the child is done.'],
+ ['D: reopening a phase can\'t pause what\'s running','The real task status table has no move from running back to held. When the new review comment sent the PR back to Feedback, the e2e rerun from CI could only finish or be cancelled. The POC let it finish, and it counted toward CI closing later. D has to choose that rule; the other designs never notice.'],
+ ['C: the board\'s normal worker will grab a typed task','The first C run completed the typed Issue as plain work, because its judge gate treated "no linked PRs" as "all linked PRs merged". Two fixes landed: the judge now needs at least one child, and typed tasks are skipped by the plain claim path.'],
+ ['A and every entry: the owner-writes rule lets an agent write "done"','The rule FIX-1793 built (owner writes, project reads) can\'t tell the driver from any other tool running as the owner. In A that write is the truth; in B-declared, C+ and D+ it is a report that the next publish corrects. Each needs entry writes limited to the workstream\'s own flow.']
+];
+document.getElementById('finds').innerHTML=finds.map(([b,s])=>`<div class="find"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+}
+</script>
+</body>
+</html>
