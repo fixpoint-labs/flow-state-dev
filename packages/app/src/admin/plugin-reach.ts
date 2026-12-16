@@ -269,7 +269,7 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
         const objectPath = memberPath(object);
         const objectGlobal = globalPath(object);
         if (node.computed && staticString(node.property as AnyNode) === undefined) {
-          if (objectPath !== undefined && (GLOBAL_OBJECTS.has(objectPath) || objectGlobal === "" || objectGlobal === "process.env")) {
+          if (objectPath !== undefined && (GLOBAL_OBJECTS.has(objectPath) || objectGlobal === "" || objectGlobal === "process.env" || (objectGlobal !== undefined && GLOBAL_OBJECTS.has(objectGlobal)))) {
             refuse(`reaches ${objectPath} by a computed name`, node);
           }
         }
