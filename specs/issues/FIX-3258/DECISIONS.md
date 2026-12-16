@@ -85,12 +85,15 @@ task. Then no default at all, and the first task asks.
 - **Only two causes turn coding off silently**: no repository holds the folder, and git isn't
   installed or doesn't run *while no `.git` is anywhere above the folder*. The folder and its
   parents are walked for a `.git` (directory or file) before git is asked anything, so the
-  refusals that protect the folder never depend on git running. Without git, a `.git` at `$HOME`
-  or above it, or one whose owner isn't this process's user, is refused by name with nothing
-  written; any other `.git` found without git is refused too, since it can't be vetted. "Doesn't
-  run" is probed on its own (`git --version`), so the Mac's installer stub is told apart from a
-  timeout or a broken `.git`, which stay errors. With git, the home-repository and other-owner
-  refusals stay as they are. `doctor`'s git row reads the same resolver.
+  refusals that protect the folder never depend on git running. One rule covers the no-git
+  path: a `.git` at or above the folder and git doesn't run means refuse, write nothing, and
+  say to install git or remove that `.git`. It has no home or ownership check of its own;
+  with git, `workingRepositoryTop`'s home-repository refusal and git's own ownership refusal
+  stay as they are. The walk is one helper exported from `@flow-state-dev/app/host` beside
+  `workingRepositoryTop`, and fsdev's `trustRoot` moves onto it, so it is not a new walk in
+  Teammates. "Doesn't run" is probed on its own (`git --version`), so the Mac's installer stub
+  is told apart from a timeout or a broken `.git`, which stay errors. `doctor`'s git row reads
+  the same resolver.
 - **Chief of Staff learns coding is off from its context**, a line with the reason and the
   remedy, never from its `WORKER.md`. `TEAM.md` stops asserting a git checkout.
 - **The read tools stay in the catalog** with no checkout, so no worker file is refused at load,
@@ -152,6 +155,8 @@ task. Then no default at all, and the first task asks.
   builds on the readiness mixin, the task board and FIX-3169's `init`.
 - **Analysis** — named the kit's off signal (no `workspace`), kept the workspace host for reads,
   and chose refusal over skipping for a folder coding worker.
+- **Review** — walk parents for `.git` before git runs (security review); then one no-git rule
+  in place of separate home and other-owner checks, and one shared walk helper (architect pass).
 
 ## Notes from review
 
