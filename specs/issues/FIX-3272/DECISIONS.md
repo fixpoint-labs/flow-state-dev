@@ -8,11 +8,13 @@ flowchart LR
   I --> D2["D2 · two slots · sidebars and sections"]
   I --> D3["D3 · panels fold, rails stay"]
   I --> D4["D4 · no rail with only the default sidebar"]
+  I --> D5["D5 · narrow right side · #6554's drawer, opened from the rail"]
   D1 -.->|"no per-person store in the app kit yet"| X1["pins on the server"]
   D2 -.->|"a new slot field before a plugin asks"| X2["icon field on sidebars"]
   D2 -.->|"Contributors rows hidden behind a click"| X3["Contributors its own sidebar"]
   D2 -.->|"one slot, two meanings"| X5["tabs with a rail flag"]
   D4 -.->|"a rail with one icon on it"| X6["rail always shown"]
+  D5 -.->|"two controls and two fold states for one panel"| X7["notch drawer button beside the rail"]
   D3 -.->|"two ways to reach a teammate"| X4["keep the teammate icon strip"]
 ```
 
@@ -51,6 +53,15 @@ flowchart LR
 | **Because** | Jake, on review: don't show the left rail if there is only one thing to show. A rail with one icon on it is chrome that picks nothing |
 | **Locks in** | The rail shows when there is a plugin sidebar or a pin. It also shows while the list panel is folded or the window is narrow, as the way back into the panel. Without it, Settings and the fold sit in the panel's header. Nothing is pinned by default, so pinning the first teammate brings the rail |
 
+<a name="d5"></a>
+## D5 · On a narrow window, the right panel is #6554's drawer, opened from its rail
+
+| | |
+|---|---|
+| **Instead of** | Leaving FIX-3260 alone: #6554 opens the right panel as a drawer from a notch `aside` button below 1280px, while this spec gives the panel a rail that folds it |
+| **Because** | Both merged, a narrow window would have a notch button and a rail doing one job, and two fold states for one panel (the drawer's, reset at 1280px, and the rail's, remembered). Raised on the spec PR by the FSD Architect. Mirroring the left side keeps one rule: the rail stays, and a narrow panel lies over the conversation |
+| **Locks in** | Below 1280px the right rail stays and the panel opens over the conversation as #6554's drawer (no column, a backdrop, Escape closes it), from the rail. The notch `aside` button and #6554's resetting drawer state go; the rail's fold is the one fold. #6554 lands first as the phone fix; this build composes on it once it is on `main` |
+
 <a name="d3"></a>
 ## D3 · The panels fold, the rails never do
 
@@ -64,8 +75,8 @@ flowchart LR
 
 - **Keys:** ⌥0 opens the first pin; ⌥1–⌥9 open the sidebars in rail order. Matched on the key's code, so macOS's ⌥-characters don't break it. Alt+↑/↓ still step through the team.
 - **Pin control:** a Pin / Unpin button in the conversation notch's actions. Pinning to a panel is FIX-3279.
-- **Attention never unmounts:** every sidebar's rows stay mounted, hidden, so the page title and notifications keep counting. Team's rail icon or a pin shows the *needs you* dot when something it holds waits on you.
-- **Remembered:** the open sidebar (`teammates.openSidebar`), the list panel's fold (today's `teammates.sidebar`), and the right panel's fold (`teammates.panelFolded`), all per browser.
+- **Attention never unmounts:** every sidebar's rows stay mounted under a `hidden` wrapper, which doesn't unmount (a section's frame `hidden`, used only for an empty Contributors, still does), so the page title and notifications keep counting. Team's rail icon or a pin shows the *needs you* dot when something it holds waits on you.
+- **Remembered:** the open sidebar (`teammates.openSidebar`), the list panel's fold (today's `teammates.sidebar`, same values: a saved `"collapsed"`, which meant the icon strip, now means folded to the rail), and the right panel's fold (`teammates.panelFolded`), all per browser.
 - **Labels kept:** the list panel stays `nav` "Workers" with one `button[data-worker]` per teammate; the rail is its own `nav` "Rail", and a pin is `data-rail-pin`, so a teammate is never two matches in "Workers". The right rail stays `tablist` "Panel", now vertical.
 - **The Pin button** sits on the notch's own row, not in its opened actions, so it is one click.
 - **A section's or sidebar's body gets no props.** `collapsed` (`TeammatesTabProps`) is retired: a body is never drawn while the panel is folded. A plugin that wants a badge on its rail icon is FIX-3278's.
@@ -91,6 +102,7 @@ flowchart LR
 - 2026-12-16 · drafted from the Full prototype page; Jake pre-approved the epic's specs, pending one round of bot review.
 - 2026-12-16 · Codex round 1: the desktop serves a new port each launch, so browser-kept pins reset on relaunch. D1 kept; its cost restated and filed as FIX-3286, which covers every kept choice. The build settled the rail as its own `nav` and retired the tab body's `collapsed` prop.
 - 2026-12-16 · Jake, on review: slots drive the Workstation; today's "tabs" are sections of the default sidebar; no rail with only one thing to show. D2 rewritten (two slots, `sidebars` new, `tabs` renamed `sections`), D4 added, the default pin dropped from D1.
+- 2026-12-16 · Second bot round: the FSD Architect asked the right side's narrow rule to compose with #6554 (D5 added). Greptile asked the goal to prove both folds survive a reload (`a:folds-kept` added; attention while hidden is the unit suite's dot test). Cursor's clarifications folded into *Decided, not asked*; its performance escape hatch (unmount hidden lists, derive dots from attention) noted for when profiling asks.
 
 ## Notes from review
 
