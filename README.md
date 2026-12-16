@@ -27,7 +27,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` checks your Node version, builds the pages and starts Flow State's app, Teammates, on this clone. Open the address it prints as `App:` (`http://localhost:4200` by default). Workers answer on a model, so set a model key first; the keys are listed under [Run a starter](#run-a-starter).
+`pnpm dev` checks your Node version, builds the pages and starts Flow State's app, Teammates, on this clone. Open the address it prints as `App:` (`http://localhost:4200` by default). Workers answer on a model, so export a model key in your shell first, such as `export OPENAI_API_KEY=...`. The keys are listed under [Run a starter](#run-a-starter).
 
 Where to go next depends on what you're here for:
 
@@ -58,7 +58,7 @@ Either one builds the starter's pages and serves them with its backend, on the a
 
 The starters need Node 24. The published packages still support Node 22 and newer.
 
-Set keys in your shell or in a `.env.local` at the repository root:
+Set keys in your shell, or in a `.env.local` at the repository root. A fresh clone isn't trusted yet, so `.env.local` is skipped until you run `pnpm flow-state init` once:
 
 | Key | Needed for |
 | --- | --- |
