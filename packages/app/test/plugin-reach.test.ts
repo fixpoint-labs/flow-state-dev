@@ -117,6 +117,8 @@ describe("checkPluginReach", () => {
   it("refuses a module load through module or process.mainModule, which the check can't follow, but allows module.exports", async () => {
     expect(await refusalOf(`export const load = (name: string) => (module as any).require(name);`)).toEqual(["1 reaches module beyond module.exports, which can load modules the check can't follow"]);
     expect(await refusalOf(`export const load = (name: string) => (process as any).mainModule.require(name);`)).toEqual(["1 reaches process.mainModule, which the check can't follow"]);
+    expect(await refusalOf(`export const pick = (k: string) => (globalThis as any).navigator[k];`)).toEqual(["1 reaches globalThis.navigator by a computed name"]);
+    expect(await refusalOf(`export const pick = (k: string) => (globalThis as any).process[k];`)).toContain("1 reaches globalThis.process by a computed name");
     expect(await refusalOf(`export const load = (name: string) => (process as any).getBuiltinModule(name);`)).toEqual(["1 reaches process.getBuiltinModule, which the check can't follow"]);
     expect(await refusalOf(`import { env } from "node:process";\nexport const key = env.API_KEY;`)).toEqual(["1 imports node:process, which reaches the process under names the check can't follow"]);
     expect(await refusalOf(`const C = (() => 0).constructor;\nexport const run = (src: string) => C(src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
