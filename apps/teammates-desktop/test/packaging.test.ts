@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyPublishConfig, builderConfig, checkNodeArchive, goalDistArgs, isAgentBinary, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "../scripts/packaging.mts";
+import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, goalDistArgs, isAgentBinary, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "../scripts/packaging.mts";
 import { PLATFORMS } from "../src/platform";
 import { nodeFirstOnPath, serverCommand } from "../src/server-command";
 import { launchEnv } from "../src/server";
@@ -179,5 +179,15 @@ describe("what Teammates is staged from", () => {
     expect(applyPublishConfig(root)).toBe(2);
     expect(JSON.parse(readFileSync(join(app, "package.json"), "utf8")).exports).toEqual({ "./host": "./dist/host/index.js" });
     expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).bin).toBe("./bin/teammates.mjs");
+  });
+});
+
+describe("files staging leaves out", () => {
+  // Nothing in the app reads a source map or a type declaration at run time (there is no
+  // TypeScript in the staging, and plugins are bundled by esbuild), and every file is one more for
+  // the macOS signing pass to open: FIX-3268.
+  it("are source maps and type declarations, and nothing that runs", () => {
+    for (const file of ["dist/index.js.map", "lib/index.d.ts", "dist/esm/index.d.mts", "dist/cjs/index.d.cts", "x/y.d.ts.map"]) expect(carriesNothingAtRunTime(file)).toBe(true);
+    for (const file of ["dist/index.js", "src/index.ts", "dist/a.mjs", "lib/d.ts.js", "README.md", "workforce/org/WORKER.md"]) expect(carriesNothingAtRunTime(file)).toBe(false);
   });
 });
