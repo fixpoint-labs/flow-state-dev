@@ -1,3 +1,4 @@
+// fallow-ignore-file unresolved-import
 /**
  * Gate checks shared by every example: plain async functions over GitHub. Every option calls the
  * same ones; what differs is who calls them and where the result is kept.

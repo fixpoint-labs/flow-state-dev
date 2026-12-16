@@ -1,3 +1,4 @@
+// fallow-ignore-file unresolved-import
 /**
  * Option B with declared types: one `workstream` worker runs any type declared as data. Each
  * session is one workstream; the session decides, and publishes FIX-1793's entry each turn so
@@ -5,8 +6,6 @@
  *
  * Adding a type is this declaration and nothing else. No orchestration change.
  */
-import { defineWorkforce } from "@flow-state-dev/workforce";
-import { defineWorkstreamType, workstreamWorker } from "@flow-state-dev/workforce/workstreams"; // proposed
 import { prMerged, readyAndReviewed, remoteBranchAndPr, requiredChecksGreen, threadsResolved, type PrInput } from "./gates";
 
 export const pullRequest = defineWorkstreamType<PrInput>({
@@ -26,7 +25,7 @@ export const pullRequest = defineWorkstreamType<PrInput>({
 });
 
 // One worker for every type. Its flow holds the type runtime (about 30 lines in the POC).
-export const workforce = defineWorkforce({
+export const team = workforce({
   workers: [workstreamWorker({ types: [pullRequest /*, issue, feature, project, release */] })]
 });
 
@@ -36,3 +35,9 @@ export const workforce = defineWorkforce({
 //
 // What project members read, FIX-1793's entry with three fields added (proposed):
 //   workstreams/sidebar/~jake/ws-7 → { title, lead, sessionId, status: "ci", type: "pull-request", phase: "ci", done: false }
+
+// Workforce's kit (`workforce`, from @flow-state-dev/workforce/kit, exists today) and the two proposed exports, declared here so
+// this sketch needs no package dependency.
+declare function workforce(config: unknown): unknown;
+declare function defineWorkstreamType<TInput>(decl: unknown): unknown; // proposed
+declare function workstreamWorker(options: { types: unknown[] }): unknown; // proposed

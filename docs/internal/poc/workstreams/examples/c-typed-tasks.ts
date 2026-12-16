@@ -1,3 +1,4 @@
+// fallow-ignore-file unresolved-import
 /**
  * Option C: a task carries a type. The row holds phase, gate results and history; the session
  * working the task drives it; the board refuses `completed` until the done check passes.

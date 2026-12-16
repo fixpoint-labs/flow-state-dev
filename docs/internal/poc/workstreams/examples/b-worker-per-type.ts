@@ -1,3 +1,4 @@
+// fallow-ignore-file unresolved-import
 /**
  * Option B: a worker per type. Each session of `pull-request-worker` is one PR workstream, and its
  * phase lives in session state, so only the owner can read it.
@@ -6,7 +7,6 @@
  * their own worker flow like this one.
  */
 import { defineFlow, handler } from "@flow-state-dev/core";
-import { workstreamOpenedEntry } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import { prMerged } from "./gates";
 
@@ -53,3 +53,6 @@ export const pullRequestWorker = defineFlow({
 
 // Nesting: the Issue worker files a task on its own board whose run is a new
 // pull-request-worker session, and reads that task's status to pass its "fixed" gate.
+
+// Real export of @flow-state-dev/workforce, declared here so this sketch needs no package dependency.
+declare function workstreamOpenedEntry(): unknown;

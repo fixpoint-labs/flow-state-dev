@@ -1,3 +1,4 @@
+// fallow-ignore-file unresolved-import
 /**
  * Option D: a board may hold a phase set. Each task names its phase and is claimable only while
  * that phase is active. A phase closes when its tasks are done and its gate passes.
