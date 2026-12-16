@@ -1,9 +1,13 @@
 /**
  * The ready roles the Hire form starts from: a name, the one line the lead reads to know
  * when to ask it, its instructions and its look, each filled in and still editable before the
- * hire. Plain data: a hire from one is an ordinary hire, approved like any other.
+ * hire, and the tools that read the working folder its instructions send it to. Plain data: a
+ * hire from one is an ordinary hire, approved like any other.
  */
 import type { BotFace, TeammateColor } from "./looks";
+
+/** The folder-reading tools every ready role is hired with: each one's instructions say to read the working folder. */
+const READS_FOLDER = ["globProjectSource", "readProjectSource", "grepProjectSource"] as const;
 
 /** The roles the Hire form offers, in its order. */
 export const READY_ROLES = [
@@ -15,6 +19,7 @@ export const READY_ROLES = [
       "Read the material a draft is about in the working folder before you change a fact. Return the edited text, then a short list of what you changed and why.",
     icon: "visor",
     color: "rose",
+    tools: READS_FOLDER,
   },
   {
     name: "Planner",
@@ -24,6 +29,7 @@ export const READY_ROLES = [
       "with who could do it. End with the open questions that would change the plan. Read the working folder's files when the goal is about them; never invent facts.",
     icon: "dome",
     color: "mint",
+    tools: READS_FOLDER,
   },
   {
     name: "Reviewer",
@@ -33,5 +39,6 @@ export const READY_ROLES = [
       "what is wrong, where, and what to do about it. Say plainly when you found nothing serious. Don't rewrite the work yourself.",
     icon: "chip",
     color: "slate",
+    tools: READS_FOLDER,
   },
-] as const satisfies readonly { name: string; description: string; instructions: string; icon: BotFace; color: TeammateColor }[];
+] as const satisfies readonly { name: string; description: string; instructions: string; icon: BotFace; color: TeammateColor; tools: readonly string[] }[];

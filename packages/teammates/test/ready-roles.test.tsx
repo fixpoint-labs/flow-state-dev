@@ -24,7 +24,7 @@ describe("hiring from a ready role", () => {
     expect(screen.queryByRole("radiogroup", { name: "Face for the new teammate" })).toBeNull();
   });
 
-  it("fills the form from the role, and hires with what the form shows after an edit", async () => {
+  it("fills the form from the role, and hires with what the form shows after an edit, and the tools to read the folder its instructions name", async () => {
     const onHire = vi.fn(async () => {});
     render(<HireForm defaults={{ model: "openai/gpt-6-luna" }} onHire={onHire} onCancel={() => {}} />);
     fireEvent.click(screen.getByRole("radio", { name: "Editor" }));
@@ -36,7 +36,7 @@ describe("hiring from a ready role", () => {
     fireEvent.click(screen.getByRole("radio", { name: "teal" }));
     fireEvent.click(screen.getByRole("button", { name: "Hire" }));
     await waitFor(() =>
-      expect(onHire).toHaveBeenCalledWith({ id: "copyeditor", description: editor.description, instructions: editor.instructions, settings: { icon: editor.icon, color: "teal" } }),
+      expect(onHire).toHaveBeenCalledWith({ id: "copyeditor", description: editor.description, instructions: editor.instructions, settings: { icon: editor.icon, color: "teal", tools: ["globProjectSource", "readProjectSource", "grepProjectSource"] } }),
     );
   });
 

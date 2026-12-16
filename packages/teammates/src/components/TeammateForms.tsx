@@ -52,7 +52,7 @@ export function TeammateDialog({ open, onOpenChange, title, description, childre
   const focus = useFocusReturn(open);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md border-border-strong bg-surface" onCloseAutoFocus={focus.onCloseAutoFocus} onEscapeKeyDown={ownEscape}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto border-border-strong bg-surface" onCloseAutoFocus={focus.onCloseAutoFocus} onEscapeKeyDown={ownEscape}>
         <DialogTitle className="text-base">{title}</DialogTitle>
         <DialogDescription className="text-sm text-text-2">{description}</DialogDescription>
         {children}
@@ -181,7 +181,8 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
   };
   const { error, busy, submit } = useSubmit(() => {
     // Only a setting picked away from the lab's default is the teammate's own; left alone, it follows the lab's.
-    const settings = changed(defaults, picked);
+    // A ready role also brings the tools its instructions use; a blank hire gets none, as before.
+    const settings = { ...changed(defaults, picked), ...(start === null ? {} : { tools: [...start.tools] }) };
     return onHire({ id: name.trim().toLowerCase(), description: role.trim(), instructions, ...(Object.keys(settings).length === 0 ? {} : { settings }) });
   });
   return (
