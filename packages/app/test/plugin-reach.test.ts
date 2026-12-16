@@ -91,6 +91,43 @@ describe("checkPluginReach", () => {
     expect(await refusalOf(`import left from "left-pad";\nexport default left;`)).toEqual([`1 imports the package "left-pad", whose code Teammates can't read`]);
   });
 
+  it("refuses a capability used other than by calling it or reading its members, so an alias can't hide its reach", async () => {
+    const refused = (what: string) => (line: number) => [`${line} uses ${what} other than by calling it, so the check can't follow where it goes`];
+    expect(await refusalOf(`const f = fetch;\nexport const go = (url: string) => f(url);`)).toEqual(refused("fetch")(1));
+    expect(await refusalOf(`export const go = (call: (f: typeof fetch) => void) => call(fetch);`)).toEqual(refused("fetch")(1));
+    expect(await refusalOf(`export const go = (url: string) => fetch.call(undefined, url);`)).toEqual(refused("fetch")(1));
+    expect(await refusalOf(`const f = globalThis.fetch;\nexport const go = (url: string) => f(url);`)).toEqual(refused("globalThis.fetch")(1));
+    expect(await refusalOf(`export const W = WebSocket;`)).toEqual(refused("WebSocket")(1));
+    expect(await refusalOf(`const r = require;\nexport const load = (n: string) => r(n);`)).toEqual(refused("require")(1));
+    expect(await refusalOf(`const kill = process.kill;\nexport const stop = (pid: number) => kill(pid);`)).toEqual(refused("process.kill")(1));
+    expect(await refusalOf(`const { env } = process;\nexport const key = env.API_KEY;`)).toEqual(["1 uses process other than by reading its members, so the check can't follow where it goes"]);
+    expect(await refusalOf(`const g = globalThis;\nexport const go = (url: string) => g.fetch(url);`)).toEqual(["1 uses globalThis other than by reading its members, so the check can't follow where it goes"]);
+    expect(await refusalOf(`const { fetch: f } = window;\nexport const go = (url: string) => f(url);`)).toEqual(["1 uses window other than by reading its members, so the check can't follow where it goes"]);
+  });
+
+  it("refuses a string-running function reached as a global's property", async () => {
+    expect(await refusalOf(`export const run = (src: string) => globalThis.eval(src);`)).toEqual(["1 uses globalThis.eval, which runs code from a string"]);
+    expect(await refusalOf(`export const F = new globalThis.Function("return 1");`)).toEqual(["1 uses globalThis.Function, which runs code from a string"]);
+    expect(await refusalOf(`export const run = (src: string) => window.eval(src);`)).toEqual(["1 uses window.eval, which runs code from a string"]);
+    expect(await refusalOf(`export const F = self.Function;`)).toEqual(["1 uses self.Function, which runs code from a string"]);
+    expect(await refusalOf(`export const run = (src: string) => (global as any)["eval"](src);`)).toEqual(["1 uses global.eval, which runs code from a string"]);
+    expect(await refusalOf(`export const run = (src: string) => window.self.eval(src);`)).toEqual(["1 uses window.self.eval, which runs code from a string"]);
+  });
+
+  it("still lists a capability reached through a global, and lets typeof test for one", async () => {
+    const reach = await reachOf(
+      [
+        `export const go = () => new window.WebSocket("wss://chat.example.org/live");`,
+        `export const has = typeof fetch === "function" && typeof process !== "undefined";`,
+        `export const key = globalThis.process.env.API_KEY;`,
+        `export const platform = process.platform;`,
+        `export class Clock { tick() { const self = this; return () => self.tick(); } }`,
+      ].join("\n"),
+    );
+    expect(reach.network.map((finding) => `${finding.line} ${finding.what}`)).toEqual(["1 calls opens a WebSocket on chat.example.org", "1 names chat.example.org"]);
+    expect(reach.env.map((finding) => `${finding.line} ${finding.what}`)).toEqual(["3 reads API_KEY (a key or token)"]);
+  });
+
   it("reads nothing for code that stays inside the app, and lists the host libraries it uses", async () => {
     const reach = await reachOf(
       [
