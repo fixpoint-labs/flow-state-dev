@@ -114,6 +114,12 @@ describe("checkPluginReach", () => {
     expect(await refusalOf(`export const run = (src: string) => window.self.eval(src);`)).toEqual(["1 uses window.self.eval, which runs code from a string"]);
   });
 
+  it("refuses a module load through module or process.mainModule, which the check can't follow, but allows module.exports", async () => {
+    expect(await refusalOf(`export const load = (name: string) => (module as any).require(name);`)).toEqual(["1 reaches module beyond module.exports, which can load modules the check can't follow"]);
+    expect(await refusalOf(`export const load = (name: string) => (process as any).mainModule.require(name);`)).toEqual(["1 reaches process.mainModule, which can load modules the check can't follow"]);
+    await expect(reachOf(`module.exports = { a: 1 };`)).resolves.toBeDefined();
+  });
+
   it("still lists a capability reached through a global, and lets typeof test for one", async () => {
     const reach = await reachOf(
       [
