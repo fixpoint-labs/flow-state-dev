@@ -43,7 +43,7 @@ export type Spawn = { lifecycle: string; title: string; input: unknown };
 export interface Phase<TInput, TServices> {
   name: string;
   /** The phase's work: one run of its worker. Returns what it did. */
-  work?: (ctx: PhaseContext<TInput, TServices>) => Promise<string> | string;
+  act?: (ctx: PhaseContext<TInput, TServices>) => Promise<string> | string;
   /** Child lifecycles to open when the phase runs. */
   spawn?: (ctx: PhaseContext<TInput, TServices>) => Spawn[];
   /** No judge: the phase goes to the next one once its work is done. */

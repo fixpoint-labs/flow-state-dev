@@ -20,7 +20,7 @@ export const feature = lifecycle<{ branch: string }, Services>({
   workspace: "shared",
   phases: [
     phase("implement", {
-      work: ({ input, services: { github }, round, reason }) => {
+      act: ({ input, services: { github }, round, reason }) => {
         if (round === 1) return `opened draft #${github.pushAndOpenPr(input.branch)}`;
         const threads = github.openThreads(input.branch);
         for (const t of threads) github.resolveThread(input.branch, t);
@@ -29,7 +29,7 @@ export const feature = lifecycle<{ branch: string }, Services>({
       }
     }),
     phase("review", {
-      work: ({ input, services: { github } }) => {
+      act: ({ input, services: { github } }) => {
         if (github.findPr(input.branch)?.draft === false) return "still ready for review";
         github.markReady(input.branch, ["matt"]);
         return "marked ready, asked matt";

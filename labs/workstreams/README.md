@@ -10,7 +10,7 @@ A working build of option B-declared from the Workstreams spec, on the real engi
 
 ## The lifecycle version (`src/lifecycle/`)
 
-The same three kinds of work, written at the workflow level instead of the board level. A lifecycle is a list of phases. Each phase can do work, open children, and has a judge that returns a verdict. A verdict map turns each verdict into a step: `next()`, `done()`, `back(phase, { maxRounds })` or `toPerson(question)`. Two verdicts are built in: `wait` ends the turn, and `ask` puts a question to the person, whose `answer({ verdict })` becomes that phase's verdict.
+The same three kinds of work, written at the workflow level instead of the board level. A lifecycle is a list of phases. Each phase can act (do its work), open children, and has a judge that returns a verdict. A verdict map turns each verdict into a step: `next()`, `done()`, `back(phase, { maxRounds })` or `toPerson(question)`. Two verdicts are built in: `wait` ends the turn, and `ask` puts a question to the person, whose `answer({ verdict })` becomes that phase's verdict.
 
 - `define.ts`: `lifecycle`, `phase` and the steps. Declaring checks that every back target exists.
 - `flow.ts`: one flow runs any lifecycle, one session per run, and publishes the same entry the B-declared flow does.

@@ -98,7 +98,7 @@ export function lifecycleFlow<TServices>(options: { lifecycles: readonly Lifecyc
       if (!step) {
         if (!s.worked) {
           const pctx = await phaseContext(ctx, s, reason);
-          if (p.work) did.push(`${p.name}#${pctx.round}: ${await p.work(pctx)}`);
+          if (p.act) did.push(`${p.name}#${pctx.round}: ${await p.act(pctx)}`);
           for (const sp of p.spawn?.(pctx) ?? []) s.spawns.push({ id: `${p.name}-${s.spawns.length + 1}`, ...(sp as Spawn) });
           s.rounds = { ...s.rounds, [p.name]: pctx.round };
           s.worked = true;
