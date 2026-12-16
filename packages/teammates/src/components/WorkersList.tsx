@@ -18,8 +18,8 @@ import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
 import { SidebarBodiesContext, type SidebarBodies } from "./sidebar-bodies";
-import { SidebarTabs, useRailTabs } from "./SidebarTabs";
-import { TEAM_TAB } from "../lib/rail";
+import { PluginSidebars, SidebarSections, useSidebars } from "./SidebarSections";
+import { DEFAULT_SIDEBAR } from "../lib/rail";
 import { drawsLine } from "./lines";
 import { TeammatesLogo } from "./TeammatesLogo";
 
@@ -27,15 +27,16 @@ import { TeammatesLogo } from "./TeammatesLogo";
 export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) => line.kind !== "user" && drawsLine(line)).length;
 
 /**
- * The left side: a rail that never folds, and the list panel beside it.
+ * The left side: the list panel, and a rail beside it once there is more than one thing to show.
  *
- * The rail holds the Teammates mark, the teammates you pinned (`pins`, from a conversation's
- * header; ⌥0 opens the first), one icon per rail tab (Team, then each plugin tab below a
- * divider; ⌥1–⌥9), and Settings and the panel's fold at its foot. A rail tab or a pin carries a
- * dot when something it holds waits on you. Clicking the open tab folds the panel; any other
- * opens it on that tab.
+ * The rail (`rail`) holds the Teammates mark, the teammates you pinned (`pins`, from a
+ * conversation's header; ⌥0 opens the first), one icon per sidebar (Team, then each plugin's
+ * below a divider; ⌥1–⌥9), and Settings and the panel's fold at its foot. A sidebar's icon or a
+ * pin carries a dot when something it holds waits on you. Clicking the open sidebar folds the
+ * panel; any other opens it on that sidebar. Without the rail, Settings and the fold sit in the
+ * panel's header.
  *
- * The list panel shows the open rail tab's list. Team is the team, one entry per teammate,
+ * The list panel shows the open sidebar. The default one, Team, is the team, one entry per teammate,
  * never a list of sessions: each is the teammate's bot on its color, drawn in its state, its
  * name and role, what it is doing, and how many new lines its conversation has since you last
  * looked; the selected one sits on a raised card. At the panel's foot, hire a teammate and
@@ -47,10 +48,11 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * me* adds a desktop notification while the tab is in the background.
  *
  * The teammates with no delegates of their own move out of the team list into a Contributors
- * section under it you can fold away, drawn as the same entries (`groups`). Every tab is a fill
- * of the `teammates` kit's slots (`SidebarTabs`), drawn by the path a plugin's tab is, which draw
- * this list's rows (`SidebarBodies`). An item a tab lists opens its sheet through `onOpenSheet`.
- * Every row stays mounted while its tab is hidden or the panel folded, so the tab's title and
+ * section under it you can fold away, drawn as the same entries (`groups`). Every section is a
+ * fill of the `teammates` kit's slots (`SidebarSections`), drawn by the path a plugin's section
+ * is, which draw this list's rows (`SidebarBodies`). An item a section lists opens its sheet
+ * through `onOpenSheet`. Every row stays mounted while its sidebar is hidden or the panel
+ * folded, so the section's title and
  * the notifications keep counting. With `overlay` the panel opens over the conversation instead
  * of taking its width.
  */
@@ -75,7 +77,8 @@ export function WorkersList({
   settings,
   onOpenSheet,
   pins = [],
-  railTab,
+  rail = true,
+  openSidebar,
 }: {
   /** The teammates: the workers you can talk to. */
   workers: RosterEntry[];
@@ -105,12 +108,14 @@ export function WorkersList({
   onClose?: () => void;
   /** The Settings screen's button at the rail's foot: whether it is open, and how to open it. None without it. */
   settings?: { readonly open: boolean; readonly onOpen: () => void };
-  /** Open the sheet a tab's item names, by its key in the `sheets` slot. */
+  /** Open the sheet a section's item names, by its key in the `sheets` slot. */
   onOpenSheet: (sheet: string) => void;
   /** The teammates pinned to the rail, by worker id, in rail order; ids no longer on the roster are skipped. */
   pins?: readonly string[];
-  /** The rail's open tab and how to pick one; without it the panel stays on Team. */
-  railTab?: { readonly open: string; readonly onPick: (tab: string) => void };
+  /** The rail shows: there is more than the default sidebar to pick, a pin, or the panel is folded. */
+  rail?: boolean;
+  /** The sidebar the panel shows and how to pick one; without it the panel stays on Team. */
+  openSidebar?: { readonly open: string; readonly onPick: (sidebar: string) => void };
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
@@ -128,14 +133,14 @@ export function WorkersList({
   const { delegates, team } = groups ?? { delegates: [], team: workers };
   // A folded Contributors section hides its entries' pills: its header carries one for them.
   const delegateWaits = delegates.some((d) => waitsOn(d.id));
-  const tabs = useRailTabs();
-  const openTab = tabs.some((tab) => tab.key === railTab?.open) ? railTab!.open : TEAM_TAB;
+  const sidebars = useSidebars();
+  const open = sidebars.some((sidebar) => sidebar.key === openSidebar?.open) ? openSidebar!.open : DEFAULT_SIDEBAR;
   const pinned = pins.flatMap((id) => workers.filter((w) => w.id === id));
-  // A pick from the rail: the panel opens on that tab, or folds when it was already showing it.
-  const pickTab = (key: string) => {
-    if (key === openTab && !collapsed) onToggle?.();
+  // A pick from the rail: the panel opens on that sidebar, or folds when it was already showing it.
+  const pick = (key: string) => {
+    if (key === open && !collapsed) onToggle?.();
     else {
-      railTab?.onPick(key);
+      openSidebar?.onPick(key);
       if (collapsed) onToggle?.();
     }
   };
@@ -162,107 +167,111 @@ export function WorkersList({
       ))}
     </ul>
   );
-  // What the built-in tabs' bodies draw: the same rows, from the sidebar's groups.
+  // Settings and the panel's fold: at the rail's foot, or in the panel's header while there is no rail.
+  const settingsButton = settings === undefined ? null : (
+    <button
+      type="button"
+      aria-current={settings.open ? "page" : undefined}
+      aria-label="Settings"
+      title="Settings"
+      onClick={() => {
+        settings.onOpen();
+        if (overlay) onClose?.();
+      }}
+      className={cn(RAIL_BUTTON, settings.open && RAIL_ON)}
+    >
+      <SettingsIcon aria-hidden className="size-4" />
+    </button>
+  );
+  const foldButton = onToggle === undefined ? null : (
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      aria-label={collapsed ? "Open sidebar" : "Collapse sidebar"}
+      title={collapsed ? "Open sidebar" : "Collapse sidebar"}
+      onClick={onToggle}
+      className={RAIL_BUTTON}
+    >
+      {collapsed ? <PanelLeftOpenIcon aria-hidden className="size-4" /> : <PanelLeftCloseIcon aria-hidden className="size-4" />}
+    </button>
+  );
+  // What the built-in sections' bodies draw: the same rows, from the sidebar's groups.
   const bodies: SidebarBodies = { team, delegates, teamName, drawTeammates: list };
   return (
     // The cell keeps the grid's column whatever the panel does: an overlay lies over the conversation from here.
     <div className="relative min-h-0">
       {overlay ? <div aria-hidden data-sidebar-backdrop onClick={onClose} className="fixed inset-0 z-20 bg-black/50" /> : null}
       <div className="flex h-full min-h-0">
-        <nav aria-label="Rail" data-rail className="flex h-full shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-3" style={{ width: SIDEBAR_WIDTH.rail }}>
-          <span title="Teammates" className="mb-1 flex size-9 items-center justify-center text-foreground">
-            <TeammatesLogo className="size-6" />
-          </span>
-          {pinned.length === 0 ? null : (
-            <>
-              <RailDivider />
-              <ul aria-label="Pinned" className="flex flex-col items-center gap-1">
-                {pinned.map((w, at) => {
-                  const name = displayName(w);
-                  const asks = current[w.id]?.asks ?? false;
-                  return (
-                    <li key={w.id}>
-                      <button
-                        type="button"
-                        data-rail-pin={name}
-                        aria-label={name}
-                        aria-current={w.id === selected ? "true" : undefined}
-                        title={at === 0 ? `${name} · ⌥0` : name}
-                        onClick={() => {
-                          onSelect(w.id);
-                          if (overlay) onClose?.();
-                        }}
-                        className={cn(RAIL_BUTTON, "relative", w.id === selected && RAIL_ON)}
-                      >
-                        <Avatar look={lookOf(w.id)} />
-                        <RailDot waits={waitsOn(w.id)} asks={asks} />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-          <RailDivider />
-          <ul aria-label="Tabs" className="flex flex-col items-center gap-1">
-            {tabs.map((tab, at) => {
-              const on = tab.key === openTab && !collapsed;
-              const Icon = tab.team ? UsersIcon : undefined;
-              return (
-                <li key={tab.key} className="flex flex-col items-center gap-1">
-                  {/* Plugin tabs sit below a divider, after the standard one. */}
-                  {at === 1 ? <RailDivider dashed /> : null}
-                  <button
-                    type="button"
-                    data-rail-tab={tab.key}
-                    aria-label={tab.title}
-                    aria-pressed={on}
-                    title={at < 9 ? `${tab.title} · ⌥${at + 1}` : tab.title}
-                    onClick={() => pickTab(tab.key)}
-                    className={cn(RAIL_BUTTON, "relative", on && RAIL_ON)}
-                  >
-                    {Icon === undefined ? <span aria-hidden className="font-mono text-sm font-semibold">{tab.title.trim().charAt(0).toUpperCase()}</span> : <Icon aria-hidden className="size-4" />}
-                    {tab.team ? <RailDot waits={workers.some((w) => waitsOn(w.id))} asks={false} /> : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <span className="flex-1" />
-          {settings === undefined ? null : (
-            <button
-              type="button"
-              aria-current={settings.open ? "page" : undefined}
-              aria-label="Settings"
-              title="Settings"
-              onClick={() => {
-                settings.onOpen();
-                if (overlay) onClose?.();
-              }}
-              className={cn(RAIL_BUTTON, settings.open && RAIL_ON)}
-            >
-              <SettingsIcon aria-hidden className="size-4" />
-            </button>
-          )}
-          {onToggle === undefined ? null : (
-            <button
-              type="button"
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? "Open sidebar" : "Collapse sidebar"}
-              title={collapsed ? "Open sidebar" : "Collapse sidebar"}
-              onClick={onToggle}
-              className={RAIL_BUTTON}
-            >
-              {collapsed ? <PanelLeftOpenIcon aria-hidden className="size-4" /> : <PanelLeftCloseIcon aria-hidden className="size-4" />}
-            </button>
-          )}
-        </nav>
+        {rail ? (
+          <nav aria-label="Rail" data-rail className="flex h-full shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-3" style={{ width: SIDEBAR_WIDTH.rail }}>
+            <span title="Teammates" className="mb-1 flex size-9 items-center justify-center text-foreground">
+              <TeammatesLogo className="size-6" />
+            </span>
+            {pinned.length === 0 ? null : (
+              <>
+                <RailDivider />
+                <ul aria-label="Pinned" className="flex flex-col items-center gap-1">
+                  {pinned.map((w, at) => {
+                    const name = displayName(w);
+                    const asks = current[w.id]?.asks ?? false;
+                    return (
+                      <li key={w.id}>
+                        <button
+                          type="button"
+                          data-rail-pin={name}
+                          aria-label={name}
+                          aria-current={w.id === selected ? "true" : undefined}
+                          title={at === 0 ? `${name} · ⌥0` : name}
+                          onClick={() => {
+                            onSelect(w.id);
+                            if (overlay) onClose?.();
+                          }}
+                          className={cn(RAIL_BUTTON, "relative", w.id === selected && RAIL_ON)}
+                        >
+                          <Avatar look={lookOf(w.id)} />
+                          <RailDot waits={waitsOn(w.id)} asks={asks} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            <RailDivider />
+            <ul aria-label="Sidebars" className="flex flex-col items-center gap-1">
+              {sidebars.map((sidebar, at) => {
+                const on = sidebar.key === open && !collapsed;
+                return (
+                  <li key={sidebar.key} className="flex flex-col items-center gap-1">
+                    {/* Plugin sidebars sit below a divider, after the default one. */}
+                    {at === 1 ? <RailDivider dashed /> : null}
+                    <button
+                      type="button"
+                      data-rail-sidebar={sidebar.key}
+                      aria-label={sidebar.title}
+                      aria-pressed={on}
+                      title={at < 9 ? `${sidebar.title} · ⌥${at + 1}` : sidebar.title}
+                      onClick={() => pick(sidebar.key)}
+                      className={cn(RAIL_BUTTON, "relative", on && RAIL_ON)}
+                    >
+                      {sidebar.default ? <UsersIcon aria-hidden className="size-4" /> : <span aria-hidden className="font-mono text-sm font-semibold">{sidebar.title.trim().charAt(0).toUpperCase()}</span>}
+                      {sidebar.default ? <RailDot waits={workers.some((w) => waitsOn(w.id))} asks={false} /> : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <span className="flex-1" />
+            {settingsButton}
+            {foldButton}
+          </nav>
+        ) : null}
         {/* Folded, the panel stays mounted and hidden: its rows keep reporting. */}
         <nav
           aria-label="Workers"
           data-list-panel
           hidden={collapsed}
-          style={{ width: SIDEBAR_WIDTH.panel, ...(overlay ? { left: SIDEBAR_WIDTH.rail } : {}) }}
+          style={{ width: SIDEBAR_WIDTH.panel, ...(overlay ? { left: rail ? SIDEBAR_WIDTH.rail : 0 } : {}) }}
           className={cn("flex h-full min-h-0 shrink-0 flex-col border-r border-border bg-sidebar", overlay && "absolute inset-y-0 z-30 shadow-2xl")}
         >
           <div className="flex items-center gap-2.5 px-4 pt-4 pb-3">
@@ -275,19 +284,27 @@ export function WorkersList({
               </span>
             </span>
             <ThemeSwitch />
+            {rail ? null : (
+              <>
+                {settingsButton}
+                {foldButton}
+              </>
+            )}
           </div>
           <div className="flex-1 overflow-y-auto px-2 pt-1 pb-4">
-            {/* Every tab, the team list and Contributors included, is a fill of the teammates kit's slots; the rail picks which show. */}
-            <SidebarBodiesContext.Provider value={bodies}>
-              <SidebarTabs
-                open={openTab}
-                frames={{ contributors: { hidden: delegates.length === 0, folded: delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null } }}
-                onOpenSheet={(sheet) => {
-                  onOpenSheet(sheet);
-                  if (overlay) onClose?.();
-                }}
-              />
-            </SidebarBodiesContext.Provider>
+            {/* Every section, the team list and Contributors included, is a fill of the teammates kit's slots; the rail picks the sidebar. */}
+            <div hidden={open !== DEFAULT_SIDEBAR} data-default-sidebar>
+              <SidebarBodiesContext.Provider value={bodies}>
+                <SidebarSections
+                  frames={{ contributors: { hidden: delegates.length === 0, folded: delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null } }}
+                  onOpenSheet={(sheet) => {
+                    onOpenSheet(sheet);
+                    if (overlay) onClose?.();
+                  }}
+                />
+              </SidebarBodiesContext.Provider>
+            </div>
+            <PluginSidebars open={open} />
           </div>
           <div className="flex flex-col gap-3 border-t border-border px-4 py-3 text-xs text-text-2">
             <button
@@ -345,7 +362,7 @@ export function WorkersList({
   );
 }
 
-/** A thin rule between the rail's groups; dashed before the plugin tabs. */
+/** A thin rule between the rail's groups; dashed before the plugin sidebars. */
 function RailDivider({ dashed = false }: { dashed?: boolean }) {
   return <span aria-hidden className={cn("my-1 block w-6 border-t border-border", dashed && "border-dashed border-border-strong")} />;
 }

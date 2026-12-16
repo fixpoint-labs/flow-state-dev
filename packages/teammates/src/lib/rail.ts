@@ -1,16 +1,16 @@
 /**
  * What the two rails remember, in this browser: the teammates pinned to the left rail, the
- * left rail's open tab, and whether the right panel is folded. Each is one `localStorage` key,
+ * sidebar the left rail has open, and whether the right panel is folded. Each is one `localStorage` key,
  * as the sidebar's other remembered choices are; a blocked store keeps the choice until reload.
  */
 import { useCallback, useState } from "react";
 
 const PINS = "teammates.railPins";
-const TAB = "teammates.railTab";
+const SIDEBAR = "teammates.openSidebar";
 const PANEL_FOLDED = "teammates.panelFolded";
 
-/** The left rail's built-in tab: the team list, with Contributors under it. */
-export const TEAM_TAB = "team";
+/** The default sidebar: the team list, with Contributors and every plugin's section under it. */
+export const DEFAULT_SIDEBAR = "team";
 
 function read(key: string): string | null {
   try {
@@ -28,30 +28,27 @@ function write(key: string, value: string): void {
   }
 }
 
-/** The pins the user chose, or `undefined` while they never chose: then the default pin shows. */
-function storedPins(): string[] | undefined {
+/** The pins the user chose; none until they pin one. */
+function storedPins(): string[] {
   try {
     const parsed = JSON.parse(read(PINS) ?? "null") as unknown;
-    return Array.isArray(parsed) && parsed.every((id) => typeof id === "string") ? parsed : undefined;
+    return Array.isArray(parsed) && parsed.every((id) => typeof id === "string") ? parsed : [];
   } catch {
-    return undefined;
+    return [];
   }
 }
 
 /**
- * The teammates pinned to the rail, in rail order, and a toggle that pins or unpins one.
- *
- * Until the user pins or unpins anything, `fallback` (the team list's first teammate) is the
- * one pin; their first change keeps the pins they then see, plus or minus that one. Pins are
- * worker ids; the rail draws only the ones still on the roster.
+ * The teammates pinned to the rail, in rail order, and a toggle that pins or unpins one. None
+ * until the user pins one, so a team with no plugin sidebar starts with no rail. Pins are worker
+ * ids; the rail draws only the ones still on the roster.
  */
-export function useRailPins(fallback: string | undefined): { pins: readonly string[]; toggle: (worker: string) => void } {
-  const [chosen, setChosen] = useState(storedPins);
-  const pins = chosen ?? (fallback === undefined ? [] : [fallback]);
+export function useRailPins(): { pins: readonly string[]; toggle: (worker: string) => void } {
+  const [pins, setPins] = useState(storedPins);
   const toggle = useCallback(
     (worker: string) => {
       const next = pins.includes(worker) ? pins.filter((id) => id !== worker) : [...pins, worker];
-      setChosen(next);
+      setPins(next);
       write(PINS, JSON.stringify(next));
     },
     [pins],
@@ -59,14 +56,14 @@ export function useRailPins(fallback: string | undefined): { pins: readonly stri
   return { pins, toggle };
 }
 
-/** The left rail's open tab, {@link TEAM_TAB} until another is picked, and how to pick one. */
-export function useRailTab(): [string, (tab: string) => void] {
-  const [tab, setTab] = useState(() => read(TAB) ?? TEAM_TAB);
+/** The sidebar the list panel shows, {@link DEFAULT_SIDEBAR} until another is picked on the rail, and how to pick one. */
+export function useOpenSidebar(): [string, (sidebar: string) => void] {
+  const [open, setOpen] = useState(() => read(SIDEBAR) ?? DEFAULT_SIDEBAR);
   const choose = useCallback((next: string) => {
-    setTab(next);
-    write(TAB, next);
+    setOpen(next);
+    write(SIDEBAR, next);
   }, []);
-  return [tab, choose];
+  return [open, choose];
 }
 
 /** Whether the right panel is folded to its rail, and the toggle. Open until folded. */

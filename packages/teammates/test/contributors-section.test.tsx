@@ -3,7 +3,7 @@
  * The open sidebar moves the workers with no delegates of their own into a
  * Contributors section you can fold away, drawn as the same entries the team list
  * draws, and leaves them out of the team list so nobody appears twice. A worker
- * that hands work on stays in the team list. The rail draws everyone.
+ * that hands work on stays in the team list.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -99,7 +99,7 @@ describe("the sidebar Contributors section", () => {
     await waitFor(() => expect(names(section())).toEqual(["Researcher", "Writer"]));
     const contributors = section();
     const entry = contributors.querySelector<HTMLElement>('[data-worker="Writer"]')!;
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Rail" })).getByRole("button", { name: /Collapse sidebar$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Collapse sidebar$/ }));
     await waitFor(() => expect(entry.closest("[hidden]")).not.toBeNull());
     // The same element: folding didn't remount it, so what it reports keeps counting.
     expect(entry.isConnected).toBe(true);

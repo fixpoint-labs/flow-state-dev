@@ -6,8 +6,9 @@ const KEY = "teammates.sidebar";
 export const NARROW_QUERY = "(max-width: 1023px)";
 
 /**
- * The left side's widths: the rail, which never folds, fits one 36px button with a badge on its
- * corner; the list panel beside it; and both together, the grid's column while the panel is open.
+ * The left side's widths: the rail fits one 36px button with a badge on its corner; the list
+ * panel, the grid's column while it is open with no rail; and both together, while it is open
+ * beside the rail.
  */
 export const SIDEBAR_WIDTH = { rail: "3.5rem", panel: "17rem", open: "20.5rem" } as const;
 

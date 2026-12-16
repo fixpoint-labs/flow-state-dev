@@ -1,11 +1,11 @@
 /**
- * Sidebar tab body (`teammates.slots.tabs` → `decisions`).
+ * Default sidebar section body (`teammates.slots.sections` → `decisions`).
  * Shows live counts and the latest 3 decisions.
  */
 import "./decision-log.css";
 import { useDecisionLogView } from "./api";
 
-export default function DecisionsTab() {
+export default function DecisionsSection() {
   const { value } = useDecisionLogView();
   const counts = value?.counts ?? { total: 0, proposed: 0, accepted: 0, superseded: 0, rejected: 0 };
   const recent = (value?.decisions ?? []).slice(0, 3);

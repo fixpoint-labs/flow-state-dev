@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const flag = process.argv.indexOf("--root");
 const root = flag === -1 ? resolve(dirname(fileURLToPath(import.meta.url)), "..") : resolve(process.argv[flag + 1]);
-// Every built-in sidebar fill the kit can name (`BUILT_IN_TABS` in `kit.mts`), read off their sources so a fill
+// Every built-in sidebar fill the kit can name (`BUILT_IN_SECTIONS` in `kit.mts`), read off their sources so a fill
 // added later is required too, without loading the kit and its dependencies here.
 // With no fill sources to read, nothing says which fills must be built: refuse rather than pass.
 const fillSources = resolve(root, "src", "sidebar-fills");

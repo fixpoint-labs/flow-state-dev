@@ -11,9 +11,9 @@ import { TaskAnchorsProvider } from "./task-anchors";
 import { Switcher } from "./Switcher";
 import { TeammatePanel } from "./TeammatePanel";
 import { WorkersList } from "./WorkersList";
-import { useRailTabs } from "./SidebarTabs";
+import { useSidebars } from "./SidebarSections";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
-import { usePanelFolded, useRailPins, useRailTab } from "../lib/rail";
+import { useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
 import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/components/connection-screen.tsx";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
@@ -47,14 +47,17 @@ import { SettingsScreen } from "./SettingsScreen";
  * loses the server draws `connection-banner` over it and greys the status
  * lines drawn from that feed.
  *
- * The left side is a rail beside a list panel (`WorkersList`): the teammates you
- * pinned from a conversation's header, the rail's tabs, and Settings, which
- * opens in the conversation's place (the address's `screen`). The right panel
- * has its own rail of tabs; clicking the open one folds the panel. Pins, the
- * open rail tab and both folds are kept in this browser (`lib/rail`).
+ * The left side is a list panel (`WorkersList`) showing one sidebar: Team, or
+ * one a plugin adds. A rail beside it picks the sidebar and holds the
+ * teammates you pinned from a conversation's header, once there is more than
+ * the default sidebar to show (a plugin's sidebar, or a pin), or the panel is
+ * folded or the window narrow. Settings opens in the conversation's place (the
+ * address's `screen`). The right panel has its own rail of tabs; clicking the
+ * open one folds the panel. Pins, the open sidebar and both folds are kept in
+ * this browser (`lib/rail`).
  *
  * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
- * steps through the teammates, ⌥0 opens the first pin and ⌥1–⌥9 the rail's tabs, `/` puts the cursor in the composer, `?` lists
+ * steps through the teammates, ⌥0 opens the first pin and ⌥1–⌥9 the sidebars, `/` puts the cursor in the composer, `?` lists
  * the keys. Opening a teammate, however it is opened, puts the cursor in its
  * composer.
  */
@@ -70,7 +73,7 @@ const KEYS = [
   ["⌘K / Ctrl+K", "Switch to any teammate, or hire one"],
   ["Alt+↑ / Alt+↓", "The previous or next teammate"],
   ["Alt+0", "The first teammate pinned to the rail"],
-  ["Alt+1 … Alt+9", "The rail's tabs, in order"],
+  ["Alt+1 … Alt+9", "The sidebars on the rail, in order"],
   ["/", "Put the cursor in the composer"],
   ["?", "This list"],
   ["Enter", "Send, in the composer"],
@@ -311,14 +314,15 @@ export function App() {
   // No teammate open, no panel column held for one.
   const panelShown = screen === undefined && worker !== undefined && sessionId !== undefined;
   const sidebar = useSidebar();
+  const rail = useRailPins();
+  const [openSidebar, setOpenSidebar] = useOpenSidebar();
+  const sidebars = useSidebars();
+  // The rail shows once it has more than the default sidebar to offer, or as the way back into a folded or narrow panel.
+  const railShown = sidebars.length > 1 || rail.pins.some((id) => teammates.some((w) => w.id === id)) || sidebar.collapsed || sidebar.narrow;
   // On a narrow window an opened list panel lies over the conversation, so its column keeps the rail's width.
-  const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
+  const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : railShown ? SIDEBAR_WIDTH.open : SIDEBAR_WIDTH.panel;
   const [panelFolded, setPanelFolded] = usePanelFolded();
   const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? [panelFolded ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
-  // The rail's pins: the team list's first teammate until the user pins or unpins one.
-  const rail = useRailPins(groups.team[0]?.id);
-  const [railTab, setRailTab] = useRailTab();
-  const railTabs = useRailTabs();
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
@@ -334,9 +338,9 @@ export function App() {
         if (first !== undefined) selectWorker(first);
         return;
       }
-      const tab = railTabs[n - 1];
-      if (tab === undefined) return;
-      setRailTab(tab.key);
+      const picked = sidebars[n - 1];
+      if (picked === undefined) return;
+      setOpenSidebar(picked.key);
       sidebar.open();
     },
   });
@@ -382,7 +386,8 @@ export function App() {
             settings={{ open: screen === "settings", onOpen: () => openScreen("settings") }}
             onOpenSheet={(sheet) => openPopup({ kind: "sheet", sheet })}
             pins={rail.pins}
-            railTab={{ open: railTab, onPick: setRailTab }}
+            rail={railShown}
+            openSidebar={{ open: openSidebar, onPick: setOpenSidebar }}
           />
           <SessionOverlayArea>
             {screen === "settings" ? (

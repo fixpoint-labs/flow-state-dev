@@ -1,21 +1,22 @@
 /**
- * Goal: a person keeps the teammates they use pinned on a rail that is always in reach, switches
- * the left panel between the team and each plugin's tab, and folds either panel, and the app opens
- * the same way next time. See goal.md.
+ * Goal: a person keeps the teammates they use pinned on a rail, switches the left panel between
+ * the default sidebar and a plugin's own sidebar, and folds either panel, and the app opens the
+ * same way next time. See goal.md.
  *
  * Model-free, real host, real browser. Teammates' pages are built once from a scratch copy of the
  * package's source (a control's patch lands only in that copy, and is printed). The host is
- * Teammates' own, served by `fsdev dev` with the `usage` plugin of `a-plugin-tab-in-teammates`
- * (one tab, one item, one sheet). Headless Chromium reads what the two rails and panels draw.
+ * Teammates' own, served by `fsdev dev` with two plugins of `a-plugin-section-in-teammates`:
+ * `usage` (a section of the default sidebar) and `ledger` (a sidebar of its own). Headless
+ * Chromium reads what the two rails and panels draw.
  *
  * Signals:
- *   a:pinned      Pin in a teammate's header adds it to the rail, after the default pin, and
- *                 clicking it there opens that teammate's conversation
- *   a:reload      after a reload the rail has the same pins and the same open rail tab
- *   a:plugin-tab  the plugin's tab is an icon on the rail; clicking it shows its list and hides
- *                 the team's
- *   a:right-fold  clicking the right panel's open tab folds the panel and leaves its rail;
- *                 clicking a tab opens it again
+ *   a:pinned          Pin in a teammate's header adds it to the rail, which starts with no pins,
+ *                     and clicking it there opens that teammate's conversation
+ *   a:plugin-sidebar  the ledger plugin's sidebar is an icon on the rail after Team; clicking it
+ *                     shows its body and hides the default sidebar; the usage section is no icon
+ *   a:reload          after a reload the rail has the same pins and the same open sidebar
+ *   a:right-fold      clicking the right panel's open tab folds the panel and leaves its rail;
+ *                     clicking a tab opens it again
  *
  * Controls:
  *   GOAL_CONTROL=pins-not-kept  pins live in memory only: must FAIL a:reload
@@ -31,8 +32,8 @@ import { launchChromium } from "../../lib/playwright.mts";
 import { teammatesFolder } from "../lab.mts";
 
 const PACKAGE = repoPath("packages", "teammates");
-/** The plugin-tab goal's host config: Teammates with the `usage` plugin when `GOAL_PLUGINS` names it. */
-const CONFIG = repoPath("goals", "app-kit", "a-plugin-tab-in-teammates", "fixtures", "lab.config.mts");
+/** The plugin-section goal's host config: Teammates with the plugins `GOAL_PLUGINS` names. */
+const CONFIG = repoPath("goals", "app-kit", "a-plugin-section-in-teammates", "fixtures", "lab.config.mts");
 const USER = "u_goal";
 const say = (s: string) => console.error(`[rail-pins ${new Date().toISOString().slice(11, 19)}] ${s}`);
 
@@ -81,9 +82,9 @@ function buildPages(scratch: string, patches: readonly Patch[]): string {
 
 async function startTeammates(scratch: string, pages: string, port: number): Promise<Host> {
   const folder = join(scratch, "folder");
-  const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: USER, GOAL_PLUGINS: "usage", GOAL_WITHHOLD: "" });
+  const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: USER, GOAL_PLUGINS: "usage,ledger", GOAL_WITHHOLD: "" });
   return startHost({
-    name: "Teammates (plugin: usage)",
+    name: "Teammates (plugins: usage, ledger)",
     command: repoPath("node_modules", ".bin", "tsx"),
     args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", CONFIG, "--port", String(port), "--no-open"],
     cwd: folder,
@@ -116,11 +117,13 @@ await runGoal(async (failures, tell) => {
     const rows = page.locator('nav[aria-label="Workers"] button[data-worker]');
     await rows.first().waitFor({ timeout: 30_000 });
     const names = await rows.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.worker ?? ""));
-    const defaults = await pins(page);
-    tell.over("setup · the team and the default pins", [`team: ${names.join(", ")}`, `pins: ${defaults.join(", ")}`]);
-    const other = names.find((name) => !defaults.includes(name));
-    if (other === undefined) {
-      failures.push(`setup: no teammate left to pin besides ${JSON.stringify(defaults)}`);
+    // The ledger plugin's sidebar puts the rail up from the start; nothing is pinned yet.
+    await rail(page).waitFor({ timeout: 10_000 }).catch(() => undefined);
+    const defaults = (await rail(page).count()) === 0 ? [] : await pins(page);
+    tell.over("setup · the team and the pins before any", [`team: ${names.join(", ")}`, `pins: ${defaults.join(", ")}`]);
+    const [first, other] = names;
+    if (first === undefined || other === undefined) {
+      failures.push(`setup: the team needs two teammates to pin one and open it from another; read ${JSON.stringify(names)}`);
       return { failures, evidence: "" };
     }
 
@@ -132,34 +135,35 @@ await runGoal(async (failures, tell) => {
     else {
       await pinButton.click();
       const after = await pins(page);
-      await page.locator(`nav[aria-label="Workers"] button[data-worker="${defaults[0] ?? names[0]}"]`).click();
+      await page.locator(`nav[aria-label="Workers"] button[data-worker="${first}"]`).click();
       await rail(page).locator(`[data-rail-pin="${other}"]`).click({ timeout: 5_000 }).catch(() => undefined);
       const opened = await current(page);
-      if (after.join() !== [...defaults, other].join() || opened !== other) failures.push(`a:pinned: pins ${JSON.stringify(after)}, opened ${JSON.stringify(opened)}; wanted ${JSON.stringify([...defaults, other])} and ${other}`);
-      else notes.push(`a:pinned: rail ${after.join(", ")}; the ${other} pin opens ${opened}`);
+      if (defaults.length !== 0 || after.join() !== other || opened !== other) failures.push(`a:pinned: pins before ${JSON.stringify(defaults)}, after ${JSON.stringify(after)}, opened ${JSON.stringify(opened)}; wanted none, then [${other}], and ${other}`);
+      else notes.push(`a:pinned: no pins, then rail ${after.join(", ")}; the ${other} pin opens ${opened}`);
     }
 
-    // a:plugin-tab — the plugin's tab is a rail icon whose list replaces the team's.
-    const usage = rail(page).getByRole("button", { name: "Usage", exact: true });
-    const hasUsage = await usage.waitFor({ timeout: 10_000 }).then(() => true, () => false);
-    if (!hasUsage) failures.push("a:plugin-tab: the usage plugin's tab isn't on the rail");
+    // a:plugin-sidebar — the plugin's sidebar is a rail icon whose body replaces the default sidebar.
+    const sidebarsOnRail = await rail(page).locator("[data-rail-sidebar]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? ""));
+    const ledger = rail(page).getByRole("button", { name: "Ledger", exact: true });
+    const hasLedger = await ledger.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+    if (!hasLedger || sidebarsOnRail.join() !== "Team,Ledger") failures.push(`a:plugin-sidebar: the rail's sidebars read ${JSON.stringify(sidebarsOnRail)}; wanted Team, then Ledger (the usage section is no icon)`);
     else {
-      await usage.click();
-      const usageShown = await page.getByText("Spent this week: $12.40").isVisible();
+      await ledger.click();
+      const ledgerShown = await page.getByText("Ledger: 3 entries this week").isVisible();
       const teamHidden = await hiddenNow(page, 'nav[aria-label="Workers"] [data-sidebar-section="workers"]');
-      if (!usageShown || !teamHidden) failures.push(`a:plugin-tab: after its rail tab, the usage list ${usageShown ? "shows" : "doesn't show"} and the team list is ${teamHidden ? "hidden" : "still shown"}`);
-      else notes.push("a:plugin-tab: Usage on the rail shows its list in place of the team's");
+      if (!ledgerShown || !teamHidden) failures.push(`a:plugin-sidebar: after its icon, the ledger sidebar ${ledgerShown ? "shows" : "doesn't show"} and the default sidebar is ${teamHidden ? "hidden" : "still shown"}`);
+      else notes.push("a:plugin-sidebar: Team, Ledger on the rail; Ledger shows its sidebar in place of the default one");
     }
 
-    // a:reload — the same pins and the same rail tab after a reload.
+    // a:reload — the same pins and the same open sidebar after a reload.
     const before = await pins(page);
     await page.reload();
     await rows.first().waitFor({ state: "attached", timeout: 30_000 });
     await page.waitForTimeout(1_000);
     const reloaded = await pins(page);
-    const stillUsage = hasUsage && (await rail(page).getByRole("button", { name: "Usage", exact: true }).getAttribute("aria-pressed")) === "true";
-    if (reloaded.join() !== before.join() || !stillUsage) failures.push(`a:reload: before ${JSON.stringify(before)}, after ${JSON.stringify(reloaded)}; Usage ${stillUsage ? "still" : "no longer"} the open rail tab`);
-    else notes.push(`a:reload: rail ${reloaded.join(", ")}, Usage open`);
+    const stillLedger = hasLedger && (await rail(page).getByRole("button", { name: "Ledger", exact: true }).getAttribute("aria-pressed")) === "true";
+    if (reloaded.join() !== before.join() || !stillLedger) failures.push(`a:reload: before ${JSON.stringify(before)}, after ${JSON.stringify(reloaded)}; Ledger ${stillLedger ? "still" : "no longer"} the open sidebar`);
+    else notes.push(`a:reload: rail ${reloaded.join(", ")}, Ledger open`);
 
     // a:right-fold — the right panel folds on its open tab and keeps its rail.
     const tablist = page.getByRole("tablist", { name: "Panel" });
