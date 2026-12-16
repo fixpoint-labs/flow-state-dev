@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
@@ -12,6 +12,7 @@ import { Switcher } from "./Switcher";
 import { TeammatePanel } from "./TeammatePanel";
 import { WorkersList } from "./WorkersList";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
+import { usePanelDrawer } from "../lib/panel";
 import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/components/connection-screen.tsx";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
@@ -47,6 +48,10 @@ import { SettingsScreen } from "./SettingsScreen";
  *
  * The sidebar's foot opens Settings in the conversation's place (the
  * address's `screen`).
+ *
+ * Below a wide window the panel gives up its column, so a tablet or a phone
+ * keeps the conversation: it opens as a drawer from a button on the
+ * conversation's header, and a task picked there closes it for the task's sheet.
  *
  * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
  * steps through the teammates, `/` puts the cursor in the composer, `?` lists
@@ -306,7 +311,24 @@ export function App() {
   const sidebar = useSidebar();
   // On a narrow window an opened sidebar lies over the conversation, so its column keeps the rail's width.
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
-  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? ["22rem"] : [])].join(" ");
+  // Below a wide window the panel is a drawer over the conversation, opened from the conversation's header.
+  const drawer = usePanelDrawer();
+  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown && !drawer.narrow ? ["22rem"] : [])].join(" ");
+  // Escape or the backdrop: the drawer closes and the cursor goes back to the button that opened it.
+  const dismissDrawer = useCallback(() => {
+    drawer.hide();
+    document.querySelector<HTMLElement>("[data-panel-toggle]")?.focus();
+  }, [drawer.hide]);
+  // A pick in the drawer shows what was picked: the task's sheet, or the composer, over the conversation it covered.
+  const fromDrawer = useCallback(<A extends unknown[]>(act: (...args: A) => void) => (...args: A) => {
+    if (drawer.narrow) drawer.hide();
+    act(...args);
+  }, [drawer.narrow, drawer.hide]);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Opened, the cursor goes into it: onto the drawer itself, which stays while the panel's tabs settle under it.
+    if (drawer.open) drawerRef.current?.focus();
+  }, [drawer.open]);
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
@@ -379,29 +401,32 @@ export function App() {
                 context={context}
                 harnesses={harnesses}
                 onRecheck={recheck}
-                // The panel beside the conversation lists its tasks: View brings that list into sight.
-                onViewTasks={() => document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" })}
+                // The panel beside the conversation lists its tasks: View brings that list into sight, opening its drawer on a narrow window.
+                onViewTasks={drawer.narrow ? drawer.show : () => document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" })}
+                onShowPanel={drawer.narrow ? drawer.show : undefined}
               />
             ) : (
               <main aria-label="Conversation" />
             )}
           </SessionOverlayArea>
-          {panelShown ? (
-            <TeammatePanel
-              // One panel per teammate: an opened group or an edit doesn't carry over to another.
-              key={worker.id}
-              worker={worker}
-              sessionId={sessionId}
-              openTask={popup?.kind === "task" ? popup.taskId : undefined}
-              nameOf={nameOf}
-              isCoding={isCoding}
-              onOpen={togglePopup}
-              // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
-              onNewRoutine={() => {
-                followUps.current += 1;
-                setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
-              }}
-            />
+          {panelShown && (!drawer.narrow || drawer.open) ? (
+            <PanelPlace drawer={drawer.narrow} drawerRef={drawerRef} onDismiss={dismissDrawer}>
+              <TeammatePanel
+                // One panel per teammate: an opened group or an edit doesn't carry over to another.
+                key={worker.id}
+                worker={worker}
+                sessionId={sessionId}
+                openTask={popup?.kind === "task" ? popup.taskId : undefined}
+                nameOf={nameOf}
+                isCoding={isCoding}
+                onOpen={fromDrawer(togglePopup)}
+                // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
+                onNewRoutine={fromDrawer(() => {
+                  followUps.current += 1;
+                  setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
+                })}
+              />
+            </PanelPlace>
           ) : null}
           <Switcher
             open={switching}
@@ -427,6 +452,29 @@ export function App() {
         </div>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>
+  );
+}
+
+/**
+ * Where the panel draws: its grid column on a wide window, or, as a `drawer`, over the conversation from the right
+ * edge, over a dimmed backdrop. Escape or the backdrop dismisses the drawer.
+ */
+function PanelPlace({ drawer, drawerRef, onDismiss, children }: { drawer: boolean; drawerRef: Ref<HTMLDivElement>; onDismiss: () => void; children: ReactNode }) {
+  if (!drawer) return children;
+  return (
+    <div
+      className="fixed inset-0 z-30"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.stopPropagation();
+        onDismiss();
+      }}
+    >
+      <div aria-hidden data-panel-backdrop onClick={onDismiss} className="absolute inset-0 bg-black/50" />
+      <div ref={drawerRef} tabIndex={-1} data-panel-drawer className="absolute inset-y-0 right-0 w-[min(22rem,100%)] shadow-2xl outline-none">
+        {children}
+      </div>
+    </div>
   );
 }
 
