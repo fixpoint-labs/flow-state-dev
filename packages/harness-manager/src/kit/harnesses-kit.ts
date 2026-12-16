@@ -41,7 +41,13 @@ import {
 import { CODE_WITH_FIELD, CODING_RUN_FIELD, codeWithField, codingRunField, harnessModelLists, instructedPick, harnessModelsView, type HarnessModelLists } from "./code-with";
 import { coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
 import { CODER_FLOW } from "../coder-flow-name";
+import { reviewRequestedHook } from "../manager";
 import { assertBranchPrefix } from "../workspace";
+
+/** Hook points the `harnesses` kit exposes on its `hooks` slot. */
+export const HARNESS_HOOK_POINTS = {
+  reviewRequested: reviewRequestedHook,
+} as const;
 
 /** The harness kit's config: where runs work, and the coding worker flow's policy. */
 export type HarnessesConfig = CoderFlowOptions & {
@@ -183,13 +189,16 @@ export const harnesses = defineKit({
   name: "harnesses",
   requires: [workforce],
   config: configSchema,
-  slots: { harnesses: slot.keyed(harnessSchema) },
+  slots: {
+    harnesses: slot.keyed(harnessSchema),
+    hooks: slot.hooks(HARNESS_HOOK_POINTS),
+  },
   contributes: ({ config, slots }) => {
     const filled = slots.harnesses;
     const readiness = readinessOf(filled);
     const models = modelListsOf(filled);
     return {
-      [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id)) },
+      [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id), slots.hooks) },
       // The turn's pick is named by its label; a session whose filings would be refused names none.
       [workforce.slots.uses]: [harnessReadinessMixin(readiness, config.defaultHarness, instructedPick)],
       // The user's *Code with* pick, written by each of their turns.

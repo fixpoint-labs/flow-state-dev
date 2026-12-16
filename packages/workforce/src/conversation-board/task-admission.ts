@@ -27,17 +27,19 @@ import { filedWorkKeepsOpen, type Task, type TaskCollectionRef } from "@flow-sta
 import { boardSessionFromBirthState } from "./birth-state-board";
 import { CHECK_TASK_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
 import { conversationLedgerAt, conversationLedgerResources, ledgerFromBirthState } from "./ledger";
-import { anotherTurnWaitsOnItsPlan } from "./plan";
+import { anotherTurnWaitsOnItsPlan, planLedgerAt, planLedgerResources } from "./plan";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
-/** The running row this session works, on the board above it (`./birth-state-board`), or none. */
+/** The running row this session works, on the board above it (`./birth-state-board`) or that board's plan, or none. */
 async function ownTaskRow(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task } | undefined> {
   const filing = boardSessionFromBirthState(ctx);
   if (filing === undefined) return undefined;
-  const ref = await conversationLedgerAt(ctx, filing);
   const sessionId = ctx.session.identity.id;
-  const row = ref?.list({ status: "in_progress" }).find((task) => task.run?.sessionId === sessionId);
-  return ref === undefined || row === undefined ? undefined : { ref, row };
+  for (const ref of [await conversationLedgerAt(ctx, filing), await planLedgerAt(ctx, filing)]) {
+    const row = ref?.list({ status: "in_progress" }).find((task) => task.run?.sessionId === sessionId);
+    if (ref !== undefined && row !== undefined) return { ref, row };
+  }
+  return undefined;
 }
 
 /** Whether this request's task has `resultTo: "conversation"`. The row, never session state. */
@@ -125,7 +127,7 @@ export function markAdmittedTask(name: string) {
     name,
     transient: true,
     inputSchema: z.unknown(),
-    resources: { ...conversationLedgerResources },
+    resources: { ...conversationLedgerResources, ...planLedgerResources },
     execute: async (_input, ctx) => {
       const running = await runningTaskOf(ledgerFromBirthState, ctx);
       if (running !== undefined) ctx._markTaskScope?.(running.row.id);

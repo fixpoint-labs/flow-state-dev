@@ -31,7 +31,7 @@ import { StreamingIndicator } from "@flow-state-dev/ui/components/streaming-indi
 import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "@flow-state-dev/ui/components/task-actions.tsx";
 import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
-import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
+import { UiFill, useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
 import { TEAMMATES_KIT } from "./SidebarTabs";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
@@ -310,6 +310,16 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const words = drafts[popup.taskId] ?? "";
   const setWords = (text: string) => setDrafts((all) => ({ ...all, [popup.taskId]: text }));
+  // Plugin sections rendered inside a coding task's review dialog (and after completion), ordered by `order`.
+  const taskReviewSlot = useUiSlot(TEAMMATES_KIT, "taskReview");
+  const taskReviewFills = useMemo<readonly UiSlotFill[]>(
+    () =>
+      taskReviewSlot.fills
+        .map((fill, at) => ({ fill, at, order: typeof fill.fields?.order === "number" ? fill.fields.order : Number.POSITIVE_INFINITY }))
+        .sort((a, b) => a.order - b.order || a.at - b.at)
+        .map(({ fill }) => fill),
+    [taskReviewSlot.fills],
+  );
   // A coding run's review leads the body; one it can't read leaves the foot with the hold's prompt.
   const review = task && waiting === "review" ? work.review : undefined;
   // The checks the harness ran on this run: its last review stop's, only when that stop is the current run's, so a retry
@@ -405,6 +415,13 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
         </p>
       ) : null}
       {/* What a coding task's run changed, what it ran and how long it took, without opening a step. */}
+      {task && coding && !review && taskReviewFills.length > 0 ? (
+        <>
+          {taskReviewFills.map((fill) => (
+            <UiFill key={fill.key} fill={fill} where={`${TEAMMATES_KIT}.taskReview`} props={{ taskId: task.id, sessionId: popup.sessionId }} />
+          ))}
+        </>
+      ) : null}
       {task && coding ? <TaskSummary task={task} steps={steps} /> : null}
       {task && coding && work.plan !== undefined && work.plan !== null ? (
         <PlanChecklist plan={work.plan} running={status === "running"} />
@@ -479,6 +496,14 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
         <>
           <ReviewLead key={hold?.id}>
             <ReviewBody review={review} onDraft={(request) => setWords(appendRequest(words, request))} filesOpen={changesOpen} readImage={readImage} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
+            {taskReviewFills.map((fill) => (
+              <UiFill
+                key={fill.key}
+                fill={fill}
+                where={`${TEAMMATES_KIT}.taskReview`}
+                props={{ taskId: task.id, sessionId: popup.sessionId, onDraft: (request: string) => setWords(appendRequest(words, request)) }}
+              />
+            ))}
           </ReviewLead>
           <Fold data-run-steps label="How it got there">
             <div className="flex flex-col gap-3">{feed}</div>

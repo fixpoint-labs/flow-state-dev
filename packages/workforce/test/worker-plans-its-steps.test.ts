@@ -46,6 +46,8 @@ type Controls = {
   refusals: Array<{ worker: string; error: string }>;
   /** Goals a turn handed as its whole message does as a step in a session of its own (FIX-2082 D2). */
   ownSession: Set<string>;
+  /** Goals whose `session: "new"` step delegates child tasks and waits for them before settling. */
+  ownSessionDelegates: Record<string, Step[]>;
   /** How long a planning turn's request takes to park once it has parked its drain, as a slow store would. */
   parkDelayMs?: number;
   turns: Array<{ worker: string; sessionId: string; kind: "turn" | "step" | "answer"; message: string }>;
@@ -93,6 +95,13 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
       }
       if (input.message.startsWith('Task "')) return `${worker} heard: ${input.message}`;
       // A step handed to a session of its own arrives as the task it is: a value only that session produced.
+      const ownDelegations = controls.ownSessionDelegates[input.message.trim()];
+      if (ownDelegations !== undefined) {
+        for (const child of ownDelegations) {
+          await refused(() => ref!.createTask({ id: child.id, goal: child.goal, assignee: child.assignee ?? worker }));
+        }
+        return `${input.message.trim()}#delegated@${ctx.session.identity.id}`;
+      }
       if (controls.ownSession.has(input.message.trim())) return `${input.message.trim()}#own@${ctx.session.identity.id}`;
       const parkDelayMs = controls.parkDelayMs;
       if (parkDelayMs !== undefined) {
@@ -156,7 +165,7 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
 const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "", skills: [] });
 
 function host(options: { taskChainLimit?: number; durable?: boolean } = {}) {
-  const controls: Controls = { plans: {}, failSteps: new Set(), stepFiles: new Set(), answerFiles: new Set(), batches: new Set(), secondBatch: {}, rules: [], probes: new Set(), refusals: [], turns: [], ownSession: new Set() };
+  const controls: Controls = { plans: {}, failSteps: new Set(), stepFiles: new Set(), answerFiles: new Set(), batches: new Set(), secondBatch: {}, rules: [], probes: new Set(), refusals: [], turns: [], ownSession: new Set(), ownSessionDelegates: {} };
   const h = bootBoardHost({
     standard: [
       ...boardWorkers(),
@@ -739,6 +748,42 @@ describe("a step filed session: \"new\" runs in a session of its own, and its dr
         ["s-check", "completed"]
       ]);
       expect(h.controls.turns.filter((t) => t.sessionId === talk && t.kind === "answer")).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  it("settles a session: \"new\" step after its own delegated child task ends, resuming the parent plan drain", async () => {
+    const h = host({ durable: true });
+    try {
+      await h.state.getRouter();
+      h.controls.plans.editor = [
+        { id: "s-review-1", goal: "Review security", session: "new" },
+        { id: "s-review-2", goal: "Review quality", session: "new" }
+      ];
+      h.controls.ownSessionDelegates["Review security"] = [{ id: "child-sec", goal: "Inspect auth diff", assignee: "writer" }];
+      h.controls.ownSession.add("Inspect auth diff");
+      h.controls.ownSession.add("Review quality");
+
+      const talk = await h.open("alice", "editor");
+      const run = await h.act("alice", talk, "respond", { message: "coordinate review" }, "stepper");
+      expect(run.error, messageOf(run.error)).toBeUndefined();
+      await h.settled(20_000);
+
+      const steps = await h.steps("alice");
+      expect(steps.map((step) => [step.id, step.status])).toEqual([
+        ["s-review-1", "completed"],
+        ["s-review-2", "completed"]
+      ]);
+      // The first step waited on its delegated child task and settled with the notice-woken turn's answer.
+      const step1 = steps.find((step) => step.id === "s-review-1")!;
+      expect(String(step1.output)).toContain("editor heard:");
+      expect(String(step1.output)).toContain("Inspect auth diff#own@");
+      // Parent editor resumed its plan drain, ran step 2, and answered once after both steps completed.
+      const answers = h.controls.turns.filter((t) => t.sessionId === talk && t.kind === "answer");
+      expect(answers).toHaveLength(1);
+      expect(answers[0]!.message).toContain("s-review-1");
+      expect(answers[0]!.message).toContain("s-review-2");
     } finally {
       await h.dispose();
     }
