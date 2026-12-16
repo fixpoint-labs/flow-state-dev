@@ -34,7 +34,7 @@ import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
-import { addPlugin, admittedRemote, fetchPluginTree, inspectPluginTree } from "../host/plugins/add";
+import { addPlugin, admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/add";
 import { PLUGIN_BUNDLE } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
@@ -167,6 +167,7 @@ export async function stageDraft(workingRoot: string, name: string, scope: Setti
     let files: readonly string[];
     try {
       files = (await pluginFiles(draft)).filter((file) => file !== PLUGIN_BUNDLE);
+      await checkPluginLimits(draft, files, `The draft "${name}"`);
     } catch (error) {
       throw new PluginChangeRefused(errorText(error).split(draft).join(`the draft "${name}"`), 400);
     }
@@ -253,8 +254,10 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
 /**
  * Each file of the staged draft at `tree` that differs from the installed plugin at `baseDir`
  * (`baseFiles` its files; none when nothing is installed): its unified diff from git on copies in
- * a scratch folder, cut at the workspace's patch cap. The kit's bundle, which the host built, is
- * folded: listed, marked, and its lines not drawn.
+ * a scratch folder, cut at the workspace's patch cap. Which files changed, and how, comes from
+ * git's `-z` name listing, so a binary or empty file is listed and a name is never quoted; the
+ * patches are read line by line, so no diff is too large to preview. The kit's bundle, which the
+ * host built, is folded: listed, marked, and its lines not drawn.
  */
 async function draftChanges(tree: string, files: readonly string[], baseDir: string | undefined, baseFiles: readonly string[]): Promise<DraftChange[]> {
   const root = await mkdtemp(join(tmpdir(), "fsd-plugin-draft-diff-"));
@@ -266,21 +269,30 @@ async function draftChanges(tree: string, files: readonly string[], baseDir: str
     await copy(tree, files, "draft");
     if (baseDir !== undefined) await copy(baseDir, baseFiles, "installed");
     else await mkdir(join(root, "installed"));
+    const args = ["--no-prefix", "--", "installed", "draft"];
+    // `-z` name-status: `<A|D|M>\0<side>/<path>\0`, in the order the patches follow.
+    const fields = (await scratchDiff(root, ["--name-status", "-z", ...args])).split("\0");
     const changes: DraftChange[] = [];
-    const out = await scratchDiff(root, ["--no-prefix", "--", "installed", "draft"]);
-    for (const chunk of out.split(/^diff --git /m).slice(1)) {
-      const lines = chunk.split("\n");
-      const from = lines.find((line) => line.startsWith("--- "))?.slice(4);
-      const to = lines.find((line) => line.startsWith("+++ "))?.slice(4);
-      const status = from === "/dev/null" ? "added" : to === "/dev/null" ? "removed" : "modified";
-      const named = status === "removed" ? from : to;
-      if (named === undefined) continue;
-      const path = named.slice(named.indexOf("/") + 1);
-      const hunk = chunk.indexOf("\n@@");
-      const full = hunk === -1 ? lines.filter((line) => line.startsWith("Binary files")).join("\n") : chunk.slice(hunk + 1);
-      const cut = full.length > MAX_PATCH_CHARS;
-      changes.push({ path, status, patch: cut ? full.slice(0, MAX_PATCH_CHARS) : full, cut, builtHere: false });
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      const named = fields[i + 1]!;
+      const status = fields[i] === "A" ? "added" : fields[i] === "D" ? "removed" : "modified";
+      changes.push({ path: named.slice(named.indexOf("/") + 1), status, patch: "", cut: false, builtHere: false });
     }
+    let at = -1;
+    let inHunk = false;
+    await scratchDiff(root, args, (line) => {
+      if (line.startsWith("diff --git ")) {
+        at++;
+        inHunk = false;
+        return;
+      }
+      const change = changes[at];
+      if (change === undefined || change.cut) return;
+      if (!inHunk && line.startsWith("@@")) inHunk = true;
+      if (!inHunk && !line.startsWith("Binary files")) return;
+      const patch = change.patch === "" ? line : `${change.patch}\n${line}`;
+      changes[at] = patch.length > MAX_PATCH_CHARS ? { ...change, patch: patch.slice(0, MAX_PATCH_CHARS), cut: true } : { ...change, patch };
+    });
     if (files.includes(PLUGIN_BUNDLE)) {
       const before = baseDir !== undefined && baseFiles.includes(PLUGIN_BUNDLE) ? await readFile(join(baseDir, PLUGIN_BUNDLE)) : undefined;
       const after = await readFile(join(tree, PLUGIN_BUNDLE));
