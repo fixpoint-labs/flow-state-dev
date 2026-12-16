@@ -32,8 +32,11 @@ export class ContextLengthError extends FlowError {
    * Set by the generator that raised it: `true` when the overflow came on its
    * first model call, so no tool had run and nothing had streamed, and
    * answering again with a shorter history repeats nothing; `false` once a
-   * step or a tool had run. Absent when nothing knows (the engine's
-   * classifier, after the request failed).
+   * step or a tool had run. One gap: a model that runs its own tool loop
+   * without streaming (`generate`, no `generateStep`) reports nothing until it
+   * returns, so a provider-executed tool it ran there leaves this `true`;
+   * answering again repeats that provider-side call. Absent when nothing knows
+   * (the engine's classifier, after the request failed).
    */
   readonly firstModelCall?: boolean;
 
