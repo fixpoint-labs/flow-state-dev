@@ -7,9 +7,9 @@
 import { defineResourceCollection, ownerSegment } from "@flow-state-dev/core";
 import { z } from "zod";
 
-export const ENTRIES_PATTERN = "workstream-entries/[project]/[owner]/[id]";
+const ENTRIES_PATTERN = "workstream-entries/[project]/[owner]/[id]";
 
-export const entryStateSchema = z.object({
+const entryStateSchema = z.object({
   title: z.string(),
   type: z.string(),
   phase: z.string(),

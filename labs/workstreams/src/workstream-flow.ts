@@ -31,7 +31,7 @@ const CHILD = "child";
 
 const childLinkSchema = z.object({ taskId: z.string(), entry: z.record(z.string()) });
 
-export const workstreamStateSchema = z.object({
+const workstreamStateSchema = z.object({
   type: z.string().nullable().default(null),
   title: z.string().default(""),
   project: z.string().default(""),
