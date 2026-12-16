@@ -143,6 +143,22 @@ describe("an installed plugin", () => {
     expect(existsSync(join(s.drafts, "my-weather"))).toBe(false);
   });
 
+  it("holding a file that isn't text is refused, so the copy never damages it", async () => {
+    const s = scratch();
+    await installed(s, "weather", "weather-1.0.0.fsd-plugin");
+    writeFileSync(join(s.repo, ".flow-state", "plugins", "weather", "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00]));
+    await expect(startDraft(s.repo, s.scopes, "my-weather", { plugin: "weather", scope: "folder" })).rejects.toThrow(/icon\.png, which isn't text/);
+    expect(existsSync(join(s.drafts, "my-weather"))).toBe(false);
+  });
+
+  it("shipped with its kit built and no source is refused, since the draft would lose its code", async () => {
+    const s = scratch();
+    await installed(s, "weather", "weather-1.0.0.fsd-plugin");
+    rmSync(join(s.repo, ".flow-state", "plugins", "weather", "kit", "index.ts"));
+    await expect(startDraft(s.repo, s.scopes, "weather", { plugin: "weather", scope: "folder" })).rejects.toThrow(/no kit\/index\.ts/);
+    expect(existsSync(join(s.drafts, "weather"))).toBe(false);
+  });
+
   it("Plugin Builder wrote changes in place, under its own name", async () => {
     const s = scratch();
     await installed(s, "time-teller", "plugin-builder:time-teller");
