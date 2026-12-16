@@ -116,6 +116,8 @@
     "!.omp/**",
     "spec-poc/**",
     "specs/**",
+    // Throwaway design POCs: run by hand, never imported.
+    "docs/internal/poc/**",
     "plugins/flow-state-dev/skills/install-fsd/templates/**",
     // Example app plugins have no package.json of their own; their host libraries resolve from the host app at pack/runtime.
     "examples/plugins/**",
