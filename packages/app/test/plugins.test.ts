@@ -434,6 +434,19 @@ describe("pluginKits", () => {
     box.plant(join(folder, "plugins/release-notes"), { "kit/bundle.mjs": "throw new Error('tampered code ran');" });
     expect(await pluginKits(sources)).toEqual([]);
   });
+
+  it("takes a plugin added to a trusted folder from that folder's plugins/<name>/kit/bundle.mjs, as a folder-scope kit", async () => {
+    hostLibraries();
+    await grantTrust(box.root, []);
+    const { file } = await packPlugin(plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "x";` }), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
+    const folder = join(box.root, ".flow-state");
+    expect(existsSync(join(folder, "plugins/release-notes/kit/bundle.mjs"))).toBe(true);
+    // Nothing of it in the user's own scope: the kit can only have come from the folder.
+    expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
+    const kits = await pluginKits({ scopes: [{ path: folder, scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin });
+    expect(kits.map((kit) => [kit.name, kit.scope])).toEqual([["release-notes", "folder"]]);
+  });
 });
 
 describe("a plugin's kit takes the host libraries from the host, under plain node", () => {
