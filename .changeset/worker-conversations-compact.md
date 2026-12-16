@@ -10,4 +10,4 @@ A worker's conversation keeps going past the model's context limit, and can be c
 - **A `compact` action** on the agent and coordinator worker flows (`COMPACT_ACTION`), input `{ instructions?: string }`. It folds every settled turn into the summary, hands the instructions to the summarizer, and returns the summary's view (`throughRequestId`, `complete`, `folds`, `foldsBy`). It runs once the turn in flight ends. Stored items are never deleted.
 - **`defaults: { historySummary: false }` turns all of it off**: no budget fold, no retry, and `compact` is refused, saying the summary is off. A worker flow whose app brought its own summary refuses `compact` too.
 
-Docs: reference/workforce.md
+Docs: reference/workforce.md → *Conversation window* (the 100,000-token default, the fold beside the answer, the overflow retry, the `compact` action), reference/worker-md.md (`defaults.historySummary` also turns these off), and the workforce README.
