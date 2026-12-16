@@ -1129,7 +1129,8 @@ describe("a plugin draft, staged from the page", () => {
     await op.change("stagePlugin", { draft: "fine" });
     const before = snapshot(stageSlot());
     const cases: Array<[string, Record<string, string>, string]> = [
-      ["escape", { "kit/index.ts": `import settings from "../../settings.json";\nexport default settings;\n` }, "outside the plugin"],
+      // From the slot's copy, four folders up is the folder scope: its settings.json is a real file an unconfined build would bundle.
+      ["escape", { "kit/index.ts": `import settings from "../../../../settings.json";\nexport default settings;\n` }, "outside the plugin"],
       ["package", { "kit/index.ts": `import left from "left-pad";\nexport default left;\n` }, `imports "left-pad"`],
       ["evil", { "kit/index.ts": `export default function run(code: string) {\n  return eval(code);\n}\n` }, "kit/index.ts:2 uses eval"],
       ["dynamic", { "kit/index.ts": `export default async function load(name: string) {\n  return import(name);\n}\n` }, "kit/index.ts:2 imports a module whose name is computed"],
