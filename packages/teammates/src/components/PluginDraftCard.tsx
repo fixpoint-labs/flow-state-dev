@@ -1,7 +1,7 @@
 // FIX-3161 D1: you approve a plugin Plugin Builder wrote on a card in the conversation.
 /**
  * Plugin Builder's draft card: what its `offerPluginDraft` puts in a conversation, the draft's name
- * and scope and nothing else ({@link PluginDraftValue}). The card holds no approve logic of its own.
+ * and scope and nothing else. The card holds no approve logic of its own.
  * *Show the change* is the app kit's guarded stage of that draft, then its preview, through the
  * page's one client (which sends the start secret); the card draws the app kit's one approve view,
  * `PluginApproval`, from the preview's answer, never from its item, so the hash Apply names is the
@@ -20,7 +20,6 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app/provider";
 import { adminSettingsView } from "../../server/admin-ref.ts";
 import { pluginPreviewAddress } from "../lib/address";
-import type { PluginDraftValue } from "../lib/plugin-draft";
 import { useRestart } from "./AppScreen";
 
 /** What the card keeps across the restart's reload: the install it applied, and the last failed start before it. */
@@ -52,7 +51,8 @@ const CARD = "w-full overflow-hidden rounded-lg border border-border bg-card px-
  * offers no action.
  */
 export function PluginDraftCard({ item, offers }: { item: DataItem; offers: boolean }): ReactNode {
-  const value = item.value as Partial<PluginDraftValue>;
+  // `{ draft, scope }`, as `offerPluginDraft` writes it: read as untrusted data, with nothing else believed.
+  const value = item.value as { draft?: unknown; scope?: unknown };
   const draft = typeof value.draft === "string" ? value.draft : "";
   const scope = value.scope === "user" ? "user" : "folder";
   const [applied, setApplied] = useState(() => readApplied(item));

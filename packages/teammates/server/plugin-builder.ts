@@ -20,7 +20,7 @@ import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { defineAgentWorkerFlow, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { PLUGIN_DRAFT_DATA_TYPE, type PluginDraftValue } from "../src/lib/plugin-draft.ts";
+import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
 import {
   deleteDraftFile,
   installedPluginFiles,
@@ -53,6 +53,12 @@ export interface PluginBuilderOptions {
   readonly folder: PluginBuilderFolder | undefined;
   /** The workers whose own file picks the mixin: the only ones that may call its tools. */
   readonly holders: readonly string[];
+}
+
+/** A draft card's data, as `offerPluginDraft` emits it: the draft's name (its folder under `data/.plugin-drafts/`) and its scope. */
+interface PluginDraftValue {
+  readonly draft: string;
+  readonly scope: "user" | "folder";
 }
 
 /** The most entries a listing names: a tool's answer is recorded. */
