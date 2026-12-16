@@ -24,7 +24,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { enablePlugin, pluginDraftsDir } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
-import { parseFrontmatterYaml, splitFrontmatter } from "@flow-state-dev/orchestration/internal";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
 import { teammates } from "../kit.mts";
@@ -357,8 +356,11 @@ describe("its files and its setting", () => {
     const skill = readFileSync(join(WORKER_DIR, "skills", "plugin-manifest", "SKILL.md"), "utf8");
     const example = /```markdown\n([\s\S]*?)```/.exec(skill)?.[1];
     expect(example, "plugin-manifest shows a WORKER.md").toBeDefined();
-    const declared = parseFrontmatterYaml(splitFrontmatter(example!).yaml);
-    expect(Array.isArray(declared.tools), `tools: ${JSON.stringify(declared.tools)}`).toBe(true);
+    // A list in either YAML form: `tools: [a, b]`, or `tools:` then `- a` lines.
+    const tools = /^tools:(.*)$/m.exec(example!);
+    expect(tools, "the example declares tools").not.toBeNull();
+    const listed = /^\s*\[.*\]\s*$/.test(tools![1]!) || (tools![1]!.trim() === "" && /^tools:\n\s+- /m.test(example!));
+    expect(listed, `tools:${tools![1]}`).toBe(true);
   });
 
   it("is where the team's lead routes a change to Teammates", () => {
