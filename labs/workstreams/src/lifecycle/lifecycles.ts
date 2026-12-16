@@ -58,7 +58,7 @@ export const feature = lifecycle<{ branch: string }, Services>({
   on: { "new-review-comment": back("review", { maxRounds: 3 }) }
 });
 
-export const issue = lifecycle<{ problem: string; branch: string }, Services>({
+export const issueLifecycle = lifecycle<{ problem: string; branch: string }, Services>({
   name: "issue",
   phases: [
     phase("triage", {
@@ -77,7 +77,7 @@ export const issue = lifecycle<{ problem: string; branch: string }, Services>({
   ]
 });
 
-export const project = lifecycle<{ objective: string; issues: { problem: string; branch: string }[] }, Services>({
+export const projectLifecycle = lifecycle<{ objective: string; issues: { problem: string; branch: string }[] }, Services>({
   name: "project",
   phases: [
     phase("objective", {

@@ -8,4 +8,4 @@ export { issue } from "./types/issue";
 export { project } from "./types/project";
 export { lifecycle, phase, next, back, done, toPerson, type Lifecycle, type Phase, type Step } from "./lifecycle/define";
 export { lifecycleFlow, unopenedSpawns, LIFECYCLE_FLOW } from "./lifecycle/flow";
-export { feature, issue as issueLifecycle, project as projectLifecycle } from "./lifecycle/lifecycles";
+export { feature, issueLifecycle, projectLifecycle } from "./lifecycle/lifecycles";
