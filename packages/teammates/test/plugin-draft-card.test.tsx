@@ -165,6 +165,53 @@ describe("the draft card", () => {
     }
   }, 15_000);
 
+  it("offers no approval when the preview holds another draft, since another card's Show the change replaced the shared slot", async () => {
+    const other = { ...shown(NOTHING), name: "weather", draft: { ...shown(NOTHING).draft, name: "weather" } };
+    const stand = server({ stagePlugin: { ok: true, source: "draft time-teller" }, previewPlugin: other });
+    drawn(stand, linesOf([pluginDraft("d1", "q1", { draft: "time-teller", scope: "folder" })]));
+    fireEvent.click(within(await card()).getByRole("button", { name: "Show the change" }));
+    await waitFor(() => expect(document.querySelector("[data-plugin-draft-problem]")?.textContent ?? "").toContain("weather"), LOAD);
+    expect(document.querySelector("[data-plugin-approval]")).toBeNull();
+  });
+
+  it("when Apply took but its restart failed, offers the restart alone, never a second Apply", async () => {
+    const reload = vi.fn();
+    const location = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...location, href: location.href, reload } });
+    try {
+      let restarts = 0;
+      const stand = server({
+        stagePlugin: { ok: true, source: "draft time-teller" },
+        previewPlugin: shown(NOTHING),
+        applyPlugin: { ok: true, name: "time-teller", hash: "h-shown", scope: "folder" },
+        settings: settings(),
+        restart: () => {
+          restarts += 1;
+          if (restarts === 1) throw new Refused(503, "the restart parent is busy");
+          return { ok: true };
+        },
+      });
+      drawn(stand, linesOf([pluginDraft("d1", "q1", { draft: "time-teller", scope: "folder" })]));
+      fireEvent.click(within(await card()).getByRole("button", { name: "Show the change" }));
+      fireEvent.click((await screen.findByRole("button", { name: "Approve and restart" }, LOAD)) as HTMLButtonElement);
+      const again = await screen.findByRole("button", { name: "Restart Teammates" }, LOAD);
+      expect(document.querySelector("[data-plugin-approval]")).toBeNull();
+      fireEvent.click(again);
+      await waitFor(() => expect(reload).toHaveBeenCalled(), { timeout: 8_000 });
+      expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["stagePlugin", "previewPlugin", "applyPlugin", "restart", "restart"]);
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: location });
+    }
+  }, 15_000);
+
+  it("after the restart's reload, isn't moved by a later failed start that left this plugin running", async () => {
+    window.sessionStorage.setItem("teammates.pluginDraftApplied:q1:d1", JSON.stringify({ name: "time-teller", scope: "folder", hash: "h-shown", failureBefore: null }));
+    const failure = { message: "weather's kit threw at start", at: "2026-12-16T11:00:00Z", plugins: [{ scope: "folder", name: "weather", outcome: "off" }] };
+    const stand = server({ settings: settings([listed("time-teller", "ready")], failure) });
+    drawn(stand, linesOf([pluginDraft("d1", "q1", { draft: "time-teller", scope: "folder" })]));
+    await waitFor(() => expect(document.querySelector("[data-plugin-draft-outcome]")?.getAttribute("data-plugin-draft-outcome")).toBe("applied"), LOAD);
+  });
+
   it("after the restart's reload, says the plugin is applied when the settings view lists it running", async () => {
     window.sessionStorage.setItem("teammates.pluginDraftApplied:q1:d1", JSON.stringify({ name: "time-teller", scope: "folder", hash: "h-shown", failureBefore: null }));
     const stand = server({ settings: settings([listed("time-teller", "ready")]) });
