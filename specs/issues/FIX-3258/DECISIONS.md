@@ -62,16 +62,20 @@ can't have that.
 ![D3, which agent a task runs on when nobody chose one. Chosen: none; the first unchosen task asks once and names the ready agents. Instead of: the first ready agent with no question. Decides it: an account nobody chose for this app is never used. Price: one pick before the first task runs](figures/d3-ask-once.svg)
 
 It comes down to the account: first-ready spends one nobody chose for this app, and asking costs one
-pick.
+pick. "Once" is per conversation: until a pick or the setting names an agent, each coding request
+in it gets the same question; after, none does.
 
-**What would change my mind:** people finding the one question a chore. Then run on the agent when it
-is the only one ready.
+**What would change my mind:** people finding the one question a chore. Then, when exactly one
+agent is ready, write it as the conversation's pick, as if the person picked it. Never a priority
+list.
 
 ## Decided, not asked
 
 - **Two owners, on purpose.** Teammates resolves *whether* coding is on, once at start, from git,
   the repository and the setting. The harness kit resolves *which agent*, at each read, from the
-  pick, the worker, the setting and readiness. Every consumer asks one of the two: the kits
+  pick, then the worker's `harness:`, then the setting; with none, "nothing chosen". Readiness
+  never picks an agent: it names the ready ones in the question and refuses a chosen one that
+  isn't ready. Every consumer asks one of the two: the kits
   installed, the built-in roster, the start banner, `doctor`, the app context view, Chief of
   Staff's context, the composer and Settings.
 - **Coding off withholds**, it doesn't disable: no coding agents filled or loaded (their packages
@@ -101,8 +105,9 @@ is the only one ready.
 - **A folder worker on the coding flow while coding is off is refused at start**, naming its file
   and the `coding` setting. Workforce has no skip-and-report path, and adding one for this case is
   a new mechanism; the refusal is today's, with a better reason.
-- **The screen reads the resolved default** from the harness kit's readiness rows, never its own
-  copy; with nothing chosen it marks no default and says to pick in *Code with*. The app context's `folder` becomes nullable and carries the coding state.
+- **The screen marks the resolved agent** from the harness kit's readiness rows, never its own
+  copy, when a pick, the setting or a worker names one; with nothing chosen it marks none and
+  says to pick in *Code with*. The app context's `folder` becomes nullable and carries the coding state.
 - **The agent is resolved once per filing and frozen on the task**, by the same helper the
   refusal, the context line and the screen's default mark read: pick, then worker `harness:`, then
   the `harness` setting. With none of them, the helper answers "nothing chosen" and the ready
@@ -139,7 +144,7 @@ is the only one ready.
    the kit's `defaultHarness` and readiness rows. The no-folder answer reuses the read tools'
    refused result. See [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt).
 2. **Prior art** — Aider's `--no-git` and VS Code without git both keep chat or the editor and drop
-   only git features, with an install remedy. Backs D1. Ordered fallbacks (LiteLLM) match D3; never
+   only git features, with an install remedy. Backs D1. Ordered fallbacks (LiteLLM) matched the first-merged D3, which the amendment drops; never
    swapping a chosen agent is stricter.
 3. **Other shapes** — moving the task board out of the coding kit (FIX-3282) is bigger and left out.
 4. **New factors** — FIX-3259 (credential-free demo) can share the stub model and scripted agents;

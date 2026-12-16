@@ -27,7 +27,7 @@ on is decided in one place that knows which agents are ready, and is never one n
 | **The real need** | "Someone who wants to chat, research or write should not need a repository or a coding-agent login"; done when "a conversation starts with no Git checkout and no coding-agent credentials" and "disabling coding leaves conversations working" ([FIX-3258](https://linear.app/fixpoint-labs/issue/FIX-3258)) |
 | **Smaller, and rejected** | "`start` no longer throws without a checkout." Passes while Coder, *Code with* and coding tasks remain, each failing |
 | **Bigger, and not this issue's** | Coding agents as plugins a person adds. A plugin-epic question; nothing here blocks it |
-| **Not done if** | The check runs on a machine that has git · without git, a folder with a `.git` at or above it gets `.flow-state/` written · it reads `start`'s exit code but never gets an answer · coding off still runs an agent check, or a starter line, Chief of Staff's context or the composer still offers coding · a named, unready agent is swapped, or refused without what to run · Chief of Staff's context, the screen's default mark and the filed task name different agents |
+| **Not done if** | The check runs on a machine that has git · without git, a folder with a `.git` at or above it gets `.flow-state/` written · it reads `start`'s exit code but never gets an answer · coding off still runs an agent check, or a starter line, Chief of Staff's context or the composer still offers coding · a named, unready agent is swapped, or refused without what to run · Chief of Staff's context, the screen's default mark and the filed task name different agents · coding on and nothing chosen, a task is filed, an agent runs, or the screen or context marks an agent |
 
 ```mermaid
 flowchart LR
@@ -46,9 +46,9 @@ on. Today's `main` fails the first path before any server listens.
 |---|---|
 | **Goal check** | New legs in `goals/teammates-lab/runs-from-its-folder/`, run as `pnpm tsx goals/teammates-lab/runs-from-its-folder/run.mts` · the install goal's scripted model and scripted agents · run by the implementer at completion · verdict in the implementation PR |
 | **Signal** | *No git*: `init` exits 0 with no `.git`; `start` answers; a message to Chief of Staff gets the scripted answer, and the stub counts that call; the roster has no `teammates.coder`; the app context names git as the reason. *Off*: in a repository with `coding: false`, the same answer, no agent's readiness check runs (each scripted agent counts its checks: 0), and `readProjectSource` returns a committed file. *Default*: with no `harness` set and only `claude-code` ready, a coding request files nothing, Chief of Staff's answer asks for a pick naming `claude-code`, and no agent run starts. After a *Code with* pick of `claude-code`, a filed task's frozen harness, Chief of Staff's context line and the readiness view's default mark all name `claude-code`, and the next request in that conversation files with no question. With `harness: codex`, or a *Code with* pick of Codex, and Codex not ready, nothing is filed and the refusal names `codex login` |
-| **Input** | `PATH` with no `git`; for *default*, the goal's own config with scripted agents whose readiness it sets per agent (`GOAL_HARNESS=stub` makes all ready). Held out, each must pass too: a `git` on `PATH` that exits 1 the way the macOS stub does; for *default*, only `codex` ready, where the question must name `codex` and nothing runs before the pick. *Refusal without git*: with the stub `git` and a `.git` above the folder, `init` and `start` exit non-zero, write nothing and name git |
+| **Input** | `PATH` with no `git`; for *default*, the goal's own config with scripted agents whose readiness it sets per agent (`GOAL_HARNESS=stub` makes all ready). Held out, each must pass too: a `git` on `PATH` that exits 1 the way the macOS stub does; for *default*, only `codex` ready, where the question must name `codex` and nothing runs before the pick; and no agent ready, where nothing is filed and the answer names what to run for each agent. *Refusal without git*: with the stub `git` and a `.git` above the folder, `init` and `start` exit non-zero, write nothing and name git |
 | **Anti-game** | Read the teammate's answer through the client and the files on disk, never the coding-state resolver's return. The scripted model must be the one called |
-| **Control that must fail** | Today's `main`: *no git* FAILs on `init`'s exit code. `GOAL_CONTROL=start-requires-git` (the old throw put back in `start` only) must FAIL on the answer. `GOAL_CONTROL=checks-when-off` must FAIL on 0 readiness checks. `GOAL_CONTROL=implicit-default` (the `?? "cursor"` put back) must FAIL on files-nothing |
+| **Control that must fail** | Today's `main`: *no git* FAILs on `init`'s exit code. `GOAL_CONTROL=start-requires-git` (the old throw put back in `start` only) must FAIL on the answer. `GOAL_CONTROL=checks-when-off` must FAIL on 0 readiness checks. `GOAL_CONTROL=implicit-default` (the `?? "cursor"` put back) must FAIL on the *default* leg's files-nothing-before-the-pick |
 
 ## What changes
 
@@ -87,13 +87,14 @@ flowchart LR
   K --> H["harness kit"]
   P["Code with pick"] --> H
   R["readiness rows"] --> H
-  H -->|"one resolved agent"| T["the task"]
+  H -->|"pick, worker or setting · one agent"| T["the task"]
+  H -.->|"nothing chosen · no filing"| Q["the question · names the ready agents"]
   H --> C["Chief of Staff's context"]
-  H --> U["the screen's default mark"]
+  H --> U["the screen's agent mark"]
 ```
 
 Teammates decides at start whether coding is on. The harness kit decides which agent, and every
-reader asks it.
+reader asks it. With nothing chosen it answers "nothing chosen", and the filing becomes a question.
 
 ## What stays as it is
 
