@@ -130,7 +130,7 @@ async function boot() {
     for (let round = 0; round < 20; round++) {
       let moved = false;
       for (const [type, id] of [...sessions]) {
-        const out = await ws("jake", id, "work");
+        const out = await ws("jake", id, "runBoard");
         if (out.did?.length) moved = true;
         const stored = (await runtime.stores.session.get(id)) as { state: any };
         for (const child of childTasks(stored.state)) {

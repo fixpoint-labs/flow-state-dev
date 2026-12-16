@@ -10,7 +10,7 @@
  * - `event`: an outside event (`new-review-comment`, `checks-failed`, ...). Applies the type's
  *   back-move, if any, and files the reopened phase's work.
  * - `answer`: the owner answers the question an `owner` gate asked.
- * - `work`: the agent works the board: claims each plain task and performs it through the app's
+ * - `runBoard`: the agent works the board: claims each plain task and performs it through the app's
  *   `perform`. A real app runs a worker here; the lab passes a function.
  * - `linkChild`: the parent learns the entry of the child workstream one of its tasks opened.
  * - `step`: re-check the gates (what a wake does after a child moves).
@@ -112,8 +112,8 @@ export function workstreamFlow<TServices>(options: WorkstreamFlowOptions<TServic
 
   async function workFor(ctx: BlockContext, decl: WorkstreamType<unknown, TServices>, phase: string, s: WsState, reason: string) {
     const p = decl.phases.find((x) => x.name === phase);
-    if (!p?.work) return;
-    await fileWork(ctx, await p.work(await gateContext(ctx, s, reason)));
+    if (!p?.todo) return;
+    await fileWork(ctx, await p.todo(await gateContext(ctx, s, reason)));
   }
 
   async function publish(ctx: BlockContext, s: WsState) {
@@ -231,9 +231,9 @@ export function workstreamFlow<TServices>(options: WorkstreamFlowOptions<TServic
         await ctx.session.patchState({ answers: { ...state(ctx).answers, [input.question]: input.yes } } as never);
       })
     },
-    work: {
+    runBoard: {
       inputSchema: z.object({}),
-      block: step("work", z.object({}), async (_input, ctx) => {
+      block: step("runBoard", z.object({}), async (_input, ctx) => {
         const tasks = await board(ctx);
         const did: string[] = [];
         for (;;) {

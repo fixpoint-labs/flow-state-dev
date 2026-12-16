@@ -17,7 +17,7 @@ export const project = defineWorkstreamType<ProjectInput>({
     {
       name: "planned",
       gate: { check: ({ children }) => ({ pass: children.length > 0, why: `${children.length} children filed` }) },
-      work: ({ input }) => input.issues.map((i) => ({ goal: `Fix: ${i.problem}`, child: { type: "issue", title: i.problem, input: i } }))
+      todo: ({ input }) => input.issues.map((i) => ({ goal: `Fix: ${i.problem}`, child: { type: "issue", title: i.problem, input: i } }))
     },
     { name: "running", gate: { check: childrenDone } },
     { name: "objective-met", gate: { owner: "objective-met" } }

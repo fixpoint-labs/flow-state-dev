@@ -19,7 +19,7 @@ export const issue = defineWorkstreamType<IssueInput>({
     {
       name: "fixing",
       gate: { check: ({ children }) => ({ pass: children.length > 0, why: `${children.length} PRs filed` }) },
-      work: ({ input }) => [{ goal: `Land a PR for: ${input.problem}`, child: { type: "pull-request", title: `PR: ${input.problem}`, input: { branch: input.branch } } }]
+      todo: ({ input }) => [{ goal: `Land a PR for: ${input.problem}`, child: { type: "pull-request", title: `PR: ${input.problem}`, input: { branch: input.branch } } }]
     },
     { name: "fixed", gate: { check: childrenDone } },
     { name: "verified", gate: { judge: (ctx) => (childrenDone(ctx).pass ? { pass: true, why: "linked PRs merged, problem gone" } : { pass: false, why: "no merged fix yet" }) } }

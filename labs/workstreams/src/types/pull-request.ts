@@ -14,7 +14,7 @@ export const pullRequest = defineWorkstreamType<PrInput, Services>({
     {
       name: "pushed",
       gate: { check: ({ input, services }) => (services.github.findPr(input.branch) ? { pass: true, why: "PR open" } : { pass: false, why: "no PR yet" }) },
-      work: ({ input }) => [{ goal: `Push ${input.branch} and open a draft PR`, action: { kind: "push-and-open-pr" } }]
+      todo: ({ input }) => [{ goal: `Push ${input.branch} and open a draft PR`, action: { kind: "push-and-open-pr" } }]
     },
     {
       name: "in-review",
@@ -24,7 +24,7 @@ export const pullRequest = defineWorkstreamType<PrInput, Services>({
           return pr && !pr.draft && pr.reviewed ? { pass: true, why: "reviewed" } : { pass: false, why: "waiting for a review" };
         }
       },
-      work: () => [{ goal: "Mark ready and request review", action: { kind: "mark-ready", reviewers: ["matt"] } }]
+      todo: () => [{ goal: "Mark ready and request review", action: { kind: "mark-ready", reviewers: ["matt"] } }]
     },
     {
       name: "feedback",
@@ -34,13 +34,13 @@ export const pullRequest = defineWorkstreamType<PrInput, Services>({
           return { pass: open === 0, why: `${open} open threads` };
         }
       },
-      work: ({ input, services }) =>
+      todo: ({ input, services }) =>
         services.github.openThreads(input.branch).map((thread) => ({ goal: `Answer review thread ${thread}`, action: { kind: "resolve-thread", thread } }))
     },
     {
       name: "ci",
       gate: { check: ({ input, services }) => ({ pass: services.github.checks(input.branch) === "green", why: `checks ${services.github.checks(input.branch)}` }) },
-      work: ({ reason }) => (reason === "checks-failed" ? [{ goal: "Fix the failing check", action: { kind: "push-fix" } }] : [])
+      todo: ({ reason }) => (reason === "checks-failed" ? [{ goal: "Fix the failing check", action: { kind: "push-fix" } }] : [])
     },
     {
       name: "merged",

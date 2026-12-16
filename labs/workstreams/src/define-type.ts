@@ -34,7 +34,7 @@ export type Work =
 export interface PhaseDecl<TInput, TServices> {
   name: string;
   gate: Gate<TInput, TServices>;
-  work?: (ctx: GateContext<TInput, TServices>) => Work[] | Promise<Work[]>;
+  todo?: (ctx: GateContext<TInput, TServices>) => Work[] | Promise<Work[]>;
 }
 
 export interface WorkstreamType<TInput = unknown, TServices = unknown> {
