@@ -17,7 +17,7 @@ import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/c
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
-import { catchUpText, leadOf } from "../lib/catch-up";
+import { type Behind, catchUpText, leadOf } from "../lib/catch-up";
 import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
@@ -258,20 +258,28 @@ export function App() {
   const consumePrefill = useCallback(() => setPrefill(undefined), []);
   // Catch me up: the lead's conversation opens, and the question is sent there; it opens first when it hasn't yet.
   const lead = leadOf(context);
-  const catchUp = useCallback((behind: readonly RosterEntry[]) => {
-    if (lead === undefined) return;
+  // One question at a time: a second click while the first is on its way would start a second, paid-for answer.
+  const catchingUp = useRef(false);
+  const catchUp = useCallback((behind: readonly Behind[]) => {
+    if (lead === undefined || catchingUp.current) return;
+    catchingUp.current = true;
     selectWorker(lead);
     const text = catchUpText(behind);
     const opened = conversations.current[lead];
-    void (opened === undefined ? calls.open(lead) : Promise.resolve(opened)).then(
-      (id) =>
-        calls.send(id, text).catch(() => {
-          // Not sent: the question waits in the lead's composer instead, for you to send.
-          followUps.current += 1;
-          setPrefill({ sessionId: id, text, n: followUps.current });
-        }),
-      () => {},
-    );
+    void (opened === undefined ? calls.open(lead) : Promise.resolve(opened))
+      .then(
+        (id) =>
+          calls.send(id, text).catch(() => {
+            // Not sent: the question waits in the lead's composer instead, for you to send.
+            followUps.current += 1;
+            setPrefill({ sessionId: id, text, n: followUps.current });
+          }),
+        // Not opened: there is no conversation to hold the question, so nothing to prefill; a second click tries again.
+        () => {},
+      )
+      .finally(() => {
+        catchingUp.current = false;
+      });
   }, [lead, calls, selectWorker]);
   // A task the address named that its conversation doesn't hold: dropped, not a step.
   const dropPopup = useCallback(() => {

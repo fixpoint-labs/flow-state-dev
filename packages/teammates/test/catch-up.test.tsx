@@ -26,8 +26,8 @@ describe("who you are behind on", () => {
   const scribe = rosterEntry({ id: "t.scribe", name: "Scribe" });
 
   it("is every teammate but the lead with unread lines, in the list's order", () => {
-    expect(behindOf([lead, scout, scribe], { "t.lead": attention(4), "t.scout": attention(0), "t.scribe": attention(2) }, "t.lead").map((w) => w.id)).toEqual(["t.scribe"]);
-    expect(behindOf([lead, scout, scribe], { "t.scout": attention(1), "t.scribe": attention(3) }, "t.lead").map((w) => w.id)).toEqual(["t.scout", "t.scribe"]);
+    expect(behindOf([lead, scout, scribe], { "t.lead": attention(4), "t.scout": attention(0), "t.scribe": attention(2) }, "t.lead").map((b) => b.worker.id)).toEqual(["t.scribe"]);
+    expect(behindOf([lead, scout, scribe], { "t.scout": attention(1), "t.scribe": attention(3) }, "t.lead").map((b) => b.worker.id)).toEqual(["t.scout", "t.scribe"]);
   });
 
   it("is asked of the worker that delegates to all, and of none when no worker does", () => {
@@ -37,8 +37,10 @@ describe("who you are behind on", () => {
     expect(leadOf(undefined)).toBeUndefined();
   });
 
-  it("is named in the question, which says to read their conversations rather than message them", () => {
-    expect(catchUpText([scout, scribe])).toBe("Catch me up: what have Scout and Scribe done since I last looked? Read their conversations rather than messaging them, and give me a few lines on each.");
+  it("is named in the question with how much is new, since what you've seen is kept in the browser and the lead can't read it", () => {
+    expect(catchUpText([{ worker: scout, unread: 1 }, { worker: scribe, unread: 3 }])).toBe(
+      "Catch me up: what have Scout (1 new update) and Scribe (3 new updates) done since I last looked? Read their conversations rather than messaging them. Only their newest updates are new to me, so cover those and skip what came before. Give me a few lines on each.",
+    );
   });
 });
 
@@ -57,8 +59,20 @@ describe("the Catch me up button", () => {
     const button = await screen.findByRole("button", { name: "Catch me up" });
     await act(async () => fireEvent.click(button));
     const lead = lab.roster().find((w) => w.name === "Lead")!;
-    await waitFor(() => expect(lab.sends.map(({ sessionId, text }) => ({ sessionId, text }))).toEqual([{ sessionId: `conversation:${lead.id}`, text: expect.stringContaining("what have Researcher and Writer done") as unknown as string }]));
+    await waitFor(() => expect(lab.sends.map(({ sessionId, text }) => ({ sessionId, text }))).toEqual([{ sessionId: `conversation:${lead.id}`, text: expect.stringMatching(/what have Researcher \(\d+ new updates?\) and Writer \(\d+ new updates?\) done/) as unknown as string }]));
     expect(screen.getByLabelText("Message Lead")).toBeTruthy();
+  });
+
+  it("sends one question for a double-click, since each send starts an answer you pay for", async () => {
+    const lab = await open({ "teammates.researcher": 0, "teammates.writer": 0 });
+    const button = await screen.findByRole("button", { name: "Catch me up" });
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(lab.sends).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(lab.sends).toHaveLength(1);
   });
 
   it("isn't offered while only one teammate has unread lines", async () => {

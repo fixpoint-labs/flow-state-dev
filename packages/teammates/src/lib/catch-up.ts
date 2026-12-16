@@ -18,12 +18,23 @@ export function leadOf(context: AppContext | undefined): string | undefined {
   return Object.entries(context?.delegates ?? {}).find(([, delegates]) => delegates === "all")?.[0];
 }
 
-/** The teammates, other than `lead`, with lines you haven't seen, in the list's order. */
-export function behindOf(workers: readonly RosterEntry[], reports: Readonly<Record<string, TeammateAttention>>, lead: string): RosterEntry[] {
-  return workers.filter((w) => w.id !== lead && (reports[w.id]?.unread ?? 0) > 0);
+/** One teammate you are behind on, and how many of its lines you haven't seen. */
+export type Behind = { readonly worker: RosterEntry; readonly unread: number };
+
+/**
+ * The teammates, other than `lead`, with lines you haven't seen, in the list's order. Contributors
+ * count too: any teammate whose work you missed is one to be caught up on.
+ */
+export function behindOf(workers: readonly RosterEntry[], reports: Readonly<Record<string, TeammateAttention>>, lead: string): Behind[] {
+  return workers.filter((w) => w.id !== lead).map((worker) => ({ worker, unread: reports[worker.id]?.unread ?? 0 })).filter((b) => b.unread > 0);
 }
 
-/** What the lead is sent: the teammates by name, and what to do with them. */
-export function catchUpText(behind: readonly RosterEntry[]): string {
-  return `Catch me up: what have ${spoken(behind.map(displayName))} done since I last looked? Read their conversations rather than messaging them, and give me a few lines on each.`;
+/**
+ * What the lead is sent: each teammate by name with its unseen count, and what to do with them. What
+ * you have seen is kept in this browser, not on the server, so the count is the boundary the lead
+ * gets: the newest updates in each conversation are the ones you missed.
+ */
+export function catchUpText(behind: readonly Behind[]): string {
+  const named = behind.map(({ worker, unread }) => `${displayName(worker)} (${unread} new ${unread === 1 ? "update" : "updates"})`);
+  return `Catch me up: what have ${spoken(named)} done since I last looked? Read their conversations rather than messaging them. Only their newest updates are new to me, so cover those and skip what came before. Give me a few lines on each.`;
 }
