@@ -20,7 +20,7 @@ import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { defineAgentWorkerFlow, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
+import { PLUGIN_DRAFT_DATA_TYPE, type PluginDraftValue } from "../src/lib/plugin-draft.ts";
 import {
   deleteDraftFile,
   installedPluginFiles,
@@ -38,8 +38,6 @@ import {
 export const PLUGIN_BUILDER_MIXIN = "pluginBuilder";
 /** The worker flow Plugin Builder runs on, as its file names it: `flow: plugin-builder`. */
 export const PLUGIN_BUILDER_FLOW = "plugin-builder";
-/** Plugin Builder's worker id on the built-in team. */
-export const PLUGIN_BUILDER_WORKER = "teammates.plugin-builder";
 
 /** The folder the tools change: where `teammates` was started, whether it is trusted, and its plugin scopes. */
 export interface PluginBuilderFolder {
@@ -55,12 +53,6 @@ export interface PluginBuilderOptions {
   readonly folder: PluginBuilderFolder | undefined;
   /** The workers whose own file picks the mixin: the only ones that may call its tools. */
   readonly holders: readonly string[];
-}
-
-/** A draft card's data, as `offerPluginDraft` emits it: the draft's name (its folder under `data/.plugin-drafts/`) and its scope. */
-export interface PluginDraftValue {
-  readonly draft: string;
-  readonly scope: "user" | "folder";
 }
 
 /** The most entries a listing names: a tool's answer is recorded. */

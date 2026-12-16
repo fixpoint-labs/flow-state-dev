@@ -285,6 +285,8 @@ export function stubServer(data: StubData = {}) {
   };
   return {
     client,
+    /** The stand-in's fetch, as a connection's: react's own hooks under `FlowProvider` (an action, a view) reach the stand-in through it. */
+    fetcher,
     posts,
     board,
     boardReads,

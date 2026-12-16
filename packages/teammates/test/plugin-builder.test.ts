@@ -28,7 +28,8 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
 import { teammates } from "../kit.mts";
 import { resolveSettings } from "../server/kit.ts";
-import { PLUGIN_BUILDER_WORKER, type PluginBuilderFolder } from "../server/plugin-builder.ts";
+import { type PluginBuilderFolder } from "../server/plugin-builder.ts";
+import { PLUGIN_BUILDER_WORKER } from "../src/lib/plugin-draft.ts";
 import { deleteDraftFile, installedPlugins, readDraftFile, readInstalledFile, startDraft, writeDraftFile, type PluginScope } from "../server/plugin-drafts.ts";
 import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
 

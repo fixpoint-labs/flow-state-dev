@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { fileLabel, type FolderSources } from "@flow-state-dev/engine/folder";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { assembleRoster, readWorkforceFills, teamKey, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
-import { PLUGIN_BUILDER_FLOW, PLUGIN_BUILDER_MIXIN, PLUGIN_BUILDER_WORKER, pluginBuilderFlow, pluginBuilderMixin, type PluginBuilderFolder } from "./plugin-builder.ts";
+import { PLUGIN_BUILDER_FLOW, PLUGIN_BUILDER_MIXIN, pluginBuilderFlow, pluginBuilderMixin, type PluginBuilderFolder } from "./plugin-builder.ts";
+import { PLUGIN_BUILDER_WORKER } from "../src/lib/plugin-draft.ts";
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
 const BUILT_IN_ROOT = "teammates:built-in";
