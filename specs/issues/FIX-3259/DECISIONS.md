@@ -57,11 +57,18 @@ It comes down to a machine with keys: the fallback spends them and reads `gh`'s 
 
 ## Decided, not asked
 
-- **One convergence point for "nothing of the host"**: the demo's launch environment. `HOME` is
-  a folder inside the sample, and every key variable is cleared, the list read from core's model
-  routes plus the coding agents' and `GITHUB_TOKEN`/`GH_TOKEN`. So `~/.flow-state`, `gh`'s config,
-  the agents' sign-ins and trust records are the sample's own, empty and deleted at exit. No
-  trust is granted: the sample has no `.env`, workers or plugins.
+- **One convergence point for "nothing of the host"**: where the demo builds its server's
+  launch environment. The child never calls `readOperatorGitHubToken`: it takes a no-token read,
+  so neither `GITHUB_TOKEN` nor `gh` is reached. The environment drops every name the process
+  already reads a credential or a credential store from, by the lists that already exist:
+  `PROVIDER_ENV_VARS`, `GATEWAY_ENV_VARS`, the coding agents' keys, the token names in
+  `HOST_REMOTE_PASS`, `TEAMMATES_AGENT_GITHUB_TOKEN`/`_GIT_NAME`/`_GIT_EMAIL`, and the
+  config-dir names in `FOLDER_ENV_REFUSED` (`XDG_CONFIG_HOME`, `GH_CONFIG_DIR`,
+  `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, …). `HOME` is an empty folder **beside** the sample's git
+  root, under one temp parent, never inside it: `workingRepositoryTop` refuses a repository that
+  holds `HOME`, and that refusal stays. So `~/.flow-state`, trust records and sign-ins are the
+  demo's own, empty, and deleted at exit. No trust is granted: the sample has no `.env`, workers
+  or plugins.
 - **The overrides reach the server through the launch env.** `start` is supervised: its child
   re-runs the command with the parent's env, and `createAppCli` has one `start` hook. `demo`
   sets a marker naming the sample folder, then runs `start`'s path. The hook honours the marker
@@ -106,7 +113,7 @@ It comes down to a machine with keys: the fallback spends them and reads `gh`'s 
 5. **Necessity** — clear.
 6. **Ergonomics** — `teammates demo` is fine; "prepared checkout" was undefined. Folded.
 7. **Concerns** — folded: the overrides can't reach a supervised child through `commands`
-   alone (the env marker); the demo read `~/.flow-state` and `gh` (`HOME` in the sample); two
+   alone (the env marker); the demo read `~/.flow-state` and `gh` (an empty `HOME` beside the sample); two
    *Not done if* items had no signal (signal 6, control `read-host`); "in CI" had no job (Adds);
    the CommonJS workaround is in four goal files, not two (fact fix).
 
@@ -114,6 +121,9 @@ It comes down to a machine with keys: the fallback spends them and reads `gh`'s 
 
 - **Draft** — one more caller of the start hook with the model and coder scripted, over a
   throwaway sample, proven by a POC first.
+- **Review** — the credential list became the lists the process already reads, the GitHub read
+  is skipped outright, and `HOME` moved beside the sample, because a security review showed
+  `GITHUB_TOKEN`, enterprise tokens and config dirs bypassed the first list.
 - **Analysis** — the overrides travel by launch env through the supervised `start`; `HOME`
   moves into the sample; signal 6 and a CI job added.
 

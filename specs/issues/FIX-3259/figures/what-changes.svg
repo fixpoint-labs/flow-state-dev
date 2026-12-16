@@ -97,7 +97,7 @@
     <rect class="off" x="680" y="258" width="244" height="58" rx="5"/>
     <text class="t-tag c-gone" x="692" y="276">NOT READ</text>
     <text class="t-h" style="fill:var(--ink)" x="692" y="296">Keys · gh · ~/.flow-state</text>
-    <text class="t-s" x="692" y="314">HOME is inside the sample</text>
+    <text class="t-s" x="692" y="314">an empty HOME beside the sample</text>
     <path class="cut" d="M620,287 L678,287"/>
   </g>
 </svg>
