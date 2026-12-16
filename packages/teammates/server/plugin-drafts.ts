@@ -153,10 +153,12 @@ export async function startDraft(workingRoot: string, scopes: readonly PluginSco
   }
   const installed = installedPlace(scopes, from.scope, from.plugin);
   const files = (await installed.list([from.plugin])).map((file) => file.slice(from.plugin.length + 1)).filter(readable).sort();
+  // Renamed before any file is copied, so a plugin.json that doesn't read leaves no half-made draft.
+  const manifest = renamed(from.plugin, await installed.read(`${from.plugin}/${PLUGIN_MANIFEST}`), draft);
   for (const file of files) {
-    const text = await installed.read(`${from.plugin}/${file}`);
+    const text = file === PLUGIN_MANIFEST ? manifest : await installed.read(`${from.plugin}/${file}`);
     if (text === null) continue;
-    await place.write(`${draft}/${file}`, file === PLUGIN_MANIFEST ? renamed(text, draft) : text);
+    await place.write(`${draft}/${file}`, text);
   }
   return { name: draft, files };
 }
@@ -223,11 +225,13 @@ function manifestNames(text: string, draft: string): void {
 }
 
 /** `plugin.json`'s text with its `name` set to `draft`, or as it was when it doesn't read. */
-function renamed(text: string, draft: string): string {
+function renamed(plugin: string, text: string | null, draft: string): string {
   try {
-    return `${JSON.stringify({ ...(JSON.parse(text) as object), name: draft }, null, 2)}\n`;
+    const manifest: unknown = JSON.parse(text ?? "");
+    if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error();
+    return `${JSON.stringify({ ...manifest, name: draft }, null, 2)}\n`;
   } catch {
-    return text;
+    throw new PluginDraftRefused(`The installed plugin "${plugin}" has a ${PLUGIN_MANIFEST} that doesn't read as an object, so it can't start a draft.`);
   }
 }
 

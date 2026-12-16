@@ -136,6 +136,14 @@ describe("an installed plugin", () => {
     expect(readFileSync(join(s.repo, ".flow-state", "plugins", "weather", "plugin.json"), "utf8")).toContain('"weather"');
   });
 
+  it("with a plugin.json that doesn't read is refused before any file is copied, so no half-made draft is left", async () => {
+    const s = scratch();
+    await installed(s, "weather", "weather-1.0.0.fsd-plugin");
+    writeFileSync(join(s.repo, ".flow-state", "plugins", "weather", "plugin.json"), "{ not json");
+    await expect(startDraft(s.repo, s.scopes, "my-weather", { plugin: "weather", scope: "folder" })).rejects.toThrow(/plugin\.json that doesn't read/);
+    expect(existsSync(join(s.drafts, "my-weather"))).toBe(false);
+  });
+
   it("Plugin Builder wrote changes in place, under its own name", async () => {
     const s = scratch();
     await installed(s, "time-teller", "plugin-builder:time-teller");
