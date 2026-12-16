@@ -22,6 +22,7 @@ import { PluginSidebars, SidebarSections, type RailSidebar } from "./SidebarSect
 import { DEFAULT_SIDEBAR } from "../lib/rail";
 import { drawsLine } from "./lines";
 import { TeammatesLogo } from "./TeammatesLogo";
+import { RailTip, RailTips } from "./RailTip";
 
 /** The lines that count toward unread: every line the lab draws but your own. */
 export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) => line.kind !== "user" && drawsLine(line)).length;
@@ -169,11 +170,11 @@ export function WorkersList({
   );
   // Settings and the panel's fold: at the rail's foot, or in the panel's header while there is no rail.
   const settingsButton = settings === undefined ? null : (
+    <RailTip side="right" label="Settings">
     <button
       type="button"
       aria-current={settings.open ? "page" : undefined}
       aria-label="Settings"
-      title="Settings"
       onClick={() => {
         settings.onOpen();
         if (overlay) onClose?.();
@@ -182,23 +183,27 @@ export function WorkersList({
     >
       <SettingsIcon aria-hidden className="size-4" />
     </button>
+    </RailTip>
   );
   const foldButton = onToggle === undefined ? null : (
+    <RailTip side="right" label={collapsed ? "Open sidebar" : "Collapse sidebar"}>
     <button
       type="button"
       aria-expanded={!collapsed}
       aria-label={collapsed ? "Open sidebar" : "Collapse sidebar"}
-      title={collapsed ? "Open sidebar" : "Collapse sidebar"}
       onClick={onToggle}
       className={RAIL_BUTTON}
     >
       {collapsed ? <PanelLeftOpenIcon aria-hidden className="size-4" /> : <PanelLeftCloseIcon aria-hidden className="size-4" />}
     </button>
+    </RailTip>
   );
   // What the built-in sections' bodies draw: the same rows, from the sidebar's groups.
   const bodies: SidebarBodies = { team, delegates, teamName, drawTeammates: list };
   return (
-    // The cell keeps the grid's column whatever the panel does: an overlay lies over the conversation from here.
+    // Every rail button's hover preview, Settings and the fold in the panel's header too, shares one delay.
+    <RailTips>
+    {/* The cell keeps the grid's column whatever the panel does: an overlay lies over the conversation from here. */}
     <div className="relative min-h-0">
       {overlay ? <div aria-hidden data-sidebar-backdrop onClick={onClose} className="fixed inset-0 z-20 bg-black/50" /> : null}
       <div className="flex h-full min-h-0">
@@ -219,12 +224,12 @@ export function WorkersList({
                       const asks = current[w.id]?.asks ?? false;
                       return (
                         <li key={w.id}>
+                          <RailTip side="right" label={name} hint={w.description} note={at === 0 ? "⌥0" : undefined}>
                           <button
                             type="button"
                             data-rail-pin={name}
                             aria-label={name}
                             aria-current={w.id === selected ? "true" : undefined}
-                            title={at === 0 ? `${name} · ⌥0` : name}
                             onClick={() => {
                               onSelect(w.id);
                               if (overlay) onClose?.();
@@ -234,6 +239,7 @@ export function WorkersList({
                             <Avatar look={lookOf(w.id)} />
                             <RailDot waits={waitsOn(w.id)} asks={asks} />
                           </button>
+                          </RailTip>
                         </li>
                       );
                     })}
@@ -248,18 +254,19 @@ export function WorkersList({
                     <li key={sidebar.key} className="flex flex-col items-center gap-1">
                       {/* Plugin sidebars sit below a divider, after the default one. */}
                       {at === 1 ? <RailDivider dashed /> : null}
+                      <RailTip side="right" label={sidebar.title} hint={sidebar.default ? "Your teammates and what each is doing" : undefined} note={at < 9 ? `⌥${at + 1}` : undefined}>
                       <button
                         type="button"
                         data-rail-sidebar={sidebar.key}
                         aria-label={sidebar.title}
                         aria-pressed={on}
-                        title={at < 9 ? `${sidebar.title} · ⌥${at + 1}` : sidebar.title}
                         onClick={() => pick(sidebar.key)}
                         className={cn(RAIL_BUTTON, "relative", on && RAIL_ON)}
                       >
                         {sidebar.default ? <UsersIcon aria-hidden className="size-4" /> : <span aria-hidden className="font-mono text-sm font-semibold">{sidebar.title.trim().charAt(0).toUpperCase()}</span>}
                         {sidebar.default ? <RailDot waits={workers.some((w) => waitsOn(w.id))} asks={false} /> : null}
                       </button>
+                      </RailTip>
                     </li>
                   );
                 })}
@@ -362,6 +369,7 @@ export function WorkersList({
         </TeammateDialog>
       </div>
     </div>
+    </RailTips>
   );
 }
 

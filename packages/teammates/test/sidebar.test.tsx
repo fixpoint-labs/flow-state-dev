@@ -135,6 +135,26 @@ describe("the sidebar", () => {
     expect(noRail()).toBe(true);
   });
 
+  it("previews each left-rail button on hover, as the rail shows only icons: a pin's name and role, a sidebar's name, and the key that opens it", async () => {
+    fakeWindow(false);
+    renderApp();
+    await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
+    fireEvent.click(teammate("Writer"));
+    fireEvent.click(await screen.findByRole("button", { name: "Pin to the rail" }));
+    const tipOn = async (button: HTMLElement) => {
+      fireEvent.focus(button);
+      const tip = (await screen.findByRole("tooltip")).textContent;
+      fireEvent.blur(button);
+      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+      return tip;
+    };
+    // No browser title alongside it.
+    expect(pin("Writer").getAttribute("title")).toBeNull();
+    expect(await tipOn(pin("Writer"))).toBe("WriterDrafts and tightens copy when you or another worker asks.⌥0");
+    expect(await tipOn(within(rail()).getByRole("button", { name: "Team" }))).toBe("TeamYour teammates and what each is doing⌥1");
+    expect(await tipOn(within(rail()).getByRole("button", { name: "Settings" }))).toBe("Settings");
+  });
+
   it("pins a teammate from its header, opens it from the rail, and keeps the pins across a reload", async () => {
     fakeWindow(false);
     renderApp();

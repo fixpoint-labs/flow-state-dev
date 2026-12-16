@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
-import { Tooltip } from "radix-ui";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -17,6 +16,7 @@ import { taskSignal } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
 import { AttentionDot } from "./marks";
+import { RailTip, RailTips } from "./RailTip";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
@@ -410,13 +410,12 @@ export function TeammatePanel({
         </div>
       </div>
       <div role="tablist" aria-label="Panel" aria-orientation="vertical" hidden={!rail} className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
-        <Tooltip.Provider delayDuration={300}>
+        <RailTips>
         {visibleTabs.map((id) => {
           const selected = panelTab === id;
           const Icon = PANEL_ICONS[id];
           return (
-            <Tooltip.Root key={id}>
-            <Tooltip.Trigger asChild>
+            <RailTip key={id} side="left" label={PANEL_NAMES[id]} hint={PANEL_HINTS[id]} note={selected && !folded ? "Click to fold the panel" : undefined}>
             <button
               ref={(el) => {
                 panelTabs.current[id] = el;
@@ -448,23 +447,10 @@ export function TeammatePanel({
                 </span>
               ) : null}
             </button>
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Content
-                side="left"
-                sideOffset={8}
-                className="z-50 w-max max-w-64 rounded-md border border-border-strong bg-popover px-3 py-2 text-popover-foreground shadow-lg"
-              >
-                <p className="text-sm font-medium">{PANEL_NAMES[id]}</p>
-                <p className="text-xs text-text-2">{PANEL_HINTS[id]}</p>
-                {selected && !folded ? <p className="mt-1 text-xs text-text-3">Click to fold the panel</p> : null}
-                <Tooltip.Arrow className="fill-popover" />
-              </Tooltip.Content>
-            </Tooltip.Portal>
-            </Tooltip.Root>
+            </RailTip>
           );
         })}
-        </Tooltip.Provider>
+        </RailTips>
       </div>
     </aside>
   );
