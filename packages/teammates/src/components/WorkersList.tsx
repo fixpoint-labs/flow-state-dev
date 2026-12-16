@@ -1,10 +1,11 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SparklesIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { ItemLine } from "@flow-state-dev/react";
 import { useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
+import { behindOf, CATCH_UP_FROM } from "../lib/catch-up";
 import { useStable } from "../lib/stable";
 import { displayName, roleWord, showRoleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
@@ -72,6 +73,7 @@ export function WorkersList({
   onClose,
   settings,
   onOpenSheet,
+  catchUp,
 }: {
   /** The teammates: the workers you can talk to. */
   workers: RosterEntry[];
@@ -103,6 +105,8 @@ export function WorkersList({
   settings?: { readonly open: boolean; readonly onOpen: () => void };
   /** Open the sheet a tab's item names, by its key in the `sheets` slot. */
   onOpenSheet: (sheet: string) => void;
+  /** Catch me up: the lead, and what asks it about the teammates you are behind on. None without a lead. */
+  catchUp?: { readonly lead: string; readonly onCatchUp: (behind: readonly RosterEntry[]) => void };
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
@@ -115,6 +119,7 @@ export function WorkersList({
   // Something waits on you while notifications are off: point at the switch, so the next one isn't missed.
   const waiting = Object.values(current).some((a) => a.alerts.some((alert) => !alert.key.startsWith("ended:")));
   const nudge = waiting && !notify.on && supported();
+  const behind = catchUp === undefined ? [] : behindOf(workers, current, catchUp.lead);
   const teamName = teamNameOf(workers);
   const { delegates, team } = groups ?? { delegates: [], team: workers };
   // A folded Contributors section hides its entries' pills: its header carries one for them.
@@ -185,6 +190,20 @@ export function WorkersList({
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
           {/* Every tab, the team list and Contributors included, is a fill of the teammates kit's slots, in both widths; the rail drops only each tab's header. */}
           {/* Every entry stays mounted, on the rail and in a folded tab, so the tab's title and the notifications keep counting. */}
+          {catchUp === undefined || behind.length < CATCH_UP_FROM || collapsed ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                catchUp.onCatchUp(behind);
+                if (overlay) onClose?.();
+              }}
+              title={`Ask ${nameOf(catchUp.lead)} what ${behind.length} teammates did while you were away`}
+              className="mb-2 flex w-full items-center gap-2 rounded-md border border-border-strong bg-card px-3 py-1.5 text-sm text-foreground shadow-(--shadow-card) hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <SparklesIcon aria-hidden className="size-4 text-text-2" />
+              Catch me up
+            </button>
+          )}
           <SidebarBodiesContext.Provider value={bodies}>
             <SidebarTabs
               collapsed={collapsed}
