@@ -19,10 +19,11 @@ import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { isBuiltin } from "node:module";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, relative, resolve } from "node:path";
 import type { Metafile, Plugin } from "esbuild";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { HOST_LIBRARIES_GLOBAL, isHostLibrary } from "./contract";
+import { inside } from "../real-path";
 
 /** What {@link bundleEntry} built: the files it wrote, their content hash and esbuild's metafile, or why the entry didn't build. */
 export type BundleEntryResult =
@@ -31,12 +32,6 @@ export type BundleEntryResult =
 
 /** The extensions a confined build tries, in order, for an import that names none. */
 const CONFINED_EXTENSIONS = ["", ".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".json", "/index.ts", "/index.tsx", "/index.js", "/index.mjs"];
-
-/** Whether `path` is `root` or below it. */
-function inside(path: string, root: string): boolean {
-  const rel = relative(root, path);
-  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
-}
 
 /**
  * Resolve every import of a confined build: a relative import to a file inside `root` (its real
@@ -68,10 +63,10 @@ function confined(root: string): Plugin {
           } catch {
             continue;
           }
-          if (!inside(real, realRoot)) break;
+          if (!inside(realRoot, real)) break;
           return { path: real };
         }
-        if (!inside(base, realRoot)) return { errors: [{ text: `${from} imports "${spec}", which is outside the plugin: a plugin built here imports only its own files` }] };
+        if (!inside(realRoot, base)) return { errors: [{ text: `${from} imports "${spec}", which is outside the plugin: a plugin built here imports only its own files` }] };
         return { errors: [{ text: `${from} imports "${spec}", which is no file in the plugin` }] };
       });
     },

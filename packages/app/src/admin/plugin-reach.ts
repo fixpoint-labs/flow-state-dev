@@ -23,10 +23,11 @@
  */
 import { readFile } from "node:fs/promises";
 import { isBuiltin } from "node:module";
-import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { extname, resolve } from "node:path";
 import { parse, type Node } from "acorn";
 import type { Metafile } from "esbuild";
 import { isHostLibrary } from "../ui/contract";
+import { inside } from "../real-path";
 import type { PluginReach, ReachFinding } from "./contract";
 
 /** The extensions the check parses: every file a bundle or a fill could run. */
@@ -103,27 +104,21 @@ export class UnreadablePluginCode extends Error {
   }
 }
 
-/** `path` is `root` or below it. */
-function inside(path: string, root: string): boolean {
-  const rel = relative(root, path);
-  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
-}
-
 /**
  * Read what the code in `tree` (a staged copy of a draft) can reach. `files` are the tree's files
  * as it lists them; `metafile`, when the kit was built, is the confined build's import graph.
  *
  * @throws UnreadablePluginCode for code the check can't read, or a bundled module from outside the tree.
  */
-export async function checkPluginReach(tree: string, files: readonly string[], metafile: Metafile | undefined, skip: ReadonlySet<string> = new Set()): Promise<PluginReach> {
+export async function checkPluginReach(tree: string, files: readonly string[], metafile: Metafile | undefined): Promise<PluginReach> {
   const reach: PluginReach = { network: [], machine: [], env: [], libraries: [] };
   const unreadable: ReachFinding[] = [];
   for (const input of Object.keys(metafile?.inputs ?? {})) {
-    if (!inside(resolve(tree, input), tree)) unreadable.push({ what: `bundles "${input}", which is outside the plugin`, file: "kit/index.ts", line: 1 });
+    if (!inside(tree, resolve(tree, input))) unreadable.push({ what: `bundles "${input}", which is outside the plugin`, file: "kit/index.ts", line: 1 });
   }
   const { transform } = await import("esbuild");
   for (const file of files) {
-    if (skip.has(file) || !CODE_EXTENSIONS.has(extname(file))) continue;
+    if (!CODE_EXTENSIONS.has(extname(file))) continue;
     const source = await readFile(resolve(tree, file), "utf8");
     let code: string;
     let lineOf: (generated: number) => number;
