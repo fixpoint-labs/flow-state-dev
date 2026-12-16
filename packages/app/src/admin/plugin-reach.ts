@@ -121,7 +121,7 @@ export async function checkPluginReach(tree: string, files: readonly string[], m
     if (!CODE_EXTENSIONS.has(extname(file))) continue;
     const source = await readFile(resolve(tree, file), "utf8");
     let code: string;
-    let lineOf: (generated: number) => number;
+    let lineOf: (generated: number, column: number) => number;
     try {
       const out = await transform(source, {
         loader: loaderOf(file),
@@ -172,8 +172,8 @@ function bare(name: string): string {
 type AnyNode = Node & Record<string, unknown>;
 
 /** Walk one parsed file, adding to `reach` and `unreadable`. */
-function readFileCode(ast: Node, file: string, lineOf: (generated: number) => number, reach: PluginReach, unreadable: ReachFinding[]): void {
-  const at = (node: Node) => lineOf(node.loc?.start.line ?? 1);
+function readFileCode(ast: Node, file: string, lineOf: (generated: number, column: number) => number, reach: PluginReach, unreadable: ReachFinding[]): void {
+  const at = (node: Node) => lineOf(node.loc?.start.line ?? 1, node.loc?.start.column ?? 0);
   const add = (list: ReachFinding[], what: string, node: Node) => {
     const line = at(node);
     if (!list.some((finding) => finding.what === what && finding.line === line && finding.file === file)) list.push({ what, file, line });
@@ -455,29 +455,36 @@ function bindRequire(id: AnyNode, module: string, bound: Map<string, { module: s
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /**
- * A generated line's line in the original file, from esbuild's source map (its `mappings`, base64
- * VLQ): the first mapped segment on the generated line, or the nearest mapped line above it.
+ * A generated position's line in the original file, from esbuild's source map (its `mappings`,
+ * base64 VLQ): the last mapped segment at or before the column on that generated line, or the
+ * nearest mapped one above it. Not the line's first segment: esbuild maps a line's indentation to
+ * where the line before it ended.
  */
-function originalLines(mapJson: string): (generated: number) => number {
+function originalLines(mapJson: string): (generated: number, column: number) => number {
   const mappings = (JSON.parse(mapJson) as { mappings: string }).mappings;
-  const byLine: (number | undefined)[] = [];
+  /** Each generated line's segments: its column and its original line, both from 0. */
+  const byLine: { column: number; line: number }[][] = [];
   let sourceLine = 0;
   mappings.split(";").forEach((group, index) => {
-    let first: number | undefined;
+    const segments: { column: number; line: number }[] = [];
+    let column = 0;
     for (const segment of group.split(",")) {
       if (segment === "") continue;
       const fields = decodeVlq(segment);
+      column += fields[0]!;
       if (fields.length >= 4) {
         sourceLine += fields[2]!;
-        first ??= sourceLine;
+        segments.push({ column, line: sourceLine });
       }
     }
-    byLine[index] = first;
+    byLine[index] = segments;
   });
-  return (generated) => {
-    for (let line = generated - 1; line >= 0; line--) {
-      const original = byLine[line];
-      if (original !== undefined) return original + 1;
+  return (generated, column) => {
+    const atOrBefore = (byLine[generated - 1] ?? []).filter((segment) => segment.column <= column).at(-1);
+    if (atOrBefore !== undefined) return atOrBefore.line + 1;
+    for (let line = generated - 2; line >= 0; line--) {
+      const last = byLine[line]?.at(-1);
+      if (last !== undefined) return last.line + 1;
     }
     return generated;
   };
