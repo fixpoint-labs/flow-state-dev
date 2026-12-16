@@ -192,7 +192,7 @@ describe("the draft card", () => {
 });
 
 describe("where the card is", () => {
-  // The team's lead files the ask as a task for Plugin Builder, whose turn runs in the task's own
+  // The team's lead files the request as a task for Plugin Builder, whose turn runs in the task's own
   // session: the card it offers there is drawn in the conversation that filed the task, the one
   // the user is in, under the task's card.
   it("draws a Plugin Builder task's card in the conversation that filed it, from the task's run", async () => {
