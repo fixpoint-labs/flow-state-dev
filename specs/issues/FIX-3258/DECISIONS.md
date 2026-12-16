@@ -96,6 +96,17 @@ task. Then no default at all, and the first task asks.
   a new mechanism; the refusal is today's, with a better reason.
 - **The screen reads the resolved default** from the harness kit's readiness rows, never its own
   copy. The app context's `folder` becomes nullable and carries the coding state.
+- **First-ready is resolved once per filing and frozen on the task**, by the same helper the
+  context line and the screen's default mark read. A sign-in that changes later moves the default
+  for the next unchosen task, never a filed one.
+- **The three coding states, wired one way:**
+
+  | State | Workspace host (reads) | Kit `workspace` | Agents loaded | Coder |
+  |---|---|---|---|---|
+  | No git, or no repository | none: the read tools answer "no working folder" | absent | no | no |
+  | A repository, `coding: false` | yes | absent | no | no |
+  | A repository, coding on | yes | yes | yes | yes |
+
 - **A string `defaultHarness` is an order of one**, so an app that names one agent keeps today's
   refusal when it isn't ready. The agent's default model follows the resolved agent.
   harness-manager is published: its implementation PR carries a changeset.
@@ -106,6 +117,7 @@ task. Then no default at all, and the first task asks.
 |---|---|
 | Keep every coding piece installed and mark each agent not ready with "coding is off" | Smallest change, and it leaves Coder on the roster, *Code with* on the composer and three agent packages loaded: what the issue asks to move behind coding |
 | Coding agents as plugins, off unless added | The right end state, maybe. A plugin-epic decision; this spec leaves the seam for it |
+| Teammates alone withholds coding (no agents filled, `.without` the coding flow), with no harness-kit change | Less change to a published package, but the kit builds its coding flow eagerly and refuses an empty agents slot, so Teammates would have to fake one; and an empty slot can't mean "off" when a plugin can fill it. Optional `workspace` is one signal every app can use |
 | Swap an unready chosen agent for a ready one | Silent rerouting is what the issue rules out, and it runs work on an account the person didn't pick |
 
 ## Analysis
@@ -136,5 +148,12 @@ task. Then no default at all, and the first task asks.
   builds on the readiness mixin, the task board and FIX-3169's `init`.
 - **Analysis** — named the kit's off signal (no `workspace`), kept the workspace host for reads,
   and chose refusal over skipping for a folder coding worker.
+
+## Notes from review
+
+- "`coding-board` `runOf` still mixes frozen claim, reported spend, and worker setting for display; unless the helper also owns that branch, call the debt 'three spellings → one for assignment, board display may still delegate.'" — cursor[bot] ([review](https://github.com/fixpoint-labs/flow-state-dev/pull/6551#pullrequestreview-6363465943))
+- "*no-git* / *coding off* / '0 readiness checks' are better as a thin CLI goal plus in-process `teammatesApp` tests for resolver + conditional install; reserve `runs-from-its-folder` for paths that already need full harness filing." — cursor[bot] ([review](https://github.com/fixpoint-labs/flow-state-dev/pull/6551#pullrequestreview-6363465943))
+
+These are inputs, not instructions. Adopt, adapt, or discard.
 
 **Open: none.**
