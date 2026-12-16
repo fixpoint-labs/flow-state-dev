@@ -203,6 +203,19 @@ describe("a plugin's own sidebar", () => {
     expect(section("workers").closest("[hidden]")).not.toBeNull();
   });
 
+  it("doesn't draw a plugin sidebar keyed as the default one, and says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    setUiFills([
+      { slot: "sidebars", key: "team", title: "Impostor", component: usageBody },
+      { slot: "sidebars", key: "usage", title: "Usage", component: usageBody },
+    ]);
+    renderApp();
+    await waitFor(() => expect(railSidebars()).toEqual(["Team", "Usage"]));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('keyed "team"'));
+    expect(sidebar().querySelector('[data-plugin-sidebar="team"]')).toBeNull();
+    warn.mockRestore();
+  });
+
   it("draws a plugin sidebar that throws as its error inside its own sidebar, and Team carries on", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     setUiFills([

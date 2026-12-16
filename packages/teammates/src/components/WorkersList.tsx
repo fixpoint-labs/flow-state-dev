@@ -203,65 +203,68 @@ export function WorkersList({
       {overlay ? <div aria-hidden data-sidebar-backdrop onClick={onClose} className="fixed inset-0 z-20 bg-black/50" /> : null}
       <div className="flex h-full min-h-0">
         {rail ? (
-          <nav aria-label="Rail" data-rail className="flex h-full shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-3" style={{ width: SIDEBAR_WIDTH.rail }}>
+          // Above the narrow window's backdrop, so its buttons work while the panel lies over the conversation.
+          <nav aria-label="Rail" data-rail className="relative z-30 flex h-full shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-3" style={{ width: SIDEBAR_WIDTH.rail }}>
             <span title="Teammates" className="mb-1 flex size-9 items-center justify-center text-foreground">
               <TeammatesLogo className="size-6" />
             </span>
-            {pinned.length === 0 ? null : (
-              <>
-                <RailDivider />
-                <ul aria-label="Pinned" className="flex flex-col items-center gap-1">
-                  {pinned.map((w, at) => {
-                    const name = displayName(w);
-                    const asks = current[w.id]?.asks ?? false;
-                    return (
-                      <li key={w.id}>
-                        <button
-                          type="button"
-                          data-rail-pin={name}
-                          aria-label={name}
-                          aria-current={w.id === selected ? "true" : undefined}
-                          title={at === 0 ? `${name} · ⌥0` : name}
-                          onClick={() => {
-                            onSelect(w.id);
-                            if (overlay) onClose?.();
-                          }}
-                          className={cn(RAIL_BUTTON, "relative", w.id === selected && RAIL_ON)}
-                        >
-                          <Avatar look={lookOf(w.id)} />
-                          <RailDot waits={waitsOn(w.id)} asks={asks} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-            <RailDivider />
-            <ul aria-label="Sidebars" className="flex flex-col items-center gap-1">
-              {sidebars.map((sidebar, at) => {
-                const on = sidebar.key === open && !collapsed;
-                return (
-                  <li key={sidebar.key} className="flex flex-col items-center gap-1">
-                    {/* Plugin sidebars sit below a divider, after the default one. */}
-                    {at === 1 ? <RailDivider dashed /> : null}
-                    <button
-                      type="button"
-                      data-rail-sidebar={sidebar.key}
-                      aria-label={sidebar.title}
-                      aria-pressed={on}
-                      title={at < 9 ? `${sidebar.title} · ⌥${at + 1}` : sidebar.title}
-                      onClick={() => pick(sidebar.key)}
-                      className={cn(RAIL_BUTTON, "relative", on && RAIL_ON)}
-                    >
-                      {sidebar.default ? <UsersIcon aria-hidden className="size-4" /> : <span aria-hidden className="font-mono text-sm font-semibold">{sidebar.title.trim().charAt(0).toUpperCase()}</span>}
-                      {sidebar.default ? <RailDot waits={workers.some((w) => waitsOn(w.id))} asks={false} /> : null}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <span className="flex-1" />
+            {/* Pins and sidebars scroll when there are more than fit; Settings and the fold stay in reach below them. */}
+            <div data-rail-entries className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
+              {pinned.length === 0 ? null : (
+                <>
+                  <RailDivider />
+                  <ul aria-label="Pinned" className="flex flex-col items-center gap-1">
+                    {pinned.map((w, at) => {
+                      const name = displayName(w);
+                      const asks = current[w.id]?.asks ?? false;
+                      return (
+                        <li key={w.id}>
+                          <button
+                            type="button"
+                            data-rail-pin={name}
+                            aria-label={name}
+                            aria-current={w.id === selected ? "true" : undefined}
+                            title={at === 0 ? `${name} · ⌥0` : name}
+                            onClick={() => {
+                              onSelect(w.id);
+                              if (overlay) onClose?.();
+                            }}
+                            className={cn(RAIL_BUTTON, "relative", w.id === selected && RAIL_ON)}
+                          >
+                            <Avatar look={lookOf(w.id)} />
+                            <RailDot waits={waitsOn(w.id)} asks={asks} />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+              <RailDivider />
+              <ul aria-label="Sidebars" className="flex flex-col items-center gap-1">
+                {sidebars.map((sidebar, at) => {
+                  const on = sidebar.key === open && !collapsed;
+                  return (
+                    <li key={sidebar.key} className="flex flex-col items-center gap-1">
+                      {/* Plugin sidebars sit below a divider, after the default one. */}
+                      {at === 1 ? <RailDivider dashed /> : null}
+                      <button
+                        type="button"
+                        data-rail-sidebar={sidebar.key}
+                        aria-label={sidebar.title}
+                        aria-pressed={on}
+                        title={at < 9 ? `${sidebar.title} · ⌥${at + 1}` : sidebar.title}
+                        onClick={() => pick(sidebar.key)}
+                        className={cn(RAIL_BUTTON, "relative", on && RAIL_ON)}
+                      >
+                        {sidebar.default ? <UsersIcon aria-hidden className="size-4" /> : <span aria-hidden className="font-mono text-sm font-semibold">{sidebar.title.trim().charAt(0).toUpperCase()}</span>}
+                        {sidebar.default ? <RailDot waits={workers.some((w) => waitsOn(w.id))} asks={false} /> : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
             {settingsButton}
             {foldButton}
           </nav>

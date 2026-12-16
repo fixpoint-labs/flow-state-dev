@@ -30,15 +30,22 @@ export interface RailSidebar {
   readonly default: boolean;
 }
 
+/** The `sidebars` slot's fills, in order, but one keyed as the default sidebar: that key is Teammates' own. */
+function usePluginSidebars(): UiSlotFill[] {
+  const sidebars = useUiSlot(TEAMMATES_KIT, SIDEBARS);
+  const reserved = sidebars.fills.some((fill) => fill.key === DEFAULT_SIDEBAR);
+  useEffect(() => {
+    if (reserved) console.warn(`teammates: a plugin's sidebar is keyed "${DEFAULT_SIDEBAR}", the default sidebar's own key, so it isn't drawn.`);
+  }, [reserved]);
+  return useMemo(() => inOrder(sidebars.fills.filter((fill) => fill.key !== DEFAULT_SIDEBAR)), [sidebars.fills]);
+}
+
 /** The sidebars, in order: the default one (Team) first, then each plugin's, as the `sidebars` slot lists them. */
 export function useSidebars(): readonly RailSidebar[] {
-  const sidebars = useUiSlot(TEAMMATES_KIT, SIDEBARS);
+  const plugins = usePluginSidebars();
   return useMemo(
-    () => [
-      { key: DEFAULT_SIDEBAR, title: "Team", default: true },
-      ...inOrder(sidebars.fills).map((fill) => ({ key: fill.key, title: fill.title ?? fill.key, default: false })),
-    ],
-    [sidebars.fills],
+    () => [{ key: DEFAULT_SIDEBAR, title: "Team", default: true }, ...plugins.map((fill) => ({ key: fill.key, title: fill.title ?? fill.key, default: false }))],
+    [plugins],
   );
 }
 
@@ -105,8 +112,7 @@ export function SidebarSections({ frames = {}, onOpenSheet }: {
 
 /** Each plugin sidebar's body under its title, only the `open` one shown; the others stay mounted, hidden. */
 export function PluginSidebars({ open }: { open: string }) {
-  const sidebars = useUiSlot(TEAMMATES_KIT, SIDEBARS);
-  const ordered = useMemo(() => inOrder(sidebars.fills), [sidebars.fills]);
+  const ordered = usePluginSidebars();
   return (
     <>
       {ordered.map((sidebar) => {

@@ -211,6 +211,28 @@ describe("the sidebar", () => {
     expect(collapsed()).toBe(true);
   });
 
+  it("keeps the rail above the narrow window's backdrop, so its buttons still work while the panel is open", async () => {
+    fakeWindow(true);
+    renderApp();
+    await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
+    toggle();
+    expect(backdrop()).not.toBeNull();
+    expect(rail().className).toMatch(/\bz-30\b/);
+    expect(rail().className).toMatch(/\brelative\b/);
+  });
+
+  it("puts the rail's pins and sidebars in a region that scrolls, with Settings and the fold outside it", async () => {
+    fakeWindow(false);
+    renderApp();
+    await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
+    toggle();
+    const entries = rail().querySelector<HTMLElement>("[data-rail-entries]")!;
+    expect(entries.className).toContain("overflow-y-auto");
+    expect(entries.contains(within(rail()).getByRole("button", { name: "Team" }))).toBe(true);
+    expect(entries.contains(fold())).toBe(false);
+    expect(entries.contains(within(rail()).getByRole("button", { name: "Settings" }))).toBe(false);
+  });
+
   it("opened on a narrow window, lies over the conversation and closes on a pick or a click outside", async () => {
     fakeWindow(true);
     renderApp();
