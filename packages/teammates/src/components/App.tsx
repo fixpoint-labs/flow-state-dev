@@ -387,7 +387,7 @@ export function App() {
             onOpenSheet={(sheet) => openPopup({ kind: "sheet", sheet })}
             pins={rail.pins}
             rail={railShown}
-            openSidebar={{ open: openSidebar, onPick: setOpenSidebar }}
+            openSidebar={{ sidebars, open: openSidebar, onPick: setOpenSidebar }}
           />
           <SessionOverlayArea>
             {screen === "settings" ? (

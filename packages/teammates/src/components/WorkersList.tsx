@@ -18,7 +18,7 @@ import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
 import { SidebarBodiesContext, type SidebarBodies } from "./sidebar-bodies";
-import { PluginSidebars, SidebarSections, useSidebars } from "./SidebarSections";
+import { PluginSidebars, SidebarSections, type RailSidebar } from "./SidebarSections";
 import { DEFAULT_SIDEBAR } from "../lib/rail";
 import { drawsLine } from "./lines";
 import { TeammatesLogo } from "./TeammatesLogo";
@@ -44,7 +44,7 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  *
  * A teammate that needs you (an approval it waits on, or a task of its that waits on you) says
  * so first on its line, with a badge in the attention colour, a yellow *you* pill; it keeps its
- * place in the list. The tab's title counts the teammates with something for you, and *Notify
+ * place in the list. The browser tab's title counts the teammates with something for you, and *Notify
  * me* adds a desktop notification while the tab is in the background.
  *
  * The teammates with no delegates of their own move out of the team list into a Contributors
@@ -114,8 +114,8 @@ export function WorkersList({
   pins?: readonly string[];
   /** The rail shows: there is more than the default sidebar to pick, a pin, or the panel is folded. */
   rail?: boolean;
-  /** The sidebar the panel shows and how to pick one; without it the panel stays on Team. */
-  openSidebar?: { readonly open: string; readonly onPick: (sidebar: string) => void };
+  /** The sidebars the rail picks from (`useSidebars`), the one the panel shows, and how to pick one; without it the panel stays on Team. */
+  openSidebar?: { readonly sidebars: readonly RailSidebar[]; readonly open: string; readonly onPick: (sidebar: string) => void };
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
@@ -133,8 +133,8 @@ export function WorkersList({
   const { delegates, team } = groups ?? { delegates: [], team: workers };
   // A folded Contributors section hides its entries' pills: its header carries one for them.
   const delegateWaits = delegates.some((d) => waitsOn(d.id));
-  const sidebars = useSidebars();
-  const open = sidebars.some((sidebar) => sidebar.key === openSidebar?.open) ? openSidebar!.open : DEFAULT_SIDEBAR;
+  const sidebars = openSidebar?.sidebars ?? [];
+  const open = openSidebar && sidebars.some((sidebar) => sidebar.key === openSidebar.open) ? openSidebar.open : DEFAULT_SIDEBAR;
   const pinned = pins.flatMap((id) => workers.filter((w) => w.id === id));
   // A pick from the rail: the panel opens on that sidebar, or folds when it was already showing it.
   const pick = (key: string) => {

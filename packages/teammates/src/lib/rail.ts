@@ -45,14 +45,13 @@ function storedPins(): string[] {
  */
 export function useRailPins(): { pins: readonly string[]; toggle: (worker: string) => void } {
   const [pins, setPins] = useState(storedPins);
-  const toggle = useCallback(
-    (worker: string) => {
-      const next = pins.includes(worker) ? pins.filter((id) => id !== worker) : [...pins, worker];
-      setPins(next);
+  const toggle = useCallback((worker: string) => {
+    setPins((before) => {
+      const next = before.includes(worker) ? before.filter((id) => id !== worker) : [...before, worker];
       write(PINS, JSON.stringify(next));
-    },
-    [pins],
-  );
+      return next;
+    });
+  }, []);
   return { pins, toggle };
 }
 
