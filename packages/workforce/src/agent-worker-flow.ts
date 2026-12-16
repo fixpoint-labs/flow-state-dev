@@ -108,7 +108,7 @@ import { turnConfigOf, verifiedWorkerOf } from "./workers/verified-worker";
 import { standingRulesMixin } from "./standing-rules/rules-mixin";
 import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rules-action";
 import { setWorkProjectAction } from "./projects/work-project";
-import { SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
+import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
 import type { WorkerInstallation } from "./workers/installation";
 import { doorFields, setSessionFieldsAction } from "./workers/session-fields";
 import { workerIdentityPrompt } from "./messages/worker-identity";
@@ -897,9 +897,9 @@ function catalogDeclaredResources(
  */
 export function defineAgentWorkerFlow(given: AgentWorkerFlowOptions = {}) {
   const turn = agentWorkerTurn(given);
-  const { options, settings, inputSchema, run, bound, mintProblems, board } = turn;
+  const { options, settings, inputSchema, run, bound, mintProblems, board, compact } = turn;
   const installation = options.installation;
-  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board);
+  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact);
 }
 
 /**
@@ -1400,25 +1400,31 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier !== true, matcherWithoutClassifier)
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier === true, matcherWithClassifier)
     .tap(appendWorkerDefaults);
-  // The history summary's fold, on the same reader as its context half, so a
-  // worker that turned it off neither folds nor reads a summary.
-  const folded = summary !== undefined ? prepared.tapIf((_input, ctx) => summary.on(ctx), summary.fold) : prepared;
-  // After the default summary's fold, so an app's own fold on `answerStarted`
-  // runs where the default's would.
-  const answered = folded
+  // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
+  // and a second conditional step would have to be typed against the first
+  // one's result. A branch says what this is — one answer, built two ways —
+  // and the arms are exhaustive by negation, so the "no matching route"
+  // throw is unreachable.
+  const answerBranch = sequencer({ name: "agent-answer-branch", inputSchema }).branch({
+    plain: [(value) => value, (_value, ctx: BlockContext) => !activateToolOn(ctx), answer],
+    withActivateTool: [(value) => value, (_value, ctx: BlockContext) => activateToolOn(ctx), answerWithActivateTool]
+  });
+  // FIX-2174: with the default history summary on, the answer is wrapped in
+  // its `answering`, on the same reader as its context half: the fold runs
+  // beside the answer, and an overflow on the answer's first model call
+  // compacts and answers once more. Around the answer alone, so the steps
+  // after it run once, as they do on any turn. A worker that turned the
+  // summary off answers plain: no fold, no retry.
+  const summarized = (ctx: BlockContext): boolean => summary !== undefined && summary.on(ctx);
+  // The fold runs inside the answer's wrapper, so it starts after the
+  // `answerStarted` fills, an app's own fold among them.
+  const answered = prepared
     .tap(answerStarted.block)
-    // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
-    // and a second conditional step would have to be typed against the first
-    // one's result. A branch says what this is — one answer, built two ways —
-    // and the arms are exhaustive by negation, so the "no matching route"
-    // throw is unreachable.
     .branch({
-      plain: [(value) => value, (_value, ctx: BlockContext) => !activateToolOn(ctx), answer],
-      withActivateTool: [
-        (value) => value,
-        (_value, ctx: BlockContext) => activateToolOn(ctx),
-        answerWithActivateTool
-      ]
+      unsummarized: [(value) => value, (_value, ctx: BlockContext) => !summarized(ctx), answerBranch],
+      ...(summary === undefined
+        ? {}
+        : { summarized: [(value: unknown) => value, (_value: unknown, ctx: BlockContext) => summarized(ctx), summary.answering(answerBranch)] as const })
     });
 
   // Alongside: a fill must not change the answer, and its failure (a capture
@@ -1431,6 +1437,37 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // The app's `answerAgain` is the step's second source (FIX-2159).
   const answerAgain = options.answerAgain === true ? finishedTasksAnswerAgain() : options.answerAgain;
   const run = board !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
+
+  // FIX-2174 D3.
+  /**
+   * The `compact` action's entry: folds every settled turn of the conversation
+   * into the default history summary, the caller's `instructions` handed to the
+   * summarizer, and returns the summary's view (`foldsBy.manual` counts it).
+   * Deferred on the reply line, so it runs once the turn in flight ends.
+   * Refused when the turn's worker turned the summary off, or the app brought
+   * its own, which this flow cannot compact.
+   */
+  const compactInput = z.object({ instructions: z.string().optional() }).strict();
+  const compactRefused = handler({
+    name: "agent-compact-refused",
+    inputSchema: z.unknown(),
+    execute: (_input, ctx) => {
+      if (summary === undefined) {
+        throw new Error("Refused: this flow's history summary is the app's own; compact it with that summary's `compact`.");
+      }
+      if (!summary.on(ctx)) {
+        throw new Error("Refused: this worker's history summary is off (`defaults: { historySummary: false }`), so there is nothing to compact.");
+      }
+    }
+  });
+  const compact = {
+    inputSchema: compactInput,
+    block:
+      summary === undefined
+        ? sequencer({ name: "agent-compact", inputSchema: compactInput }).step(compactRefused)
+        : sequencer({ name: "agent-compact", inputSchema: compactInput }).tap(compactRefused).step(summary.compact),
+    concurrency: AFTER_REPLY_CONCURRENCY
+  };
 
   // On an installation the copy declares every document a worker may be
   // granted, and each turn's model reaches only its worker's: the
@@ -1485,7 +1522,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     return problems.length > 0 ? problems.join(" ") : undefined;
   };
 
-  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized };
+  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized, compact };
 }
 
 /** What a flow on an installation declares to run the agent's turn. */
@@ -1505,7 +1542,8 @@ function defineAgentFlowAround(
   bound: AgentTurnBinding,
   mintProblems: ReturnType<typeof agentWorkerTurn>["mintProblems"],
   installation: WorkerInstallation | undefined,
-  board: SessionBoard | undefined
+  board: SessionBoard | undefined,
+  compact: ReturnType<typeof agentWorkerTurn>["compact"]
 ) {
   /**
    * A task as this worker takes it: one turn of `run`, the task as the
@@ -1555,6 +1593,8 @@ function defineAgentFlowAround(
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
+      // Fold the conversation into its history summary on request, once the turn in flight ends.
+      [COMPACT_ACTION]: compact,
       // The app's session fields, when it declares any. Deferred on the reply line: it runs once the turn in flight,
       // and any notice waiting ahead of it, has ended, so it never changes a running turn's.
       ...(installation === undefined || Object.keys(installation.sessionFields).length === 0

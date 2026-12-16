@@ -56,6 +56,7 @@ export {
   type WorkerSessionCriteria
 } from "./workers/derive-session-id";
 export {
+  COMPACT_ACTION,
   FILING_SESSION_STATE_KEY,
   ROSTER_FLOW,
   SET_SESSION_FIELDS_ACTION,
