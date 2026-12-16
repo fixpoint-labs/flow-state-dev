@@ -540,21 +540,37 @@ export function historySummary(options: HistorySummaryOptions) {
         if (read === null) return null;
         const counter = ctx.tokenCounter ?? estimateTokenCounter;
         const limit = foldAt !== undefined ? foldAt.tokens / 4 : Math.max(1, Math.floor(window.turns / 4));
-        let batchEnd = 0;
+        const sizeOf = async (turn: HistoryTurn) => (foldAt !== undefined ? turnTokens(counter, turn) : 1);
+        const [pendingSizes, afterSizes] = await Promise.all([
+          Promise.all(read.settledPending.map(sizeOf)),
+          Promise.all(read.after.map((turn) => (turn.settled ? sizeOf(turn) : 0))),
+        ]);
         let taken = 0;
         let used = 0;
-        for (let i = 0; i < read.after.length; i++) {
-          const turn = read.after[i]!;
-          if (!turn.settled) continue;
-          const size = foldAt !== undefined ? await turnTokens(counter, turn) : 1;
-          if (taken > 0 && used + size > limit) break;
+        const fits = (size: number): boolean => {
+          if (taken > 0 && used + size > limit) return false;
           taken += 1;
           used += size;
+          return true;
+        };
+        // Turns that settled after waiting come first and count toward the
+        // batch; those past it stay pending for the next pass.
+        let pendingTaken = 0;
+        while (pendingTaken < pendingSizes.length && fits(pendingSizes[pendingTaken]!)) pendingTaken++;
+        let batchEnd = 0;
+        for (let i = 0; pendingTaken === pendingSizes.length && i < read.after.length; i++) {
+          if (!read.after[i]!.settled) continue;
+          if (!fits(afterSizes[i]!)) break;
           batchEnd = i + 1;
         }
+        const batch: TurnsAfterMark = {
+          ...read,
+          settledPending: read.settledPending.slice(0, pendingTaken),
+          stillPending: [...read.stillPending, ...read.settledPending.slice(pendingTaken).map((t) => t.requestId)],
+        };
         // The compact's own input: its instructions, the same on every pass.
         const instructions = (ctx.parent?.input as z.infer<typeof compactInputSchema>)?.instructions;
-        return planFrom(state, read, batchEnd, reason, instructions);
+        return planFrom(state, batch, batchEnd, reason, instructions);
       },
     });
     const writeAll = writeFor(planAll, `${name}-compact-write`);

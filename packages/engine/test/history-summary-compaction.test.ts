@@ -303,6 +303,33 @@ describe("historySummary compaction on the engine", () => {
     expect(folded).toEqual(["u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8"]);
   });
 
+  it("counts turns that settled after waiting toward a compact's batch, so no summarize call passes a quarter of the budget", async () => {
+    const stores = createInMemoryStores();
+    const calls: ModelCall[] = [];
+    const seen: Array<{ turns: LLMMessage[] }> = [];
+    // About 150 tokens a turn by the estimate; a quarter of the budget holds one.
+    const flow = wrappedChat({ model: recordingModel(calls), summarize: foldingSummarize(seen as never), foldAt: { tokens: 800 } });
+    for (let n = 1; n <= 4; n++) await say(stores, flow, n, { pad: 600 });
+    expect(seen).toHaveLength(0);
+    // An earlier fold moved the mark past turns 1-3 while they were still running: held pending, settled since.
+    const stored = (await stores.resourceState.get("session", "s", "historySummary"))!;
+    await stores.resourceState.set(
+      "session",
+      "s",
+      "historySummary",
+      { ...stored.state, summary: "earlier", throughRequestId: "req_003", pending: ["req_001", "req_002", "req_003"], folds: 1, attempts: 1 },
+      "any"
+    );
+
+    await say(stores, flow, 5, { actionName: "compact", input: {} });
+
+    for (const input of seen) {
+      expect(await estimateTokenCounter.countMessages(input.turns, "intent/utility")).toBeLessThanOrEqual(200);
+    }
+    const folded = seen.flatMap((input) => input.turns.filter((m) => m.role === "user").map(firstWord));
+    expect(folded).toEqual(["u1", "u2", "u3", "u4"]);
+  });
+
   it("plans again from the summary another fold left when its write lost the race, and ends compacted", async () => {
     const stores = createInMemoryStores();
     const calls: ModelCall[] = [];
