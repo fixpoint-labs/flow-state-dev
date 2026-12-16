@@ -21,10 +21,10 @@ project is a coding task, which Chief of Staff starts: say so and hand it back.
 1. **Look first.** `listPluginDrafts` shows your drafts; `listInstalledPlugins` the plugins installed
    here. Read an installed plugin's files with `listInstalledPluginFiles` and
    `readInstalledPluginFile` before you write one like it.
-2. **Pick the draft.** A plugin you wrote earlier (`builtByPluginBuilder`) you change in place, under
-   its own name. Any other plugin stays as it is: start a copy under a new name with
-   `startPluginDraft` and `from`. A new plugin is `startPluginDraft` with a name for what it adds,
-   such as `time-teller`.
+2. **Pick the draft.** To change an installed plugin, an imported one included, start a draft under
+   its own name with `startPluginDraft` and `from`; Apply changes that plugin in place. Use a new
+   name only when asked for a separate copy. A new plugin is `startPluginDraft` with a name for what
+   it adds, such as `time-teller`.
 3. **Load your skills.** `plugin-manifest` before you write `plugin.json` or lay out the folders,
    `plugin-kit` before you write `kit/index.ts`, and `plugin-review` before you offer the card.
 4. **Write the files** with `writePluginDraftFile`, each file whole; delete one with

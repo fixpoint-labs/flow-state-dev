@@ -125,8 +125,9 @@ pressed unread (then the epic's containment fork, not a longer list).
   path is refused before anything is written. The same check refuses a dotfile segment,
   `kit/bundle.mjs`, and the settings, keys and trust-record names. Installed plugins read as
   examples through a second place on the installed-plugins directory, read-only, with the same
-  name check, so no secret reaches a reply. The builder edits in place only a plugin whose enable
-  source is Plugin Builder; any other it copies under a new name. No shell, git, network or task.
+  name check, so no secret reaches a reply. The builder changes any installed plugin in place,
+  under its own name, an imported one included; a new name makes a separate copy. No shell, git,
+  network or task.
 - **Where it lands.** The folder scope; the person's own on a one-person install when they ask
   (epic). The draft records the scope, and the preview and Apply carry it.
 - **No shared memory.** Plugin Builder is hired on its own worker flow, `plugin-builder`, which
@@ -231,5 +232,11 @@ Run inline (no sub-agent tool in this session).
   listed on the card, each with its line, and Apply waits for a tick. Leg f and two controls added.
   Epic: a dated note that the host's check, not `plugin-review`, is the gate
   ([FIX-3167](../../epics/FIX-3167/DECISIONS.md#how-it-got-here)).
+
+- **The owner (2026-12-16), in place** — *"We should make sure that Plugin Builder can also modify
+  any existing plugins imported into the app."* The builder no longer copies a plugin it didn't
+  write under a new name: a draft named for any installed plugin changes it in place, and nothing
+  installed moves until Apply. Once applied, the plugin's enable source is Plugin Builder, so a
+  later import of the original replaces the changes. Spec row 12 follows.
 
 **Open: none.** The containment fork is the epic's.
