@@ -39,8 +39,8 @@ import { PLUGIN_BUNDLE } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
 import type { ReadFrom, SettingsScope } from "../where";
-import { PLUGIN_PACK_EXTENSION, pluginReach as pluginReachSchema, type AppliedAnswer, type DraftChange, type PluginReach, type PreviewAnswer, type TurnOnAnswer } from "./contract";
-import { pluginReach, UnreadablePluginCode } from "./plugin-reach";
+import { PLUGIN_PACK_EXTENSION, pluginReach, type AppliedAnswer, type DraftChange, type PluginReach, type PreviewAnswer, type TurnOnAnswer } from "./contract";
+import { checkPluginReach, UnreadablePluginCode } from "./plugin-reach";
 
 /** The preview slot's folder, under the folder scope's `data/`: a name no app's data folder can have. */
 const SLOT = ".plugin-stage";
@@ -182,7 +182,7 @@ export async function stageDraft(workingRoot: string, name: string, scope: Setti
     }
     let reach: PluginReach;
     try {
-      reach = await pluginReach(tree, files, metafile);
+      reach = await checkPluginReach(tree, files, metafile);
     } catch (error) {
       if (error instanceof UnreadablePluginCode) throw new PluginChangeRefused(error.message, 400);
       throw error;
@@ -237,7 +237,7 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
     }
     const answer = { ok: true as const, name: manifest.name, version: manifest.version, files: [...files], hash, source: slot.source, replaces };
     if (slot.draft === undefined || slot.scope === undefined) return answer;
-    const reach = pluginReachSchema.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
+    const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
     const scopePath = scopeFolderOf(from, slot.scope);
     const baseDir = scopePath === undefined ? undefined : join(scopePath, PLUGINS_DIR, manifest.name);
     const base = baseDir !== undefined && existsSync(baseDir) ? await inspectPluginTree(baseDir, `"${manifest.name}"`) : undefined;
