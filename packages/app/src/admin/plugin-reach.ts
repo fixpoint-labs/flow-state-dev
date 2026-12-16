@@ -274,6 +274,8 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
           }
         }
         capability(node, parent);
+        if (objectGlobal === "module" && propertyName(node) !== "exports") refuse("reaches module beyond module.exports, which can load modules the check can't follow", node);
+        if (objectGlobal === "process" && propertyName(node) === "mainModule") refuse("reaches process.mainModule, which can load modules the check can't follow", node);
         if (objectGlobal === "process" && propertyName(node) === "env") {
           const outer = parent?.type === "MemberExpression" && parent.object === node ? parent : undefined;
           const name = outer === undefined ? undefined : propertyName(outer);
