@@ -1143,6 +1143,13 @@ export const ENTRIES = [
     decision: "FIX-2174 (D3: compact on request; one fold, three triggers)",
     retires: [],
   },
+  {
+    term: "Sidebar and section (Teammates)",
+    means:
+      "A sidebar is a whole list panel picked on Teammates' left rail: the default one (the team) or a plugin's own, a fill of `teammates.slots.sidebars`. A section is a part of the default sidebar under its own header and fold, a fill of `teammates.slots.sections`, with its items in `teammates.slots.sectionItems`. Neither is a tab; tabs are the right panel's.",
+    decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias",
+    retires: [{ name: "tabItems" }, { name: "BUILT_IN_TABS" }, { name: "TeammatesTabProps" }],
+  },
 ];
 
 // ---------------------------------------------------------------------------------------------

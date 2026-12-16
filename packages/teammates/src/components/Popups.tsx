@@ -32,7 +32,7 @@ import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "@flow-s
 import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
-import { TEAMMATES_KIT } from "./SidebarTabs";
+import { TEAMMATES_KIT } from "./SidebarSections";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
