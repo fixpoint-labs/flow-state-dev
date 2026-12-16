@@ -122,7 +122,7 @@ describe("the agent's turn on a flow of another name", () => {
       standardWorkers: [{ id: "desk.quiet", declared: { flow: "quiet" }, body: "You are Quiet." }],
       workerFlows: () => flows as never
     });
-    const quiet = defineAgentWorkerFlow({ installation, kind: "quiet" });
+    const quiet = defineAgentWorkerFlow({ installation, workerFlow: "quiet" });
     flows = { agent: defineAgentWorkerFlow({ installation }), quiet };
     expect(quiet.kind).toBe("quiet");
     const copy = quiet({ id: "quiet" }) as unknown as FlowInstance;

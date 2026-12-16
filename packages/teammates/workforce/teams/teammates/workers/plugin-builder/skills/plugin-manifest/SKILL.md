@@ -10,7 +10,7 @@ A plugin is a folder. Teammates reads it the way it reads its own `.flow-state/`
 ```
 <name>/
   plugin.json            what the plugin is
-  README.md              what it adds, for the person reading the card
+  README.md              what it adds, for the user reading the card
   workforce/             teammates and their skills, as files
     teams/teammates/workers/<id>/WORKER.md
     teams/teammates/workers/<id>/skills/<skill>/SKILL.md
