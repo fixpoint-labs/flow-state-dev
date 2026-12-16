@@ -32,6 +32,9 @@ import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
 import { errorText } from "@flow-state-dev/core/helpers";
 
+/** No harness list: the composer draws no Code with and no harness warning. */
+const NO_HARNESSES: readonly never[] = [];
+
 /** A borderless button in the conversation's header. */
 const HEADER_BUTTON =
   "h-7 shrink-0 rounded-md border border-transparent px-2.5 text-sm font-medium text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -438,7 +441,7 @@ export function Conversation({
         prefill={prefill}
         onPrefilled={onPrefilled}
         uploader={calls}
-        harnesses={startsCoding ? harnesses : []}
+        harnesses={startsCoding ? harnesses : NO_HARNESSES}
         // The lab's default coder, where Lead starts coding work; the teammate's own model when it has one set (in Edit teammate), else the lab's.
         defaultHarness={context?.harness}
         codeWith={codeWith}
