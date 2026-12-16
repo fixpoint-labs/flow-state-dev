@@ -5,7 +5,7 @@ import type { ItemLine } from "@flow-state-dev/react";
 import { useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
-import { type Behind, behindOf, CATCH_UP_FROM } from "../lib/catch-up";
+import { behindOf, CATCH_UP_FROM } from "../lib/catch-up";
 import { useStable } from "../lib/stable";
 import { displayName, roleWord, showRoleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
@@ -106,7 +106,7 @@ export function WorkersList({
   /** Open the sheet a tab's item names, by its key in the `sheets` slot. */
   onOpenSheet: (sheet: string) => void;
   /** Catch me up: the lead, and what asks it about the teammates you are behind on. None without a lead. */
-  catchUp?: { readonly lead: string; readonly onCatchUp: (behind: readonly Behind[]) => void };
+  catchUp?: { readonly lead: string; readonly onCatchUp: (behind: ReturnType<typeof behindOf>) => void };
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;

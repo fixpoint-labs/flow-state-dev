@@ -17,7 +17,7 @@ import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/c
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
-import { type Behind, catchUpText, leadOf } from "../lib/catch-up";
+import { type behindOf, catchUpText, leadOf } from "../lib/catch-up";
 import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
@@ -260,7 +260,7 @@ export function App() {
   const lead = leadOf(context);
   // One question at a time: a second click while the first is on its way would start a second, paid-for answer.
   const catchingUp = useRef(false);
-  const catchUp = useCallback((behind: readonly Behind[]) => {
+  const catchUp = useCallback((behind: ReturnType<typeof behindOf>) => {
     if (lead === undefined || catchingUp.current) return;
     catchingUp.current = true;
     selectWorker(lead);
