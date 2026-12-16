@@ -13,7 +13,7 @@
  * Nothing is staged on render: only the operator's press stages. Drawn where nothing can be done
  * (a popup), the card names the draft and offers nothing.
  */
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { DataItem } from "@flow-state-dev/core/items";
 import { PluginApproval, useAppSettings, usePluginChanges, type PluginChange } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -79,21 +79,33 @@ function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: 
   const [install, setInstall] = useState<PluginChange & { kind: "install" }>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const steps = usePluginChanges(async () => {
+  // Applied, but its restart failed: the card offers the restart alone, since a second Apply finds nothing staged.
+  const [restartOnly, setRestartOnly] = useState(false);
+  // The install Apply took, read by the restart that follows it, whatever render that runs in.
+  const applying = useRef<PluginChange & { kind: "install" }>(undefined);
+  const finish = async () => {
+    const applied = applying.current!;
     // Kept before the restart reloads the page: the card reads how it went after it.
     const before = (await client.view(adminSettingsView, {} as never)).value as { lastFailure: { at: string } | null } | undefined;
-    const record: AppliedRecord = { name: install!.name, scope: install!.scope, hash: install!.hash, failureBefore: before?.lastFailure?.at ?? null };
+    const record: AppliedRecord = { name: applied.name, scope: applied.scope, hash: applied.hash, failureBefore: before?.lastFailure?.at ?? null };
     window.sessionStorage.setItem(appliedKey(item), JSON.stringify(record));
     await restart();
     onApplied(record);
-  });
+  };
+  const steps = usePluginChanges(finish);
 
   const show = async () => {
     setProblem(undefined);
     setBusy(true);
     try {
       await steps.stage({ draft, scope });
-      setInstall(await steps.stagedInstall());
+      const staged = await steps.stagedInstall();
+      // The slot is shared: another card's Show the change can replace it between these two calls.
+      if (staged.name !== draft || staged.scope !== scope) {
+        setProblem(`The preview now holds ${staged.name} (${staged.scope}), not this draft: another change was shown since. Show this change again.`);
+        return;
+      }
+      setInstall(staged);
     } catch (error) {
       setProblem(errorText(error));
     } finally {
@@ -105,11 +117,25 @@ function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: 
     if (install === undefined) return;
     setProblem(undefined);
     setBusy(true);
+    applying.current = install;
     try {
       const ended = await steps.approve([install]);
-      // A refused Apply (the slot changed since this preview, say) keeps the view; the restart's failure says so.
-      if (ended.left.length === 0 && ended.problem === undefined) setInstall(undefined);
+      // A refused Apply (the slot changed since this preview, say) keeps the view; an Apply whose restart failed offers the restart alone.
+      if (ended.left.length === 0) setInstall(undefined);
+      setRestartOnly(ended.left.length === 0 && ended.restartNeeded);
       setProblem(ended.problem);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const retryRestart = async () => {
+    setProblem(undefined);
+    setBusy(true);
+    try {
+      await finish();
+    } catch (error) {
+      setProblem(`The change is saved, but the restart failed: ${errorText(error)}.`);
     } finally {
       setBusy(false);
     }
@@ -117,7 +143,13 @@ function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: 
 
   return (
     <div className="mt-2 flex flex-col gap-3">
-      {install === undefined ? (
+      {restartOnly ? (
+        <div>
+          <button type="button" data-restart="" disabled={busy} onClick={() => void retryRestart()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
+            {busy ? "Restarting…" : "Restart Teammates"}
+          </button>
+        </div>
+      ) : install === undefined ? (
         <div>
           <button type="button" disabled={busy} onClick={() => void show()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
             {busy ? "Showing the change…" : "Show the change"}
@@ -145,7 +177,11 @@ function DraftOutcome({ applied }: { applied: AppliedRecord }) {
   const settings = useAppSettings();
   if (settings.failure !== undefined) return <p className="mt-1 text-text-2">Applied. Couldn't read whether it runs: {settings.failure}</p>;
   if (settings.plugins === undefined) return <p className="mt-1 text-text-3">Checking how the restart went…</p>;
-  const failed = settings.lastFailure !== null && settings.lastFailure.at !== applied.failureBefore;
+  // Only a failure since Apply that left this plugin off: a later start can fail on something else.
+  const failed =
+    settings.lastFailure !== null &&
+    settings.lastFailure.at !== applied.failureBefore &&
+    (settings.lastFailure.plugins ?? []).some((plugin) => plugin.name === applied.name && plugin.scope === applied.scope);
   if (failed) {
     return (
       <p role="alert" data-plugin-draft-outcome="put-back" className="mt-1 text-destructive">
