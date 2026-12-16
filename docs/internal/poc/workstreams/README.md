@@ -22,3 +22,6 @@ The scenario: Jake opens a Project in a shared project; it files an Issue, which
 walks every phase with two back-moves (CI red while in CI; a new review comment while in CI with an
 e2e rerun still running). An agent tries to declare the PR and the Project done early. Alice, a
 project member who owns none of it, reads progress twice.
+
+`examples/` shows what an app author would write for the Pull request type under each option,
+as sketches against the APIs each option would add. `analysis.html` is the results page.
