@@ -48,7 +48,7 @@ import {
 } from "@flow-state-dev/orchestration/internal";
 import { FILED_HOP, FILED_MARKER, FILED_PROJECT, FILED_SERVER_FIELDS, OPERATOR_LINKS, PIECE_OF, SPLIT_MARKER } from "./board-entries";
 import { filedCascadeOver } from "./cascade";
-import { boardSessionFromBirthState } from "./birth-state-board";
+import { boardSessionFromBirthState, sessionTaskOf } from "./birth-state-board";
 import { conversationDelivery } from "./delivery";
 import { INFERRED_FORWARD_METADATA } from "../messages/hop";
 import { FILLED_FOR } from "../task-input/filing-check";
@@ -170,12 +170,24 @@ export async function conversationLedgerAt(ctx: BlockContext, session?: string):
 
 /**
  * The board this session's task is on, in a turn with or without a claim:
- * the session its birth state names (`./birth-state-board`). `undefined` in a
- * session that works no conversation's task.
+ * the session its birth state names (`./birth-state-board`), checking that
+ * session's plan board too for a step filed `session: "new"`. `undefined` in
+ * a session that works no conversation's task.
  */
 export async function ledgerFromBirthState(ctx: BlockContext): Promise<TaskCollectionRef | undefined> {
   const session = boardSessionFromBirthState(ctx);
-  return session === undefined ? undefined : conversationLedgerAt(ctx, session);
+  if (session === undefined) return undefined;
+  const conversation = await conversationLedgerAt(ctx, session);
+  const taskId = sessionTaskOf(ctx);
+  const sessionId = ctx.session.identity.id;
+  const ownsTask = (ref: TaskCollectionRef | undefined): boolean =>
+    ref !== undefined &&
+    ((taskId !== undefined && ref.get(taskId) !== undefined) ||
+      ref.list({ status: "in_progress" }).some((task) => task.run?.sessionId === sessionId));
+  if (ownsTask(conversation)) return conversation;
+  const plan = await ledgerIn(ctx, "plan", session);
+  if (ownsTask(plan)) return plan;
+  return conversation;
 }
 
 /**

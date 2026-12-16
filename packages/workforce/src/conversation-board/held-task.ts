@@ -28,12 +28,14 @@ export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollect
   const session = boardSessionFromBirthState(ctx);
   if (session === undefined) return undefined;
   const requestId = ctx.request.identity.id;
-  const ref = await conversationLedgerAt(ctx, session);
   const claimed = currentWorkerClaim(ctx);
-  const row = ref
-    ?.list({ status: "in_progress" })
-    .find((task) => task.run?.requestId === requestId || (claimed?.collectionId === ref.collectionId && claimed.taskId === task.id));
-  return ref === undefined || row === undefined ? undefined : { ref, row, session };
+  for (const ref of [await conversationLedgerAt(ctx, session), await planLedgerAt(ctx, session)]) {
+    const row = ref
+      ?.list({ status: "in_progress" })
+      .find((task) => task.run?.requestId === requestId || (claimed?.collectionId === ref.collectionId && claimed.taskId === task.id));
+    if (ref !== undefined && row !== undefined) return { ref, row, session };
+  }
+  return undefined;
 }
 
 // FIX-2129; FIX-2083.
@@ -52,13 +54,16 @@ export async function pieceOwnerOf(ctx: BlockContext): Promise<string | undefine
   return (await claimedTask(ctx))?.row.id ?? (await linkedTaskOf(ctx)) ?? sessionTaskOf(ctx);
 }
 
-/** The row on the board above whose run link names the running request, in any status. */
+/** The row on the board above (or its plan) whose run link names the running request, in any status. */
 async function linkedTaskOf(ctx: BlockContext): Promise<string | undefined> {
   const session = boardSessionFromBirthState(ctx);
   if (session === undefined) return undefined;
   const requestId = ctx.request.identity.id;
-  const ref = await conversationLedgerAt(ctx, session);
-  return ref?.list().find((task) => task.run?.requestId === requestId)?.id;
+  for (const ref of [await conversationLedgerAt(ctx, session), await planLedgerAt(ctx, session)]) {
+    const id = ref?.list().find((task) => task.run?.requestId === requestId)?.id;
+    if (id !== undefined) return id;
+  }
+  return undefined;
 }
 
 // FIX-2161.

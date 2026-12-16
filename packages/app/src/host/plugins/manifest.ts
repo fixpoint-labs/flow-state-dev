@@ -146,12 +146,18 @@ export async function importKit(url: string, plugin: string, file: string): Prom
 
 let hooksRegistered = false;
 
-/** Register `host-library-hooks` with node, once per process; host libraries resolve from this package. */
+/** Register `host-library-hooks` with node, once per process; host libraries resolve from `@flow-state-dev/app` and the host app. */
 function registerHostLibraryHooks(): void {
   if (hooksRegistered) return;
   // `.ts` from source, `.js` once built: the sibling files carry this file's own extension.
   const ext = extname(fileURLToPath(import.meta.url));
-  const data: HostLibraryHooksData = { hostUrl: import.meta.url, contractUrl: new URL(`../../ui/contract${ext}`, import.meta.url).href };
+  const candidates = [
+    import.meta.url,
+    ...(process.argv[1] ? [pathToFileURL(process.argv[1]).href] : []),
+    pathToFileURL(join(process.cwd(), "package.json")).href,
+  ];
+  const hostUrls = [...new Set(candidates)];
+  const data: HostLibraryHooksData = { hostUrls, contractUrl: new URL(`../../ui/contract${ext}`, import.meta.url).href };
   register(new URL(`./host-library-hooks${ext}`, import.meta.url), { data });
   hooksRegistered = true;
 }

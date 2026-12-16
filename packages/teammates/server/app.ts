@@ -88,6 +88,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(where);
     plugins.push((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance);
   }
+  const utilityModel = reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model;
   return openTeammates({
     folders,
     kits: plugins,
@@ -115,9 +116,9 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     github: readOperatorGitHubToken(),
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
     // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
-    utilityModel: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model,
+    utilityModel,
     ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),
-    modelResolver: overrides.modelResolver ?? opened.models(),
+    modelResolver: overrides.modelResolver ?? opened.models({ defaultModel: settings.model, intents: { utility: [utilityModel] } }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
   });
 }

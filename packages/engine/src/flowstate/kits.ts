@@ -415,6 +415,11 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
           fillProblems.map((problem) => `  - ${problem}`).join("\n"),
       );
     }
+    const installedKits: Array<{
+      readonly kit: (typeof plan.order)[number];
+      readonly own: Record<string, unknown>;
+      readonly installedFlows: readonly FlowInstance<any, any>[];
+    }> = [];
     for (const kit of plan.order) {
       const own = Object.fromEntries(
         Object.keys(kit.definition.slots ?? {}).map((name) => [name, slots.get(`${kit.kitName}.${name}`)]),
@@ -422,13 +427,17 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
       const installed = await kit.definition.install({ config: kit.config, slots: own as never });
       flows.push(...installed.flows);
       if (installed.onStarted !== undefined) started.push({ kitName: kit.kitName, onStarted: installed.onStarted });
-      // A hook fill runs only where one of this kit's flows joined it, as each flow's resolver says.
-      const joined = new Set(installed.flows.flatMap((flow) => [...(flow.joinedKitFills ?? [])]));
+      installedKits.push({ kit, own, installedFlows: installed.flows });
+    }
+    // A hook fill runs only where some installed flow joined it (its owning kit's flows,
+    // or a flow contributed into another kit's slot such as `workforce.workerFlows`).
+    const allJoined = new Set(flows.flatMap((flow) => [...(flow.joinedKitFills ?? [])]));
+    for (const { kit, own, installedFlows } of installedKits) {
       // For the refusal: the points its flows declare (a request point, in any of them).
       const declared = new Set(
-        installed.flows.flatMap((flow) => [...(flow.hookFills?.values() ?? [])].flatMap((byHook) => [...byHook.keys()])),
+        installedFlows.flatMap((flow) => [...(flow.hookFills?.values() ?? [])].flatMap((byHook) => [...byHook.keys()])),
       );
-      if (installed.flows.length > 0) declared.add(REQUEST_STARTED.hook).add(REQUEST_FINISHED.hook);
+      if (installedFlows.length > 0) declared.add(REQUEST_STARTED.hook).add(REQUEST_FINISHED.hook);
       for (const [name, declaration] of Object.entries((kit.definition.slots ?? {}) as Record<string, SlotDeclaration>)) {
         if (declaration.kind !== "hooks") continue;
         const points = Object.entries(declaration.points);
@@ -436,7 +445,7 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
         const reason = `which no flow kit "${kit.kitName}" installed declares; its flows declare ${live}`;
         for (const [point, hook] of points) {
           for (const fill of own[name] as readonly HookSlotFill[]) {
-            if (fill.hook !== hook || joined.has(fill)) continue;
+            if (fill.hook !== hook || allJoined.has(fill)) continue;
             const block = fill.origin === undefined ? { block: fill.block.name } : {};
             dead({ slot: `${kit.kitName}.${name}`, point, from: fill.from!, ...block, reason }, fill, unrun);
           }

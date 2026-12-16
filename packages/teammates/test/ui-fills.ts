@@ -14,7 +14,7 @@ import { BUILT_IN_TABS } from "../kit.mts";
 
 /** One fill a test adds: its slot on the `teammates` kit, key, value fields and component. */
 export interface TestFill {
-  readonly slot: "tabs" | "tabItems" | "sheets";
+  readonly slot: "tabs" | "tabItems" | "sheets" | "panelTabs" | "taskReview";
   readonly key: string;
   readonly title?: string;
   readonly fields?: Readonly<Record<string, string | number | boolean>>;

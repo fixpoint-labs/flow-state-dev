@@ -21,8 +21,8 @@ export const PLUGIN_MARK = "fsd-plugin";
 
 /** What the host hands the hooks: where it resolves host libraries from, and the module that names them. */
 export interface HostLibraryHooksData {
-  /** A URL inside the host's own package: host libraries resolve from it. */
-  readonly hostUrl: string;
+  /** URLs inside the host packages (`@flow-state-dev/app` first, then the host app): host libraries resolve from these in order. */
+  readonly hostUrls: readonly string[];
   /** The URL of the module exporting `isHostLibrary`. */
   readonly contractUrl: string;
 }
@@ -34,12 +34,12 @@ interface ResolveContext {
 }
 type NextResolve = (specifier: string, context?: Partial<ResolveContext>) => Promise<{ url: string; format?: string | null }>;
 
-let hostUrl = "";
+let hostUrls: readonly string[] = [];
 let isHostLibrary: (specifier: string) => boolean = () => false;
 
 /** Called once by `module.register` with the host's {@link HostLibraryHooksData}. */
 export async function initialize(data: HostLibraryHooksData): Promise<void> {
-  hostUrl = data.hostUrl;
+  hostUrls = data.hostUrls;
   ({ isHostLibrary } = (await import(data.contractUrl)) as { isHostLibrary: (specifier: string) => boolean });
 }
 
@@ -57,7 +57,15 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
     if (!isHostLibrary(specifier)) {
       throw new Error(`plugin "${plugin}" imports "${specifier}", which is not a host library: a plugin's kit bundles every package but the host's (react, react-dom, zod, @flow-state-dev/*). Pack it again.`);
     }
-    return nextResolve(specifier, { ...context, parentURL: hostUrl });
+    let lastError: unknown;
+    for (const parentURL of hostUrls) {
+      try {
+        return await nextResolve(specifier, { ...context, parentURL });
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
   }
   const resolved = await nextResolve(specifier, context);
   if (!resolved.url.startsWith("file:")) return resolved;

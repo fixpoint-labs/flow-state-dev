@@ -34,9 +34,9 @@
  * A line typed in a task's session talks to that run's coding session (the
  * door), and a delivered message wakes it the same way.
  */
-import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type DeclaredResources } from "@flow-state-dev/core";
+import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type DeclaredResources, type HookSlotFill } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, observedPullRequestsCollection, type PullRequestFollower } from "@flow-state-dev/core/harness";
-import { mergeDeclaredResources } from "@flow-state-dev/core/internal";
+import { mergeDeclaredResources, SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { assertDispatchEntrySupported } from "@flow-state-dev/orchestration/internal";
 import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
@@ -417,6 +417,7 @@ export function coderWorkerFlow(
   options: CoderFlowOptions,
   harnesses: Readonly<Record<string, Harness>>,
   refusal: (harness: string) => Promise<string | undefined>,
+  hookFills: readonly HookSlotFill[] = [],
 ) {
   const ids = Object.keys(harnesses);
   if (ids.length === 0) throw new Error(`${CODER_FLOW}: no harness is filled; fill the harness kit's \`harnesses\` slot.`);
@@ -473,6 +474,7 @@ export function coderWorkerFlow(
           workspace,
           ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
           ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
+          harnessId: id,
           harnessLabel: harness.label ?? harness.id,
           // The harness value's own level, composed with its place's on every turn. A `read-only`
           // one is a plan harness, whose turns the manager checks for writes.
@@ -687,13 +689,19 @@ export function coderWorkerFlow(
         throw new Error(`${CODER_FLOW}: the app's \`worker.actions\` declares ${taken.map((name) => `"${name}"`).join(", ")}, which the flow already serves.`);
       }
 
+      const baseSession = installation.session();
+      const mergedSession =
+        hookFills.length > 0
+          ? { ...baseSession, [SESSION_HOOK_FILLS]: [...(baseSession[SESSION_HOOK_FILLS] ?? []), ...hookFills] }
+          : baseSession;
+
       return requireAppSettings(defineFlow({
         kind: CODER_FLOW,
         description: "The coding worker flow: a worker that codes runs each task here, in a coding harness.",
         cardinality: "collection",
         // Optional only so the shared copy, which carries no worker's settings, can be built.
         configSchema: settingsSchema,
-        session: installation.session(),
+        session: mergedSession,
         // A run's plan and pull requests, and what it changed, a file's patch at a time. Both read in its own session.
         views: { [RECORDED_WORK_VIEW]: recordedWorkView(), [RUN_CHANGES_VIEW]: harnessRunChangesView({ name: CODER_FLOW, board }) },
         resources: flowResources,

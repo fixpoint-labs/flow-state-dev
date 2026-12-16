@@ -21,6 +21,7 @@ import { AppProvider, useAppClient } from "../src/app";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { ConversationView, WindowMark } from "../src/lib/conversation";
 import type { ScriptedServer } from "./scripted-server";
+import { listedFills } from "./ui-fills";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -179,6 +180,10 @@ export function stubServer(data: StubData = {}) {
       }
       if (path.endsWith("/views/sessionTurns")) return json({ output: [], topics: [] });
       if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
+      if (path.endsWith("/app-ui/views/fills")) {
+        const slot = (body.input as { slot?: string } | undefined)?.slot ?? "";
+        return json({ output: listedFills(slot), topics: [] });
+      }
       const posted = { path, body };
       posts.push(posted);
       requests += 1;

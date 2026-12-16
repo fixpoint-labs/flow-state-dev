@@ -21,6 +21,7 @@ import { setTimeout as sleepFor } from "node:timers/promises";
 import {
   SuspensionTimeoutError,
   defineMixin,
+  defineHook,
   handler,
   sequencer,
   type DefinedMixin,
@@ -215,6 +216,38 @@ import {
   type OwnershipBounds,
 } from "./workspace";
 import { requestHostOf } from "@flow-state-dev/core/internal";
+
+/** Payload passed to `harnesses.reviewRequested` fills when a coding run finishes with changes and enters user review. */
+export const reviewRequestedValueSchema = z.object({
+  taskId: z.string().min(1),
+  attempt: z.number().int().nonnegative(),
+  round: z.number().int().nonnegative(),
+  boardSession: z.string().min(1),
+  taskSession: z.string().min(1),
+  taskTitle: z.string(),
+  taskGoal: z.string(),
+  taskInput: z.record(z.string(), z.unknown()).optional(),
+  codedHarness: z.string().min(1),
+  branch: z.string().nullable(),
+  baseCommit: z.string().nullable(),
+  workspacePath: z.string().nullable(),
+  changedFiles: z.array(z.string()),
+  commits: z.number().int().nonnegative().nullable(),
+  subjects: z.array(z.string()),
+});
+
+export type ReviewRequestedValue = z.infer<typeof reviewRequestedValueSchema>;
+
+/**
+ * `harnesses.reviewRequested`: fired right before a coding run suspends for user
+ * review (`kind: "review"`), once per review round (including revision rounds).
+ * Fills run before the review suspension parks; a fill error is logged and never
+ * blocks the user's review dialog.
+ */
+export const reviewRequestedHook = defineHook({
+  name: "harnesses.reviewRequested",
+  inputSchema: reviewRequestedValueSchema,
+});
 
 /** What a mode's instructions and done check are handed. */
 export interface ModeRunContext {
@@ -478,6 +511,8 @@ export interface ManagerOptions {
    * turns it off.
    */
   runTimeoutMs?: number;
+  /** The harness's canonical id (e.g. `"claude-code"`, `"codex"`), reported on `reviewRequested` hook payloads. */
+  harnessId?: string;
   /** The harness's name in a person's words, for a silent run's error. Default `"the harness"`. */
   harnessLabel?: string;
   /**
@@ -1262,6 +1297,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     mode: callerMode,
     workspace,
     runTimeoutMs,
+    harnessId,
     harnessLabel,
     harnessAccess,
     harness,
@@ -4103,6 +4139,59 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     },
   });
 
+  const willEnterReview = (_input: unknown, ctx: BlockContext): boolean => {
+    const state = managerState(ctx.sequencer?.state as ManagerState | undefined);
+    const decision = state.decided;
+    if (!reviewChanges || decision?.settle !== "complete") return false;
+    if (state.wakeNews !== null) return false;
+    const changes = decision.changes;
+    if (changes?.verified === true && changes.count === 0) return false;
+    if (decision.landed != null) return false;
+    return state.taskId != null && state.attempt != null && state.claim?.session != null;
+  };
+
+  const buildReviewRequested = async (_input: unknown, ctx: BlockContext): Promise<ReviewRequestedValue> => {
+    const state = managerState(ctx.sequencer?.state as ManagerState | undefined);
+    const decision = state.decided!;
+    const task = await committedRow(ctx as ManagerContext).catch(() => undefined);
+    const rawInput = task?.input;
+    const taskInput =
+      rawInput !== null && typeof rawInput === "object" && !Array.isArray(rawInput)
+        ? (rawInput as Record<string, unknown>)
+        : undefined;
+    return {
+      taskId: state.taskId!,
+      attempt: state.attempt!,
+      round: state.steerSteps ?? 0,
+      boardSession: state.claim!.session!,
+      taskSession: ctx.session.identity.id,
+      taskTitle: task?.title ?? state.goal ?? state.taskId!,
+      taskGoal: task?.goal ?? state.goal ?? "",
+      ...(taskInput === undefined ? {} : { taskInput }),
+      codedHarness: harnessId ?? harnessLabel ?? "unknown",
+      branch: decision.output.branch ?? state.branch ?? null,
+      baseCommit: decision.output.baseCommit ?? state.baseCommit ?? null,
+      workspacePath: decision.output.path ?? state.workspacePath ?? null,
+      changedFiles: decision.diff?.verified === true ? decision.diff.files.map((file) => file.path) : [],
+      commits: decision.changes?.verified === true ? decision.changes.count : null,
+      subjects: decision.changes?.subjects ?? [],
+    };
+  };
+
+  const reviewRequestedPoint = reviewRequestedHook.handler({
+    name: `${name}-review-requested`,
+    execute: async (value, _ctx, { fills, hook }) => {
+      for (const fill of fills) {
+        try {
+          await hook(fill, value);
+        } catch (error) {
+          console.error(`[harness-manager] reviewRequested hook fill "${fill.name}" failed:`, error);
+        }
+      }
+      return value;
+    },
+  });
+
   const worker = sequencer({
     name,
     inputSchema: harnessManagerInputSchema,
@@ -4119,6 +4208,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     .step(steerNext)
     .loopBack(harnessStep.name, steerLoop)
     .step(decide)
+    .tapIf(willEnterReview, buildReviewRequested, reviewRequestedPoint)
     .step(reviewStep)
     .step(steerBeforeSettle)
     .loopBack(harnessStep.name, steerLoop)

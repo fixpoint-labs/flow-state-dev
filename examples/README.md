@@ -14,6 +14,7 @@ One exception: a lab that finishes its incubation can be preserved here as a **f
 | `guides/research-team/` | Analysts in parallel and a synthesizer, as a static board and as a runtime fan-out. No API key. | [Building a research team](https://flow-state.dev/guides/building-a-research-team) |
 | `guides/routing-with-evaluators/` | Support-ticket triage on `evaluator` blocks and a `cascadingRouter` tree. | [Routing with evaluators](https://flow-state.dev/guides/routing-with-evaluators) |
 | `plugins/decision-log/` | Example Teammates plugin: adds an Archivist worker, decision-tracking tools, shared user-scoped storage, and custom sidebar tab, items, and sheets. | — |
+| `plugins/code-reviewer/` | Example Teammates plugin: adds Review Manager and Code Reviewer workers that automatically review code-changing tasks before merge using a different harness (or fallback model), store each review in its own collection resource, surface findings in the task's Review dialog, and add a Reviews tab inside Review Manager's panel. | — |
 
 Trading Desk now lives at https://github.com/fixpoint-labs/trading-desk. The knowledge base made the reverse trip: it finished incubating in `labs/` and landed here as a frozen reference.
 

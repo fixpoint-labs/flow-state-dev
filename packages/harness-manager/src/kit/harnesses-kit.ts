@@ -13,6 +13,11 @@
  * - which harnesses can run here, to `uses`, so a worker files coding work
  *   only on a ready one.
  *
+ * It also forwards its own `workerFlows` slot to workforce's: a worker flow
+ * that needs the app's harnesses in hand (a reviewer that runs one read-only
+ * in another task's folder) is built from {@link HarnessesInHand}, since only
+ * this kit sees the `harnesses` slot.
+ *
  * It serves one flow of its own, `harnesses`, through workforce's `flows` slot,
  * whose `readiness` view has one entry per harness filled, read with no
  * session; `{ refresh: true }` checks them again. Its `codingBoard` view is a
@@ -24,7 +29,7 @@
 import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
-import type { WorkerInstallation } from "@flow-state-dev/workforce";
+import type { WorkerFlowEntry, WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardView } from "./coding-board";
 import { CODING_BOARD_VIEW, HARNESSES_FLOW, MODELS_VIEW } from "../coding-board-ref";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
@@ -41,7 +46,34 @@ import {
 import { CODE_WITH_FIELD, CODING_RUN_FIELD, codeWithField, codingRunField, harnessModelLists, instructedPick, harnessModelsView, type HarnessModelLists } from "./code-with";
 import { coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
 import { CODER_FLOW } from "../coder-flow-name";
+import { reviewRequestedHook } from "../manager";
 import { assertBranchPrefix } from "../workspace";
+
+/** Hook points the `harnesses` kit exposes on its `hooks` slot. */
+export const HARNESS_HOOK_POINTS = {
+  reviewRequested: reviewRequestedHook,
+} as const;
+
+/**
+ * What a `workerFlows` entry of this kit is built from: the harnesses the app
+ * filled, by id, and why one can't run here now.
+ */
+export interface HarnessesInHand {
+  /** The app's harnesses, by id, as the `harnesses` slot holds them. */
+  readonly harnesses: Readonly<Record<string, Harness>>;
+  /**
+   * Why `harness` can't run here, as a sentence, or `undefined` when it can:
+   * the readiness read the coder's filings answer from.
+   */
+  refusal(harness: string): Promise<string | undefined>;
+}
+
+/** One `workerFlows` entry of this kit: a workforce worker flow, built with the harnesses in hand. */
+export type HarnessWorkerFlow = (inHand: HarnessesInHand) => WorkerFlowEntry;
+
+const harnessWorkerFlowSchema = z.custom<HarnessWorkerFlow>((value) => typeof value === "function", {
+  message: "a `harnesses` `workerFlows` entry builds a worker flow from the harnesses: `({ harnesses, refusal }) => workerFlow(…)`",
+});
 
 /** The harness kit's config: where runs work, and the coding worker flow's policy. */
 export type HarnessesConfig = CoderFlowOptions & {
@@ -183,13 +215,23 @@ export const harnesses = defineKit({
   name: "harnesses",
   requires: [workforce],
   config: configSchema,
-  slots: { harnesses: slot.keyed(harnessSchema) },
+  slots: {
+    harnesses: slot.keyed(harnessSchema),
+    hooks: slot.hooks(HARNESS_HOOK_POINTS),
+    workerFlows: slot.keyed(harnessWorkerFlowSchema),
+  },
   contributes: ({ config, slots }) => {
     const filled = slots.harnesses;
     const readiness = readinessOf(filled);
     const models = modelListsOf(filled);
+    const refusal = (id: string) => readiness.refusal(id);
+    if (Object.hasOwn(slots.workerFlows, CODER_FLOW)) {
+      throw new Error(`harnesses: a \`workerFlows\` entry is named "${CODER_FLOW}", the kit's own coding worker flow; name it something else.`);
+    }
+    const inHand: HarnessesInHand = { harnesses: filled, refusal };
+    const forwarded = Object.fromEntries(Object.entries(slots.workerFlows).map(([flow, build]) => [flow, build(inHand)]));
     return {
-      [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id)) },
+      [workforce.slots.workerFlows]: { ...forwarded, [CODER_FLOW]: coderWorkerFlow(config, filled, refusal, slots.hooks) },
       // The turn's pick is named by its label; a session whose filings would be refused names none.
       [workforce.slots.uses]: [harnessReadinessMixin(readiness, config.defaultHarness, instructedPick)],
       // The user's *Code with* pick, written by each of their turns.

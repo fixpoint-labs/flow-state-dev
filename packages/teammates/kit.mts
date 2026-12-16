@@ -17,6 +17,20 @@ export interface TeammatesTabProps {
   readonly collapsed: boolean;
 }
 
+/** What a worker panel tab's body is drawn with inside `TeammatePanel`. */
+export interface TeammatesPanelTabProps {
+  readonly workerId: string;
+  readonly sessionId: string;
+}
+
+/** What a task review fill is drawn with inside a coding task's Review dialog and popup. */
+export interface TeammatesTaskReviewProps {
+  readonly taskId: string;
+  readonly sessionId: string;
+  /** Populate or append feedback into the Review dialog's "Request changes" box (present while waiting for review). */
+  readonly onDraft?: (request: string) => void;
+}
+
 /**
  * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`
  * (`server/config-schema.ts`, read by `server/kit.ts`). Tabs go lowest `order` first, unordered
@@ -29,6 +43,20 @@ export const teammates = defineKit({
     tabs: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional() })),
     tabItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional() })),
     sheets: slot.keyed(uiSlotValue),
+    panelTabs: slot.keyed(
+      uiSlotValueWith({
+        title: z.string().min(1),
+        label: z.string().min(1).optional(),
+        order: z.number().optional(),
+        worker: z.string().min(1).optional(),
+      }),
+    ),
+    taskReview: slot.keyed(
+      uiSlotValueWith({
+        title: z.string().min(1).optional(),
+        order: z.number().optional(),
+      }),
+    ),
   },
   install: () => ({ flows: [] }),
 });

@@ -4,7 +4,8 @@
  *
  * The only entry of this package that imports workforce.
  */
-export { harnesses, type HarnessesConfig } from "./harnesses-kit";
+export { harnesses, HARNESS_HOOK_POINTS, type HarnessesConfig, type HarnessesInHand, type HarnessWorkerFlow } from "./harnesses-kit";
+export { reviewRequestedHook, reviewRequestedValueSchema, type ReviewRequestedValue } from "../manager";
 export { HARNESSES_FLOW } from "../coding-board-ref";
 export { CODER_FLOW } from "../coder-flow-name";
 export { codingDrainBudgetMs, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";

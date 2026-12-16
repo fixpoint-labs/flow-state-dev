@@ -7,9 +7,10 @@ import { useCallback, useState } from "react";
 
 const KEY = "teammates.panelTab";
 
-/** The panel's tabs, in order. */
+/** The built-in panel tabs, in order. */
 export const PANEL_TABS = ["tasks", "pull-requests", "routines"] as const;
-export type PanelTab = (typeof PANEL_TABS)[number];
+export type BuiltInPanelTab = (typeof PANEL_TABS)[number];
+export type PanelTab = BuiltInPanelTab | (string & {});
 
 function load(): Record<string, string> {
   try {
@@ -21,7 +22,7 @@ function load(): Record<string, string> {
 }
 
 /**
- * Teammate `workerId`'s open tab among `visible` (in {@link PANEL_TABS}' order),
+ * Teammate `workerId`'s open tab among `visible` (built-in and plugin panel tabs),
  * and a call that opens another and remembers it. A remembered tab that isn't
  * visible now opens the first visible one instead, and stays remembered, so it
  * opens again once it shows.
@@ -29,7 +30,7 @@ function load(): Record<string, string> {
 export function usePanelTab(workerId: string, visible: readonly PanelTab[]): [PanelTab, (tab: PanelTab) => void] {
   const [tab, setTab] = useState<PanelTab>(() => {
     const kept = load()[workerId];
-    return (PANEL_TABS as readonly string[]).includes(kept ?? "") ? (kept as PanelTab) : "tasks";
+    return typeof kept === "string" && kept.length > 0 ? kept : (visible[0] ?? "tasks");
   });
   const choose = useCallback(
     (next: PanelTab) => {

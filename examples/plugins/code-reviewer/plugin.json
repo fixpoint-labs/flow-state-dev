@@ -1,0 +1,51 @@
+{
+  "name": "code-reviewer",
+  "version": "1.0.0",
+  "description": "Adds a Review Manager and Code Reviewer that automatically review completed coding tasks with changed code files using a different harness (or fallback model), track each review in its own collection resource, send feedback back to the task, and surface all reviews in a Review Manager sidebar tab.",
+  "host": {
+    "flow-state-dev": ">=0.7.0 <0.8.0"
+  },
+  "config": {
+    "type": "object",
+    "properties": {
+      "autoReview": {
+        "type": "boolean",
+        "description": "Automatically trigger a code review when a task completes with changed code files (default: true)."
+      },
+      "preferredHarnesses": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 1,
+        "description": "Ordered list of alternate coding harnesses to prefer for reviews (default: claude-code, codex, cursor)."
+      },
+      "defaultAspects": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 1,
+        "maxItems": 8,
+        "description": "Default review aspects suggested to Code Reviewer (default: Security, Code Quality, Anti-Bloat, Over Engineering)."
+      },
+      "reviewModel": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Fallback non-harness model used when no alternate harness is available (default: intent/chat)."
+      },
+      "codeFileExtensions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^\\.[a-z0-9]+$"
+        },
+        "minItems": 1,
+        "description": "File extensions treated as code files when deciding whether to trigger a review."
+      }
+    },
+    "additionalProperties": false
+  }
+}

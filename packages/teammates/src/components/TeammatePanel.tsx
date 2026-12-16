@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { ClockIcon, GitPullRequestIcon, LayersIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { UiFill, useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -19,7 +20,8 @@ import { AttentionDot } from "./marks";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
-import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
+import { PANEL_TABS, usePanelTab, type BuiltInPanelTab, type PanelTab } from "../lib/panel-tab";
+import { TEAMMATES_KIT } from "./SidebarTabs";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
 import { waitsOnYou } from "../lib/status";
@@ -48,13 +50,16 @@ type Section = (typeof SECTIONS)[number]["id"];
 const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open])) as Record<Section, boolean>;
 
 /** The panel's own tabs' names as drawn, short enough to sit side by side in the narrow pane. */
-const PANEL_LABELS: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "PRs", routines: "Routines" };
+const PANEL_LABELS: Record<BuiltInPanelTab, string> = { tasks: "Tasks", "pull-requests": "PRs", routines: "Routines" };
 
 /** Each tab's whole name: its accessible name and tooltip, where a short label would lose meaning. */
-const PANEL_NAMES: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull requests", routines: "Routines" };
+const PANEL_NAMES: Record<BuiltInPanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull requests", routines: "Routines" };
 
 /** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
-const PANEL_ICONS: Record<PanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
+const PANEL_ICONS: Record<BuiltInPanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
+
+/** Implicit ordering of built-in panel tabs so plugin `panelTabs` can place themselves before, between, or after them. */
+const BUILT_IN_PANEL_ORDER: Record<BuiltInPanelTab, number> = { tasks: 10, "pull-requests": 20, routines: 30 };
 
 /**
  * Newest first: by when it ended, else when it first started, else when it
@@ -167,16 +172,44 @@ export function TeammatePanel({
   const [isOpen, toggleSection] = useOpenSections(worker.id, SECTION_DEFAULTS);
   const [showingAll, setShowingAll] = useState<ReadonlySet<Section>>(new Set());
   const name = displayName(worker);
-  // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
-  const panelTabs = useRef<Record<PanelTab, HTMLButtonElement | null>>({ tasks: null, routines: null, "pull-requests": null });
+  // The panel's own tabs, the open one kept per teammate; plus any plugin `panelTabs` matching this worker.
+  const pluginPanelTabs = useUiSlot(TEAMMATES_KIT, "panelTabs");
+  const matchingPluginTabs = useMemo(
+    () =>
+      pluginPanelTabs.fills.filter((fill) => {
+        const target = fill.fields?.worker;
+        return typeof target !== "string" || target === worker.id;
+      }),
+    [pluginPanelTabs.fills, worker.id],
+  );
+  const panelTabs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pullRequests = useMemo(() => (board.value === undefined ? undefined : teammatePullRequests(newestFirst(board.value))), [board.value]);
   // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines always shows.
-  const visibleTabs = PANEL_TABS.filter((id) =>
+  const visibleBuiltIn = PANEL_TABS.filter((id) =>
     id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
   );
+  type PanelTabItem =
+    | { readonly kind: "builtin"; readonly id: BuiltInPanelTab; readonly order: number; readonly at: number }
+    | { readonly kind: "plugin"; readonly id: string; readonly order: number; readonly at: number; readonly fill: UiSlotFill };
+  const orderedPanelTabs = useMemo<readonly PanelTabItem[]>(() => {
+    const items: PanelTabItem[] = [
+      ...visibleBuiltIn.map((id, at) => ({ kind: "builtin" as const, id, order: BUILT_IN_PANEL_ORDER[id], at })),
+      ...matchingPluginTabs.map((fill, idx) => ({
+        kind: "plugin" as const,
+        id: fill.key,
+        order: typeof fill.fields?.order === "number" ? fill.fields.order : Number.POSITIVE_INFINITY,
+        at: visibleBuiltIn.length + idx,
+        fill,
+      })),
+    ];
+    return items.sort((a, b) => a.order - b.order || a.at - b.at);
+  }, [visibleBuiltIn, matchingPluginTabs]);
+  const visibleTabs = useMemo(() => orderedPanelTabs.map((t) => t.id), [orderedPanelTabs]);
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
+  const activePluginTab = orderedPanelTabs.find((t): t is Extract<PanelTabItem, { kind: "plugin" }> => t.kind === "plugin" && t.id === panelTab);
+  const panelTabProps = useMemo(() => ({ workerId: worker.id, sessionId }), [worker.id, sessionId]);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
-  const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
+  const panelCounts: Record<BuiltInPanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
   // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
   const openPullRequests = useMemo(() => openPullRequestsByTask(pullRequests ?? []), [pullRequests]);
   const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -280,9 +313,39 @@ export function TeammatePanel({
 
   return (
     <aside aria-label={`${name}'s panel`} className="flex h-full min-h-0 flex-col border-l border-border bg-inspector">
-      <div role="tablist" aria-label="Panel" className="flex shrink-0 gap-5 border-b border-border px-4" onKeyDown={onPanelTabKey}>
-        {visibleTabs.map((id) => {
-          const selected = panelTab === id;
+      <div role="tablist" aria-label="Panel" className="flex shrink-0 gap-5 overflow-x-auto border-b border-border px-4" onKeyDown={onPanelTabKey}>
+        {orderedPanelTabs.map((tab) => {
+          const selected = panelTab === tab.id;
+          if (tab.kind === "plugin") {
+            const title = tab.fill.title ?? tab.id;
+            const label = typeof tab.fill.fields?.label === "string" ? tab.fill.fields.label : title;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  panelTabs.current[tab.id] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`panel-tab-${tab.id}`}
+                data-plugin-panel-tab={tab.id}
+                aria-selected={selected}
+                aria-controls="panel-tabpanel"
+                aria-label={title}
+                title={title}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setPanelTab(tab.id)}
+                className={cn(
+                  "-mb-px flex items-center gap-1.5 border-b-2 pt-3.5 pb-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                  selected ? "border-brand font-semibold text-foreground" : "border-transparent text-text-2 hover:text-foreground",
+                )}
+              >
+                <LayersIcon aria-hidden data-tab-icon={tab.id} className="size-3.5 shrink-0" />
+                {label}
+              </button>
+            );
+          }
+          const id = tab.id;
           const Icon = PANEL_ICONS[id];
           return (
             <button
@@ -397,6 +460,11 @@ export function TeammatePanel({
           </section>
         ) : null}
         {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
+        {activePluginTab !== undefined ? (
+          <section aria-label={activePluginTab.fill.title ?? activePluginTab.id} className="flex flex-col gap-3">
+            <UiFill fill={activePluginTab.fill} where={`${TEAMMATES_KIT}.panelTabs`} props={panelTabProps} />
+          </section>
+        ) : null}
       </div>
     </aside>
   );
