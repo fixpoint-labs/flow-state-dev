@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D3, which agent a task runs on when nobody chose one. Chosen: the first ready agent in a fixed order. Instead of: always Cursor. It comes down to the first row: someone signed in to one other agent gets the task run on it, where always-Cursor refuses and tells them to log in to Cursor. The price is the second row: the agent can change when a sign-in changes. The third row is a tie: a chosen agent that is not ready is never swapped either way. Locks in: the order Cursor, Claude Code, Codex. Flips if: every task&#x27;s account must be explicit."
+<svg viewBox="0 0 940 420" role="img" aria-label="D3, which agent a task runs on when nobody chose one. Chosen: none; the first unchosen task asks once and names the ready agents. Instead of: the first ready agent, with no question. It comes down to the first row: an account nobody chose for this app is never used, where first-ready uses it silently and a prompt-injected request could spend it. The price is the second row: someone signed in to one other agent picks it once before the task runs, where first-ready runs it at once. The third row is a tie: a chosen agent that is not ready is never swapped either way. Locks in: no implicit coding agent in Teammates. Flips if: people find the one question a chore."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -40,33 +40,33 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">First ready, in a fixed order</text>
+    <text class="t-h c-code" x="228" y="112">None: ask once, naming the ready agents</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Always Cursor</text>
+    <text class="t-h c-lost" x="592" y="112">The first ready agent, unasked</text>
   </g>
   <g id="row-decides">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">SIGNED IN TO</text>
-    <text class="t-lbl" x="32" y="169">ONE OTHER AGENT</text>
+    <text class="t-lbl" x="32" y="156">ACCOUNT</text>
+    <text class="t-lbl" x="32" y="169">NOBODY CHOSE</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">The task runs</text>
-    <text class="t-s" x="248" y="179">on the agent they have</text>
+    <text class="t-b" x="248" y="161">Never used</text>
+    <text class="t-s" x="248" y="179">the person picks it once</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Refused</text>
-    <text class="t-s" x="612" y="179">told to log in to Cursor</text>
+    <text class="t-b" x="612" y="161">Used silently</text>
+    <text class="t-s" x="612" y="179">an injected ask can spend it</text>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="222">PREDICTABLE</text>
-    <text class="t-lbl" x="32" y="235">AGENT</text>
+    <text class="t-lbl" x="32" y="222">SIGNED IN TO</text>
+    <text class="t-lbl" x="32" y="235">ONE OTHER AGENT</text>
     <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">Can change</text>
-    <text class="t-s" x="248" y="241">when a sign-in changes</text>
+    <text class="t-b" x="248" y="223">Runs after one pick</text>
+    <text class="t-s" x="248" y="241">the question names it</text>
     <text class="mark plus" x="592" y="224">+</text>
-    <text class="t-b" x="612" y="223">Always the same</text>
-    <text class="t-s" x="612" y="241">whatever is signed in</text>
+    <text class="t-b" x="612" y="223">Runs at once</text>
+    <text class="t-s" x="612" y="241">no question</text>
     <line class="row" x1="16" y1="256" x2="924" y2="256"/>
   </g>
   <g id="row-3">
@@ -83,13 +83,13 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">The order Cursor, Claude Code, Codex</text>
-    <text class="t-s" x="32" y="389">the kit&#x27;s defaultHarness accepts an order</text>
+    <text class="t-b" x="32" y="371">No implicit coding agent in Teammates</text>
+    <text class="t-s" x="32" y="389">the Cursor default is gone; a pick or a setting names one</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="351">FLIPS IF</text>
-    <text class="t-b" x="494" y="371">Every task&#x27;s account must be explicit</text>
-    <text class="t-s" x="494" y="389">then no default, and the first task asks</text>
+    <text class="t-b" x="494" y="371">People find the one question a chore</text>
+    <text class="t-s" x="494" y="389">then run on the only ready agent</text>
   </g>
 </svg>
