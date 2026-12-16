@@ -244,9 +244,9 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["steer-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["steer-board"];
       if ((await tasks.getTask(TASK_ID)) === undefined) {
         await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 3 });
       }
@@ -258,7 +258,7 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-write",
     inputSchema: z.object({ message: z.string() }),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -273,7 +273,7 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-cancel",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -289,9 +289,9 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-follow-up",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["steer-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["steer-board"];
       await tasks.createTask({ id: FOLLOW_UP_ID, goal: "the follow-up", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", followUpOf: TASK_ID, held: true });
       return { id: FOLLOW_UP_ID };
     },
@@ -301,7 +301,7 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-release-follow-up",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -324,14 +324,14 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
   // The coding flow's own door: a line in the run's session.
   const message = harnessSessionDoor({
     name: "steer-host",
-    uses: [board.capability],
+    uses: [board.mixin],
     harness: stubHarness(options.script, seen, started),
     board: doorBoard,
   });
   // The door's talk half on its own, as a coder runs it for a message (FIX-2160).
   const talk = harnessTalkTurn({
     name: "steer-host-talk",
-    uses: [board.capability],
+    uses: [board.mixin],
     harness: stubHarness(options.script, seen, started),
     board: doorBoard,
   });

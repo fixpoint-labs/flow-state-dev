@@ -4,7 +4,7 @@
  * Per-server connection errors are isolated so one failed server does not
  * prevent others from loading.
  *
- * FSD's one MCP client: a generator's tools (`createMcpCapability`) and the
+ * FSD's one MCP client: a generator's tools (`createMcpMixin`) and the
  * tools relayed to a coding run (`callTool` + the catalog's `jsonSchema`)
  * both go through it.
  */
@@ -44,7 +44,7 @@ const passthroughSchema = z.record(z.unknown());
  *   1. `inputSchema` is overridden with the MCP tool's native AI-SDK
  *      `jsonSchema()` wrapper (when provided) so the AI SDK can consume it
  *      directly without our passthrough Zod schema being in the way.
- *   2. The `MCP_TOOL_META` symbol-keyed marker is attached so capability-level
+ *   2. The `MCP_TOOL_META` symbol-keyed marker is attached so mixin-level
  *      filters can identify MCP-origin tools without parsing tool names.
  *      This marker is invisible to the rest of the framework.
  *

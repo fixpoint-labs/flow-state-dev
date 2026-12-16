@@ -1,6 +1,6 @@
 /**
  * Shared user-scoped storage for the Decision Log: declared on both the
- * workforce capability (so workers can call tools against it) and the
+ * workforce mixin (so workers can call tools against it) and the
  * `decision-log` flow (so custom UI slots read and mutate the exact same
  * SQLite-backed resource with live view updates).
  */
@@ -17,7 +17,7 @@ import {
   type DecisionStatus,
 } from "./schema";
 
-/** Resource accessor key shared across the capability and the plugin flow. */
+/** Resource accessor key shared across the mixin and the plugin flow. */
 export const DECISION_LOG_RESOURCE = "decisionLog";
 
 /** User-scoped, cross-flow resource so worker turns and UI sheets share one ledger. */
@@ -28,7 +28,7 @@ export const decisionLogResource = defineResource({
   default: EMPTY_DECISION_LOG,
 });
 
-/** Resource map declared on every block/capability that touches the ledger. */
+/** Resource map declared on every block/mixin that touches the ledger. */
 export const decisionLogResources = {
   [DECISION_LOG_RESOURCE]: decisionLogResource,
 } as const;

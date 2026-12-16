@@ -63,7 +63,7 @@ blocks, so the rule and this heading are what carry the fold.
 Named contracts the agent should look for or modify. Use FSD vocabulary:
 
 - `<TypeName>` / `<ZodSchema>` — what needs to change and why
-- `<blockName>` / `<generatorName>` / `<patternName>` / `<capabilityName>`
+- `<blockName>` / `<generatorName>` / `<patternName>` / `<mixinName>`
    — the behavioral contract
 - Item types emitted (`message`, `block_output`, `state_change`, etc.)
 - State scopes touched (request / session / user / org) and which
@@ -161,16 +161,16 @@ item. No item is delivered twice; no item is silently skipped.
 ```markdown
 ## What we're solving
 
-Capability authors currently have no way to declare a single named
+Mixin authors currently have no way to declare a single named
 context formatter that applies the same prefix to every emitted context
 slot. They end up duplicating the prefix in each formatter, which drifts
-across versions of the capability.
+across versions of the mixin.
 
 ## Desired behavior
 
-`defineCapability` accepts an optional top-level `contextPrefix` string.
-When present, every context entry produced by the capability is prefixed
-with that string at emission time. Existing capabilities without
+`defineMixin` accepts an optional top-level `contextPrefix` string.
+When present, every context entry produced by the mixin is prefixed
+with that string at emission time. Existing mixins without
 `contextPrefix` behave unchanged.
 
 ---
@@ -179,20 +179,20 @@ with that string at emission time. Existing capabilities without
 
 ## Key surfaces
 
-- `defineCapability` in `@flow-state-dev/core` — accept the new option
-- `DefinedCapability` type — surface the new option in its public type
+- `defineMixin` in `@flow-state-dev/core` — accept the new option
+- `DefinedMixin` type — surface the new option in its public type
 - Context formatter resolution path — apply the prefix at the assembly
   point so existing formatters don't need to know about it
-- Architecture doc: `docs/architecture/capabilities.md`
+- Architecture doc: `docs/architecture/mixins.md`
 
 ## Acceptance criteria
 
-- [ ] `defineCapability({ contextPrefix: "[Workspace] ", ... })` prefixes
+- [ ] `defineMixin({ contextPrefix: "[Workspace] ", ... })` prefixes
       every context slot with `[Workspace] `
-- [ ] Capabilities without `contextPrefix` are byte-identical to before
+- [ ] Mixins without `contextPrefix` are byte-identical to before
 - [ ] Vitest spec next to the source covers both cases
 - [ ] Changeset describes the new option, ending
-      `Docs: packages/core/README.md, apps/docs/docs/capabilities/<page>.md`
+      `Docs: packages/core/README.md, apps/docs/docs/mixins/<page>.md`
 - [ ] `pnpm --filter @flow-state-dev/core typecheck && pnpm --filter @flow-state-dev/core test` passes
 
 ## Out of scope
@@ -202,7 +202,7 @@ with that string at emission time. Existing capabilities without
 
 ## Context
 
-- Architecture: `docs/architecture/capabilities.md`
+- Architecture: `docs/architecture/mixins.md`
 - Best practices: BP-007 (doc-comment exports), BP-016 (no impact —
   contextPrefix isn't on a generator output schema)
 ```
@@ -215,4 +215,4 @@ with that string at emission time. Existing capabilities without
 
 ## Why no file paths?
 
-The original brief might be acted on days or weeks after it was written. By then, files may have moved as part of unrelated refactors. Naming a *type*, *block*, or *capability* survives those refactors; naming a *path* does not. The architecture doc named in "Context" is the durable anchor — it's renamed only when the contract changes, in which case the brief is stale anyway.
+The original brief might be acted on days or weeks after it was written. By then, files may have moved as part of unrelated refactors. Naming a *type*, *block*, or *mixin* survives those refactors; naming a *path* does not. The architecture doc named in "Context" is the durable anchor — it's renamed only when the contract changes, in which case the brief is stale anyway.

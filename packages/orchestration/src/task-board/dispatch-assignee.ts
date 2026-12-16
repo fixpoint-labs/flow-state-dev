@@ -19,7 +19,7 @@
  * session serialises its rows: `defineFlow` defaults such an entry to `queue` concurrency.
  */
 import { type DispatchHandle } from "@flow-state-dev/core";
-import { getBaseCapability } from "@flow-state-dev/core/capability";
+import { getBaseMixin } from "@flow-state-dev/core/mixin";
 import type { BlockDefinition, DispatchAddress, TaskDispatchInput } from "@flow-state-dev/core/types";
 import type { TaskWorker } from "../tasks";
 import type { TaskWorkerInput, TaskWorkerRegistry } from "../tasks/workers/types";
@@ -167,17 +167,17 @@ export function resolveWorkerSlots(config: {
  */
 function authoredSessionStateSchema(
   block: TaskWorker
-): { schema: unknown; capability?: string } | undefined {
+): { schema: unknown; mixin?: string } | undefined {
   const config = block.config as
-    | { sessionStateSchema?: unknown; __resolvedCapabilities?: unknown[] }
+    | { sessionStateSchema?: unknown; __resolvedMixins?: unknown[] }
     | undefined;
   if (config?.sessionStateSchema !== undefined) return { schema: config.sessionStateSchema };
-  // A capability's top-level schema applies whenever it is used (a preset's is conditional, so not
+  // A mixin's top-level schema applies whenever it is used (a preset's is conditional, so not
   // walked).
-  for (const ref of config?.__resolvedCapabilities ?? []) {
-    const base = getBaseCapability(ref as Parameters<typeof getBaseCapability>[0]);
+  for (const ref of config?.__resolvedMixins ?? []) {
+    const base = getBaseMixin(ref as Parameters<typeof getBaseMixin>[0]);
     if (base.sessionStateSchema !== undefined) {
-      return { schema: base.sessionStateSchema, capability: base.name };
+      return { schema: base.sessionStateSchema, mixin: base.name };
     }
   }
   return undefined;
@@ -189,7 +189,7 @@ function authoredSessionStateSchema(
  */
 function nestedSessionStateSchema(
   root: TaskWorker
-): { block: { name: string }; schema: unknown; capability?: string } | undefined {
+): { block: { name: string }; schema: unknown; mixin?: string } | undefined {
   const seen = new Set<unknown>();
   const queue: unknown[] = [root];
   while (queue.length > 0) {
@@ -277,8 +277,8 @@ export function assertDispatchEntrySupported(options: {
   const authored = nestedSessionStateSchema(block);
   if (authored === undefined) return;
   const via =
-    authored.capability !== undefined
-      ? `, via capability "${authored.capability}"`
+    authored.mixin !== undefined
+      ? `, via mixin "${authored.mixin}"`
       : "";
   const where =
     authored.block.name === block.name

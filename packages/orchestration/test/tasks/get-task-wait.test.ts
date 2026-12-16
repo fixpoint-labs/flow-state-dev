@@ -4,7 +4,7 @@
  * the read, which returns the task once it ends or as it stands at the
  * deadline. `createTask` never waits (FIX-2083).
  *
- * The waiting request is a generator holding the task tools capability over a
+ * The waiting request is a generator holding the task tools mixin over a
  * durable board, the shape a coordinator's turn has. "The colleague" is a
  * later request in the same session that claims and settles the row, and the
  * board touch is a request that calls `payOwedResumes`: in Workforce the board
@@ -15,7 +15,7 @@ import { defineFlow, generator, handler, sequencer } from "@flow-state-dev/core"
 import type { BlockContext, FlowInstance, GeneratorModelCallOptions } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { z } from "zod";
-import { createTaskToolsCapability } from "../../src";
+import { createTaskToolsMixin } from "../../src";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -41,7 +41,7 @@ const roster = { has: (name: string) => name === "researcher", describe: () => "
 /** The waiting flow: `run` is a turn holding the task tools; `settle`, `touch` and `list` as in the wait fixture. */
 function toolFlow(model: ReturnType<typeof stepModel>["model"], resumesWaits = true, claim?: TaskClaimTicket): FlowInstance {
   // This flow's `touch` action is its waker, so the board resumes waits.
-  const tools = createTaskToolsCapability(boardOf, roster, { resumesWaits, dispatches: true });
+  const tools = createTaskToolsMixin(boardOf, roster, { resumesWaits, dispatches: true });
   const settle = handler({
     name: "settle",
     inputSchema: z.object({ output: z.any() }),

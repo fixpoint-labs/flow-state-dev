@@ -11,7 +11,7 @@ history choice and the model's read to this issue. Three calls are this issue's.
 
 ```mermaid
 flowchart TD
-  I["FIX-2636"] --> D2["D2 · with the capability, a document goes in full only on its turn"]
+  I["FIX-2636"] --> D2["D2 · with the mixin, a document goes in full only on its turn"]
   D2 -.->|"rejected · up to five documents billed on every call"| X2["keep the five-document window"]
   I --> D1["D1 · the read goes through to the blob store"]
   D1 -.->|"rejected · a second copy of up to 200 KB per file"| X1["the entry holds the text"]
@@ -22,13 +22,13 @@ flowchart TD
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 <a name="d2"></a>
-## D2 · With the capability, an earlier document goes in full only on the turn it was sent or read; without it, FIX-2517 D1 holds
+## D2 · With the mixin, an earlier document goes in full only on the turn it was sent or read; without it, FIX-2517 D1 holds
 
 | | |
 |---|---|
 | **Instead of** | Keeping FIX-2517 D1's window (newest 5 documents re-sent each call) with the read tool added beside it |
-| **Because** | The issue's second outcome: five 50k-token documents ride every call. Once the model can read on request, re-sending is the cost with nothing left to buy. A flow with no read tool keeps the window, because naming a file it can't read would take away what FIX-2517 D1 gave (tenet 2: the capability, not a flag, switches the rule) |
-| **Locks in** | One `ItemQuery` key, `earlierDocuments`, `"window"` or `"named"` (default `"window"`, FIX-2517 D1's rule; the capability's `history` preset sets `"named"`). An earlier turn's document becomes one line naming it and its id, and pointing at `readAttachment`. A document read in a turn is resolved in full for that turn's tool loop and named after it. Images keep the window either way |
+| **Because** | The issue's second outcome: five 50k-token documents ride every call. Once the model can read on request, re-sending is the cost with nothing left to buy. A flow with no read tool keeps the window, because naming a file it can't read would take away what FIX-2517 D1 gave (tenet 2: the mixin, not a flag, switches the rule) |
+| **Locks in** | One `ItemQuery` key, `earlierDocuments`, `"window"` or `"named"` (default `"window"`, FIX-2517 D1's rule; the mixin's `history` preset sets `"named"`). An earlier turn's document becomes one line naming it and its id, and pointing at `readAttachment`. A document read in a turn is resolved in full for that turn's tool loop and named after it. Images keep the window either way |
 
 ![D2: in full only on its turn, chosen, beside keeping the five-document window. Decides it: what a long chat pays per call. Price: a follow-up question about the same document costs a tool call and its text again. Locks in an ItemQuery key; flips if most follow-ups re-ask about the last document](figures/d2-history-rule.svg)
 
@@ -71,11 +71,11 @@ because the name gave no hint.
 
 ## Decided, not asked
 
-- **The capability's three parts.** The `readAttachment` tool, a context entry listing the
+- **The mixin's three parts.** The `readAttachment` tool, a context entry listing the
   session's files from FIX-2634's list (name, type, id, turn; newest first, capped, with a count
   of the rest and a line saying an older one is read by name), and the `history` preset. It declares the `attachments` collection, so it
   installs it; `recordAttachments` stays the one writer. Same two-halves shape as
-  `historySummary` (a capability and a step).
+  `historySummary` (a mixin and a step).
 - **The read is scoped by the resolver, not the list.** The tool takes the id from the line or
   the list, or a name matched within the session's list, and reads through the request's seam, bound to the session and the person (ER-3). A
   file not this conversation's answers "not in this conversation"; the id is never a key
@@ -134,7 +134,7 @@ sub-agent: this worker has no sub-agent dispatch. Weigh it as such.
 
 ## How it got here
 
-- **Draft (Nov 11)** — the model reads an earlier document through the one resolver; a capability
+- **Draft (Nov 11)** — the model reads an earlier document through the one resolver; a mixin
   installs the tool, the file list in context and a narrower history rule; text stays in the
   blob store; no summaries. Built on FIX-2517's history build, FIX-2520's stored PDF text,
   FIX-2519's reader seam and FIX-2634's list.

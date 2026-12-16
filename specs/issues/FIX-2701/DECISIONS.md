@@ -46,7 +46,7 @@ Catalog and Build, which hold their first two pages for the same read, skip that
   "What it won't do" sections.
 - **Pass 6 rows go to FIX-2699** through each page's record until the R-page is on `main`, then
   straight onto the R-page (the epic's amended *Who owns what*).
-- **C-11 and C-12 each say when to pick the other**, the epic analysis's note: a capability adds
+- **C-11 and C-12 each say when to pick the other**, the epic analysis's note: a mixin adds
   tools and context to blocks; a kit adds flows, folders and slots to an app.
 - **Kit snippets are written against FIX-2627's approved spec** and reconciled at FIX-2705
   (ER-8). Codex and Cursor are fills of the harnesses slot, as FIX-2627 decided.
@@ -64,7 +64,7 @@ Catalog and Build, which hold their first two pages for the same read, skip that
 2026-11-12 · watermark 2026-11-12 · run over the whole spec set by the epic agent. For this
 spec: **right approach, with one change folded:** a draft card sending C-12 through
 `concept-doc` unconditionally conflicted with ER-9 (a concept doc lives in `docs/internal/`) and
-with the sitemap's conditional rule; it became a decided line. The capability-or-kit note from
+with the sitemap's conditional rule; it became a decided line. The mixin-or-kit note from
 the epic's analysis is carried. Nothing open.
 
 ## How it got here

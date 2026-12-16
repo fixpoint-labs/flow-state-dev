@@ -22,7 +22,7 @@
 
 export { createBashTool } from "./create-bash-tool";
 export { createBashBlocks, releaseBashSandbox } from "./blocks";
-export { createBashCapability } from "./capability";
+export { createBashMixin } from "./mixin";
 export { BASH_ACCESS, bashAccessRefusal } from "./access";
 // `hashContent` is the projection's, re-exported so the bash module keeps a
 // single implementation rather than a second copy of the same digest.
@@ -49,4 +49,4 @@ export type {
   BashToolkit,
 } from "./types";
 export type { CreateBashBlocksOptions, BashCollectionSpec } from "./blocks";
-export type { CreateBashCapabilityOptions } from "./capability";
+export type { CreateBashMixinOptions } from "./mixin";

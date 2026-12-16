@@ -1,10 +1,10 @@
 /**
- * `projectSourceCapability`: a worker reads the project its session works in,
+ * `projectSourceMixin`: a worker reads the project its session works in,
  * without a coding run.
  *
  * Three tools, `globProjectSource`, `readProjectSource` and
  * `grepProjectSource`, in one preset, `read`, which a worker picks in its own
- * file (`capabilities: { projectSource: [read] }`). Each tool asks the
+ * file (`mixins: { projectSource: [read] }`). Each tool asks the
  * workspace host's own run source for the session's project (for an app that
  * runs coding on projects, `projectWorkspace()`), then the host's read view
  * (`WorkspaceHost.readSource`) for the files. So the lookup, the membership
@@ -18,7 +18,7 @@
  * a change to a project's files is a coding run's job.
  */
 
-import { defineCapability, handler, type CapabilityRef } from "@flow-state-dev/core";
+import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import {
   SOURCE_READ_LIMITS,
@@ -28,13 +28,13 @@ import {
   type WorkspaceHost
 } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { projectWorkspaceCapability } from "./project-workspace";
+import { projectWorkspaceMixin } from "./project-workspace";
 
-/** The capability's name, as a worker's file names it under `capabilities:`. */
-export const PROJECT_SOURCE_CAPABILITY = "projectSource";
+/** The mixin's name, as a worker's file names it under `mixins:`. */
+export const PROJECT_SOURCE_MIXIN = "projectSource";
 
-/** Options for {@link projectSourceCapability}. */
-export interface ProjectSourceCapabilityOptions {
+/** Options for {@link projectSourceMixin}. */
+export interface ProjectSourceMixinOptions {
   /**
    * The workspace host the app's coding runs use, built with
    * `source: projectWorkspace()`. It must have a read view (`readSource`).
@@ -138,17 +138,17 @@ interface SourceReadWording {
   readonly what: string;
   /** Where a path starts: "the project's root". */
   readonly root: string;
-  /** Capabilities each tool uses: the collections its run source reads. */
-  readonly uses: readonly CapabilityRef[];
+  /** Mixins each tool uses: the collections its run source reads. */
+  readonly uses: readonly MixinRef[];
 }
 
-/** The project's wording: the tools `projectSourceCapability` offers. */
+/** The project's wording: the tools `projectSourceMixin` offers. */
 const PROJECT_WORDING: SourceReadWording = {
   names: { glob: "globProjectSource", read: "readProjectSource", grep: "grepProjectSource" },
   what: "the project this session works in",
   root: "the project's root",
   // The run source reads these, as the tool's own.
-  uses: [projectWorkspaceCapability],
+  uses: [projectWorkspaceMixin],
 };
 
 /**
@@ -223,9 +223,9 @@ export function sourceReadTools(workspace: WorkspaceHost, wording: SourceReadWor
 
 /**
  * The three read tools over `workspace`, for the session's project. An app
- * installs them through the capability, or, for workers that write a
+ * installs them through the mixin, or, for workers that write a
  * `tools:` line, puts them in its worker flow's catalog and `uses`
- * {@link projectWorkspaceCapability}, whose collections they read.
+ * {@link projectWorkspaceMixin}, whose collections they read.
  */
 export function projectSourceTools(workspace: WorkspaceHost) {
   const tools = sourceReadTools(workspace, PROJECT_WORDING);
@@ -233,37 +233,37 @@ export function projectSourceTools(workspace: WorkspaceHost) {
 }
 
 /**
- * The capability a worker flow installs so its workers can read their
+ * The mixin a worker flow installs so its workers can read their
  * session's project.
  *
  * Its one preset, `read`, is off until a worker's own file names it:
  *
  * ```yaml
- * capabilities:
+ * mixins:
  *   projectSource: [read]
  * ```
  *
- * It carries {@link projectWorkspaceCapability}, whose collections the run
+ * It carries {@link projectWorkspaceMixin}, whose collections the run
  * source reads.
  *
  * @param options `workspace`: the host the app's coding runs use.
  * @throws When the host has no read view (`readSource`).
  * @example
  *   const workspace = localWorkspaceHost({ root, remotes: { allow: ["github.com"] }, source: projectWorkspace() });
- *   defineAgentWorkerFlow({ installation, model, uses: [projectSourceCapability({ workspace })] });
+ *   defineAgentWorkerFlow({ installation, model, uses: [projectSourceMixin({ workspace })] });
  */
-export function projectSourceCapability(options: ProjectSourceCapabilityOptions) {
+export function projectSourceMixin(options: ProjectSourceMixinOptions) {
   const { workspace } = options;
   if (typeof workspace.readSource !== "function") {
     throw new Error(
-      "projectSourceCapability: the workspace host has no read view (`readSource`), so its workers would have no way to " +
+      "projectSourceMixin: the workspace host has no read view (`readSource`), so its workers would have no way to " +
         "read a project. Pass a host that has one, such as `localWorkspaceHost`."
     );
   }
   const tools = projectSourceTools(workspace);
-  return defineCapability({
-    name: PROJECT_SOURCE_CAPABILITY,
-    uses: [projectWorkspaceCapability],
+  return defineMixin({
+    name: PROJECT_SOURCE_MIXIN,
+    uses: [projectWorkspaceMixin],
     presets: {
       read: { tools: [tools.globProjectSource, tools.readProjectSource, tools.grepProjectSource] },
       default: []

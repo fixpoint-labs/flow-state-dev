@@ -1,12 +1,12 @@
 /**
  * Artifacts concern — public surface.
  *
- * Artifacts is a capability (`artifactsCapability`) with a small concern behind
+ * Artifacts is a mixin (`artifactsMixin`) with a small concern behind
  * it: a session resource, read/write tools, an inventory context formatter, and
  * the `saveArtifact` action (`updateArtifact`). Consumers import from here, not
  * the individual modules.
  */
-export { artifactsCapability } from "./capability";
+export { artifactsMixin } from "./mixin";
 export {
   artifactStateSchema,
   artifactsCollection,

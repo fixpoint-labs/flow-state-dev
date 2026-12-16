@@ -37,8 +37,8 @@ describe("validateTagName", () => {
   });
 
   it("includes the source in the error message when provided", () => {
-    expect(() => validateTagName("tool-use", "capability:my-cap")).toThrow(
-      /capability:my-cap/
+    expect(() => validateTagName("tool-use", "mixin:my-cap")).toThrow(
+      /mixin:my-cap/
     );
   });
 

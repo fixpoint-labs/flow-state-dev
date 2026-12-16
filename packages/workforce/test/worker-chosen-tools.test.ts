@@ -1,5 +1,5 @@
 /**
- * What a worker with no `tools:` line can call: the tools of the capability
+ * What a worker with no `tools:` line can call: the tools of the mixin
  * presets its own file picked. A written `tools:` line stays the whole grant.
  *
  * Graded on the tool list the MODEL was offered, read off a recording model
@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, handler } from "@flow-state-dev/core";
+import { defineMixin, handler } from "@flow-state-dev/core";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { executeBlock } from "@flow-state-dev/engine";
@@ -45,8 +45,8 @@ const ping = tool("ping");
 const dial = tool("dial");
 const scan = tool("scan");
 
-/** A capability whose one tool-bearing preset is ON by default for the worker flow. */
-const radar = defineCapability({
+/** A mixin whose one tool-bearing preset is ON by default for the worker flow. */
+const radar = defineMixin({
   name: "radar",
   presets: {
     sweep: { context: ["SWEEP-7731"], tools: [scan] },
@@ -56,7 +56,7 @@ const radar = defineCapability({
 });
 
 /** A preset whose tools are a function, resolved per turn rather than listed. */
-const phone = defineCapability({
+const phone = defineMixin({
   name: "phone",
   presets: {
     line: { context: ["LINE-3380"], tools: () => [dial] },
@@ -65,7 +65,7 @@ const phone = defineCapability({
 });
 
 /** A preset carrying a CONTROL, which no `tools:` line governs. */
-const dispatch = defineCapability({
+const dispatch = defineMixin({
   name: "dispatch",
   presets: {
     radio: { context: ["RADIO-5517"], controlTools: [ping] },
@@ -73,8 +73,8 @@ const dispatch = defineCapability({
   }
 });
 
-/** One tool-bearing preset, off by default: the shape a team's own capability has. */
-const fieldwork = defineCapability({
+/** One tool-bearing preset, off by default: the shape a team's own mixin has. */
+const fieldwork = defineMixin({
   name: "fieldwork",
   presets: {
     survey: { context: ["SURVEY-1902"], tools: [lookup] },
@@ -150,7 +150,7 @@ describe("a worker with no `tools:` line can call what its file picked", () => {
   it("offers a picked preset's tools to a worker that wrote no `tools:` line (BR-4)", async () => {
     const worker = hire(
       [
-        record({ id: "eng.surveyor", declared: { capabilities: { fieldwork: ["survey"] } } }),
+        record({ id: "eng.surveyor", declared: { mixins: { fieldwork: ["survey"] } } }),
         record({ id: "eng.ghost" })
       ],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [fieldwork] }) }
@@ -173,7 +173,7 @@ describe("a written `tools:` line is the whole grant", () => {
       [
         record({
           id: "eng.builder",
-          declared: { tools: ["own-block"], capabilities: { fieldwork: ["survey"] } }
+          declared: { tools: ["own-block"], mixins: { fieldwork: ["survey"] } }
         })
       ],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [fieldwork] }) },
@@ -190,7 +190,7 @@ describe("a written `tools:` line is the whole grant", () => {
       [
         record({
           id: "eng.clerk",
-          declared: { tools: ["ledger"], capabilities: { fieldwork: ["survey"] } }
+          declared: { tools: ["ledger"], mixins: { fieldwork: ["survey"] } }
         })
       ],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [fieldwork], catalog: { ledger } }) }
@@ -201,7 +201,7 @@ describe("a written `tools:` line is the whole grant", () => {
 
   it("gives a worker with `tools: []` no tool, whatever it picked (BR-5)", async () => {
     const worker = hire(
-      [record({ id: "eng.mute", declared: { tools: [], capabilities: { fieldwork: ["survey"] } } })],
+      [record({ id: "eng.mute", declared: { tools: [], mixins: { fieldwork: ["survey"] } } })],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [fieldwork] }) }
     );
 
@@ -212,7 +212,7 @@ describe("a written `tools:` line is the whole grant", () => {
 describe("only what the worker's own file picked grants", () => {
   it("offers a picked preset's tools when the preset lists them as a function (BR-6)", async () => {
     const worker = hire(
-      [record({ id: "eng.caller", declared: { capabilities: { phone: ["line"] } } })],
+      [record({ id: "eng.caller", declared: { mixins: { phone: ["line"] } } })],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [phone] }) }
     );
 
@@ -220,11 +220,11 @@ describe("only what the worker's own file picked grants", () => {
   });
 
   // The grant resolves a function-valued preset itself. The framework's own
-  // capability path must not resolve it a second time only to drop the result
+  // mixin path must not resolve it a second time only to drop the result
   // behind the fence: a resolver may be costly or have effects.
   it("resolves a function-valued picked preset once per tool resolution", async () => {
     let resolved = 0;
-    const counted = defineCapability({
+    const counted = defineMixin({
       name: "counted",
       presets: {
         line: {
@@ -237,7 +237,7 @@ describe("only what the worker's own file picked grants", () => {
       }
     });
     const worker = hire(
-      [record({ id: "eng.counter", declared: { capabilities: { counted: ["line"] } } })],
+      [record({ id: "eng.counter", declared: { mixins: { counted: ["line"] } } })],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [counted] }) }
     );
 
@@ -249,12 +249,12 @@ describe("only what the worker's own file picked grants", () => {
 
   // The worker flow switching a preset on is the app's default, not the worker's
   // choice. A worker that picks nothing from it gains nothing — and neither
-  // does one that picks a DIFFERENT preset of the same capability.
+  // does one that picks a DIFFERENT preset of the same mixin.
   it("offers nothing from a preset the worker flow switches on that the worker did not pick (BR-29)", async () => {
     const worker = hire(
       [
         record({ id: "eng.plain" }),
-        record({ id: "eng.quiet", declared: { capabilities: { radar: ["quiet"] } } })
+        record({ id: "eng.quiet", declared: { mixins: { radar: ["quiet"] } } })
       ],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [radar] }) }
     );
@@ -268,14 +268,14 @@ describe("only what the worker's own file picked grants", () => {
   // so the grant has to read the selection as written.
   it("offers a picked preset's tools even when the worker flow already switches it on (BR-31)", async () => {
     const worker = hire(
-      [record({ id: "eng.watch", declared: { capabilities: { radar: ["sweep"] } } })],
+      [record({ id: "eng.watch", declared: { mixins: { radar: ["sweep"] } } })],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [radar] }) }
     );
 
     expect(await offered(worker("eng.watch"))).toEqual(["scan"]);
   });
 
-  // The off state: a worker flow carrying a tool-bearing capability, a worker that
+  // The off state: a worker flow carrying a tool-bearing mixin, a worker that
   // picks nothing and lists nothing. Exactly what it was offered before.
   it("offers a worker that picks nothing and lists nothing no tool at all (BR-7)", async () => {
     const worker = hire([record({ id: "eng.plain", body: "Plain." })], {
@@ -287,13 +287,13 @@ describe("only what the worker's own file picked grants", () => {
 });
 
 describe("a preset's control is outside the list, with or without a line", () => {
-  // The control rides the capability, not the grant, so it is offered once in
+  // The control rides the mixin, not the grant, so it is offered once in
   // both cases: not added a second time by the grant, not withheld by `[]`.
   it("offers a picked preset's control once, whether the worker wrote no line or `tools: []` (BR-2, BR-5)", async () => {
     const worker = hire(
       [
-        record({ id: "eng.open", declared: { capabilities: { dispatch: ["radio"] } } }),
-        record({ id: "eng.shut", declared: { tools: [], capabilities: { dispatch: ["radio"] } } })
+        record({ id: "eng.open", declared: { mixins: { dispatch: ["radio"] } } }),
+        record({ id: "eng.shut", declared: { tools: [], mixins: { dispatch: ["radio"] } } })
       ],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [dispatch] }) }
     );
@@ -307,8 +307,8 @@ describe("omitted and empty stay apart after the schema", () => {
   it("keeps an omitted `tools:` absent on the hired worker, and a written `[]` as `[]` (V1)", () => {
     const worker = hire(
       [
-        record({ id: "eng.none", declared: { capabilities: { fieldwork: ["survey"] } } }),
-        record({ id: "eng.empty", declared: { tools: [], capabilities: { fieldwork: ["survey"] } } }),
+        record({ id: "eng.none", declared: { mixins: { fieldwork: ["survey"] } } }),
+        record({ id: "eng.empty", declared: { tools: [], mixins: { fieldwork: ["survey"] } } }),
         record({ id: "eng.own", declared: { tools: ["own-block"] } })
       ],
       { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [fieldwork] }) },
@@ -333,7 +333,7 @@ describe("chosen tools that cannot all be granted are refused at the hire", () =
     ["an omitted line", "eng.clash", {}],
     ["a hand-built `tools: undefined`", "eng.unset", { tools: undefined }]
   ])("refuses two picked presets whose tools share a name, naming the tool, for %s (S2)", (_case, id, extra) => {
-    const other = defineCapability({
+    const other = defineMixin({
       name: "archive",
       presets: { shelf: { tools: [tool("lookup")] }, default: [] }
     });
@@ -344,7 +344,7 @@ describe("chosen tools that cannot all be granted are refused at the hire", () =
         [
           record({
             id,
-            declared: { capabilities: { fieldwork: ["survey"], archive: ["shelf"] }, ...extra }
+            declared: { mixins: { fieldwork: ["survey"], archive: ["shelf"] }, ...extra }
           })
         ],
         { workerFlows: { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [fieldwork, other] }) } }
@@ -363,7 +363,7 @@ describe("chosen tools that cannot all be granted are refused at the hire", () =
   // that writes a line is granted exactly that line, so two picked presets
   // sharing a tool name cost it nothing and it hires as it always has (BR-33).
   it("hires a worker that wrote a `tools:` line, whatever its picked presets' tools are named (BR-33)", async () => {
-    const other = defineCapability({
+    const other = defineMixin({
       name: "archive",
       presets: { shelf: { tools: [tool("lookup")] }, default: [] }
     });
@@ -372,7 +372,7 @@ describe("chosen tools that cannot all be granted are refused at the hire", () =
       [
         record({
           id: "eng.clerk",
-          declared: { tools: ["ledger"], capabilities: { fieldwork: ["survey"], archive: ["shelf"] } }
+          declared: { tools: ["ledger"], mixins: { fieldwork: ["survey"], archive: ["shelf"] } }
         })
       ],
       {

@@ -67,7 +67,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   // The filing files the turn's own references, as no copy were kept: must FAIL seam-task-files on `brief` and `kept`.
   "brief-shares-reference": [
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`const init = kept\.files\.length === 0 \? checked\.init : \{ \.\.\.checked\.init, attachments: kept\.files \};`,
       to: "const init = kept.files.length === 0 ? checked.init : { ...checked.init, attachments: [...(ctx.request?.attachments ?? [])] };",
     },

@@ -1,6 +1,6 @@
 /**
  * Schemas and pure helpers for the Decision Log plugin: one shared decision
- * shape read by the capability tools, the plugin's flow views/actions, and the
+ * shape read by the mixin tools, the plugin's flow views/actions, and the
  * browser UI fills.
  */
 import { z } from "zod";

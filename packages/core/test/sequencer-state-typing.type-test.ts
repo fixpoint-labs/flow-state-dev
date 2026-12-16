@@ -116,7 +116,7 @@ sequencer({ name: "do-until-state", inputSchema: z.number(), stateSchema })
   }, addOne);
 
 // ---------- 6. router.execute mounted inside a typed sequencer ----------
-// Verifies that capability/sequencer state typing flows into a child router's
+// Verifies that mixin/sequencer state typing flows into a child router's
 // `ctx.sequencer.state` via Step 3 wiring. Router blocks define their own
 // scope, but when invoked as part of a sequencer chain the parent sequencer's
 // state schema is observable through the surrounding ctx.

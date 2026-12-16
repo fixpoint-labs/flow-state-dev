@@ -60,7 +60,7 @@ Teammates' host, and a harness package:
 - const roster = await readDeclaredRoster(options.tree ?? TEAMMATES_TREE);
 - let flows: Record<string, unknown> = {};
 - const installation = createWorkerInstallation({ standardWorkers: roster.workers, workerFlows: () => flows as never });
-- flows = { [AGENT_FLOW]: { flow: defineAgentWorkerFlow({ installation, model, uses: [mem, earlier, harnessReadinessCapability(readiness)] }) },
+- flows = { [AGENT_FLOW]: { flow: defineAgentWorkerFlow({ installation, model, uses: [mem, earlier, harnessReadinessMixin(readiness)] }) },
 -           [CODER_FLOW]: coderFlow({ harnesses, defaultHarness, ready: readiness.refusal, workspace, checks }) };
 - const readiness = harnessReadiness({ "claude-code": { label, check }, codex: { … }, cursor: { … } });
 - createFlowState({ flows: Object.fromEntries([...hireWorkforce(installation), readinessFlow, context].map(…)) } as never);
@@ -142,7 +142,7 @@ harness ([Decided, not asked](DECISIONS.md#decided-not-asked)).
 | Worker sessions and turns views (workforce) | `createWorkforceClient`'s `listWorkerSessions` and `findWorkerSession`; the lab adapters' turn assembly | **Deferred to FIX-2725** (owner, 2026-11-13): a view can't read a session listing or a session's requests. The client's reads and the lab's turn assembly stay |
 | `@flow-state-dev/workforce/react` | `@flow-state-dev/react/workforce` | **Moves** it, no alias, bound to the roster view |
 | `claudeCode()`, a small kit | `work-collections`, `workspace-collections` | **Composed:** installs them and fills the slot |
-| `sourceReadCapability` (workforce) | `projectSourceCapability` | **Extracted:** its tool body over a `WorkspaceHost`, with no project; `projectSourceCapability` becomes it plus the project resources |
+| `sourceReadMixin` (workforce) | `projectSourceMixin` | **Extracted:** its tool body over a `WorkspaceHost`, with no project; `projectSourceMixin` becomes it plus the project resources |
 | `sessionFields`, one workforce config option | `workProjectId`, which the work-project action writes | **Generalises** it: a session field the app declares, written only on the server |
 
 | The debt | |

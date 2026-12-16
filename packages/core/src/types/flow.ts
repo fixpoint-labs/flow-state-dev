@@ -786,7 +786,7 @@ export type FlowInstance<
   // FIX-688.
   /**
    * Accessor keys declared in the flow's OWN `resources` map passed to
-   * `defineFlow`, captured before block-tree/capability resources
+   * `defineFlow`, captured before block-tree/mixin resources
    * bubble up and merge into `resources`. The block-dispatch prefetch hook uses
    * this to distinguish flow-level declarations (no per-block load trigger)
    * from block-level ones.
@@ -795,7 +795,7 @@ export type FlowInstance<
   /**
    * Internal, read by the engine: the schema each scope's reads fill missing
    * defaults from. The flow's own `stateSchema` merged, at `defineFlow`, with
-   * every scope-state schema its reachable blocks and their capabilities
+   * every scope-state schema its reachable blocks and their mixins
    * declare; a scope nothing declares is absent. Writes still validate against
    * the flow's own `stateSchema`. Absent on an instance not built by
    * `defineFlow`, whose reads fall back to its own `stateSchema`.

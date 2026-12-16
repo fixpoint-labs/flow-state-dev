@@ -143,12 +143,12 @@ function buildScenario() {
   const actor = handler({
     name: `${boardName}-actor`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       // Let the worker run its first (empty) claim and park in the wait, so
       // what follows lands after it took its view of the task set.
       await delay(IDLE_POLL_MS * 20);
-      const tasks: TaskCollectionRef = await ctx.cap[boardName].tasks();
+      const tasks: TaskCollectionRef = await ctx.fns[boardName].tasks();
 
       await tasks.createTask({ id: "parked", goal: "parked", input: { topic: "p" } });
       const claimed = await tasks.claim("external-actor", {
@@ -310,9 +310,9 @@ describe("taskBoard - durable collection resolutions inside one request", () => 
       name: "two-resolutions-probe",
       inputSchema: z.unknown(),
       outputSchema: z.object({ viaA: z.number(), viaB: z.number() }),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) => {
-        const acc = ctx.cap["two-resolutions-board"];
+        const acc = ctx.fns["two-resolutions-board"];
         // Both refs resolve before the add — the shape of a parked worker.
         const refA: TaskCollectionRef = await acc.tasks();
         const refB: TaskCollectionRef = await acc.tasks();

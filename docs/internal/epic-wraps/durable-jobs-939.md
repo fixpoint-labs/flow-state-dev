@@ -130,7 +130,7 @@ are on the public `RequestHost` type and documented in `packages/core/README.md`
 `state-and-scopes.md`, and are assigned nowhere — `createFlowState` says so in a comment, and
 #1177 flagged it as an adjacent trap. Meanwhile `detached-runner.ts` already settles the
 parent row by re-minting the claim ticket from the row its start gate re-read. That is a
-second seam for a served capability, and it goes because it is a **duplicate route**, not
+second seam for a served mixin, and it goes because it is a **duplicate route**, not
 because nothing calls it.
 
 #1246 independently found the same shape one layer down: `sessionResourceScopeId` has zero

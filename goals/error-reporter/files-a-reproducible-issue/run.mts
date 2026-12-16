@@ -9,7 +9,7 @@ import { createModelResolver } from "@flow-state-dev/core";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { deriveWorkerSessionId, ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_SESSION_ID, projectWorkspaceCapability, type ReportResourceState } from "@flow-state-dev/workforce";
+import { deriveWorkerSessionId, ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_SESSION_ID, projectWorkspaceMixin, type ReportResourceState } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import {
   runPatchedGoal,
@@ -319,7 +319,7 @@ async function open(options: {
   mkdirSync(join(SCRATCH, "runs"), { recursive: true });
   const lab = await openLab({
     stores: options.store === "memory" ? inMemoryStores() : sqliteStores({ filename: options.store }),
-    harnesses: [readyHarness(harnessStub({ duringRun: plantedCoderRun, statusOf: plantedCoderStatus, outcomeOf: (run) => (plantedCoderStatus(run) === "errored" ? "failed" : "finished"), finalMessage: "Done.", mcpUses: [projectWorkspaceCapability] }).slot)],
+    harnesses: [readyHarness(harnessStub({ duringRun: plantedCoderRun, statusOf: plantedCoderStatus, outcomeOf: (run) => (plantedCoderStatus(run) === "errored" ? "failed" : "finished"), finalMessage: "Done.", mcpUses: [projectWorkspaceMixin] }).slot)],
     runTimeoutMs: 60_000,
     workspace: { root: join(SCRATCH, "runs"), remotes: { allow: ["file"] } },
     coderWorkerId: CODER,

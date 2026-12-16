@@ -38,9 +38,9 @@ export { workerIdentityPrompt } from "./worker-identity";
 // Reading another conversation without waking it (FIX-2173).
 export {
   CONSULT_SESSION_HISTORY_TOOL,
-  CONSULT_SESSIONS_CAPABILITY,
+  CONSULT_SESSIONS_MIXIN,
   consultSessionHistoryInputSchema,
-  consultSessionsCapability,
+  consultSessionsMixin,
   type ConsultSessionsOptions
 } from "./consult";
 export { sendMessage, type SendOutcome, type SendMessageInput } from "./send-message";

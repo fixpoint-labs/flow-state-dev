@@ -8,11 +8,11 @@ description: What the model calls when the always-on memory view is not enough.
 
 `memory/recall` is a tool the model can call to search memory. Every turn, the model already gets a `<memory>` block in its context; it calls recall when that block isn't enough and it wants a past episode or semantic fact tied to what the user asked.
 
-`mem` below is the memory system you create with `system()`. The tool installs with `mem.capability` by default, and the [memory reference](../../reference/memory.md) covers turning it off. A flow built with `createMemoryCapability` instead of `system()` turns the tool on through that function's `recall` preset, also covered there. A generator that lists its own `tools` does not receive the capability's tools, so add `mem.tool.recall()` to that list; the [capabilities reference](../../reference/capabilities.md) has the rule.
+`mem` below is the memory system you create with `system()`. The tool installs with `mem.mixin` by default, and the [memory reference](../../reference/memory.md) covers turning it off. A flow built with `createMemoryMixin` instead of `system()` turns the tool on through that function's `recall` preset, also covered there. A generator that lists its own `tools` does not receive the mixin's tools, so add `mem.tool.recall()` to that list; the [mixins reference](../../reference/mixins.md) has the rule.
 
 ## When the model searches
 
-A support agent has `uses: [mem.capability]`. A user asks about a detail from a session three weeks ago, and it isn't in the summary at the top of the prompt.
+A support agent has `uses: [mem.mixin]`. A user asks about a detail from a session three weeks ago, and it isn't in the summary at the top of the prompt.
 
 ```ts title="src/flows/support/blocks/support-agent.ts"
 import { generator } from "@flow-state-dev/core";
@@ -25,7 +25,7 @@ export const supportAgent = generator({
   prompt: "You help customers with their orders. Be brief and specific.",
   inputSchema: z.object({ message: z.string() }),
   user: (input) => input.message,
-  uses: [mem.capability],
+  uses: [mem.mixin],
   // Show the reply in the chat and keep it in history.
   itemVisibility: { client: true, history: true },
 });
@@ -67,7 +67,7 @@ The default strategy, `llm-filter`, runs in three steps.
 
 A fact's age does not by itself keep it out. The filter model decides, and it sees each fact's stored confidence. Each result's `score` is its rank rescaled so the top item is 1. It is not a probability.
 
-To use a different strategy, pass a strategy object as `tool: { strategy }` on `system()` or `createMemoryCapability`. The [strategy contract](../../reference/memory.md#custom-strategies) is in the memory reference.
+To use a different strategy, pass a strategy object as `tool: { strategy }` on `system()` or `createMemoryMixin`. The [strategy contract](../../reference/memory.md#custom-strategies) is in the memory reference.
 
 ## When it comes back empty or fails
 
@@ -75,7 +75,7 @@ A new user has no stored episodes or facts. The tool returns no results and make
 
 If the filter's model call fails, say on a rate limit, the tool does not throw into the generator. It returns an ordinary result with an `error` field, and the model reads `Recall failed: <error>`.
 
-With only working memory configured, the tool is installed and describes itself as a memory search, but every call comes back empty. Leave it off with `mem.capability.with({ recall: false })`.
+With only working memory configured, the tool is installed and describes itself as a memory search, but every call comes back empty. Leave it off with `mem.mixin.with({ recall: false })`.
 
 ## Recall or automatic context
 

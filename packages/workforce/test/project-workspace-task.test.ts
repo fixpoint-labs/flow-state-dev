@@ -34,7 +34,7 @@ import {
   defineSessionBoard,
   defineWorkstreamBlocks,
   projectWorkspace,
-  projectWorkspaceCapability,
+  projectWorkspaceMixin,
   type ProjectCheckout,
   workerConfigSchema,
   workstreamOpenedEntry
@@ -91,7 +91,7 @@ function takerFlow(installation: WorkerInstallation, asked: Asked[], source: Run
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
-    uses: [projectWorkspaceCapability],
+    uses: [projectWorkspaceMixin],
     resources: { ...installation.resources },
     execute: async (_input, ctx) => {
       await installation.resolveWorker(ctx, "taker");

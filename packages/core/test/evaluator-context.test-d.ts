@@ -8,12 +8,12 @@
  */
 import { z } from "zod";
 import type { EvaluationModel } from "@flow-state-dev/core";
-import { choice, defineCapability, defineResource, evaluator, handler } from "@flow-state-dev/core";
+import { choice, defineMixin, defineResource, evaluator, handler } from "@flow-state-dev/core";
 
 declare const model: EvaluationModel;
 
 const notes = defineResource({ scope: "session", stateSchema: z.object({ count: z.number() }) });
-const greeter = defineCapability({
+const greeter = defineMixin({
   name: "greeter",
   fns: () => ({ greet: (who: string) => `hi ${who}` }),
 });
@@ -42,7 +42,7 @@ evaluator({
     const count: number = ctx.resources.notes.state.count;
     const lane: string | undefined = ctx.targets.board?.state.lane;
     const region: string = ctx.flow.config.region;
-    const greeting: string = ctx.cap.greeter.greet(tenant);
+    const greeting: string = ctx.fns.greeter.greet(tenant);
     void message;
     void count;
     void lane;
@@ -58,9 +58,9 @@ evaluator({
   },
   state: (input, ctx) => {
     const tenant: string = ctx.session.state.tenant;
-    const greeting: string = ctx.cap.greeter.greet(tenant);
-    // @ts-expect-error the capability's greet takes a string
-    ctx.cap.greeter.greet(42);
+    const greeting: string = ctx.fns.greeter.greet(tenant);
+    // @ts-expect-error the mixin's greet takes a string
+    ctx.fns.greeter.greet(42);
     return `${greeting}: ${input.message}`;
   },
 });

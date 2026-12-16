@@ -69,7 +69,7 @@ The sitemap's two questions are **Q1: What starts the block?** and **Q2: Does th
 
 - A reaction reaches resources through `ctx.resources`, by the name the flow or a block registered them under, as any block does: `rb:105`, `ks:55-64`. [page]
 - **A reaction does not need its own `resources` declaration for the resource it watches, and in a real app should not have one.** The kitchen-sink reaction reads `ctx.resources.artifacts` with no block-level `resources`, and its header says why: declaring it on the block "would form a definition cycle with the collection's own `reactTo` binding": `ks:49-64`. The engine test's mirror handler also declares none and patches the single resource it is bound to: **[test]** `rdt:471-509`. [page: one sentence; this is what a reader hits when they import the collection into its own reaction and get a cycle]
-- The collection reached through `ctx.resources` must be installed by the flow. In `ks` a capability installs it (`ks:51-53`); in the engine test a no-op block that declares it does (`rdt:55-70`). A reaction reading a name nothing installed has nothing to read. [verify] the exact error; keep to "the flow must register the collection". [page]
+- The collection reached through `ctx.resources` must be installed by the flow. In `ks` a mixin installs it (`ks:51-53`); in the engine test a no-op block that declares it does (`rdt:55-70`). A reaction reading a name nothing installed has nothing to read. [verify] the exact error; keep to "the flow must register the collection". [page]
 - `getOptional(key)` returns the ref or `undefined`; `get(key)` rejects when missing; `create` throws when the key exists: `col:332`, `res-page:99`. [ref] (resources page owns these)
 
 ## 4. Does the writer wait? (Q2)
@@ -147,7 +147,7 @@ The page's app is the support desk, flow `support`, as on the other Build pages.
 
 ## 12. Limits and non-claims
 
-- The page does not say a reaction can be bound to a resource defined by a kit or capability you do not own. [verify] not read; the faceted collection owns `contentUpdated` on its collections (section 8), and a task board's resource-backed collection has a comment about `reactTo.stateUpdated` at `packages/orchestration/src/tasks/collection/resource-backed.ts:129`. Keep to your own resources.
+- The page does not say a reaction can be bound to a resource defined by a kit or mixin you do not own. [verify] not read; the faceted collection owns `contentUpdated` on its collections (section 8), and a task board's resource-backed collection has a comment about `reactTo.stateUpdated` at `packages/orchestration/src/tasks/collection/resource-backed.ts:129`. Keep to your own resources.
 - Whether a reaction runs when the mutation is made by a block that is itself inside a `.sideChain()`, a worker, a schedule or a queue job. [verify] not run. The page says "a block in a turn".
 - Concurrency: two simultaneous writers to one key. Each write holds a per-key write lock, released before the reaction runs, so a reaction may patch the key it was called for: `rr:1199-1213`, `rr:1871-1880`, `rr:2118-2133`; **[test]** `rdt:465-509`. Nothing is stated about which of two simultaneous reactions runs first. [ref]
 - Eviction order and `lru`/`oldest`: Resource Collections (`cold:279`). [ref]

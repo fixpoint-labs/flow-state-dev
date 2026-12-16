@@ -338,7 +338,7 @@ The full request execution sequence:
 
 ## The request-host seam
 
-A capability's helper functions are typed against the `BlockContext` that `@flow-state-dev/core` declares, and `core` must not depend on `engine`. Some facilities only the runtime can provide: starting a child request, settling a durable task owned by another session, asking whether dispatched work is still running. Without a declared seam, reaching them means casting the context to a shape TypeScript says it does not have, and nothing warns when that shape stops being true.
+A mixin's helper functions are typed against the `BlockContext` that `@flow-state-dev/core` declares, and `core` must not depend on `engine`. Some facilities only the runtime can provide: starting a child request, settling a durable task owned by another session, asking whether dispatched work is still running. Without a declared seam, reaching them means casting the context to a shape TypeScript says it does not have, and nothing warns when that shape stops being true.
 
 `core` declares the interface (`RequestHost`, on the optional `BlockContext.requestHost` member) and `engine` implements it, so the package graph stays one-way. Read it with `requireRequestHost(ctx)`, which throws by name when absent rather than failing as `undefined is not a function`.
 
@@ -349,7 +349,7 @@ Two rules make the seam safe, and both are structural rather than validated:
 
 Adoption validates the stored record's full identity — flow kind, principal, tenant, org, parent session — before reusing it. The derivation alone is not sufficient, because the seam is not the only writer: the public session-create route lets a caller choose a session id, so a record can be pre-created at the deterministic child key, and `createExecutionContext` validates user/tenant/org bindings but neither flow kind nor parent session. A mismatch is a named refusal, never a silent create.
 
-The member is optional in the *type* so a hand-built test context still type-checks. It is not optional in *deployment*: a process that executes requests without one is a construction failure, `process-only` included — that mode constructs no runner today, so a deployment whose capabilities dispatch must supply the start operation there explicitly.
+The member is optional in the *type* so a hand-built test context still type-checks. It is not optional in *deployment*: a process that executes requests without one is a construction failure, `process-only` included — that mode constructs no runner today, so a deployment whose mixins dispatch must supply the start operation there explicitly.
 
 ### The liveness enablement gate
 

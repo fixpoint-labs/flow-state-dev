@@ -14,7 +14,7 @@
  * `workerTaskEntry`: it takes tasks, so the check can tell the two apart.
  */
 import { describe, expect, it } from "vitest";
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { taskLedgers } from "@flow-state-dev/orchestration/task-board";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
@@ -41,7 +41,7 @@ function boardedFlow(installation: WorkerInstallation, flow: string, door: "othe
           from: taskLedgers({
             name: `${flow}-door`,
             resolve: async () => undefined,
-            uses: [defineCapability({ name: `${flow}-ledger`, resources: {} })]
+            uses: [defineMixin({ name: `${flow}-ledger`, resources: {} })]
           })
         };
   return defineFlow({

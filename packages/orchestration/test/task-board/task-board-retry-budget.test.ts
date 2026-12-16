@@ -145,11 +145,11 @@ describe("retry budget — where the knob comes from", () => {
     });
     const probe = handler({
       name: "rb-probe",
-      uses: [board.capability],
+      uses: [board.mixin],
       inputSchema: z.unknown(),
       outputSchema: z.object({ limit: z.number().nullable() }),
       execute: async (_input, ctx) => {
-        const accessor = (ctx.cap as Record<string, unknown>)[board.capability.name] as {
+        const accessor = (ctx.fns as Record<string, unknown>)[board.mixin.name] as {
           tasks: () => Promise<TaskCollectionRef>;
         };
         const collection = await accessor.tasks();

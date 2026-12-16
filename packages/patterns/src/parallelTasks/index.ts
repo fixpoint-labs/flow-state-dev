@@ -159,9 +159,9 @@ export function parallelTasks<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     activeStatusMessage: "Combining results",
     inputSchema: z.unknown(),
     outputSchema: z.array(z.unknown()),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const completed = await ctx.cap[board.capability.name].listTasks({
+      const completed = await ctx.fns[board.mixin.name].listTasks({
         status: "completed",
       });
       return completed

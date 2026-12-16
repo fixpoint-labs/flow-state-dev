@@ -1,9 +1,9 @@
 /**
- * Memory's write half rides its capability: `system()`'s capability carries a
+ * Memory's write half rides its mixin: `system()`'s mixin carries a
  * default-on `capture` preset that fills `answerCompleted`.
  *
  * Why it matters: an app that lists memory and forgets the capture step gets a
- * memory that stays empty, silently. With capture on the capability, listing
+ * memory that stays empty, silently. With capture on the mixin, listing
  * memory on the block that declares the answer point records each answer, and
  * listing it where nothing declares the point is a build error naming memory
  * and the point, not an empty store.
@@ -11,10 +11,10 @@
 import { createTestContext, mockGenerator, testFlow } from '@flow-state-dev/testing'
 import { defineFlow, generator, handler, sequencer } from '@flow-state-dev/core'
 import { answerCompleted } from '@flow-state-dev/core/internal'
-import { resolveActivePresets } from '@flow-state-dev/core/capability'
+import { resolveActivePresets } from '@flow-state-dev/core/mixin'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { createMemoryCapability, system } from '../src/index.js'
+import { createMemoryMixin, system } from '../src/index.js'
 
 const MODEL = 'openai/gpt-6-luna'
 const active = (ref: Parameters<typeof resolveActivePresets>[0]) => resolveActivePresets(ref).map((p) => p.name)
@@ -59,15 +59,15 @@ async function observerCalls(uses: unknown[]) {
   return { status: result.status, calls: observer.calls.length }
 }
 
-describe("system()'s capability", () => {
-  it('has capture on by default; createMemoryCapability has no capture preset', () => {
-    expect(active(system({ model: MODEL, working: true }).capability)).toContain('capture')
-    expect(active(createMemoryCapability({ model: MODEL, working: true }))).not.toContain('capture')
+describe("system()'s mixin", () => {
+  it('has capture on by default; createMemoryMixin has no capture preset', () => {
+    expect(active(system({ model: MODEL, working: true }).mixin)).toContain('capture')
+    expect(active(createMemoryMixin({ model: MODEL, working: true }))).not.toContain('capture')
   })
 
   it('records each answer through the block that lists it and declares answerCompleted, once', async () => {
     const mem = system({ model: MODEL, working: true })
-    const declaring = mem.capability.with({ digest: false, working: false, recall: false })
+    const declaring = mem.mixin.with({ digest: false, working: false, recall: false })
     const { status, calls } = await observerCalls([declaring])
     expect(status).toBe('completed')
     expect(calls).toBe(1)
@@ -75,22 +75,22 @@ describe("system()'s capability", () => {
 
   it('records nothing with .with({ capture: false })', async () => {
     const mem = system({ model: MODEL, working: true })
-    const off = mem.capability.with({ digest: false, working: false, recall: false, capture: false })
+    const off = mem.mixin.with({ digest: false, working: false, recall: false, capture: false })
     const { calls } = await observerCalls([off])
     expect(calls).toBe(0)
   })
 
   it('is refused as the flow is built on a generator that places no answer point, naming memory and answerCompleted', () => {
     const mem = system({ model: MODEL, working: true })
-    const answer = generator({ name: 'answer', model: MODEL, prompt: 'p', uses: [mem.capability] })
+    const answer = generator({ name: 'answer', model: MODEL, prompt: 'p', uses: [mem.mixin] })
     expect(() =>
       defineFlow({ kind: 'capture-misplaced', actions: { say: { block: answer } } } as any)(),
-    ).toThrow(/capability "memory" \(preset "capture"\).*fills hook "answerCompleted", but "answer" places no "answerCompleted" hook block/)
+    ).toThrow(/mixin "memory" \(preset "capture"\).*fills hook "answerCompleted", but "answer" places no "answerCompleted" hook block/)
   })
 
   it('builds on a generator with .with({ capture: false })', () => {
     const mem = system({ model: MODEL, working: true })
-    const answer = generator({ name: 'answer', model: MODEL, prompt: 'p', uses: [mem.capability.with({ capture: false })] })
+    const answer = generator({ name: 'answer', model: MODEL, prompt: 'p', uses: [mem.mixin.with({ capture: false })] })
     expect(() => defineFlow({ kind: 'capture-off', actions: { say: { block: answer } } } as any)()).not.toThrow()
   })
 })

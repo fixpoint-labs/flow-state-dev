@@ -70,7 +70,7 @@ It comes down to a second user: one shared token hands them the operator's priva
   a shared file would hand polls to the roster. `serve()` ticks both; no host ticks itself.
 - **The token is `GITHUB_TOKEN`, else `gh auth token`, read once at start**, never from a request.
   Missing, a GitHub routine is refused naming the variable.
-- **Coordinator flows take the capability in their agent turn.** `routines: true` stays off:
+- **Coordinator flows take the mixin in their agent turn.** `routines: true` stays off:
   Shift Manager acts through the roster.
 - **ER-7 is graded as built:** a PR closing, or its task failing or cancelled, ends the
   subscription. The epic still lists ER-7 open; its wrap records it.
@@ -90,7 +90,7 @@ It comes down to a second user: one shared token hands them the operator's priva
 
 ## Settled
 
-No POC: the premises are what the children's checks ran (the capability on a worker's turn,
+No POC: the premises are what the children's checks ran (the mixin on a worker's turn,
 FIX-2614; the tick body, FIX-2536). No counted facts beyond those, so no factual-base checker.
 
 ## Analysis

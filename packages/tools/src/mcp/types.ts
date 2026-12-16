@@ -1,10 +1,10 @@
 /**
  * Public & internal types for the MCP integration module.
  *
- * Split from capability.ts so enrichment, context, and filter modules can
+ * Split from mixin.ts so enrichment, context, and filter modules can
  * import types without pulling the factory and its transitive dependencies.
  */
-import type { CapabilityPresetCtx, GeneratorTool } from "@flow-state-dev/core";
+import type { MixinPresetCtx, GeneratorTool } from "@flow-state-dev/core";
 
 // ---------------------------------------------------------------------------
 // Server configuration
@@ -125,23 +125,23 @@ export type CreateMcpManagerOptions = {
 };
 
 // ---------------------------------------------------------------------------
-// Capability
+// Mixin
 // ---------------------------------------------------------------------------
 
 export type FilterTools = (
-  ctx: CapabilityPresetCtx,
+  ctx: MixinPresetCtx,
   tools: GeneratorTool[],
 ) => GeneratorTool[] | Promise<GeneratorTool[]>;
 
 export type EnrichDescriptionsMode = "prefix" | "category" | false;
 
-type CommonCapabilityOptions = {
+type CommonMixinOptions = {
   filterTools?: FilterTools;
   enrichDescriptions?: EnrichDescriptionsMode;
   formatGuidance?: (catalog: MCPCatalog) => string;
 };
 
-export type CreateMcpCapabilityOptions =
-  | ({ servers: MCPServerConfig[]; manager?: never } & CommonCapabilityOptions)
-  | ({ manager: MCPManager; servers?: never } & CommonCapabilityOptions);
+export type CreateMcpMixinOptions =
+  | ({ servers: MCPServerConfig[]; manager?: never } & CommonMixinOptions)
+  | ({ manager: MCPManager; servers?: never } & CommonMixinOptions);
 

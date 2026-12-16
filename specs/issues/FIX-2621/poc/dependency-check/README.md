@@ -76,7 +76,7 @@ recorder as 9–12% *faster* than plain and called that noise. It was this skipp
    real dependency *and* changes what the view does. Between them the two recorders catch every
    dependency here, but neither does alone.
 3. **A child block is unseen by both.** The engine builds each block's `ctx`, so a read reached
-   through a composed step (or any block a capability adds as a step) escapes a recorder on the
+   through a composed step (or any block a mixin adds as a step) escapes a recorder on the
    view's own block.
 4. **All three gaps close in one place: inside the engine's context.** That means the state
    getter, the resource registry, and wherever the engine builds each block's context.

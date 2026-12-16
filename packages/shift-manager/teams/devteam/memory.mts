@@ -3,7 +3,7 @@
  * `agent`. Read-side unless `capture` is set; the turn is told which.
  */
 import type { GeneratorTool } from "@flow-state-dev/core";
-import { defineCapability } from "@flow-state-dev/core";
+import { defineMixin } from "@flow-state-dev/core";
 import { system } from "@flow-state-dev/memory";
 
 /** The recall tool's catalog key, the name a `tools:` line lists. */
@@ -44,9 +44,9 @@ export function coordinatorMemory<T extends AgentTurn>(turn: T, options: { model
     catalog: { ...turn.catalog, [RECALL_TOOL]: mem.tool.recall() as GeneratorTool },
     uses: [
       ...turn.uses,
-      // Listed once: capture rides the capability, off unless asked for.
-      options.capture ? mem.capability : mem.capability.with({ capture: false }),
-      defineCapability({
+      // Listed once: capture rides the mixin, off unless asked for.
+      options.capture ? mem.mixin : mem.mixin.with({ capture: false }),
+      defineMixin({
         name: "memory-capture",
         presets: {
           line: { context: { memoryCapture: options.capture ? CAPTURE_ON : CAPTURE_OFF } },

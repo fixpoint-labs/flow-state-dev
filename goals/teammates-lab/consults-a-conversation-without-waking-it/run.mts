@@ -231,7 +231,7 @@ await runGoal(async (failures, tell) => {
   if (CONTROL === "no-consult") {
     const file = join(tree, "teams/teammates/workers/chief-of-staff/WORKER.md");
     const original = readFileSync(file, "utf8");
-    const stripped = original.replace(/\ncapabilities:\n  consultSessions: \[consult\]\n/, "\n");
+    const stripped = original.replace(/\nmixins:\n  consultSessions: \[consult\]\n/, "\n");
     if (stripped === original) throw new Error("setup: lead's file names no consultSessions preset to drop");
     writeFileSync(file, stripped);
   }

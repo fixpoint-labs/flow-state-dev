@@ -190,7 +190,7 @@ export type SandboxProvider =
        * Usage:
        * ```ts
        * import { Sandbox } from "@vercel/sandbox";
-       * createBashCapability({ provider: { type: "vercel", Sandbox } });
+       * createBashMixin({ provider: { type: "vercel", Sandbox } });
        * ```
        */
       Sandbox: VercelSandboxClassLike;

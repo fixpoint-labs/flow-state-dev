@@ -19,7 +19,7 @@
  * finished task and a coder runs for a message about one: there is
  * one talk path. A message never steers, so the turn refuses an open task.
  */
-import { handler, sequencer, type DefinedCapability } from "@flow-state-dev/core";
+import { handler, sequencer, type DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { harnessModelSchema, type HarnessBlock, type HarnessModel } from "@flow-state-dev/core/harness";
 import {
@@ -109,8 +109,8 @@ export interface HarnessTalkTurnOptions {
   readonly board: (ctx: BlockContext) => Promise<SessionDoorBoard | undefined>;
   /** The harness, as the managers behind the door are given it: talk resumes the coding session with it. */
   readonly harness: HarnessSlot;
-  /** Capabilities the turn's blocks hold, for the board ledgers `board` resolves. */
-  readonly uses?: readonly DefinedCapability[];
+  /** Mixins the turn's blocks hold, for the board ledgers `board` resolves. */
+  readonly uses?: readonly DefinedMixin[];
   /**
    * How long one talk run may take, in ms, which also sizes the hold on the
    * checkout it runs in. Default 10 minutes.

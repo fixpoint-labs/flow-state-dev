@@ -63,10 +63,10 @@ const RESOURCE_MODULES_EXPORT = "resourceModules";
  * How the module map and its worker-scoped entries are typed in the emitted
  * file.
  *
- * The map's own type is what makes a module exporting neither a capability nor
+ * The map's own type is what makes a module exporting neither a mixin nor
  * a resource fail to assign, naming its file. The per-entry one is the refusal
- * for a capability in a single worker's own folder: nothing in the walk can
- * tell a capability from a resource without opening the module, so the type is
+ * for a mixin in a single worker's own folder: nothing in the walk can
+ * tell a mixin from a resource without opening the module, so the type is
  * where that check can happen at all.
  */
 const RESOURCE_MODULE_TYPES = {
@@ -133,16 +133,16 @@ function moduleLocalName(module: DiscoveredResourceModule): string {
  * tree actually has a module at a worker root.
  */
 const WORKER_ROOT_NOTE =
-  `// A worker's own \`resources/\` folder holds resources, not capabilities:\n` +
-  `// every worker on a flow shares that flow's capabilities, so one installed\n` +
+  `// A worker's own \`resources/\` folder holds resources, not mixins:\n` +
+  `// every worker on a flow shares that flow's mixins, so one installed\n` +
   `// from a single worker's folder would change every other worker. Move a\n` +
-  `// capability up to the team's or the organisation's \`resources/\` folder.`;
+  `// mixin up to the team's or the organisation's \`resources/\` folder.`;
 
 /**
  * The `resourceModules` map, keyed by ref.
  *
  * A module in a worker's own folder carries its own narrower `satisfies`, so
- * the compiler refuses a capability written at that root. The flow-wide entries
+ * the compiler refuses a mixin written at that root. The flow-wide entries
  * carry none: the map's own type covers them, and a second annotation per line
  * would be noise in a committed file.
  */

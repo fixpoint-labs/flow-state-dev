@@ -19,7 +19,7 @@ import { generator } from "@flow-state-dev/core";
 import type { BlockManifestSource, FlowInstance } from "@flow-state-dev/core";
 import { executeBlock } from "@flow-state-dev/engine";
 import { createTestContext, runForTest } from "@flow-state-dev/testing";
-import { createWorkforceCapability } from "../src/workforce-capability";
+import { createWorkforceMixin } from "../src/workforce-mixin";
 import { defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { mintWorkers } from "../src/hire";
 import { markVerifiedWorker } from "../src/workers/verified-worker";
@@ -36,9 +36,9 @@ const sourceOf = (domain: BlockManifestSource["domain"]): BlockManifestSource =>
   entries: () => [{ id: `${domain}-one`, kind: domain, purpose: `A ${domain} entry.` }]
 });
 
-/** The capability under test, carrying two of the three domains. */
-function capabilityWithTwoDomains() {
-  return createWorkforceCapability({
+/** The mixin under test, carrying two of the three domains. */
+function mixinWithTwoDomains() {
+  return createWorkforceMixin({
     roster: { workers: [] },
     inventory: {},
     sources: [sourceOf("workers"), sourceOf("skills")]
@@ -68,13 +68,13 @@ function ctxForWorker(discover?: string[], resolved = false): never {
  * Resolve the tools this worker would be offered and run the door, returning the
  * domains it answered with.
  *
- * Goes through `generator({ uses })` rather than calling the capability's
- * resolver directly: the control-tool path is where a capability's tool either
+ * Goes through `generator({ uses })` rather than calling the mixin's
+ * resolver directly: the control-tool path is where a mixin's tool either
  * reaches the model or silently does not, and a test that skipped it would be
  * green for a door nobody could call.
  */
 async function askDoor(
-  capability: ReturnType<typeof capabilityWithTwoDomains>,
+  mixin: ReturnType<typeof mixinWithTwoDomains>,
   discover?: string[],
   input: { domain?: string | null; detail?: "thin" | "full" } = {},
   resolved = false
@@ -83,7 +83,7 @@ async function askDoor(
     name: "answerer",
     model: "openai/gpt-5.4-mini",
     prompt: "p",
-    uses: [capability]
+    uses: [mixin]
   });
   const ctx = ctxForWorker(discover, resolved);
   const tools = await (gen.config as { tools: (i: unknown, c: unknown) => Promise<unknown[]> }).tools(
@@ -108,13 +108,13 @@ async function askDoor(
 
 describe("a worker narrows the discovery door with its own file", () => {
   it("BR-10 · sees every domain its scope carries when its file names none", async () => {
-    const answer = await askDoor(capabilityWithTwoDomains(), undefined);
+    const answer = await askDoor(mixinWithTwoDomains(), undefined);
     expect(answer.domains).toEqual(["workers", "skills"]);
     expect(answer.entries).toEqual(["workers-one", "skills-one"]);
   });
 
   it("BR-9 · sees the domains it named and no others", async () => {
-    const answer = await askDoor(capabilityWithTwoDomains(), ["workers"]);
+    const answer = await askDoor(mixinWithTwoDomains(), ["workers"]);
     expect(answer.domains).toEqual(["workers"]);
     // Absent, not empty-with-a-reason: the withheld domain does not appear at
     // all, so there is nothing for the model to ask about again.
@@ -125,7 +125,7 @@ describe("a worker narrows the discovery door with its own file", () => {
     // `resources` is one of the three pinned names and is NOT in this scope.
     // `workers` is in the same list and IS — so a run that returned nothing at
     // all would be a different failure than the one under test.
-    const answer = await askDoor(capabilityWithTwoDomains(), ["workers", "resources"]);
+    const answer = await askDoor(mixinWithTwoDomains(), ["workers", "resources"]);
     expect(answer.domains).toEqual(["workers"]);
     expect(answer.entries).toEqual(["workers-one"]);
   });
@@ -134,13 +134,13 @@ describe("a worker narrows the discovery door with its own file", () => {
     // The gate is the registry, not the tool's filter (BP-031). The `domain`
     // argument is model-supplied, so this is the call a worker would make to
     // route around its own file.
-    const answer = await askDoor(capabilityWithTwoDomains(), ["workers"], { domain: "skills" });
+    const answer = await askDoor(mixinWithTwoDomains(), ["workers"], { domain: "skills" });
     expect(answer.entries).toEqual([]);
     expect(answer.domains).toEqual(["skills"]);
   });
 
   it("sees nothing at all when its file names an empty list", async () => {
-    const answer = await askDoor(capabilityWithTwoDomains(), []);
+    const answer = await askDoor(mixinWithTwoDomains(), []);
     expect(answer.domains).toEqual([]);
   });
 
@@ -148,13 +148,13 @@ describe("a worker narrows the discovery door with its own file", () => {
     // On `coordinator` the flow's own settings carry no `discover:`; the worker's
     // file is the one the turn resolved. Reading the flow's settings alone left
     // every coordinator seeing every worker, the ones that can't lead included.
-    const answer = await askDoor(capabilityWithTwoDomains(), [], {}, true);
+    const answer = await askDoor(mixinWithTwoDomains(), [], {}, true);
     expect(answer.domains).toEqual([]);
     expect(answer.entries).toEqual([]);
   });
 
   it("BR-4 · names the known domains rather than throwing on a domain that does not exist", async () => {
-    const answer = await askDoor(capabilityWithTwoDomains(), undefined, { domain: "boards" });
+    const answer = await askDoor(mixinWithTwoDomains(), undefined, { domain: "boards" });
     expect(answer.problem).toMatch(/Unknown domain "boards"/);
     expect(answer.problem).toMatch(/workers, skills, resources/);
   });
@@ -168,7 +168,7 @@ describe("the `discover:` worker-file key", () => {
   });
 
   function hire(manifests: WorkerManifest[]) {
-    const flow = defineAgentWorkerFlow({ uses: [capabilityWithTwoDomains()] });
+    const flow = defineAgentWorkerFlow({ uses: [mixinWithTwoDomains()] });
     return mintWorkers(manifests, { workerFlows: { agent: flow as never } });
   }
 
@@ -204,7 +204,7 @@ describe("the `discover:` worker-file key", () => {
    * call the door the worker's generator was actually handed.
    *
    * Every case above tests one half — a door built on a bare generator, or a
-   * hired worker's parsed config. Both can be green while the capability never
+   * hired worker's parsed config. Both can be green while the mixin never
    * reaches the worker's answering generator at all, or reaches it built from
    * the wrong worker's config. The model resolver here is the real seam a
    * provider sits behind, so `options.tools` is the tool list this worker would
@@ -280,7 +280,7 @@ describe("the `discover:` worker-file key", () => {
  * cache is what keeps that from rebuilding a door per step. Keyed on the raw
  * join, two worker flows that narrow to the same domains in different orders are two
  * entries and two identical `discoveryTools` instances held for the life of the
- * capability — the cache still works, it just stops being one door per
+ * mixin — the cache still works, it just stops being one door per
  * narrowing.
  *
  * Graded on identity, because that is the whole claim: a behavioural check
@@ -291,14 +291,14 @@ describe("the `discover:` worker-file key", () => {
 describe("one door per narrowing, however the worker wrote it", () => {
   /** The `discover` tool this worker would be offered, un-run. */
   async function resolveDoor(
-    capability: ReturnType<typeof capabilityWithTwoDomains>,
+    mixin: ReturnType<typeof mixinWithTwoDomains>,
     discover?: string[]
   ): Promise<unknown> {
     const gen = generator({
       name: "answerer",
       model: "openai/gpt-5.4-mini",
       prompt: "p",
-      uses: [capability]
+      uses: [mixin]
     });
     const tools = await (
       gen.config as { tools: (i: unknown, c: unknown) => Promise<unknown[]> }
@@ -309,12 +309,12 @@ describe("one door per narrowing, however the worker wrote it", () => {
   }
 
   it("hands two workers that named the same domains in different orders the same door", async () => {
-    // One capability instance: the cache is per-capability, so two of them
+    // One mixin instance: the cache is per-mixin, so two of them
     // would prove nothing.
-    const capability = capabilityWithTwoDomains();
+    const mixin = mixinWithTwoDomains();
 
-    const written = await resolveDoor(capability, ["workers", "skills"]);
-    const writtenOther = await resolveDoor(capability, ["skills", "workers"]);
+    const written = await resolveDoor(mixin, ["workers", "skills"]);
+    const writtenOther = await resolveDoor(mixin, ["skills", "workers"]);
 
     expect(writtenOther).toBe(written);
   });
@@ -322,10 +322,10 @@ describe("one door per narrowing, however the worker wrote it", () => {
   it("and the shared door answers each of them exactly as its own would", async () => {
     // The sort must normalize the KEY without touching the narrowing: a worker
     // that wrote its list the other way round still sees the same domains.
-    const capability = capabilityWithTwoDomains();
+    const mixin = mixinWithTwoDomains();
 
-    const forward = await askDoor(capability, ["workers", "skills"]);
-    const reversed = await askDoor(capability, ["skills", "workers"]);
+    const forward = await askDoor(mixin, ["workers", "skills"]);
+    const reversed = await askDoor(mixin, ["skills", "workers"]);
 
     expect(reversed).toEqual(forward);
     expect(forward.domains).toEqual(["workers", "skills"]);
@@ -334,10 +334,10 @@ describe("one door per narrowing, however the worker wrote it", () => {
   it("still keeps a differently-narrowed worker on its own door", async () => {
     // The guard against over-normalizing: sorting the key must not collapse
     // two genuinely different sets into one shared door.
-    const capability = capabilityWithTwoDomains();
+    const mixin = mixinWithTwoDomains();
 
-    const pair = await resolveDoor(capability, ["workers", "skills"]);
-    const single = await resolveDoor(capability, ["workers"]);
+    const pair = await resolveDoor(mixin, ["workers", "skills"]);
+    const single = await resolveDoor(mixin, ["workers"]);
 
     expect(single).not.toBe(pair);
   });

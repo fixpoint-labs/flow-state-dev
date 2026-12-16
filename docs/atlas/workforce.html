@@ -268,10 +268,10 @@ td.num { font-family: var(--mono); font-size: 12px; color: var(--ink-3); font-va
 
   <figure>
     <div class="fig-body">
-      <svg viewBox="0 0 940 360" role="img" aria-label="Workforce is the Layer 2 product on Layer 1 substrate. The solid bottom band is Layer 1: five block kinds, flows, sessions, resources, capabilities, task board, skills, dispatcher. Above it, one Workforce product band: roster, teams, seats, mailboxes, thin helpers. Inside that band, two dashed sibling Labs: DevForce software eng and Pentest Lab FIX-1355, both design only. Other teams are the same product for client, personal, or org workforces. No sibling product. Do not supersede thin-pentest as Lab identity.">
+      <svg viewBox="0 0 940 360" role="img" aria-label="Workforce is the Layer 2 product on Layer 1 substrate. The solid bottom band is Layer 1: five block kinds, flows, sessions, resources, mixins, task board, skills, dispatcher. Above it, one Workforce product band: roster, teams, seats, mailboxes, thin helpers. Inside that band, two dashed sibling Labs: DevForce software eng and Pentest Lab FIX-1355, both design only. Other teams are the same product for client, personal, or org workforces. No sibling product. Do not supersede thin-pentest as Lab identity.">
         <rect class="n-code" x="16" y="248" width="908" height="88" rx="5"/>
         <text class="t-lbl f-code" x="34" y="270">LAYER 1 &#8212; SUBSTRATE &#183; EXISTS</text>
-        <text class="t-b" x="34" y="296">five block kinds &#183; flows &#183; sessions &#183; resources &#183; capabilities</text>
+        <text class="t-b" x="34" y="296">five block kinds &#183; flows &#183; sessions &#183; resources &#183; mixins</text>
         <text class="t-s" x="34" y="318">task board &#183; skills &#183; dispatcher() &#183; create_session &#183; no Team / Mailbox / MessageBoard</text>
 
         <path class="ln" d="M470,248 L470,214"/>
@@ -379,7 +379,7 @@ td.num { font-family: var(--mono); font-size: 12px; color: var(--ink-3); font-va
         <text class="t-lbl f-code" x="34" y="298">LAYER 1 &#8212; SUBSTRATE &#183; EXISTS &#183; DO NOT INVENT HERE</text>
         <text class="t-s" x="34" y="322">handler &#183; generator &#183; evaluator &#183; sequencer &#183; router</text>
         <text class="t-s" x="34" y="340">defineFlow / actions / internal / task &#183; session routes (create, list, get)</text>
-        <text class="t-s" x="34" y="358">resources (session / user / org) &#183; flowIsolation &#183; capabilities</text>
+        <text class="t-s" x="34" y="358">resources (session / user / org) &#183; flowIsolation &#183; mixins</text>
         <text class="t-s" x="34" y="376">taskBoard workers: name &#8594; BlockDefinition &#183; dispatcher() &#183; do not invent Agent L1</text>
       </svg>
     </div>
@@ -919,7 +919,7 @@ type Agent = {
   itemVisibility?: ItemVisibility;
   outputSchema?: ZodTypeAny;       <i>// standalone only. workers emit text</i>
   allowedTools?: string[];
-  usesCapabilities?: Array&lt;string | DefinedCapability&gt;;
+  usesMixins?: Array&lt;string | DefinedMixin&gt;;
   usesSkills?: string[];           <i>// RESERVED</i>
   contextMode?: <em>"fork"</em> | <em>"inline"</em>; <i>// only inline honored</i>
 };
@@ -2225,7 +2225,7 @@ const board = <b>taskBoard</b>({
   </div>
 
   <pre class="code"><i>// EXISTS &#8212; defineResourceCollection, core.</i>
-<i>// A team roster = seats. Not createWorkforceCapability (that is a stub).</i>
+<i>// A team roster = seats. Not createWorkforceMixin (that is a stub).</i>
 <i>// The pattern already takes a key. Foundation uses that. Do not collapse to an unkeyed singleton.</i>
 const team = <b>defineResourceCollection</b>({
   pattern: <em>"teams/[teamId]/[seat]"</em>,
@@ -2251,7 +2251,7 @@ const team = <b>defineResourceCollection</b>({
 
 <section id="intake">
   <div class="sec-head"><span class="sec-num">11</span><h2>Team intake</h2></div>
-  <p class="lede">Address-the-team without picking a person. That is a <strong>capability</strong>, not a new flow kind. Every keyed team has a <strong>team intake</strong> seat &#8212; a coordinator or a thin sequencer &#8212; with a static DM. &#8220;Talk to eng&#8221; is that session. Both Labs are meant to use this noun. DevForce starts on the EM seat; the landed <a href="#pentest">pentest Proof</a> declares no intake seat. The intake worker routes with claim, ordered replies, or fan-out. The team board stays for broadcast. Still one flow per worker. The intake <em>is</em> a worker.</p>
+  <p class="lede">Address-the-team without picking a person. That is a <strong>mixin</strong>, not a new flow kind. Every keyed team has a <strong>team intake</strong> seat &#8212; a coordinator or a thin sequencer &#8212; with a static DM. &#8220;Talk to eng&#8221; is that session. Both Labs are meant to use this noun. DevForce starts on the EM seat; the landed <a href="#pentest">pentest Proof</a> declares no intake seat. The intake worker routes with claim, ordered replies, or fan-out. The team board stays for broadcast. Still one flow per worker. The intake <em>is</em> a worker.</p>
 
   <div class="cards">
     <div class="card" style="--tc: var(--accent)">
@@ -2260,7 +2260,7 @@ const team = <b>defineResourceCollection</b>({
     </div>
     <div class="card" style="--tc: var(--accent)">
       <h5>Talk to eng</h5><span class="role">that session</span>
-      <p>Address is a session id or a known mailbox key on the intake flow. Not a team address type. Not a person. The capability looks the session up from the team key.</p>
+      <p>Address is a session id or a known mailbox key on the intake flow. Not a team address type. Not a person. The mixin looks the session up from the team key.</p>
     </div>
     <div class="card" style="--tc: var(--accent)">
       <h5>Intake routes</h5><span class="role">existing helpers</span>
@@ -2284,7 +2284,7 @@ const team = <b>defineResourceCollection</b>({
         <text class="t-s" x="34" y="156">openTeamInbox({ team })</text>
         <text class="t-xs" x="34" y="180">WRAPS openDm OF THE INTAKE SEAT</text>
         <text class="t-xs" x="34" y="198">NOT A PERSON. NOT A TeamFlow.</text>
-        <text class="t-b f-accent" x="34" y="220">capability, not a kind</text>
+        <text class="t-b f-accent" x="34" y="220">mixin, not a kind</text>
 
         <rect class="n-prop" x="324" y="16" width="292" height="220" rx="5"/>
         <text class="t-lbl" x="342" y="38">INTAKE WORKER &#183; A SEAT</text>
@@ -2312,10 +2312,10 @@ const team = <b>defineResourceCollection</b>({
         <text class="t-lbl" x="34" y="274">CUT</text>
         <text class="t-s" x="34" y="298">no TeamFlow type &#183; no team-as-flow substrate &#183; no second dispatch model</text>
         <text class="t-s" x="34" y="320">no inbox on Agent &#183; no team address type beyond session id or a known mailbox</text>
-        <text class="t-xs" x="34" y="348">createTeamIntakeCapability IS A PROPOSED FACTORY OVER THE INTAKE SEAT. createWorkforceCapability IS A STUB. DO NOT PRETEND THE STUB IS THIS.</text>
+        <text class="t-xs" x="34" y="348">createTeamIntakeMixin IS A PROPOSED FACTORY OVER THE INTAKE SEAT. createWorkforceMixin IS A STUB. DO NOT PRETEND THE STUB IS THIS.</text>
       </svg>
     </div>
-    <figcaption><b>Talk to the seat, not the type.</b> &#8220;Talk to eng&#8221; is the intake worker&#8217;s static session. The capability names that session from the team key. Routing is the helpers already on this page. Inventing <code>TeamFlow</code> so a team looks like a flow is the expensive skip.</figcaption>
+    <figcaption><b>Talk to the seat, not the type.</b> &#8220;Talk to eng&#8221; is the intake worker&#8217;s static session. The mixin names that session from the team key. Routing is the helpers already on this page. Inventing <code>TeamFlow</code> so a team looks like a flow is the expensive skip.</figcaption>
   </figure>
 
   <div class="tw">
@@ -2325,17 +2325,17 @@ const team = <b>defineResourceCollection</b>({
         <tr><td>Intake worker</td><td><span class="tag t-prop">proposed</span></td><td>A team seat. Coordinator or thin sequencer. One <code>defineFlow</code>. Not a new kind. Not a field on Agent.</td></tr>
         <tr><td>Static inbox session</td><td><span class="tag t-prop">proposed</span></td><td>Same door as <code>openDm</code>: <code>create_session</code>, then <code>dispatcher({ session: { id } })</code> or a known <code>{ key }</code>. <code>create_session</code> exists. The convention that every team has one is proposed.</td></tr>
         <tr><td><code>openTeamInbox({ team })</code></td><td><span class="tag t-prop">proposed</span></td><td>Looks up the intake seat on that keyed team, then calls <code>openDm</code>. Multi-team from day one. No <code>theTeam</code>.</td></tr>
-        <tr><td><code>createTeamIntakeCapability</code></td><td><span class="tag t-prop">proposed</span></td><td>A factory: team key in, the intake worker&#8217;s session as context/tools. Same shape as other capability factories. <code>createWorkforceCapability</code> today is a stub that returns a name. It is not this.</td></tr>
+        <tr><td><code>createTeamIntakeMixin</code></td><td><span class="tag t-prop">proposed</span></td><td>A factory: team key in, the intake worker&#8217;s session as context/tools. Same shape as other mixin factories. <code>createWorkforceMixin</code> today is a stub that returns a name. It is not this.</td></tr>
         <tr><td>Routing</td><td><span class="tag t-prop">proposed</span></td><td>Claim (exclusion exists), ordered replies (proposed), fan-out (same-flow exists). Who may reply is proposed Layer&nbsp;2.</td></tr>
         <tr><td>Team board</td><td><span class="tag t-real">exists as pattern</span></td><td>Broadcast. N subscriber sessions. Not the inbox. Do not merge the two jobs.</td></tr>
       </tbody>
     </table>
   </div>
 
-  <pre class="code"><i>// PROPOSED &#8212; capability, not a flow kind. Not an export today.</i>
-<i>// createWorkforceCapability is a stub. This is not that stub with a new name.</i>
+  <pre class="code"><i>// PROPOSED &#8212; mixin, not a flow kind. Not an export today.</i>
+<i>// createWorkforceMixin is a stub. This is not that stub with a new name.</i>
 
-<b>createTeamIntakeCapability</b>({ team: <em>"engineering"</em> })
+<b>createTeamIntakeMixin</b>({ team: <em>"engineering"</em> })
 <i>// &#8594; uses the intake seat on that team</i>
 <i>// &#8594; the static inbox session is the known mailbox</i>
 
@@ -2398,7 +2398,7 @@ const team = <b>defineResourceCollection</b>({
 
 <section id="plan">
   <div class="sec-head"><span class="sec-num">13</span><h2>The plan</h2></div>
-  <p class="lede">The plan capability <strong>is</strong> the existing task board. The spec is resource text. The tasks are the structured half of that same plan. Team goals and lessons use this same move at a team key &#8212; <a href="#memory">&#167;07</a>. No second planner. No separate doc store. No Knowledge type.</p>
+  <p class="lede">The plan mixin <strong>is</strong> the existing task board. The spec is resource text. The tasks are the structured half of that same plan. Team goals and lessons use this same move at a team key &#8212; <a href="#memory">&#167;07</a>. No second planner. No separate doc store. No Knowledge type.</p>
 
   <figure>
     <div class="fig-body">
@@ -2732,7 +2732,7 @@ const replyToSender = <b>dispatcher</b>({
         <tr><td><code>readWorkforceDirectory</code></td><td><span class="tag t-real">exists</span></td><td>Walks <code>teams/&lt;id&gt;/workers/&lt;name&gt;/WORKER.md</code> into <code>{ id, declared, body }</code>. Body is instructions. <code>packages/workforce/src/loader/read-workforce-directory.ts</code>. Does not mint a flow, an Agent, or a registry row.</td></tr>
         <tr><td><code>hireWorkforce</code></td><td><span class="tag t-real">exists</span></td><td>Seat factory. Mints one flow instance per manifest. Body still arrives as the <code>persona</code> setting &#8212; leave it; teach <code>instructions</code>. <code>packages/workforce/src/hire.ts</code>.</td></tr>
         <tr><td>Default system prompt for all workers</td><td><span class="tag t-prop">proposed</span></td><td>Configure once (hire / team / workforce). Compose into every worker&#8217;s generator <code>prompt</code> slot as an array: default + per-worker <code>instructions</code>. Not a new Agent or persona species. The generator prompt slot already joins array entries.</td></tr>
-        <tr><td><code>createWorkforceCapability</code></td><td><span class="tag t-none">stub</span></td><td>A <code>// TODO</code> that returns <code>defineCapability({ name: "workforce" })</code> after a duplicate-name check. No presets.</td></tr>
+        <tr><td><code>createWorkforceMixin</code></td><td><span class="tag t-none">stub</span></td><td>A <code>// TODO</code> that returns <code>defineMixin({ name: "workforce" })</code> after a duplicate-name check. No presets.</td></tr>
         <tr><td><code>examples/guides/research-team</code></td><td><span class="tag t-real">exists</span></td><td>Builds its research flow with <code>taskBoard</code>, handlers, and <code>createSkillsLibrary</code>. It does not depend on <code>@flow-state-dev/workforce</code>.</td></tr>
         <tr><td>Kitchen-sink</td><td><span class="tag t-real">uses Workforce</span></td><td>Uses Workforce for its routed support mailbox, the built-in agent kind, the operator's hire, and the generated module.</td></tr>
         <tr><td><code>dispatcher()</code></td><td><span class="tag t-real">exists</span></td><td>Send door. <code>internal</code> / <code>task</code>. Session <code>{ key }</code>, <code>{ id }</code>, or <code>{ from: true }</code>. Cross-flow via <code>dispatcher({ flowKind })</code> exists. Envelope <code>from</code> is still provenance. Hire-id still INST.</td></tr>
@@ -2745,7 +2745,7 @@ const replyToSender = <b>dispatcher</b>({
         <tr><td>Reply-storm exclusion via <code>TaskCollectionRef.claim</code></td><td><span class="tag t-real">exists</span></td><td>One holder per post. Same CAS <code>taskBoard</code> drain uses. Eligibility narrows to that post. Who may attempt the claim is proposed Layer&nbsp;2. No board-lock type.</td></tr>
         <tr><td>Ordered multi-reply via board coordinator</td><td><span class="tag t-prop">proposed</span></td><td>Team role, L2 worker. Files N reply tasks with <code>deps</code>. Work is <code>dispatcher()</code> into that subscriber session. Idle chain before newer posts. Broke path is lease / <code>parked</code> / retry. No MessageBoard sequencer. No coordinator Layer&nbsp;1 type. No new lease type. See <a href="#mailboxes">&#167;08</a>.</td></tr>
         <tr><td>Worker file convention</td><td><span class="tag t-real">exists</span></td><td><code>teams/&lt;teamId&gt;/workers/&lt;name&gt;/WORKER.md</code>. Frontmatter = settings; body = <code>instructions</code>. No <code>createWorkerFlow</code> export. <code>workforce.config</code> is not a file. SOP is later. See <a href="#files">&#167;06</a>.</td></tr>
-        <tr><td><code>readSkillsDirectory</code></td><td><span class="tag t-real">exists</span></td><td>Walks <code>&lt;root&gt;/&lt;skill&gt;/SKILL.md</code> (depth 1) into <code>createSkillsCapability</code> <code>initialSkills</code>. <code>packages/orchestration/src/skills/read-directory.ts</code>. Skills wiring, not a workforce tree scan.</td></tr>
+        <tr><td><code>readSkillsDirectory</code></td><td><span class="tag t-real">exists</span></td><td>Walks <code>&lt;root&gt;/&lt;skill&gt;/SKILL.md</code> (depth 1) into <code>createSkillsMixin</code> <code>initialSkills</code>. <code>packages/orchestration/src/skills/read-directory.ts</code>. Skills wiring, not a workforce tree scan.</td></tr>
         <tr><td>Workforce tree scan into a flow instance</td><td><span class="tag t-real">exists</span></td><td><code>readWorkforceDirectory</code> + <code>hireWorkforce</code> mint a flow instance per seat. They do not write <code>AgentRegistry</code>. The name&#8594;block list for skills and boards does not depend on <code>defineAgent</code>. Do not invent <code>loadWorkforce()</code>. No auto-reg of Team / Mailbox / Project / MessageBoard types. See <a href="#files">&#167;06</a>.</td></tr>
         <tr><td>New seat = add a WORKER.md</td><td><span class="tag t-prop">proposed</span></td><td>A new team seat is a document on the same path bootstrap would scan. Custom kinds are flow factories on the <code>{ kinds }</code> map &#8212; W3 file scan, not a <code>worker.ts</code> seat record. Not a runtime join API. Hot-dynamic flow kinds after boot are a named gap. Architect: load-time file + scan.</td></tr>
         <tr><td><code>projects/</code> code tree / <code>Project</code> L1 type</td><td><span class="tag t-gone">cut</span></td><td>Does not exist. Projects are resources / boards / sessions / content. Same pattern as plan = board + <code>readContent()</code>. No folder beside <code>teams/</code>.</td></tr>
@@ -2756,7 +2756,7 @@ const replyToSender = <b>dispatcher</b>({
         <tr><td>#1612 operator-console half (PI-1..3)</td><td><span class="tag t-gone">cut / park</span></td><td>Conductor-only surface that does not ride Workforce. Park it. Do not grow a second product face from it.</td></tr>
         <tr><td>Room helpers (<code>openDm</code>, <code>fanOutBoardPost</code>, &#8230;)</td><td><span class="tag t-prop">proposed</span></td><td>Named wrappers over Layer&nbsp;1 already in this table. Multi-team from day one: <code>{ team, seat }</code>, rooms addressable across teams. Not exports. See <a href="#api">&#167;18</a>. Same-flow fan-out exists; the helper is the name. W2 names the wrap. Minting onto the L2 room roster is Collab later &#8212; <a href="#collab">&#167;14</a>.</td></tr>
         <tr><td>L2 room roster (system + helper-minted)</td><td><span class="tag t-prop">proposed · Collab later</span></td><td>One list, two lanes. System rooms: code or <code>teams/&lt;id&gt;/rooms</code> / team config; stable ids; seeded at boot/hire; undeletable. Dynamic rooms: Collab-helper minted, same list, deletable. Both bind existing L1 sessions / boards / dispatch. W3 may declare room files; that is not this roster. No Mailbox / MessageBoard L1. Park: FIX-1341. Closest board ticket: FIX-1311. See <a href="#collab">&#167;14</a>.</td></tr>
-        <tr><td>Team intake seat + <code>openTeamInbox</code></td><td><span class="tag t-prop">proposed</span></td><td>Every team names an intake worker with a static DM. Address-the-team is that session. Capability. See <a href="#intake">&#167;11</a> and <a href="#fence">&#167;04</a>. <code>createWorkforceCapability</code> is still a stub &#8212; do not read it as this. A Claude / ChatGPT client reaches this seat through the proposed MCP door &#8212; held until W3 + lab. See <a href="#mcp">&#167;15</a>.</td></tr>
+        <tr><td>Team intake seat + <code>openTeamInbox</code></td><td><span class="tag t-prop">proposed</span></td><td>Every team names an intake worker with a static DM. Address-the-team is that session. Mixin. See <a href="#intake">&#167;11</a> and <a href="#fence">&#167;04</a>. <code>createWorkforceMixin</code> is still a stub &#8212; do not read it as this. A Claude / ChatGPT client reaches this seat through the proposed MCP door &#8212; held until W3 + lab. See <a href="#mcp">&#167;15</a>.</td></tr>
         <tr><td>DevForce Lab (software-eng consumer)</td><td><span class="tag t-prop">proposed · design only</span></td><td>Eng team + EM (no harness) + workers as kinds / opinions (not Agent L1) + feature / questions / decisions mailboxes + org/project board (<code>TaskCollection</code>). Project is sugar, never a type. Personal / request boards out of v0. Philosophy = Door A <code>.md</code> via explicit promote; decisions-log-only OK for v0; no third store. Product team later. Not claiming it runs. See <a href="#lab">&#167;03</a>.</td></tr>
         <tr><td>Pentest Lab (FIX-1355 thin Proof)</td><td><span class="tag t-real">proof exists</span> <span class="tag t-prop">host proposed</span></td><td>Sibling consumer. Landed as <code>goals/pentest-lab/</code>; the hosted Lab is after W3. Recon / triage plus the cross-team <code>audit.scribe</code> probe, as kinds / opinions. Same Workforce nouns. Do not supersede this identity. README <code>teams/pentest/</code> paths are fixtures, not the Lab. See <a href="#pentest">&#167;03</a>.</td></tr>
         <tr><td>Build-out (W2 / W3 / Labs / MCP held / Collab RC)</td><td><span class="tag t-prop">proposed</span></td><td>W2 mostly done. W3 mostly done: the three file conventions, worker resources, the default MailboxFlow kind, the kinds + blocks scan, the loader extract and the optional <code>TEAM.md</code> have all shipped; an <code>org/mailboxes/</code> reader has not. Seats stay documents. Sibling Labs &#8212; design only. W1 MCP held until a Lab runs. Collab RC after W2 &#8594; W3 &#8594; Labs: one L2 mailbox roster (system + helper-minted), INST as needed for multi-hire. Later: member-memory depth, OKF, hot-dynamic, Lab wire, product team, OnSecurity GTM. See <a href="#vision">&#167;03</a> and <a href="#collab">&#167;14</a>.</td></tr>

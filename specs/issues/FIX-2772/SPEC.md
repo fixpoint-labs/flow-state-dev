@@ -170,7 +170,7 @@ one on 2026-11-17, as an engineering call ([ER-8](../../epics/FIX-2683/DECISIONS
 | `react`'s `useSessionFeed` ([FIX-2757](https://linear.app/fixpoint-labs/issue/FIX-2757)) | **Reused** as is |
 | workforce's session turns view ([FIX-2725 D1](../FIX-2725/DECISIONS.md#d1)) | **Extended** with each turn's `historyStart` ([D1](DECISIONS.md#d1)) |
 | workforce client `send`, `stopTurns`, `retryTurn` | **Reused**; `stopTurns` leaves a turn its client sent after the stop began ([D2](DECISIONS.md#d2)) |
-| The history summary capability ([FIX-1613](https://linear.app/fixpoint-labs/issue/FIX-1613)): `historyStart` on each request, the summary's mark in a session resource | **Read**, through the turns view and `useResource`'s new read by session id |
+| The history summary mixin ([FIX-1613](https://linear.app/fixpoint-labs/issue/FIX-1613)): `historyStart` on each request, the summary's mark in a session resource | **Read**, through the turns view and `useResource`'s new read by session id |
 | The shared inventory and Teammates' settings ([FIX-2769](https://linear.app/fixpoint-labs/issue/FIX-2769), [epic D3](../../epics/FIX-2683/DECISIONS.md#d3)) | **Used**: 15 entries deleted, seven types named with reasons |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |

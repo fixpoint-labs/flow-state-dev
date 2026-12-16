@@ -8,7 +8,7 @@
 - `b:user`: the roster lists `scribe`.
 - `c:plugin`: the roster lists the plugin's `scout`, and the plugin's `team-extras` flow answers with the greeting saved under `plugins.team-extras`.
 - `d:untrusted`: on the untrusted repository its worker is absent, `scribe` is present, and the install report names its `.flow-state/` as not trusted.
-- `e:reserved`: each stops `teammates start`, which exits naming the file: a folder `chief-of-staff/WORKER.md` (the built-in that holds `delegates: all` and the reviewers' tool); a `coder/WORKER.md` in both the user and the folder scope (the folder's is named); a worker under a new name that declares `capabilities.githubReviewers`.
+- `e:reserved`: each stops `teammates start`, which exits naming the file: a folder `chief-of-staff/WORKER.md` (the built-in that holds `delegates: all` and the reviewers' tool); a `coder/WORKER.md` in both the user and the folder scope (the folder's is named); a worker under a new name that declares `mixins.githubReviewers`.
 **Anti-game:** The roster and the plugin's answer come from the served app, never from a reader's return. The plugin goes in through the real `add`, never by writing into `plugins/` by hand.
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/teammates-lab/a-folder-worker-joins-the-team/run.mts`

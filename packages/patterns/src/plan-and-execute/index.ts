@@ -230,7 +230,7 @@ export interface PlanAndExecuteConfig<
   /** Instructions appended to the default synthesizer's prompt. */
   synthesizeInstructions?: string;
 
-  /** Capabilities to install on default blocks. */
+  /** Mixins to install on default blocks. */
   uses?: UsesSlot;
   /** Item visibility for default executor. Default: `{ client: true, history: false }`. */
   stepExecutorVisibility?: ItemVisibility;

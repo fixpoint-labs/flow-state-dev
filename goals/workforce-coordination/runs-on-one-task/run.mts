@@ -443,7 +443,7 @@ await runGoal(async (failures, tell) => {
   let sweptOk: boolean | undefined;
   if (parts.has("sweep")) {
     const plain = (swept ??= sweepJson());
-    tell.over("sweep · task tools the capability declares", plain.tools);
+    tell.over("sweep · task tools the mixin declares", plain.tools);
     for (const finding of plain.findings) failures.push(`sweep:${finding.rule} — ${finding.where} ${finding.what}`);
     for (const reason of plain.cantTell) failures.push(`sweep:cant-tell — ${reason}`);
     report.push(`sweep: ${plain.tools.length} tools, ${plain.scanned.endings} ending writes, ${plain.rows.length} migration rows; ${plain.findings.length} live lines`);

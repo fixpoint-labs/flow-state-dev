@@ -18,7 +18,7 @@ import { USER_ATTACHMENT_SEAM } from "@flow-state-dev/core/internal";
 import type { FileContent } from "@flow-state-dev/core/items";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { getOrCreateTaskCollection, lockedFields, TASK_FIELD_RULES, type TaskCollectionRef } from "../../src/tasks";
-import { taskToolsForTurn, type AssigneeRoster } from "../../src/skills/task-tools-capability";
+import { taskToolsForTurn, type AssigneeRoster } from "../../src/skills/task-tools-mixin";
 import { packWorkerInput } from "../../src/task-board/blocks/worker-step";
 import { createFakeSequencerState } from "../helpers";
 

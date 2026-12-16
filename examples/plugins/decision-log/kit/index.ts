@@ -2,7 +2,7 @@
  * Decision Log plugin kit (`kit/index.ts`).
  *
  * Contributes:
- * - `workforce.uses`: the `decisionLog` capability (`recordDecision`,
+ * - `workforce.uses`: the `decisionLog` mixin (`recordDecision`,
  *   `updateDecision`, `listDecisions` tools + `brief` context preset)
  * - `teammates.tabs`: a collapsible `Decisions` sidebar section (`order: 15`)
  * - `teammates.tabItems`: two items inside `Decisions` opening the ledger and
@@ -17,7 +17,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
-import { createDecisionLogCapability } from "./capability";
+import { createDecisionLogMixin } from "./mixin";
 import { createDecisionLogFlow } from "./flow";
 import { decisionLogConfigSchema } from "./schema";
 
@@ -47,7 +47,7 @@ export default defineKit({
   config: decisionLogConfigSchema,
   requires: [TEAMMATES_KIT, WORKFORCE_KIT],
   contributes: ({ config }) => ({
-    [WORKFORCE_KIT.slots.uses]: [createDecisionLogCapability(config)],
+    [WORKFORCE_KIT.slots.uses]: [createDecisionLogMixin(config)],
     [TEAMMATES_KIT.slots.tabs]: {
       decisions: {
         title: "Decisions",

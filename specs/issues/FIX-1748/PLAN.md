@@ -25,7 +25,7 @@ Re-derived by `node specs/issues/FIX-1748/poc/channel-inventory/inventory.mjs` (
 - **File convention:** 26 `CHANNEL.md`, 24 `channels/` folders, 1 kind file under `flows/channels/`, and 76 more paths named channel (31 goals, 22 tests, 11 API, 5 UI, 5 changesets, 2 docs). The guard fails on all 103 in-scope paths; `trace-channel.md` is the one path survivor.
 - **Routes:** none defined with the word. It reaches URLs only as the kind in `/flows/:kind/actions/:action` and the action `registerChannelInInventory` (19). Shift Manager's `/w/<id>` has none.
 - **Stored wire names:** kind `channel`, `channelId` on membership rows, `channel-post` and `channel-route` items, `inventory/channels/`, `channelRoutedPost` seat state.
-- **Model- and trace-facing:** `post-to-channel`, discovery `channels`, `channelKinds`, `channel-*` block names, capability `channel-post`, refusal `talk-on-a-channel`.
+- **Model- and trace-facing:** `post-to-channel`, discovery `channels`, `channelKinds`, `channel-*` block names, mixin `channel-post`, refusal `talk-on-a-channel`.
 
 These counts are a snapshot. FIX-1718 PRs 2–4 add 76 files and about 650 lines, so the cut re-runs the script with `--json` and works from that, not from this table.
 
@@ -91,7 +91,7 @@ The second path (BP-035) is the old store and tree: V2–V4. Detection only read
 |---|---|---|
 | Record | `MAILBOX.md` in `teams/<team>/mailboxes/<name>/`; kinds in `workforce/flows/mailboxes/` | A builder types them |
 | Stored | kind `mailbox`; items `mailbox-post`, `mailbox-route`; `inventory/mailboxes/<id>`; field `mailboxId` | In every store |
-| Agent-facing | `post-to-mailbox`, capability `mailbox-post`, domain `mailboxes`, `registerMailboxInInventory` | Models read them |
+| Agent-facing | `post-to-mailbox`, mixin `mailbox-post`, domain `mailboxes`, `registerMailboxInInventory` | Models read them |
 | Code | `mailbox`, `Mailbox`, `MAILBOX` where `channel` stood; plural `mailboxes`; `mailboxKinds` | The lock: code too |
 | Docs | `/docs/workforce/mailboxes`, **Mailboxes** | Linked from outside |
 

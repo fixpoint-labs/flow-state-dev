@@ -177,7 +177,7 @@ Plan, run workers in parallel, review each result, retry on rejection, synthesiz
 | `outputSchema` | Zod schema | `z.string()` for the default synthesizer | Schema of the default synthesizer's output | `sv:` default synthesizer |
 | `context` | generator context slot | none | Forwarded to the default planner, reviewer and synthesizer | `sv:` config |
 | `history` | generator history config | none | Forwarded to the default planner and synthesizer | `sv:` config |
-| `uses` | capabilities | none | Forwarded to the default reviewer and synthesizer | `sv:` config |
+| `uses` | mixins | none | Forwarded to the default reviewer and synthesizer | `sv:` config |
 | `reviewerVisibility` | `ItemVisibility` | `{ client: true, history: false }` | Visibility of the default reviewer's items | `sv:` default reviewer |
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Visibility of the default synthesizer's items | `sv:` default synthesizer |
 
@@ -235,7 +235,7 @@ Plan a task graph, run it on a board, evaluate, optionally replan, synthesize. `
 | `search` | `boolean \| GeneratorSearchConfig` | none | Default executor only | `pae:210,357` |
 | `executionInstructions` | `string` | none | Appended to the default executor's prompt | `pae:212,359` |
 | `synthesizeInstructions` | `string` | none | Appended to the default synthesizer's prompt | `pae:214,592` |
-| `uses` | capabilities | none | Default blocks | `pae:217` |
+| `uses` | mixins | none | Default blocks | `pae:217` |
 | `plannerVisibility` | `ItemVisibility` | none | **No effect (0.5).** Declared, never read | `pae:240` |
 | `stepExecutorVisibility` | `ItemVisibility` | `{ client: true, history: false }` | Default executor | `pae:221,379` |
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default synthesizer | `pae:223,687` |
@@ -271,7 +271,7 @@ A controller picks which specialist runs next over a shared workspace, until it 
 | `initialState` | object or `(input) => object` | none | Applied with `setState` once at the start of each run. Without it the workspace keeps whatever the session already holds | `rs:128-132,369-379` |
 | `model` | `string` | `"openai/gpt-6-luna"` | Default controller and synthesizer | `rs:135,184,279` |
 | `context` | context slot | none | Default controller and synthesizer | `rs:138` |
-| `uses` | capabilities | none | Default controller and synthesizer | `rs:141` |
+| `uses` | mixins | none | Default controller and synthesizer | `rs:141` |
 | `controllerVisibility` | `ItemVisibility` | `{ client: true, history: false }` | Default controller | `rs:144,188` |
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default synthesizer | `rs:147,281` |
 | `synthesizer` | block or `false` | LLM synthesizer | `false` returns the raw `{ workspace, iterations, history }` | `rs:154,580-593` |
@@ -343,7 +343,7 @@ A fixed roster takes turns, in declared order, for up to `maxRounds` rounds; an 
 | `outputSchema` | Zod schema | `z.string()` (default synthesizer) | Refused with `synthesizer: false` | `rr:137` |
 | `instructions` | string or function | none | Forwarded to default roster agents and the default synthesizer | `rr:139` |
 | `model` | `string` | none | Applied to default roster agents and the default synthesizer. With no value, agents use `intent/chat` and the synthesizer `intent/synthesize` | `rr:141`; `rra:95`; `rry:41` |
-| `uses` | capabilities | none | Default roster agents and synthesizer | `rr:143` |
+| `uses` | mixins | none | Default roster agents and synthesizer | `rr:143` |
 | `tools` | tools | none | Default roster agents and synthesizer | `rr:145` |
 | `context` | context slot | none | Default roster agents and synthesizer | `rr:147` |
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default synthesizer | `rr:148`; `rry:46` |
@@ -397,7 +397,7 @@ Debaters argue assigned stances; a judge rules once at the end; an optional mode
 | `outputSchema` | Zod schema | `z.string()` | Default synthesizer only; refused with `synthesizer: false` | `db:175` |
 | `instructions` | string or function | none | Default blocks only | `db:177` |
 | `model` | `string` | per block: `intent/chat` for default debaters; `intent/synthesize` for the default judge and synthesizer | Applied to the default debaters, judge and synthesizer; not to a moderator | `db:179`; `dbd:67`; `dbj:101`; `dby:74` |
-| `uses` | capabilities | none | Default debaters, judge, synthesizer | `db:180` |
+| `uses` | mixins | none | Default debaters, judge, synthesizer | `db:180` |
 | `tools` | tools | none | Default debaters, judge, synthesizer | `db:181` |
 | `context` | context slot | none | Default debaters, judge, synthesizer | `db:182` |
 | `judgeVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default judge | `db:183`; `dbj:105` |

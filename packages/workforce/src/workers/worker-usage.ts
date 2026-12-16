@@ -33,7 +33,7 @@
  * request that suspends and resumes counts once per ending) or a harness name
  * with its billing (`kind: "harness"`, `runs` counts runs).
  */
-import { defineCapability, defineResourceCollection, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
+import { defineMixin, defineResourceCollection, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { updateStateWith, errorText } from "@flow-state-dev/core/helpers";
 import { addRequestSpendSource, requestSpendSources } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
@@ -85,7 +85,7 @@ export const workerUsageCollection = defineResourceCollection({
 });
 
 /** The collection, installed on the query action. */
-const workerUsageCapability = defineCapability({
+const workerUsageMixin = defineMixin({
   name: "workforce:worker-usage",
   resources: { [WORKER_USAGE_RESOURCE]: workerUsageCollection }
 });
@@ -267,7 +267,7 @@ export function defineWorkerUsageView(installation: WorkerInstallation): WorkerU
       name: "worker-usage",
       inputSchema: workerUsageInputSchema,
       outputSchema: workerUsageOutputSchema,
-      uses: [workerUsageCapability],
+      uses: [workerUsageMixin],
       resources: { ...installation.resources },
       execute: async (input, ctx: BlockContext) => {
         const onRoster = new Set((await installation.roster(ctx as unknown as WorkerTurnContext)).map((w) => w.id));

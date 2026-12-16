@@ -18,10 +18,10 @@ const summarize = handler({
   execute: () => ({ summary: "" }),
 });
 
-/** Render the capability's context section for a stored summary. */
+/** Render the mixin's context section for a stored summary. */
 function render(summary: string | null): string | null {
-  const { capability } = historySummary({ summarize });
-  const contextOf = (capability.__presetDefs as any).context.context as (input: unknown, ctx: unknown) => string | null;
+  const { mixin } = historySummary({ summarize });
+  const contextOf = (mixin.__presetDefs as any).context.context as (input: unknown, ctx: unknown) => string | null;
   const ctx = { resources: { historySummary: { state: { summary, attempts: 1 } } }, session: {} };
   return contextOf(undefined, ctx);
 }

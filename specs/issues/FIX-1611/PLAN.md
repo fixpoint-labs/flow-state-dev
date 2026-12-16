@@ -76,7 +76,7 @@ Every goal check and e2e test that reads the old roster, derived by [`poc/invent
 | `goals/cli-principal/runs-in-the-apps-organization/` | FIX-1551: `support.mara` hires | **real app** · `support.general` runs; its conversation is stored under `kitchen-sink` | the placeholder ask |
 | `goals/hire-plane/discover-survives-an-unaddressable-row/` | Fixture data only | **unchanged** · own host | its own |
 | `goals/hire-plane/reload-survives-an-unaddressable-row/` | Fixture data only | **unchanged** · own host | its own |
-| `goals/workforce-conventions/capabilities-come-from-files-alone/` | Its own tree | **unchanged** · own fixture | its own |
+| `goals/workforce-conventions/mixins-come-from-files-alone/` | Its own tree | **unchanged** · own fixture | its own |
 | `goals/workforce-packages/a-held-package-reaches-one-worker/` | Its own tree | **unchanged** · own fixture | its own |
 | `goals/workforce-seats/a-non-agent-seat-receives-its-skills/` | Its own tree | **unchanged** · own fixture | its own |
 | `e2e/talk-from-page.spec.ts` › "a line posted to support.desk" | The desk line | **real app** · `support.help` | red on unfixed code |

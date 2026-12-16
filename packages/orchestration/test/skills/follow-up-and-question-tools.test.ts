@@ -14,7 +14,7 @@ import {
   buildTaskTools,
   createHoldTaskForUser,
   taskToolsForTurn,
-} from "../../src/skills/task-tools-capability";
+} from "../../src/skills/task-tools-mixin";
 import { ticketForClaim, type Task, type TaskCollectionRef } from "../../src/tasks";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createCapturedChanges, createFakeResourceCollection } from "../helpers";

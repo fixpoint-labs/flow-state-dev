@@ -18,23 +18,23 @@ import { describe, expect, it } from "vitest";
 import { NOTICE_DUE_MS } from "@flow-state-dev/orchestration/internal";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
-import { createTaskToolsCapability } from "@flow-state-dev/orchestration";
+import { createTaskToolsMixin } from "@flow-state-dev/orchestration";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src/manifest";
 import { createWorkerInstallation } from "../src/workers/installation";
 import { ROUTED_FROM_STATE_KEY } from "../src/workers/keys";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost, type BoardHostOptions } from "./conversation-board-harness";
 
-/** The capability's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
+/** The mixin's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
 const resolvedControlTools = (list: unknown): GeneratorTool[] =>
   (typeof list === "function" ? list({}) : (list ?? [])) as GeneratorTool[];
 
-/** The task-board capability's own tool names, read off a fresh instance: never a count. */
+/** The task-board mixin's own tool names, read off a fresh instance: never a count. */
 function taskToolNames(): string[] {
-  const capability = createTaskToolsCapability(async () => undefined) as unknown as {
+  const mixin = createTaskToolsMixin(async () => undefined) as unknown as {
     __presetDefs?: { tools?: { controlTools?: unknown } };
   };
-  const names = resolvedControlTools(capability.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
+  const names = resolvedControlTools(mixin.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
   expect(names.length).toBeGreaterThan(0);
   return names;
 }
@@ -235,8 +235,8 @@ describe("a worker files for its delegates that take a task (BR-1)", () => {
     });
   }
 
-  it("is refused, by core, when a second task-tools capability instance joins an `agent` turn (ER-32's control)", async () => {
-    const h = host({ agent: { uses: [() => [createTaskToolsCapability(async () => undefined)]] } });
+  it("is refused, by core, when a second task-tools mixin instance joins an `agent` turn (ER-32's control)", async () => {
+    const h = host({ agent: { uses: [() => [createTaskToolsMixin(async () => undefined)]] } });
     try {
       const talk = await agentSession(h, "alice", "ana");
       const turn = await h.act("alice", talk, "respond", { message: "what's on the board?" }, "agent");

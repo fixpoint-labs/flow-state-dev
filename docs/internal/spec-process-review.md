@@ -96,10 +96,10 @@ coherence, and incoherence is our primary ranked failure.
 
 **Worth stealing, ranked.**
 
-1. **Delta-against-a-capability.** The real insight, and it names our structural flaw:
+1. **Delta-against-a-mixin.** The real insight, and it names our structural flaw:
    `docs/specs/<ISSUE-ID>.md` is *issue-shaped*, so it is per-change forever. After 300 issues
    we have 300 orphaned documents and still no statement of what the system does. An
-   issue-shaped document can only decay; a capability-shaped one gets amended and stays true.
+   issue-shaped document can only decay; a mixin-shaped one gets amended and stays true.
 2. **The scenario-loss guard** (`validator.ts:536-620`) — ~40 lines that refuse a rewritten
    requirement block which silently drops half its scenarios. Highest value per line in the
    project.
@@ -126,7 +126,7 @@ So we can keep the gate at full strength *and* put zero specs on `main`.
 **Linear is already the hub**: 357 issue-attached spec documents vs **8** in the repo. The repo
 holds ~2%. But Linear cannot host the gate — measured, not assumed:
 
-| Linear capability | Reality |
+| Linear mixin | Reality |
 |---|---|
 | Document CRUD, issue attachment, size | Fine — no practical limit |
 | Version history | `documentContentHistory` exists but returned **0 entries** for a real spec |
@@ -307,7 +307,7 @@ process files. Ship the block and the cap first; see whether 120 is the right nu
 
 ### Rejected
 
-- **Adopting OpenSpec** — generic framework, bespoke flow, five load-bearing capabilities absent.
+- **Adopting OpenSpec** — generic framework, bespoke flow, five load-bearing mixins absent.
 - **A PRD document** — the Linear issue already is one.
 - **Four documents** — violates tenets 3, 5 and 6; altitude comes from ordering, not dispersal.
 - **Linear-only specs** — kills the gate, and Linear is the copy that is already broken.

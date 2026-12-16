@@ -43,13 +43,13 @@ Files describe the mailboxes a team always has. Some work needs one nobody wrote
 launch, an outage, a feature that turned up this morning. A coordinator worker can set one up,
 put the right workers on it, and file the first task, without a deploy or a restart.
 
-Install the capability on the kind your coordinator runs, and give it a way to open mailboxes as
+Install the mixin on the kind your coordinator runs, and give it a way to open mailboxes as
 your app:
 
 ```ts
-import { createMailboxSetupCapability, openMailboxAtRunTime } from "@flow-state-dev/workforce";
+import { createMailboxSetupMixin, openMailboxAtRunTime } from "@flow-state-dev/workforce";
 
-const mailboxSetup = createMailboxSetupCapability({
+const mailboxSetup = createMailboxSetupMixin({
   open: openMailboxAtRunTime({ client: sessionClient, userId: "u_42" }),
 });
 const agent = defineAgentWorkerFlow({ uses: [seatHire, mailboxSetup] });
@@ -99,7 +99,7 @@ Replace the join/leave and member-name bullets with:
 ## UPDATE · `packages/workforce/README.md` · mailbox limits line, and the export list
 
 Replace "No join or leave verb" with "No join or leave for a client; a coordinator adds and
-removes workers with `createMailboxSetupCapability`". Add `createMailboxSetupCapability` and
+removes workers with `createMailboxSetupMixin`". Add `createMailboxSetupMixin` and
 `openMailboxAtRunTime` to the exports, one line each, linking the section above. Note that
 `wakeMemberSeats` takes a function as well as a list.
 

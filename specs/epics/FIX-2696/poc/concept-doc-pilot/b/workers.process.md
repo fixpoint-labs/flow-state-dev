@@ -10,7 +10,7 @@ Got wrong or flagged:
 - An edited standard worker looked both standard and own.
 - Session id inputs were inconsistent (worker missing).
 - "Coordinator" read as both flow and role.
-- Undefined terms: org, scope, installation, board, turn, capability, skills and packages, readiness view, topic, checkout.
+- Undefined terms: org, scope, installation, board, turn, mixin, skills and packages, readiness view, topic, checkout.
 
 Changed: `launch`'s file lists researcher and eng.coder, and Alice adds `writer` in her session. Added an "edited standard worker" case and a rule 1 rewrite. The session id now names the worker and the race resolution. Clarified the role/worker double use. Added nine vocabulary rows. Removed "topic" and "checkout".
 

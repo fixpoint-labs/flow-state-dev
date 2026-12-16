@@ -1,5 +1,5 @@
 <svg viewBox="0 0 940 360" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="What's in the box: a host-proof mint that issues a short-lived signed JWT, verified-by-default enforcement on /api/flows, list_flows and capabilities closed, and a named local-dev escape. Composed in by the app: login, cookie sessions, OAuth, and machine API keys. Replaced in one line: the silent body-userId default. Not built, below a fence: an FSD identity provider, password store, user directory, kinds-per-principal, a second auth plane, or trusting body.userId when real auth is on.">
+     aria-label="What's in the box: a host-proof mint that issues a short-lived signed JWT, verified-by-default enforcement on /api/flows, list_flows and mixins closed, and a named local-dev escape. Composed in by the app: login, cookie sessions, OAuth, and machine API keys. Replaced in one line: the silent body-userId default. Not built, below a fence: an FSD identity provider, password store, user directory, kinds-per-principal, a second auth plane, or trusting body.userId when real auth is on.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -32,7 +32,7 @@
     <text class="t-s" x="312" y="98">Bearer on every other route</text>
     <rect class="held" x="32" y="136" width="256" height="70" rx="4"/>
     <text class="t-b" x="44" y="160">exemptions closed</text>
-    <text class="t-s" x="44" y="178">list_flows &#183; capabilities</text>
+    <text class="t-s" x="44" y="178">list_flows &#183; mixins</text>
     <rect class="held" x="300" y="136" width="256" height="70" rx="4"/>
     <text class="t-b" x="312" y="160">named local-dev escape</text>
     <text class="t-s" x="312" y="178">node still refuses network bind</text>

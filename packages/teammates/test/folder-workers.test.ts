@@ -129,10 +129,10 @@ describe("what only the built-in team has", () => {
 
   it("refuses a worker under a new name that declares the reviewers' tool or delegates", async () => {
     const s = scratch();
-    const auditor = s.worker(s.folder, "org/workers/auditor", "capabilities:\n  githubReviewers: [tool]\n");
+    const auditor = s.worker(s.folder, "org/workers/auditor", "mixins:\n  githubReviewers: [tool]\n");
     const router = s.worker(s.user, "org/workers/router", "delegates: all\n");
     const refused = open(s, sources(s, true));
-    await expect(refused).rejects.toThrow(`${named(s.folder, "folder", auditor)}: declares \`capabilities.githubReviewers\``);
+    await expect(refused).rejects.toThrow(`${named(s.folder, "folder", auditor)}: declares \`mixins.githubReviewers\``);
     await expect(refused).rejects.toThrow(`${named(s.user, "user", router)}: declares \`delegates\``);
   });
 

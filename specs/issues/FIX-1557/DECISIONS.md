@@ -82,7 +82,7 @@ answers is dead weight, and dropping them at write is cheaper.
 
 | Alternative | Why not |
 |---|---|
-| The lab's `createSystemOneIndexCapability` with a default-on search tool | Named for the killed System One package, resolved its own model, and floored at write (D3) |
+| The lab's `createSystemOneIndexMixin` with a default-on search tool | Named for the killed System One package, resolved its own model, and floored at write (D3) |
 | A new core `filterResources` tool | A second query system beside lexical search and FIX-1482's work-query |
 | Classifying the search string by default | The owner's lock: query-time classify is the escape hatch |
 | Embeddings or RAG | Not the FSD resource-search story (owner lock) |

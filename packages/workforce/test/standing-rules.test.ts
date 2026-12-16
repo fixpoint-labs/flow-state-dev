@@ -13,7 +13,7 @@ import { createInProcessFetch } from "@flow-state-dev/engine";
 import { bootBoardHost, boardWorkers, messageOf, type BoardHost } from "./conversation-board-harness";
 import { RULE_TOOLS, STANDING_RULES_LINE } from "../src/standing-rules/keys";
 import { MAX_RULES } from "../src/standing-rules/rules-list";
-import { ruleTools } from "../src/standing-rules/rules-capability";
+import { ruleTools } from "../src/standing-rules/rules-mixin";
 import { markUserTurn } from "../src/standing-rules/user-turn";
 import { USER_TURN_STATE } from "../src/standing-rules/user-turn-read";
 import { FILING_SESSION_STATE_KEY, TASK_ID_STATE_KEY } from "../src/workers/keys";

@@ -68,9 +68,9 @@
       "types": "./dist/models/index.d.ts",
       "default": "./src/models/index.ts"
     },
-    "./capability": {
-      "types": "./dist/capability/index.d.ts",
-      "default": "./src/capability/index.ts"
+    "./mixin": {
+      "types": "./dist/mixin/index.d.ts",
+      "default": "./src/mixin/index.ts"
     },
     "./graph": {
       "types": "./dist/graph/index.d.ts",
@@ -155,9 +155,9 @@
         "types": "./dist/models/index.d.ts",
         "default": "./dist/models/index.js"
       },
-      "./capability": {
-        "types": "./dist/capability/index.d.ts",
-        "default": "./dist/capability/index.js"
+      "./mixin": {
+        "types": "./dist/mixin/index.d.ts",
+        "default": "./dist/mixin/index.js"
       },
       "./graph": {
         "types": "./dist/graph/index.d.ts",

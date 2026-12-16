@@ -2,16 +2,16 @@
  * Public API for the MCP integration module.
  *
  * Re-exports the factory functions, default implementations, and types needed
- * to wire MCP servers into a flow via `uses: [createMcpCapability(...)]`.
+ * to wire MCP servers into a flow via `uses: [createMcpMixin(...)]`.
  */
-export { createMcpCapability } from "./capability";
+export { createMcpMixin } from "./mixin";
 export { createMcpManager, redactSecrets } from "./manager";
 export { defaultMcpGuidanceFormatter } from "./context";
 export { defaultMcpFilterTools, mcpRequestStateSchema } from "./filter";
 export { getMcpToolMeta } from "./enrich";
 export { MCP_TOOL_META } from "./types";
 export type {
-  CreateMcpCapabilityOptions,
+  CreateMcpMixinOptions,
   CreateMcpManagerOptions,
   EnrichDescriptionsMode,
   FilterTools,

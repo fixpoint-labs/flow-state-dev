@@ -42,7 +42,7 @@ links to the other rather than repeating it.
 >       ],
 >     }),
 >   }),
->   uses: [projectWorkspaceCapability],
+>   uses: [projectWorkspaceMixin],
 > });
 > ```
 >
@@ -108,7 +108,7 @@ Appended to the bullet, after the harness-manager example:
 
 The API row for `projectWorkspace()` becomes:
 
-> | `projectWorkspace({ checkouts? })` / `projectWorkspaceCapability` / `ProjectCheckout` | A run source for a coding run on a project: from the workstream its session leads or was filed from, the project its conversation belongs to, or the project its task names. `checkouts` (`ProjectCheckout[]`: `{ remote, checkout, projects, baseRef? }`) sends the listed shared projects' runs, in their own organization, to a checkout on this machine. The capability holds the collections it reads. See [Projects](#projects). |
+> | `projectWorkspace({ checkouts? })` / `projectWorkspaceMixin` / `ProjectCheckout` | A run source for a coding run on a project: from the workstream its session leads or was filed from, the project its conversation belongs to, or the project its task names. `checkouts` (`ProjectCheckout[]`: `{ remote, checkout, projects, baseRef? }`) sends the listed shared projects' runs, in their own organization, to a checkout on this machine. The mixin holds the collections it reads. See [Projects](#projects). |
 
 ## Publication ownership
 

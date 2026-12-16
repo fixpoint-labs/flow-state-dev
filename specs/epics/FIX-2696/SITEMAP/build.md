@@ -224,8 +224,8 @@ Steps: a prompt file · variables · load it on a generator · a resource templa
 **B-23 · Route with an evaluator** · `build/route-with-an-evaluator` · recipe · 800 words
 Steps: ask a typed question · route on the answer · send doubtful cases to a person. Questions: What does an evaluator return? · What happens to a doubtful case? Figure: *The routing tree*; marks: arrow, dashed arrow (`ONLY WHEN UNSURE`), highlighter on the hand-off. Example: `evaluator`, `router`. Links: C-04. Source: `guides/routing-with-evaluators` (keep).
 
-**B-32 · Write a capability** · `build/write-a-capability` · 800 words
-Steps: a tool, a context section, a resource · bundle them · presets · a factory for config. Questions: What does a block write to get all three? · How does a consumer turn the tools off? Example: `defineCapability`. Links: C-11, `reference/capabilities`. Source: `advanced/capabilities-authoring` (rewrite).
+**B-32 · Write a mixin** · `build/write-a-mixin` · 800 words
+Steps: a tool, a context section, a resource · bundle them · presets · a factory for config. Questions: What does a block write to get all three? · How does a consumer turn the tools off? Example: `defineMixin`. Links: C-11, `reference/mixins`. Source: `advanced/mixins-authoring` (rewrite).
 
 **B-33 · Benchmark patterns on your own tasks** · `build/benchmark-patterns` · recipe · 700 words
 Steps: a task suite · run two patterns · read the table. Questions: What do you hold fixed? · What does the result compare? Example: `fsdev benchmark`. Links: K-19. Source: `testing/benchmarks` (keep).

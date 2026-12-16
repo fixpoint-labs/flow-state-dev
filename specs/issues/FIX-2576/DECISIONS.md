@@ -26,7 +26,7 @@ flowchart TD
 |---|---|
 | **Instead of** | A, a schema registry in core that blocks join when built and flows when defined; or C, the flow-only fill with a general "restate the field" refusal |
 | **Because** | The POC ran all three on the six kitchen-sink flows. A's process global leaked another flow's defaults into a session (a chat-agent session filled 34 fields, most of them the coordinator's), refused two unrelated flows that share a block, held a stale entry under HMR, failed every flow on the first conflict, and needed new names on core's root, which this epic shrinks ([tenet 2](../../../docs/philosophy.md)). C leaves the block not working on its own. B did none of that, at about 0.25 to 0.4 ms per `defineFlow` and about 1 µs more per load of a stored record |
-| **Locks in** | The merged schema is internal to the flow instance. Nothing is added to core's root export. A schema that belongs to no block is declared on the flow or a capability |
+| **Locks in** | The merged schema is internal to the flow instance. Nothing is added to core's root export. A schema that belongs to no block is declared on the flow or a mixin |
 
 ![D1: each flow at defineFlow, chosen, beside one process-wide registry. Decides it: whether a session reads another flow's defaults. Price: none on the root. Flips if a schema must be read with no flow loaded](figures/d1-per-flow.svg)
 
@@ -71,10 +71,10 @@ It comes down to the shared record: only the server sees every flow that writes 
   with `--after` is the check: no read passes `flow.<scope>.stateSchema` straight to the fill.
 - **What the walk reads.** The same reachable closure `collectRequiredFlowConfig` and
   `collectBlockResources` read, tool edge included. Each block's own `session/user/orgStateSchema`,
-  and each capability's, per capability, from what `resolveCapabilities` keeps
-  (`__resolvedCapabilities`), so a conflict names the capability, not the block that used it.
+  and each mixin's, per mixin, from what `resolveMixins` keeps
+  (`__resolvedMixins`), so a conflict names the mixin, not the block that used it.
   Preset-contributed schemas and dynamic `uses` contribute none, as today.
-- **Within one block, two capabilities that disagree are refused too.** Today `extendSchema` lets
+- **Within one block, two mixins that disagree are refused too.** Today `extendSchema` lets
   the last one win and nothing reads the result. Same rule as D2, same error.
 - **`extendSchema` stays** as it is: the type-level statement of the merge. For non-conflicting
   declarations the walk's merge is the same shape; where they would differ, the walk refuses. That
@@ -112,7 +112,7 @@ passing the flow's own schema. Evidence: [`poc/read-sites/census.mjs`](poc/read-
 on `3dad421f0`; its count control and totality control both run and failed as they must.
 
 **Settled · `extendSchema`'s runtime result is unread.** One write site
-(`capability/merge.ts:510`), no reader in `packages/core/src`. Checked by search on `3dad421f0`.
+(`mixin/merge.ts:510`), no reader in `packages/core/src`. Checked by search on `3dad421f0`.
 
 **Open: none.**
 
@@ -132,5 +132,5 @@ refusal's fields may not all be declared by board blocks today; covered by the r
   backward-compat code](../../epics/FIX-2447/DECISIONS.md#d4) ([owner's comment](https://github.com/fixpoint-labs/flow-state-dev/pull/4836#issuecomment-6689198303)). The conflict error no longer names `refuseRetired`, which is not built.
   The two refusals are conflict checks on today's input, not compat code, and stay. Removing
   `hireWorkforce`'s role-state refusal, already in the direction, fits D4.
-- **Draft** — framed as finishing FIX-2554's promise for blocks and capabilities; built as the
+- **Draft** — framed as finishing FIX-2554's promise for blocks and mixins; built as the
   owner's option B from #4788 on the existing `walkBlockGraph` and the unchanged fill.

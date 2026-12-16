@@ -133,7 +133,7 @@ And in "What the board requires", the `sharedToLineage` bullet becomes:
 ## UPDATE · `packages/workforce/README.md` · the "Coordinators" section FIX-1791 adds, one paragraph after it
 
 > A coordinator conversation also keeps a task board, worked through Orchestration's task tools
-> (`createTaskToolsCapability` and `taskToolActions`, with the conversation's board and its
+> (`createTaskToolsMixin` and `taskToolActions`, with the conversation's board and its
 > task-taking delegates). `addTask` files a task for one of its delegates, which starts at once in
 > a task session of the delegate's; `listTasks`, `assignTask` and `cancelTask` follow it, and the
 > conversation hears when each task ends.

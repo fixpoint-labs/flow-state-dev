@@ -25,8 +25,8 @@ Abbreviations (all under `/home/user/flow-state-dev/`):
 | `tm` | `packages/core/src/types/model.ts` |
 | `gen` | `packages/core/src/blocks/generator.ts` |
 | `evb` | `packages/core/src/blocks/evaluator.ts` |
-| `cmg` | `packages/core/src/capability/merge.ts` |
-| `cpt` | `packages/core/src/capability/types.ts` |
+| `cmg` | `packages/core/src/mixin/merge.ts` |
+| `cpt` | `packages/core/src/mixin/types.ts` |
 | `uie` | `packages/core/src/errors/unresolved-intent-error.ts` |
 | `dep` | `packages/core/src/helpers/deprecation.ts` |
 | `crg` | `packages/core/src/utility/cascading-router-gate.ts` |
@@ -71,7 +71,7 @@ Each row is a claim. Verdict, then where it appears in section 2 onward.
 | 5 | models: `selectModel`, `preferProvider` reorders before key checks | **Carried.** | 4.5 |
 | 6 | models: provider keys and gateways table; `FSDEV_INTENT_<NAME>` per environment | **Carried.** | 6, 7 |
 | 7 | models: what is recorded, `model.actual` and `model.requested`, and what `requested` holds for an intent | **Carried, extended.** `requested` also holds the default model string when an intent fell through. **[run]** | 9 |
-| 8 | models: where a model is set (generator forms, evaluator one model, capability generator-only, block wins) | **Carried.** | 4 |
+| 8 | models: where a model is set (generator forms, evaluator one model, mixin generator-only, block wins) | **Carried.** | 4 |
 | 9 | utility-blocks: `intent/utility` mapped by the app; unmapped falls to `defaultModel` | **Carried.** | 2.12, 3.3 |
 | 10 | worker-md: `intent/chat` as the worker `model` default, resolver maps it | **Carried.** | 2.12 |
 | 11 | cli: model override goes through the configured resolver, not evaluator strings, not queue background work | **Carried.** | 7.6 |
@@ -168,7 +168,7 @@ Nothing is dropped outright. Row 18's prompt-capture half and row 3's final clau
 - a `GeneratorModel` instance: used as it is, with no resolver and no fallback;
 - anything else: throws `Generator "<name>" model must resolve to a model id string, string array, or GeneratorModel instance`.
 
-4.3 A generator with no `model` of its own and none from a capability throws when the block is built: `Generator "<name>" requires a model. Set one on the block or via a capability that contributes `model`.` (`gen:2908-2912`). **[read]**
+4.3 A generator with no `model` of its own and none from a mixin throws when the block is built: `Generator "<name>" requires a model. Set one on the block or via a mixin that contributes `model`.` (`gen:2908-2912`). **[read]**
 
 4.4 **Array vs intent when a provider is unusable.** An intent drops candidates that do not resolve (3.4). An array does not: each string is resolved immediately, in order, when the generator resolves its model (`gen:750-755`), so one string whose provider has no key, no package and no gateway throws from `ctx.resolveModel` before any model is called, even when an earlier entry would have answered. **[read]** (nothing pins it; the throw is the same as `resolver("<s>")` throwing, which `t-int:285` pins.)
 
@@ -192,9 +192,9 @@ Nothing is dropped outright. Row 18's prompt-capture half and row 3's final clau
 
 **[read]**; `packages/core/test/evaluator.test.ts` covers the refusals (pass 5 should confirm the exact strings by running). Resolution is in section 10.
 
-### 4.8 Capabilities
+### 4.8 Mixins
 
-A capability can set `model`, `providerOptions` and `caching` in a preset (`cpt:143-147`). They are generator-only. A capability used by any other block kind throws at merge: `Capability "<name>" <source> declares model, but the consuming block is a <kind>. model is only valid on generator blocks.` (the same for `providerOptions` and `caching`) (`cmg:607-632`). Among several capabilities the last one wins (`cmg:607-614`, `acc.model = surface.model`); the block's own setting wins over any capability (`gen:2905-2926`: only filled `=== undefined`). **[read]**; the evaluator's `uses` doc says capabilities "cannot supply an evaluator's model, tools or context" (`evb:387-390`).
+A mixin can set `model`, `providerOptions` and `caching` in a preset (`cpt:143-147`). They are generator-only. A mixin used by any other block kind throws at merge: `Mixin "<name>" <source> declares model, but the consuming block is a <kind>. model is only valid on generator blocks.` (the same for `providerOptions` and `caching`) (`cmg:607-632`). Among several mixins the last one wins (`cmg:607-614`, `acc.model = surface.model`); the block's own setting wins over any mixin (`gen:2905-2926`: only filled `=== undefined`). **[read]**; the evaluator's `uses` doc says mixins "cannot supply an evaluator's model, tools or context" (`evb:387-390`).
 
 ---
 
@@ -360,7 +360,7 @@ The error is thrown when the string is resolved (when `resolver("<s>")` is calle
 
 ## 10. Evaluation models
 
-10.1 A model for an `evaluator` block must be able to evaluate, which is a separate capability from generating (`evb:1-22`). A provider or gateway exposes it as `evaluationModel(id)`; the core `EvaluationModel` type is described as what that call returns (`types/evaluation.ts`). A resolver returns it through `resolveEvaluationModel`. **[read]**
+10.1 A model for an `evaluator` block must be able to evaluate, which is a separate mixin from generating (`evb:1-22`). A provider or gateway exposes it as `evaluationModel(id)`; the core `EvaluationModel` type is described as what that call returns (`types/evaluation.ts`). A resolver returns it through `resolveEvaluationModel`. **[read]**
 
 10.2 A string is resolved through the app's resolver (`resolveModelString`, `evb:215-238`), at first execution: `ctx.resolveModel.resolveEvaluationModel`. If the resolver has no such method: `Evaluator "<name>": cannot resolve model string "<s>": the app's model resolver has no resolveEvaluationModel hook. Add resolveEvaluationModel to the resolver, or pass an evaluation model instance.` The framework does not substitute its own resolver. If the hook returns something that cannot evaluate: `Evaluator "<name>": the model resolver returned a model for "<s>" that cannot evaluate.` An evaluation model **instance** never consults the resolver. **[read]**; `create-model-resolver-evaluation.test.ts` covers the built-in hook.
 
@@ -395,7 +395,7 @@ The AI SDK's global default provider is never consulted (`cmr:1214-1215`; `t-eva
 
 11.3 Usage counters: the generator's usage carries `cacheCreationInputTokens` (tokens written to the cache) and `cacheReadInputTokens` (tokens read), when the provider reports them (`tm:83-97`; `cam:84-123`, from Anthropic's `providerMetadata.anthropic` first, then the SDK's own fields). On the trace row they appear as `modelUsage.cacheCreationTokens` and `cacheReadTokens` (`ct:265-273`). **[read]** The type comments say a cache write bills at about 1.25 times the input rate and a read at about 0.1 (`tm:88-95`); that is provider pricing and not asserted by code. **[doc]** The existing page says the DevTool's token usage panel shows the same numbers per call and aggregated per session; not checked.
 
-11.4 `caching` can be set by a capability preset (4.8).
+11.4 `caching` can be set by a mixin preset (4.8).
 
 11.5 Precedence with `providerOptions` (8.4): set-if-absent semantics, so caching never overwrites an option the intent default or the generator set (`cch:116-130`; `cam:458-462`).
 
@@ -405,7 +405,7 @@ The AI SDK's global default provider is never consulted (`cmr:1214-1215`; `t-eva
 
 12.1 `providerOptions` on a generator is `Record<string, unknown>` or a function `(input, ctx) => Record<string, unknown> | undefined` (`gen:634,291-293`). It is passed to the AI SDK request untouched (`cam:455-457`), keyed by provider name; the framework does not validate or translate the contents. **[read]**
 
-12.2 Provider-specific settings are the AI SDK's: the existing page shows Anthropic `thinking: { budgetTokens }`, OpenAI `reasoningEffort` (the AI SDK key under `providerOptions.openai`; `capability-block-integration.test.ts:717`), Google `thinkingConfig: { thinkingBudget }` and says the names "occasionally shift". The Anthropic `thinking` shape (`t-def:85`, `fallback-model.test.ts:440`) and OpenAI `reasoningEffort` (`capability-block-integration.test.ts:717,730`) appear in tests; **[doc]** for Google; the page should link the AI SDK rather than list them.
+12.2 Provider-specific settings are the AI SDK's: the existing page shows Anthropic `thinking: { budgetTokens }`, OpenAI `reasoningEffort` (the AI SDK key under `providerOptions.openai`; `mixin-block-integration.test.ts:717`), Google `thinkingConfig: { thinkingBudget }` and says the names "occasionally shift". The Anthropic `thinking` shape (`t-def:85`, `fallback-model.test.ts:440`) and OpenAI `reasoningEffort` (`mixin-block-integration.test.ts:717,730`) appear in tests; **[doc]** for Google; the page should link the AI SDK rather than list them.
 
 12.3 Reasoning output streams as `reasoning` items with no configuration: the adapter turns the SDK's `reasoning-delta` parts into `reasoning_delta` chunks (`cam:981-985`) and the generator emits them as `reasoning` items (`ct:482-486`; `gen:2316`), each stamped with the model identity (9.3). **[read]**
 

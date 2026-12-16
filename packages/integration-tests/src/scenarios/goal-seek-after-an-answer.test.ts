@@ -48,8 +48,8 @@ function readTermination(items: unknown[]): { reason?: string; iterations?: numb
 
 function buildFlow() {
   const ledger = defineTaskCollection({ id: NAME, scope: "user" });
-  // The board's capability, for its own worker to read the board it is on.
-  const { capability } = taskBoard({
+  // The board's mixin, for its own worker to read the board it is on.
+  const { mixin } = taskBoard({
     name: `${NAME}-board`,
     collection: ledger,
     workers: handler({ name: `${NAME}-probe`, inputSchema: taskWorkerInputSchema, outputSchema: z.unknown(), execute: () => null }),
@@ -63,11 +63,11 @@ function buildFlow() {
       name: `${NAME}-w`,
       inputSchema: taskWorkerInputSchema,
       outputSchema: z.unknown(),
-      uses: [capability],
+      uses: [mixin],
       execute: async (_input, ctx) => {
         seen.turns += 1;
         if (seen.turns > 1) return { answer: "whole" };
-        await askMidway(ctx, await (ctx.cap as any)[capability.name].tasks(), [{ prompt: "Which region?" }]);
+        await askMidway(ctx, await (ctx.fns as any)[mixin.name].tasks(), [{ prompt: "Which region?" }]);
         return { answer: "partial" };
       },
     }),
@@ -85,9 +85,9 @@ function buildFlow() {
   const answer = handler({
     name: `${NAME}-answer`,
     inputSchema: z.object({ message: z.string() }),
-    uses: [capability],
+    uses: [mixin],
     execute: async (input, ctx) => {
-      const tasks = await (ctx.cap as any)[capability.name].tasks();
+      const tasks = await (ctx.fns as any)[mixin.name].tasks();
       const [hold] = openOwnHolds(tasks.get("a"));
       return tasks.answer("a", { questionId: hold!.id, message: input.message, from: "user", by: USER_ID });
     },

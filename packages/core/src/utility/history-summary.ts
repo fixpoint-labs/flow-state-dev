@@ -6,7 +6,7 @@
  * `historySummary({ summarize })` returns two halves, the way memory's
  * `system()` does:
  *
- * - `capability`, installed on the generator that answers (`uses`). It holds
+ * - `mixin`, installed on the generator that answers (`uses`). It holds
  *   the running summary in a session resource, gives it to the model as one
  *   context section, and starts that generator's history reads after the
  *   summary's mark, so no turn is read twice.
@@ -21,7 +21,7 @@
  * `history({ afterRequestId })`, and records `historyStart` on each request.
  */
 import { z } from "zod";
-import { defineCapability } from "../capability";
+import { defineMixin } from "../mixin";
 import { handler } from "../blocks/handler";
 import { sequencer } from "../blocks/sequencer";
 import type { DefinedResource, ResourceRef } from "../types/resource";
@@ -133,7 +133,7 @@ export interface HistorySummaryOptions {
 }
 
 /**
- * Build a history summary: a capability for the generator that answers and a
+ * Build a history summary: a mixin for the generator that answers and a
  * fold step the flow runs before it.
  *
  * ```ts
@@ -143,7 +143,7 @@ export interface HistorySummaryOptions {
  *
  * sequencer({ name: "chat", inputSchema })
  *   .tap(earlier.fold)
- *   .step(generator({ name: "answer", history: true, uses: [earlier.capability], ... }));
+ *   .step(generator({ name: "answer", history: true, uses: [earlier.mixin], ... }));
  * ```
  */
 export function historySummary(options: HistorySummaryOptions) {
@@ -151,7 +151,7 @@ export function historySummary(options: HistorySummaryOptions) {
   const resource = name === HISTORY_SUMMARY_NAME ? historySummaryResource : historySummaryResourceNamed(name);
   const resources: Record<string, DefinedResource<HistorySummaryState>> = { [name]: resource };
 
-  const capability = defineCapability({
+  const mixin = defineMixin({
     name,
     resources,
     presets: {
@@ -356,5 +356,5 @@ export function historySummary(options: HistorySummaryOptions) {
     .stepIf((value: unknown) => value != null && !("next" in (value as object)), write)
     .rescue([{ block: failed }]);
 
-  return { capability, fold, resource };
+  return { mixin, fold, resource };
 }

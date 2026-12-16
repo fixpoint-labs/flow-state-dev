@@ -76,7 +76,7 @@ export function windowReadOf(
 /**
  * The divider, from the items: before the first line the worker read word
  * for word. That is the window's first turn, or the first turn after the
- * summary's mark when the summary reaches past it: the capability starts the
+ * summary's mark when the summary reaches past it: the mixin starts the
  * reads there, so no turn is read twice. Turns go in the order they started,
  * as history reads them: overlapping turns interleave their items, so the
  * summarized turn's last item can sit after a newer turn's first.

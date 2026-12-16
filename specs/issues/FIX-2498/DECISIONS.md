@@ -10,7 +10,7 @@ implementer must not re-derive. The epic's D1 (on by default, an opt-out each) a
 
 ```mermaid
 flowchart TD
-  I["FIX-2498 · date and skills index"] --> D1["D1 · new blocks after the worker's text<br/>apps add a line through their capabilities"]
+  I["FIX-2498 · date and skills index"] --> D1["D1 · new blocks after the worker's text<br/>apps add a line through their mixins"]
   D1 -.->|"rejected"| X1["epic D4 and ER-1 as written · at the front, no app lines<br/>moves the stable start every day"]
   I --> D2["D2 · today is the server's day, zone named"]
   D2 -.->|"rejected"| X2["the user's own zone<br/>no client sends it today"]
@@ -20,13 +20,13 @@ flowchart TD
 Solid edges are what you sign. Dashed edges lost, and the label says why.
 
 <a name="d1"></a>
-## D1 · The new blocks go after the worker's own text, as tagged context, and an app may add its own free-text date line through the capabilities it already composes
+## D1 · The new blocks go after the worker's own text, as tagged context, and an app may add its own free-text date line through the mixins it already composes
 
 | | |
 |---|---|
 | **Instead of** | The epic's [D4](../../epics/FIX-2490/DECISIONS.md#d4) and [ER-1](../../epics/FIX-2490/DECISIONS.md#who-owns-what) as written: the sections inside the prompt array's single default entry, at the front, before the team's and the worker's text; no new `defineAgentWorkerFlow` option; and no app-supplied section text, so an app could not add a fact such as the user's time zone |
-| **Because** | The date changes every day, so at the front it changes the start of every worker's prompt, which the issue asks us not to disturb. After the worker's text, the start stays as it is. And the generator's context already merges contributions under one key, so an app's capability adds `date` lines with no new option (tenet 2, few primitives). Some date facts only the app knows, such as the user's time zone ([D2](#d2)), and Kitchen Sink's assistant already puts its date in this slot |
-| **Locks in** | **Amends ER-1's "no app-supplied text"** for this one block: any app or capability that writes under the public `date` key shows its free text inside the worker's date block, and renaming the key later breaks them. **Amends D4's "single default entry"**: the default layer has two places, the prompt and the context, so FIX-2500 must say which one its summary uses. An app line is free text; nothing checks it. **No line naming the surface or the app it runs in** is offered by this issue; if one is wanted, it is its own key and its own issue |
+| **Because** | The date changes every day, so at the front it changes the start of every worker's prompt, which the issue asks us not to disturb. After the worker's text, the start stays as it is. And the generator's context already merges contributions under one key, so an app's mixin adds `date` lines with no new option (tenet 2, few primitives). Some date facts only the app knows, such as the user's time zone ([D2](#d2)), and Kitchen Sink's assistant already puts its date in this slot |
+| **Locks in** | **Amends ER-1's "no app-supplied text"** for this one block: any app or mixin that writes under the public `date` key shows its free text inside the worker's date block, and renaming the key later breaks them. **Amends D4's "single default entry"**: the default layer has two places, the prompt and the context, so FIX-2500 must say which one its summary uses. An app line is free text; nothing checks it. **No line naming the surface or the app it runs in** is offered by this issue; if one is wanted, it is its own key and its own issue |
 
 ![D1, where the new blocks go: after the worker's own text as tagged context with app lines, chosen, beside the epic's D4 and ER-1 as written, at the front with no app lines. Decides it: the start of the prompt stays the same day to day. Price: the default layer is in two places. A worker with no skill is a tie](figures/d1-after-the-worker-text.svg)
 
@@ -80,12 +80,12 @@ the user's zone is worth a client change, and that is its own issue.
 | A `defineAgentWorkerFlow({ date })` option for app date lines | A second way in beside `uses`, for something context keys already do. D4 also rules out a new option |
 | Keep the layer the single prompt entry and put its fixed sections after the worker's text inside it, with only the date in context (Cursor, [thread](https://github.com/fixpoint-labs/flow-state-dev/pull/5163#discussion_r4550490282)) | Not possible as one entry: the default entry is the array's first item, and identity must stay first (FIX-2334), so text after the worker's needs a second entry at the end or a module that joins the whole array itself, which the seam's comment forbids. The skills line also has to sit beside the skills list, which is already tagged context. Either way the layer is in two places. It does not avoid the ER-1 question either: that turns on whether an app may add a line, not on where the date sits |
 | The "load a fitting skill" line in orchestration's own listing text | Changes every skills-library user, not only workers; the defaults live in workforce (epic D4, ER-2) |
-| A capability per section | A second way in for fixed text (ER-1) |
+| A mixin per section | A second way in for fixed text (ER-1) |
 | Rewriting each app's skill descriptions | App content, on the epic's *Not doing* list. The new page says to write them as what and when |
 
 ## Settled
 
-- **A generator's own context key and a capability's merge into one tag, after the prompt** —
+- **A generator's own context key and a mixin's merge into one tag, after the prompt** —
   **CONFIRMED** by `packages/core/test/generator-object-context.test.ts` (12 of 12 on this
   branch's base; "preserves placeholder ordering when a contributor fills it", and the combined
   system message is the prompt, then the tags). D1's "an app adds a line" rests on it. No POC.
@@ -98,7 +98,7 @@ the user's zone is worth a client change, and that is its own issue.
 sub-agent tool. Weigh it as a self-check.
 
 1. **Reuse** — `reuse-review` on [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt):
-   the block **extends** `capability` context keys; the skills line **extends** the `skills`
+   the block **extends** `mixin` context keys; the skills line **extends** the `skills`
    listing; `workerDefaultLayer` is **new**, as ER-1 locks.
 2. **Prior art** — Claude Code and Codex keep the date and working folder in an environment
    block apart from the instructions (Codex sends it as its own message), not inside them. Agrees with D1.
@@ -106,7 +106,7 @@ sub-agent tool. Weigh it as a self-check.
 4. **New factors** — the cut run (Nov 9), the owner's cut (Nov 12), PR #5156 taking length out of
    the closure's sweep. None moves this direction.
 5. **Necessity** — the date ask is 0 of 3 everywhere; the skill ask 2 of 3 in two apps.
-6. **Ergonomics** — an app line is a short capability, longer than an option. Recorded.
+6. **Ergonomics** — an app line is a short mixin, longer than an option. Recorded.
 7. **Concerns** — D1 amends the epic's D4 and ER-1. Both are on the sign-off as D1; if approved,
    the epic's D4 and ER-1 text get a follow-up amendment PR. Recorded.
 

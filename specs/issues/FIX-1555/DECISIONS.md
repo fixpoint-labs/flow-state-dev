@@ -75,7 +75,7 @@ turns a low-confidence skip into remember is the addition, still never the rever
 
 ## Decided, not asked
 
-- **The option is on `system()` only.** `createMemoryCapability` builds no capture.
+- **The option is on `system()` only.** `createMemoryMixin` builds no capture.
 - **One question, published by memory.** `captureQuestions` carries its wording and two options;
   the app picks the model, and builds the evaluator itself or through `captureEvaluator` ([epic D3](../../epics/FIX-1553/DECISIONS.md#d3)).
   Extra questions on the app's evaluator are ignored.

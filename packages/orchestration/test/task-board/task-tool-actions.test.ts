@@ -68,7 +68,7 @@ async function host(options: { declareResource?: boolean } = {}) {
     name: "claim-one",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await ledger(ctx);
       const task = await tasks.claim("worker-1");
@@ -80,7 +80,7 @@ async function host(options: { declareResource?: boolean } = {}) {
     name: "settle-as-worker",
     inputSchema: z.object({ taskId: z.string(), claim: z.unknown(), fail: z.boolean().optional() }),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       const tasks = await ledger(ctx);
       const options = { ifAllowed: true, claim: input.claim as TaskClaimTicket };
@@ -185,7 +185,7 @@ describe("taskToolActions — the set", () => {
 
 describe("taskToolActions — each verb on a row an earlier request filed", () => {
   it("reaches the ledger when the flow does not declare the collection", async () => {
-    // Each action composes the board's capability, which installs the
+    // Each action composes the board's mixin, which installs the
     // collection. Without it a filed row lands somewhere a later request
     // cannot find it, and the next action answers `task_not_found`.
     const h = await host({ declareResource: false });

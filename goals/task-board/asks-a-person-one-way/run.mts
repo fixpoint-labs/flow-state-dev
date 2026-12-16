@@ -8,7 +8,7 @@
  * Workforce session board on two flows (`desk`, the conversation that files,
  * and `doer`, whose task sessions work), and scripted model turns that call
  * the real tools: a model's `holdTaskForUser` and `suspendForUser` (the worker's
- * `questions` capability), and the filer's `updateTask` (its task tools). A
+ * `questions` mixin), and the filer's `updateTask` (its task tools). A
  * block's review is `ctx.suspendForUser({ kind: "review" })`. The Inbox is Shift
  * Manager's own read, workforce's inbox view (`useInbox`), every Inbox answer goes
  * through orchestration's Inbox client, a line typed in a task's session goes

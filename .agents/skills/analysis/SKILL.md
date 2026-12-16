@@ -109,7 +109,7 @@ from a fresh `reuse-review` run (objective 1), not from the author's own search.
 
 **Alternatives.** On an **epic spec**, always run [`adhd`](../adhd/SKILL.md) in its analysis
 context — dividing a set into issues is the most expensive shape to get wrong. On an **issue
-spec**, run it only when the spec adds new public API surface, a new pattern / capability /
+spec**, run it only when the spec adds new public API surface, a new pattern / mixin /
 block kind, or a schema or scope decision **and** its *Considered and dropped* weighs no real
 alternative. Otherwise objective 3 is answered from the author's research in a line.
 

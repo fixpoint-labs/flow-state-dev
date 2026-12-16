@@ -6,7 +6,7 @@
  * harness (`checkClaudeCodeReadiness`, `checkCodexReadiness`,
  * `checkCursorReadiness`). The rows feed {@link formatHarnessReadiness} (the
  * start log and the coordinator's context), {@link harnessReadinessView} (a
- * screen's chips), {@link harnessReadinessCapability} (a coordinator context
+ * screen's chips), {@link harnessReadinessMixin} (a coordinator context
  * entry) and `refusal(harness)` (a coding flow's gate before a task starts).
  *
  * - **Never fatal.** `read()` never throws. A check that throws, rejects or
@@ -16,7 +16,7 @@
  *   harness's check share one call.
  * - **Nothing is stored.** Readiness is this machine's state, held in memory.
  */
-import { defineCapability, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
+import { defineMixin, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { harnessModelLabel, type HarnessModel, type HarnessReadiness, type HarnessReadinessCheck } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -308,7 +308,7 @@ export type CodeWithPickOf = (ctx: BlockContext) => Promise<{ readonly harness: 
 
 /**
  * The readiness rows in a generator's context, for a host's coordinator:
- * `uses: [harnessReadinessCapability(readiness)]`. Reads the kept rows; they
+ * `uses: [harnessReadinessMixin(readiness)]`. Reads the kept rows; they
  * move on a Re-check, or a task start through `refusal` on a harness not
  * marked ready.
  *
@@ -317,8 +317,8 @@ export type CodeWithPickOf = (ctx: BlockContext) => Promise<{ readonly harness: 
  * @param pickOf The turn's *Code with* pick, named in place of the default by
  *   its row's label. A pick whose harness has no row names nothing.
  */
-export function harnessReadinessCapability(readiness: HarnessReadinessRead, defaultHarness?: string, pickOf?: CodeWithPickOf) {
-  return defineCapability({
+export function harnessReadinessMixin(readiness: HarnessReadinessRead, defaultHarness?: string, pickOf?: CodeWithPickOf) {
+  return defineMixin({
     name: "harness-manager:readiness",
     presets: {
       context: {

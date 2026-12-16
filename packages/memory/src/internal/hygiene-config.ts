@@ -3,7 +3,7 @@
  *
  * Resolves the user-facing `HygieneConfig` union (`true` / `false` / object)
  * into the concrete `ResolvedHygieneConfig` the janitor block and recall
- * ranking consume. Shared between `createMemoryCapability` (recall ranking
+ * ranking consume. Shared between `createMemoryMixin` (recall ranking
  * via `confidenceDecay.halfLife`) and `system()` (janitor scheduling) so the
  * validation lives in one place. Internal-only — not re-exported from the
  * package index.

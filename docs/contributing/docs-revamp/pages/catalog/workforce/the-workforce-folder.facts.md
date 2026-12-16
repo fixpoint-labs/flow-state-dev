@@ -12,7 +12,7 @@ Paths are from the repo root. Abbreviations:
 
 - `dd` = `apps/docs/docs/workforce/documents-on-disk.md`
 - `cd` = `apps/docs/docs/workforce/code-on-disk.md`
-- `cp` = `apps/docs/docs/workforce/capabilities-on-disk.md`
+- `cp` = `apps/docs/docs/workforce/mixins-on-disk.md`
 - `pk` = `apps/docs/docs/workforce/packages-on-disk.md`
 - `wd` = `apps/docs/docs/workforce/workers-on-disk.md`
 - `bw` = `apps/docs/docs/workforce/built-in-worker.md`
@@ -51,7 +51,7 @@ Legend: **[page]** the page states it. **[ref]** it belongs on a Reference page 
 6. **Skills and `TEAM.md` are in the tree but the plan's Job line omits them.** Both are read from the same folder and claimed (`wff:52`, `wff:56`). The tree figure and listing should carry them with a link out; neither is explained here. [page, one line each]
 7. **`fsdev gen`'s default root and the kit's folder are resolved differently.** The kit's folder defaults to `workforce` against the app's root; a `directory` given in config reads against the working directory: `dk:139-141`, `kits:236-248`, `kit:168-169`. `fsdev gen` defaults to `workforce` relative to where the command runs: `fg:70-73`, `gen:162`. Run from the app's folder, the two are the same folder; `--root <dir>` overrides gen: `gen:195`. [page, one sentence: run it from the app's folder]
 8. **The existing pages teach a hand-wired startup** (`readWorkforce`, `createWorkerInstallation`, `hireWorkforce`: `wd:164-169`, `wd:283-297`, `cd:117-123`). With the kit those calls are the kit's: it reads the folder, builds the installation from the workers, documents, references, `workerBlocks` and `packageBlocks`, and hires it: `kit:187-269` (`installWorkforce`). The page shows the kit and links the hand-wired path. [page]
-9. **Nothing in the repo's tests holds a folder with every part.** The nearest are the three goal fixtures and `kt`. The page's one capability file and one document are the existing pages' own (`cp:27-39`, `dd:67-76`), which type-check as written in those pages and are the page's two code examples; names to be re-rooted at the page's one app at pass 3. [page]
+9. **Nothing in the repo's tests holds a folder with every part.** The nearest are the three goal fixtures and `kt`. The page's one mixin file and one document are the existing pages' own (`cp:27-39`, `dd:67-76`), which type-check as written in those pages and are the page's two code examples; names to be re-rooted at the page's one app at pass 3. [page]
 
 ## 1. What it is (opening)
 
@@ -74,7 +74,7 @@ The paths the kit reads, from its claim list (`wff:43-59`), each with what it be
 | `teams/<team>/TEAM.md` (optional) | What the team is, and the instructions every worker on it is told. | `wff:52`, `wd:94-127` |
 | `org/references/<name>.md`, `teams/<team>/references/`, a worker's own `references/` | A **reference**: a read-only document, served from the file. | `wff:55`, `dd:15-17`, `dd:277` |
 | `org/resources/<name>.md`, `teams/<team>/resources/`, a worker's own `resources/` | A **document** a worker can write, seeded from the file. | `wff:54`, `dd:17`, `dd:253` |
-| `.../resources/<name>.ts` (org or team) | A **capability** (or a plain resource), found by `fsdev gen`. | `wff:54`, `cp:10-12`, `cp:45` |
+| `.../resources/<name>.ts` (org or team) | A **mixin** (or a plain resource), found by `fsdev gen`. | `wff:54`, `cp:10-12`, `cp:45` |
 | `org/skills/`, `teams/<team>/skills/`, a worker's own `skills/`, each `<name>/SKILL.md` | A **skill** the workers at that level hold. | `wff:56`, `bw:130-151` |
 | `org/packages/<name>/`, `teams/<team>/packages/<name>/`, a worker's own `packages/<name>/`: `PACKAGE.md` and `blocks/*.ts` | A **package**: instructions and the tools that go with them. | `wff:57`, `pk:10`, `pk:42-44` |
 | `flows/workers/<name>.ts` | A **worker flow**, named by a `WORKER.md`'s `flow:`. | `wff:50`, `cd:22-26`, `disc:85-88` |
@@ -138,16 +138,16 @@ Four questions, for each part that stores data.
 
 ## 5. Code (question 2)
 
-- Worker flows, blocks and capabilities are TypeScript files in the tree; `fsdev gen` reads the tree and writes `workforce/workforce.gen.ts`, a file of static imports; the app hands that module to the kit as `generated`. `cd:10-12`, `cd:16`, `cd:70-103`, `kit:97-98`, `ks/lib/workforce-kit.ts:38`, `:56`. [page]
+- Worker flows, blocks and mixins are TypeScript files in the tree; `fsdev gen` reads the tree and writes `workforce/workforce.gen.ts`, a file of static imports; the app hands that module to the kit as `generated`. `cd:10-12`, `cd:16`, `cd:70-103`, `kit:97-98`, `ks/lib/workforce-kit.ts:38`, `:56`. [page]
 - **You add a flow under the tree: what do you run?** `pnpm fsdev gen`. `cd:64-68`. Then restart: nothing regenerates while `next dev` runs and nothing scans the tree while the app runs. `cd:18`, `wd:956`. [page]
 - The command finds its generator in the app's dependencies, so `@flow-state-dev/workforce` has to be in the app's `package.json` `dependencies` (or `devDependencies`). `cd:70`, `gen:108-127` (reads both lists; none exports `./fsdev-gen` -> `No dependency in <package.json> exports a generator on "./fsdev-gen".`; more than one -> `More than one dependency exports a generator`). [page, one sentence; error strings ref]
 - `fsdev gen` reads `workforce/` relative to where it runs; `--root <dir>` reads another. `fg:70-73`, `gen:162`, `gen:195`. [page]
 - Commit the file it writes. `fsdev gen --check` regenerates nothing and exits non-zero when the committed file and the tree disagree; give it its own CI step, not a place inside the build script. `cd:127-139`, `gen:16-19`, `gen:196`. [page]
 - `fsdev gen` loads no app code: it reads the tree and never opens a discovered file. `gen:11-14`, `disc:4-11`. [ref]
 - The generated file's exports: `workerFlows`, `blocks`, `resourceModules`, `workerBlocks`, `packageBlocks`. `cd:83-103`, `cd:107-115`, `kit:60-76`. The kit's `generated` takes the module whole and takes no other key: a misspelled one is refused at construction. `kit:97-98`, `kit:120-131`, `kt:197-201` (`refuses a generated module with a map it doesn't know, at construction`). [page: pass it whole; per-export table is ref]
-- What goes where, in one line for each export: `workerFlows` -> the worker flows the kit serves; `blocks` -> the built-in `agent` flow's tool catalog, when its config names none; `resourceModules` -> capabilities onto the agent and coordinator flows' `uses`, resources beside the documents; `workerBlocks`, `packageBlocks` -> the blocks a worker's own, team's and held packages register. `kit:62-75`, `kit:196-204`, `kit:219-227`, `kit:237`, `kit:261-262`. [ref]
+- What goes where, in one line for each export: `workerFlows` -> the worker flows the kit serves; `blocks` -> the built-in `agent` flow's tool catalog, when its config names none; `resourceModules` -> mixins onto the agent and coordinator flows' `uses`, resources beside the documents; `workerBlocks`, `packageBlocks` -> the blocks a worker's own, team's and held packages register. `kit:62-75`, `kit:196-204`, `kit:219-227`, `kit:237`, `kit:261-262`. [ref]
 - A worker flow the generated module holds and `workerFlows` holds under one name is refused: `kit:200-203` (`the generated module and \`workerFlows\` both hold "...". Keep one.`). One named `agent` or `coordinator` replaces the kit's own, which is then not configured. `kit:12-16`, `kit:205-207`, `kit:215-217`. [ref]
-- Each code file default-exports one thing: a `workerFlow(...)` builder for `flows/workers/`, a block definition for a `blocks/` folder, a capability or resource for `resources/`. A worker flow is a builder because it is built on the installation, which a file cannot import. `cd:42-60`. [page]
+- Each code file default-exports one thing: a `workerFlow(...)` builder for `flows/workers/`, a block definition for a `blocks/` folder, a mixin or resource for `resources/`. A worker flow is a builder because it is built on the installation, which a file cannot import. `cd:42-60`. [page]
 - Adding a worker flow is adding a file: the startup line names no worker flows. `cd:12`, `cd:125`. A hand-written map still works and the two compose. `cd:205-207`. [page, one line]
 - The file's name is its registered name: basename without extension, with hyphens preserved in the registered name and underscores in the generated import binding. `cd:105`, `disc:262`, `disc:284-289`. [ref]
 - Code folders hold declarations only. Every `.ts` / `.tsx` file in a code folder is a declaration; a `fixture.ts` beside a worker flow registers a flow called `fixture`, and a name with a second dot (`request-triage.test.ts`) is refused by gen. Keep tests and fixtures outside `flows/workers/`, every `blocks/` folder and every `resources/` folder. `cd:154`, `disc:257-268`; **[run]** `blocks/x.test.ts` refused by gen. [page, one sentence; this is the trap a newcomer meets]
@@ -164,25 +164,25 @@ Four questions, for each part that stores data.
 | A block file | The app. | Every worker for `workforce/blocks/`; every worker on the team for `teams/<team>/blocks/`; one worker for its own. A worker calls it only if its `tools:` names it. `cd:164-168`, `cd:160`. | Not stored. | One per file. |
 | `workforce.gen.ts` | The app: written by the command, committed. `cd:129`. | The kit, as `generated`. `kit:97-98`. | In the repository. | One. |
 
-## 6. Capabilities
+## 6. Mixins
 
-- A `.ts` file in a `resources/` folder is code: a **capability** (a bundle of context, tools and resources a worker can carry) or a plain resource. A `.md` file there is a document. `cp:10`. [page]
-- A capability file default-exports `defineCapability({ name, presets })`; a **preset** is a named slice that can be on or off; `default: []` means no preset is on unless asked for. `cp:19-41`. [page, one example: `cp:27-39`]
+- A `.ts` file in a `resources/` folder is code: a **mixin** (a bundle of context, tools and resources a worker can carry) or a plain resource. A `.md` file there is a document. `cp:10`. [page]
+- A mixin file default-exports `defineMixin({ name, presets })`; a **preset** is a named slice that can be on or off; `default: []` means no preset is on unless asked for. `cp:19-41`. [page, one example: `cp:27-39`]
 - Run `fsdev gen`; it writes the module onto `workforce.gen.ts` under `resourceModules`, keyed by the same ref a document of that name would get (`teams/support/research`). `cp:49-60`, `cp:12`. [page]
-- The file default-exports one value and it has to be a capability or a resource; anything else fails the app's own `tsc` against the generated file, and `splitResourceModules` throws naming the module. `cp:43`, `split-resource-modules.ts:93-103`. [ref]
-- A capability lives at org level or in a team. One in a single worker's own `resources/` folder is refused by name, because every worker on a worker flow shares that flow's capabilities. A plain resource there is fine. `cp:45`. [page, one sentence]
-- With the kit, the capabilities go to the agent and coordinator flows the kit builds and the resources join the documents; nothing is written in the app. `kit:219-227`, `kit:263`, `kt:177-195` (`installs the generated resource modules: a resource a worker is granted, and a capability its flow uses`). [page]
-- A capability on a worker flow reaches every worker on that flow; a worker's own file says which presets it wants: `capabilities:\n  research: [briefing]` in `WORKER.md`. A worker whose file says nothing gets the capability's defaults. `cp:100-112`. [page]
-- Naming a preset adds; no spelling turns one off; to quieten a capability for some workers, turn it down where it is installed. `cp:116-122`. [ref]
-- A selection that names a capability the flow does not carry, a preset it does not declare, or one the app turned off refuses the roster at the hire, naming the worker. `cp:152-163`. [ref]
+- The file default-exports one value and it has to be a mixin or a resource; anything else fails the app's own `tsc` against the generated file, and `splitResourceModules` throws naming the module. `cp:43`, `split-resource-modules.ts:93-103`. [ref]
+- A mixin lives at org level or in a team. One in a single worker's own `resources/` folder is refused by name, because every worker on a worker flow shares that flow's mixins. A plain resource there is fine. `cp:45`. [page, one sentence]
+- With the kit, the mixins go to the agent and coordinator flows the kit builds and the resources join the documents; nothing is written in the app. `kit:219-227`, `kit:263`, `kt:177-195` (`installs the generated resource modules: a resource a worker is granted, and a mixin its flow uses`). [page]
+- A mixin on a worker flow reaches every worker on that flow; a worker's own file says which presets it wants: `mixins:\n  research: [briefing]` in `WORKER.md`. A worker whose file says nothing gets the mixin's defaults. `cp:100-112`. [page]
+- Naming a preset adds; no spelling turns one off; to quieten a mixin for some workers, turn it down where it is installed. `cp:116-122`. [ref]
+- A selection that names a mixin the flow does not carry, a preset it does not declare, or one the app turned off refuses the roster at the hire, naming the worker. `cp:152-163`. [ref]
 - A `.md` and a `.ts` of one name in one `resources/` folder are refused by `fsdev gen`, not at startup (flag 2): `cp:60`, `cd:147`; **[run]**. [page, folded into the gen rule]
-- Goal evidence: two workers of one type, one naming a preset and one naming nothing, answer differently because of a capability file: `goals/workforce-conventions/capabilities-come-from-files-alone/goal.md:5`, `:9`. [page, as the proof; not cited by name]
+- Goal evidence: two workers of one type, one naming a preset and one naming nothing, answer differently because of a mixin file: `goals/workforce-conventions/mixins-come-from-files-alone/goal.md:5`, `:9`. [page, as the proof; not cited by name]
 
-### Stored data: capabilities
+### Stored data: mixins
 
 | Part | Who owns it | Who can see it | Where stored | How many |
 | --- | --- | --- | --- | --- |
-| A capability file | The app. | Every worker on the flow it is installed on; each worker's own file picks the presets it uses. `cp:100-112`. | Not stored: code, an import in the generated module. | One per file, one per flow it is installed on. |
+| A mixin file | The app. | Every worker on the flow it is installed on; each worker's own file picks the presets it uses. `cp:100-112`. | Not stored: code, an import in the generated module. | One per file, one per flow it is installed on. |
 
 ## 7. Packages (question 4)
 
@@ -232,7 +232,7 @@ Four questions, for each part that stores data.
 - `.DS_Store` and `Thumbs.db` are the only names passed over everywhere. `claim:5-8`, `packages/engine/src/folder/walk.ts:149`. [page, one clause]
 - **At build time** (when you run it): `fsdev gen` reads the code folders and writes `workforce.gen.ts`. `cd:14-18`. Nothing regenerates in `next dev`. `cd:18`. [page]
 - **At each request**: a reference is read from its file whenever an execution context is built; an edit reaches the next request, and a read already in flight keeps the body it started with. `dd:253`, `dd:393`. [page, one clause]
-- **On each turn**: the worker's configuration is resolved from its file, its team's `TEAM.md`, the packages it holds and the capability presets it names. `wd:116-127`, `wd:275-279`, `cp:100-112`, `pk:92`. [cut: mechanism]
+- **On each turn**: the worker's configuration is resolved from its file, its team's `TEAM.md`, the packages it holds and the mixin presets it names. `wd:116-127`, `wd:275-279`, `cp:100-112`, `pk:92`. [cut: mechanism]
 - Nothing watches the folder: "It does not watch the tree. Read it once, at startup." `dd:388`, `wd:956`, `cp:167`. [page]
 - A running app does not see a new `WORKER.md`, document or package without a restart; a new code file needs `fsdev gen` and a restart. `wd:956`, `pk:145` ("a new or removed block needs `fsdev gen` and a restart"), `cd:18`. [page]
 
@@ -243,7 +243,7 @@ Four questions, for each part that stores data.
 - A worker with no `flow:` runs on the built-in `agent` flow, so the starter needs no flow of the app's: `reg` (description: "one team with one worker on the built-in agent flow"), `wd:76`. [page]
 - A real tree with `blocks/`: kitchen-sink's `support` team, five workers, two blocks under `workers/fsd/blocks/` (`fetch.ts`, `search-docs.ts`) named in that worker's `tools: [search-docs, fetch]`, and the committed `workforce.gen.ts` beside the team folder. `ks/workforce/teams/support/workers/fsd/WORKER.md:1-3`, `ks/workforce/workforce.gen.ts:11-27`. [page, as the link to the real tree]
 - How the kit meets the generated module in that app: `import * as generated from "../workforce/workforce.gen"`, then `workforce({ directory, generated: { ...generated, ... }, agent: { catalog: blocks }, coordinator: {...} })`. `ks/lib/workforce-kit.ts:38`, `:50-61`. The kit's own example is `workforce({ agent: { model: "openai/gpt-6-luna" } })`. `kit:172`. [page, the kit example]
-- The goal fixtures show the minimum for each convention, and each lists only the files that convention needs: `goals/workforce-conventions/code-comes-from-files-alone/fixtures/workforce/flows/workers/desk-clerk.ts`; `.../capabilities-come-from-files-alone/fixtures/workforce/teams/support/resources/research.ts`; `goals/workforce-packages/a-held-package-reaches-one-worker/fixtures/workforce/teams/support/workers/iris/packages/ticket-desk/{PACKAGE.md,blocks/stamp-ticket.ts}`. [cut: fixtures]
+- The goal fixtures show the minimum for each convention, and each lists only the files that convention needs: `goals/workforce-conventions/code-comes-from-files-alone/fixtures/workforce/flows/workers/desk-clerk.ts`; `.../mixins-come-from-files-alone/fixtures/workforce/teams/support/resources/research.ts`; `goals/workforce-packages/a-held-package-reaches-one-worker/fixtures/workforce/teams/support/workers/iris/packages/ticket-desk/{PACKAGE.md,blocks/stamp-ticket.ts}`. [cut: fixtures]
 
 ## 11. Not on the page (the page links; each has its home)
 
@@ -262,17 +262,17 @@ Checked against code, then the page changed.
 
 - Reload: the tree is read at startup, but a reference's text is read from its file whenever an execution context is built, so an edit reaches the next request (`rfr:12-13`). The opening, the Documents section and the Change it section now say the same. [page]
 - A standard worker can be edited per user: the edit copies it to the user's roster under the same id, and a reset deletes the copy (`packages/workforce/src/workers/hire-blocks.ts:81-90`, `roster-view.ts:7-8`, `:92-99`). The page no longer says nobody edits it; roster states go to the Workforce reference (R-25). [ref]
-- A capability in a worker's own `resources/` folder is not refused by `fsdev gen` or at startup. The generated file types that entry (`WorkerResourceModuleExport`), so the app's typecheck rejects it, naming the file (`packages/workforce/src/codegen/render.ts:61-76`, `:125-160`; `discover-resource-modules.ts:15-27`). The page says "fails your app's typecheck". Supersedes the "refused by name" wording in section 6 above. [page, one clause]
+- A mixin in a worker's own `resources/` folder is not refused by `fsdev gen` or at startup. The generated file types that entry (`WorkerResourceModuleExport`), so the app's typecheck rejects it, naming the file (`packages/workforce/src/codegen/render.ts:61-76`, `:125-160`; `discover-resource-modules.ts:15-27`). The page says "fails your app's typecheck". Supersedes the "refused by name" wording in section 6 above. [page, one clause]
 - `fsdev gen` reads the tree and never opens a discovered file (`gen:11-14`); the generated module imports the files. The page says gen "registers" them.
 - Startup refusal wording: the engine throws `createFlowState: the app can't start; a kit's folder was refused:` and one `  - kit "workforce": <message> (<folder>)` line per problem (`kits:274-290`), the message being the claim pass's sentence (`claim:114`). The example left the page; the wording is Kits reference (R-11). Supersedes section 9's "as the example". [ref]
-- Moved to Reference, page now links: naming rules, levels each folder takes and the refused `tools/` folder, the `description`/`flow:` defaults and the missing-`WORKER.md` refusal, worker id rule beyond the one example, document name clash, `fsdev gen` details and `--check`, `--root`, code-file name rule, capability ref naming, `capabilities:` default, package holding rules, the reload table, `directory`. Targets: R-11 `reference/kits.md`, R-25 `reference/workforce.md`, R-28 `reference/worker-md.md`, R-29 `reference/workforce-folder.md`, R-35 `reference/cli.md`.
+- Moved to Reference, page now links: naming rules, levels each folder takes and the refused `tools/` folder, the `description`/`flow:` defaults and the missing-`WORKER.md` refusal, worker id rule beyond the one example, document name clash, `fsdev gen` details and `--check`, `--root`, code-file name rule, mixin ref naming, `mixins:` default, package holding rules, the reload table, `directory`. Targets: R-11 `reference/kits.md`, R-25 `reference/workforce.md`, R-28 `reference/worker-md.md`, R-29 `reference/workforce-folder.md`, R-35 `reference/cli.md`.
 
 ## Revise round 2
 
 - `.tsx` is registered by gen as well as `.ts`: `tsm:13` (`[".ts", ".tsx"]`), `disc:270`. The page says "`.ts` and `.tsx`" in both places. [page]
-- A capability in a worker's own `resources/` fails the app's typecheck, not startup or gen: `render.ts:61-76` (`WorkerResourceModuleExport` types the entry). Checked, unchanged. [page]
+- A mixin in a worker's own `resources/` fails the app's typecheck, not startup or gen: `render.ts:61-76` (`WorkerResourceModuleExport` types the entry). Checked, unchanged. [page]
 - `workforce-roster` is the flow the user's own hired and edited workers are kept in: `packages/workforce/src/workers/roster-flow.ts:1-30`, `roster-view.ts:58`. The `agent` flow is what a worker with no `flow:` runs on (section 3); its model is `agent.model` (`kit:172`). [page, one clause each]
-- The `resources/` folder holds `.md` documents and `.ts` capabilities, stated once at first appearance; capabilities are team or org level only (`cp:45`). [page]
+- The `resources/` folder holds `.md` documents and `.ts` mixins, stated once at first appearance; mixins are team or org level only (`cp:45`). [page]
 - Reload: a reference's text is read per request; any other edit to `WORKER.md`, `TEAM.md`, a `resources/` document or a package needs a restart (`wd:956`, `rfr:12-13`). [page]
 
 ## Revise round 3
@@ -280,5 +280,5 @@ Checked against code, then the page changed.
 - A reference is read-only: a worker reads the file as it is and cannot change it (`rfr:174-185`, `writable: false`, `llmWritable: false`). [page]
 - A `references/` file and a `resources/` file of one name in one folder claim the same ref and stop start-up (section 4, `rdr:176-198`). The page says so at the same level. [page]
 - `fsdev gen` registers every `.ts`/`.tsx` file in `flows/workers/`, a `blocks/` folder or a `resources/` folder (`disc:257-270`). [page]
-- The capability placement limit (a worker's own `resources/` fails typecheck, `render.ts:61-76`) now lives on the Workforce folder reference link, not in the page prose; the page names org and team only. [ref]
+- The mixin placement limit (a worker's own `resources/` fails typecheck, `render.ts:61-76`) now lives on the Workforce folder reference link, not in the page prose; the page names org and team only. [ref]
 - The reload rule is stated in the opening and Change it; the Documents section no longer repeats it. The startup-refusal sentence is in What you get and What reads the folder, with the second adding only load failures. [page]

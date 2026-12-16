@@ -103,7 +103,7 @@ mechanisms:
     file: packages/core/src/kit/define-kit.ts
     builtOn: [flow, kit-folder]
     overlaps:
-      - { id: capability, relation: distinct-jobs, note: "A capability installs into one block; a kit installs flows into an app and can declare slots." }
+      - { id: mixin, relation: distinct-jobs, note: "A mixin installs into one block; a kit installs flows into an app and can declare slots." }
       - { id: workforce, relation: distinct-jobs, note: "Workforce is installed as a kit (`workforce`, FIX-2627); hireWorkforce is what its install runs, so an app installs it through this row, not that one." }
     status: canonical
     doc: docs/architecture/kits.md
@@ -266,29 +266,29 @@ mechanisms:
     package: "@flow-state-dev/core"
     anchor: resourceTools
     file: packages/core/src/tools/resource-tools.ts
-    builtOn: [resource, capability]
+    builtOn: [resource, mixin]
     overlaps: []
     status: unconfirmed
     doc: docs/architecture/resources-and-client-data.md
 
-  - id: capability
+  - id: mixin
     job: Bundle tools, context and resources so a block opts in with `uses` instead of spreading that plumbing by hand.
     package: "@flow-state-dev/core"
-    anchor: defineCapability
-    file: packages/core/src/capability/define-capability.ts
+    anchor: defineMixin
+    file: packages/core/src/mixin/define-mixin.ts
     builtOn: [block, resource]
     overlaps: []
     status: canonical
-    doc: docs/architecture/capabilities.md
+    doc: docs/architecture/mixins.md
 
   - id: hook
-    job: Let a flow place a named point as a block (h.block with the sequencer's own verbs, or h.handler() for a placement that decides) and run an ordered list of blocks there as the hook block's traced children, filled from the placing block's config, its capabilities and kits, resolved as the flow is built, instead of an option threaded by hand. A hook with an outputSchema answers.
+    job: Let a flow place a named point as a block (h.block with the sequencer's own verbs, or h.handler() for a placement that decides) and run an ordered list of blocks there as the hook block's traced children, filled from the placing block's config, its mixins and kits, resolved as the flow is built, instead of an option threaded by hand. A hook with an outputSchema answers.
     package: "@flow-state-dev/core"
     anchor: defineHook
     file: packages/core/src/hooks/define.ts
     builtOn: [block, sequencer-dsl]
     overlaps:
-      - { id: capability, relation: distinct-jobs, note: "A capability bundles what one block uses; a hook is a point a flow places as a block, which config fills with blocks." }
+      - { id: mixin, relation: distinct-jobs, note: "A mixin bundles what one block uses; a hook is a point a flow places as a block, which config fills with blocks." }
     status: canonical
     doc: docs/architecture/hooks.md
 
@@ -622,17 +622,17 @@ mechanisms:
     package: "@flow-state-dev/tools"
     anchor: tools
     file: packages/tools/src/index.ts
-    builtOn: [capability]
+    builtOn: [mixin]
     overlaps: []
     status: canonical
     doc: packages/tools/README.md
 
   - id: mcp-client
-    job: A capability that calls external MCP servers and exposes their tools to a generator.
+    job: A mixin that calls external MCP servers and exposes their tools to a generator.
     package: "@flow-state-dev/tools"
-    anchor: createMcpCapability
-    file: packages/tools/src/mcp/capability.ts
-    builtOn: [capability]
+    anchor: createMcpMixin
+    file: packages/tools/src/mcp/mixin.ts
+    builtOn: [mixin]
     overlaps: []
     status: canonical
     doc: packages/tools/README.md
@@ -663,7 +663,7 @@ mechanisms:
     package: "@flow-state-dev/orchestration"
     anchor: flowPolicy
     file: packages/orchestration/src/tasks/flow-policy/index.ts
-    builtOn: [task, capability]
+    builtOn: [task, mixin]
     overlaps: []
     status: unconfirmed
     doc: packages/orchestration/README.md
@@ -694,7 +694,7 @@ mechanisms:
     package: "@flow-state-dev/orchestration"
     anchor: createSkillsLibrary
     file: packages/orchestration/src/skills/library.ts
-    builtOn: [capability, collection]
+    builtOn: [mixin, collection]
     overlaps: []
     status: canonical
     doc: packages/orchestration/README.md
@@ -777,7 +777,7 @@ mechanisms:
 
   # ── Workforce ─────────────────────────────────────────────────────────────
   - id: workforce
-    job: "Workers from an app's files, each running on one registered copy of the flow it names. An app installs it as a kit, `workforce` from `@flow-state-dev/workforce/kit`, whose install builds the installation and hires it (FIX-2627); its slots take worker flows, capabilities for the flows it builds, and flows built on the installation. The define* factories beside it are the records and flows a workforce app composes, not separate frameworks."
+    job: "Workers from an app's files, each running on one registered copy of the flow it names. An app installs it as a kit, `workforce` from `@flow-state-dev/workforce/kit`, whose install builds the installation and hires it (FIX-2627); its slots take worker flows, mixins for the flows it builds, and flows built on the installation. The define* factories beside it are the records and flows a workforce app composes, not separate frameworks."
     package: "@flow-state-dev/workforce"
     anchor: workforce
     file: packages/workforce/src/kit/workforce-kit.ts
@@ -862,13 +862,13 @@ mechanisms:
     doc: packages/workforce/README.md
 
   - id: source-read
-    job: "Three reads of a workspace host's source (glob, read, grep) as a capability, naming no project and installing no resources. projectSourceCapability is this body plus the project resources."
+    job: "Three reads of a workspace host's source (glob, read, grep) as a mixin, naming no project and installing no resources. projectSourceMixin is this body plus the project resources."
     package: "@flow-state-dev/workforce"
-    anchor: sourceReadCapability
+    anchor: sourceReadMixin
     file: packages/workforce/src/source-read.ts
-    builtOn: [capability, workspace]
+    builtOn: [mixin, workspace]
     overlaps:
-      - { id: projects, relation: distinct-jobs, note: "projectSourceCapability, under projects, is the same reads over a project's checkout, with the project resources; this row is the reads alone." }
+      - { id: projects, relation: distinct-jobs, note: "projectSourceMixin, under projects, is the same reads over a project's checkout, with the project resources; this row is the reads alone." }
     status: canonical
     doc: docs/architecture/workforce-default-worker-flow.md
 
@@ -937,9 +937,9 @@ mechanisms:
     doc: packages/workforce/README.md
 
   - id: routines
-    job: See and stop everything that fires on its own as a user, in one list. A routine has one trigger, a clock (a schedule that files a task) or an event (a subscription); four verbs, listRoutines, saveRoutine, pauseRoutine and deleteRoutine, reach both, as roster actions for the user and, for a worker flow that names it in `uses`, as the routines capability's tools. The app's declared routines are seeded per user under cfg_ keys and can only be paused.
+    job: See and stop everything that fires on its own as a user, in one list. A routine has one trigger, a clock (a schedule that files a task) or an event (a subscription); four verbs, listRoutines, saveRoutine, pauseRoutine and deleteRoutine, reach both, as roster actions for the user and, for a worker flow that names it in `uses`, as the routines mixin's tools. The app's declared routines are seeded per user under cfg_ keys and can only be paused.
     package: "@flow-state-dev/workforce"
-    anchor: createRoutinesCapability
+    anchor: createRoutinesMixin
     file: packages/workforce/src/routines/routines.ts
     builtOn: [schedule, subscriptions, flow]
     overlaps: []
@@ -964,7 +964,7 @@ mechanisms:
     anchor: harnessReadiness
     file: packages/harness-manager/src/readiness.ts
     adapters: ["@flow-state-dev/claude-code", "@flow-state-dev/codex", "@flow-state-dev/cursor"]
-    builtOn: [coding-harness, capability]
+    builtOn: [coding-harness, mixin]
     overlaps: []
     status: canonical
     doc: packages/harness-manager/README.md
@@ -1004,11 +1004,11 @@ mechanisms:
 
   # ── Memory and cognition ──────────────────────────────────────────────────
   - id: memory
-    job: Cross-turn memory in working, episodic, semantic and digest tiers, wired into one capability.
+    job: Cross-turn memory in working, episodic, semantic and digest tiers, wired into one mixin.
     package: "@flow-state-dev/memory"
-    anchor: createMemoryCapability
-    file: packages/memory/src/memory-capability.ts
-    builtOn: [capability, resource, graph]
+    anchor: createMemoryMixin
+    file: packages/memory/src/memory-mixin.ts
+    builtOn: [mixin, resource, graph]
     overlaps:
       - { id: thought-fabric, relation: distinct-jobs, note: "memory's system() assembles the tiers; thought-fabric identity's system() assembles a perspective constitution. One export name, two functions." }
     status: canonical
@@ -1019,7 +1019,7 @@ mechanisms:
     package: "@thought-fabric/core"
     anchor: perspectiveObserve
     file: packages/thought-fabric-core/src/identity/perspective-blocks.ts
-    builtOn: [block, capability]
+    builtOn: [block, mixin]
     overlaps: []
     status: canonical
     doc: packages/thought-fabric-core/README.md

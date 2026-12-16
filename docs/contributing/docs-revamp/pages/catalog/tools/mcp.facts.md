@@ -3,8 +3,8 @@
 Sources cited: the exported surface and doc comments in `packages/tools/src/mcp/`, its tests
 `packages/tools/test/mcp/`, one core test that observes what a generator's model receives
 (`packages/core/test/generator-tools-fence.test.ts`), the existing user docs
-(`apps/docs/docs/tools/mcp.md`, `apps/docs/docs/fundamentals/capabilities.md`,
-`apps/docs/docs/advanced/capabilities-authoring.md`, `apps/docs/docs/workforce/projects.md`,
+(`apps/docs/docs/tools/mcp.md`, `apps/docs/docs/fundamentals/mixins.md`,
+`apps/docs/docs/advanced/mixins-authoring.md`, `apps/docs/docs/workforce/projects.md`,
 `packages/tools/README.md`), the revamp tools index
 (`docs/contributing/docs-revamp/pages/catalog/tools/index.md`), and one example
 (`apps/kitchen-sink/lib/mcp.ts`). No spec is cited. Paths are relative to the repo root. `M/` is
@@ -25,13 +25,13 @@ What does exist, none of it stored by this package:
   They are loaded once and cached; `close()` empties them. `M/manager.ts:296-305,415-424,513-524`.
 - The server's headers (a key, usually) live in the config object you pass, in your process. The
   catalog's error text has header values taken out. `M/manager.ts:395-402`; `T/call-tool.test.ts:88-120`.
-- The only request-scoped data is `ctx.request.state.mcp`, which the capability declares the shape
+- The only request-scoped data is `ctx.request.state.mcp`, which the mixin declares the shape
   of and reads. It is the caller's, one request long. `M/filter.ts:239-249`. See F26 on how it gets set.
 
 ## What it is
 
-- F1. `createMcpCapability(options)` returns a capability named `mcp`. You attach it to a generator
-  with `uses: [mcpCap]`. `M/capability.ts:49-61`; `T/capability.test.ts:8-12`; import from
+- F1. `createMcpMixin(options)` returns a mixin named `mcp`. You attach it to a generator
+  with `uses: [mcpMixin]`. `M/mixin.ts:49-61`; `T/mixin.test.ts:8-12`; import from
   `@flow-state-dev/tools/mcp`, `M/index.ts:7`, `packages/tools/package.json:50-53`. **[page]**
 - F2. Each tool a connected server publishes becomes a handler block named
   `mcp__<server>__<tool>`, with the server's own description and input schema.
@@ -42,10 +42,10 @@ What does exist, none of it stored by this package:
 - F4. A tool the server publishes without an `execute` returns `{ error: "Tool <tool> on server
   <server> does not support execution." }` to the model as the tool result, and the run continues.
   `M/manager.ts:335-342`; `T/manager.test.ts:133-148`. **[ref]**
-- F5. The capability has two presets: `tools` (the tool list) and `guidance` (a system-prompt block).
-  `default` turns on both. `M/capability.ts:64-76`; `T/capability.test.ts:14-19`. **[page]**
-- F6. Preset use: `mcpCap.with({ guidance: false })` tools only; `mcpCap.with({ tools: false })`
-  guidance only. `.with` is the capability builder in core: `packages/core/src/capability/define-capability.ts:168`;
+- F5. The mixin has two presets: `tools` (the tool list) and `guidance` (a system-prompt block).
+  `default` turns on both. `M/mixin.ts:64-76`; `T/mixin.test.ts:14-19`. **[page]**
+- F6. Preset use: `mcpMixin.with({ guidance: false })` tools only; `mcpMixin.with({ tools: false })`
+  guidance only. `.with` is the mixin builder in core: `packages/core/src/mixin/define-mixin.ts:168`;
   the keys are the preset names (`:102-115,168-200`). The existing page shows both lines.
   `apps/docs/docs/tools/mcp.md` "Presets". **[page]**
 - F7. The package must have the optional peer `@ai-sdk/mcp` (`^2.0.7`) installed: `pnpm add
@@ -57,54 +57,54 @@ What does exist, none of it stored by this package:
 
 ## Where the server is configured (sitemap question 3)
 
-- F9. In the `servers` array passed to `createMcpCapability`, one object per server:
+- F9. In the `servers` array passed to `createMcpMixin`, one object per server:
   `{ name, transport, description?, whenToUse?, examples?, category? }`. `M/types.ts:21-35`. **[page]**
 - F10. `transport` is `{ type: "http" | "sse", url, headers? }`. `"http"` is Streamable HTTP and the
   recommended default; `"sse"` is still supported but most providers (Linear included) are moving
   off it. `M/types.ts:12-20`. **[page]**
 - F11. `name` is the server's name in tool names (`mcp__linear__...`) and in `disabledServers`.
   `M/manager.ts:328,434`; `M/filter.ts:268`. **[page]** (no rule on allowed characters was found in
-  the code for `createMcpCapability`; do not state one)
+  the code for `createMcpMixin`; do not state one)
 - F12. Instead of `servers` you can pass `manager` (from `createMcpManager({ servers })`); exactly
   one of the two. `M/types.ts:143-146` (`servers?: never` / `manager?: never`);
-  `T/types.type-test.ts`. Use it when you need the catalog outside the capability. `M/capability.ts:52-55`. **[page]**
-- F13. In the kitchen-sink app the server is read from `LINEAR_MCP_API_KEY` and the capability is
+  `T/types.type-test.ts`. Use it when you need the catalog outside the mixin. `M/mixin.ts:52-55`. **[page]**
+- F13. In the kitchen-sink app the server is read from `LINEAR_MCP_API_KEY` and the mixin is
   `null` when the variable is unset; the flow then attaches it only when present with a dynamic
-  `uses` entry. `apps/kitchen-sink/lib/mcp.ts:11-40`; `apps/kitchen-sink/flows/chat-agent/shared/capabilities/features.ts:174-175`.
+  `uses` entry. `apps/kitchen-sink/lib/mcp.ts:11-40`; `apps/kitchen-sink/flows/chat-agent/shared/mixins/features.ts:174-175`.
   `apps/kitchen-sink/test/mcp.test.ts:22-36`. **[page]** (one sentence, as the example of the key
   living in an environment variable)
 - F14. A Workforce project's coding runs configure MCP differently: `mcpServers` on the project,
   names only, with addresses and keys in the server config, and each user holding their own key. That
   is `apps/docs/docs/workforce/projects.md` "Tools a project's coding work gets" (heading at
-  `:791`), not this capability. The manager is the one client under both: a coding run calls
+  `:791`), not this mixin. The manager is the one client under both: a coding run calls
   `manager.callTool(name, args, { signal })`. `M/manager.ts:271-280`; `M/types.ts:96-102`. **[page]**
   (one link; do not retell it)
 
 ## Why the tools may not reach the model: `uses` and `tools`
 
 - F15. **[flag]** The sitemap's example reads "An MCP server in `tools`". The code does not support
-  that wording. The MCP tools arrive through `uses: [mcpCap]`, not through a generator's `tools`
+  that wording. The MCP tools arrive through `uses: [mcpMixin]`, not through a generator's `tools`
   list. The revamp index says the same: "Bash and MCP attach through `uses`".
-  `docs/contributing/docs-revamp/pages/catalog/tools/index.md:23`; `M/capability.ts:64-71`;
+  `docs/contributing/docs-revamp/pages/catalog/tools/index.md:23`; `M/mixin.ts:64-71`;
   `apps/docs/docs/tools/mcp.md` "Configure a server". The page should show `uses`.
-- F16. A generator that declares a `tools:` list at all, even `tools: []`, drops a capability's tools:
+- F16. A generator that declares a `tools:` list at all, even `tools: []`, drops a mixin's tools:
   the model gets only what that list names. A generator that declares no `tools:` receives the
-  capability's tools. Tests observe the list the model receives. `G/:107-119,133-145,225-237`;
+  mixin's tools. Tests observe the list the model receives. `G/:107-119,133-145,225-237`;
   implementation `packages/core/src/blocks/generator.ts:2974-3010`;
-  `apps/docs/docs/fundamentals/capabilities.md:155-163`; `apps/docs/docs/advanced/capabilities-authoring.md:125`. **[page]**
+  `apps/docs/docs/fundamentals/mixins.md:155-163`; `apps/docs/docs/advanced/mixins-authoring.md:125`. **[page]**
 - F17. To keep MCP tools on a generator that declares `tools:`, you name each tool in the list
   yourself; a tool the block names survives the fence. `G/:161-176`;
-  `apps/docs/docs/fundamentals/capabilities.md:163`. The MCP capability does not export a handle for
+  `apps/docs/docs/fundamentals/mixins.md:163`. The MCP mixin does not export a handle for
   its tools, so the only way to name one is a tool object from `manager.getTools()` (a block named
   `mcp__<server>__<tool>`). `M/types.ts:93` (`getTools(): Promise<GeneratorTool[]>`). **[flag]** No
   test or example in the repo does this for MCP; if the page says it, mark it unverified or leave it
   out. The existing docs never mention it.
 - F18. The guidance block is context, not a tool, so it reaches the model whether or not the
-  generator declares `tools:`. `apps/docs/docs/fundamentals/capabilities.md:163` ("Context formatters
-  ... arrive either way"); `M/capability.ts:72-74`. **[page]** (one clause)
+  generator declares `tools:`. `apps/docs/docs/fundamentals/mixins.md:163` ("Context formatters
+  ... arrive either way"); `M/mixin.ts:72-74`. **[page]** (one clause)
 - F19. `tools` presets are only valid on a generator. On a handler, sequencer or router the
-  capability's `tools` preset throws: "tools is only valid on generator blocks". `packages/core/src/capability/merge.ts:572-578`;
-  `packages/core/test/capability.test.ts:580-593`. **[ref]**
+  mixin's `tools` preset throws: "tools is only valid on generator blocks". `packages/core/src/mixin/merge.ts:572-578`;
+  `packages/core/test/mixin.test.ts:580-593`. **[ref]**
 
 ## What helps the model pick the right tool (sitemap question 2)
 
@@ -134,23 +134,23 @@ All per-server metadata is optional; a server with none still works. `M/types.ts
   `enrichDescriptions: "category"` gives `[linear · project-management] <description>` for a server
   that has a `category` (and the plain prefix when it has none); `enrichDescriptions: false` leaves
   the server's text untouched. Enrichment never compounds across turns. `M/enrich.ts:203-213`;
-  `M/capability.ts:23-47,57`; `T/capability.test.ts:29-40,90-122`; `T/enrich.test.ts:15-41`. **[page]**
+  `M/mixin.ts:23-47,57`; `T/mixin.test.ts:29-40,90-122`; `T/enrich.test.ts:15-41`. **[page]**
 - F26a. A custom guidance block: `formatGuidance: (catalog) => string` replaces the default. The
-  catalog's servers carry `name`, `metadata`, `status`, `error?` and `tools`. `M/capability.ts:59,73`;
-  `M/types.ts:56-67,111-114,139`; `T/capability.test.ts:80-88`. **[ref]**
+  catalog's servers carry `name`, `metadata`, `status`, `error?` and `tools`. `M/mixin.ts:59,73`;
+  `M/types.ts:56-67,111-114,139`; `T/mixin.test.ts:80-88`. **[ref]**
 
 ## How you turn one tool off for a turn (sitemap question 1)
 
-- F26. The capability declares `ctx.request.state.mcp` with two optional string arrays,
+- F26. The mixin declares `ctx.request.state.mcp` with two optional string arrays,
   `disabledTools` and `disabledServers`, merged into the flow's request state. When either array is set on the request's state, the default
   filter narrows the tool list for that request (see F30 on how it is set). `M/filter.ts:239-249,256-270`;
-  `M/capability.ts:63`; `T/filter.test.ts:33-72`; `T/types.type-test.ts`. **[page]**
+  `M/mixin.ts:63`; `T/filter.test.ts:33-72`; `T/types.type-test.ts`. **[page]**
 - F27. `disabledTools` takes the full namespaced name, `mcp__linear__list_issues`.
   `disabledServers` takes the server's `name`, and removes every tool from it. Both together apply
   as a union. `M/filter.ts:265-269`; `T/filter.test.ts:33-72`. **[page]**
 - F28. The filter runs each time the tool list is built, so it does not reconnect: connections and
   the cached tool list are kept. The README says the same: "without reconnecting".
-  `M/capability.ts:66-70`; `M/manager.ts:465-469`; `packages/tools/README.md:427`. **[page]**
+  `M/mixin.ts:66-70`; `M/manager.ts:465-469`; `packages/tools/README.md:427`. **[page]**
 - F29. A name in `disabledTools` or `disabledServers` that matches nothing is silently ignored, as
   is a tool without MCP provenance, which always passes. `M/filter.ts:251-254,265-269`;
   `T/filter.test.ts:51-58`. **[ref]**
@@ -167,15 +167,15 @@ All per-server metadata is optional; a server with none still works. `M/types.ts
 - F31. Custom policy: `filterTools: (ctx, tools) => GeneratorTool[] | Promise<GeneratorTool[]>`
   replaces the default filter. `defaultMcpFilterTools` is exported to compose over. The tool
   list handed to it already carries the enriched descriptions. `M/types.ts:104-107,134-137`;
-  `M/index.ts:11`; `M/capability.ts:58,66-70`; `T/capability.test.ts:42-58`. **[page]**
+  `M/index.ts:11`; `M/mixin.ts:58,66-70`; `T/mixin.test.ts:42-58`. **[page]**
 - F32. `ctx` in `filterTools` is a full block context, so session state is readable
   (`ctx.session.state`). The existing page's session-persistence example uses a field `mcpDisabledTools`
   on the session state. That field is the app's own and not part of this package; the app must
-  declare it. `packages/core/src/capability/types.ts:53-59`; `apps/docs/docs/tools/mcp.md`
+  declare it. `packages/core/src/mixin/types.ts:53-59`; `apps/docs/docs/tools/mcp.md`
   "Disabling tools at runtime". **[page]** (example only; type-check it before keeping it)
 - F33. Replacing `filterTools` replaces the default too: a custom filter that does not call
   `defaultMcpFilterTools` no longer honors `disabledTools` or `disabledServers`.
-  `M/capability.ts:58`. **[page]** (one sentence)
+  `M/mixin.ts:58`. **[page]** (one sentence)
 
 ## Connection behavior and failure
 
@@ -189,7 +189,7 @@ All per-server metadata is optional; a server with none still works. `M/types.ts
   has the server's header values removed (each value and each credential word after a leading scheme
   such as `Bearer`), so a key a client echoes never reaches the catalog or the log. `M/manager.ts:388-402,449-460`;
   `T/call-tool.test.ts:88-120`. **[page]**
-- F37. A failed connection is not retried by the capability. The result is cached for the manager's
+- F37. A failed connection is not retried by the mixin. The result is cached for the manager's
   life; `manager.close()` resets servers to `pending` so the next `getTools()` reconnects.
   `M/manager.ts:465-469,513-524`; `T/manager.test.ts:229-262`. **[page]** (section "When a server is down"; `close()` is reachable only on a manager the caller built)
 - F38. Status values: `"pending"`, `"connected"`, `"errored"`. A catalog read before any connection
@@ -215,14 +215,14 @@ All per-server metadata is optional; a server with none still works. `M/types.ts
 - F44. `redactSecrets(text, secrets)` is exported: it replaces each secret in the text with `…`,
   longest first, skipping empty ones. `M/manager.ts:372-386`; `M/index.ts:8`. **[ref]**
 - F45. Other exports: `defaultMcpGuidanceFormatter`, `defaultMcpFilterTools`, `mcpRequestStateSchema`,
-  `getMcpToolMeta`, `MCP_TOOL_META`, and the types `CreateMcpCapabilityOptions`,
+  `getMcpToolMeta`, `MCP_TOOL_META`, and the types `CreateMcpMixinOptions`,
   `CreateMcpManagerOptions`, `EnrichDescriptionsMode`, `FilterTools`, `MCPCallToolOptions`,
   `MCPCatalog`, `MCPCatalogServer`, `MCPCatalogTool`, `MCPClient`, `MCPManager`, `MCPServerConfig`,
   `MCPServerMetadata`, `MCPToolMeta`, `MCPTransportConfig`. `M/index.ts:7-28`. **[ref]**
 - F46. `getMcpToolMeta(tool)` returns `{ mcp: { server, originalName } }` for a tool that came from
   an MCP manager and `null` for any other. A custom `filterTools` uses it to tell MCP tools from
   your own. `M/enrich.ts:215-223`; `T/enrich.test.ts:43-58`. **[ref]**
-- F47. Using a manager yourself (`createMcpCapability({ manager })`) is the way to show users which
+- F47. Using a manager yourself (`createMcpMixin({ manager })`) is the way to show users which
   servers are connected: send `manager.getCatalog()` to the client, it is serializable.
   `apps/docs/docs/tools/mcp.md` "Exposing the catalog"; `M/types.ts:36-67`. **[page]** (note: the
   catalog's `inputSchema` is the AI SDK wrapper, not plain JSON; send `jsonSchema` if you serialize
@@ -246,9 +246,9 @@ All per-server metadata is optional; a server with none still works. `M/types.ts
 
 ## Cross-page and neighbour notes
 
-- N1. The tools index row: `createMcpCapability()` "Expose the tools of MCP servers", "Needs the
+- N1. The tools index row: `createMcpMixin()` "Expose the tools of MCP servers", "Needs the
   optional `@ai-sdk/mcp` package". `docs/contributing/docs-revamp/pages/catalog/tools/index.md:21`.
-- N2. `apps/docs/docs/tools/mcp.md` today claims the capability is wired with a "requestStateSchema
+- N2. `apps/docs/docs/tools/mcp.md` today claims the mixin is wired with a "requestStateSchema
   ... narrows the tool list for that turn without touching connections" and that `tools` preset
   reaches generators. F16 qualifies the second one: the page must say a generator that declares
   `tools:` does not get them.
@@ -268,7 +268,7 @@ All per-server metadata is optional; a server with none still works. `M/types.ts
 4. **Naming a tool to survive a declared `tools:` list** (F17). Allowed by the mechanism, no MCP
    example. Optional.
 5. The existing page's example `ctx.session.state.mcpDisabledTools ?? []` is typed `any` through
-   `CapabilityPresetCtx<any>` (`packages/core/src/capability/types.ts:53`); it compiles, but the
+   `MixinPresetCtx<any>` (`packages/core/src/mixin/types.ts:53`); it compiles, but the
    field is the app's own and must be declared in the generator's session state for it to be real.
 
 ## Revise round 1 (what the page now states)

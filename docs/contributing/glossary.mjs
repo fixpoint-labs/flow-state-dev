@@ -429,7 +429,7 @@ export const ENTRIES = [
   {
     term: "A session's board",
     means:
-      "The tasks one session holds on a session-scoped task board: `ctx.cap.<name>` is this session's, `ctx.cap.<name>.at({ session })` another session's, `.acrossSessions()` every session's the caller may reach, and `ctx.cap.<name>.task()` names the board a claimed task sits on.",
+      "The tasks one session holds on a session-scoped task board: `ctx.fns.<name>` is this session's, `ctx.fns.<name>.at({ session })` another session's, `.acrossSessions()` every session's the caller may reach, and `ctx.fns.<name>.task()` names the board a claimed task sits on.",
     decision: "Owner, 2026-11-28 (FIX-2946)",
     // A board is kept per session, never per partition of one user's ledger. `partitionBy` itself stays
     // until the skills library's goes (FIX-2948).
@@ -810,8 +810,31 @@ export const ENTRIES = [
     ],
   },
   {
+    term: "Mixin",
+    means: "A named unit a block lists in `uses` (`defineMixin`, from `@flow-state-dev/core`), which merges its tools, context, resources, state, fns and hook fills into that block; its fns are read at `ctx.fns.<name>`. Configured with `.with()`. Our mixins refuse key collisions and trace every fill, so the classic mixin problems (silent collisions, unclear origin) do not apply.",
+    decision: "Owner, 2026-12-15 (FIX-3256): capabilities renamed to mixins, `ctx.cap` to `ctx.fns`, so Capability is free for the product level",
+    retires: [
+      {
+        // "Capability" in this sense only: the framework unit's old names. Identifiers, never the
+        // English word, so the product-level Capability, a store adapter's capability slots,
+        // `GET /capabilities` and `PushCapability` pass.
+        id: "capability-unit",
+        check: "sweep",
+        files: CODE,
+        pattern: /\bdefineCapability\b|\bctx\.cap\b|\b(Defined|Configured)Capability\b|\bCapabilityRef\b/,
+      },
+    ],
+  },
+  {
+    term: "Capability",
+    means: "TBD by Jake — product-level meaning.",
+    decision: "Owner, 2026-12-15 (FIX-3256): the word is kept for the product level; its meaning is not yet written",
+    // Placeholder: do not invent the product meaning. The framework unit it once named is a Mixin.
+    retires: [],
+  },
+  {
     term: "Hook",
-    means: "A named point, placed in a flow as a block (`h.block`, or `h.handler()` for a placement that decides). It declares the value it is raised with and, when its fills answer, the value they return (`outputSchema`). The block that places it fills it from its `hooks` config and the capabilities in its `uses`, then kits fill it; each fill runs as a traced child of the hook block. A block on a hook is a *fill*, and a tap only on a hook with no `outputSchema`. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
+    means: "A named point, placed in a flow as a block (`h.block`, or `h.handler()` for a placement that decides). It declares the value it is raised with and, when its fills answer, the value they return (`outputSchema`). The block that places it fills it from its `hooks` config and the mixins in its `uses`, then kits fill it; each fill runs as a traced child of the hook block. A block on a hook is a *fill*, and a tap only on a hook with no `outputSchema`. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
     decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2; owner, 2026-12-11 (FIX-3196 D1 to D3, O1, O2)",
     // The observers it replaces retire in the PRs that delete them.
     retires: [
@@ -845,7 +868,7 @@ export const ENTRIES = [
   },
   {
     term: "Kit",
-    means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits, the app and files fill, and an install that returns flows (which carry the resources, views and capabilities). A kit owns no folder: a slot names the files that fill it, read from every folder the app names as a scope. Screens use a kit through its package's ordinary exports; a kit has no client half.",
+    means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits, the app and files fill, and an install that returns flows (which carry the resources, views and mixins). A kit owns no folder: a slot names the files that fill it, read from every folder the app names as a scope. Screens use a kit through its package's ordinary exports; a kit has no client half.",
     decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime); FIX-3166 ER-8, FIX-3172 (no folder a kit owns)",
     // Never a session factory (that entry). A third-party ecosystem stays a non-goal (docs/objectives.md).
     retires: [],
@@ -1082,7 +1105,7 @@ export const ENTRIES = [
     term: "Routine",
     means: "A standing instruction that fires on its own as its owner, with exactly one trigger: a clock (recurring work) or an event (a subscription, pushed, polled or published).",
     decision: "Owner, 2026-11-08; FIX-2471 D12; FIX-2614",
-    // FIX-2614 renamed the shipped surface: the four routine verbs and the routines capability replace the schedule
+    // FIX-2614 renamed the shipped surface: the four routine verbs and the routines mixin replace the schedule
     // actions and the subscription tools, with no aliases. "Schedule" and "subscription" stay, as the words
     // for a clock trigger's stored resource and an event trigger's.
     retires: [
@@ -1516,7 +1539,7 @@ const EXEMPTIONS = [
     why: "FIX-2243: a side chain's promise added to the request's side-chain pool, not a task",
   },
   {
-    path: /^packages\/orchestration\/src\/skills\/task-tools-capability\.ts$/,
+    path: /^packages\/orchestration\/src\/skills\/task-tools-mixin\.ts$/,
     line: /\banswerQuestion\(/,
     rules: ["task-tool-names"],
     why: "FIX-2243: updateTask's live helper that answers a task's open question; the harness manager's removed answerQuestion() was another thing",

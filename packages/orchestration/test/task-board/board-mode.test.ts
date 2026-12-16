@@ -208,9 +208,9 @@ describe("goalSeekLoop — refuses a board whose drain can return with a row not
       seed: handler({
         name: "gsl-plan-seed",
         inputSchema: z.unknown(),
-        uses: [board.capability],
+        uses: [board.mixin],
         execute: async (_input, ctx) => {
-          await (ctx.cap as any)[board.capability.name].createTasks([{ id: "a", goal: "a" }, { id: "b", goal: "b" }]);
+          await (ctx.fns as any)[board.mixin.name].createTasks([{ id: "a", goal: "a" }, { id: "b", goal: "b" }]);
         },
       }),
       judge: (input) => {

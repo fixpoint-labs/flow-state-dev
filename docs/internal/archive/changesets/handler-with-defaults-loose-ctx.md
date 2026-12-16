@@ -13,7 +13,7 @@ Two additions to support cleaner app-level factory patterns:
 
 - **`handler.withDefaults({...})`** — partially-applied `handler()`
   constructor. Bakes in common config (state schemas, declared resources,
-  output schema, capability list) so a family of sibling handlers can
+  output schema, mixin list) so a family of sibling handlers can
   share scaffolding without restating it per call. Per-call overrides
   win — e.g. a default of `outputSchema: z.void()` can be replaced by
   passing `outputSchema:` explicitly. Together with `LooseBlockContext`,

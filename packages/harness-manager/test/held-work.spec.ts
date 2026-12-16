@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { defineCapability, defineFlow, dispatcher, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, dispatcher, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
@@ -225,9 +225,9 @@ function lab(options: { script: Step[]; maxAttempts?: number; held?: "on" | "off
     name: "held-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["held-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["held-board"];
       await tasks.createTask({
         id: TASK_ID,
         goal: "the feature",
@@ -243,7 +243,7 @@ function lab(options: { script: Step[]; maxAttempts?: number; held?: "on" | "off
     name: "held-answer",
     inputSchema: z.object({}),
     outputSchema: z.object({}),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -263,7 +263,7 @@ function lab(options: { script: Step[]; maxAttempts?: number; held?: "on" | "off
     name: "held-steer",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,

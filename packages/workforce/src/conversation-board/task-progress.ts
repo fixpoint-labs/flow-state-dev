@@ -1,7 +1,7 @@
 // FIX-2081 D3.
 /**
  * `reportProgress` on a worker's task turn: the worker's one
- * task tool, as one capability a worker turn composes beside the question park.
+ * task tool, as one mixin a worker turn composes beside the question park.
  *
  * Orchestration owns the tool and the rule for offering it
  * (`createReportProgress`): a task turn holding a running row. This module
@@ -11,7 +11,7 @@
  * conversation the task session was born for, its readonly
  * `filingSessionId`. Both are read from server-set state, never from input.
  */
-import { defineCapability } from "@flow-state-dev/core";
+import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createReportProgress } from "@flow-state-dev/orchestration";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
@@ -35,7 +35,7 @@ const progress = createReportProgress({
  * model call. One instance per turn: compose it once, beside the task tools.
  * `controlTools`, so a worker's `tools:` line doesn't fence it out.
  */
-export const taskProgress = defineCapability({
+export const taskProgress = defineMixin({
   name: "taskProgress",
   resources: { ...conversationLedgerResources, ...planLedgerResources },
   presets: {

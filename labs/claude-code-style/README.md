@@ -143,7 +143,7 @@ server together from package pieces; the screen tests call `openClaudeCodeStyle`
   `sessionRepositorySource` over that field: a repository the lab lists runs in a worktree of it,
   any other `file://` one in a clone once the workspace host's `checkRepository` passes, and a
   session with none is refused.
-- The `agent` flow carries `projectSourceCapability` over the same host the coding runs use, so
+- The `agent` flow carries `projectSourceMixin` over the same host the coding runs use, so
   a worker whose file names its `read` preset reads the session's repository itself.
 - `desk.coder` and `desk.thread-coder` are on the harness kit's coding worker flow, `coder`; only
   `desk.thread-coder` waits for your review. The harness kit's `harnesses` flow serves which
@@ -232,7 +232,7 @@ on the kit packages' views and direct reads, and the calls the screen makes, eac
 | The picker's harness chips | the harness kit's `harnesses` flow's `readiness` view, read with no session |
 | Sending and the thread (`useThread`) | workforce's client `send`, streamed into the open thread; the session's message, tool, error and data items on react's `useSessionFeed`; its turns (running, stopped, failed, and which a Retry may run again) from workforce's session turns view, `sessionTurnsViewRef()`; React's `conversationLines` turns both into the thread's lines, drawn by the UI registry's `conversation-lines` and `workforce-lines` (imported from `@flow-state-dev/ui`) and the lab's own looks (`src/components/lines.tsx`) |
 | A result card inside a running turn | `answerAgain: true` on the main worker's flow: the settled task's notice, taken into the turn |
-| The main session reading the repository's files | `projectSourceCapability({ workspace })` on the `agent` flow, over the coding runs' host and its run source, the session's repository; `desk.main` and `desk.researcher` name its `read` preset in their `WORKER.md` |
+| The main session reading the repository's files | `projectSourceMixin({ workspace })` on the `agent` flow, over the coding runs' host and its run source, the session's repository; `desk.main` and `desk.researcher` name its `read` preset in their `WORKER.md` |
 | Interrupting | workforce's client `stopTurns`: the turns running when you press Stop; the thread then shows the registry's `request-recovery` stopped line after that turn, with the count of background work still running from the session stream's runs |
 | A failed turn and *Retry* | the engine's `error` item for the turn, drawn by the registry's failed line; Retry is workforce's client `retryTurn`, offered on the newest turn when its turn is `retryable` |
 | The tasks pane and the board (`useTasks`) | harness-manager's coding board view, `codingBoardViewRef()`, at user scope: each row with its open holds and where their answers go, its harness, how its review ended, where its work landed, why it failed, and the pull requests it waits on |

@@ -280,7 +280,7 @@ cleared by that spec. Every addition considered, by job:
 | React's `answer`; `resumedBy` removed (#4825) | answer a user's stop |
 | `testFlow` answers a suspension through the engine's route (#4889) | answer a user's stop |
 | `applyScopeStateDefaults` on every scope read (#4770) | fill a scope state's defaults |
-| `scopeStateSchema`, the merge of block and capability declarations at `defineFlow` (#4840) | fill a scope state's defaults |
+| `scopeStateSchema`, the merge of block and mixin declarations at `defineFlow` (#4840) | fill a scope state's defaults |
 | `scripts/check-root-exports.mjs`, `import-census.mjs`, wired into the goal (#4827, #4887) | hold a published root to what adopters use |
 | `packages/react/test/root-surface.test.ts` (#4923) | hold a published root to what adopters use |
 | The one removed-exports changeset line and j5's grade of it (#4914, #5164, #5189, #5205) | tell an upgrader which exports were removed |

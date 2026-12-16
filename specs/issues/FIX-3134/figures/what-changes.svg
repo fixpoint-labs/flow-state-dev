@@ -33,7 +33,7 @@
     <text class="t-lbl" x="32" y="38">TODAY · TWO LISTINGS</text>
     <rect class="n-app" x="32" y="56" width="408" height="70" rx="5"/>
     <text class="t-lbl" x="48" y="76">THE APP</text>
-    <text class="t-s" x="48" y="96">agent.uses: [mem.capability]</text>
+    <text class="t-s" x="48" y="96">agent.uses: [mem.mixin]</text>
     <text class="t-gone" x="48" y="114">agent.afterAnswer: mem.captureFromItems</text>
     <path class="edge" d="M120 126 V180"/>
     <path class="head" d="M115 174 L120 184 L125 174 Z"/>
@@ -54,7 +54,7 @@
     <text class="t-lbl" x="500" y="38">AFTER · ONE LISTING</text>
     <rect class="n-app" x="500" y="56" width="408" height="50" rx="5"/>
     <text class="t-lbl" x="516" y="76">THE APP</text>
-    <text class="t-s" x="516" y="94">agent.uses: [mem.capability]</text>
+    <text class="t-s" x="516" y="94">agent.uses: [mem.mixin]</text>
     <path class="edge" d="M704 106 V128"/>
     <path class="head" d="M699 122 L704 132 L709 122 Z"/>
     <rect class="n-acc" x="580" y="134" width="248" height="44" rx="5"/>

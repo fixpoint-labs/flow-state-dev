@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · [Decisions](DECISIONS.md) · **Rules** · [Plan](PLAN.md) · [Docs](DOCS.md) · [Evolution](EVOLUTION.md)
 
 Each rule says what a person or the system does, and what happens. The *proved by* column
-names the check [PLAN.md](PLAN.md) runs. Rules marked *consumed* are the capability's contract.
+names the check [PLAN.md](PLAN.md) runs. Rules marked *consumed* are the mixin's contract.
 This issue relies on them and doesn't test them again.
 
 ## Hiring through mara
@@ -25,7 +25,7 @@ This issue relies on them and doesn't test them again.
 | BR-8 | Any agent seat calls `discover` after mara's hire | The hired seat is listed. File-declared seats are not, because kitchen-sink writes no inventory rows for them | V1 |
 | BR-9 | Mara fires a seat she hired | Address released, roster row gone, `discover` withholds it. The inventory row remains ([FIX-1540](https://linear.app/fixpoint-labs/issue/FIX-1540)) | V1 |
 | BR-10 | The operator fires, over `workforce-admin`, a seat mara hired | Fired and released, the same as a seat reloaded from the roster | V7 |
-| BR-11 | Mara fires a seat the operator hired | Refused as "hired no seat". The operator's rows are user-owned, and the capability reads only org-visible ones | V7 |
+| BR-11 | Mara fires a seat the operator hired | Refused as "hired no seat". The operator's rows are user-owned, and the mixin reads only org-visible ones | V7 |
 | BR-12 | Mara fires a file-declared seat such as `support.ada` | Refused: removed by editing its folder | Consumed: package suite |
 | BR-13 | Mara fires a seat she hired, and its address is now held by a registration the roster did not make | The roster row goes. The other registration stays, and the fire reports `released: false` | V9 |
 

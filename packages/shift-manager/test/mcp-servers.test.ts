@@ -22,7 +22,7 @@ import { handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { HarnessBlock, HarnessCallbackContext } from "@flow-state-dev/core/harness";
 import { inMemoryStores } from "@flow-state-dev/engine";
-import { mcpCredentialsCapability, projectWorkspaceCapability, type ProjectMcpServers } from "@flow-state-dev/workforce";
+import { mcpCredentialsMixin, projectWorkspaceMixin, type ProjectMcpServers } from "@flow-state-dev/workforce";
 import { commitScriptedWork, readyHarness, type HarnessFeeds } from "../teams/devteam/harness.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
 import { LAB_USER_ID, openLab, type Lab, type OpenLabOptions } from "../teams/devteam/host.mts";
@@ -91,7 +91,7 @@ function recordingHarness(runs: Relayed[]) {
       name: "recording-harness",
       inputSchema: harnessRunInputSchema,
       outputSchema: harnessRunHandleSchema,
-      ...(mcpTools === undefined ? {} : { uses: [projectWorkspaceCapability, mcpCredentialsCapability] }),
+      ...(mcpTools === undefined ? {} : { uses: [projectWorkspaceMixin, mcpCredentialsMixin] }),
       execute: async (input: { prompt: string }, ctx) => {
         const context = ctx as unknown as HarnessCallbackContext;
         const dir = await cwd(context);
@@ -323,7 +323,7 @@ describe("the harness a Lab runs", () => {
   });
 
   it("says in its session that the scripted coder runs without the project's servers (BR-24)", async () => {
-    const stub = harnessStub({ duringRun: commitScriptedWork, finalMessage: "done", mcpUses: [projectWorkspaceCapability] });
+    const stub = harnessStub({ duringRun: commitScriptedWork, finalMessage: "done", mcpUses: [projectWorkspaceMixin] });
     const { lab } = await open({ slot: stub.slot });
     await lab.door("POST", "mcp-credentials/linear", { body: { value: SENTINEL } });
     mcp.keys.length = 0;

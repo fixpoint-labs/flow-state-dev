@@ -20,13 +20,13 @@
  *
  * Run: pnpm tsx goals/agent-discovery/an-orchestrator-routes-a-task-by-asking/run.mts
  */
-import { defineCapability, defineFlow, handler, DEFAULT_ORG_ID } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler, DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { runAction } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { createModelResolver } from "@flow-state-dev/core";
 import { ensureSessionRecord } from "@flow-state-dev/engine/host";
 import {
-  createWorkforceCapability,
+  createWorkforceMixin,
   defineAgentWorkerFlow,
   defineWorkerInventoryCollection,
   workerFlow,
@@ -62,7 +62,7 @@ stripIntentOverrides();
 const SEAT_INVENTORY_KEY = "workerInventory";
 
 /** The live inventory, mounted on whoever needs to read or write it. */
-const inventoryMount = defineCapability({
+const inventoryMount = defineMixin({
   name: "inventory-mount",
   resources: { [SEAT_INVENTORY_KEY]: defineWorkerInventoryCollection() },
 });
@@ -146,7 +146,7 @@ async function route(blankPurposes: boolean): Promise<{
         catalog: { assign },
         uses: [
           inventoryMount,
-          createWorkforceCapability({
+          createWorkforceMixin({
             roster: { workers: roster },
             inventory: { workers: SEAT_INVENTORY_KEY },
           }),

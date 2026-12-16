@@ -197,7 +197,7 @@ Evidence: `S/index.ts:38-58` (the whole `execute`), `S/resolver.ts:71-76` (keys 
 ## Slots (sitemap: "Slots it fills: `search` in `tools`")
 
 - F47. The block goes in a generator's `tools` array: `tools: [tools.search()]`. `apps/docs/docs/tools/search.md`
-  Basic usage; `apps/kitchen-sink/flows/chat-agent/shared/capabilities/features.ts:45,68,185`
+  Basic usage; `apps/kitchen-sink/flows/chat-agent/shared/mixins/features.ts:45,68,185`
   (the kitchen-sink also pushes it into a tools list conditionally). Slot name is `tools`.
 - F48. Opens no slots, fills no views, stores nothing (sitemap: Views "None"; confirmed by the stored-data section).
 

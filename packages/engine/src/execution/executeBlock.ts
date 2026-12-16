@@ -4,9 +4,9 @@
 import type { BlockContext, BlockDefinition, BlockOutputHint, GeneratorModelResultPayload, ModelIdentity } from "@flow-state-dev/core/types";
 import { asRuntime } from "@flow-state-dev/core/types";
 import type { BlockTraceItem } from "@flow-state-dev/core/items";
-import type { CapabilityRef } from "@flow-state-dev/core";
+import type { MixinRef } from "@flow-state-dev/core";
 import { SuspensionError } from "@flow-state-dev/core";
-import { getBaseCapability } from "@flow-state-dev/core/capability";
+import { getBaseMixin } from "@flow-state-dev/core/mixin";
 import { resolveActiveStatusMessage, cacheTokensOf, buildBlockInstanceId, ROOT_BLOCK_PATH, runRescue } from "@flow-state-dev/core/internal";
 import { normalizeError } from "../errors/normalize-error";
 import { getResponseItems } from "./internal/response";
@@ -113,26 +113,26 @@ async function executeByKind(
 }
 
 /**
- * Build the ctx.cap object from a block's resolved capabilities.
- * Each capability with a fns factory gets its helpers evaluated eagerly.
+ * Build the ctx.fns object from a block's resolved mixins.
+ * Each mixin with a fns factory gets its helpers evaluated eagerly.
  */
-function buildCapObject(
-  blockConfig: { __resolvedCapabilities?: CapabilityRef[] },
+function buildMixinObject(
+  blockConfig: { __resolvedMixins?: MixinRef[] },
   ctx: BlockContext
 ): Record<string, Record<string, unknown>> {
-  const caps = blockConfig.__resolvedCapabilities;
-  if (!caps || caps.length === 0) return {};
+  const mixins = blockConfig.__resolvedMixins;
+  if (!mixins || mixins.length === 0) return {};
 
-  const capObj: Record<string, Record<string, unknown>> = {};
+  const mixinObj: Record<string, Record<string, unknown>> = {};
 
-  for (const cap of caps) {
-    const base = getBaseCapability(cap);
+  for (const mixin of mixins) {
+    const base = getBaseMixin(mixin);
     if (base.fns) {
-      capObj[base.name] = base.fns(ctx);
+      mixinObj[base.name] = base.fns(ctx);
     }
   }
 
-  return capObj;
+  return mixinObj;
 }
 
 /**
@@ -212,10 +212,10 @@ export async function executeBlock(
             }).container
           : undefined;
 
-      // Populate ctx.cap from the block's resolved capabilities.
-      const blockCaps = (options.block.config as any).__resolvedCapabilities;
-      if (blockCaps && blockCaps.length > 0) {
-        (options.ctx as any).cap = buildCapObject(
+      // Populate ctx.fns from the block's resolved mixins.
+      const blockMixins = (options.block.config as any).__resolvedMixins;
+      if (blockMixins && blockMixins.length > 0) {
+        (options.ctx as any).fns = buildMixinObject(
           options.block.config as any,
           options.ctx
         );

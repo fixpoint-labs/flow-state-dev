@@ -19,7 +19,7 @@ export default defineConfig({
       "@flow-state-dev/core/graph": resolve(root, "packages/core/src/graph/index.ts"),
       "@flow-state-dev/core/hooks": resolve(root, "packages/core/src/hooks/index.ts"),
       "@flow-state-dev/core/models": resolve(root, "packages/core/src/models/index.ts"),
-      "@flow-state-dev/core/capability": resolve(root, "packages/core/src/capability/index.ts"),
+      "@flow-state-dev/core/mixin": resolve(root, "packages/core/src/mixin/index.ts"),
       "@flow-state-dev/core/helpers": resolve(root, "packages/core/src/helpers/index.ts"),
       "@flow-state-dev/core/blocks/handler": resolve(root, "packages/core/src/blocks/handler.ts"),
       "@flow-state-dev/core/blocks/sequencer": resolve(root, "packages/core/src/blocks/sequencer-builder.ts"),

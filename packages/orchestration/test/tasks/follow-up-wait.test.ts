@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { defineFlow, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, FlowInstance } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { createTaskToolsCapability } from "../../src";
+import { createTaskToolsMixin } from "../../src";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -30,7 +30,7 @@ async function boardOf(ctx: BlockContext): Promise<TaskCollectionRef | undefined
 /** A turn holding the task tools over a durable board, and a `seed` that files the finished root task. */
 function flowOf(model: ReturnType<typeof stepModel>["model"]): FlowInstance {
   // The waits this flow files are its board's to resume, so it opts in.
-  const tools = createTaskToolsCapability(boardOf, undefined, { resumesWaits: true, dispatches: true });
+  const tools = createTaskToolsMixin(boardOf, undefined, { resumesWaits: true, dispatches: true });
   const seed = handler({
     name: "seed",
     inputSchema: z.object({}).passthrough(),

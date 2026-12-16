@@ -2,9 +2,9 @@
  * Worker contract types.
  *
  * Workers are plain `BlockDefinition<TaskWorkerInput<TIn>, TOut>` — there
- * is no parallel "worker" abstraction. This preserves capability
+ * is no parallel "worker" abstraction. This preserves mixin
  * composition: a worker is a generator/handler/sequencer like any
- * other, free to declare its own resources, capabilities, and tools.
+ * other, free to declare its own resources, mixins, and tools.
  *
  * Patterns accept either:
  *   - a single uniform worker (every task goes through it), or

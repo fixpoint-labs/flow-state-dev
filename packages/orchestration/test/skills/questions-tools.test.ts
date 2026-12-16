@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskTools, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, taskToolActions } from "../../src/skills/task-tools-mixin";
 import { openHolds, ticketForClaim, type Task } from "../../src/tasks";
 import { MAX_STEERS } from "../../src/tasks/schema/steer";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";

@@ -8,7 +8,7 @@ description: "Options, providers, output shapes and errors for the search, fetch
 
 `@flow-state-dev/tools` gives a generator reach outside the model: search the web, read a page, crawl a site, run shell commands, call an MCP server's tools. Each tool presents the model with one name, one input and one output shape. What answers behind it is a provider, picked from the API keys in your environment, so swapping Tavily for Exa or Firecrawl for the built-in reader changes no prompt and no code that reads results.
 
-Search, fetch and crawl are handler blocks. Bash and MCP come as capabilities, bundles that add tools and a block of guidance for the model. The files bash edits move through `@flow-state-dev/workspace`, covered at the end.
+Search, fetch and crawl are handler blocks. Bash and MCP come as mixins, bundles that add tools and a block of guidance for the model. The files bash edits move through `@flow-state-dev/workspace`, covered at the end.
 
 This page uses one app. Its `research` flow has a `researcher` generator that searches, reads and crawls, and a bash sandbox whose files persist. How to choose among the tools is on [Tools](../catalog/tools/index.md); each tool's own page teaches it with examples.
 
@@ -35,7 +35,7 @@ export const researcher = generator({
 | `tools.search()` | handler | `search` | Throws when it runs, not when it is built |
 | `tools.fetch()` | handler | `fetch` | Works: the built-in reader |
 | `tools.crawl()` | handler | `crawl` | Works: the built-in crawler |
-| `createBashCapability()` | capability of three blocks | `bash`, `bash-read-file`, `bash-write-file` | Works: the `just-bash` emulator, which runs commands only with its optional package installed |
+| `createBashMixin()` | mixin of three blocks | `bash`, `bash-read-file`, `bash-write-file` | Works: the `just-bash` emulator, which runs commands only with its optional package installed |
 | `createBashTool()` | AI SDK `tool()` objects | `bash`, `readFile`, `writeFile` | Same default provider |
 
 Tool objects read the environment on every call, so a key set after construction is picked up. `search`, `fetch` and `crawl` are also exported on their own (`search`, `fetch`, `crawl`) and each has a subpath: `@flow-state-dev/tools/search`, `/fetch`, `/crawl`, `/bash`, `/mcp`.
@@ -356,23 +356,23 @@ Bash runs shell commands in a sandbox whose files sync with the flow's resource 
 
 | Entry | Returns | Default provider | Mounts |
 | --- | --- | --- | --- |
-| `createBashCapability(options)` | A capability with presets `tools` and `guidance` (both on) and a `cleanupBlock` | `just-bash` | Discovered from `ctx.resources`, narrowed by `collections` or `exclude` |
+| `createBashMixin(options)` | A mixin with presets `tools` and `guidance` (both on) and a `cleanupBlock` | `just-bash` | Discovered from `ctx.resources`, narrowed by `collections` or `exclude` |
 | `createBashBlocks(options)` | `{ bashCommand, bashReadFile, bashWriteFile }`: handler blocks, or sequencers around a handler when the provider needs setup: all three for `vercel`, and `bashCommand` and `bashReadFile` for `moat` (its `bashWriteFile` is a plain handler) | `just-bash` | Same |
 | `createBashTool(options)` | `Promise<{ tools: { bash, readFile, writeFile }, sandbox }>`, for `providerTools` | `just-bash` | Only the `collections` you pass; all writable |
 
 With no `provider`, all three run commands in the `just-bash` emulator. The host shell is a choice you write down: `provider: { type: "local" }`.
 
-The destination is `/workspace` (`/vercel/sandbox/workspace` for Vercel, except under `createBashTool`, which always uses `/workspace`). A capability and blocks read `ctx.resources` at the first command of a sandbox and fix the mounts then.
+The destination is `/workspace` (`/vercel/sandbox/workspace` for Vercel, except under `createBashTool`, which always uses `/workspace`). A mixin and blocks read `ctx.resources` at the first command of a sandbox and fix the mounts then.
 
-```ts title="src/flows/research/blocks/bash-cap.ts"
-import { createBashCapability } from "@flow-state-dev/tools/bash";
+```ts title="src/flows/research/blocks/bash-mixin.ts"
+import { createBashMixin } from "@flow-state-dev/tools/bash";
 
-export const bashCap = createBashCapability({ collections: ["artifacts"], provider: { type: "local", scope: "run" } });
+export const bashMixin = createBashMixin({ collections: ["artifacts"], provider: { type: "local", scope: "run" } });
 ```
 
-`uses: [bashCap]` on the generator gives it the tools. `request: { onFinished: bashCap.cleanupBlock }` on the flow releases the sandbox when the request ends.
+`uses: [bashMixin]` on the generator gives it the tools. `request: { onFinished: bashMixin.cleanupBlock }` on the flow releases the sandbox when the request ends.
 
-`createBashCapability` and `createBashBlocks` options:
+`createBashMixin` and `createBashBlocks` options:
 
 | Option | Type | Effect |
 | --- | --- | --- |
@@ -381,9 +381,9 @@ export const bashCap = createBashCapability({ collections: ["artifacts"], provid
 | `provider` | `SandboxProvider` | See [Sandbox providers](#sandbox-providers). Default `{ type: "just-bash" }` |
 | `access` | `"read-only" \| "contained" \| "full"` | How far commands and `bash-write-file` reach. See [Access levels](#access-levels). Default: no level |
 | `destination` | string | Where the mounts appear in the sandbox |
-| `createState` | `(relativePath) => ProjectedEntryExtra` | Extra state stamped on each entry written. Capability default: `{ title: <file name> }`; blocks default: `{}`. Cannot set `path`, `hash` or `updatedAt` |
+| `createState` | `(relativePath) => ProjectedEntryExtra` | Extra state stamped on each entry written. Mixin default: `{ title: <file name> }`; blocks default: `{}`. Cannot set `path`, `hash` or `updatedAt` |
 
-Some collections are never mounted, and the capability's guidance text does not list them:
+Some collections are never mounted, and the mixin's guidance text does not list them:
 
 | Collection | Why |
 | --- | --- |
@@ -392,9 +392,9 @@ Some collections are never mounted, and the capability's guidance text does not 
 | A [projected collection](./resources.md#projected-collections), which is read-only and reads its entries from a store your app owns | It cannot be laid out as files |
 | A parameterized pattern, such as `notes/[id]/body` | Its entries cannot be addressed from a file path |
 
-`createBashTool` logs a `[bash] collection "<name>" ... — skipped` warning naming each one. Under the capability and blocks, a key you list in `collections` that is not on `ctx.resources`, or is one of the above, logs `[bash] collection "<key>" was requested but not found on ctx.resources — skipped`.
+`createBashTool` logs a `[bash] collection "<name>" ... — skipped` warning naming each one. Under the mixin and blocks, a key you list in `collections` that is not on `ctx.resources`, or is one of the above, logs `[bash] collection "<key>" was requested but not found on ctx.resources — skipped`.
 
-`createBashTool` options: `collections` (a record of name to collection ref, typed `ResourceCollectionRef<ProjectedEntryState>`), `bashSession` (a resource ref for `BashSessionState`), `provider`, `destination`, `persist` (default `false`), `onBeforeCommand(cmd)` (a returned string replaces the command) and `onAfterCommand(cmd, result)` (a returned `CommandResult` replaces the result). It has no auto-discovery, no guidance text, no `exclude`, no read-only mounts, no `access`, no idle release and no cleanup block: call `sandbox.stop()` yourself. A local provider with a `scope` throws at call time. Its `bash` tool does not prefix `cd`; the capability's does.
+`createBashTool` options: `collections` (a record of name to collection ref, typed `ResourceCollectionRef<ProjectedEntryState>`), `bashSession` (a resource ref for `BashSessionState`), `provider`, `destination`, `persist` (default `false`), `onBeforeCommand(cmd)` (a returned string replaces the command) and `onAfterCommand(cmd, result)` (a returned `CommandResult` replaces the result). It has no auto-discovery, no guidance text, no `exclude`, no read-only mounts, no `access`, no idle release and no cleanup block: call `sandbox.stop()` yourself. A local provider with a `scope` throws at call time. Its `bash` tool does not prefix `cd`; the mixin's does.
 
 ### The tools the model sees
 
@@ -449,7 +449,7 @@ A `custom` sandbox implements `executeCommand(command)`, `readFile(path)`, `writ
 
 #### Access levels
 
-`access` on `createBashCapability` and `createBashBlocks` caps what the sandbox's commands and `bash-write-file` can change. A provider runs under a level only when it can hold it. `BASH_ACCESS`, exported from `@flow-state-dev/tools/bash`, is this table as data.
+`access` on `createBashMixin` and `createBashBlocks` caps what the sandbox's commands and `bash-write-file` can change. A provider runs under a level only when it can hold it. `BASH_ACCESS`, exported from `@flow-state-dev/tools/bash`, is this table as data.
 
 | Provider | `read-only` | `contained` | `full` |
 | --- | --- | --- | --- |
@@ -502,7 +502,7 @@ When a workspace directory is removed:
 | --- | --- |
 | `run` | When its request ends, on every ending except `suspended` |
 | `run`, request suspended | Kept for the resume. It is removed when the resumed request has used bash again and ended; a request that never does keeps its directory |
-| `run`, the server process died mid-request | The next time a process calls `createBashCapability` or `createBashBlocks` with a run-scoped `local` provider from the same working directory. For a capability built at module level, that is the next server start |
+| `run`, the server process died mid-request | The next time a process calls `createBashMixin` or `createBashBlocks` with a run-scoped `local` provider from the same working directory. For a mixin built at module level, that is the next server start |
 | `session`, `user`, `org` | Never |
 | A `cwd` you name | Never |
 
@@ -510,7 +510,7 @@ When a workspace directory is removed:
 
 One sandbox exists per scope instance, held in the server process. It is created at the first command, is not persisted and is lost when the server restarts. A sandbox no command has used for 30 minutes is released. A command in flight is never released, and the clock restarts when it finishes.
 
-`bashCap.cleanupBlock` is a handler named `bash-cleanup`, returned for every provider. Wire it with `request: { onFinished: bashCap.cleanupBlock }` to release the sandbox when the request ends. It is optional everywhere, because idle release happens anyway. Releasing stops a local sandbox's background jobs and a Vercel sandbox, stops a MOAT container only when `persist` is `false`, calls the optional `stop()` of a `custom` sandbox if it defines one, and does nothing for `just-bash`, which has none. Errors on release are logged, never thrown.
+`bashMixin.cleanupBlock` is a handler named `bash-cleanup`, returned for every provider. Wire it with `request: { onFinished: bashMixin.cleanupBlock }` to release the sandbox when the request ends. It is optional everywhere, because idle release happens anyway. Releasing stops a local sandbox's background jobs and a Vercel sandbox, stops a MOAT container only when `persist` is `false`, calls the optional `stop()` of a `custom` sandbox if it defines one, and does nothing for `just-bash`, which has none. Errors on release are logged, never thrown.
 
 ### MOAT
 
@@ -524,7 +524,7 @@ One sandbox exists per scope instance, held in the server process. It is created
 | --- | --- | --- | --- |
 | `workspace` | string | The resolved workspace directory | Host directory bind-mounted into the container |
 | `mountTarget` | string | `destination` | Mount point inside the container |
-| `runName` | string | Under `createBashCapability` and `createBashBlocks`, per session: `fsdev-<session id, 20 characters>-<12 hex>`. Under `createBashTool`, the persisted `bashSession.sandboxId` if there is one, otherwise `fsdev-<random UUID>` | The container's name. An explicit name is shared by every session using the provider |
+| `runName` | string | Under `createBashMixin` and `createBashBlocks`, per session: `fsdev-<session id, 20 characters>-<12 hex>`. Under `createBashTool`, the persisted `bashSession.sandboxId` if there is one, otherwise `fsdev-<random UUID>` | The container's name. An explicit name is shared by every session using the provider |
 | `grants` | `string[]` | none | Grant names that must already exist (`moat grant <name>`). A missing one throws `MoatGrantsError` before the run starts |
 | `allowHosts` | `string[]` | `[]` | Outbound host allowlist. Default-deny |
 | `runtime` | `auto` \| `docker` \| `apple` | `auto` | Container runtime |
@@ -532,11 +532,11 @@ One sandbox exists per scope instance, held in the server process. It is created
 | `configPath` | string | none | A hand-written `moat.yaml`. Used in place when inside the workspace; otherwise copied there marked `# fsdev-managed` and removed at teardown |
 | `execTimeoutMs` | number | 60 000 | Per-command timeout |
 | `bin` | string | `moat` | The binary name or path |
-| `persist` | boolean | `true` under the capability and blocks, `false` under `createBashTool` | See below |
+| `persist` | boolean | `true` under the mixin and blocks, `false` under `createBashTool` | See below |
 
 Without `configPath`, the adapter writes a `moat.yaml` marked `# fsdev-managed: do not edit` (`name`, `grants`, a strict network policy and `network.allow`). It refuses to overwrite a `moat.yaml` that has no marker; pass it as `configPath` or remove it.
 
-**Persistence.** With `persist` on, `stop()` leaves the container and its `moat.yaml`, and the next request finds the container by run name through `moat list --json`. The container outlives the framework process; reclaim it with `moat stop <runName>` or `moat clean`. Changing `grants` or `allowHosts` does not apply to a live container: stop it first. Under the capability or blocks, a container with a per-session run name that no command has used for 30 minutes is stopped and destroyed by the server. A container under an explicit `runName` is left to you. With `persist: false`, release runs `moat stop`, then `moat destroy`, and removes the generated config.
+**Persistence.** With `persist` on, `stop()` leaves the container and its `moat.yaml`, and the next request finds the container by run name through `moat list --json`. The container outlives the framework process; reclaim it with `moat stop <runName>` or `moat clean`. Changing `grants` or `allowHosts` does not apply to a live container: stop it first. Under the mixin or blocks, a container with a per-session run name that no command has used for 30 minutes is stopped and destroyed by the server. A container under an explicit `runName` is left to you. With `persist: false`, release runs `moat stop`, then `moat destroy`, and removes the generated config.
 
 **Pool bound.** On a cold start, of the runs named `fsdev-*`, all but the 50 most recently started are stopped and destroyed, oldest first, excluding the current one. It is best effort and failures are logged.
 
@@ -557,9 +557,9 @@ Without `configPath`, the adapter writes a `moat.yaml` marked `# fsdev-managed: 
 `@flow-state-dev/tools/mcp` connects MCP servers and gives their tools to a generator. It needs the optional `@ai-sdk/mcp` package. Connection is lazy: nothing connects until the first `getTools()` or `callTool()`. A server that fails to connect, a missing package included, is marked `errored` in the catalog with its header values removed from the message and logged as `[mcp] Failed to connect to "<name>": ...`. Other servers load.
 
 ```ts title="src/flows/research/blocks/docs-mcp.ts"
-import { createMcpCapability } from "@flow-state-dev/tools/mcp";
+import { createMcpMixin } from "@flow-state-dev/tools/mcp";
 
-export const docsMcp = createMcpCapability({
+export const docsMcp = createMcpMixin({
   servers: [
     {
       name: "docs",
@@ -583,7 +583,7 @@ export const docsMcp = createMcpCapability({
 | `examples` | `string[]` | no | An `Examples:` list under the server's section |
 | `category` | string | no | Groups servers under a heading in the guidance block; servers with none go last under `Other`. With `enrichDescriptions: "category"` it also prefixes tool descriptions |
 
-### Capability options
+### Mixin options
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
@@ -601,7 +601,7 @@ Only connected servers appear. With none connected the block is empty. If no con
 
 ### Turning tools off for a request
 
-The capability adds request state `mcp.disabledServers: string[]` and `mcp.disabledTools: string[]` (namespaced tool names). `defaultMcpFilterTools` removes the matching tools for that request and leaves connections open. A tool in `disabledTools` is removed whether or not it came from an MCP server; `disabledServers` leaves tools that carry no MCP marker alone. For session-wide disabling, write a `filterTools` that calls `defaultMcpFilterTools` and then removes more.
+The mixin adds request state `mcp.disabledServers: string[]` and `mcp.disabledTools: string[]` (namespaced tool names). `defaultMcpFilterTools` removes the matching tools for that request and leaves connections open. A tool in `disabledTools` is removed whether or not it came from an MCP server; `disabledServers` leaves tools that carry no MCP marker alone. For session-wide disabling, write a `filterTools` that calls `defaultMcpFilterTools` and then removes more.
 
 ### Manager
 

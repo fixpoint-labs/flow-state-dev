@@ -47,14 +47,14 @@ a different approach that solved the same need).
 ## Conditions that would reopen this
 
 The reasoning here is durable, not eternal. List the future state in
-which we'd revisit — a Phase 2 capability landing, a contract being
+which we'd revisit — a Phase 2 mixin landing, a contract being
 relaxed, a third-party shape changing. This stops "out-of-scope" from
 calcifying into "never".
 
 ## Prior proposals
 
 - Linear FSD-XXX — "Add plugin runtime" (2026-03-04)
-- Discussion in #design — 2026-04-12 capability brainstorm
+- Discussion in #design — 2026-04-12 mixin brainstorm
 ```
 
 ### Naming guidance
@@ -92,7 +92,7 @@ Outcomes:
 
 ### Removing an entry
 
-When a previously rejected direction is now in scope (e.g. Phase 2 unlocks a capability that makes the rejection moot), delete the file. Don't try to reopen old Linear issues — they're historical records. The new work travels through normal triage.
+When a previously rejected direction is now in scope (e.g. Phase 2 unlocks a mixin that makes the rejection moot), delete the file. Don't try to reopen old Linear issues — they're historical records. The new work travels through normal triage.
 
 ## What this directory is NOT
 

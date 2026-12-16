@@ -81,7 +81,7 @@ function buildScenario(backing: Backing, onIdle: "complete" | "complete-or-block
   const crash = handler({
     name: `${boardName}-crash`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const rows = crashedRows(Date.now());
       if (backing === "resource") {
@@ -98,9 +98,9 @@ function buildScenario(backing: Backing, onIdle: "complete" | "complete-or-block
   const read = handler({
     name: `${boardName}-read`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      after = await ctx.cap[boardName].tasks();
+      after = await ctx.fns[boardName].tasks();
     },
   });
 

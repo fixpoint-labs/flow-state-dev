@@ -104,7 +104,7 @@ A kit is a folder:
 kits/standup/
   kit.json         name, version, description, author, the Teammates range it runs on
   workforce/       workers, skills, packages, blocks, references: the workforce folder's convention
-  kit.ts           optional: hooks, capabilities for every worker, flows
+  kit.ts           optional: hooks, mixins for every worker, flows
   components.tsx   optional: screens (D5)
   README.md        optional: shown on the Kits screen
 ```
@@ -132,7 +132,7 @@ several workforce roots; then the merge moves into workforce as a slot.
 **Instead of** asking each app folder to `npm install` FSD's packages. **Because** the Mac app's
 folder has no `node_modules`, and a kit that pinned its own FSD would drift from the Teammates it
 runs in. **Locks in** two entries: the package root, `@flow-state-dev/teammates` (blocks, hooks,
-capabilities, `z`, and FSD's own `defineKit` and `workforce`, re-exported, so a kit's `kit.ts` is a
+mixins, `z`, and FSD's own `defineKit` and `workforce`, re-exported, so a kit's `kit.ts` is a
 plain FSD kit with no second definition beside it), and `@flow-state-dev/teammates/ui` (React, the
 app client, the design-system pieces). The root is free because the `fsdev` app contract lives on
 `/app`. The `teammates` command registers a module resolve hook mapping them, and `zod`, to its own

@@ -13,7 +13,7 @@ I checked the claims against the code and the kit specs, but not every sentence.
 | "Hired worker … 91 files" and the "363 files" count for `hireWorkforce` and friends | These are counts of files in this repo. I did not run a repo-wide count. The page's own terms (`hire.ts`, `inventory/*`, README) exist. |
 | "A user is a person, signed in, always inside one org. The framework has no system users." | Only the user-and-org keying in the session and row code. Nothing states "no system users". |
 | "The kit never also exports a flow that the folder scaffolds" | The kit specs (FIX-2626, FIX-2627). I found no explicit rule. |
-| "Memory is not a worker setting. A flow gets memory by composing a memory capability into its own `uses`" | The worker contract has no memory key, which is consistent. I did not trace the memory capability. |
+| "Memory is not a worker setting. A flow gets memory by composing a memory mixin into its own `uses`" | The worker contract has no memory key, which is consistent. I did not trace the memory mixin. |
 | "The loader returns `errors` and the caller decides; it doesn't claim every file" (today) | I found the README phrase "collected rather than thrown" and the "required `description`" lines. I did not read `read-workforce.ts` itself. |
 
 ## 3. RIGHT claims

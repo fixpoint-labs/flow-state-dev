@@ -297,7 +297,7 @@ export type HarnessBlock = BlockDefinition<any, any, HarnessRunInput, HarnessRun
  *
  * - **session state**, present or absent depending on whether the harness runs
  *   detached;
- * - **targets** and **capability namespaces**, both derived from the harness
+ * - **targets** and **mixin namespaces**, both derived from the harness
  *   block's `uses`.
  *
  * Everything else takes its default, so scope state reads `unknown` and has to
@@ -327,7 +327,7 @@ export type HarnessCallbackContext = BlockContext<
  *
  * The working directory a run writes in, and the session it resumes, arrive
  * this way rather than on {@link HarnessRunInput} — the input schema is
- * model-facing through a block's capability tool preset, so a field there is a
+ * model-facing through a block's mixin tool preset, so a field there is a
  * field a model could set. A resolver's answer is trusted.
  *
  * **It is handed the context and NOTHING ELSE, and that is the guarantee rather

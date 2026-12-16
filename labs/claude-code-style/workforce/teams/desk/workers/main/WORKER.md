@@ -1,7 +1,7 @@
 ---
 description: Does the work you ask for, and starts background tasks for the long pieces.
 delegates: [desk.researcher, desk.coder, desk.coder-plan, desk.coder-codex, desk.coder-cursor]
-capabilities:
+mixins:
   projectSource: [read]
   consultSessions: [consult]
   routines: [tools]

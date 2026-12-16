@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type {
   HarnessUsageReader,
@@ -45,7 +45,7 @@ function lab(readers: Record<string, HarnessUsageReader>, timeoutMs?: number) {
     name: "usage-write",
     inputSchema: z.object({ harness: z.string(), reading: z.unknown(), checkedAt: z.number() }),
     outputSchema: z.object({ outcome: z.string() }),
-    uses: [defineCapability({ name: "usage-write", resources: { [HARNESS_USAGE]: harnessUsageCollection } })],
+    uses: [defineMixin({ name: "usage-write", resources: { [HARNESS_USAGE]: harnessUsageCollection } })],
     execute: async (input, ctx: BlockContext) => ({
       outcome: await recordHarnessUsage(ctx, input.harness, input.reading as HarnessUsageReading, input.checkedAt),
     }),
@@ -54,14 +54,14 @@ function lab(readers: Record<string, HarnessUsageReader>, timeoutMs?: number) {
     name: "usage-run-write",
     inputSchema: z.object({ report: z.unknown() }),
     outputSchema: z.object({ outcome: z.string() }),
-    uses: [defineCapability({ name: "usage-run-write", resources: { [HARNESS_USAGE]: harnessUsageCollection } })],
+    uses: [defineMixin({ name: "usage-run-write", resources: { [HARNESS_USAGE]: harnessUsageCollection } })],
     execute: async (input, ctx: BlockContext) => ({ outcome: await recordHarnessUsage(ctx, input.report as HarnessUsageReport) }),
   });
   const raw = handler({
     name: "usage-raw",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [defineCapability({ name: "usage-raw", resources: { [HARNESS_USAGE]: harnessUsageCollection } })],
+    uses: [defineMixin({ name: "usage-raw", resources: { [HARNESS_USAGE]: harnessUsageCollection } })],
     execute: async (_input, ctx: BlockContext) =>
       (await (ctx.resources as any)[HARNESS_USAGE].list()).map((ref: { path: string; state: unknown }) => ({ path: ref.path, state: ref.state })),
   });
@@ -69,7 +69,7 @@ function lab(readers: Record<string, HarnessUsageReader>, timeoutMs?: number) {
     name: "usage-read",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [defineCapability({ name: "usage-read", resources: { [HARNESS_USAGE]: harnessUsageCollection } })],
+    uses: [defineMixin({ name: "usage-read", resources: { [HARNESS_USAGE]: harnessUsageCollection } })],
     execute: async (_input, ctx: BlockContext) => ({ harnesses: await readHarnessUsage(ctx, Date.now(), Object.keys(readers)) }),
   });
   const usageFlow = harnessUsageFlow({ readers, ...(timeoutMs === undefined ? {} : { timeoutMs }) })() as never;

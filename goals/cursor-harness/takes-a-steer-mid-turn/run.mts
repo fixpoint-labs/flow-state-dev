@@ -214,9 +214,9 @@ await runGoal(async (failures) => {
       name: "goal-seed",
       inputSchema: z.object({}),
       outputSchema: z.unknown(),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) =>
-        (ctx as { cap: Record<string, any> }).cap["goal-board"].createTask({
+        (ctx as { fns: Record<string, any> }).fns["goal-board"].createTask({
           id: TASK,
           goal: "the files",
           input: { issue: "GOAL-1", phase: "implement" },
@@ -228,7 +228,7 @@ await runGoal(async (failures) => {
       name: "goal-steer",
       inputSchema: z.object({ message: z.string() }),
       outputSchema: z.unknown(),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (input, ctx) => (await tasks(ctx as never)).steer!(TASK, { message: input.message, from: "user", by: "goal" }),
     });
     const flow = defineFlow({

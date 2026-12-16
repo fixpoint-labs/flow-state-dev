@@ -82,7 +82,7 @@ export interface GitHubReviewersToolOptions {
   readonly document: DeclaredResourceEntry;
   /**
    * The workers that may use the tool, by the worker id the running session's server-set state names:
-   * the host's coordinator. Any other worker that reaches it (a hired one that picked its capability,
+   * the host's coordinator. Any other worker that reaches it (a hired one that picked its mixin,
    * or named it in `tools:`) is refused.
    */
   readonly holders: readonly string[];

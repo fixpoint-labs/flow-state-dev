@@ -239,9 +239,9 @@ function lab(options: {
     name: "host-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["host-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["host-board"];
       await tasks.createTask({
         id: TASK_ID,
         goal: "the feature",
@@ -257,7 +257,7 @@ function lab(options: {
     name: "host-steer",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -273,7 +273,7 @@ function lab(options: {
     name: "host-cancel",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,

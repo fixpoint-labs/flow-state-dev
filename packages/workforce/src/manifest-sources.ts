@@ -141,7 +141,7 @@ async function listRows<T>(
     throw new Error(
       `The ${domain} collection "${key}" is not registered on ctx.resources. ` +
         `Install it on the block that carries the discovery door, or drop that key ` +
-        `from createWorkforceCapability.`,
+        `from createWorkforceMixin.`,
     );
   }
   return ((await collection.list()) ?? []) as unknown as { state: T }[];
@@ -161,7 +161,7 @@ function workersSource(
   const files = new Map(roster.workers.map((worker) => [worker.id, worker]));
   return {
     domain: "workers",
-    origin: "createWorkforceCapability",
+    origin: "createWorkforceMixin",
     entries: async (ctx: BlockContext): Promise<ManifestEntry[]> => {
       const declared = files;
       const entries: ManifestEntry[] = [];
@@ -192,8 +192,8 @@ function workersSource(
  * The workforce's manifest sources — the workers domain, when its inventory key
  * was named.
  *
- * Exported beside `createWorkforceCapability` for an app that assembles its own
- * registry (a flow that is not a worker flow, say). The capability is the
+ * Exported beside `createWorkforceMixin` for an app that assembles its own
+ * registry (a flow that is not a worker flow, say). The mixin is the
  * ordinary door and calls this.
  *
  * @param options The boot-resolved roster and the inventory registry keys.

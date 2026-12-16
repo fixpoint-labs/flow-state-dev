@@ -68,12 +68,12 @@ const PATCHES: Record<string, ModulePatch[]> = {
   // goes back in the queue, where its next attempt replaces its output.
   reopen: [
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`if \(isTerminalStatus\(current\.status\)\) return lockedError\(current, \["message"\]\);`,
       to: "void 0;"
     },
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`\.\.\.\(message !== undefined \? \(\["message"\] as const\) : \[\]\),`,
       to: ""
     },

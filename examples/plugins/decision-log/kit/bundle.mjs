@@ -3,8 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// ../../examples/plugins/decision-log/kit/capability.ts
-import { defineCapability, handler } from "@flow-state-dev/core";
+// ../../examples/plugins/decision-log/kit/mixin.ts
+import { defineMixin, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
 // ../../examples/plugins/decision-log/kit/schema.ts
@@ -212,8 +212,8 @@ async function removeDecision(ctx, id) {
   });
 }
 
-// ../../examples/plugins/decision-log/kit/capability.ts
-function createDecisionLogCapability(config) {
+// ../../examples/plugins/decision-log/kit/mixin.ts
+function createDecisionLogMixin(config) {
   const prefix = config.idPrefix ?? "DEC";
   const defaultAuthor = config.defaultAuthor ?? "Team";
   const recordDecisionTool = handler({
@@ -283,7 +283,7 @@ function createDecisionLogCapability(config) {
       return { total: state.decisions.length, decisions: filtered };
     }
   });
-  return defineCapability({
+  return defineMixin({
     name: "decisionLog",
     resources: decisionLogResources,
     presets: {
@@ -421,7 +421,7 @@ var index_default = defineKit({
   config: decisionLogConfigSchema,
   requires: [TEAMMATES_KIT, WORKFORCE_KIT],
   contributes: ({ config }) => ({
-    [WORKFORCE_KIT.slots.uses]: [createDecisionLogCapability(config)],
+    [WORKFORCE_KIT.slots.uses]: [createDecisionLogMixin(config)],
     [TEAMMATES_KIT.slots.tabs]: {
       decisions: {
         title: "Decisions",

@@ -73,7 +73,7 @@ and nothing asks for it.
   FIX-2878 part 4 read the list.
 - **Where the level lives.** On the host's place: the request that provisions it, else the host's
   own default, recorded with the place; a record without it reads as unset (BP-030). On the bash
-  capability's workspace options for bash. Never on run input (BP-031), and not on the
+  mixin's workspace options for bash. Never on run input (BP-031), and not on the
   projection's `Place`, which runs nothing.
 - **The convergence point** is the narrowing helper. Writers: the harness manager, the harness
   session flow, Kitchen Sink's three modes, the coding lab, and a harness value's own level.

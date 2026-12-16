@@ -39,7 +39,7 @@ Quoted text is the proposed prose.
 > would. If a row says the flow has no task actions, see
 > [exposing task actions](/docs/orchestration/task-board#changing-tasks-from-outside-a-run).
 
-## UPDATE · `apps/docs/docs/orchestration/task-board.md` · new section after "Commanding the board with its capability"
+## UPDATE · `apps/docs/docs/orchestration/task-board.md` · new section after "Commanding the board with its mixin"
 
 > ## Changing tasks from outside a run
 >

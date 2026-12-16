@@ -21,9 +21,9 @@
  * actions. A model gets `listDelegates` on every worker with a board, and
  * `addDelegate`, `removeDelegate` and `setFallback` only on a coordinator
  * whose file sets `editsOwnDelegates: true` ({@link
- * WorkerDelegates.toolsCapability}). Those three refuse at the call too.
+ * WorkerDelegates.toolsMixin}). Those three refuse at the call too.
  */
-import { defineCapability, defineView, handler } from "@flow-state-dev/core";
+import { defineMixin, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { DELEGATES_STATE } from "./delegate-keys";
 import { z } from "zod";
@@ -419,7 +419,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
    * read per call. `controlTools`, so a worker's `tools:` line doesn't fence
    * them out. Compose it once per turn.
    */
-  const toolsCapability = defineCapability({
+  const toolsMixin = defineMixin({
     name: "delegateTools",
     presets: {
       tools: {
@@ -465,7 +465,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
     /** The same four as tools: `listDelegates`, `addDelegate`, `removeDelegate`, `setFallback`. The three that change refuse unless the worker manages its own. */
     tools: [listDelegatesTool, addDelegateTool, removeDelegateTool, setFallbackTool] as const,
     /** The delegate tools a model's turn is offered, per call: `listDelegates`, and the three that change only where the worker manages its own. */
-    toolsCapability,
+    toolsMixin,
     /** The delegates as a session view, for the flow's `views` under `delegates` (`DELEGATES_VIEW`). */
     view
   };

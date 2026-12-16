@@ -72,13 +72,13 @@
  * An entry's `live` names the one user whose runs work in the checkout
  * itself instead of a worktree of it, matched on the run's own user.
  *
- * The collections are reached through {@link projectWorkspaceCapability},
+ * The collections are reached through {@link projectWorkspaceMixin},
  * which the block that asks the source must hold: pass it on the manager's
  * `uses`.
  */
 
 import { isAbsolute } from "node:path";
-import { defineCapability, type BlockContext } from "@flow-state-dev/core";
+import { defineMixin, type BlockContext } from "@flow-state-dev/core";
 import {
   collectionIdFor,
   principalFromContext,
@@ -106,12 +106,12 @@ export type { ProjectWorkspaceRefusalReason } from "./run-project";
  * The collections {@link projectWorkspace} reads: the workstream entries, the
  * projects and the project files, at both
  * visibilities, and the conversation ledger a task is read from. Pass it on the `uses` of the block that asks the source (for
- * harness-manager, `harnessManager({ uses: [projectWorkspaceCapability] })`).
+ * harness-manager, `harnessManager({ uses: [projectWorkspaceMixin] })`).
  *
  * The same declarations the project blocks install, so it meets them in one
  * flow without a conflict.
  */
-export const projectWorkspaceCapability = defineCapability({
+export const projectWorkspaceMixin = defineMixin({
   name: "project-workspace",
   resources: {
     ...PROJECT_ENTRY_RESOURCES,
@@ -168,11 +168,11 @@ export interface ProjectWorkspaceOptions {
  * @throws When called, for a checkout that isn't an absolute path, a remote
  *   a project's entry couldn't store, or a project (organization, tenant and
  *   id) named twice, naming the entry. When asked, if the block asking does
- *   not hold {@link projectWorkspaceCapability}.
+ *   not hold {@link projectWorkspaceMixin}.
  * @example
  *   harnessManager({
  *     workspace: localWorkspaceHost({ root, remotes: { allow: ["github.com"] }, source: projectWorkspace() }),
- *     uses: [projectWorkspaceCapability],
+ *     uses: [projectWorkspaceMixin],
  *     // ...
  *   });
  */

@@ -9,9 +9,9 @@ Feature · `workforce` + `fsdev` · large · 2 PRs · no epic (related to the W4
 
 | Someone who… | Today | After |
 |---|---|---|
-| **wants to hand a worker "how to do refunds" plus the refund tool** | Asks an engineer to write a TypeScript capability, install it on the kind, and add a preset for that one worker | Drops a `packages/refunds/` folder holding a `PACKAGE.md` and one block into that worker's folder. Next start, the worker has both |
-| **keeps a package the whole team might use** | Has nowhere to put it. A capability is app code, and a skill cannot carry a tool | Puts the folder in the team's `packages/`. A worker takes it with one line, `packages: [refunds]`, and one that doesn't never sees it |
-| **picks a tool-bearing capability preset for a worker** | Writes the preset's name, then writes its tools a second time under `tools:`. If the app switched the preset off by default, an engineer also has to add each tool to the kind's catalog first. Miss either and the worker gets the text and none of the tools | Writes the preset's name. The tools come with it, as they come with a package |
+| **wants to hand a worker "how to do refunds" plus the refund tool** | Asks an engineer to write a TypeScript mixin, install it on the kind, and add a preset for that one worker | Drops a `packages/refunds/` folder holding a `PACKAGE.md` and one block into that worker's folder. Next start, the worker has both |
+| **keeps a package the whole team might use** | Has nowhere to put it. A mixin is app code, and a skill cannot carry a tool | Puts the folder in the team's `packages/`. A worker takes it with one line, `packages: [refunds]`, and one that doesn't never sees it |
+| **picks a tool-bearing mixin preset for a worker** | Writes the preset's name, then writes its tools a second time under `tools:`. If the app switched the preset off by default, an engineer also has to add each tool to the kind's catalog first. Miss either and the worker gets the text and none of the tools | Writes the preset's name. The tools come with it, as they come with a package |
 | **wants a worker that can call nothing** | Writes `tools: []` | Writes `tools: []`, and it still calls no tool, whatever it holds or picks |
 | **already lists a worker's tools by hand** | Gets exactly that list | Still gets exactly that list. A written `tools:` line is the whole grant, so nothing an existing list-writer chose widens on upgrade |
 | **makes a mistake in a package** | n/a | Is refused at start, with the worker and the file named: an unknown key, a block name another tool already uses, a package the worker names that no library in its reach offers |
@@ -24,7 +24,7 @@ on disk so that step is a new caller, not a rewrite.
 
 ## What changes
 
-![Two panels, same vocabulary. Today a refunds worker names a capability preset and then lists the same tools again under tools, and every bundle of instructions plus tools is TypeScript an engineer writes in app code outside the tree. After, the worker folder holds packages/refunds with a PACKAGE.md and one block, a team packages folder offers escalation which the worker takes with packages: [escalation], the duplicated tools line is gone, and tools: [] is shown as the one line that withholds everything](figures/what-changes.svg)
+![Two panels, same vocabulary. Today a refunds worker names a mixin preset and then lists the same tools again under tools, and every bundle of instructions plus tools is TypeScript an engineer writes in app code outside the tree. After, the worker folder holds packages/refunds with a PACKAGE.md and one block, a team packages folder offers escalation which the worker takes with packages: [escalation], the duplicated tools line is gone, and tools: [] is shown as the one line that withholds everything](figures/what-changes.svg)
 
 Read it by what the worker's file has to say. Today it says everything twice, and the half that
 matters lives outside the tree. After, where the folder sits and one name in `packages:` are all it
@@ -49,7 +49,7 @@ line that takes everything away.
   ---
   description: Handles refund requests
 + packages: [escalation]
-  capabilities: { billing: [lookups] }
+  mixins: { billing: [lookups] }
 - tools: [lookup-invoice, lookup-customer, issue-refund]
   ---
 ```
@@ -89,7 +89,7 @@ worker on the team, so a worker has to name it.
 
 ## What stays as it is
 
-- Skills, `WORKER.md`, `TEAM.md` and TypeScript capabilities. Nothing moves onto the new format.
+- Skills, `WORKER.md`, `TEAM.md` and TypeScript mixins. Nothing moves onto the new format.
 - The app's tool catalog. A package's block is never nameable by a worker that doesn't hold it.
 - Documents. A package carries none; a document is org-wide by design, and a worker's reach over
   documents is its `resources:` line.
@@ -103,7 +103,7 @@ worker on the team, so a worker has to name it.
 ## Sign off
 
 1. **[D1](DECISIONS.md#d1) · With no `tools:` line, choosing something grants its tools: a package
-   a worker holds, and a capability preset it picks. A written `tools:` line is the whole grant,
+   a worker holds, and a mixin preset it picks. A written `tools:` line is the whole grant,
    and `tools: []` withholds everything.** If wrong: a worker with no `tools:` line gains a tool
    nobody wrote next to its name, and existing workers that pick a tool-bearing preset and write no
    `tools:` line start calling its tools.

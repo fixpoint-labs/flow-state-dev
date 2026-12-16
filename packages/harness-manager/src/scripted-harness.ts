@@ -9,7 +9,7 @@
 
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CapabilityRef } from "@flow-state-dev/core";
+import type { MixinRef } from "@flow-state-dev/core";
 import { harnessModelId } from "@flow-state-dev/core/harness";
 import { GIT_TIMEOUT_MS, run as spawnRun } from "@flow-state-dev/workspace";
 import { harnessStub, type HarnessStub, type StubRun } from "./harness-stub";
@@ -18,8 +18,8 @@ import { harnessStub, type HarnessStub, type StubRun } from "./harness-stub";
 export interface ScriptedHarnessOptions {
   /** The pause before each scripted step, in milliseconds. */
   stepEveryMs: number;
-  /** Capabilities the slot holds when a host relays MCP tools (see `harnessStub`'s `mcpUses`). */
-  mcpUses?: readonly CapabilityRef[];
+  /** Mixins the slot holds when a host relays MCP tools (see `harnessStub`'s `mcpUses`). */
+  mcpUses?: readonly MixinRef[];
   /**
    * The harness id the run's answer names, with the model and access it was
    * handed ({@link scriptedReport}): for a host that fills several ids with

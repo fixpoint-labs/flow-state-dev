@@ -78,9 +78,9 @@ bottom lane is the three ways out.
 ```diff
 -  const earlier = utility.historySummary({ summarize: utility.summarizer({ ... }) });
    defineAgentWorkerFlow({
--    uses: [mem.capability.presets({ ... }), earlier.capability, consultSessionsCapability(installation), ...],
+-    uses: [mem.mixin.presets({ ... }), earlier.mixin, consultSessionsMixin(installation), ...],
 -    beforeAnswer: earlier.fold,
-+    uses: [mem.capability.presets({ ... }), consultSessionsCapability(installation), ...],
++    uses: [mem.mixin.presets({ ... }), consultSessionsMixin(installation), ...],
 ```
 
 **Docs:** update the workforce page *what every worker is told* (FIX-2498 creates it) with the
@@ -126,7 +126,7 @@ context. Nothing below the worker turn learns the default exists.
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | A `historySummary` section, with its fold | `utility-block` · `historySummary`; FIX-2498's `workerDefaultLayer`; workforce's `beforeAnswer` and `uses` | Composed: the instance an app would have wired, as a section of the one default layer, carrying its fold the way `skillsIndex` carries its tool. Its opt-out goes through that layer's reader |
-| The rule that an app's own summary replaces it | Capability names; `catalogWorkerCapabilities`, the flow's one reading of `uses` | Matched on core's state schema (`historySummaryStateSchema`), in that one reading. A name match fails both ways: the same name refuses to build, another name doubles |
+| The rule that an app's own summary replaces it | Mixin names; `catalogWorkerMixins`, the flow's one reading of `uses` | Matched on core's state schema (`historySummaryStateSchema`), in that one reading. A name match fails both ways: the same name refuses to build, another name doubles |
 | Three summarizer objectives in workforce | Teammates' summarizer; `summarizer`'s `objectives` | Moved, not written: they leave the lab |
 
 | The debt | |
