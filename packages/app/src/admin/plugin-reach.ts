@@ -96,7 +96,7 @@ function inside(path: string, root: string): boolean {
  *
  * @throws UnreadablePluginCode for code the check can't read, or a bundled module from outside the tree.
  */
-export async function pluginReach(tree: string, files: readonly string[], metafile: Metafile | undefined, skip: ReadonlySet<string> = new Set()): Promise<PluginReach> {
+export async function checkPluginReach(tree: string, files: readonly string[], metafile: Metafile | undefined, skip: ReadonlySet<string> = new Set()): Promise<PluginReach> {
   const reach: PluginReach = { network: [], machine: [], env: [], libraries: [] };
   const unreadable: ReachFinding[] = [];
   for (const input of Object.keys(metafile?.inputs ?? {})) {
