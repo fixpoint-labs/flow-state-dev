@@ -1,0 +1,441 @@
+// FIX-3161 (D4): what a staged draft's code can reach, read by the host, never by the model that wrote it.
+/**
+ * The plugin reach check: what a staged draft's code can reach outside the app, read from its
+ * code without running any of it.
+ *
+ * Its sources are the confined build's import graph (esbuild's metafile: every module the bundle
+ * holds must be the draft's own) and a parse of each of the draft's code files, after esbuild
+ * strips its types, mapped back to the file's own lines. It lists:
+ *
+ * - **network**: Node's network modules, `fetch`, sockets, and every host the code names;
+ * - **machine**: programs and workers started, files read, written or deleted (with the path when
+ *   the code spells it), the process stopped or moved, native add-ons;
+ * - **env**: each environment variable read, keys and tokens flagged;
+ * - **libraries**: the host libraries it uses.
+ *
+ * Code the check can't read is **unreadable**, and the stage refuses it: `eval`, `new Function`,
+ * an import or `require` whose name is computed, a global reached by a computed name, a package
+ * import, `String.fromCharCode`, very long encoded strings, and modules that load code from a
+ * string (`vm`, `module`). It reads what the code says: a host library's own reach, a URL that
+ * arrives at run time and a path built at run time are not in its list.
+ */
+import { readFile } from "node:fs/promises";
+import { isBuiltin } from "node:module";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { parse, type Node } from "acorn";
+import type { Metafile } from "esbuild";
+import { isHostLibrary } from "../ui/contract";
+import type { PluginReach, ReachFinding } from "./contract";
+
+/** The extensions the check parses: every file a bundle or a fill could run. */
+const CODE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
+
+/** Node's modules that reach the network. */
+const NETWORK_MODULES = new Set(["net", "http", "https", "http2", "dgram", "tls", "dns", "dns/promises"]);
+/** Node's modules that act on the machine, and what importing one means. */
+const MACHINE_MODULES: Readonly<Record<string, string>> = {
+  child_process: "starts programs",
+  worker_threads: "starts workers",
+  cluster: "starts processes",
+  fs: "uses files",
+  "fs/promises": "uses files",
+};
+/** Node's modules that run code the check can't read. */
+const UNREADABLE_MODULES: Readonly<Record<string, string>> = {
+  vm: "runs code from a string",
+  module: "loads modules by a name the check can't follow",
+  inspector: "drives the process's debugger",
+  v8: "reaches the engine's internals",
+};
+/** The globals a computed name may not reach through. */
+const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self", "process", "require", "module", "exports"]);
+/** The process's own members that act on the machine, and what each does. */
+const PROCESS_MEMBERS: Readonly<Record<string, string>> = {
+  exit: "stops the process",
+  abort: "stops the process",
+  kill: "stops a process",
+  chdir: "moves the process's working folder",
+  dlopen: "loads a native add-on",
+  binding: "reaches Node's internals",
+  setuid: "changes the process's user",
+  setgid: "changes the process's group",
+};
+/** Constructors that open a connection. */
+const NETWORK_CONSTRUCTORS = new Set(["WebSocket", "EventSource", "XMLHttpRequest"]);
+/** An environment variable's name that reads as a credential. */
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH/i;
+/** A host the code names, in a string: `scheme://host`. */
+const URL_HOST = /\b(?:https?|wss?):\/\/([a-z0-9.-]+(?::\d+)?)/gi;
+/** The shortest run of base64 or hex characters read as an encoded payload. */
+const ENCODED_MIN = 400;
+const ENCODED = /^[A-Za-z0-9+/=_-]+$/;
+/** The most `\x`/`\u` escapes a string's source may hold before it reads as an encoded payload. */
+const ESCAPES_MAX = 40;
+
+/** The reach check found code it can't read: each finding names the file, the line and why. */
+export class UnreadablePluginCode extends Error {
+  constructor(readonly findings: readonly ReachFinding[]) {
+    super(
+      `Teammates can't read what this plugin's code would do, so it isn't staged: ${findings
+        .map((finding) => `${finding.file}:${finding.line} ${finding.what}`)
+        .join("; ")}. Rewrite those lines so each name is spelled out.`,
+    );
+    this.name = "UnreadablePluginCode";
+  }
+}
+
+/** `path` is `root` or below it. */
+function inside(path: string, root: string): boolean {
+  const rel = relative(root, path);
+  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
+}
+
+/**
+ * Read what the code in `tree` (a staged copy of a draft) can reach. `files` are the tree's files
+ * as it lists them; `metafile`, when the kit was built, is the confined build's import graph.
+ *
+ * @throws UnreadablePluginCode for code the check can't read, or a bundled module from outside the tree.
+ */
+export async function pluginReach(tree: string, files: readonly string[], metafile: Metafile | undefined, skip: ReadonlySet<string> = new Set()): Promise<PluginReach> {
+  const reach: PluginReach = { network: [], machine: [], env: [], libraries: [] };
+  const unreadable: ReachFinding[] = [];
+  for (const input of Object.keys(metafile?.inputs ?? {})) {
+    if (!inside(resolve(tree, input), tree)) unreadable.push({ what: `bundles "${input}", which is outside the plugin`, file: "kit/index.ts", line: 1 });
+  }
+  const { transform } = await import("esbuild");
+  for (const file of files) {
+    if (skip.has(file) || !CODE_EXTENSIONS.has(extname(file))) continue;
+    const source = await readFile(resolve(tree, file), "utf8");
+    let code: string;
+    let lineOf: (generated: number) => number;
+    try {
+      const out = await transform(source, {
+        loader: loaderOf(file),
+        format: "esm",
+        target: "es2022",
+        jsx: "automatic",
+        sourcemap: "external",
+        sourcefile: file,
+        tsconfigRaw: "{}",
+      });
+      code = out.code;
+      lineOf = originalLines(out.map);
+    } catch (error) {
+      unreadable.push({ what: `doesn't parse: ${firstLine(error)}`, file, line: 1 });
+      continue;
+    }
+    let ast: Node;
+    try {
+      ast = parse(code, { ecmaVersion: "latest", sourceType: "module", locations: true, allowHashBang: true, allowReturnOutsideFunction: true });
+    } catch (error) {
+      unreadable.push({ what: `doesn't parse: ${firstLine(error)}`, file, line: 1 });
+      continue;
+    }
+    readFileCode(ast, file, lineOf, reach, unreadable);
+  }
+  if (unreadable.length > 0) throw new UnreadablePluginCode(unreadable);
+  return reach;
+}
+
+/** esbuild's loader for a code file. */
+function loaderOf(file: string): "ts" | "tsx" | "js" | "jsx" {
+  const ext = extname(file);
+  if (ext === ".tsx") return "tsx";
+  if (ext === ".jsx") return "jsx";
+  if (ext === ".js" || ext === ".mjs" || ext === ".cjs") return "js";
+  return "ts";
+}
+
+function firstLine(error: unknown): string {
+  return String((error as Error).message ?? error).split("\n")[0]!;
+}
+
+/** A module name without `node:`. */
+function bare(name: string): string {
+  return name.startsWith("node:") ? name.slice(5) : name;
+}
+
+type AnyNode = Node & Record<string, unknown>;
+
+/** Walk one parsed file, adding to `reach` and `unreadable`. */
+function readFileCode(ast: Node, file: string, lineOf: (generated: number) => number, reach: PluginReach, unreadable: ReachFinding[]): void {
+  const at = (node: Node) => lineOf(node.loc?.start.line ?? 1);
+  const add = (list: ReachFinding[], what: string, node: Node) => {
+    const line = at(node);
+    if (!list.some((finding) => finding.what === what && finding.line === line && finding.file === file)) list.push({ what, file, line });
+  };
+  const refuse = (what: string, node: Node) => add(unreadable, what, node);
+  /** Local names bound to a reaching module: `fs` (the whole module) or `readFile` (one export), by the module and the export. */
+  const bound = new Map<string, { module: string; member?: string }>();
+
+  /** A module the code loads, named literally. */
+  const loads = (name: string, node: Node) => {
+    const module = bare(name);
+    if (isHostLibrary(name)) return add(reach.libraries, `uses ${name}`, node);
+    if (!isBuiltin(name)) {
+      if (name.startsWith(".") || name.startsWith("/")) return;
+      return refuse(`imports the package "${name}", whose code Teammates can't read`, node);
+    }
+    if (UNREADABLE_MODULES[module] !== undefined) return refuse(`imports node:${module}, which ${UNREADABLE_MODULES[module]}`, node);
+    if (NETWORK_MODULES.has(module)) return add(reach.network, `uses node:${module}`, node);
+    if (MACHINE_MODULES[module] !== undefined) return add(reach.machine, `${MACHINE_MODULES[module]} (node:${module})`, node);
+  };
+
+  /** What a call through a bound module does. */
+  const called = (module: string, member: string | undefined, args: readonly AnyNode[], node: Node) => {
+    const first = args[0] === undefined ? undefined : staticString(args[0]);
+    const named = member ?? "it";
+    if (NETWORK_MODULES.has(module)) {
+      const host = first === undefined ? undefined : hostOf(first);
+      return add(reach.network, `node:${module}.${named}${host === undefined ? "" : ` to ${host}`}`, node);
+    }
+    if (module === "child_process") return add(reach.machine, `starts a program${first === undefined ? "" : `: ${first}`} (${named})`, node);
+    if (module === "worker_threads" || module === "cluster") return add(reach.machine, `starts a worker (${named})`, node);
+    if (module === "fs" || module === "fs/promises") {
+      const verb = fileVerb(member ?? "");
+      if (verb === undefined) return;
+      return add(reach.machine, `${verb}${first === undefined ? "" : ` ${first}`}`, node);
+    }
+  };
+
+  const visit = (node: AnyNode, parent: AnyNode | undefined): void => {
+    switch (node.type) {
+      case "ImportDeclaration": {
+        const name = (node.source as AnyNode).value as string;
+        loads(name, node);
+        if (isBuiltin(name)) {
+          for (const spec of node.specifiers as AnyNode[]) {
+            const local = (spec.local as AnyNode).name as string;
+            if (spec.type === "ImportSpecifier") bound.set(local, { module: bare(name), member: importedName(spec.imported as AnyNode) });
+            else bound.set(local, { module: bare(name) });
+          }
+        }
+        break;
+      }
+      case "ExportAllDeclaration":
+      case "ExportNamedDeclaration":
+        if (node.source !== null && node.source !== undefined) loads((node.source as AnyNode).value as string, node);
+        break;
+      case "ImportExpression": {
+        const name = staticString(node.source as AnyNode);
+        if (name === undefined) refuse("imports a module whose name is computed", node);
+        else loads(name, node);
+        break;
+      }
+      case "Identifier": {
+        const name = node.name as string;
+        if (isReference(node, parent) && (name === "eval" || name === "Function")) refuse(`uses ${name}, which runs code from a string`, node);
+        break;
+      }
+      case "CallExpression":
+      case "NewExpression": {
+        const callee = node.callee as AnyNode;
+        const args = node.arguments as AnyNode[];
+        if (callee.type === "Identifier" && callee.name === "require") {
+          const name = args[0] === undefined ? undefined : staticString(args[0]);
+          if (name === undefined) refuse("requires a module whose name is computed", node);
+          else {
+            loads(name, node);
+            if (isBuiltin(name) && parent?.type === "VariableDeclarator") bindRequire(parent.id as AnyNode, bare(name), bound);
+          }
+          break;
+        }
+        if (callee.type === "Identifier" && callee.name === "fetch") {
+          networkCall("fetch", args, node);
+          break;
+        }
+        if (callee.type === "Identifier" && NETWORK_CONSTRUCTORS.has(callee.name as string)) {
+          networkCall(`opens a ${callee.name as string}`, args, node);
+          break;
+        }
+        const path = memberPath(callee);
+        if (path === "globalThis.fetch" || path === "window.fetch" || path === "self.fetch") networkCall("fetch", args, node);
+        else if (path === "navigator.sendBeacon") networkCall("navigator.sendBeacon", args, node);
+        else if (path === "String.fromCharCode") refuse("builds a string from character codes", node);
+        else if (path?.startsWith("process.") && PROCESS_MEMBERS[path.slice(8)] !== undefined) add(reach.machine, PROCESS_MEMBERS[path.slice(8)]!, node);
+        if (callee.type === "MemberExpression" && !callee.computed && ((callee.property as AnyNode).name as string) === "constructor") {
+          refuse("calls a constructor reached through .constructor, which can run code from a string", node);
+        }
+        if (callee.type === "Identifier" && bound.has(callee.name as string)) {
+          const binding = bound.get(callee.name as string)!;
+          called(binding.module, binding.member, args, node);
+        } else if (callee.type === "MemberExpression" && (callee.object as AnyNode).type === "Identifier" && bound.has((callee.object as AnyNode).name as string)) {
+          const binding = bound.get((callee.object as AnyNode).name as string)!;
+          if (binding.member === undefined) called(binding.module, propertyName(callee), args, node);
+        }
+        break;
+      }
+      case "MemberExpression": {
+        const object = node.object as AnyNode;
+        const objectPath = memberPath(object);
+        if (node.computed && staticString(node.property as AnyNode) === undefined) {
+          if (objectPath !== undefined && (GLOBAL_OBJECTS.has(objectPath) || objectPath === "process.env")) {
+            refuse(`reaches ${objectPath} by a computed name`, node);
+          }
+        }
+        if (objectPath === "process" && propertyName(node) === "env") {
+          const outer = parent?.type === "MemberExpression" && parent.object === node ? parent : undefined;
+          const name = outer === undefined ? undefined : propertyName(outer);
+          if (outer === undefined) add(reach.env, "reads every environment variable (keys and tokens among them)", node);
+          else if (name !== undefined) add(reach.env, `reads ${name}${SECRET_NAME.test(name) ? " (a key or token)" : ""}`, node);
+        }
+        break;
+      }
+      case "Literal": {
+        if (typeof node.value === "string") strings(node.value, (node.raw as string | undefined) ?? "", node);
+        break;
+      }
+      case "TemplateElement": {
+        const value = node.value as { raw: string; cooked: string | null };
+        strings(value.cooked ?? value.raw, value.raw, node);
+        break;
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === "loc" || key === "start" || key === "end") continue;
+      const child = node[key];
+      if (Array.isArray(child)) {
+        for (const item of child) if (isNode(item)) visit(item, node);
+      } else if (isNode(child)) visit(child, node);
+    }
+  };
+
+  /** A network call: what makes it, and the host when its first argument spells one. */
+  const networkCall = (what: string, args: readonly AnyNode[], node: Node) => {
+    const url = args[0] === undefined ? undefined : staticString(args[0], true);
+    const host = url === undefined ? undefined : hostOf(url);
+    add(reach.network, host === undefined ? `calls ${what}` : `calls ${what} on ${host}`, node);
+  };
+
+  /** Every host a string names, and an encoded payload refused. */
+  const strings = (value: string, raw: string, node: Node) => {
+    for (const match of value.matchAll(URL_HOST)) add(reach.network, `names ${match[1]!.toLowerCase()}`, node);
+    if (value.length >= ENCODED_MIN && ENCODED.test(value)) refuse(`holds a ${value.length}-character encoded string`, node);
+    else if ((raw.match(/\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F{])/g) ?? []).length > ESCAPES_MAX) refuse("holds a string spelled in escapes", node);
+  };
+
+  visit(ast as AnyNode, undefined);
+}
+
+function isNode(value: unknown): value is AnyNode {
+  return typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string";
+}
+
+/** Whether an identifier is read as a variable, not a property's or a key's name. */
+function isReference(node: AnyNode, parent: AnyNode | undefined): boolean {
+  if (parent === undefined) return true;
+  if (parent.type === "MemberExpression" && parent.property === node && !parent.computed) return false;
+  if ((parent.type === "Property" || parent.type === "MethodDefinition" || parent.type === "PropertyDefinition") && parent.key === node && !parent.computed) {
+    return parent.type === "Property" && parent.shorthand === true;
+  }
+  if (parent.type === "ImportSpecifier" || parent.type === "ExportSpecifier" || parent.type === "LabeledStatement") return false;
+  return true;
+}
+
+/** `a.b.c` for a chain of plain names, or `undefined`. */
+function memberPath(node: AnyNode): string | undefined {
+  if (node.type === "Identifier") return node.name as string;
+  if (node.type !== "MemberExpression") return undefined;
+  const object = memberPath(node.object as AnyNode);
+  const property = propertyName(node);
+  return object === undefined || property === undefined ? undefined : `${object}.${property}`;
+}
+
+/** A member's name when it is spelled out: `a.b`, `a["b"]`. */
+function propertyName(node: AnyNode): string | undefined {
+  const property = node.property as AnyNode;
+  if (!node.computed) return property.type === "Identifier" ? (property.name as string) : undefined;
+  return staticString(property);
+}
+
+function importedName(node: AnyNode): string {
+  return node.type === "Identifier" ? (node.name as string) : String(node.value);
+}
+
+/** A string the code spells out: a literal, or a template with no holes (with `prefix`, the text before the first hole). */
+function staticString(node: AnyNode, prefix = false): string | undefined {
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node.type === "TemplateLiteral") {
+    const quasis = node.quasis as AnyNode[];
+    if (quasis.length === 1 || prefix) return ((quasis[0]!.value as { cooked: string | null }).cooked ?? "") || undefined;
+  }
+  return undefined;
+}
+
+/** The host a URL names. */
+function hostOf(url: string): string | undefined {
+  const match = /^(?:https?|wss?):\/\/([a-z0-9.-]+(?::\d+)?)/i.exec(url);
+  return match?.[1]?.toLowerCase();
+}
+
+/** What a file call does, by its name: read, write or delete. */
+function fileVerb(member: string): string | undefined {
+  const name = member.replace(/Sync$/, "");
+  if (/^(rm|rmdir|unlink)$/.test(name)) return "deletes files";
+  if (/^(write|writeFile|appendFile|mkdir|mkdtemp|copyFile|cp|rename|symlink|link|chmod|chown|lchown|truncate|utimes|createWriteStream|open)$/.test(name)) return "writes files";
+  if (/^(read|readFile|readdir|readlink|realpath|stat|lstat|access|exists|opendir|createReadStream|watch|watchFile)$/.test(name)) return "reads files";
+  return undefined;
+}
+
+/** Bind the names a `require` of a reaching module declares. */
+function bindRequire(id: AnyNode, module: string, bound: Map<string, { module: string; member?: string }>): void {
+  if (id.type === "Identifier") bound.set(id.name as string, { module });
+  else if (id.type === "ObjectPattern") {
+    for (const property of id.properties as AnyNode[]) {
+      if (property.type !== "Property") continue;
+      const key = property.key as AnyNode;
+      const value = property.value as AnyNode;
+      if (value.type === "Identifier") bound.set(value.name as string, { module, member: key.type === "Identifier" ? (key.name as string) : String(key.value) });
+    }
+  }
+}
+
+const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/**
+ * A generated line's line in the original file, from esbuild's source map (its `mappings`, base64
+ * VLQ): the first mapped segment on the generated line, or the nearest mapped line above it.
+ */
+function originalLines(mapJson: string): (generated: number) => number {
+  const mappings = (JSON.parse(mapJson) as { mappings: string }).mappings;
+  const byLine: (number | undefined)[] = [];
+  let sourceLine = 0;
+  mappings.split(";").forEach((group, index) => {
+    let first: number | undefined;
+    for (const segment of group.split(",")) {
+      if (segment === "") continue;
+      const fields = decodeVlq(segment);
+      if (fields.length >= 4) {
+        sourceLine += fields[2]!;
+        first ??= sourceLine;
+      }
+    }
+    byLine[index] = first;
+  });
+  return (generated) => {
+    for (let line = generated - 1; line >= 0; line--) {
+      const original = byLine[line];
+      if (original !== undefined) return original + 1;
+    }
+    return generated;
+  };
+}
+
+/** One source map segment's fields. */
+function decodeVlq(segment: string): number[] {
+  const out: number[] = [];
+  let value = 0;
+  let shift = 0;
+  for (const char of segment) {
+    const digit = BASE64.indexOf(char);
+    value += (digit & 31) << shift;
+    if ((digit & 32) !== 0) {
+      shift += 5;
+      continue;
+    }
+    out.push(value & 1 ? -(value >>> 1) : value >>> 1);
+    value = 0;
+    shift = 0;
+  }
+  return out;
+}
