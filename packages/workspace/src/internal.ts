@@ -20,6 +20,8 @@ export { hostAuthorEnv } from "./host-git";
 
 // The base copy a run's screenshots are taken in is archived from the checkout's objects alone.
 export { isolatedArchive } from "./safe-git";
+// The app kit's preview of a plugin draft diffs it against the installed plugin, on copies in a scratch folder.
+export { scratchDiff } from "./safe-git";
 
 // Reads of a run's checkout that run none of its commands: harness-manager's
 // run-end and plan-run checks. Each git argument they pass is fixed here, in
