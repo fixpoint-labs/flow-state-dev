@@ -1,0 +1,88 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="Today and after, side by side. Today the history summary has one way in: the turn count, a quarter of the 50-turn window early, and the answer waits for the fold. A turn over the model's context limit fails, and a request to compact has nowhere to go. After, the same summary has four ways in, all through the one fold: the turn count and a token budget, which fold beside the answer; a turn over the limit, which compacts every earlier turn and answers once more; and a compact request with instructions. Across both, the stored items are untouched: a fold moves the mark the model reads from."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .panel { fill:var(--surface-2); }
+    .in    { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .new   { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fold  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .fail  { fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .none  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; stroke-dasharray:5 4; }
+    .store { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .ar    { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .ar-g  { stroke:var(--gone); stroke-width:1.4; fill:none; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12.5px; }
+    .t-s   { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .t-g   { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12.5px; }
+    .t-c   { fill:var(--code); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12.5px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="400"/>
+
+  <g id="today">
+    <rect class="panel" x="16" y="14" width="440" height="300" rx="6"/>
+    <text class="t-lbl" x="32" y="36">TODAY</text>
+    <rect class="in" x="32" y="50" width="170" height="44" rx="5"/>
+    <text class="t-b" x="44" y="69">turn count</text>
+    <text class="t-s" x="44" y="85">a quarter of 50 turns early</text>
+    <path class="ar" d="M202 72 H246"/>
+    <rect class="fold" x="246" y="50" width="194" height="44" rx="5"/>
+    <text class="t-c" x="258" y="69">fold, then the answer</text>
+    <text class="t-s" x="258" y="85">the answer waits for it</text>
+
+    <rect class="in" x="32" y="130" width="170" height="44" rx="5"/>
+    <text class="t-b" x="44" y="149">over the context limit</text>
+    <text class="t-s" x="44" y="165">big turns, before 38</text>
+    <path class="ar-g" d="M202 152 H246"/>
+    <rect class="fail" x="246" y="130" width="194" height="44" rx="5"/>
+    <text class="t-g" x="258" y="149">the turn fails</text>
+    <text class="t-s" x="258" y="165">and every turn after it</text>
+
+    <rect class="none" x="32" y="210" width="170" height="44" rx="5"/>
+    <text class="t-b" x="44" y="229">a request to compact</text>
+    <text class="t-s" x="44" y="245">with instructions</text>
+    <rect class="none" x="246" y="210" width="194" height="44" rx="5"/>
+    <text class="t-s" x="258" y="236">nothing takes it</text>
+  </g>
+
+  <g id="after">
+    <rect class="panel" x="484" y="14" width="440" height="300" rx="6"/>
+    <text class="t-lbl" x="500" y="36">AFTER · ONE FOLD, FOUR WAYS IN</text>
+    <rect class="in" x="500" y="50" width="170" height="36" rx="5"/>
+    <text class="t-b" x="512" y="73">turn count · as today</text>
+    <rect class="new" x="500" y="94" width="170" height="36" rx="5"/>
+    <text class="t-b" x="512" y="117">over the token budget</text>
+    <path class="ar" d="M670 68 H690 V100 H714"/>
+    <path class="ar" d="M670 112 H690 V100"/>
+    <rect class="fold" x="714" y="70" width="194" height="60" rx="5"/>
+    <text class="t-c" x="726" y="92">fold beside the answer</text>
+    <text class="t-s" x="726" y="110">the answer starts at once</text>
+
+    <rect class="new" x="500" y="160" width="170" height="44" rx="5"/>
+    <text class="t-b" x="512" y="179">over the context limit</text>
+    <text class="t-s" x="512" y="195">a real provider's error</text>
+    <rect class="new" x="500" y="228" width="170" height="44" rx="5"/>
+    <text class="t-b" x="512" y="247">compact action</text>
+    <text class="t-s" x="512" y="263">optional instructions</text>
+    <path class="ar" d="M670 182 H690 V214 H714"/>
+    <path class="ar" d="M670 250 H690 V214"/>
+    <rect class="fold" x="714" y="184" width="194" height="60" rx="5"/>
+    <text class="t-c" x="726" y="206">compact: fold every</text>
+    <text class="t-c" x="726" y="222">settled turn</text>
+    <text class="t-s" x="726" y="238">over the limit: answer once more</text>
+    <text class="t-lbl" x="714" y="290">BOTH WRITE THE ONE SUMMARY</text>
+  </g>
+
+  <g id="storage">
+    <rect class="store" x="16" y="330" width="908" height="54" rx="6"/>
+    <text class="t-lbl" x="32" y="352">STORED ITEMS · BOTH SIDES</text>
+    <text class="t-b" x="32" y="372">Untouched. A fold moves the mark the model reads from; every message stays in storage and in the app</text>
+  </g>
+</svg>

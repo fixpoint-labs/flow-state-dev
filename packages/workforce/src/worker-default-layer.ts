@@ -21,12 +21,15 @@
  *   adds the line, under the same `skills` key, only when the list prints. A
  *   worker that holds no skill it can load pays nothing.
  * - **`historySummary`** — a running summary of the turns about to leave the
- *   history window, folded before the worker answers and handed to it as an
- *   `<earlier-conversation>` context section, with history read from after the
- *   summary's mark. Core's `historySummary`, with the summarizer the Teammates
- *   lab proved, run on the worker's own model. A short conversation pays one
- *   store read per turn and no model call. An app that brings its own summary
- *   replaces this one ({@link workerDefaultLayer}'s `appSummary`).
+ *   history window, or past a 100,000-token budget, folded beside the worker's
+ *   answer and handed to it as an `<earlier-conversation>` context section,
+ *   with history read from after the summary's mark. Core's `historySummary`,
+ *   with the summarizer the Teammates lab proved, run on the worker's own
+ *   model. An answer whose first model call overflows compacts and answers
+ *   once more, and the flows' `compact` action folds on request. A short
+ *   conversation pays one store read per turn and no model call. An app that
+ *   brings its own summary replaces this one ({@link workerDefaultLayer}'s
+ *   `appSummary`).
  *
  * All three render as tagged context after the prompt rather than inside it: the
  * date changes every day, and at the front it would change the start of every
@@ -148,8 +151,19 @@ interface LayerConfig {
 const HISTORY_SUMMARY_OBJECTIVES = [
   "The input's `summary` is the summary so far and `turns` are newer turns: write one summary of both, never of the turns alone.",
   "Your summary replaces the summary so far: everything it says must still be in yours, then add what the newer turns add.",
-  "Keep every name, date, code and number the user or another worker stated, word for word. Small talk can shrink; those never go."
+  "Keep every name, date, code and number the user or another worker stated, word for word. Small talk can shrink; those never go.",
+  // FIX-2174: a compact's instructions.
+  "When the input has `instructions`, follow them: keep or stress what they ask, on top of the rules above."
 ];
+
+// FIX-2174 D1.
+/**
+ * The default summary's token budget: once the summary and the turns after
+ * its mark pass it, by the token estimate, the oldest turns fold. Under every
+ * current frontier model's window, with room for the prompt, the tools and
+ * the turn itself.
+ */
+const HISTORY_SUMMARY_FOLD_AT_TOKENS = 100_000;
 
 /** How a worker flow reads the turns it folds, when it reads its history its own way. */
 type ReadFoldedTurns = (turns: LLMMessage[], ctx: BlockContext) => Promise<LLMMessage[]> | LLMMessage[];
@@ -163,7 +177,7 @@ type ReadFoldedTurns = (turns: LLMMessage[], ctx: BlockContext) => Promise<LLMMe
  * handed the folded turns read that way, so what the summary stands for
  * reads as the turns did.
  *
- * The fold runs when `on` says so; the summary and the history mark reach the
+ * The answer is wrapped (`answering`) when `on` says so; the summary and the history mark reach the
  * answer through `uses`, a per-turn entry, so a worker that turned it off
  * reads the plain window. Gating one half alone breaks: core's summary refuses
  * to render once turns have left the window and no fold has run. The
@@ -182,7 +196,8 @@ function historySummarySection(
     granularity: "detailed",
     objectives: HISTORY_SUMMARY_OBJECTIVES
   });
-  const foldInput = z.object({ summary: z.string().nullable(), turns: z.array(z.any()) });
+  // A compact's `instructions` ride along, so the summarizer is handed them.
+  const foldInput = z.object({ summary: z.string().nullable(), turns: z.array(z.any()), instructions: z.string().optional() });
   const earlier = utility.historySummary({
     summarize:
       readTurns === undefined
@@ -192,17 +207,23 @@ function historySummarySection(
               handler({
                 name: "earlier-turns-as-read",
                 inputSchema: foldInput,
-                execute: async (input, ctx) => ({ summary: input.summary, turns: await readTurns(input.turns as LLMMessage[], ctx) })
+                execute: async (input, ctx) => ({ ...input, turns: await readTurns(input.turns as LLMMessage[], ctx) })
               })
             )
-            .step(summarize)
+            .step(summarize),
+    foldAt: { tokens: HISTORY_SUMMARY_FOLD_AT_TOKENS }
   });
   const on = (ctx: BlockContext): boolean => defaultSectionOn(configOf(ctx).defaults, "historySummary");
   return {
     /** Whether this turn's worker folds and reads the summary. */
     on,
-    /** The fold step, run before the answer when {@link on}. */
-    fold: earlier.fold,
+    /**
+     * The answer, wrapped when {@link on}: the fold runs beside it, and an
+     * overflow on its first model call compacts and answers once more.
+     */
+    answering: earlier.answering,
+    /** Fold every settled turn on request, with optional instructions for the summarizer. */
+    compact: earlier.compact,
     /** The answer's per-turn `uses` entry: the summary's context and history mark, when {@link on}. */
     uses: (ctx: BlockContext): MixinRef[] => (on(ctx) ? [earlier.mixin] : []),
     /** The summary's session resource, `historySummary`, for the answer to declare. */
@@ -289,7 +310,7 @@ export function bringsHistorySummary(catalog: WorkerMixinCatalog): boolean {
  * @param options.hasAppHistorySummary Whether the app brought its own history summary
  *   ({@link bringsHistorySummary}): then the layer has no summary section.
  * @returns `context`, an object-form context value keyed `skills` then
- *   `date`; and `historySummary`, the summary section's fold, per-turn `uses`
+ *   `date`; and `historySummary`, the summary section's answer wrapper, `compact`, per-turn `uses`
  *   entry and resource, absent when the app brought its own.
  */
 export function workerDefaultLayer(options: {
