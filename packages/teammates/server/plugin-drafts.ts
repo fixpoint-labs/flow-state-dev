@@ -10,8 +10,8 @@
  *   no hidden file or folder (so no `.env`), no `node_modules`, and none of the settings, keys or
  *   trust record's names; `kit/bundle.mjs` is the host's to build, never written;
  * - `plugin.json`'s `name` is the draft's, so a staged draft installs under its own name;
- * - a draft may share its name with an installed plugin only when that plugin's enable says Plugin
- *   Builder wrote it (`plugin-builder:<name>`); any other plugin is copied under a new name.
+ * - a draft named for an installed plugin, wherever it came from, changes that plugin in place when
+ *   applied: started `from` it, it copies its files (the bundle left for the host to build).
  *
  * Installed plugins are read as examples through a second place on each scope's `plugins/`,
  * read-only here and held to the same path check, so no secret reaches a reply. Nothing here runs,
@@ -117,14 +117,13 @@ export async function readDraftFile(workingRoot: string, draft: string, path: st
 /**
  * Write `content` to `path` in draft `draft`, making its folders. `plugin.json` must name the
  * draft. @throws PluginDraftRefused, writing nothing, on a name or path refused, a file too large,
- * a `plugin.json` naming another plugin, or a draft named for an installed plugin someone else wrote.
+ * or a `plugin.json` naming another plugin.
  */
-export async function writeDraftFile(workingRoot: string, scopes: readonly PluginScope[], draft: string, path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }> {
+export async function writeDraftFile(workingRoot: string, draft: string, path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }> {
   const at = `${draftName(draft)}/${draftPath(path)}`;
   const bytes = Buffer.byteLength(content);
   if (bytes > MAX_DRAFT_FILE_BYTES) throw new PluginDraftRefused(`${at} would be ${bytes} bytes; a plugin file is at most ${MAX_DRAFT_FILE_BYTES} bytes here.`);
   if (path === PLUGIN_MANIFEST) manifestNames(content, draft);
-  await editable(scopes, draft);
   const place = draftsPlace(workingRoot);
   const created = (await placed(at, () => place.read(at))) === null;
   await placed(at, () => place.write(at, content));
@@ -132,9 +131,8 @@ export async function writeDraftFile(workingRoot: string, scopes: readonly Plugi
 }
 
 /** Delete `path` in draft `draft`. @throws PluginDraftRefused as {@link writeDraftFile} does, or when there is no such file. */
-export async function deleteDraftFile(workingRoot: string, scopes: readonly PluginScope[], draft: string, path: string): Promise<{ path: string }> {
+export async function deleteDraftFile(workingRoot: string, draft: string, path: string): Promise<{ path: string }> {
   const at = `${draftName(draft)}/${draftPath(path)}`;
-  await editable(scopes, draft);
   if (!(await placed(at, () => draftsPlace(workingRoot).remove(at)))) throw new PluginDraftRefused(`${at} isn't a file in the drafts.`);
   return { path: at };
 }
@@ -142,11 +140,11 @@ export async function deleteDraftFile(workingRoot: string, scopes: readonly Plug
 /**
  * Start draft `draft`, empty or as a copy of the installed plugin `from` with `plugin.json` renamed
  * to the draft (the bundle left for the host to build). @throws PluginDraftRefused when the draft
- * exists, `from` isn't installed, or the draft is named for an installed plugin someone else wrote.
+ * exists or `from` isn't installed. Started from an installed plugin under its own name, the draft
+ * changes that plugin in place when applied.
  */
 export async function startDraft(workingRoot: string, scopes: readonly PluginScope[], draft: string, from?: { plugin: string; scope: "user" | "folder" }): Promise<PluginDraft> {
   draftName(draft);
-  await editable(scopes, draft);
   const place = draftsPlace(workingRoot);
   if (existsSync(join(place.root, draft))) throw new PluginDraftRefused(`A draft named "${draft}" is already here: change its files, or start one under another name.`);
   if (from === undefined) {
@@ -211,16 +209,6 @@ function installedPlace(scopes: readonly PluginScope[], scope: "user" | "folder"
   if (dir === undefined || !existsSync(join(dir, plugin))) throw new PluginDraftRefused(`No plugin "${plugin}" is installed in the ${scope} scope.`);
   const place = createHostPlace(dir);
   return { read: (path) => place.read(path), list: (prefixes) => place.list(prefixes) };
-}
-
-/** Refuse a draft named for an installed plugin Plugin Builder didn't write: that one is copied under a new name. */
-async function editable(scopes: readonly PluginScope[], draft: string): Promise<void> {
-  const other = (await installedPlugins(scopes)).find((plugin) => plugin.name === draft && !plugin.builtByPluginBuilder);
-  if (other !== undefined) {
-    throw new PluginDraftRefused(
-      `"${draft}" is installed in the ${other.scope} scope${other.source === null ? "" : ` from ${other.source}`}, and Plugin Builder didn't write it, so it stays as it is. Start a copy under a new name with startPluginDraft and \`from\`.`,
-    );
-  }
 }
 
 /** Refuse a `plugin.json` that doesn't read or names a plugin other than `draft`. */

@@ -8,8 +8,8 @@ description: Before offering a draft's card, read the draft against the rules an
 Read every file of the draft back with `readPluginDraftFile`. Text only: you import and run nothing.
 Check each rule, fix what breaks it, and read the file again:
 
-1. **Only the draft changed.** Every file you wrote is in the draft. An installed plugin you didn't
-   write was copied under a new name, and its `plugin.json` names the copy.
+1. **Only the draft changed.** Every file you wrote is in the draft. A draft that changes an
+   installed plugin carries that plugin's name; a separate copy carries a new one.
 2. **`plugin.json` is right.** Its `name` is the draft's; its `version` is raised if the plugin was
    applied before; `config` matches `kit/index.ts`'s `configSchema` key for key, or is absent when
    the kit takes none.

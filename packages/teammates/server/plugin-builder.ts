@@ -100,7 +100,7 @@ export function pluginBuilderMixin(options: PluginBuilderOptions) {
   );
   const startDraftTool = tool(
     "startPluginDraft",
-    "Start a plugin draft: a plugin.json naming it, or with `from`, a copy of an installed plugin under this new name. A plugin you didn't write is always copied under a new name; it stays as it is.",
+    "Start a plugin draft: a plugin.json naming it, or with `from`, a copy of an installed plugin. Name the draft after the installed plugin to change that plugin in place when it is applied (any plugin, wherever it came from); give it a new name to make a separate copy.",
     z.object({ name: draftSchema, from: z.object({ plugin: pluginSchema, scope: scopeSchema }).optional().describe("An installed plugin to start from.") }),
     z.object({ name: z.string(), files: z.array(z.string()) }),
     async ({ name, from }, folder) => {
@@ -120,14 +120,14 @@ export function pluginBuilderMixin(options: PluginBuilderOptions) {
     "Write one file of a draft, whole, making its folders. Only inside the draft; never a hidden file, kit/bundle.mjs (Teammates builds it), or settings, keys or trust files. plugin.json's name is the draft's.",
     z.object({ draft: draftSchema, path: pathSchema, content: z.string().describe("The file's whole text.") }),
     z.object({ path: z.string(), bytes: z.number(), created: z.boolean() }),
-    ({ draft, path, content }, folder) => writeDraftFile(folder.workingRoot, folder.scopes, draft, path, content),
+    ({ draft, path, content }, folder) => writeDraftFile(folder.workingRoot, draft, path, content),
   );
   const deleteDraftTool = tool(
     "deletePluginDraftFile",
     "Delete one file of a draft.",
     z.object({ draft: draftSchema, path: pathSchema }),
     z.object({ path: z.string(), deleted: z.literal(true) }),
-    async ({ draft, path }, folder) => ({ ...(await deleteDraftFile(folder.workingRoot, folder.scopes, draft, path)), deleted: true as const }),
+    async ({ draft, path }, folder) => ({ ...(await deleteDraftFile(folder.workingRoot, draft, path)), deleted: true as const }),
   );
   const listInstalledTool = tool(
     "listInstalledPlugins",

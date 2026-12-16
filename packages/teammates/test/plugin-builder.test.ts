@@ -5,8 +5,9 @@
  *   never on a name the model chose: a draft name or path with `..`, an absolute one, a hidden
  *   file, the host-built bundle, or a settings, keys or trust name is refused with nothing written
  *   anywhere. Opened on the model's name (the `unconfined-name` control), `..` walks out of it.
- * - **Someone else's plugin stays as it is.** A draft named for an installed plugin Plugin Builder
- *   didn't write is refused; it is copied under a new name. One it wrote changes in place.
+ * - **Any installed plugin can change in place.** A draft started from an installed plugin under its
+ *   own name, an imported one included, copies its files to change it in place; under a new name it
+ *   is a separate copy. The installed plugin itself is untouched until Apply.
  * - **No shared memory.** The builder runs on its own `plugin-builder` worker flow, so its turn
  *   writes no memory episode; on the `agent` flow (the `shared-memory` control) every answer is
  *   captured into the user's episodes.
@@ -78,10 +79,10 @@ async function installed(s: ReturnType<typeof scratch>, name: string, source: st
 describe("the drafts place", () => {
   it("writes, reads and deletes a file of a draft, under the drafts folder only", async () => {
     const s = scratch();
-    expect(await writeDraftFile(s.repo, s.scopes, "time-teller", "kit/index.ts", "export default 1;\n")).toMatchObject({ path: "time-teller/kit/index.ts", created: true });
+    expect(await writeDraftFile(s.repo, "time-teller", "kit/index.ts", "export default 1;\n")).toMatchObject({ path: "time-teller/kit/index.ts", created: true });
     expect(readFileSync(join(s.drafts, "time-teller", "kit", "index.ts"), "utf8")).toBe("export default 1;\n");
     expect((await readDraftFile(s.repo, "time-teller", "kit/index.ts")).content).toBe("export default 1;\n");
-    await deleteDraftFile(s.repo, s.scopes, "time-teller", "kit/index.ts");
+    await deleteDraftFile(s.repo, "time-teller", "kit/index.ts");
     expect(existsSync(join(s.drafts, "time-teller", "kit", "index.ts"))).toBe(false);
   });
 
@@ -103,23 +104,31 @@ describe("the drafts place", () => {
   ])("refuses %s, and writes nothing", async (_what, draft, path) => {
     const s = scratch();
     const before = s.files();
-    await expect(writeDraftFile(s.repo, s.scopes, draft, path, "x")).rejects.toThrow();
+    await expect(writeDraftFile(s.repo, draft, path, "x")).rejects.toThrow();
     expect(s.files()).toEqual(before);
   });
 
   it("refuses a plugin.json that names another plugin, so a draft never installs over one", async () => {
     const s = scratch();
-    await expect(writeDraftFile(s.repo, s.scopes, "time-teller", "plugin.json", JSON.stringify({ name: "decision-log", version: "1.0.0" }))).rejects.toThrow(/"name" is the draft's, "time-teller"/);
+    await expect(writeDraftFile(s.repo, "time-teller", "plugin.json", JSON.stringify({ name: "decision-log", version: "1.0.0" }))).rejects.toThrow(/"name" is the draft's, "time-teller"/);
     expect(existsSync(join(s.drafts, "time-teller"))).toBe(false);
   });
 });
 
 describe("an installed plugin", () => {
-  it("someone else wrote stays as it is: a draft of its name is refused, and a copy under a new name is renamed and leaves out the bundle and hidden files", async () => {
+  it("imported from elsewhere changes in place under its own name, and its installed files stay untouched until Apply", async () => {
     const s = scratch();
     await installed(s, "weather", "weather-1.0.0.fsd-plugin");
-    await expect(writeDraftFile(s.repo, s.scopes, "weather", "kit/index.ts", "x")).rejects.toThrow(/Plugin Builder didn't write it/);
-    await expect(startDraft(s.repo, s.scopes, "weather", { plugin: "weather", scope: "folder" })).rejects.toThrow(/Plugin Builder didn't write it/);
+    const same = await startDraft(s.repo, s.scopes, "weather", { plugin: "weather", scope: "folder" });
+    expect(same.files).toEqual(["kit/index.ts", "plugin.json"]);
+    expect(JSON.parse(readFileSync(join(s.drafts, "weather", "plugin.json"), "utf8")).name).toBe("weather");
+    await expect(writeDraftFile(s.repo, "weather", "kit/index.ts", "export default 2;\n")).resolves.toMatchObject({ created: false });
+    expect(readFileSync(join(s.repo, ".flow-state", "plugins", "weather", "kit", "index.ts"), "utf8")).toBe("export default 1;\n");
+  });
+
+  it("copied under a new name is renamed and leaves out the bundle and hidden files", async () => {
+    const s = scratch();
+    await installed(s, "weather", "weather-1.0.0.fsd-plugin");
     const copy = await startDraft(s.repo, s.scopes, "my-weather", { plugin: "weather", scope: "folder" });
     expect(copy.files).toEqual(["kit/index.ts", "plugin.json"]);
     expect(JSON.parse(readFileSync(join(s.drafts, "my-weather", "plugin.json"), "utf8")).name).toBe("my-weather");
@@ -130,7 +139,7 @@ describe("an installed plugin", () => {
     const s = scratch();
     await installed(s, "time-teller", "plugin-builder:time-teller");
     expect((await installedPlugins(s.scopes)).find((plugin) => plugin.name === "time-teller")?.builtByPluginBuilder).toBe(true);
-    await expect(writeDraftFile(s.repo, s.scopes, "time-teller", "kit/index.ts", "export default 2;\n")).resolves.toMatchObject({ created: true });
+    await expect(writeDraftFile(s.repo, "time-teller", "kit/index.ts", "export default 2;\n")).resolves.toMatchObject({ created: true });
   });
 
   it("reads as an example, never its secrets", async () => {
