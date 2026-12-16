@@ -229,6 +229,10 @@ pnpm teammates start        # opens this repository; the banner says "this folde
 pnpm teammates init         # once: trusts the folder, so the committed setup and checks run
 ```
 
+`pnpm flow-state` runs the `flow-state` command: bare, it opens the app as `start` does; with a
+command, it is `teammates`. Before either it refuses a Node older than 24, naming the version, and
+warns on a newer one.
+
 `start` needs no `init` first: untrusted, the folder's `setup`, `checks`, `harness` and `user`
 are left unread, and the rest works. `init` changes no file here: the committed files are the
 ones it writes. Inside a package folder, `pnpm teammates` is not a script; run it from the root.
@@ -241,6 +245,7 @@ Trust is one record per folder. Trusting the root for Teammates also trusts it f
 To work on the pages, run the lab with the DevTool beside them:
 
 ```bash
+pnpm dev    # from the root: checks Node, then runs the package's dev script below
 pnpm --filter @flow-state-dev/teammates dev
 ```
 

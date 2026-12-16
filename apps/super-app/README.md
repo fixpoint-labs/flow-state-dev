@@ -6,7 +6,7 @@ port, one sub-route each, with a sign-in in front of all of them.
 ```bash
 pnpm build                       # builds everything, plus Kitchen Sink under /kitchen-sink and the DevTool page
 SUPER_APP_USERNAME=ops SUPER_APP_PASSWORD=… SUPER_APP_SECURE_COOKIE=1 pnpm serve   # port 80, all interfaces, HTTPS in front
-pnpm dev                         # http://localhost:8080, Kitchen Sink on `next dev`
+pnpm super-app:dev               # http://localhost:8080, Kitchen Sink on `next dev`
 ```
 
 | Route                 | App               | Behind it        |
@@ -91,9 +91,9 @@ the current tab to it, and "All apps" goes back to the landing page. A click
 outside the menu or Escape closes it. Like the DevTool button, the proxy writes
 it in (`button.mjs`), so the apps know nothing about it.
 
-## Dependencies and packages in `pnpm dev`
+## Dependencies and packages in `pnpm super-app:dev`
 
-`pnpm dev` runs `pnpm install --frozen-lockfile` before any app starts, so a pull
+`pnpm super-app:dev` runs `pnpm install --frozen-lockfile` before any app starts, so a pull
 that changed the lockfile is installed without a separate step. Frozen means a dev
 run never rewrites the lockfile; if the install fails (the lockfile moved under a
 `package.json` edit, say) it logs that and starts the apps on what is installed:
@@ -108,7 +108,7 @@ a page through the page rebuild below (the build records package source files am
 the ones it was made from). A lab's server side reads package source when it
 starts, so it needs a restart: see [Server changes](#server-changes).
 
-The page is a small Vite build (`pnpm build:devtool`, into `dist/`). `pnpm dev`
+The page is a small Vite build (`pnpm build:devtool`, into `dist/`). `pnpm super-app:dev`
 rebuilds it at start and again as its source changes; `pnpm serve` serves what `pnpm build` made, and warns when
 there is none.
 
@@ -116,7 +116,7 @@ there is none.
 
 A lab's pages rebuild as their source changes, but its server loads its code
 (flows, config, and the package source they use) once, when it starts. In
-`pnpm dev`, each lab's server records the files it loaded, with a hash of each,
+`pnpm super-app:dev`, each lab's server records the files it loaded, with a hash of each,
 as it loads them. When one of those files now holds different content, the lab
 is marked **changed**: on its landing page card, as `changed: true` in
 `/devtool/apps.json`, and as an orange "Server code changed · Restart" pill
@@ -137,7 +137,7 @@ stopped on a bad edit can be started again once it's fixed.
 The button sends `POST /__super/restart/<id>` with an `x-super-app-restart: 1`
 header, behind the same sign-in as everything else. A request without the header
 is refused, so a form on another page can't trigger one. Only the labs can be
-restarted, and only in `pnpm dev`: Kitchen Sink's `next dev` reloads itself.
+restarted, and only in `pnpm super-app:dev`: Kitchen Sink's `next dev` reloads itself.
 
 The record is written by a preload on the server step
 (`record-server-inputs.mjs`, `tsx --import`) into
@@ -182,7 +182,7 @@ see its README. They load `.env.local` the way they do standalone.
   and a form that hasn't arrived within 5 seconds is dropped. Behind a load
   balancer every attempt shares its address, so a guessing loop slows sign-in
   for everyone rather than trusting a forwarded header.
-- **No sign-in** is allowed only for `pnpm dev` on loopback, and then the proxy
+- **No sign-in** is allowed only for `pnpm super-app:dev` on loopback, and then the proxy
   answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`, so a
   web page can't reach the apps by rebinding its own domain to this machine.
 - **Kitchen Sink** is a Next app, and Next reads `basePath` at build time, so
@@ -219,7 +219,7 @@ port.
   starts its own DevTool on a random loopback port, which isn't proxied and which
   nothing here uses; use `/devtool/` instead. Their in-app "Open trace" links point
   at that port, so they only work on the machine itself.
-- `pnpm dev` picks up client changes, but without HMR: each lab's pages (and the
+- `pnpm super-app:dev` picks up client changes, but without HMR: each lab's pages (and the
   DevTool page) are rebuilt once the app is up, one ordinary `vite build` (about
   20 seconds) each time a file the last build was made from changes, and a
   browser refresh loads the new build. Nothing runs between builds:
