@@ -1400,43 +1400,31 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier !== true, matcherWithoutClassifier)
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier === true, matcherWithClassifier)
     .tap(appendWorkerDefaults);
-  // FIX-2174: with the default history summary on, each arm's answer is
-  // wrapped in its `answering`, on the same reader as its context half: the
-  // fold runs beside the answer, and an overflow on the answer's first model
-  // call compacts and answers once more. Around each arm rather than the
-  // branch, so the steps after the answer run once, as they do on any turn. A
-  // worker that turned the summary off answers plain: no fold, no retry.
+  // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
+  // and a second conditional step would have to be typed against the first
+  // one's result. A branch says what this is — one answer, built two ways —
+  // and the arms are exhaustive by negation, so the "no matching route"
+  // throw is unreachable.
+  const answerBranch = sequencer({ name: "agent-answer-branch", inputSchema }).branch({
+    plain: [(value) => value, (_value, ctx: BlockContext) => !activateToolOn(ctx), answer],
+    withActivateTool: [(value) => value, (_value, ctx: BlockContext) => activateToolOn(ctx), answerWithActivateTool]
+  });
+  // FIX-2174: with the default history summary on, the answer is wrapped in
+  // its `answering`, on the same reader as its context half: the fold runs
+  // beside the answer, and an overflow on the answer's first model call
+  // compacts and answers once more. Around the answer alone, so the steps
+  // after it run once, as they do on any turn. A worker that turned the
+  // summary off answers plain: no fold, no retry.
   const summarized = (ctx: BlockContext): boolean => summary !== undefined && summary.on(ctx);
-  // The fold runs inside the answer's wrapper, so an app's own fold on
-  // `answerStarted` still runs before the answer, as the default's ran.
+  // The fold runs inside the answer's wrapper, so it starts after the
+  // `answerStarted` fills, an app's own fold among them.
   const answered = prepared
     .tap(answerStarted.block)
-    // Arms rather than `.stepIf`s: the answer is the sequencer's OUTPUT, and a
-    // second conditional step would have to be typed against the first one's
-    // result. A branch says what this is — one answer, built two ways, each
-    // with or without the summary — and the arms are exhaustive by negation,
-    // so the "no matching route" throw is unreachable.
     .branch({
-      plain: [(value) => value, (_value, ctx: BlockContext) => !activateToolOn(ctx) && !summarized(ctx), answer],
-      withActivateTool: [
-        (value) => value,
-        (_value, ctx: BlockContext) => activateToolOn(ctx) && !summarized(ctx),
-        answerWithActivateTool
-      ],
+      unsummarized: [(value) => value, (_value, ctx: BlockContext) => !summarized(ctx), answerBranch],
       ...(summary === undefined
         ? {}
-        : {
-            plainSummarized: [
-              (value: unknown) => value,
-              (_value: unknown, ctx: BlockContext) => !activateToolOn(ctx) && summarized(ctx),
-              summary.answering(answer)
-            ] as const,
-            withActivateToolSummarized: [
-              (value: unknown) => value,
-              (_value: unknown, ctx: BlockContext) => activateToolOn(ctx) && summarized(ctx),
-              summary.answering(answerWithActivateTool)
-            ] as const
-          })
+        : { summarized: [(value: unknown) => value, (_value: unknown, ctx: BlockContext) => summarized(ctx), summary.answering(answerBranch)] as const })
     });
 
   // Alongside: a fill must not change the answer, and its failure (a capture
