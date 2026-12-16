@@ -13,8 +13,10 @@
  * - **env**: each environment variable read, keys and tokens flagged;
  * - **libraries**: the host libraries it uses.
  *
- * Code the check can't read is **unreadable**, and the stage refuses it: `eval`, `new Function`,
- * an import or `require` whose name is computed, a global reached by a computed name, a package
+ * Code the check can't read is **unreadable**, and the stage refuses it: `eval`, `new Function`
+ * (bare or as a global's property), an import or `require` whose name is computed, a global
+ * reached by a computed name, a capability used other than by calling it or reading its members
+ * (an alias, a destructure, an argument: the check reads by spelling, so it can't follow one), a package
  * import, `String.fromCharCode`, very long encoded strings, and modules that load code from a
  * string (`vm`, `module`). It reads what the code says: a host library's own reach, a URL that
  * arrives at run time and a path built at run time are not in its list.
@@ -48,7 +50,11 @@ const UNREADABLE_MODULES: Readonly<Record<string, string>> = {
   v8: "reaches the engine's internals",
 };
 /** The globals a computed name may not reach through. */
-const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self", "process", "require", "module", "exports"]);
+const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self", "process", "require", "module", "exports", "navigator"]);
+/** The names of the global object itself: `globalThis.fetch` is `fetch`. */
+const GLOBAL_HOLDERS = new Set(["globalThis", "global", "window", "self"]);
+/** Globals the check follows only by their members (`process.env.KEY`), so it refuses them used as a value. */
+const CAPABILITY_OBJECTS = new Set(["process", "navigator"]);
 /** The process's own members that act on the machine, and what each does. */
 const PROCESS_MEMBERS: Readonly<Record<string, string>> = {
   exit: "stops the process",
@@ -62,6 +68,8 @@ const PROCESS_MEMBERS: Readonly<Record<string, string>> = {
 };
 /** Constructors that open a connection. */
 const NETWORK_CONSTRUCTORS = new Set(["WebSocket", "EventSource", "XMLHttpRequest"]);
+/** Globals the check follows only where they are called, so it refuses them used as a value. */
+const CAPABILITY_CALLS = new Set(["fetch", "require", "navigator.sendBeacon", ...NETWORK_CONSTRUCTORS, ...Object.keys(PROCESS_MEMBERS).map((member) => `process.${member}`)]);
 /** An environment variable's name that reads as a credential. */
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH/i;
 /** A host the code names, in a string: `scheme://host`. */
@@ -222,16 +230,15 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
         else loads(name, node);
         break;
       }
-      case "Identifier": {
-        const name = node.name as string;
-        if (isReference(node, parent) && (name === "eval" || name === "Function")) refuse(`uses ${name}, which runs code from a string`, node);
+      case "Identifier":
+        if (isReference(node, parent)) capability(node, parent);
         break;
-      }
       case "CallExpression":
       case "NewExpression": {
         const callee = node.callee as AnyNode;
         const args = node.arguments as AnyNode[];
-        if (callee.type === "Identifier" && callee.name === "require") {
+        const global = globalPath(callee);
+        if (global === "require") {
           const name = args[0] === undefined ? undefined : staticString(args[0]);
           if (name === undefined) refuse("requires a module whose name is computed", node);
           else {
@@ -240,19 +247,11 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
           }
           break;
         }
-        if (callee.type === "Identifier" && callee.name === "fetch") {
-          networkCall("fetch", args, node);
-          break;
-        }
-        if (callee.type === "Identifier" && NETWORK_CONSTRUCTORS.has(callee.name as string)) {
-          networkCall(`opens a ${callee.name as string}`, args, node);
-          break;
-        }
-        const path = memberPath(callee);
-        if (path === "globalThis.fetch" || path === "window.fetch" || path === "self.fetch") networkCall("fetch", args, node);
-        else if (path === "navigator.sendBeacon") networkCall("navigator.sendBeacon", args, node);
-        else if (path === "String.fromCharCode") refuse("builds a string from character codes", node);
-        else if (path?.startsWith("process.") && PROCESS_MEMBERS[path.slice(8)] !== undefined) add(reach.machine, PROCESS_MEMBERS[path.slice(8)]!, node);
+        if (global === "fetch") networkCall("fetch", args, node);
+        else if (global !== undefined && NETWORK_CONSTRUCTORS.has(global)) networkCall(`opens a ${global}`, args, node);
+        else if (global === "navigator.sendBeacon") networkCall("navigator.sendBeacon", args, node);
+        else if (global === "String.fromCharCode") refuse("builds a string from character codes", node);
+        else if (global?.startsWith("process.") && PROCESS_MEMBERS[global.slice(8)] !== undefined) add(reach.machine, PROCESS_MEMBERS[global.slice(8)]!, node);
         if (callee.type === "MemberExpression" && !callee.computed && ((callee.property as AnyNode).name as string) === "constructor") {
           refuse("calls a constructor reached through .constructor, which can run code from a string", node);
         }
@@ -268,12 +267,14 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
       case "MemberExpression": {
         const object = node.object as AnyNode;
         const objectPath = memberPath(object);
+        const objectGlobal = globalPath(object);
         if (node.computed && staticString(node.property as AnyNode) === undefined) {
-          if (objectPath !== undefined && (GLOBAL_OBJECTS.has(objectPath) || objectPath === "process.env")) {
+          if (objectPath !== undefined && (GLOBAL_OBJECTS.has(objectPath) || objectGlobal === "" || objectGlobal === "process.env")) {
             refuse(`reaches ${objectPath} by a computed name`, node);
           }
         }
-        if (objectPath === "process" && propertyName(node) === "env") {
+        capability(node, parent);
+        if (objectGlobal === "process" && propertyName(node) === "env") {
           const outer = parent?.type === "MemberExpression" && parent.object === node ? parent : undefined;
           const name = outer === undefined ? undefined : propertyName(outer);
           if (outer === undefined) add(reach.env, "reads every environment variable (keys and tokens among them)", node);
@@ -297,6 +298,28 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
       if (Array.isArray(child)) {
         for (const item of child) if (isNode(item)) visit(item, node);
       } else if (isNode(child)) visit(child, node);
+    }
+  };
+
+  /**
+   * Refuse a global the check reads by spelling where its spelling can't be followed: `eval` and
+   * `Function` anywhere, a capability that isn't called (`const f = fetch`), and the global
+   * object, `process` or `navigator` used other than by reading a member (`const { env } = process`).
+   * `typeof` may test for any of them.
+   */
+  const capability = (node: AnyNode, parent: AnyNode | undefined) => {
+    const global = globalPath(node);
+    if (global === undefined) return;
+    const shown = memberPath(node)!;
+    if (global === "eval" || global === "Function") return refuse(`uses ${shown}, which runs code from a string`, node);
+    if (parent?.type === "UnaryExpression" && parent.operator === "typeof") return;
+    if (declares(node, parent)) return;
+    const object = global === "" || CAPABILITY_OBJECTS.has(global);
+    if (object && !(parent?.type === "MemberExpression" && parent.object === node)) {
+      return refuse(`uses ${shown} other than by reading its members, so the check can't follow where it goes`, node);
+    }
+    if (CAPABILITY_CALLS.has(global) && !((parent?.type === "CallExpression" || parent?.type === "NewExpression") && parent.callee === node)) {
+      return refuse(`uses ${shown} other than by calling it, so the check can't follow where it goes`, node);
     }
   };
 
@@ -332,6 +355,16 @@ function isReference(node: AnyNode, parent: AnyNode | undefined): boolean {
   return true;
 }
 
+/** Whether an identifier names a local it declares (`const self = this`), which reads no global. */
+function declares(node: AnyNode, parent: AnyNode | undefined): boolean {
+  if (parent === undefined) return false;
+  if (parent.type === "VariableDeclarator" || parent.type === "FunctionDeclaration" || parent.type === "FunctionExpression" || parent.type === "ClassDeclaration" || parent.type === "ClassExpression") {
+    if (parent.id === node) return true;
+  }
+  if (parent.type === "AssignmentPattern" && parent.left === node) return true;
+  return Array.isArray(parent.params) && (parent.params as AnyNode[]).includes(node);
+}
+
 /** `a.b.c` for a chain of plain names, or `undefined`. */
 function memberPath(node: AnyNode): string | undefined {
   if (node.type === "Identifier") return node.name as string;
@@ -339,6 +372,15 @@ function memberPath(node: AnyNode): string | undefined {
   const object = memberPath(node.object as AnyNode);
   const property = propertyName(node);
   return object === undefined || property === undefined ? undefined : `${object}.${property}`;
+}
+
+/** A global's path with the global object's own names dropped (`window.self.fetch` is `fetch`, `globalThis` is `""`), or `undefined`. */
+function globalPath(node: AnyNode): string | undefined {
+  const path = memberPath(node);
+  if (path === undefined) return undefined;
+  const parts = path.split(".");
+  while (parts.length > 0 && GLOBAL_HOLDERS.has(parts[0]!)) parts.shift();
+  return parts.join(".");
 }
 
 /** A member's name when it is spelled out: `a.b`, `a["b"]`. */
