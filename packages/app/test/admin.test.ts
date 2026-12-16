@@ -1060,6 +1060,16 @@ function draft(name: string, files: Record<string, string>): string {
 // built in the slot confined to the draft, and read for what it can reach; nothing of it runs
 // before Apply. Its preview shows each changed file's lines against the installed plugin.
 describe("a plugin draft, staged from the page", () => {
+  it("refuses a draft whose plugin.json names another plugin, so a draft can't stage over it", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const dir = draft("clock", {});
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "notes", version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" } }) });
+    const staged = await op.change("stagePlugin", { draft: "clock" });
+    expect(staged.error?.message).toContain(`must name itself "clock"`);
+    expect(existsSync(stageSlot())).toBe(false);
+  });
+
   it("stages a draft without evaluating it, builds its kit in the slot, and Apply enables the hash the preview showed", async () => {
     const { as } = await open();
     const op = as(OPERATOR);

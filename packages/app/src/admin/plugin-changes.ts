@@ -171,6 +171,8 @@ export async function stageDraft(workingRoot: string, name: string, scope: Setti
       throw new PluginChangeRefused(errorText(error).split(draft).join(`the draft "${name}"`), 400);
     }
     for (const file of files) await copyNoFollow(join(draft, file), join(tree, file));
+    const named = await readFile(join(tree, "plugin.json"), "utf8").then((text) => (JSON.parse(text) as { name?: unknown }).name, () => undefined);
+    if (named !== name) throw new PluginChangeRefused(`The draft "${name}" must name itself "${name}" in its plugin.json, so it can't stage over another plugin.`, 400);
     let metafile;
     if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
       const out = join(next, "build");
