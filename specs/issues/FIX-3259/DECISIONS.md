@@ -117,4 +117,15 @@ It comes down to a machine with keys: the fallback spends them and reads `gh`'s 
 - **Analysis** — the overrides travel by launch env through the supervised `start`; `HOME`
   moves into the sample; signal 6 and a CI job added.
 
+## Notes from review
+
+- "For published `teammates` … a thin `@flow-state-dev/testing/scripted-models` subpath or a small teammates-local wrapper avoids 'CLI installs full test harness' semantics." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6556#discussion_r4939687132))
+- "Treat this as an extension of the existing `GOAL_HARNESS` read in `teammatesApp` … one block that gates `modelResolver` when demo root + guard file match." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6556#discussion_r4939687138))
+- "Signal 6 can be a disk/shim/env leg without completing 1–5 in Chromium, and happy path + `no-script` / `read-host` need not each pay a separate job cold-start." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6556#discussion_r4939687144))
+- "Consider whether this must be a new workflow vs an extra step in the existing Playwright job (path-filtered), reusing Chromium cache keys." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6556#discussion_r4939687147))
+- "Pair the move with fixing per-turn `step` in the framework … implementer should not copy [the POC's JSON scraping] into the shipping demo script." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6556#discussion_r4939687151))
+- "Build the cleared-key list from the same inventory the server already respects (`PROVIDER_ENV_VARS` / gateway vars + `APP_KEYS` + harness agent keys)." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6556#discussion_r4939687158))
+
+These are inputs, not instructions. Adopt, adapt, or discard.
+
 **Open: none.**
