@@ -145,7 +145,7 @@ describe("Teammates with coding off", () => {
   });
 
   // Its WORKER.md says nothing of coding being off: the line comes from the app, with the reason and the remedy.
-  it("tells Chief of Staff, in its context, that coding is off, why, and how to turn it on", async () => {
+  it("tells the team lead, in its context, that coding is off, why, and how to turn it on", async () => {
     const s = scratch(true);
     const host = await openHost(s, SET_OFF(s.work));
     await host.say("teammates.chief-of-staff", "Fix the typo in the README.");
