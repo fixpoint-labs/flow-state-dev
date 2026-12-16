@@ -3,7 +3,7 @@
 "@flow-state-dev/app": patch
 ---
 
-Plugin Builder joins the built-in team: ask Teammates for a change to itself (a teammate with a tool, a hook, a sidebar tab) and Chief of Staff hands it over (FIX-3161, the worker half).
+Plugin Builder joins the built-in team: ask Teammates for a change to itself (a teammate with a tool, a hook, a sidebar tab) and the team's lead hands it over (FIX-3161, the worker half).
 
 - **It writes a draft, never a live plugin.** Plugin Builder writes a plugin's files under `.flow-state/data/.plugin-drafts/<name>/`, outside `plugins/` and git, and puts a card in the conversation holding the draft's name and scope. It stages, shows and applies nothing: *Show the change* and Apply on the card are the operator's.
 - **What it can touch.** Only its drafts. A name or path that leaves the drafts folder, a hidden file, `kit/bundle.mjs` (Teammates builds it) and the settings, keys and trust files are refused with nothing written. Installed plugins are read as examples, never their hidden files. It can change any installed plugin in place, one imported from a pack or git included: the draft copies the plugin's files under its name, and nothing installed changes until you Apply. Applied, the plugin is recorded as Plugin Builder's, so a later import of the original replaces your changes.
