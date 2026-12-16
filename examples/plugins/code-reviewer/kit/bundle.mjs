@@ -1119,7 +1119,7 @@ function harnessAspectReview(harness, inHand) {
     outputSchema: z4.string(),
     resources: codeReviewsResources,
     execute: async (handle, ctx) => {
-      if (handle.status !== "completed" || handle.outcome === "failed" || (handle.finalMessage ?? "").trim() === "") {
+      if (handle.status !== "completed" || handle.outcome !== "finished" || (handle.finalMessage ?? "").trim() === "") {
         throw new Error(`[code-reviewer] ${harness.id}'s review run didn't finish (${handle.status}, ${handle.outcome ?? "no outcome"}).`);
       }
       const run2 = ctx.session.state.aspectRun;

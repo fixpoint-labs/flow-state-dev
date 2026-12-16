@@ -364,8 +364,8 @@ function harnessAspectReview(harness: Harness, inHand: HarnessesInHand) {
     outputSchema: z.string(),
     resources: codeReviewsResources,
     execute: async (handle, ctx) => {
-      // Only a run that finished counts: an interrupted one (no outcome, no message) would read as "no issues".
-      if (handle.status !== "completed" || handle.outcome === "failed" || (handle.finalMessage ?? "").trim() === "") {
+      // Only a run that finished counts: an interrupted or limit-stopped one would read as a whole review.
+      if (handle.status !== "completed" || handle.outcome !== "finished" || (handle.finalMessage ?? "").trim() === "") {
         throw new Error(`[code-reviewer] ${harness.id}'s review run didn't finish (${handle.status}, ${handle.outcome ?? "no outcome"}).`);
       }
       const run = (ctx.session.state as { aspectRun?: AspectRunState | null }).aspectRun!;
