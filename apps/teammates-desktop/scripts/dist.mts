@@ -29,7 +29,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { platformDecisions } from "../src/platform.ts";
-import { applyPublishConfig, builderConfig, checkNodeArchive, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "./packaging.mts";
+import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "./packaging.mts";
 
 const { values } = parseArgs({ options: { dir: { type: "boolean" }, control: { type: "string" }, "reuse-bundle": { type: "boolean" } } });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -76,8 +76,8 @@ if (!values["reuse-bundle"]) {
   );
   const unlocked = unlockedPackages(stagedPackages(teammates), lockedPackages(readFileSync(join(repo, "pnpm-lock.yaml"), "utf8")), workspace);
   if (unlocked.length > 0) throw new Error(`Staged at versions pnpm-lock.yaml doesn't hold: ${unlocked.join(", ")}`);
-  // Source maps only help a debugger attached to the server; the app never attaches one.
-  for (const file of readdirSync(teammates, { recursive: true, encoding: "utf8" })) if (file.endsWith(".map")) rmSync(join(teammates, file), { force: true });
+  // Source maps and type declarations: nothing reads them at run time, and each is a file to sign.
+  for (const file of readdirSync(teammates, { recursive: true, encoding: "utf8" })) if (carriesNothingAtRunTime(file)) rmSync(join(teammates, file), { force: true });
 
   const name = nodeArchiveName(platform, arch);
   step(`Bundling ${name}`);
