@@ -1,0 +1,47 @@
+<svg viewBox="0 0 940 280" role="img" aria-label="Three rows. The left column is what a reader is told today: place a hook with .hook, the engine reads a kit folder, and a hire error says readWorkforce. The right column is the same three sentences after: place the hook block with .sideChain, the app names the folders, and the error says readWorkforceRoster."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .gone { fill:var(--prose-soft); stroke:var(--gone); stroke-width:1.2; }
+    .ok { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+             font-size:9.5px; letter-spacing:.1em; }
+    .t-b { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; }
+  </style>
+  <g id="heads">
+    <text class="t-lbl" x="32" y="28">TODAY</text>
+    <text class="t-lbl" x="500" y="28">AFTER</text>
+  </g>
+  <g id="row-hook">
+    <rect class="gone" x="16" y="40" width="440" height="64" rx="5"/>
+    <text class="t-lbl" x="32" y="60">RELEASE NOTE</text>
+    <text class="t-s" x="32" y="82">.hook(answerCompleted, { alongside: true })</text>
+    <rect class="ok" x="484" y="40" width="440" height="64" rx="5"/>
+    <text class="t-lbl" x="500" y="60">RELEASE NOTE</text>
+    <text class="t-s" x="500" y="82">.sideChain(answerCompleted.block)</text>
+  </g>
+  <g id="row-folder">
+    <rect class="gone" x="16" y="116" width="440" height="64" rx="5"/>
+    <text class="t-lbl" x="32" y="136">ARCHITECTURE OVERVIEW</text>
+    <text class="t-s" x="32" y="158">the engine reads a kit's folder</text>
+    <rect class="ok" x="484" y="116" width="440" height="64" rx="5"/>
+    <text class="t-lbl" x="500" y="136">ARCHITECTURE OVERVIEW</text>
+    <text class="t-s" x="500" y="158">the app names the folders; slots read them</text>
+  </g>
+  <g id="row-hire">
+    <rect class="gone" x="16" y="192" width="440" height="64" rx="5"/>
+    <text class="t-lbl" x="32" y="212">HIRE ERROR</text>
+    <text class="t-s" x="32" y="234">build it with readWorkforce</text>
+    <rect class="ok" x="484" y="192" width="440" height="64" rx="5"/>
+    <text class="t-lbl" x="500" y="212">HIRE ERROR</text>
+    <text class="t-s" x="500" y="234">build it with readWorkforceRoster</text>
+  </g>
+</svg>
