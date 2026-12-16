@@ -17,9 +17,12 @@
  *   a:reload          after a reload the rail has the same pins and the same open sidebar
  *   a:right-fold      clicking the right panel's open tab folds the panel and leaves its rail;
  *                     clicking a tab opens it again
+ *   a:folds-kept      the left panel folded and the right panel folded are both still folded
+ *                     after a reload
  *
  * Controls:
- *   GOAL_CONTROL=pins-not-kept  pins live in memory only: must FAIL a:reload
+ *   GOAL_CONTROL=pins-not-kept   pins live in memory only: must FAIL a:reload
+ *   GOAL_CONTROL=folds-not-kept  the right panel's fold lives in memory only: must FAIL a:folds-kept
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/teammates-lab/pins-a-teammate-to-the-rail/run.mts
  */
@@ -41,6 +44,7 @@ type Patch = { file: string; from: string; to: string; why: string };
 const CONTROLS: Record<string, Patch[]> = {
   "": [],
   "pins-not-kept": [{ file: "src/lib/rail.ts", from: "      write(PINS, JSON.stringify(next));", to: "", why: "a pin is held in memory only, never written to the browser" }],
+  "folds-not-kept": [{ file: "src/lib/rail.ts", from: '    write(PANEL_FOLDED, next ? "folded" : "open");', to: "", why: "the right panel's fold is held in memory only" }],
 };
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 if (!(CONTROL in CONTROLS)) {
@@ -178,6 +182,20 @@ await runGoal(async (failures, tell) => {
       const reopened = await page.locator("#panel-tabpanel").evaluate((el) => !(el as HTMLElement).hidden);
       if (!folded || tabsLeft === 0 || !reopened) failures.push(`a:right-fold: folded ${folded}, tabs left ${tabsLeft}, reopened ${reopened}`);
       else notes.push(`a:right-fold: folds to ${tabsLeft} tabs and opens again`);
+    }
+
+    // a:folds-kept — fold both panels, reload, and both are still folded.
+    if (hasPanel) {
+      await tablist.locator('[role="tab"][aria-selected="true"]').click();
+      await page.getByRole("button", { name: "Collapse sidebar" }).click({ timeout: 5_000 }).catch(() => undefined);
+      await page.reload();
+      await rows.first().waitFor({ state: "attached", timeout: 30_000 });
+      await tablist.waitFor({ timeout: 10_000 }).catch(() => undefined);
+      await page.waitForTimeout(1_000);
+      const leftFolded = await page.locator('nav[aria-label="Workers"]').evaluate((el) => (el as HTMLElement).hidden).catch(() => false);
+      const rightFolded = await page.locator("#panel-tabpanel").evaluate((el) => (el as HTMLElement).hidden).catch(() => false);
+      if (!leftFolded || !rightFolded) failures.push(`a:folds-kept: after a reload the left panel is ${leftFolded ? "folded" : "open"} and the right ${rightFolded ? "folded" : "open"}; wanted both folded`);
+      else notes.push("a:folds-kept: both panels still folded after a reload");
     }
 
     if (pageErrors.length > 0) failures.push(`page errors: ${pageErrors.join(" | ")}`);
