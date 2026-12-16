@@ -3,7 +3,7 @@
  * Reviewer plugin.
  */
 import { existsSync } from "node:fs";
-import { GIT_TIMEOUT_MS, run } from "@flow-state-dev/workspace";
+import { readRunDiff, readRunFilePatch } from "@flow-state-dev/workspace";
 import { filterCodeFiles } from "./schema";
 
 /** Hard cap on inline diff text passed into review briefs so task payloads stay bounded. */
@@ -17,50 +17,48 @@ export interface TaskCodeDiff {
   readonly truncated: boolean;
 }
 
-/** Run `git` in `cwd` with safe defaults and return stdout, or `null` if git cannot answer. */
-async function gitText(cwd: string, args: readonly string[]): Promise<string | null> {
-  if (!existsSync(cwd)) return null;
-  try {
-    const out = await run("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-      cwd,
-      timeoutMs: GIT_TIMEOUT_MS,
-    });
-    return out.stdout;
-  } catch {
-    return null;
-  }
-}
+/** A commit id as a run's record holds it: hex only, so it can never read as a git option or a ref. */
+const COMMIT_ID = /^[0-9a-f]{7,64}$/i;
+
+const NO_DIFF: TaskCodeDiff = { allChangedFiles: [], codeFiles: [], diff: "", truncated: false };
 
 /**
- * Inspect which files a completed coding task committed between `baseCommit`
- * (or `HEAD~1` when there is none) and `HEAD` in `workspacePath`, and return
- * the filtered list of code files plus a bounded unified diff. Uncommitted
- * working-tree changes are not included.
+ * Inspect which files a completed coding task committed since `baseCommit` in
+ * `workspacePath`, and return the filtered list of code files plus a bounded
+ * unified diff. Uncommitted working-tree changes are not included.
+ *
+ * Reads through the workspace package's run-diff reads, which run none of the
+ * commands a coding run can plant in its checkout's git config or attributes.
+ * Both arguments must come from a trusted record (the harness hook payload or
+ * the review record), never from task input; a `baseCommit` that isn't a hex
+ * commit id reads as no diff.
  */
 export async function inspectTaskCodeDiff(options: {
   readonly workspacePath: string | null;
   readonly baseCommit: string | null;
   readonly codeFileExtensions: readonly string[];
 }): Promise<TaskCodeDiff> {
-  const { workspacePath, baseCommit, codeFileExtensions } = options;
-  if (workspacePath === null || workspacePath.trim() === "" || !existsSync(workspacePath)) {
-    return { allChangedFiles: [], codeFiles: [], diff: "", truncated: false };
+  const { workspacePath, codeFileExtensions } = options;
+  const baseCommit = options.baseCommit?.trim() ?? "";
+  if (workspacePath === null || workspacePath.trim() === "" || !existsSync(workspacePath) || !COMMIT_ID.test(baseCommit)) {
+    return NO_DIFF;
   }
 
-  const range = baseCommit !== null && baseCommit.trim() !== "" ? `${baseCommit.trim()}...HEAD` : "HEAD~1..HEAD";
-  const nameOut = await gitText(workspacePath, ["diff", "--name-only", range]);
-  const allChangedFiles = (nameOut ?? "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
-
+  // `baseRef` only has to be set: with a `baseCommit`, that commit alone is the base.
+  const changed = await readRunDiff(workspacePath, "HEAD", baseCommit);
+  if (!changed.verified) return NO_DIFF;
+  const allChangedFiles = changed.files.map((file) => file.path);
   const codeFiles = filterCodeFiles(allChangedFiles, codeFileExtensions);
-  if (codeFiles.length === 0) {
-    return { allChangedFiles, codeFiles: [], diff: "", truncated: false };
-  }
 
-  const rawDiff = (await gitText(workspacePath, ["diff", range, "--", ...codeFiles])) ?? "";
-  const truncated = rawDiff.length > MAX_DIFF_CHARS;
+  let rawDiff = "";
+  let truncated = false;
+  for (const path of codeFiles) {
+    if (rawDiff.length > MAX_DIFF_CHARS) break;
+    const patch = await readRunFilePatch(workspacePath, "HEAD", baseCommit, path);
+    if (patch.truncated) truncated = true;
+    if (patch.patch !== "") rawDiff = rawDiff === "" ? patch.patch : `${rawDiff}\n${patch.patch}`;
+  }
+  if (rawDiff.length > MAX_DIFF_CHARS) truncated = true;
   const diff = truncated ? `${rawDiff.slice(0, MAX_DIFF_CHARS)}\n\n... [diff truncated at ${MAX_DIFF_CHARS} chars]` : rawDiff;
   return { allChangedFiles, codeFiles, diff, truncated };
 }

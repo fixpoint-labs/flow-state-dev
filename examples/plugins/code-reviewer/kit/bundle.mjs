@@ -13,7 +13,7 @@ import { z as z2 } from "zod";
 
 // ../../examples/plugins/code-reviewer/kit/diff.ts
 import { existsSync } from "node:fs";
-import { GIT_TIMEOUT_MS, run } from "@flow-state-dev/workspace";
+import { readRunDiff, readRunFilePatch } from "@flow-state-dev/workspace";
 
 // ../../examples/plugins/code-reviewer/kit/schema.ts
 import { z } from "zod";
@@ -262,32 +262,28 @@ function formatReviewFeedbackMessage(review) {
 
 // ../../examples/plugins/code-reviewer/kit/diff.ts
 var MAX_DIFF_CHARS = 24e3;
-async function gitText(cwd, args) {
-  if (!existsSync(cwd)) return null;
-  try {
-    const out = await run("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-      cwd,
-      timeoutMs: GIT_TIMEOUT_MS
-    });
-    return out.stdout;
-  } catch {
-    return null;
-  }
-}
+var COMMIT_ID = /^[0-9a-f]{7,64}$/i;
+var NO_DIFF = { allChangedFiles: [], codeFiles: [], diff: "", truncated: false };
 async function inspectTaskCodeDiff(options) {
-  const { workspacePath, baseCommit, codeFileExtensions } = options;
-  if (workspacePath === null || workspacePath.trim() === "" || !existsSync(workspacePath)) {
-    return { allChangedFiles: [], codeFiles: [], diff: "", truncated: false };
+  const { workspacePath, codeFileExtensions } = options;
+  const baseCommit = options.baseCommit?.trim() ?? "";
+  if (workspacePath === null || workspacePath.trim() === "" || !existsSync(workspacePath) || !COMMIT_ID.test(baseCommit)) {
+    return NO_DIFF;
   }
-  const range = baseCommit !== null && baseCommit.trim() !== "" ? `${baseCommit.trim()}...HEAD` : "HEAD~1..HEAD";
-  const nameOut = await gitText(workspacePath, ["diff", "--name-only", range]);
-  const allChangedFiles = (nameOut ?? "").split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+  const changed = await readRunDiff(workspacePath, "HEAD", baseCommit);
+  if (!changed.verified) return NO_DIFF;
+  const allChangedFiles = changed.files.map((file) => file.path);
   const codeFiles = filterCodeFiles(allChangedFiles, codeFileExtensions);
-  if (codeFiles.length === 0) {
-    return { allChangedFiles, codeFiles: [], diff: "", truncated: false };
+  let rawDiff = "";
+  let truncated = false;
+  for (const path of codeFiles) {
+    if (rawDiff.length > MAX_DIFF_CHARS) break;
+    const patch = await readRunFilePatch(workspacePath, "HEAD", baseCommit, path);
+    if (patch.truncated) truncated = true;
+    if (patch.patch !== "") rawDiff = rawDiff === "" ? patch.patch : `${rawDiff}
+${patch.patch}`;
   }
-  const rawDiff = await gitText(workspacePath, ["diff", range, "--", ...codeFiles]) ?? "";
-  const truncated = rawDiff.length > MAX_DIFF_CHARS;
+  if (rawDiff.length > MAX_DIFF_CHARS) truncated = true;
   const diff = truncated ? `${rawDiff.slice(0, MAX_DIFF_CHARS)}
 
 ... [diff truncated at ${MAX_DIFF_CHARS} chars]` : rawDiff;
@@ -1078,15 +1074,12 @@ function formatAspectReportText(report) {
   }
   return lines.join("\n");
 }
-function nonEmpty(value) {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-}
 function reviewFolderOf(ctx) {
-  const run2 = ctx.session.state.aspectRun;
-  if (run2?.workspacePath == null) {
+  const run = ctx.session.state.aspectRun;
+  if (run?.workspacePath == null) {
     throw new Error("[code-reviewer] this aspect sub-task has no coding-task folder to review in.");
   }
-  return run2.workspacePath;
+  return run.workspacePath;
 }
 function harnessAspectReview(harness, inHand) {
   const agent = harness.agent({
@@ -1122,11 +1115,11 @@ function harnessAspectReview(harness, inHand) {
       if (handle.status !== "completed" || handle.outcome !== "finished" || (handle.finalMessage ?? "").trim() === "") {
         throw new Error(`[code-reviewer] ${harness.id}'s review run didn't finish (${handle.status}, ${handle.outcome ?? "no outcome"}).`);
       }
-      const run2 = ctx.session.state.aspectRun;
-      const parsed = parseAspectReviewOutput(run2.aspect, handle.finalMessage ?? "");
+      const run = ctx.session.state.aspectRun;
+      const parsed = parseAspectReviewOutput(run.aspect, handle.finalMessage ?? "");
       const report = {
-        aspect: run2.aspect,
-        subTaskId: run2.subTaskId,
+        aspect: run.aspect,
+        subTaskId: run.subTaskId,
         status: "completed",
         reviewerMode: "harness",
         reviewerHarness: harness.id,
@@ -1135,7 +1128,7 @@ function harnessAspectReview(harness, inHand) {
         findings: parsed.findings,
         completedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-      await upsertAspectReport(ctx, run2.reviewId, report);
+      await upsertAspectReport(ctx, run.reviewId, report);
       return formatAspectReportText(report);
     }
   });
@@ -1456,7 +1449,7 @@ function createCodeReviewerWorkerFlow(config) {
             } else {
               lines.push(
                 "",
-                'No aspect sub-tasks have completed yet. Decide which aspects to review and call `createTask` for each with `assignee: "code-reviewer"`, `session: "new"`, and `input: { kind: "aspect", reviewId, aspect, codedHarness, workspacePath, baseCommit, changedFiles }`.'
+                'No aspect sub-tasks have completed yet. Decide which aspects to review and call `createTask` for each with `assignee: "code-reviewer"`, `session: "new"`, and `input: { kind: "aspect", reviewId, aspect }` (the folder and commits come from the review record).'
               );
             }
             return lines.join("\n");
@@ -1560,10 +1553,10 @@ function createCodeReviewerWorkerFlow(config) {
           const reviewId = typeof raw.reviewId === "string" && raw.reviewId.trim() !== "" ? raw.reviewId.trim() : task.taskId;
           const aspect = typeof raw.aspect === "string" && raw.aspect.trim() !== "" ? raw.aspect.trim() : "General";
           const existing = await getReviewRecord(ctx, reviewId);
-          const codedHarness = existing?.codedHarness ?? nonEmpty(raw.codedHarness);
-          const workspacePath = existing?.workspacePath ?? nonEmpty(raw.workspacePath);
-          const baseCommit = existing?.baseCommit ?? nonEmpty(raw.baseCommit);
-          const changedFiles = existing?.changedFiles ?? (Array.isArray(raw.changedFiles) ? raw.changedFiles.filter((f) => typeof f === "string" && f.trim() !== "") : []);
+          if (existing === null) {
+            throw new Error(`[code-reviewer] Aspect task ${task.taskId} names review "${reviewId}", which has no record.`);
+          }
+          const { codedHarness, workspacePath, baseCommit, changedFiles } = existing;
           const inspected = await inspectTaskCodeDiff({
             workspacePath,
             baseCommit,

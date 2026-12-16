@@ -310,11 +310,6 @@ function formatAspectReportText(report: AspectReport): string {
   return lines.join("\n");
 }
 
-/** A trimmed non-empty string, or `null`. */
-function nonEmpty(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-}
-
 /** The folder an aspect sub-task's harness reads: the coding task's own checkout, from session state. */
 function reviewFolderOf(ctx: { session: { state: unknown } }): string {
   const run = (ctx.session.state as { aspectRun?: AspectRunState | null }).aspectRun;
@@ -759,7 +754,7 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
             } else {
               lines.push(
                 "",
-                "No aspect sub-tasks have completed yet. Decide which aspects to review and call `createTask` for each with `assignee: \"code-reviewer\"`, `session: \"new\"`, and `input: { kind: \"aspect\", reviewId, aspect, codedHarness, workspacePath, baseCommit, changedFiles }`.",
+                "No aspect sub-tasks have completed yet. Decide which aspects to review and call `createTask` for each with `assignee: \"code-reviewer\"`, `session: \"new\"`, and `input: { kind: \"aspect\", reviewId, aspect }` (the folder and commits come from the review record).",
               );
             }
             return lines.join("\n");
@@ -884,15 +879,12 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
           const reviewId = typeof raw.reviewId === "string" && raw.reviewId.trim() !== "" ? raw.reviewId.trim() : task.taskId;
           const aspect = typeof raw.aspect === "string" && raw.aspect.trim() !== "" ? raw.aspect.trim() : "General";
           const existing = await getReviewRecord(ctx, reviewId);
-          // The review record is the source of truth for where the change is; the model's copy is a fallback.
-          const codedHarness = existing?.codedHarness ?? nonEmpty(raw.codedHarness);
-          const workspacePath = existing?.workspacePath ?? nonEmpty(raw.workspacePath);
-          const baseCommit = existing?.baseCommit ?? nonEmpty(raw.baseCommit);
-          const changedFiles =
-            existing?.changedFiles ??
-            (Array.isArray(raw.changedFiles)
-              ? raw.changedFiles.filter((f): f is string => typeof f === "string" && f.trim() !== "")
-              : []);
+          // Where the change is comes from the review record alone: task input is written by a model whose
+          // brief quotes the coding task's goal, so a folder or commit named there could point anywhere.
+          if (existing === null) {
+            throw new Error(`[code-reviewer] Aspect task ${task.taskId} names review "${reviewId}", which has no record.`);
+          }
+          const { codedHarness, workspacePath, baseCommit, changedFiles } = existing;
 
           const inspected = await inspectTaskCodeDiff({
             workspacePath,
