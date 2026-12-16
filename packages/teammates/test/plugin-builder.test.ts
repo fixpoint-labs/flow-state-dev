@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { enablePlugin, pluginDraftsDir } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
+import { parseFrontmatterYaml, splitFrontmatter } from "@flow-state-dev/orchestration/internal";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
 import { teammates } from "../kit.mts";
@@ -325,6 +326,15 @@ describe("its files and its setting", () => {
     const slots = Object.values(teammates.slots);
     expect(slots.length).toBeGreaterThan(0);
     for (const slot of slots) expect(skill, slot).toContain(`\`${slot}\``);
+  });
+
+  // A model copies the shape it is shown: a WORKER.md whose `tools:` isn't a list fails the start after Apply.
+  it("shows plugin-manifest's WORKER.md with its tools as a list, as the start reads a worker", () => {
+    const skill = readFileSync(join(WORKER_DIR, "skills", "plugin-manifest", "SKILL.md"), "utf8");
+    const example = /```markdown\n([\s\S]*?)```/.exec(skill)?.[1];
+    expect(example, "plugin-manifest shows a WORKER.md").toBeDefined();
+    const declared = parseFrontmatterYaml(splitFrontmatter(example!).yaml);
+    expect(Array.isArray(declared.tools), `tools: ${JSON.stringify(declared.tools)}`).toBe(true);
   });
 
   it("is where the team's lead routes a change to Teammates", () => {
