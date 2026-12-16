@@ -175,8 +175,12 @@ function isOverflowed(value: unknown): boolean {
 /** Most summarize calls one compact makes; each folds at least one turn, so a window's worth fits. */
 const MAX_COMPACT_PASSES = 200;
 
-/** What `compact` takes: optional instructions the summarize block is handed. */
-const compactInputSchema = z.object({ instructions: z.string().optional() }).optional();
+/**
+ * What `compact` takes: optional instructions the summarize block is handed.
+ * Other keys pass through, so the answer's overflow marker reaches the plan
+ * and the compact counts as `overflow`, not `manual`.
+ */
+const compactInputSchema = z.object({ instructions: z.string().optional() }).passthrough().optional();
 
 /** The summary's public face, as its client view exposes it: what `compact` returns. */
 export type HistorySummaryView = Pick<HistorySummaryState, "throughRequestId" | "complete" | "folds" | "foldsBy">;
@@ -526,72 +530,73 @@ export function historySummary(options: HistorySummaryOptions) {
    * turn bigger than the batch goes alone. A turn still open stays pending.
    * Each batch lands through the fold's write; one another fold beat is
    * planned again from the summary it left, so the compact ends compacted.
+   * Counted `manual`, or `overflow` when the answer's overflow ran it.
    */
-  const compactFor = (reason: "manual" | "overflow") => {
-    const planAll = handler({
-      name: `${name}-compact-plan`,
-      inputSchema: z.unknown(),
-      resources,
-      execute: async (_input, ctx): Promise<FoldPlan | null> => {
-        const window = ctx.session.window;
-        if (window === undefined) return null;
-        const { state } = ctx.resources[name];
-        const read = await readTurnsAfterMark(ctx, state);
-        if (read === null) return null;
-        const counter = ctx.tokenCounter ?? estimateTokenCounter;
-        const limit = foldAt !== undefined ? foldAt.tokens / 4 : Math.max(1, Math.floor(window.turns / 4));
-        const sizeOf = async (turn: HistoryTurn) => (foldAt !== undefined ? turnTokens(counter, turn) : 1);
-        const [pendingSizes, afterSizes] = await Promise.all([
-          Promise.all(read.settledPending.map(sizeOf)),
-          Promise.all(read.after.map((turn) => (turn.settled ? sizeOf(turn) : 0))),
-        ]);
-        let taken = 0;
-        let used = 0;
-        const fits = (size: number): boolean => {
-          if (taken > 0 && used + size > limit) return false;
-          taken += 1;
-          used += size;
-          return true;
-        };
-        // Turns that settled after waiting come first and count toward the
-        // batch; those past it stay pending for the next pass.
-        let pendingTaken = 0;
-        while (pendingTaken < pendingSizes.length && fits(pendingSizes[pendingTaken]!)) pendingTaken++;
-        let batchEnd = 0;
-        for (let i = 0; pendingTaken === pendingSizes.length && i < read.after.length; i++) {
-          if (!read.after[i]!.settled) continue;
-          if (!fits(afterSizes[i]!)) break;
-          batchEnd = i + 1;
-        }
-        const batch: TurnsAfterMark = {
-          ...read,
-          settledPending: read.settledPending.slice(0, pendingTaken),
-          stillPending: [...read.stillPending, ...read.settledPending.slice(pendingTaken).map((t) => t.requestId)],
-        };
-        // The compact's own input: its instructions, the same on every pass.
-        const instructions = (ctx.parent?.input as z.infer<typeof compactInputSchema>)?.instructions;
-        return planFrom(state, batch, batchEnd, reason, instructions);
-      },
-    });
-    const writeAll = writeFor(planAll, `${name}-compact-write`);
-    const compacted = handler({
-      name: `${name}-compacted`,
-      inputSchema: z.unknown(),
-      resources,
-      execute: (_input, ctx): HistorySummaryView => {
-        const { throughRequestId, complete, folds, foldsBy } = { ...HISTORY_SUMMARY_DEFAULT, ...ctx.resources[name].state };
-        return { throughRequestId, complete, folds, foldsBy };
-      },
-    });
-    return sequencer({ name: `${name}-compact`, inputSchema: compactInputSchema })
-      .step(planAll)
-      .stepIf((planned: FoldPlan | null) => planned !== null, (planned: FoldPlan | null) => summarizeInput(planned!), options.summarize)
-      .stepIf((value: unknown) => value != null, writeAll)
-      // Again while a pass found turns to fold: a pass that found none passes its `null` plan on.
-      .loopBack(planAll.name, { when: (value) => value !== null, maxIterations: MAX_COMPACT_PASSES })
-      .step(compacted);
-  };
-  const compact = compactFor("manual");
+  const planAll = handler({
+    name: `${name}-compact-plan`,
+    inputSchema: z.unknown(),
+    resources,
+    execute: async (_input, ctx): Promise<FoldPlan | null> => {
+      const window = ctx.session.window;
+      if (window === undefined) return null;
+      const { state } = ctx.resources[name];
+      const read = await readTurnsAfterMark(ctx, state);
+      if (read === null) return null;
+      const counter = ctx.tokenCounter ?? estimateTokenCounter;
+      const limit = foldAt !== undefined ? foldAt.tokens / 4 : Math.max(1, Math.floor(window.turns / 4));
+      const sizeOf = async (turn: HistoryTurn) => (foldAt !== undefined ? turnTokens(counter, turn) : 1);
+      const [pendingSizes, afterSizes] = await Promise.all([
+        Promise.all(read.settledPending.map(sizeOf)),
+        Promise.all(read.after.map((turn) => (turn.settled ? sizeOf(turn) : 0))),
+      ]);
+      let taken = 0;
+      let used = 0;
+      const fits = (size: number): boolean => {
+        if (taken > 0 && used + size > limit) return false;
+        taken += 1;
+        used += size;
+        return true;
+      };
+      // Turns that settled after waiting come first and count toward the
+      // batch; those past it stay pending for the next pass.
+      let pendingTaken = 0;
+      while (pendingTaken < pendingSizes.length && fits(pendingSizes[pendingTaken]!)) pendingTaken++;
+      let batchEnd = 0;
+      for (let i = 0; pendingTaken === pendingSizes.length && i < read.after.length; i++) {
+        if (!read.after[i]!.settled) continue;
+        if (!fits(afterSizes[i]!)) break;
+        batchEnd = i + 1;
+      }
+      const batch: TurnsAfterMark = {
+        ...read,
+        settledPending: read.settledPending.slice(0, pendingTaken),
+        stillPending: [...read.stillPending, ...read.settledPending.slice(pendingTaken).map((t) => t.requestId)],
+      };
+      // The compact's own input, the same on every pass: its instructions,
+      // or the marker the answer's overflow hands it.
+      const input = ctx.parent?.input;
+      const reason: HistorySummaryFoldReason = isOverflowed(input) ? "overflow" : "manual";
+      const instructions = (input as z.infer<typeof compactInputSchema>)?.instructions;
+      return planFrom(state, batch, batchEnd, reason, instructions);
+    },
+  });
+  const writeAll = writeFor(planAll, `${name}-compact-write`);
+  const compacted = handler({
+    name: `${name}-compacted`,
+    inputSchema: z.unknown(),
+    resources,
+    execute: (_input, ctx): HistorySummaryView => {
+      const { throughRequestId, complete, folds, foldsBy } = { ...HISTORY_SUMMARY_DEFAULT, ...ctx.resources[name].state };
+      return { throughRequestId, complete, folds, foldsBy };
+    },
+  });
+  const compact = sequencer({ name: `${name}-compact`, inputSchema: compactInputSchema })
+    .step(planAll)
+    .stepIf((planned: FoldPlan | null) => planned !== null, (planned: FoldPlan | null) => summarizeInput(planned!), options.summarize)
+    .stepIf((value: unknown) => value != null, writeAll)
+    // Again while a pass found turns to fold: a pass that found none passes its `null` plan on.
+    .loopBack(planAll.name, { when: (value) => value !== null, maxIterations: MAX_COMPACT_PASSES })
+    .step(compacted);
 
   const placed = handler({
     name: `${name}-placed`,
@@ -629,7 +634,7 @@ export function historySummary(options: HistorySummaryOptions) {
       .step(answer)
       .rescue([{ when: [ContextLengthError], block: overflowed }]);
     const again = sequencer({ name: `${name}-answer-again`, inputSchema: z.unknown() })
-      .step(() => ({}), compactFor("overflow"))
+      .step(compact)
       // The wrapper's input: what the answer was first handed.
       .step((_value, ctx) => ctx.parent?.input, answer);
     return sequencer({ name: `${name}-answering`, inputSchema: z.unknown() })
