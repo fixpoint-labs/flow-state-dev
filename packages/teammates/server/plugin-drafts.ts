@@ -25,7 +25,7 @@ import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { createHostPlace, type HostPlace } from "@flow-state-dev/workspace";
 
 /** The largest file Plugin Builder writes or reads, in bytes. */
-export const MAX_DRAFT_FILE_BYTES = 256 * 1024;
+const MAX_DRAFT_FILE_BYTES = 256 * 1024;
 /** The kit's bundle, which the host builds at stage and Plugin Builder never writes. */
 const BUNDLE = "kit/bundle.mjs";
 /** Names no segment of a draft path may have, compared without case (a Mac's disk reads `Settings.json` as `settings.json`). */
@@ -35,7 +35,7 @@ const REFUSED_NAMES: ReadonlySet<string> = new Set([SETTINGS_FILE, TRUST_FILE, E
 const CONTROL = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/u;
 
 /** A refusal of a draft tool, written to the builder: nothing was read or written. */
-export class PluginDraftRefused extends Error {
+class PluginDraftRefused extends Error {
   constructor(message: string) {
     super(message);
     this.name = "PluginDraftRefused";
@@ -65,7 +65,7 @@ export interface PluginDraft {
 }
 
 /** `name` as a draft's name. @throws PluginDraftRefused when no plugin can have it. */
-export function draftName(name: string): string {
+function draftName(name: string): string {
   const problem = segmentNameProblem(name);
   if (problem !== undefined) throw new PluginDraftRefused(`"${printable(name)}" can't name a plugin (${problem}): use lowercase letters, digits and single hyphens, such as "time-teller".`);
   return name;
@@ -76,7 +76,7 @@ export function draftName(name: string): string {
  * the plugin, no segment `..`, hidden, `node_modules` or a settings, keys or trust name, and not
  * the host-built bundle. @throws PluginDraftRefused naming why.
  */
-export function draftPath(path: string): string {
+function draftPath(path: string): string {
   if (path.length === 0 || path.length > 500) throw new PluginDraftRefused("A path is 1 to 500 characters, such as kit/index.ts.");
   if (CONTROL.test(path)) throw new PluginDraftRefused(`"${printable(path)}": a plugin's paths hold no control or bidi characters.`);
   if (isAbsolute(path) || /^[a-zA-Z]:/.test(path) || path.includes("\\")) {

@@ -58,7 +58,7 @@ export interface PluginBuilderOptions {
 }
 
 /** A draft card's data, as `offerPluginDraft` emits it: the draft's name (its folder under `data/.plugin-drafts/`) and its scope. */
-export interface PluginDraftValue {
+interface PluginDraftValue {
   readonly draft: string;
   readonly scope: "user" | "folder";
 }
