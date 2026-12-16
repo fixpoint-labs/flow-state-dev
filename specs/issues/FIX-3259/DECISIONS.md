@@ -81,8 +81,10 @@ It comes down to a machine with keys: the fallback spends them and reads `gh`'s 
 - **The label** is a new lab-context field shown app-wide in a neutral style, not the notch's red
   problem line. In the demo the harness and GitHub lines are hidden: they would describe the
   machine, not the demo.
-- **Coding tasks run on the scripted coder**, so a person who asks for a code change gets a real
-  task card and review on the sample.
+- **Coding tasks run on the scripted coder, named in the sample's settings.** The demo writes the
+  `harness` setting in the sample's `.flow-state/settings.json` to the scripted agent, so a code
+  change gets a real task card and review with no pick question. No demo-only default: with
+  FIX-3258's first-ready default gone (#6565), the setting is the one way the demo picks.
 
 ## Considered and dropped
 
