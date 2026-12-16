@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -183,6 +183,8 @@ export function TeammatePanel({
     id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
   );
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
+  // The rail shows once there is more than one tab to pick, or as the way back into a folded panel; with one tab its header folds it.
+  const rail = visibleTabs.length > 1 || folded;
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
   // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
@@ -288,11 +290,28 @@ export function TeammatePanel({
 
   return (
     <aside aria-label={`${name}'s panel`} data-folded={folded ? "" : undefined} className="flex h-full min-h-0 flex-row border-l border-border bg-inspector">
-      <div role="tabpanel" id="panel-tabpanel" aria-labelledby={`panel-tab-${panelTab}`} hidden={folded} className="flex min-w-0 flex-1 flex-col">
+      <div
+        role={rail ? "tabpanel" : "region"}
+        id="panel-tabpanel"
+        aria-labelledby={rail ? `panel-tab-${panelTab}` : "panel-heading"}
+        hidden={folded}
+        className="flex min-w-0 flex-1 flex-col"
+      >
         {/* The open tab's name and count head it, so it is clear which one you are in: the rail shows only icons. */}
-        <header data-panel-header className="flex shrink-0 items-baseline gap-2 border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold">{PANEL_NAMES[panelTab]}</h2>
+        <header data-panel-header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+          <h2 id="panel-heading" className="text-sm font-semibold">{PANEL_NAMES[panelTab]}</h2>
           <span className="text-xs text-text-3 tabular-nums">{`${panelCounts[panelTab]} ${PANEL_COUNTED[panelTab]}`}</span>
+          {rail || onFold === undefined ? null : (
+            <button
+              type="button"
+              aria-label="Fold the panel"
+              title="Fold the panel"
+              onClick={() => onFold(true)}
+              className="ml-auto grid size-7 place-items-center rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <PanelRightCloseIcon aria-hidden className="size-4" />
+            </button>
+          )}
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
           {panelTab === "tasks" ? (
@@ -382,7 +401,7 @@ export function TeammatePanel({
           {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
         </div>
       </div>
-      <div role="tablist" aria-label="Panel" aria-orientation="vertical" className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
+      <div role="tablist" aria-label="Panel" aria-orientation="vertical" hidden={!rail} className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
         {visibleTabs.map((id) => {
           const selected = panelTab === id;
           const Icon = PANEL_ICONS[id];

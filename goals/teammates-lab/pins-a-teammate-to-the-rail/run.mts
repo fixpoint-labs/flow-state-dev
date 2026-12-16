@@ -15,8 +15,8 @@
  *   a:plugin-sidebar  the ledger plugin's sidebar is an icon on the rail after Team; clicking it
  *                     shows its body and hides the default sidebar; the usage section is no icon
  *   a:reload          after a reload the rail has the same pins and the same open sidebar
- *   a:right-fold      clicking the right panel's open tab folds the panel and leaves its rail;
- *                     clicking a tab opens it again
+ *   a:right-fold      folding the right panel (its open tab, or its header's fold when it has one
+ *                     tab and so no rail) leaves its rail; clicking a tab opens it again
  *   a:folds-kept      the left panel folded and the right panel folded are both still folded
  *                     after a reload
  *
@@ -169,24 +169,29 @@ await runGoal(async (failures, tell) => {
     if (reloaded.join() !== before.join() || !stillLedger) failures.push(`a:reload: before ${JSON.stringify(before)}, after ${JSON.stringify(reloaded)}; Ledger ${stillLedger ? "still" : "no longer"} the open sidebar`);
     else notes.push(`a:reload: rail ${reloaded.join(", ")}, Ledger open`);
 
-    // a:right-fold — the right panel folds on its open tab and keeps its rail.
+    // a:right-fold — the right panel folds on its open tab (or, with one tab and no rail, its header's fold) and keeps its rail.
     const tablist = page.getByRole("tablist", { name: "Panel" });
-    const open = tablist.locator('[role="tab"][aria-selected="true"]');
-    const hasPanel = await open.waitFor({ timeout: 10_000 }).then(() => true, () => false);
-    if (!hasPanel) failures.push("a:right-fold: the right panel has no rail of tabs");
+    const panel = page.locator("#panel-tabpanel");
+    const foldRight = async () => {
+      const fold = page.getByRole("button", { name: "Fold the panel" });
+      if (await fold.isVisible()) await fold.click();
+      else await tablist.locator('[role="tab"][aria-selected="true"]').click();
+    };
+    const hasPanel = await panel.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+    if (!hasPanel) failures.push("a:right-fold: there is no right panel");
     else {
-      await open.click();
-      const folded = await page.locator("#panel-tabpanel").evaluate((el) => (el as HTMLElement).hidden);
+      await foldRight();
+      const folded = await panel.evaluate((el) => (el as HTMLElement).hidden);
       const tabsLeft = await tablist.locator('[role="tab"]').count();
       await tablist.locator('[role="tab"]').first().click();
-      const reopened = await page.locator("#panel-tabpanel").evaluate((el) => !(el as HTMLElement).hidden);
+      const reopened = await panel.evaluate((el) => !(el as HTMLElement).hidden);
       if (!folded || tabsLeft === 0 || !reopened) failures.push(`a:right-fold: folded ${folded}, tabs left ${tabsLeft}, reopened ${reopened}`);
       else notes.push(`a:right-fold: folds to ${tabsLeft} tabs and opens again`);
     }
 
     // a:folds-kept — fold both panels, reload, and both are still folded.
     if (hasPanel) {
-      await tablist.locator('[role="tab"][aria-selected="true"]').click();
+      await foldRight();
       await page.getByRole("button", { name: "Collapse sidebar" }).click({ timeout: 5_000 }).catch(() => undefined);
       await page.reload();
       await rows.first().waitFor({ state: "attached", timeout: 30_000 });

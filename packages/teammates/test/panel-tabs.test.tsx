@@ -273,11 +273,20 @@ describe("a teammate's panel tabs", () => {
     expect(panelTabs().getAllByRole("tab").map(shown)).toEqual(["Tasks 0", "Routines 0"]);
   });
 
-  it("hides Tasks while it has none, leaving Routines as the one tab, still a tab rail", async () => {
+  it("hides Tasks while it has none, and with Routines the one tab, draws no rail: the header names it and folds the panel", async () => {
     renderPanel({ board: { s1: [] }, recorded: {}, routines: ROUTINES });
-    await waitFor(() => expect(panelTabs().getAllByRole("tab").map(shown)).toEqual(["Routines 1"]), POPUP_READ);
-    expect(top("Routines").getAttribute("aria-selected")).toBe("true");
-    expect(await screen.findByRole("list", { name: "Lead's routines" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Lead's routines" }, POPUP_READ)).toBeTruthy();
+    // One tab: the rail has nothing to pick, so it isn't drawn; the panel is a region its header names.
+    await waitFor(() => expect(screen.queryByRole("tablist", { name: "Panel" })).toBeNull(), POPUP_READ);
+    const region = document.getElementById("panel-tabpanel")!;
+    expect(region.getAttribute("role")).toBe("region");
+    expect(within(region).getByRole("heading", { level: 2 }).textContent).toBe("Routines");
+    // Folded, the rail comes back with the one tab on it, the way back in.
+    fireEvent.click(within(region).getByRole("button", { name: "Fold the panel" }));
+    expect(top("Routines").getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(top("Routines"));
+    expect(document.getElementById("panel-tabpanel")!.hidden).toBe(false);
+    expect(screen.queryByRole("tablist", { name: "Panel" })).toBeNull();
   });
 
   it("falls back to the first visible tab when the remembered one is hidden, without forgetting it", async () => {

@@ -7,7 +7,7 @@
 - `a:pinned`: the rail starts with no pins; Pin in a teammate's header adds it, and clicking it there opens that teammate's conversation.
 - `a:plugin-sidebar`: the rail's sidebars are Team, then Ledger (the usage section is no icon); clicking Ledger shows its body and hides the default sidebar.
 - `a:reload`: after a reload the rail has the same pins and the same open sidebar.
-- `a:right-fold`: clicking the right panel's open tab folds the panel and leaves its rail; clicking a tab opens it again.
+- `a:right-fold`: folding the right panel (its open tab, or its header's fold when it has one tab and so no rail) leaves its rail; clicking a tab opens it again.
 - `a:folds-kept`: the left panel folded and the right panel folded are both still folded after a reload.
 **Anti-game:** Reads only what headless Chromium draws in the two rails and panels, never `localStorage`, the kit's slots or the fills view. The team and the pins before any are floored with `tell.over`. No rail with only the default sidebar is `a-plugin-section-in-teammates`' `a:no-rail`.
 **Model:** n/a (no model is called)
@@ -25,4 +25,6 @@
 | 2026-12-16 | claude/project-thread-vqh0xp-build (pre-push) | n/a | PASS | sidebars slot: no pins, then rail Researcher; the Researcher pin opens Researcher; Team, Ledger on the rail, Ledger shows its sidebar in place of the default one; after a reload rail Researcher, Ledger open; the right panel folds to 1 tab and opens again |
 | 2026-12-16 | claude/project-thread-vqh0xp-build (pre-push) | n/a | FAIL (expected) | `pins-not-kept`: a:reload, before ["Researcher"], after [] |
 | 2026-12-16 | claude/project-thread-vqh0xp-build (pre-push) | n/a | PASS | with a:folds-kept: no pins, then rail Researcher; Team, Ledger on the rail; after a reload rail Researcher, Ledger open; right panel folds and opens; both panels still folded after a reload |
+| 2026-12-16 | claude/project-thread-vqh0xp-build (pre-push) | n/a | FAIL (expected) | `folds-not-kept`: a:folds-kept, "after a reload the left panel is folded and the right open" |
+| 2026-12-16 | claude/project-thread-vqh0xp-build (pre-push) | n/a | PASS | one-tab right panel has no rail, its header folds it: a:right-fold folds to 1 tab and opens again; a:folds-kept both panels still folded after a reload |
 | 2026-12-16 | claude/project-thread-vqh0xp-build (pre-push) | n/a | FAIL (expected) | `folds-not-kept`: a:folds-kept, "after a reload the left panel is folded and the right open" |
