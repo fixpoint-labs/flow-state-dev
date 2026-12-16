@@ -154,6 +154,8 @@ task. Then no default at all, and the first task asks.
 - "`coding-board` `runOf` still mixes frozen claim, reported spend, and worker setting for display; unless the helper also owns that branch, call the debt 'three spellings → one for assignment, board display may still delegate.'" — cursor[bot] ([review](https://github.com/fixpoint-labs/flow-state-dev/pull/6551#pullrequestreview-6363465943))
 - "*no-git* / *coding off* / '0 readiness checks' are better as a thin CLI goal plus in-process `teammatesApp` tests for resolver + conditional install; reserve `runs-from-its-folder` for paths that already need full harness filing." — cursor[bot] ([review](https://github.com/fixpoint-labs/flow-state-dev/pull/6551#pullrequestreview-6363465943))
 
+- "If implementation struggles here, the lighter shape is an explicit `codingEnabled` passed at kit construction (kit doesn't infer mode from missing config)." — cursor[bot] ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6551#discussion_r4939602323))
+
 These are inputs, not instructions. Adopt, adapt, or discard.
 
 **Open: none.**
