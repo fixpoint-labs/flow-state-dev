@@ -229,7 +229,7 @@ export const harnesses = defineKit({
       throw new Error(`harnesses: a \`workerFlows\` entry is named "${CODER_FLOW}", the kit's own coding worker flow; name it something else.`);
     }
     const inHand: HarnessesInHand = { harnesses: filled, refusal };
-    const forwarded = Object.fromEntries(Object.entries(slots.workerFlows).map(([kind, build]) => [kind, build(inHand)]));
+    const forwarded = Object.fromEntries(Object.entries(slots.workerFlows).map(([flow, build]) => [flow, build(inHand)]));
     return {
       [workforce.slots.workerFlows]: { ...forwarded, [CODER_FLOW]: coderWorkerFlow(config, filled, refusal, slots.hooks) },
       // The turn's pick is named by its label; a session whose filings would be refused names none.

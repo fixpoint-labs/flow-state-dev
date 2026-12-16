@@ -18,7 +18,7 @@
  *      the next candidate when one is not ready or fails, and falling back to
  *      a normal non-harness driven model when no alternate harness can run.
  *      It is never a coding task: it gets no checkout, setup, checks, commits
- *      or review gate of its own, so nothing waits on a person.
+ *      or review gate of its own, so nothing waits on the user.
  *    - Once all aspect sub-tasks settle, the parent Code Reviewer packages the
  *      findings into the review resource and delivers feedback back to the
  *      original coding task via `finalizeAndDeliverReview`.

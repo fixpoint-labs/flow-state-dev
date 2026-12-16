@@ -674,7 +674,7 @@ describe("examples/plugins/code-reviewer: end-to-end automated cross-harness & f
 
     // Each reviewer ran read-only in the coding task's OWN checkout, where the change is, never in a
     // fresh coding checkout of its own: that checkout lacks the change, and a coding task's run can
-    // stop for a person's review nobody sees, which is how a review hung.
+    // stop for a user review nobody sees, which is how a review hung.
     const reviewRecord = completedReview as unknown as { workspacePath: string | null };
     expect(reviewRecord.workspacePath).toBeTruthy();
     for (const run of alternateReviewer.runs) {
