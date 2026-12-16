@@ -245,7 +245,7 @@ Trust is one record per folder. Trusting the root for Teammates also trusts it f
 To work on the pages, run the lab with the DevTool beside them:
 
 ```bash
-pnpm dev    # from the root: checks Node, then runs the package's dev script below
+pnpm dev    # from the root: the package's dev script below
 pnpm --filter @flow-state-dev/teammates dev
 ```
 

@@ -24,6 +24,8 @@ afterAll(() => rmSync(home, { recursive: true, force: true }));
  */
 function runOn(version: string, args: string[]) {
   const fake = `Object.defineProperty(process, "versions", { value: { ...process.versions, node: ${JSON.stringify(version)} } });`;
+  // Under `-e`, process.argv is `[node, ...args]` (the args after `--`); splicing BIN in makes it
+  // what a real run sees, `[node, BIN, ...args]`, so no args leaves length 2: the bare command.
   return spawnSync(process.execPath, ["--input-type=module", "-e", `${fake} process.argv.splice(1, 0, ${JSON.stringify(BIN)}); await import(${JSON.stringify(BIN)});`, "--", ...args], {
     cwd: home,
     env: ENV,

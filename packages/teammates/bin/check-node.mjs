@@ -3,6 +3,7 @@
 // older one is refused with one line naming it, rather than failing later inside the SQLite
 // module; a newer one is untested and gets a warning. Plain JavaScript with no imports, so any
 // Node that can parse an ES module gets the message.
+// Keep in step with `.node-version`, this package's `engines.node` and `deploy/install.sh`.
 const SUPPORTED = 24;
 const major = Number(process.versions.node.split(".")[0]);
 if (major < SUPPORTED) {

@@ -7,7 +7,7 @@
     "install:all": "pnpm install",
     "build": "turbo run build && pnpm build:assets",
     "build:assets": "pnpm --filter @flow-state-dev/devtool build:assets",
-    "dev": "node packages/teammates/bin/check-node.mjs && pnpm --filter @flow-state-dev/teammates dev",
+    "dev": "pnpm --filter @flow-state-dev/teammates dev",
     "super-app:dev": "node apps/super-app/run.mjs dev",
     "serve": "node apps/super-app/run.mjs serve",
     "typecheck": "turbo run typecheck && node scripts/validate-package-boundaries.mjs && node scripts/validate-updater-purity.mjs && node scripts/validate-side-chain-vocabulary.mjs && node scripts/validate-test-typecheck.mjs && pnpm --filter @flow-state-dev/goals guard:control-shape",
