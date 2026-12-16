@@ -361,12 +361,13 @@ function harnessAspectReview(harness: Harness, inHand: HarnessesInHand) {
 
   const saveReport = handler({
     name: `code-reviewer-aspect-${harness.id}-save`,
-    inputSchema: z.object({ outcome: z.string().nullable(), finalMessage: z.string().nullable() }).passthrough(),
+    inputSchema: z.object({ status: z.string(), outcome: z.string().nullable(), finalMessage: z.string().nullable() }).passthrough(),
     outputSchema: z.string(),
     resources: codeReviewsResources,
     execute: async (handle, ctx) => {
-      if (handle.outcome === "failed") {
-        throw new Error(`[code-reviewer] ${harness.id}'s review run failed.`);
+      // Only a run that finished counts: an interrupted one (no outcome, no message) would read as "no issues".
+      if (handle.status !== "completed" || handle.outcome === "failed" || (handle.finalMessage ?? "").trim() === "") {
+        throw new Error(`[code-reviewer] ${harness.id}'s review run didn't finish (${handle.status}, ${handle.outcome ?? "no outcome"}).`);
       }
       const run = (ctx.session.state as { aspectRun?: AspectRunState | null }).aspectRun!;
       const parsed = parseAspectReviewOutput(run.aspect, handle.finalMessage ?? "");
@@ -860,8 +861,9 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
       // checks, commits or a review gate of its own. A chain whose harness is
       // not a candidate, can't hold `read-only`, or isn't ready throws, and
       // `stepAny` moves on to the next one; the model chain comes last.
-      const harnessChains = Object.values(inHand.harnesses).map((harness) =>
-        harnessAspectReview(harness, inHand),
+      // In `preferredHarnesses` order, since `stepAny` takes the first chain that succeeds.
+      const harnessChains = selectAlternateHarnesses(Object.keys(inHand.harnesses), null, config.preferredHarnesses).map((id) =>
+        harnessAspectReview(inHand.harnesses[id]!, inHand),
       );
 
       const modelChain = sequencer({

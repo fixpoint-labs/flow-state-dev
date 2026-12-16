@@ -1115,12 +1115,12 @@ function harnessAspectReview(harness, inHand) {
   });
   const saveReport = handler4({
     name: `code-reviewer-aspect-${harness.id}-save`,
-    inputSchema: z4.object({ outcome: z4.string().nullable(), finalMessage: z4.string().nullable() }).passthrough(),
+    inputSchema: z4.object({ status: z4.string(), outcome: z4.string().nullable(), finalMessage: z4.string().nullable() }).passthrough(),
     outputSchema: z4.string(),
     resources: codeReviewsResources,
     execute: async (handle, ctx) => {
-      if (handle.outcome === "failed") {
-        throw new Error(`[code-reviewer] ${harness.id}'s review run failed.`);
+      if (handle.status !== "completed" || handle.outcome === "failed" || (handle.finalMessage ?? "").trim() === "") {
+        throw new Error(`[code-reviewer] ${harness.id}'s review run didn't finish (${handle.status}, ${handle.outcome ?? "no outcome"}).`);
       }
       const run2 = ctx.session.state.aspectRun;
       const parsed = parseAspectReviewOutput(run2.aspect, handle.finalMessage ?? "");
@@ -1540,8 +1540,8 @@ function createCodeReviewerWorkerFlow(config) {
         },
         saveModelAspectReport
       );
-      const harnessChains = Object.values(inHand.harnesses).map(
-        (harness) => harnessAspectReview(harness, inHand)
+      const harnessChains = selectAlternateHarnesses(Object.keys(inHand.harnesses), null, config.preferredHarnesses).map(
+        (id) => harnessAspectReview(inHand.harnesses[id], inHand)
       );
       const modelChain = sequencer({
         name: "code-reviewer-aspect-via-model",
