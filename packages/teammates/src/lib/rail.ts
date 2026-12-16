@@ -28,7 +28,7 @@ function write(key: string, value: string): void {
   }
 }
 
-/** The pins a person chose, or `undefined` while they never chose: then the default pin shows. */
+/** The pins the user chose, or `undefined` while they never chose: then the default pin shows. */
 function storedPins(): string[] | undefined {
   try {
     const parsed = JSON.parse(read(PINS) ?? "null") as unknown;
@@ -41,7 +41,7 @@ function storedPins(): string[] | undefined {
 /**
  * The teammates pinned to the rail, in rail order, and a toggle that pins or unpins one.
  *
- * Until the person pins or unpins anything, `fallback` (the team list's first teammate) is the
+ * Until the user pins or unpins anything, `fallback` (the team list's first teammate) is the
  * one pin; their first change keeps the pins they then see, plus or minus that one. Pins are
  * worker ids; the rail draws only the ones still on the roster.
  */

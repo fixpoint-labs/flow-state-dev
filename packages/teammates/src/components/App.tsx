@@ -315,7 +315,7 @@ export function App() {
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
   const [panelFolded, setPanelFolded] = usePanelFolded();
   const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? [panelFolded ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
-  // The rail's pins: the team list's first teammate until the person pins or unpins one.
+  // The rail's pins: the team list's first teammate until the user pins or unpins one.
   const rail = useRailPins(groups.team[0]?.id);
   const [railTab, setRailTab] = useRailTab();
   const railTabs = useRailTabs();
