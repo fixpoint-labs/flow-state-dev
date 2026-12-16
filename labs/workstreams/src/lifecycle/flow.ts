@@ -91,7 +91,6 @@ export function lifecycleFlow<TServices>(options: { lifecycles: readonly Lifecyc
       const p = lc.phases[idx]!;
       let step: Step | undefined = pending?.step;
       let reason = pending?.reason ?? carry;
-      carry = "entered";
       let verdict = pending?.verdict;
       pending = undefined;
 
