@@ -39,7 +39,7 @@ import { trustedOnlyValues } from "../trusted-only";
 import { readEnables, resolveTrust } from "../trust";
 import type { ReadFrom, SettingsPrincipal, SettingsScope } from "../where";
 import { carriesStartSecret } from "./start-secret";
-import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, stageGit, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
+import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, stageDraft, stageGit, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
 import {
   APP_ADMIN_FLOW,
   APP_ADMIN_GUARDED_FLOW,
@@ -319,10 +319,16 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
       }),
       [APP_PLUGIN_STAGE]: action(
         "stage-plugin",
-        "Stage a plugin from an https or ssh git address into the folder's preview slot, replacing what was staged: only where the server is this machine's own.",
-        z.object({ git: z.string().min(1).max(2048) }).strict(),
+        "Stage a plugin into the folder's preview slot: from an https or ssh git address, only where the server is this machine's own, or a draft Plugin Builder wrote.",
+        // One of `git` or `draft`; `scope` goes with a draft. An object, not a union: an action's input is one object schema.
+        z.object({ git: z.string().min(1).max(2048).optional(), draft: z.string().min(1).max(256).optional(), scope: z.enum(["user", "folder"]).optional() }).strict(),
         stagedAnswer,
-        async ({ git }, from) => {
+        async ({ git, draft, scope }, from) => {
+          if ((git === undefined) === (draft === undefined) || (git !== undefined && scope !== undefined)) {
+            throw new Error("Stage one plugin: a git address as { git }, or a draft as { draft, scope? }.");
+          }
+          if (draft !== undefined) return { ok: true as const, source: await state.pluginTurn(() => stageDraft(from.workingRoot, draft, scope ?? "folder")) };
+          if (git === undefined) throw new Error("Stage one plugin: a git address as { git }, or a draft as { draft, scope? }.");
           if (options.gitSources !== true) {
             throw new Error("A git address is staged only where the server is this machine's own: listening on loopback, serving one person, behind no trusted proxy. Upload the plugin's pack instead.");
           }
