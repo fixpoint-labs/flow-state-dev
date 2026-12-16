@@ -124,6 +124,11 @@ describe("checkPluginReach", () => {
     expect(await refusalOf(`const C = (() => 0).constructor;\nexport const run = (src: string) => C(src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
     expect(await refusalOf(`const { constructor: C } = () => 0;\nexport const run = (src: string) => (C as any)(src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
     expect(await refusalOf(`import { Socket } from "node:readline";\nexport const s = Socket;`)).toContain("1 imports node:readline, which the check doesn't know");
+    expect(await refusalOf(`export const w = (url: string) => new Worker(url);`)).toEqual(["1 uses Worker, which runs code the check can't read"]);
+    expect(await refusalOf(`export const w = (url: string) => new window.SharedWorker(url);`)).toContain("1 uses window.SharedWorker, which runs code the check can't read");
+    expect(await refusalOf(`export const later = (src: string) => setTimeout(src, 10);`)).toEqual(["1 passes setTimeout something other than a function written in place, which it would run as code if it were a string"]);
+    expect(await refusalOf(`export const add = (url: string) => { const s = document.createElement("script"); s.src = url; };`)).toEqual(["1 creates a script or frame element, or one whose tag the check can't read"]);
+    expect(await refusalOf(`import { setEngine } from "node:crypto";\nexport const e = setEngine;`)).toContain("1 imports node:crypto, which the check doesn't know");
     expect(await refusalOf(`export const run = (src: string) => (() => 0)["constructor"](src);`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
     await expect(reachOf(`module.exports = { a: 1 };`)).resolves.toBeDefined();
   });

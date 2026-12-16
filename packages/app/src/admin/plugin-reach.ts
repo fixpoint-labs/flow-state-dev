@@ -45,7 +45,11 @@ const MACHINE_MODULES: Readonly<Record<string, string>> = {
   os: "reads facts about the machine",
 };
 /** Node's modules that reach nothing outside the process. Any other built-in is refused, so a new one isn't read as reaching nothing. */
-const PLAIN_MODULES = new Set(["assert", "assert/strict", "buffer", "events", "path", "path/posix", "path/win32", "querystring", "string_decoder", "url", "util", "util/types", "stream", "stream/promises", "stream/web", "timers", "timers/promises", "crypto", "zlib", "punycode"]);
+const PLAIN_MODULES = new Set(["assert", "assert/strict", "buffer", "events", "path", "path/posix", "path/win32", "querystring", "string_decoder", "url", "util", "util/types", "stream", "stream/promises", "stream/web", "timers", "timers/promises", "zlib", "punycode"]);
+/** Globals that run code from outside the checked tree (a worker's script) or from a string (a timer given one). */
+const CODE_LOADERS = new Set(["Worker", "SharedWorker", "importScripts", "navigator.serviceWorker"]);
+/** Timers that run a string as code when given one. */
+const STRING_TIMERS = new Set(["setTimeout", "setInterval", "setImmediate"]);
 /** Node's modules that run code the check can't read. */
 const UNREADABLE_MODULES: Readonly<Record<string, string>> = {
   vm: "runs code from a string",
@@ -260,6 +264,13 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
           }
           break;
         }
+        if (global !== undefined && STRING_TIMERS.has(global) && args[0] !== undefined && args[0].type !== "ArrowFunctionExpression" && args[0].type !== "FunctionExpression") {
+          refuse(`passes ${global} something other than a function written in place, which it would run as code if it were a string`, node);
+        }
+        if (global === "document.createElement") {
+          const tag = args[0] === undefined ? undefined : staticString(args[0])?.toLowerCase();
+          if (tag === undefined || tag === "script" || tag === "iframe") refuse("creates a script or frame element, or one whose tag the check can't read", node);
+        }
         if (global === "fetch") networkCall("fetch", args, node);
         else if (global !== undefined && NETWORK_CONSTRUCTORS.has(global)) networkCall(`opens a ${global}`, args, node);
         else if (global === "navigator.sendBeacon") networkCall("navigator.sendBeacon", args, node);
@@ -325,6 +336,7 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
     if (global === undefined) return;
     const shown = memberPath(node)!;
     if (global === "eval" || global === "Function") return refuse(`uses ${shown}, which runs code from a string`, node);
+    if (CODE_LOADERS.has(global) && !declares(node, parent)) return refuse(`uses ${shown}, which runs code the check can't read`, node);
     if (parent?.type === "UnaryExpression" && parent.operator === "typeof") return;
     if (declares(node, parent)) return;
     const object = global === "" || CAPABILITY_OBJECTS.has(global);
