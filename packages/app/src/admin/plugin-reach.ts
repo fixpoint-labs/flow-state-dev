@@ -41,7 +41,11 @@ const MACHINE_MODULES: Readonly<Record<string, string>> = {
   cluster: "starts processes",
   fs: "uses files",
   "fs/promises": "uses files",
+  sqlite: "uses database files",
+  os: "reads facts about the machine",
 };
+/** Node's modules that reach nothing outside the process. Any other built-in is refused, so a new one isn't read as reaching nothing. */
+const PLAIN_MODULES = new Set(["assert", "assert/strict", "buffer", "events", "path", "path/posix", "path/win32", "querystring", "string_decoder", "url", "util", "util/types", "stream", "stream/promises", "stream/web", "timers", "timers/promises", "crypto", "zlib", "punycode"]);
 /** Node's modules that run code the check can't read. */
 const UNREADABLE_MODULES: Readonly<Record<string, string>> = {
   vm: "runs code from a string",
@@ -190,6 +194,7 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
     if (UNREADABLE_MODULES[module] !== undefined) return refuse(`imports node:${module}, which ${UNREADABLE_MODULES[module]}`, node);
     if (NETWORK_MODULES.has(module)) return add(reach.network, `uses node:${module}`, node);
     if (MACHINE_MODULES[module] !== undefined) return add(reach.machine, `${MACHINE_MODULES[module]} (node:${module})`, node);
+    if (!PLAIN_MODULES.has(module)) refuse(`imports node:${module}, which the check doesn't know`, node);
   };
 
   /** What a call through a bound module does. */
@@ -233,6 +238,11 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number) => nu
         else loads(name, node);
         break;
       }
+      case "Property":
+        if (parent?.type === "ObjectPattern" && (node.computed ? staticString(node.key as AnyNode) : ((node.key as AnyNode).name as string | undefined) ?? staticString(node.key as AnyNode)) === "constructor") {
+          refuse("reaches .constructor, which can run code from a string", node);
+        }
+        break;
       case "Identifier":
         if (isReference(node, parent)) capability(node, parent);
         break;
