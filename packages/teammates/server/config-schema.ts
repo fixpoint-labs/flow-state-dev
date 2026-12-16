@@ -1,7 +1,7 @@
 /**
  * The `teammates` kit's `config` (`kit.mts`): Teammates' settings, `.flow-state/settings.json` →
  * `teammates`. The fields that run a command on this machine or choose who and what runs it (`user`,
- * `harness`, `setup`, `checks`) are `trustedOnly`: a folder nobody trusted can't set them.
+ * `coding`, `harness`, `setup`, `checks`) are `trustedOnly`: a folder nobody trusted can't set them.
  */
 import { trustedOnly } from "@flow-state-dev/app/kit";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
@@ -27,6 +27,7 @@ export const configSchema = z
     name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
+    coding: trustedOnly(z.boolean()).optional().describe("Whether the team codes: coding agents, worktrees and coding tasks. Off, the team still talks, researches and writes. Default on."),
     harness: trustedOnly(z.enum(HARNESSES)).optional().describe("The coding agent a conversation with no *Code with* pick runs its tasks on."),
     setup: trustedOnly(command).optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),
     checks: trustedOnly(z.array(command)).optional().describe("The commands a coding run must pass before its task is done."),

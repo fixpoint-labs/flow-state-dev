@@ -40,6 +40,7 @@ const SETTING_VARIABLES = {
   name: "TEAMMATES_NAME",
   model: "TEAMMATES_MODEL",
   models: "TEAMMATES_MODELS",
+  coding: "TEAMMATES_CODING",
   harness: "TEAMMATES_HARNESS",
   setup: "TEAMMATES_SETUP",
   checks: "TEAMMATES_CHECKS",
@@ -58,6 +59,8 @@ export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
   readonly models: readonly string[];
+  /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
+  readonly coding: boolean;
   readonly harness: (typeof HARNESSES)[number];
   readonly setup: string | undefined;
   readonly checks: readonly string[];
@@ -100,6 +103,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     name: s.name ?? "Teammates",
     model,
     models: [...new Set([model, ...(s.models ?? [])])],
+    coding: s.coding ?? true,
     harness: s.harness ?? "cursor",
     setup: s.setup,
     checks: s.checks ?? [],
@@ -109,7 +113,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
   };
 }
 
-/** A variable's text as the value its setting takes: lists split, numbers read. */
+/** A variable's text as the value its setting takes: lists split, numbers and `true`/`false` read. */
 function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
   switch (setting) {
     case "models":
@@ -118,6 +122,8 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
       return value.split(";").map((c) => c.trim()).filter((c) => c !== "");
     case "runTimeoutMs":
       return /^\d+$/.test(value) ? Number(value) : value;
+    case "coding":
+      return value === "true" ? true : value === "false" ? false : value;
     default:
       return value;
   }

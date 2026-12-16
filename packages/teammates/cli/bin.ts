@@ -13,7 +13,8 @@
  * `.flow-state/settings.json` → `teammates`, its data `.flow-state/data/teammates/`, and its keys
  * `.flow-state/.env`, shared by every app run from it. With no folder named: this one if it holds
  * `.flow-state/settings.json`, else `~/Teammates`. A folder on Teammates' layout from before
- * `.flow-state/` is refused by name. `init` makes a folder no repository holds one (`gitRepository`).
+ * `.flow-state/` is refused by name. `init` makes a folder no repository holds one (`gitRepository`)
+ * when git is installed; without git, or without a repository, coding is off and `init` and `start` say why.
  * `start` binds loopback only unless `TEAMMATES_PASSWORD_HASH` turns the kit's sign-in on; `serve`
  * is `start` with that sign-in required, on any host.
  */
@@ -24,12 +25,11 @@ import { teammatesApp } from "../server/app.ts";
 import { teammates } from "../kit.mts";
 import { DEFAULT_PORT, OLD_LAYOUT, teamName } from "../server/kit.ts";
 import { packageRoot } from "../server/package-root.ts";
+import { codingOffLine, folderCodingState } from "../server/coding-state.ts";
 import { teammatesReadiness } from "../server/readiness.ts";
 
 /** Bad arguments or a folder a command refuses: exit 2, before anything is written or listens. */
 const refused = (message: string) => new AppHostError(message, 2);
-
-const readiness = teammatesReadiness();
 
 /** The folder a command opens with none named and this one not Teammates'. */
 const DEFAULT_FOLDER = "~/Teammates";
@@ -48,7 +48,12 @@ const cli = createAppCli({
   gitRepository: true,
   // The sign-in page shows the team's own name, as the Settings screen does.
   signInName: (workingRoot) => teamName(workingRoot, launchEnv()),
-  readiness: () => readiness.read(),
+  readiness: (workingRoot) => teammatesReadiness(workingRoot).read(),
+  // FIX-3258: coding off, and why, after init and in the start banner.
+  notices: async (workingRoot) => {
+    const off = codingOffLine(await folderCodingState(workingRoot, launchEnv()));
+    return off === undefined ? [] : [off];
+  },
   start: (opened) => teammatesApp(opened),
   commands: {
     serve: {

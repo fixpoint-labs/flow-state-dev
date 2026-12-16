@@ -1,6 +1,5 @@
 /** The lab's server, from package pieces: the README's "The host" says what each piece is for and what each option sets. */
 import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
-import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { KitInstance } from "@flow-state-dev/core";
 import { buildUiFills, serveUiFills } from "@flow-state-dev/app/host";
@@ -20,6 +19,7 @@ import { inventoryWriterFlow, openAppInventory } from "./flows/inventory.mts";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
+import type { CodingState } from "./server/coding-state.ts";
 import { cutFromOriginDefault } from "./server/origin-base.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam } from "./server/built-in-team.ts";
@@ -40,7 +40,10 @@ export interface TeammatesOptions {
   model: string;
   models?: readonly string[];
   userId: string; user?: (context: PrincipalResolutionContext) => string | undefined;
+  /** The folder the team works in: the repository's top when one holds it, else the folder Teammates opened. */
   workdir: string;
+  /** Whether coding is on, as `codingState` resolved it at start. Unset: on, in `workdir`, a checkout the caller vouches for. */
+  coding?: CodingState;
   runsRoot: string;
   /** The app's data root (`.flow-state/data/teammates/`), handed to the runtime. Unset: the runtime's own default. */
   dataRoot?: string;
@@ -78,14 +81,6 @@ export interface TeammatesOptions {
   uiFillsDir?: string;
 }
 
-/** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When it is missing or not a checkout. */
-export function workingFolder(workdir: string): string {
-  const folder = resolve(workdir);
-  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`teammates: the working folder ${folder} is not a folder on this machine.`);
-  if (!existsSync(join(folder, ".git"))) throw new Error(`teammates: the working folder ${folder} is not a git checkout.`);
-  return folder;
-}
-
 /**
  * `TEAMMATES_SCREENSHOTS` and `TEAMMATES_SCREENSHOT_PATHS`: the command that photographs the working folder's
  * screens, and the `,`-separated paths (globs) whose change runs it; `undefined` when the command is blank.
@@ -99,9 +94,10 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   return { command: named, paths: globs };
 }
 
-/** The lab's host. @throws When the working folder is missing or not a checkout, or the workers' tree doesn't load. */
+/** The lab's host. @throws When the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {
-  const workdir = workingFolder(options.workdir);
+  const workdir = resolve(options.workdir);
+  const coding: CodingState = options.coding ?? { on: true, repository: workdir };
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
   const folders: FolderSources = options.folders ?? { scopes: [] };
   const team = await openBuiltInTeam(tree, folders);
@@ -115,7 +111,8 @@ export async function openTeammates(options: TeammatesOptions) {
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   const harness = options.harness ?? "cursor";
   const models = [...new Set([options.model, ...(options.models ?? [])])];
-  const folderProblem = workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
+  // Coding off: no repository check.
+  const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
     (answer) => (answer.usable ? null : answer.problem),
     (error: unknown) => `couldn't check the folder: ${errorText(error)}`,
   );

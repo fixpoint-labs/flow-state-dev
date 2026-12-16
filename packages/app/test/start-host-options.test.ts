@@ -311,6 +311,17 @@ describe("start with gitRepository and no git", () => {
   });
 });
 
+// FIX-3258: the app's notices about the folder start opened are in the banner, once.
+describe("start's banner", () => {
+  it("carries the app's notices for the folder", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    const notices = vi.fn(async () => ["Sharing is off: no account. Sign in and restart."]);
+    await createAppCli({ app: "note-app", kit, defaultFolder: box.root, notices, start: vi.fn() }).run(["start", box.root], io());
+    expect(notices).toHaveBeenCalledWith(box.root);
+    expect(given?.banner).toContain("Sharing is off: no account. Sign in and restart.");
+  });
+});
+
 // FIX-3227: `start` has the host make the start secret into the app's data root, and hands the
 // secret a child was given, with whether git may be staged, to the admin flow it serves.
 describe("start's secret", () => {

@@ -34,7 +34,7 @@ const kit = {
   configSchema: z.object({ title: z.string().default("Notes"), setup: trustedOnly(z.string()).optional() }).strict(),
 };
 
-function cli(extra: { readiness?: () => Promise<readonly { label: string; ready: boolean; reason: string | null; remedy: string | null }[]>; oldLayout?: readonly string[] } = {}) {
+function cli(extra: { readiness?: (workingRoot: string) => Promise<readonly { label: string; ready: boolean; reason: string | null; remedy: string | null }[]>; oldLayout?: readonly string[] } = {}) {
   return createAppCli({
     app: "note-app",
     kit,
@@ -124,6 +124,26 @@ describe("init", () => {
 
 // Epic FIX-3165 ER-4: an old layout is refused by name and never read; `.fsdev/` for every app, and
 // each app's own old paths beside it, so a folder half-moved never runs on stale data.
+// FIX-3258: what the app says about the folder (a part that is off, and why) once init is done.
+describe("an app's notices", () => {
+  it("init prints them for the folder it made, after the folder line and anything it made", async () => {
+    const out = io();
+    const seen: string[] = [];
+    const code = await createAppCli({
+      app: "note-app",
+      kit,
+      defaultFolder: join(box.home, "NoteApp"),
+      notices: async (folder) => (seen.push(folder), ["Sharing is off: no account. Sign in and restart."]),
+      start: () => {
+        throw new Error("not started in these tests");
+      },
+    }).run(["init", box.root, "--trust"], out);
+    expect(code).toBe(0);
+    expect(seen).toEqual([box.root]);
+    expect(out.lines.at(-1)).toBe("Sharing is off: no account. Sign in and restart.");
+  });
+});
+
 describe("the old layout", () => {
   it("init refuses a folder holding the app's own old path, naming it, and makes nothing", async () => {
     box.plant(box.root, { "notes.json": "{}" });
@@ -178,6 +198,14 @@ describe("doctor", () => {
     expect(text).toMatch(/Trust.*not trusted/);
     expect(text).toMatch(/Codex.*not signed in/);
     expect(code).toBe(0);
+  });
+
+  // FIX-3258: a row may depend on the folder (Teammates' coding state does), so readiness is asked for it.
+  it("asks the app's readiness for the folder doctor opened", async () => {
+    await cli().run(["init", box.root], io());
+    const readiness = vi.fn(async () => []);
+    await cli({ readiness }).run(["doctor", box.root], io());
+    expect(readiness).toHaveBeenCalledWith(box.root);
   });
 
   it("names a key left in ~/.flow-state/.env as not read, and where this folder's keys go, without failing", async () => {

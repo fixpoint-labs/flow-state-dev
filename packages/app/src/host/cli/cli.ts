@@ -11,7 +11,7 @@
  * `AppCommand`s (`plugin-commands.ts`). An app adds its own commands through
  * `commands`, parsed and listed in the help as the built-ins are. With
  * `gitRepository`, `init` also makes a folder it trusts a git repository, when
- * none holds it, and commits its settings.
+ * none holds it and git is installed, and commits its settings.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -84,8 +84,14 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * read for them), and every principal's calls use them.
    */
   readonly principals?: Principals;
-  /** For `doctor`: each coding harness's readiness, from `harnessReadiness`. */
-  readonly readiness?: () => Promise<readonly ReadinessReport[]>;
+  /**
+   * What the app says about a folder beyond its settings, such as a part of it that is off and why,
+   * one line each: `init` prints them once it is done, and `start` adds them to its banner. Read for
+   * the folder the command opened, before `start` serves it. Default: none.
+   */
+  readonly notices?: (workingRoot: string) => Promise<readonly string[]>;
+  /** For `doctor`: each coding harness's readiness, from `harnessReadiness`, for the folder `doctor` opened. */
+  readonly readiness?: (workingRoot: string) => Promise<readonly ReadinessReport[]>;
   /**
    * Build the server for an opened folder: the app's FlowState, with
    * `createFlowState({ dataRoot: opened.dataRoot, modelResolver: opened.models(...) })`.
@@ -128,7 +134,9 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * untouched: before trust is asked, or after, with the trust kept, when it
    * appears while trust is being asked. A confirmation declined, or an `init`
    * refused, makes none. A failed `git init` exits 1 with git's message, and
-   * the folder's trust stays. Default `false`.
+   * the folder's trust stays. Without git (`folderRepository`), `init` makes
+   * no repository and `start` goes on, unless a `.git` is at or above the
+   * folder: then both refuse, writing nothing. Default `false`.
    */
   readonly gitRepository?: boolean;
   /**
@@ -300,6 +308,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       }
       io.write("Committed the folder's settings.");
     }
+    for (const line of (await options.notices?.(workingRoot)) ?? []) io.write(line);
     return 0;
   }
 
@@ -333,6 +342,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         throw new AppHostError(`${workingRoot} is not an ${app} folder yet. Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
       }
     };
+    const notices = (await options.notices?.(workingRoot)) ?? [];
     const pkg = ownPackage();
     const served = await runAppHost({
       host,
@@ -342,7 +352,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       app: options.pages ?? pkg?.name,
       supervise: true,
       open: values["no-open"] !== true,
-      banner: [folderLine(workingRoot, choice), ...(signIn === undefined ? [] : [SIGNED_IN_BANNER]), ...proxyNotice(app, host, signIn)],
+      banner: [folderLine(workingRoot, choice), ...notices, ...(signIn === undefined ? [] : [SIGNED_IN_BANNER]), ...proxyNotice(app, host, signIn)],
       // Every page says whether it sits behind the sign-in, so it can offer Sign out (`POST /sign-out`).
       pageMeta: { ...options.pageMeta?.(), ...(signIn === undefined ? {} : { [signInMeta(app)]: "1" }) },
       check,
@@ -433,7 +443,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs`, "Set it in the shell, or remove it");
     if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
     for (const file of keys.ignored) line("off", "Keys", `${file} is not read: ${IGNORED_HOME_KEYS}`, keysGoIn(workingRoot));
-    for (const harness of (await options.readiness?.()) ?? []) {
+    for (const harness of (await options.readiness?.(workingRoot)) ?? []) {
       if (harness.ready) line("ok", harness.label, "ready");
       else line("off", harness.label, `not set up: ${harness.reason ?? "unknown"}`, harness.remedy ?? undefined);
     }
