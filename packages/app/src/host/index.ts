@@ -28,7 +28,7 @@ export { runAppHost, DEFAULT_HOST, type AppHostOptions, type AppHostSignIn, type
 export { requestRestart, reportWatchFiles, LAUNCHER_ENV, type LauncherEvent, type RestartSupervision } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, hash-password, and trust's one confirmation.
-export { createAppCli, repositoryTop, workingRepositoryTop, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
+export { createAppCli, dotGitHolder, folderRepository, repositoryTop, workingRepositoryTop, type AppCliIo, type AppCommand, type AppCommandArgs, type FolderRepository } from "./cli/cli";
 // The host's sign-in, named after the app: its launch-environment variables and its session cookie.
 export { signInVariables, sessionCookie } from "./cli/sign-in";
 // The folder a command opens, and opening it, for a host that serves an app without the CLI

@@ -14,7 +14,7 @@
  * none holds it, and commits its settings.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
@@ -238,8 +238,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     // Before anything is made: a folder still on the old layout isn't made an app's.
     const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
     if (oldLayout !== undefined) throw new AppHostError(oldLayout);
-    // Before anything is made: a repository at or above `$HOME` (dotfiles) gets no app folder.
-    const top = options.gitRepository === true ? await workingRepositoryTop(workingRoot) : undefined;
+    // Before anything is made: a repository at or above `$HOME` (dotfiles) gets no app folder, and
+    // with no git, neither does a folder a `.git` is at or above.
+    const repository = options.gitRepository === true ? await folderRepository(workingRoot) : undefined;
     const folder = join(workingRoot, FLOW_STATE_DIR);
     // Nothing is written through a link (`mkdirSync` and `writeFileSync` follow one), nor committed as one.
     refuseUnreal(folder, "directory");
@@ -253,7 +254,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
     io.write(`${app} folder: ${workingRoot}`);
     let makeRepository = false;
-    if (options.gitRepository === true && top === undefined) {
+    // With no git, no repository is made: the app goes on without one (FIX-3258 D1).
+    if (repository?.gitRuns === true && repository.top === undefined) {
       // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
       // elsewhere), keeping a planted config or hooks, or writing through the link.
       if (pathTaken(dotGitOf(workingRoot))) throw notRepository(workingRoot);
@@ -322,7 +324,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     // coding run included), inherits it. This process's own launch record still holds it (FIX-3151 D8).
     delete process.env[signInVariables(app).hash];
     // Before the host runs or anything is written, as in `init`: the home repository gets no app data.
-    if (options.gitRepository === true) await workingRepositoryTop(workingRoot);
+    if (options.gitRepository === true) await folderRepository(workingRoot);
     const check = () => {
       // Before the settings file: a folder still on the old layout is refused by name, not sent to init.
       const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
@@ -567,6 +569,68 @@ export async function workingRepositoryTop(folder: string): Promise<string | und
     throw new AppHostError(`${folder} is ${where}, so nothing is written there. Give the folder its own repository: git init ${folder}`, 1);
   }
   return top;
+}
+
+/**
+ * What a folder an app works in has: whether git runs on this machine, and when it does, the
+ * repository that holds the folder (`workingRepositoryTop`; `undefined` when none does).
+ */
+export type FolderRepository = { readonly gitRuns: false } | { readonly gitRuns: true; readonly top: string | undefined };
+
+/**
+ * `gitRepository`'s check of a folder an app works in, before anything is written there. The folder
+ * and its parents are walked for a `.git` first ({@link dotGitHolder}), before git is asked anything;
+ * then whether git runs at all is asked on its own (`git --version`), so a `git` that only opens an
+ * installer (exits non-zero) reads as none. With no git, a folder no `.git` is at or above answers
+ * `{ gitRuns: false }`: the app goes on without a repository. With git, the repository that holds it,
+ * as `workingRepositoryTop` answers.
+ *
+ * @throws AppHostError (exit 1) when git doesn't run and a `.git` is at or above the folder, naming
+ *   it, installing git and removing it: nothing tells what that `.git` protects without git. When
+ *   `git --version` doesn't end in time. What `workingRepositoryTop` throws.
+ */
+export async function folderRepository(folder: string): Promise<FolderRepository> {
+  const holder = dotGitHolder(folder);
+  if (!(await gitRuns())) {
+    if (holder !== undefined) {
+      throw new AppHostError(
+        `git isn't installed, or doesn't run, and ${join(holder, ".git")} is at or above ${folder}, so nothing is written there. ` +
+          `Install git (on a Mac: xcode-select --install; on Linux: your package manager's git), or remove that .git, and run this again.`,
+        1,
+      );
+    }
+    return { gitRuns: false };
+  }
+  return { gitRuns: true, top: await workingRepositoryTop(folder) };
+}
+
+/**
+ * Whether git runs here: `git --version`, asked on its own. Not found, or a non-zero exit (the
+ * macOS installer stub), is no.
+ *
+ * @throws AppHostError (exit 1) when it doesn't end in time: that is git failing, not git missing.
+ */
+async function gitRuns(): Promise<boolean> {
+  try {
+    await hostGit(["--version"], { cwd: tmpdir(), timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+    return true;
+  } catch (error) {
+    const { code, killed } = error as { code?: unknown; killed?: unknown };
+    if (code === "ENOENT" || (typeof code === "number" && killed !== true)) return false;
+    throw new AppHostError(`git didn't answer git --version: ${errorText(error)}`, 1);
+  }
+}
+
+/**
+ * The folder that holds a `.git` (a folder or a file), `folder` itself or its nearest parent;
+ * `undefined` when none does. Read from the disk alone, git is asked nothing, so a refusal resting on
+ * it holds where git doesn't run. `folder` need not exist yet.
+ */
+export function dotGitHolder(folder: string): string | undefined {
+  for (let dir = folder; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return undefined;
+  }
 }
 
 /** `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}. */
