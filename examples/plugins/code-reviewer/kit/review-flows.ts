@@ -13,16 +13,20 @@
  *      multiple focused aspect sub-tasks (Security, Code Quality, Anti-Bloat,
  *      Over Engineering, ...) to ITSELF (`assignee: "code-reviewer"`).
  *    - Aspect sub-task (`kind: "aspect"`): runs each aspect review on a coding
- *      harness DIFFERENT from the one that coded the original task (via
- *      `codingRun` + `teammates.coder`), trying alternate candidates if one is
- *      not ready, and falling back to a normal non-harness driven model when
- *      no alternate harness is available.
+ *      harness DIFFERENT from the one that coded the original task, directly
+ *      and read-only in that task's own folder (where its change is), trying
+ *      the next candidate when one is not ready or fails, and falling back to
+ *      a normal non-harness driven model when no alternate harness can run.
+ *      It is never a coding task: it gets no checkout, setup, checks, commits
+ *      or review gate of its own, so nothing waits on a person.
  *    - Once all aspect sub-tasks settle, the parent Code Reviewer packages the
  *      findings into the review resource and delivers feedback back to the
  *      original coding task via `finalizeAndDeliverReview`.
  */
 import { defineFlow, generator, handler, router, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
+import type { Harness } from "@flow-state-dev/core/harness";
+import type { HarnessWorkerFlow, HarnessesInHand } from "@flow-state-dev/harness-manager/kit";
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import {
@@ -38,6 +42,7 @@ import {
   type WorkerTaskBlockInput,
 } from "@flow-state-dev/workforce";
 import { conversationLedgerAt } from "@flow-state-dev/workforce/internal";
+import { existsSync } from "node:fs";
 import { z } from "zod";
 import { createFinalizeAndDeliverTool, createReviewReadTools } from "./capability";
 import { inspectTaskCodeDiff, selectAlternateHarnesses } from "./diff";
@@ -63,23 +68,27 @@ import {
   upsertAspectReport,
 } from "./store";
 
-const CODER_WORKER = "teammates.coder";
+/** The level an aspect review's harness runs at: it reads the coding task's folder and writes nothing. */
+const REVIEW_ACCESS = "read-only" as const;
 
-/** Session state tracking an in-flight aspect sub-task's harness attempts & fallback. */
+/** Session state of an aspect sub-task: which review it serves, and the folder its harness reads. */
 const aspectRunStateSchema = z.object({
   reviewId: z.string().min(1),
   aspect: z.string().min(1),
   subTaskId: z.string().min(1),
-  codedHarness: z.string().nullable(),
   workspacePath: z.string().nullable(),
-  baseCommit: z.string().nullable(),
-  changedFiles: z.array(z.string()),
-  diffText: z.string(),
-  candidates: z.array(z.string()),
-  triedIndex: z.number().int().nonnegative(),
-  activeChildTaskId: z.string().nullable(),
 });
 type AspectRunState = z.infer<typeof aspectRunStateSchema>;
+
+/** What an aspect sub-task runs: its prompt, and the harnesses to try in order (the model comes after). */
+const aspectPlanSchema = z.object({
+  reviewId: z.string(),
+  aspect: z.string(),
+  subTaskId: z.string(),
+  candidates: z.array(z.string()),
+  prompt: z.string(),
+});
+type AspectPlan = z.infer<typeof aspectPlanSchema>;
 
 /** Extra session state fields carried by `code-reviewer` sessions. */
 const codeReviewerSessionShape = {
@@ -117,18 +126,48 @@ function pluginWorkerConfigSchema() {
   });
 }
 
-/** Build the task goal handed from Review Manager to Code Reviewer. */
+/** The longest review-task title the UI shows whole. */
+const MAX_TITLE_CHARS = 60;
+
+/**
+ * Clip a coding task's title (or goal) to a short title at a word boundary:
+ * the fallback when the model can't name the change.
+ */
+export function clipTitle(text: string, max = MAX_TITLE_CHARS): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max - 1);
+  const atWord = cut.lastIndexOf(" ");
+  return `${(atWord > max / 2 ? cut.slice(0, atWord) : cut).replace(/[\s.,;:—-]+$/, "")}…`;
+}
+
+/**
+ * Build the brief handed from Review Manager to Code Reviewer: what the coding
+ * task was asked to do (in full), where its change is, and how to run the
+ * review. The title stays short; everything a reviewer needs lives here.
+ */
 function buildReviewTaskGoal(payload: IntakeReviewPayload, config: ResolvedCodeReviewerConfig): string {
   const lines = [
-    `Review the completed coding task "${payload.sourceTaskTitle}" (taskId: ${payload.sourceTaskId}).`,
-    `Review resource ID: ${payload.reviewId}`,
-    `Coded with harness: ${payload.codedHarness ?? "unknown"}`,
-    ...(payload.branch !== null ? [`Branch: ${payload.branch}`] : []),
-    `Changed code files (${payload.changedFiles.length}):`,
-    ...payload.changedFiles.map((file) => `- ${file}`),
+    `Review the change made by coding task ${payload.sourceTaskId} before it is merged.`,
     "",
-    `Suggested review aspects to assign as sub-tasks to yourself (\`code-reviewer\`): ${config.defaultAspects.join(", ")}.`,
-    "Assign focused aspect sub-tasks to `code-reviewer` with `session: \"new\"` and `input.kind = \"aspect\"`. Once all sub-tasks complete, package their findings and call `finalizeAndDeliverReview` to persist the final review and send feedback back to the coding task.",
+    "## What the coding task was asked to do",
+    ...payload.sourceTaskGoal.trim().split(/\r?\n/).map((line) => `> ${line}`),
+    "",
+    "## Where the change is",
+    `- Coded with harness: ${payload.codedHarness ?? "unknown"}`,
+    ...(payload.branch !== null ? [`- Branch: ${payload.branch}`] : []),
+    ...(payload.baseCommit !== null ? [`- Base commit: ${payload.baseCommit}`] : []),
+    ...(payload.workspacePath !== null
+      ? [`- Folder: ${payload.workspacePath} (each aspect reviewer reads it there, read-only)`]
+      : ["- Folder: unknown (aspect reviewers get the diff inline)"]),
+    `- Review resource: ${payload.reviewId}`,
+    `- Changed code files (${payload.changedFiles.length}):`,
+    ...payload.changedFiles.map((file) => `  - ${file}`),
+    "",
+    "## How to run this review",
+    `1. File one aspect sub-task per aspect (suggested: ${config.defaultAspects.join(", ")}) with \`createTask\`, assigned to yourself (\`code-reviewer\`) with \`session: "new"\` and \`input.kind = "aspect"\`.`,
+    "   Give each a short title (\"<Aspect> review — <a few words naming the change>\") and a goal that says what to check for that aspect in THIS change.",
+    "2. Once every aspect sub-task is done, package their findings and call `finalizeAndDeliverReview` to save the review and send it to the coding task.",
   ];
   return lines.join("\n");
 }
@@ -140,10 +179,15 @@ function buildAspectPrompt(input: {
   readonly changedFiles: readonly string[];
   readonly diffText: string;
   readonly codedHarness: string | null;
+  /** The reviewer runs in the coding task's own folder, with the change checked out. */
+  readonly inFolder: boolean;
 }): string {
   const lines = [
     `You are performing a focused **${input.aspect}** code review (review ID: ${input.reviewId}).`,
     "IMPORTANT: This is a READ-ONLY code review. Do NOT modify, create, or commit any files.",
+    ...(input.inFolder
+      ? ["Your working folder is the coding task's own checkout, with the change below checked out: read the changed files and their callers there."]
+      : []),
     ...(input.codedHarness !== null
       ? [`The original code was written with harness "${input.codedHarness}". Provide an independent ${input.aspect} review.`]
       : []),
@@ -267,6 +311,87 @@ function formatAspectReportText(report: AspectReport): string {
   return lines.join("\n");
 }
 
+/** A trimmed non-empty string, or `null`. */
+function nonEmpty(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+/** The folder an aspect sub-task's harness reads: the coding task's own checkout, from session state. */
+function reviewFolderOf(ctx: { session: { state: unknown } }): string {
+  const run = (ctx.session.state as { aspectRun?: AspectRunState | null }).aspectRun;
+  if (run?.workspacePath == null) {
+    throw new Error("[code-reviewer] this aspect sub-task has no coding-task folder to review in.");
+  }
+  return run.workspacePath;
+}
+
+/**
+ * One aspect review on `harness`, run directly and read-only in the coding
+ * task's own folder: no coding task, so no checkout, setup, checks, commits or
+ * review gate. Throws (so `stepAny` tries the next chain) when the harness is
+ * not a candidate for this review, can't hold a read-only run, isn't ready, or
+ * its run fails.
+ */
+function harnessAspectReview(harness: Harness, inHand: HarnessesInHand) {
+  const agent = harness.agent({
+    cwd: reviewFolderOf,
+    worktree: reviewFolderOf,
+    resume: () => null,
+    onSession: () => undefined,
+    onUsage: () => undefined,
+    access: () => REVIEW_ACCESS,
+  });
+
+  const eligible = handler({
+    name: `code-reviewer-aspect-${harness.id}-eligible`,
+    inputSchema: aspectPlanSchema,
+    outputSchema: z.object({ prompt: z.string() }),
+    execute: async (plan: AspectPlan) => {
+      if (!plan.candidates.includes(harness.id)) {
+        throw new Error(`[code-reviewer] ${harness.id} is not a reviewer candidate for this change.`);
+      }
+      if (agent.enforcesAccess?.includes(REVIEW_ACCESS) !== true) {
+        throw new Error(`[code-reviewer] ${harness.id} can't hold a read-only run, so it doesn't review.`);
+      }
+      const refused = await inHand.refusal(harness.id);
+      if (refused !== undefined) throw new Error(refused);
+      return { prompt: plan.prompt };
+    },
+  });
+
+  const saveReport = handler({
+    name: `code-reviewer-aspect-${harness.id}-save`,
+    inputSchema: z.object({ outcome: z.string().nullable(), finalMessage: z.string().nullable() }).passthrough(),
+    outputSchema: z.string(),
+    resources: codeReviewsResources,
+    execute: async (handle, ctx) => {
+      if (handle.outcome === "failed") {
+        throw new Error(`[code-reviewer] ${harness.id}'s review run failed.`);
+      }
+      const run = (ctx.session.state as { aspectRun?: AspectRunState | null }).aspectRun!;
+      const parsed = parseAspectReviewOutput(run.aspect, handle.finalMessage ?? "");
+      const report: AspectReport = {
+        aspect: run.aspect,
+        subTaskId: run.subTaskId,
+        status: "completed",
+        reviewerMode: "harness",
+        reviewerHarness: harness.id,
+        reviewerModel: null,
+        summary: parsed.summary,
+        findings: parsed.findings,
+        completedAt: new Date().toISOString(),
+      };
+      await upsertAspectReport(ctx, run.reviewId, report);
+      return formatAspectReportText(report);
+    },
+  });
+
+  return sequencer({ name: `code-reviewer-aspect-via-${harness.id}`, inputSchema: aspectPlanSchema })
+    .step(eligible)
+    .step(agent)
+    .step(saveReport);
+}
+
 /** Merge `installation.session(...)` with board + custom server-owned fields without duplicates. */
 function buildWorkerSessionConfig(
   installation: WorkerInstallation,
@@ -357,6 +482,7 @@ export function createReviewManagerWorkerFlow(config: ResolvedCodeReviewerConfig
           skip: z.boolean(),
           reviewId: z.string(),
           taskInput: z.record(z.unknown()).optional(),
+          titleInput: z.object({ sourceTaskTitle: z.string(), sourceTaskGoal: z.string(), changedFiles: z.array(z.string()) }).optional(),
         }),
         resources: { ...installation.resources, ...codeReviewsResources },
         execute: async (input, ctx) => {
@@ -381,9 +507,13 @@ export function createReviewManagerWorkerFlow(config: ResolvedCodeReviewerConfig
           return {
             skip: false,
             reviewId: input.reviewId,
+            titleInput: {
+              sourceTaskTitle: input.sourceTaskTitle,
+              sourceTaskGoal: input.sourceTaskGoal,
+              changedFiles: [...input.changedFiles],
+            },
             taskInput: {
               assignee: CODE_REVIEWER_WORKER,
-              title: `Review: ${input.sourceTaskTitle}`,
               goal: buildReviewTaskGoal(input, config),
               session: "new",
               input: {
@@ -404,7 +534,7 @@ export function createReviewManagerWorkerFlow(config: ResolvedCodeReviewerConfig
 
       const skipIntake = handler({
         name: "review-manager-skip-intake",
-        inputSchema: z.object({ skip: z.boolean(), reviewId: z.string(), taskInput: z.record(z.unknown()).optional() }),
+        inputSchema: z.object({ skip: z.boolean(), reviewId: z.string(), taskInput: z.record(z.unknown()).optional() }).passthrough(),
         outputSchema: z.object({ reviewId: z.string(), queued: z.boolean(), reviewTaskId: z.string().nullable() }),
         execute: (input) => ({ reviewId: input.reviewId, queued: false, reviewTaskId: null }),
       });
@@ -435,22 +565,66 @@ export function createReviewManagerWorkerFlow(config: ResolvedCodeReviewerConfig
         },
       });
 
+      // A short title naming the change, from the model; the clipped source title when it can't.
+      const titleInputSchema = z.object({ sourceTaskTitle: z.string(), sourceTaskGoal: z.string(), changedFiles: z.array(z.string()) });
+      const modelTitle = generator({
+        name: "review-manager-short-title",
+        model: () => config.reviewModel,
+        inputSchema: titleInputSchema,
+        outputSchema: z.object({ title: z.string() }),
+        prompt:
+          "Name a code change for a review task's title: 3 to 6 words, sentence case, no trailing period, " +
+          "saying what the change does (for example \"Plugin kit path test\"). Respond with {\"title\": \"...\"}.",
+        user: (input) =>
+          [`Task title: ${input.sourceTaskTitle}`, "", "Task:", input.sourceTaskGoal, "", `Changed files: ${input.changedFiles.join(", ")}`].join("\n"),
+      });
+      const checkedTitle = handler({
+        name: "review-manager-check-title",
+        inputSchema: z.object({ title: z.string() }),
+        outputSchema: z.string(),
+        execute: (output) => {
+          const title = output.title.replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+          if (title === "" || title.length > MAX_TITLE_CHARS) throw new Error(`[code-reviewer] unusable review title: "${title}"`);
+          return title;
+        },
+      });
+      const clippedTitle = handler({
+        name: "review-manager-clipped-title",
+        inputSchema: titleInputSchema,
+        outputSchema: z.string(),
+        execute: (input) => clipTitle(input.sourceTaskTitle.trim() || input.sourceTaskGoal),
+      });
+      const shortTitle = sequencer({ name: "review-manager-short-title-or-clip", inputSchema: titleInputSchema }).stepAny([
+        sequencer({ name: "review-manager-model-title", inputSchema: titleInputSchema }).step(modelTitle).step(checkedTitle),
+        clippedTitle,
+      ]);
+
       const fileCodeReviewerTaskSeq = sequencer({
         name: "review-manager-file-code-reviewer",
-        inputSchema: z.object({ skip: z.boolean(), reviewId: z.string(), taskInput: z.record(z.unknown()).optional() }),
-        stateSchema: z.object({ reviewId: z.string().nullable().default(null) }),
+        inputSchema: z.object({ skip: z.boolean(), reviewId: z.string(), taskInput: z.record(z.unknown()).optional(), titleInput: titleInputSchema.optional() }),
+        stateSchema: z.object({
+          reviewId: z.string().nullable().default(null),
+          taskInput: z.record(z.unknown()).nullable().default(null),
+        }),
       })
         .tap(
           handler({
             name: "review-manager-remember-id",
-            inputSchema: z.object({ reviewId: z.string() }).passthrough(),
+            inputSchema: z.object({ reviewId: z.string(), taskInput: z.record(z.unknown()).optional() }).passthrough(),
             outputSchema: z.void(),
             execute: async (input, ctx) => {
-              await ctx.sequencer!.patchState({ reviewId: input.reviewId });
+              await ctx.sequencer!.patchState({ reviewId: input.reviewId, taskInput: input.taskInput ?? null });
             },
           }),
         )
-        .step((input) => input.taskInput!, createTaskBlock)
+        .step((input) => input.titleInput!, shortTitle)
+        .step(
+          (title: unknown, ctx: BlockContext) => ({
+            ...((ctx.sequencer?.state as { taskInput?: Record<string, unknown> | null } | undefined)?.taskInput ?? {}),
+            title: `Review: ${String(title)}`,
+          }),
+          createTaskBlock,
+        )
         .step(
           (created, ctx) => ({
             reviewId: String((ctx.sequencer?.state as { reviewId?: string | null } | undefined)?.reviewId ?? ""),
@@ -461,7 +635,7 @@ export function createReviewManagerWorkerFlow(config: ResolvedCodeReviewerConfig
 
       const intakeRouter = router({
         name: "review-manager-intake-router",
-        inputSchema: z.object({ skip: z.boolean(), reviewId: z.string(), taskInput: z.record(z.unknown()).optional() }),
+        inputSchema: z.object({ skip: z.boolean(), reviewId: z.string(), taskInput: z.record(z.unknown()).optional() }).passthrough(),
         routes: [skipIntake, fileCodeReviewerTaskSeq],
         execute: (input) => (input.skip ? skipIntake : fileCodeReviewerTaskSeq),
       });
@@ -520,15 +694,15 @@ export function createReviewManagerWorkerFlow(config: ResolvedCodeReviewerConfig
 }
 
 /**
- * Build the `code-reviewer` worker flow contributed to `workforce.slots.workerFlows`.
+ * Build the `code-reviewer` worker flow, contributed through the harnesses
+ * kit's `workerFlows` slot so it is built with the app's harnesses in hand.
  */
-export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig) {
-  return workerFlow(
+export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig): HarnessWorkerFlow {
+  return (inHand) => workerFlow(
     (installation) => {
       const board = defineSessionBoard({
         installation,
         flowKind: CODE_REVIEWER_FLOW,
-        seed: async () => [{ worker: CODER_WORKER }],
       });
       const { listReviewsTool, getReviewTool, readReviewDiffTool } = createReviewReadTools(config);
       const finalizeAndDeliverTool = createFinalizeAndDeliverTool({
@@ -680,80 +854,25 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
           saveModelAspectReport,
         );
 
-      // ── 3. Dispatching an aspect sub-task to an alternate coding harness ───
-      const dispatchHarnessTaskInputSchema = z.object({
-        candidate: z.string(),
-        aspect: z.string(),
-        taskInput: z.record(z.unknown()),
-      });
+      // ── 3. One read-only review chain per installed harness ─────────────────
+      // Each runs the harness directly in the coding task's own folder (where
+      // the change is), read-only, so a review never gets a checkout, setup,
+      // checks, commits or a review gate of its own. A chain whose harness is
+      // not a candidate, can't hold `read-only`, or isn't ready throws, and
+      // `stepAny` moves on to the next one; the model chain comes last.
+      const harnessChains = Object.values(inHand.harnesses).map((harness) =>
+        harnessAspectReview(harness, inHand),
+      );
 
-      const recordHarnessChildId = handler({
-        name: "code-reviewer-record-harness-child",
-        inputSchema: z.object({
-          candidate: z.string(),
-          aspect: z.string(),
-          created: z.unknown(),
-        }),
-        outputSchema: z.string(),
-        execute: async (input, ctx) => {
-          const created = input.created as { ok?: boolean; taskId?: string; task?: { id?: string } } | undefined;
-          const childId =
-            typeof created?.taskId === "string"
-              ? created.taskId
-              : typeof created?.task?.id === "string"
-                ? created.task.id
-                : null;
-          const current = (ctx.session.state as { aspectRun?: AspectRunState | null }).aspectRun;
-          if (current !== null && current !== undefined) {
-            await ctx.session.patchState({
-              aspectRun: { ...current, activeChildTaskId: childId },
-            });
-          }
-          return `Dispatched ${input.aspect} review to alternate harness ${input.candidate}.`;
-        },
-      });
-
-      const dispatchHarnessSeq = sequencer({
-        name: "code-reviewer-dispatch-harness",
-        inputSchema: dispatchHarnessTaskInputSchema,
-        stateSchema: z.object({ candidate: z.string().default(""), aspect: z.string().default("") }),
-      })
-        .tap(
-          handler({
-            name: "code-reviewer-remember-harness-meta",
-            inputSchema: dispatchHarnessTaskInputSchema,
-            outputSchema: z.void(),
-            execute: async (input, ctx) => {
-              await ctx.sequencer!.patchState({ candidate: input.candidate, aspect: input.aspect });
-            },
-          }),
-        )
-        .step((input) => input.taskInput, createTaskBlock)
-        .step(
-          (created, ctx) => {
-            const st = ctx.sequencer!.state as { candidate: string; aspect: string };
-            return { candidate: st.candidate, aspect: st.aspect, created };
-          },
-          recordHarnessChildId,
-        );
+      const modelChain = sequencer({
+        name: "code-reviewer-aspect-via-model",
+        inputSchema: aspectPlanSchema,
+      }).step(
+        (plan) => ({ reviewId: plan.reviewId, aspect: plan.aspect, subTaskId: plan.subTaskId, prompt: plan.prompt }),
+        runFallbackModelSeq,
+      );
 
       // ── 4. `work` entry: route between parent review task & aspect sub-task ─
-      const aspectPlanSchema = z.discriminatedUnion("mode", [
-        z.object({
-          mode: z.literal("harness"),
-          candidate: z.string(),
-          aspect: z.string(),
-          taskInput: z.record(z.unknown()),
-        }),
-        z.object({
-          mode: z.literal("model"),
-          reviewId: z.string(),
-          aspect: z.string(),
-          subTaskId: z.string(),
-          prompt: z.string(),
-        }),
-      ]);
-
       const prepareAspectWork = handler({
         name: "code-reviewer-prepare-aspect",
         inputSchema: taskWorkerInputSchema.passthrough(),
@@ -764,21 +883,15 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
           const reviewId = typeof raw.reviewId === "string" && raw.reviewId.trim() !== "" ? raw.reviewId.trim() : task.taskId;
           const aspect = typeof raw.aspect === "string" && raw.aspect.trim() !== "" ? raw.aspect.trim() : "General";
           const existing = await getReviewRecord(ctx, reviewId);
-          const codedHarness =
-            typeof raw.codedHarness === "string" && raw.codedHarness.trim() !== ""
-              ? raw.codedHarness.trim()
-              : existing?.codedHarness ?? null;
-          const workspacePath =
-            typeof raw.workspacePath === "string" && raw.workspacePath.trim() !== ""
-              ? raw.workspacePath.trim()
-              : existing?.workspacePath ?? null;
-          const baseCommit =
-            typeof raw.baseCommit === "string" && raw.baseCommit.trim() !== ""
-              ? raw.baseCommit.trim()
-              : existing?.baseCommit ?? null;
-          const changedFiles = Array.isArray(raw.changedFiles)
-            ? raw.changedFiles.filter((f): f is string => typeof f === "string" && f.trim() !== "")
-            : existing?.changedFiles ?? [];
+          // The review record is the source of truth for where the change is; the model's copy is a fallback.
+          const codedHarness = existing?.codedHarness ?? nonEmpty(raw.codedHarness);
+          const workspacePath = existing?.workspacePath ?? nonEmpty(raw.workspacePath);
+          const baseCommit = existing?.baseCommit ?? nonEmpty(raw.baseCommit);
+          const changedFiles =
+            existing?.changedFiles ??
+            (Array.isArray(raw.changedFiles)
+              ? raw.changedFiles.filter((f): f is string => typeof f === "string" && f.trim() !== "")
+              : []);
 
           const inspected = await inspectTaskCodeDiff({
             workspacePath,
@@ -786,13 +899,13 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
             codeFileExtensions: config.codeFileExtensions,
           });
           const effectiveFiles = inspected.codeFiles.length > 0 ? [...inspected.codeFiles] : changedFiles;
-          const diffText = inspected.diff;
 
-          const candidates = await selectAlternateHarnesses(
-            installation,
-            codedHarness,
-            config.preferredHarnesses,
-          );
+          // A harness reviews in the coding task's folder, so with no folder to read there is none to run.
+          const folder = workspacePath !== null && existsSync(workspacePath) ? workspacePath : null;
+          const candidates =
+            folder === null
+              ? []
+              : selectAlternateHarnesses(Object.keys(inHand.harnesses), codedHarness, config.preferredHarnesses);
 
           await upsertAspectReport(ctx, reviewId, {
             aspect,
@@ -806,83 +919,27 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
             completedAt: null,
           });
 
-          const prompt = buildAspectPrompt({
-            reviewId,
-            aspect,
-            changedFiles: effectiveFiles,
-            diffText,
-            codedHarness,
-          });
-
-          if (candidates.length > 0) {
-            const candidate = candidates[0]!;
-            const runState: AspectRunState = {
-              reviewId,
-              aspect,
-              subTaskId: task.taskId,
-              codedHarness,
-              workspacePath,
-              baseCommit,
-              changedFiles: effectiveFiles,
-              diffText,
-              candidates,
-              triedIndex: 0,
-              activeChildTaskId: null,
-            };
-            // Server-owned `codingRun` session field pins the alternate harness on this aspect sub-task session.
-            await ctx.session.patchState({
-              reviewSessionRole: "aspect",
-              activeReviewId: reviewId,
-              aspectRun: runState,
-              codingRun: { harness: candidate },
-            });
-            return {
-              mode: "harness" as const,
-              candidate,
-              aspect,
-              taskInput: {
-                assignee: CODER_WORKER,
-                title: `${aspect} review (${candidate})`,
-                goal: prompt,
-                session: "new",
-                input: { __codeReview: true },
-              },
-            };
-          }
-
           await ctx.session.patchState({
             reviewSessionRole: "aspect",
             activeReviewId: reviewId,
-            aspectRun: {
-              reviewId,
-              aspect,
-              subTaskId: task.taskId,
-              codedHarness,
-              workspacePath,
-              baseCommit,
-              changedFiles: effectiveFiles,
-              diffText,
-              candidates: [],
-              triedIndex: 0,
-              activeChildTaskId: null,
-            },
+            aspectRun: { reviewId, aspect, subTaskId: task.taskId, workspacePath: folder },
           });
 
           return {
-            mode: "model" as const,
             reviewId,
             aspect,
             subTaskId: task.taskId,
-            prompt,
+            candidates,
+            prompt: buildAspectPrompt({
+              reviewId,
+              aspect,
+              changedFiles: effectiveFiles,
+              diffText: inspected.diff,
+              codedHarness,
+              inFolder: folder !== null,
+            }),
           };
         },
-      });
-
-      const aspectWorkRouter = router({
-        name: "code-reviewer-aspect-work-router",
-        inputSchema: aspectPlanSchema,
-        routes: [dispatchHarnessSeq, runFallbackModelSeq],
-        execute: (plan) => (plan.mode === "harness" ? dispatchHarnessSeq : runFallbackModelSeq),
       });
 
       const aspectWorkSeq = sequencer({
@@ -890,7 +947,7 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
         inputSchema: taskWorkerInputSchema.passthrough(),
       })
         .step(prepareAspectWork)
-        .step(aspectWorkRouter);
+        .stepAny([...harnessChains, modelChain]);
 
       const prepareOrchestratorWork = handler({
         name: "code-reviewer-prepare-orchestrator",
@@ -936,22 +993,9 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
         },
       });
 
-      // ── 5. Settled turn handler (handles aspect child completion & parent wakeups) ─
+      // ── 5. Settled turn: the parent review waits quietly until its aspect sub-tasks are done ─
       const settledDecisionSchema = z.discriminatedUnion("action", [
         z.object({ action: z.literal("done"), text: z.string() }),
-        z.object({
-          action: z.literal("retry-harness"),
-          candidate: z.string(),
-          aspect: z.string(),
-          taskInput: z.record(z.unknown()),
-        }),
-        z.object({
-          action: z.literal("fallback-model"),
-          reviewId: z.string(),
-          aspect: z.string(),
-          subTaskId: z.string(),
-          prompt: z.string(),
-        }),
         z.object({ action: z.literal("orchestrate"), message: z.string() }),
       ]);
 
@@ -961,89 +1005,10 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
         outputSchema: settledDecisionSchema,
         resources: { ...board.resources, ...codeReviewsResources },
         execute: async (input, ctx) => {
-          const state = ctx.session.state as {
-            reviewSessionRole?: "orchestrator" | "aspect" | null;
-            aspectRun?: AspectRunState | null;
-          };
-
-          if (state.reviewSessionRole === "aspect" && state.aspectRun !== null && state.aspectRun !== undefined) {
-            const run = state.aspectRun;
-            const ledger = await conversationLedgerAt(ctx);
-            const child =
-              run.activeChildTaskId !== null
-                ? ledger?.get(run.activeChildTaskId)
-                : ledger?.list().sort((a, b) => b.createdAt - a.createdAt)[0];
-
-            const triedHarness = run.candidates[run.triedIndex] ?? null;
-
-            if (child?.status === "completed") {
-              const rawAnswer = answerTextOf(child.output) ?? "";
-              const parsed = parseAspectReviewOutput(run.aspect, rawAnswer);
-              const report: AspectReport = {
-                aspect: run.aspect,
-                subTaskId: run.subTaskId,
-                status: "completed",
-                reviewerMode: "harness",
-                reviewerHarness: triedHarness,
-                reviewerModel: null,
-                summary: parsed.summary,
-                findings: parsed.findings,
-                completedAt: new Date().toISOString(),
-              };
-              await upsertAspectReport(ctx, run.reviewId, report);
-              return { action: "done" as const, text: formatAspectReportText(report) };
-            }
-
-            // Harness was not ready or failed — try next alternate harness if one exists.
-            const nextIndex = run.triedIndex + 1;
-            if (nextIndex < run.candidates.length) {
-              const nextCandidate = run.candidates[nextIndex]!;
-              const prompt = buildAspectPrompt({
-                reviewId: run.reviewId,
-                aspect: run.aspect,
-                changedFiles: run.changedFiles,
-                diffText: run.diffText,
-                codedHarness: run.codedHarness,
-              });
-              await ctx.session.patchState({
-                aspectRun: { ...run, triedIndex: nextIndex, activeChildTaskId: null },
-                codingRun: { harness: nextCandidate },
-              });
-              return {
-                action: "retry-harness" as const,
-                candidate: nextCandidate,
-                aspect: run.aspect,
-                taskInput: {
-                  assignee: CODER_WORKER,
-                  title: `${run.aspect} review (${nextCandidate})`,
-                  goal: prompt,
-                  session: "new",
-                  input: { __codeReview: true },
-                },
-              };
-            }
-
-            // No alternate harness was available/ready — fall back to normal non-harness model.
-            return {
-              action: "fallback-model" as const,
-              reviewId: run.reviewId,
-              aspect: run.aspect,
-              subTaskId: run.subTaskId,
-              prompt: buildAspectPrompt({
-                reviewId: run.reviewId,
-                aspect: run.aspect,
-                changedFiles: run.changedFiles,
-                diffText: run.diffText,
-                codedHarness: run.codedHarness,
-              }),
-            };
-          }
-
-          // Parent Code Reviewer task: wait quietly while any filed aspect sub-tasks are still open.
+          const state = ctx.session.state as { reviewSessionRole?: "orchestrator" | "aspect" | null };
           if (state.reviewSessionRole === "orchestrator") {
             const ledger = await conversationLedgerAt(ctx);
-            const allTasks = ledger?.list() ?? [];
-            const stillOpen = allTasks.filter((t) => !isTerminalStatus(t.status));
+            const stillOpen = (ledger?.list() ?? []).filter((t) => !isTerminalStatus(t.status));
             if (stillOpen.length > 0) {
               return {
                 action: "done" as const,
@@ -1051,7 +1016,6 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
               };
             }
           }
-
           return { action: "orchestrate" as const, message: input.message };
         },
       });
@@ -1066,13 +1030,8 @@ export function createCodeReviewerWorkerFlow(config: ResolvedCodeReviewerConfig)
       const settledRouter = router({
         name: "code-reviewer-settled-router",
         inputSchema: settledDecisionSchema,
-        routes: [returnSettledText, dispatchHarnessSeq, runFallbackModelSeq, plannedOrchestrator],
-        execute: (decision) => {
-          if (decision.action === "done") return returnSettledText;
-          if (decision.action === "retry-harness") return dispatchHarnessSeq;
-          if (decision.action === "fallback-model") return runFallbackModelSeq;
-          return plannedOrchestrator;
-        },
+        routes: [returnSettledText, plannedOrchestrator],
+        execute: (decision) => (decision.action === "done" ? returnSettledText : plannedOrchestrator),
       });
 
       const settledTurn = sequencer({

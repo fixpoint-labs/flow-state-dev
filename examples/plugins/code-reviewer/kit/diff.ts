@@ -3,7 +3,6 @@
  * Reviewer plugin.
  */
 import { existsSync } from "node:fs";
-import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { GIT_TIMEOUT_MS, run } from "@flow-state-dev/workspace";
 import { filterCodeFiles } from "./schema";
 
@@ -66,32 +65,22 @@ export async function inspectTaskCodeDiff(options: {
 }
 
 /**
- * Resolve ordered alternate harness IDs configured in this host's `harnesses`
- * kit that differ from `codedHarness`.
- *
- * Reads the host's own `codeWith` session field schema (installed by the
- * `harnesses` kit) so only harnesses genuinely registered on this host are
- * considered, and never the harness that coded the original task.
+ * Order the installed harnesses a review may run on: `preferredHarnesses`
+ * order, only ids the app has installed, never the harness that coded the
+ * task. Readiness is checked when each one is tried.
  */
-export async function selectAlternateHarnesses(
-  installation: WorkerInstallation,
+export function selectAlternateHarnesses(
+  installed: readonly string[],
   codedHarness: string | null,
   preferredHarnesses: readonly string[],
-): Promise<string[]> {
-  const codeWith = installation.sessionFields?.codeWith;
-  if (codeWith === undefined) return [];
-
+): string[] {
   const excluded = codedHarness?.trim().toLowerCase() ?? null;
   const candidates: string[] = [];
-  const seen = new Set<string>();
-
   for (const raw of preferredHarnesses) {
     const id = raw.trim();
-    if (id === "" || seen.has(id)) continue;
-    seen.add(id);
+    if (id === "" || candidates.includes(id) || !installed.includes(id)) continue;
     if (excluded !== null && id.toLowerCase() === excluded) continue;
-    const parsed = await codeWith.schema.safeParseAsync({ harness: id });
-    if (parsed.success) candidates.push(id);
+    candidates.push(id);
   }
   return candidates;
 }

@@ -293,19 +293,14 @@ async function inspectTaskCodeDiff(options) {
 ... [diff truncated at ${MAX_DIFF_CHARS} chars]` : rawDiff;
   return { allChangedFiles, codeFiles, diff, truncated };
 }
-async function selectAlternateHarnesses(installation, codedHarness, preferredHarnesses) {
-  const codeWith = installation.sessionFields?.codeWith;
-  if (codeWith === void 0) return [];
+function selectAlternateHarnesses(installed, codedHarness, preferredHarnesses) {
   const excluded = codedHarness?.trim().toLowerCase() ?? null;
   const candidates = [];
-  const seen = /* @__PURE__ */ new Set();
   for (const raw of preferredHarnesses) {
     const id = raw.trim();
-    if (id === "" || seen.has(id)) continue;
-    seen.add(id);
+    if (id === "" || candidates.includes(id) || !installed.includes(id)) continue;
     if (excluded !== null && id.toLowerCase() === excluded) continue;
-    const parsed = await codeWith.schema.safeParseAsync({ harness: id });
-    if (parsed.success) candidates.push(id);
+    candidates.push(id);
   }
   return candidates;
 }
@@ -906,7 +901,6 @@ import { defineFlow as defineFlow2, generator, handler as handler4, router, sequ
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import {
-  answerTextOf,
   defineSessionBoard,
   doorTask,
   workerConfigOf,
@@ -916,20 +910,21 @@ import {
   workerTaskEntry
 } from "@flow-state-dev/workforce";
 import { conversationLedgerAt } from "@flow-state-dev/workforce/internal";
+import { existsSync as existsSync2 } from "node:fs";
 import { z as z4 } from "zod";
-var CODER_WORKER = "teammates.coder";
+var REVIEW_ACCESS = "read-only";
 var aspectRunStateSchema = z4.object({
   reviewId: z4.string().min(1),
   aspect: z4.string().min(1),
   subTaskId: z4.string().min(1),
-  codedHarness: z4.string().nullable(),
-  workspacePath: z4.string().nullable(),
-  baseCommit: z4.string().nullable(),
-  changedFiles: z4.array(z4.string()),
-  diffText: z4.string(),
+  workspacePath: z4.string().nullable()
+});
+var aspectPlanSchema = z4.object({
+  reviewId: z4.string(),
+  aspect: z4.string(),
+  subTaskId: z4.string(),
   candidates: z4.array(z4.string()),
-  triedIndex: z4.number().int().nonnegative(),
-  activeChildTaskId: z4.string().nullable()
+  prompt: z4.string()
 });
 var codeReviewerSessionShape = {
   reviewSessionRole: z4.enum(["orchestrator", "aspect"]).nullable().default(null),
@@ -960,17 +955,34 @@ function pluginWorkerConfigSchema() {
     model: z4.string().optional()
   });
 }
+var MAX_TITLE_CHARS = 60;
+function clipTitle(text, max = MAX_TITLE_CHARS) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max - 1);
+  const atWord = cut.lastIndexOf(" ");
+  return `${(atWord > max / 2 ? cut.slice(0, atWord) : cut).replace(/[\s.,;:—-]+$/, "")}\u2026`;
+}
 function buildReviewTaskGoal(payload, config) {
   const lines = [
-    `Review the completed coding task "${payload.sourceTaskTitle}" (taskId: ${payload.sourceTaskId}).`,
-    `Review resource ID: ${payload.reviewId}`,
-    `Coded with harness: ${payload.codedHarness ?? "unknown"}`,
-    ...payload.branch !== null ? [`Branch: ${payload.branch}`] : [],
-    `Changed code files (${payload.changedFiles.length}):`,
-    ...payload.changedFiles.map((file) => `- ${file}`),
+    `Review the change made by coding task ${payload.sourceTaskId} before it is merged.`,
     "",
-    `Suggested review aspects to assign as sub-tasks to yourself (\`code-reviewer\`): ${config.defaultAspects.join(", ")}.`,
-    'Assign focused aspect sub-tasks to `code-reviewer` with `session: "new"` and `input.kind = "aspect"`. Once all sub-tasks complete, package their findings and call `finalizeAndDeliverReview` to persist the final review and send feedback back to the coding task.'
+    "## What the coding task was asked to do",
+    ...payload.sourceTaskGoal.trim().split(/\r?\n/).map((line) => `> ${line}`),
+    "",
+    "## Where the change is",
+    `- Coded with harness: ${payload.codedHarness ?? "unknown"}`,
+    ...payload.branch !== null ? [`- Branch: ${payload.branch}`] : [],
+    ...payload.baseCommit !== null ? [`- Base commit: ${payload.baseCommit}`] : [],
+    ...payload.workspacePath !== null ? [`- Folder: ${payload.workspacePath} (each aspect reviewer reads it there, read-only)`] : ["- Folder: unknown (aspect reviewers get the diff inline)"],
+    `- Review resource: ${payload.reviewId}`,
+    `- Changed code files (${payload.changedFiles.length}):`,
+    ...payload.changedFiles.map((file) => `  - ${file}`),
+    "",
+    "## How to run this review",
+    `1. File one aspect sub-task per aspect (suggested: ${config.defaultAspects.join(", ")}) with \`createTask\`, assigned to yourself (\`code-reviewer\`) with \`session: "new"\` and \`input.kind = "aspect"\`.`,
+    '   Give each a short title ("<Aspect> review \u2014 <a few words naming the change>") and a goal that says what to check for that aspect in THIS change.',
+    "2. Once every aspect sub-task is done, package their findings and call `finalizeAndDeliverReview` to save the review and send it to the coding task."
   ];
   return lines.join("\n");
 }
@@ -978,6 +990,7 @@ function buildAspectPrompt(input) {
   const lines = [
     `You are performing a focused **${input.aspect}** code review (review ID: ${input.reviewId}).`,
     "IMPORTANT: This is a READ-ONLY code review. Do NOT modify, create, or commit any files.",
+    ...input.inFolder ? ["Your working folder is the coding task's own checkout, with the change below checked out: read the changed files and their callers there."] : [],
     ...input.codedHarness !== null ? [`The original code was written with harness "${input.codedHarness}". Provide an independent ${input.aspect} review.`] : [],
     "",
     `Changed code files (${input.changedFiles.length}):`,
@@ -1065,6 +1078,69 @@ function formatAspectReportText(report) {
   }
   return lines.join("\n");
 }
+function nonEmpty(value) {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+function reviewFolderOf(ctx) {
+  const run2 = ctx.session.state.aspectRun;
+  if (run2?.workspacePath == null) {
+    throw new Error("[code-reviewer] this aspect sub-task has no coding-task folder to review in.");
+  }
+  return run2.workspacePath;
+}
+function harnessAspectReview(harness, inHand) {
+  const agent = harness.agent({
+    cwd: reviewFolderOf,
+    worktree: reviewFolderOf,
+    resume: () => null,
+    onSession: () => void 0,
+    onUsage: () => void 0,
+    access: () => REVIEW_ACCESS
+  });
+  const eligible = handler4({
+    name: `code-reviewer-aspect-${harness.id}-eligible`,
+    inputSchema: aspectPlanSchema,
+    outputSchema: z4.object({ prompt: z4.string() }),
+    execute: async (plan) => {
+      if (!plan.candidates.includes(harness.id)) {
+        throw new Error(`[code-reviewer] ${harness.id} is not a reviewer candidate for this change.`);
+      }
+      if (agent.enforcesAccess?.includes(REVIEW_ACCESS) !== true) {
+        throw new Error(`[code-reviewer] ${harness.id} can't hold a read-only run, so it doesn't review.`);
+      }
+      const refused = await inHand.refusal(harness.id);
+      if (refused !== void 0) throw new Error(refused);
+      return { prompt: plan.prompt };
+    }
+  });
+  const saveReport = handler4({
+    name: `code-reviewer-aspect-${harness.id}-save`,
+    inputSchema: z4.object({ outcome: z4.string().nullable(), finalMessage: z4.string().nullable() }).passthrough(),
+    outputSchema: z4.string(),
+    resources: codeReviewsResources,
+    execute: async (handle, ctx) => {
+      if (handle.outcome === "failed") {
+        throw new Error(`[code-reviewer] ${harness.id}'s review run failed.`);
+      }
+      const run2 = ctx.session.state.aspectRun;
+      const parsed = parseAspectReviewOutput(run2.aspect, handle.finalMessage ?? "");
+      const report = {
+        aspect: run2.aspect,
+        subTaskId: run2.subTaskId,
+        status: "completed",
+        reviewerMode: "harness",
+        reviewerHarness: harness.id,
+        reviewerModel: null,
+        summary: parsed.summary,
+        findings: parsed.findings,
+        completedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await upsertAspectReport(ctx, run2.reviewId, report);
+      return formatAspectReportText(report);
+    }
+  });
+  return sequencer({ name: `code-reviewer-aspect-via-${harness.id}`, inputSchema: aspectPlanSchema }).step(eligible).step(agent).step(saveReport);
+}
 function buildWorkerSessionConfig(installation, stateShape, extraServerOwned) {
   const base = installation.session(stateShape);
   return {
@@ -1134,7 +1210,8 @@ ${recent.join("\n")}`;
         outputSchema: z4.object({
           skip: z4.boolean(),
           reviewId: z4.string(),
-          taskInput: z4.record(z4.unknown()).optional()
+          taskInput: z4.record(z4.unknown()).optional(),
+          titleInput: z4.object({ sourceTaskTitle: z4.string(), sourceTaskGoal: z4.string(), changedFiles: z4.array(z4.string()) }).optional()
         }),
         resources: { ...installation.resources, ...codeReviewsResources },
         execute: async (input, ctx) => {
@@ -1159,9 +1236,13 @@ ${recent.join("\n")}`;
           return {
             skip: false,
             reviewId: input.reviewId,
+            titleInput: {
+              sourceTaskTitle: input.sourceTaskTitle,
+              sourceTaskGoal: input.sourceTaskGoal,
+              changedFiles: [...input.changedFiles]
+            },
             taskInput: {
               assignee: CODE_REVIEWER_WORKER,
-              title: `Review: ${input.sourceTaskTitle}`,
               goal: buildReviewTaskGoal(input, config),
               session: "new",
               input: {
@@ -1181,7 +1262,7 @@ ${recent.join("\n")}`;
       });
       const skipIntake = handler4({
         name: "review-manager-skip-intake",
-        inputSchema: z4.object({ skip: z4.boolean(), reviewId: z4.string(), taskInput: z4.record(z4.unknown()).optional() }),
+        inputSchema: z4.object({ skip: z4.boolean(), reviewId: z4.string(), taskInput: z4.record(z4.unknown()).optional() }).passthrough(),
         outputSchema: z4.object({ reviewId: z4.string(), queued: z4.boolean(), reviewTaskId: z4.string().nullable() }),
         execute: (input) => ({ reviewId: input.reviewId, queued: false, reviewTaskId: null })
       });
@@ -1205,20 +1286,58 @@ ${recent.join("\n")}`;
           return { reviewId: input.reviewId, queued: created?.ok === true, reviewTaskId };
         }
       });
+      const titleInputSchema = z4.object({ sourceTaskTitle: z4.string(), sourceTaskGoal: z4.string(), changedFiles: z4.array(z4.string()) });
+      const modelTitle = generator({
+        name: "review-manager-short-title",
+        model: () => config.reviewModel,
+        inputSchema: titleInputSchema,
+        outputSchema: z4.object({ title: z4.string() }),
+        prompt: `Name a code change for a review task's title: 3 to 6 words, sentence case, no trailing period, saying what the change does (for example "Plugin kit path test"). Respond with {"title": "..."}.`,
+        user: (input) => [`Task title: ${input.sourceTaskTitle}`, "", "Task:", input.sourceTaskGoal, "", `Changed files: ${input.changedFiles.join(", ")}`].join("\n")
+      });
+      const checkedTitle = handler4({
+        name: "review-manager-check-title",
+        inputSchema: z4.object({ title: z4.string() }),
+        outputSchema: z4.string(),
+        execute: (output) => {
+          const title = output.title.replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+          if (title === "" || title.length > MAX_TITLE_CHARS) throw new Error(`[code-reviewer] unusable review title: "${title}"`);
+          return title;
+        }
+      });
+      const clippedTitle = handler4({
+        name: "review-manager-clipped-title",
+        inputSchema: titleInputSchema,
+        outputSchema: z4.string(),
+        execute: (input) => clipTitle(input.sourceTaskTitle.trim() || input.sourceTaskGoal)
+      });
+      const shortTitle = sequencer({ name: "review-manager-short-title-or-clip", inputSchema: titleInputSchema }).stepAny([
+        sequencer({ name: "review-manager-model-title", inputSchema: titleInputSchema }).step(modelTitle).step(checkedTitle),
+        clippedTitle
+      ]);
       const fileCodeReviewerTaskSeq = sequencer({
         name: "review-manager-file-code-reviewer",
-        inputSchema: z4.object({ skip: z4.boolean(), reviewId: z4.string(), taskInput: z4.record(z4.unknown()).optional() }),
-        stateSchema: z4.object({ reviewId: z4.string().nullable().default(null) })
+        inputSchema: z4.object({ skip: z4.boolean(), reviewId: z4.string(), taskInput: z4.record(z4.unknown()).optional(), titleInput: titleInputSchema.optional() }),
+        stateSchema: z4.object({
+          reviewId: z4.string().nullable().default(null),
+          taskInput: z4.record(z4.unknown()).nullable().default(null)
+        })
       }).tap(
         handler4({
           name: "review-manager-remember-id",
-          inputSchema: z4.object({ reviewId: z4.string() }).passthrough(),
+          inputSchema: z4.object({ reviewId: z4.string(), taskInput: z4.record(z4.unknown()).optional() }).passthrough(),
           outputSchema: z4.void(),
           execute: async (input, ctx) => {
-            await ctx.sequencer.patchState({ reviewId: input.reviewId });
+            await ctx.sequencer.patchState({ reviewId: input.reviewId, taskInput: input.taskInput ?? null });
           }
         })
-      ).step((input) => input.taskInput, createTaskBlock).step(
+      ).step((input) => input.titleInput, shortTitle).step(
+        (title, ctx) => ({
+          ...ctx.sequencer?.state?.taskInput ?? {},
+          title: `Review: ${String(title)}`
+        }),
+        createTaskBlock
+      ).step(
         (created, ctx) => ({
           reviewId: String(ctx.sequencer?.state?.reviewId ?? ""),
           created
@@ -1227,7 +1346,7 @@ ${recent.join("\n")}`;
       );
       const intakeRouter = router({
         name: "review-manager-intake-router",
-        inputSchema: z4.object({ skip: z4.boolean(), reviewId: z4.string(), taskInput: z4.record(z4.unknown()).optional() }),
+        inputSchema: z4.object({ skip: z4.boolean(), reviewId: z4.string(), taskInput: z4.record(z4.unknown()).optional() }).passthrough(),
         routes: [skipIntake, fileCodeReviewerTaskSeq],
         execute: (input) => input.skip ? skipIntake : fileCodeReviewerTaskSeq
       });
@@ -1280,12 +1399,11 @@ ${recent.join("\n")}`;
   );
 }
 function createCodeReviewerWorkerFlow(config) {
-  return workerFlow(
+  return (inHand) => workerFlow(
     (installation) => {
       const board = defineSessionBoard({
         installation,
-        flowKind: CODE_REVIEWER_FLOW,
-        seed: async () => [{ worker: CODER_WORKER }]
+        flowKind: CODE_REVIEWER_FLOW
       });
       const { listReviewsTool, getReviewTool, readReviewDiffTool } = createReviewReadTools(config);
       const finalizeAndDeliverTool = createFinalizeAndDeliverTool({
@@ -1422,66 +1540,16 @@ function createCodeReviewerWorkerFlow(config) {
         },
         saveModelAspectReport
       );
-      const dispatchHarnessTaskInputSchema = z4.object({
-        candidate: z4.string(),
-        aspect: z4.string(),
-        taskInput: z4.record(z4.unknown())
-      });
-      const recordHarnessChildId = handler4({
-        name: "code-reviewer-record-harness-child",
-        inputSchema: z4.object({
-          candidate: z4.string(),
-          aspect: z4.string(),
-          created: z4.unknown()
-        }),
-        outputSchema: z4.string(),
-        execute: async (input, ctx) => {
-          const created = input.created;
-          const childId = typeof created?.taskId === "string" ? created.taskId : typeof created?.task?.id === "string" ? created.task.id : null;
-          const current = ctx.session.state.aspectRun;
-          if (current !== null && current !== void 0) {
-            await ctx.session.patchState({
-              aspectRun: { ...current, activeChildTaskId: childId }
-            });
-          }
-          return `Dispatched ${input.aspect} review to alternate harness ${input.candidate}.`;
-        }
-      });
-      const dispatchHarnessSeq = sequencer({
-        name: "code-reviewer-dispatch-harness",
-        inputSchema: dispatchHarnessTaskInputSchema,
-        stateSchema: z4.object({ candidate: z4.string().default(""), aspect: z4.string().default("") })
-      }).tap(
-        handler4({
-          name: "code-reviewer-remember-harness-meta",
-          inputSchema: dispatchHarnessTaskInputSchema,
-          outputSchema: z4.void(),
-          execute: async (input, ctx) => {
-            await ctx.sequencer.patchState({ candidate: input.candidate, aspect: input.aspect });
-          }
-        })
-      ).step((input) => input.taskInput, createTaskBlock).step(
-        (created, ctx) => {
-          const st = ctx.sequencer.state;
-          return { candidate: st.candidate, aspect: st.aspect, created };
-        },
-        recordHarnessChildId
+      const harnessChains = Object.values(inHand.harnesses).map(
+        (harness) => harnessAspectReview(harness, inHand)
       );
-      const aspectPlanSchema = z4.discriminatedUnion("mode", [
-        z4.object({
-          mode: z4.literal("harness"),
-          candidate: z4.string(),
-          aspect: z4.string(),
-          taskInput: z4.record(z4.unknown())
-        }),
-        z4.object({
-          mode: z4.literal("model"),
-          reviewId: z4.string(),
-          aspect: z4.string(),
-          subTaskId: z4.string(),
-          prompt: z4.string()
-        })
-      ]);
+      const modelChain = sequencer({
+        name: "code-reviewer-aspect-via-model",
+        inputSchema: aspectPlanSchema
+      }).step(
+        (plan) => ({ reviewId: plan.reviewId, aspect: plan.aspect, subTaskId: plan.subTaskId, prompt: plan.prompt }),
+        runFallbackModelSeq
+      );
       const prepareAspectWork = handler4({
         name: "code-reviewer-prepare-aspect",
         inputSchema: taskWorkerInputSchema.passthrough(),
@@ -1492,22 +1560,18 @@ function createCodeReviewerWorkerFlow(config) {
           const reviewId = typeof raw.reviewId === "string" && raw.reviewId.trim() !== "" ? raw.reviewId.trim() : task.taskId;
           const aspect = typeof raw.aspect === "string" && raw.aspect.trim() !== "" ? raw.aspect.trim() : "General";
           const existing = await getReviewRecord(ctx, reviewId);
-          const codedHarness = typeof raw.codedHarness === "string" && raw.codedHarness.trim() !== "" ? raw.codedHarness.trim() : existing?.codedHarness ?? null;
-          const workspacePath = typeof raw.workspacePath === "string" && raw.workspacePath.trim() !== "" ? raw.workspacePath.trim() : existing?.workspacePath ?? null;
-          const baseCommit = typeof raw.baseCommit === "string" && raw.baseCommit.trim() !== "" ? raw.baseCommit.trim() : existing?.baseCommit ?? null;
-          const changedFiles = Array.isArray(raw.changedFiles) ? raw.changedFiles.filter((f) => typeof f === "string" && f.trim() !== "") : existing?.changedFiles ?? [];
+          const codedHarness = existing?.codedHarness ?? nonEmpty(raw.codedHarness);
+          const workspacePath = existing?.workspacePath ?? nonEmpty(raw.workspacePath);
+          const baseCommit = existing?.baseCommit ?? nonEmpty(raw.baseCommit);
+          const changedFiles = existing?.changedFiles ?? (Array.isArray(raw.changedFiles) ? raw.changedFiles.filter((f) => typeof f === "string" && f.trim() !== "") : []);
           const inspected = await inspectTaskCodeDiff({
             workspacePath,
             baseCommit,
             codeFileExtensions: config.codeFileExtensions
           });
           const effectiveFiles = inspected.codeFiles.length > 0 ? [...inspected.codeFiles] : changedFiles;
-          const diffText = inspected.diff;
-          const candidates = await selectAlternateHarnesses(
-            installation,
-            codedHarness,
-            config.preferredHarnesses
-          );
+          const folder = workspacePath !== null && existsSync2(workspacePath) ? workspacePath : null;
+          const candidates = folder === null ? [] : selectAlternateHarnesses(Object.keys(inHand.harnesses), codedHarness, config.preferredHarnesses);
           await upsertAspectReport(ctx, reviewId, {
             aspect,
             subTaskId: task.taskId,
@@ -1519,83 +1583,31 @@ function createCodeReviewerWorkerFlow(config) {
             findings: [],
             completedAt: null
           });
-          const prompt = buildAspectPrompt({
-            reviewId,
-            aspect,
-            changedFiles: effectiveFiles,
-            diffText,
-            codedHarness
-          });
-          if (candidates.length > 0) {
-            const candidate = candidates[0];
-            const runState = {
-              reviewId,
-              aspect,
-              subTaskId: task.taskId,
-              codedHarness,
-              workspacePath,
-              baseCommit,
-              changedFiles: effectiveFiles,
-              diffText,
-              candidates,
-              triedIndex: 0,
-              activeChildTaskId: null
-            };
-            await ctx.session.patchState({
-              reviewSessionRole: "aspect",
-              activeReviewId: reviewId,
-              aspectRun: runState,
-              codingRun: { harness: candidate }
-            });
-            return {
-              mode: "harness",
-              candidate,
-              aspect,
-              taskInput: {
-                assignee: CODER_WORKER,
-                title: `${aspect} review (${candidate})`,
-                goal: prompt,
-                session: "new",
-                input: { __codeReview: true }
-              }
-            };
-          }
           await ctx.session.patchState({
             reviewSessionRole: "aspect",
             activeReviewId: reviewId,
-            aspectRun: {
-              reviewId,
-              aspect,
-              subTaskId: task.taskId,
-              codedHarness,
-              workspacePath,
-              baseCommit,
-              changedFiles: effectiveFiles,
-              diffText,
-              candidates: [],
-              triedIndex: 0,
-              activeChildTaskId: null
-            }
+            aspectRun: { reviewId, aspect, subTaskId: task.taskId, workspacePath: folder }
           });
           return {
-            mode: "model",
             reviewId,
             aspect,
             subTaskId: task.taskId,
-            prompt
+            candidates,
+            prompt: buildAspectPrompt({
+              reviewId,
+              aspect,
+              changedFiles: effectiveFiles,
+              diffText: inspected.diff,
+              codedHarness,
+              inFolder: folder !== null
+            })
           };
         }
-      });
-      const aspectWorkRouter = router({
-        name: "code-reviewer-aspect-work-router",
-        inputSchema: aspectPlanSchema,
-        routes: [dispatchHarnessSeq, runFallbackModelSeq],
-        execute: (plan) => plan.mode === "harness" ? dispatchHarnessSeq : runFallbackModelSeq
       });
       const aspectWorkSeq = sequencer({
         name: "code-reviewer-aspect-work",
         inputSchema: taskWorkerInputSchema.passthrough()
-      }).step(prepareAspectWork).step(aspectWorkRouter);
+      }).step(prepareAspectWork).stepAny([...harnessChains, modelChain]);
       const prepareOrchestratorWork = handler4({
         name: "code-reviewer-prepare-orchestrator",
         inputSchema: taskWorkerInputSchema.passthrough(),
@@ -1636,19 +1648,6 @@ ${task.goal}` : task.goal;
       });
       const settledDecisionSchema = z4.discriminatedUnion("action", [
         z4.object({ action: z4.literal("done"), text: z4.string() }),
-        z4.object({
-          action: z4.literal("retry-harness"),
-          candidate: z4.string(),
-          aspect: z4.string(),
-          taskInput: z4.record(z4.unknown())
-        }),
-        z4.object({
-          action: z4.literal("fallback-model"),
-          reviewId: z4.string(),
-          aspect: z4.string(),
-          subTaskId: z4.string(),
-          prompt: z4.string()
-        }),
         z4.object({ action: z4.literal("orchestrate"), message: z4.string() })
       ]);
       const decideSettledTurn = handler4({
@@ -1658,73 +1657,9 @@ ${task.goal}` : task.goal;
         resources: { ...board.resources, ...codeReviewsResources },
         execute: async (input, ctx) => {
           const state = ctx.session.state;
-          if (state.reviewSessionRole === "aspect" && state.aspectRun !== null && state.aspectRun !== void 0) {
-            const run2 = state.aspectRun;
-            const ledger = await conversationLedgerAt(ctx);
-            const child = run2.activeChildTaskId !== null ? ledger?.get(run2.activeChildTaskId) : ledger?.list().sort((a, b) => b.createdAt - a.createdAt)[0];
-            const triedHarness = run2.candidates[run2.triedIndex] ?? null;
-            if (child?.status === "completed") {
-              const rawAnswer = answerTextOf(child.output) ?? "";
-              const parsed = parseAspectReviewOutput(run2.aspect, rawAnswer);
-              const report = {
-                aspect: run2.aspect,
-                subTaskId: run2.subTaskId,
-                status: "completed",
-                reviewerMode: "harness",
-                reviewerHarness: triedHarness,
-                reviewerModel: null,
-                summary: parsed.summary,
-                findings: parsed.findings,
-                completedAt: (/* @__PURE__ */ new Date()).toISOString()
-              };
-              await upsertAspectReport(ctx, run2.reviewId, report);
-              return { action: "done", text: formatAspectReportText(report) };
-            }
-            const nextIndex = run2.triedIndex + 1;
-            if (nextIndex < run2.candidates.length) {
-              const nextCandidate = run2.candidates[nextIndex];
-              const prompt = buildAspectPrompt({
-                reviewId: run2.reviewId,
-                aspect: run2.aspect,
-                changedFiles: run2.changedFiles,
-                diffText: run2.diffText,
-                codedHarness: run2.codedHarness
-              });
-              await ctx.session.patchState({
-                aspectRun: { ...run2, triedIndex: nextIndex, activeChildTaskId: null },
-                codingRun: { harness: nextCandidate }
-              });
-              return {
-                action: "retry-harness",
-                candidate: nextCandidate,
-                aspect: run2.aspect,
-                taskInput: {
-                  assignee: CODER_WORKER,
-                  title: `${run2.aspect} review (${nextCandidate})`,
-                  goal: prompt,
-                  session: "new",
-                  input: { __codeReview: true }
-                }
-              };
-            }
-            return {
-              action: "fallback-model",
-              reviewId: run2.reviewId,
-              aspect: run2.aspect,
-              subTaskId: run2.subTaskId,
-              prompt: buildAspectPrompt({
-                reviewId: run2.reviewId,
-                aspect: run2.aspect,
-                changedFiles: run2.changedFiles,
-                diffText: run2.diffText,
-                codedHarness: run2.codedHarness
-              })
-            };
-          }
           if (state.reviewSessionRole === "orchestrator") {
             const ledger = await conversationLedgerAt(ctx);
-            const allTasks = ledger?.list() ?? [];
-            const stillOpen = allTasks.filter((t) => !isTerminalStatus(t.status));
+            const stillOpen = (ledger?.list() ?? []).filter((t) => !isTerminalStatus(t.status));
             if (stillOpen.length > 0) {
               return {
                 action: "done",
@@ -1744,13 +1679,8 @@ ${task.goal}` : task.goal;
       const settledRouter = router({
         name: "code-reviewer-settled-router",
         inputSchema: settledDecisionSchema,
-        routes: [returnSettledText, dispatchHarnessSeq, runFallbackModelSeq, plannedOrchestrator],
-        execute: (decision) => {
-          if (decision.action === "done") return returnSettledText;
-          if (decision.action === "retry-harness") return dispatchHarnessSeq;
-          if (decision.action === "fallback-model") return runFallbackModelSeq;
-          return plannedOrchestrator;
-        }
+        routes: [returnSettledText, plannedOrchestrator],
+        execute: (decision) => decision.action === "done" ? returnSettledText : plannedOrchestrator
       });
       const settledTurn = sequencer({
         name: "code-reviewer-settled-turn",
@@ -1818,7 +1748,10 @@ var index_default = defineKit({
     const resolved = resolveCodeReviewerConfig(config);
     return {
       [workforce.slots.workerFlows]: {
-        [REVIEW_MANAGER_FLOW]: createReviewManagerWorkerFlow(resolved),
+        [REVIEW_MANAGER_FLOW]: createReviewManagerWorkerFlow(resolved)
+      },
+      // Through the harnesses kit, which hands the flow the app's harnesses to review with.
+      [harnesses.slots.workerFlows]: {
         [CODE_REVIEWER_FLOW]: createCodeReviewerWorkerFlow(resolved)
       },
       [harnesses.slots.hooks.reviewRequested]: [createReviewRequestedHook(resolved)],
