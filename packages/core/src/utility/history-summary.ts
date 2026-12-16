@@ -364,8 +364,8 @@ export function historySummary(options: HistorySummaryOptions) {
           if (window?.startRequestId !== undefined && state.attempts === 0 && !state.foldStepRan) {
             throw new Error(
               `historySummary "${name}": turns have left the history window and no fold has run. ` +
-                `Run its fold step before this generator (\`.tap(${name}.fold)\`, or on workforce's agent option ` +
-                `\`hooks: { answerStarted: [${name}.fold] }\`).`
+                `Wrap this generator in \`${name}.answering(...)\`, or run its fold step before it ` +
+                `(\`.tap(${name}.fold)\`, or on workforce's agent option \`hooks: { answerStarted: [${name}.fold] }\`).`
             );
           }
           return state.summary === null ? null : wrapSummary(state.summary);
