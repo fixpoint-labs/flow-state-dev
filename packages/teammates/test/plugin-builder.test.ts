@@ -241,13 +241,13 @@ async function openHost(options: { folder?: PluginBuilderFolder; on?: boolean; c
   /** The items request `requestId` stored. */
   const items = async (requestId: string): Promise<Item[]> => ((await requests.get(requestId)) as { items?: Item[] } | undefined)?.items ?? [];
   const roster = async () => (await workforce.roster()).map((entry) => ({ id: entry.id, flow: (entry as { flow?: string }).flow }));
-  return { say, items, roster, offered, blocks, writes, results, flowKindOf: async (worker: string) => (await workforce.ensureWorkerSession({ worker })).flowKind };
+  return { say, items, roster, offered, blocks, writes, results, workerFlowOf: async (worker: string) => (await workforce.ensureWorkerSession({ worker })).flowKind };
 }
 
 describe("Plugin Builder on the team", () => {
   it("is on the roster by default, on its own flow, and off it when the setting is off", async () => {
     const on = await openHost({});
-    expect(await on.flowKindOf(PLUGIN_BUILDER_WORKER)).toBe("plugin-builder");
+    expect(await on.workerFlowOf(PLUGIN_BUILDER_WORKER)).toBe("plugin-builder");
     const off = await openHost({ on: false });
     expect((await off.roster()).map((entry) => entry.id)).not.toContain(PLUGIN_BUILDER_WORKER);
   });

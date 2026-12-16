@@ -45,7 +45,7 @@ export const PLUGIN_BUILDER_WORKER = "teammates.plugin-builder";
 export interface PluginBuilderFolder {
   readonly workingRoot: string;
   readonly trusted: boolean;
-  /** The scopes plugins install in: the person's `~/.flow-state/` and the folder's `.flow-state/`. */
+  /** The scopes plugins install in: the user's `~/.flow-state/` and the folder's `.flow-state/`. */
   readonly scopes: readonly PluginScope[];
 }
 
@@ -191,7 +191,7 @@ const LOOK = { icon: z.string().optional(), color: z.string().optional() };
 export function pluginBuilderFlow(options: PluginBuilderFlowOptions) {
   return workerFlow(
     (installation) =>
-      defineAgentWorkerFlow({ installation, kind: PLUGIN_BUILDER_FLOW, model: options.model, maxSteps: 100, settings: LOOK, uses: [options.mixin] }),
+      defineAgentWorkerFlow({ installation, workerFlow: PLUGIN_BUILDER_FLOW, model: options.model, maxSteps: 100, settings: LOOK, uses: [options.mixin] }),
     { showSettings: ["icon", "color", "model"] },
   );
 }
