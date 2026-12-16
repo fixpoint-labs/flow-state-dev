@@ -50,6 +50,9 @@ const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open]))
 /** Each tab's name: its accessible name and tooltip, as the rail shows only its icon. */
 const PANEL_NAMES: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull requests", routines: "Routines" };
 
+/** What each tab's count, beside its name in the header, counts. */
+const PANEL_COUNTED: Record<PanelTab, string> = { tasks: "active", "pull-requests": "open", routines: "scheduled" };
+
 /** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
 const PANEL_ICONS: Record<PanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
 
@@ -285,92 +288,99 @@ export function TeammatePanel({
 
   return (
     <aside aria-label={`${name}'s panel`} data-folded={folded ? "" : undefined} className="flex h-full min-h-0 flex-row border-l border-border bg-inspector">
-      <div role="tabpanel" id="panel-tabpanel" aria-labelledby={`panel-tab-${panelTab}`} hidden={folded} className="min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
-        {panelTab === "tasks" ? (
-          <section aria-label="Tasks" className="flex flex-col gap-3">
-            <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
-            {tasks.length === 0 ? <p className="text-xs text-text-3">{`${name} hasn't started any tasks yet.`}</p> : null}
-            {SECTIONS.map(({ id, label }) => {
-              const all = groups[id];
-              if (all.length === 0) return null;
-              const open = isOpen(id);
-              const showAll = showingAll.has(id);
-              const shown = showAll ? all : all.slice(0, FIRST_SHOWN);
-              return (
-                <PanelSection
-                  key={id}
-                  id={`tasks-section-${id}`}
-                  section={id}
-                  label={label}
-                  marker={id === "waiting" ? <AttentionDot /> : undefined}
-                  count={all.length}
-                  open={open}
-                  onToggle={() => toggleSection(id)}
-                  actions={
-                    id === "failed" ? (
-                      <button
-                        type="button"
-                        aria-label={`Clear failed (${all.length})`}
-                        title="Move these to Done, in this browser. The tasks themselves stay."
-                        onClick={() => clearFailed(all.map(clearMark))}
-                        className="ml-auto text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
-                      >
-                        Clear
-                      </button>
-                    ) : null
-                  }
-                >
-                  <ul id={panelSectionListId(`tasks-section-${id}`)} aria-label={label} className="flex flex-col gap-2">
-                    {shown.map((t) => card(t, id))}
-                  </ul>
-                {all.length > FIRST_SHOWN ? (
-                  <button
-                    type="button"
-                    aria-expanded={showAll}
-                    onClick={() => toggleShowAll(id)}
-                    className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+      <div role="tabpanel" id="panel-tabpanel" aria-labelledby={`panel-tab-${panelTab}`} hidden={folded} className="flex min-w-0 flex-1 flex-col">
+        {/* The open tab's name and count head it, so it is clear which one you are in: the rail shows only icons. */}
+        <header data-panel-header className="flex shrink-0 items-baseline gap-2 border-b border-border px-4 py-3">
+          <h2 className="text-sm font-semibold">{PANEL_NAMES[panelTab]}</h2>
+          <span className="text-xs text-text-3 tabular-nums">{`${panelCounts[panelTab]} ${PANEL_COUNTED[panelTab]}`}</span>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
+          {panelTab === "tasks" ? (
+            <section aria-label="Tasks" className="flex flex-col gap-3">
+              <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
+              {tasks.length === 0 ? <p className="text-xs text-text-3">{`${name} hasn't started any tasks yet.`}</p> : null}
+              {SECTIONS.map(({ id, label }) => {
+                const all = groups[id];
+                if (all.length === 0) return null;
+                const open = isOpen(id);
+                const showAll = showingAll.has(id);
+                const shown = showAll ? all : all.slice(0, FIRST_SHOWN);
+                return (
+                  <PanelSection
+                    key={id}
+                    id={`tasks-section-${id}`}
+                    section={id}
+                    label={label}
+                    marker={id === "waiting" ? <AttentionDot /> : undefined}
+                    count={all.length}
+                    open={open}
+                    onToggle={() => toggleSection(id)}
+                    actions={
+                      id === "failed" ? (
+                        <button
+                          type="button"
+                          aria-label={`Clear failed (${all.length})`}
+                          title="Move these to Done, in this browser. The tasks themselves stay."
+                          onClick={() => clearFailed(all.map(clearMark))}
+                          className="ml-auto text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                        >
+                          Clear
+                        </button>
+                      ) : null
+                    }
                   >
-                    {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
+                    <ul id={panelSectionListId(`tasks-section-${id}`)} aria-label={label} className="flex flex-col gap-2">
+                      {shown.map((t) => card(t, id))}
+                    </ul>
+                  {all.length > FIRST_SHOWN ? (
+                    <button
+                      type="button"
+                      aria-expanded={showAll}
+                      onClick={() => toggleShowAll(id)}
+                      className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                    >
+                      {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
+                    </button>
+                  ) : null}
+                  </PanelSection>
+                );
+              })}
+            </section>
+          ) : null}
+          {panelTab === "routines" ? (
+            <section aria-label="Routines" className="flex flex-col gap-3">
+              {routines.length > 0 ? (
+                <ul aria-label={`${name}'s routines`} className="flex flex-col gap-2">
+                  {routines.map((r) => (
+                    <li key={r.id} data-routine={r.id} className="flex flex-col gap-1 rounded-lg border border-border bg-card px-3 py-2.5 text-xs">
+                      <span className="flex items-center gap-2 font-medium">
+                        <ClockIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
+                        <span className="min-w-0 truncate">{r.name}</span>
+                        {r.paused ? <span className="ml-auto rounded-sm bg-muted px-1.5 text-text-3">Paused</span> : null}
+                      </span>
+                      <span className="text-text-2">{routineWhen(r)}</span>
+                      {r.description === undefined ? null : <span className="line-clamp-2 text-text-3">{r.description}</span>}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border-strong p-3">
+                <p className="flex items-start gap-2.5 text-xs text-text-2">
+                  <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-text-3">
+                    <ClockIcon className="size-3.5" />
+                  </span>
+                  Schedule a routine for {name}.
+                </p>
+                {onNewRoutine === undefined ? null : (
+                  <button type="button" onClick={onNewRoutine} aria-label="New routine" className="rounded-md border border-border-strong px-3 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+                    + New routine
                   </button>
-                ) : null}
-                </PanelSection>
-              );
-            })}
-          </section>
-        ) : null}
-        {panelTab === "routines" ? (
-          <section aria-label="Routines" className="flex flex-col gap-3">
-            {routines.length > 0 ? (
-              <ul aria-label={`${name}'s routines`} className="flex flex-col gap-2">
-                {routines.map((r) => (
-                  <li key={r.id} data-routine={r.id} className="flex flex-col gap-1 rounded-lg border border-border bg-card px-3 py-2.5 text-xs">
-                    <span className="flex items-center gap-2 font-medium">
-                      <ClockIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
-                      <span className="min-w-0 truncate">{r.name}</span>
-                      {r.paused ? <span className="ml-auto rounded-sm bg-muted px-1.5 text-text-3">Paused</span> : null}
-                    </span>
-                    <span className="text-text-2">{routineWhen(r)}</span>
-                    {r.description === undefined ? null : <span className="line-clamp-2 text-text-3">{r.description}</span>}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border-strong p-3">
-              <p className="flex items-start gap-2.5 text-xs text-text-2">
-                <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-text-3">
-                  <ClockIcon className="size-3.5" />
-                </span>
-                Schedule a routine for {name}.
-              </p>
-              {onNewRoutine === undefined ? null : (
-                <button type="button" onClick={onNewRoutine} aria-label="New routine" className="rounded-md border border-border-strong px-3 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
-                  + New routine
-                </button>
-              )}
-            </div>
-          </section>
-        ) : null}
-        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
+                )}
+              </div>
+            </section>
+          ) : null}
+          {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
+        </div>
       </div>
       <div role="tablist" aria-label="Panel" aria-orientation="vertical" className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
         {visibleTabs.map((id) => {

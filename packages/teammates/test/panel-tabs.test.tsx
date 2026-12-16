@@ -72,6 +72,17 @@ const shown = (tab: HTMLElement) => tab.getAttribute("aria-label");
 const waitingPill = (tab: HTMLElement) => tab.querySelector<HTMLElement>("[data-attention]");
 
 describe("a teammate's panel tabs", () => {
+  it("heads the open tab with its name and count, so the panel says which tab it is on though the rail shows only icons", async () => {
+    renderPanel();
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
+    const header = () => within(screen.getByRole("tabpanel"));
+    expect(header().getByRole("heading", { level: 2 }).textContent).toBe("Tasks");
+    expect(screen.getByRole("tabpanel").querySelector("[data-panel-header]")?.textContent).toBe("Tasks2 active");
+    fireEvent.click(top("Pull requests"));
+    expect(header().getByRole("heading", { level: 2 }).textContent).toBe("Pull requests");
+    expect(screen.getByRole("tabpanel").querySelector("[data-panel-header]")?.textContent).toBe("Pull requests2 open");
+  });
+
   it("draws Tasks, PRs and Routines in that order, each with its count (PRs counts the open ones), Tasks selected first", async () => {
     renderPanel();
     await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
