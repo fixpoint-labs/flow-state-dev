@@ -15,11 +15,12 @@ import { FlowError, type FlowErrorOptions } from "./flow-error";
  * What providers say when a prompt is past the model's window (OpenAI,
  * Anthropic, Gemini, xAI, Mistral, Groq, Bedrock spellings). A limit on the
  * output tokens a request asks for ("maximum allowed number of output
- * tokens") is a setting error, not an overflow, so it is left out: folding
- * history would not fix it.
+ * tokens", "the maximum tokens allowed") is a setting error, not an
+ * overflow, and "too many tokens" is also how Bedrock words a rate limit, so
+ * both are left out: folding history would fix neither.
  */
 export const CONTEXT_LENGTH_PATTERN =
-  /context length|context_length|context window|maximum context|maximum prompt length|maximum (?:number of )?tokens|too many tokens|(?:prompt|input) is too long|reduce the (?:length|number of|prompt)/i;
+  /context length|context_length|context window|maximum context|maximum prompt length|exceeds the maximum number of tokens|(?:prompt|input) is too long|reduce the (?:length|number of|prompt)/i;
 
 /**
  * Error for prompts that exceed the model's context window. Not retryable:
@@ -50,9 +51,12 @@ export type ContextLengthErrorOptions = Omit<FlowErrorOptions, "code" | "retryab
 /**
  * `error` as a {@link ContextLengthError} when it says the prompt passed the
  * model's window, else `undefined`. One already of the class is returned as
- * is. A fallback list that failed on every model (an `AggregateError` of
- * the per-model errors) is one only when every model's error is: a list
- * where another model failed for another reason is not an overflow.
+ * is. One that carries an HTTP status is one only on a 400 or a 413, the
+ * statuses a provider refuses an oversized request with: a 429 that says
+ * "too many tokens" is a rate limit. A fallback list that failed on every
+ * model (an `AggregateError` of the per-model errors) is one only when every
+ * model's error is: a list where another model failed for another reason is
+ * not an overflow.
  */
 export function contextLengthErrorFrom(
   error: unknown,
@@ -60,6 +64,8 @@ export function contextLengthErrorFrom(
 ): ContextLengthError | undefined {
   if (error instanceof ContextLengthError) return error;
   if (!(error instanceof Error)) return undefined;
+  const statusCode = (error as { statusCode?: unknown }).statusCode;
+  if (typeof statusCode === "number" && statusCode !== 400 && statusCode !== 413) return undefined;
   const message = stripAnsi(error.message);
   if (error instanceof AggregateError) {
     const causes = error.errors as unknown[];

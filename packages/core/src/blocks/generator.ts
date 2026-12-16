@@ -870,11 +870,16 @@ function compileToolsWithExecute(
   generatorBlockName: string,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
-  progress?: { pastFirstCall: boolean },
+  progress?: ModelCallProgress,
 ): GeneratorModelTool[] {
   const statusGuard = { active: 0, saved: "" };
   return tools.map((tool) => {
     const modelOutputMapper = asRuntime(tool)._modelOutputMapper;
+    const execute = buildToolExecutor(
+      tool,
+      { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress },
+      ctx,
+    );
     return {
       name: tool.name,
       description: tool.description,
@@ -885,11 +890,14 @@ function compileToolsWithExecute(
               modelOutputMapper(output as never, ctx),
           }
         : {}),
-      execute: buildToolExecutor(
-        tool,
-        { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress },
-        ctx,
-      ),
+      execute: async (args, options) => {
+        try {
+          return await execute(args, options);
+        } catch (err) {
+          if (typeof err === "object" && err !== null) progress?.toolErrors?.add(err);
+          throw err;
+        }
+      },
     };
   });
 }
@@ -1227,19 +1235,23 @@ function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: strin
   // A prompt past the model's window is raised here as its class, so a flow
   // can rescue it (FIX-2174), saying whether this generator had got past its
   // first model call. One a nested generator raised inside a tool is past it.
+  // Any other error a tool threw is the tool's, whatever it says.
   const firstModelCall = !progress.pastFirstCall;
   if (err instanceof ContextLengthError) {
     throw err.firstModelCall === firstModelCall ? err : new ContextLengthError(err.message, { cause: err, firstModelCall });
   }
+  if (progress.toolErrors?.has(err as object) === true) throw err;
   throw contextLengthErrorFrom(err, { firstModelCall }) ?? err;
 }
 
 /**
  * Whether a generator's run has got past its first model call: a step came
  * back, a chunk streamed or a tool ran. An overflow before that repeats
- * nothing when answered again; one after it would.
+ * nothing when answered again; one after it would. `toolErrors` holds what
+ * its tools threw on the SDK-owned loop, where a tool's error can come out
+ * of the model call: those are not the model's.
  */
-type ModelCallProgress = { pastFirstCall: boolean };
+type ModelCallProgress = { pastFirstCall: boolean; toolErrors?: WeakSet<object> };
 
 // ---------------------------------------------------------------------------
 // Framework-owned step loop (FIX-814 PR2)
@@ -3216,7 +3228,7 @@ export function generator<
       // compiled), so streaming/emission decisions are unaffected.
       // Marked once a step comes back, a chunk streams or a tool runs, so an
       // overflow says whether answering again would repeat anything.
-      const progress: ModelCallProgress = { pastFirstCall: false };
+      const progress: ModelCallProgress = { pastFirstCall: false, toolErrors: new WeakSet() };
       const compileLegacyTools = (): GeneratorModelTool[] =>
         toolBlocks.length > 0
           ? (runTools

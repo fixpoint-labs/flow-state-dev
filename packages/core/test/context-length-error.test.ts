@@ -25,6 +25,8 @@ describe("ContextLengthError", () => {
     "This model's maximum prompt length is 131072 but the request contains 200000 tokens.",
     "context_length_exceeded",
     "Input is too long for requested model.",
+    "Prompt contains 40000 tokens and 0 draft tokens, too large for model with 32768 maximum context length",
+    "Please reduce the length of the messages or completion.",
   ])("reads a provider's overflow message as a context-length error: %s", (message) => {
     const error = contextLengthErrorFrom(new Error(message));
     expect(error).toBeInstanceOf(ContextLengthError);
@@ -37,6 +39,21 @@ describe("ContextLengthError", () => {
     );
     expect(contextLengthErrorFrom(outputLimit)).toBeUndefined();
     expect(contextLengthErrorFrom(new Error("boom"))).toBeUndefined();
+  });
+
+  it.each([
+    // Bedrock's throttling text, as a retry wrapper that dropped the 429 reports it.
+    "Failed after 3 attempts. Last error: Too many tokens, please wait before trying again.",
+    "max_tokens: requested 200000 exceeds the maximum tokens allowed for this model",
+  ])("does not read a rate limit or an output-token setting as an overflow: %s", (message) => {
+    expect(contextLengthErrorFrom(new Error(message))).toBeUndefined();
+  });
+
+  it("reads an overflow only off a request the provider refused as too large (400 or 413), never a rate limit", () => {
+    const withStatus = (message: string, statusCode: number) => Object.assign(new Error(message), { statusCode });
+    expect(contextLengthErrorFrom(withStatus("Too many tokens, please wait before trying again.", 429))).toBeUndefined();
+    expect(contextLengthErrorFrom(withStatus("prompt is too long: 205000 tokens > 200000 maximum", 400))).toBeInstanceOf(ContextLengthError);
+    expect(contextLengthErrorFrom(withStatus("Input is too long for requested model.", 413))).toBeInstanceOf(ContextLengthError);
   });
 
   it("reads a fallback list whose every model overflowed as an overflow, and one where another failed as not", () => {

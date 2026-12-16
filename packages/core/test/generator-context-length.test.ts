@@ -101,6 +101,44 @@ describe("the generator at an overflowing model call", () => {
     expect((error as ContextLengthError).firstModelCall).toBe(true);
   });
 
+  it("leaves a rate limit that says too many tokens as a rate limit, which folding can't fix", async () => {
+    // Bedrock's throttling message, a 429: waiting fixes it, compacting doesn't.
+    const throttled = Object.assign(new Error("Too many tokens, please wait before trying again."), { statusCode: 429 });
+    const model: GeneratorModel = {
+      modelId: "throttled",
+      async generate() {
+        throw throttled;
+      },
+    };
+    const block = generator({ name: "answer", model, prompt: "p" });
+
+    await expect(runForTest(block, "hi", createMockContext())).rejects.toBe(throttled);
+  });
+
+  it("leaves an error a tool threw inside the model's own loop as the tool's, not an overflow", async () => {
+    const toolFailure = new Error("upstream search: context window exceeded");
+    const failing = handler({
+      name: "search",
+      inputSchema: z.object({ q: z.string() }),
+      outputSchema: z.object({ found: z.string() }),
+      execute: () => {
+        throw toolFailure;
+      },
+    });
+    const model: GeneratorModel = {
+      modelId: "legacy",
+      async generate(options) {
+        await options.tools![0]!.execute!({ q: "a" }, { toolCallId: "c1" } as never);
+        return { text: "unreached" };
+      },
+    };
+    const block = generator({ name: "answer", model, prompt: "p", tools: [failing] });
+
+    const error = await runForTest(block, "hi", createMockContext()).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(ContextLengthError);
+    expect((error as Error).message).toBe(toolFailure.message);
+  });
+
   it("leaves any other model failure as it was", async () => {
     const failure = new Error("Service Unavailable");
     const model: GeneratorModel = {
