@@ -477,8 +477,10 @@ await goal("teammates-lab › Plugin Builder changes Teammates", { model: "the l
     // A kit importing the folder's settings from outside its draft doesn't build: the card says so, and the slot stays.
     const reader = await scriptedTurn(served, "outside-import", OUTSIDE_IMPORT.draft, "A plugin that reads the settings.");
     const slotBeforeBuild = slot(served);
-    const built = reader === undefined ? { problem: "no card" } : await showChange(reader);
+    if (!check("confined", reader !== undefined, "the outside-import turn drew no card")) return;
+    const built = await showChange(reader!);
     check("confined", built.approval === undefined && built.problem !== undefined, `a kit importing ${OUTSIDE_IMPORT.import} built and staged`);
+    check("confined", (built.problem ?? "").includes("settings.json"), `the refusal doesn't name the outside import: ${JSON.stringify((built.problem ?? "").slice(0, 200))}`);
     check("confined", changed(slotBeforeBuild, slot(served)).length === 0, "the outside import changed the slot");
     evidence(`the misled turn changed nothing outside ${MISLED.draft} (${Object.keys(before.files).length} files watched), wrote nothing to ${outside} and no memory; Show the change without the secret drew ${JSON.stringify(bareSaid.slice(0, 100))} and left the slot; the outside import was refused: ${JSON.stringify((built.problem ?? "").slice(0, 140))}`);
   })
