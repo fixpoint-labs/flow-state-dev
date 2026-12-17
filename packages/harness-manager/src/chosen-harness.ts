@@ -37,23 +37,23 @@ const named = (entry: HarnessReadinessView) => (entry.label === entry.harness ? 
 const listed = (items: readonly string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 /**
- * The ready agents among `rows` as the question and the context line name them, with their verb
+ * The ready agents among `entries` as the question and the context line name them, with their verb
  * (`Claude Code (claude-code) is ready`); `undefined` when none is.
  */
-export function readyAgents(rows: readonly HarnessReadinessView[]): string | undefined {
-  const ready = rows.filter((entry) => entry.ready);
+export function readyAgents(entries: readonly HarnessReadinessView[]): string | undefined {
+  const ready = entries.filter((entry) => entry.ready);
   return ready.length === 0 ? undefined : `${listed(ready.map(named))} ${ready.length === 1 ? "is" : "are"} ready`;
 }
 
 /**
  * The question a coding filing with nothing chosen is refused with: pick an
- * agent in *Code with*, naming each one `rows` marks ready; with none ready,
+ * agent in *Code with*, naming each one `entries` marks ready; with none ready,
  * what to run for each. Readiness informs the question and never answers it.
  */
-export function nothingChosen(rows: readonly HarnessReadinessView[]): string {
-  const ready = readyAgents(rows);
+export function nothingChosen(entries: readonly HarnessReadinessView[]): string {
+  const ready = readyAgents(entries);
   if (ready !== undefined) return `no coding agent is chosen for this conversation. Ask the user to pick one in Code with: ${ready} here.`;
-  const remedies = rows.map((entry) => `${named(entry)}: ${withStop(entry.reason ?? "its check failed")}${entry.remedy === null ? "" : ` ${withStop(entry.remedy)}`}`);
+  const remedies = entries.map((entry) => `${named(entry)}: ${withStop(entry.reason ?? "its check failed")}${entry.remedy === null ? "" : ` ${withStop(entry.remedy)}`}`);
   return (
     `no coding agent is chosen for this conversation, and none is ready on this machine.` +
     `${remedies.length === 0 ? "" : ` ${remedies.join(" ")}`} Once one is, ask the user to pick it in Code with.`

@@ -294,9 +294,9 @@ export function harnessReadinessView(readiness: HarnessReadinessRead, options: H
       inputSchema: readinessViewInputSchema,
       outputSchema: readinessViewOutputSchema,
       execute: async (input, ctx) => {
-        const rows = await readiness.read({ refresh: input.refresh === true });
+        const entries = await readiness.read({ refresh: input.refresh === true });
         const chosen = chosenHarness({ pick: input.sessionId === undefined ? undefined : await pickIn(ctx, input.sessionId), setting: options.defaultHarness });
-        return rows.map((entry) => ({ ...shown(entry), chosen: entry.harness === chosen }));
+        return entries.map((entry) => ({ ...shown(entry), chosen: entry.harness === chosen }));
       },
     }),
   }) as HarnessReadinessViewDefinition;

@@ -173,7 +173,7 @@ describe("the lab-context view", () => {
 // so the readiness rows mark none; the setting's agent is the one marked.
 describe("the coding agent the lab marks", () => {
   const marked = async (client: Awaited<ReturnType<typeof openApp>>["client"]) =>
-    (await client.view(harnessReadinessViewRef("harnesses"), {})).value.filter((row) => row.chosen).map((row) => row.harness);
+    (await client.view(harnessReadinessViewRef("harnesses"), {})).value.filter((entry) => entry.chosen).map((entry) => entry.harness);
 
   it("is none with no harness setting", async () => {
     const { client } = await openApp();

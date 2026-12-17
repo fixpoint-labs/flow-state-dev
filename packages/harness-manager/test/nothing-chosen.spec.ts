@@ -183,7 +183,7 @@ describe("a coding filing once an agent is chosen", () => {
 });
 
 describe("the readiness view's mark", () => {
-  const marked = (rows: { harness: string; chosen: boolean }[]) => rows.filter((row) => row.chosen).map((row) => row.harness);
+  const marked = (entries: { harness: string; chosen: boolean }[]) => entries.filter((entry) => entry.chosen).map((entry) => entry.harness);
 
   it("marks no agent while nothing is chosen, then the conversation's pick, the agent its filing froze", async () => {
     const app = await boot(["claude-code"]);
