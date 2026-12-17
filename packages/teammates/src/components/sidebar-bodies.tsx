@@ -1,7 +1,7 @@
 /**
- * The built-in sidebar tabs' bodies, which the page supplies to its fills as the host library
+ * The default sidebar's built-in sections' bodies, which the page supplies to its fills as the host library
  * `@flow-state-dev/teammates/sidebar` (`main.tsx`). The `teammatesSidebar` kit's fills
- * (`src/sidebar-fills/`) re-export them, so each built-in tab is built, listed and drawn as a plugin's
+ * (`src/sidebar-fills/`) re-export them, so each built-in section is built, listed and drawn as a plugin's
  * is, while reading the one sidebar the page draws: what {@link SidebarBodiesContext} holds,
  * provided by the sidebar (`WorkersList`).
  */
@@ -23,14 +23,14 @@ export interface SidebarBodies {
 /** The sidebar the built-in bodies draw from; none outside it. */
 export const SidebarBodiesContext = createContext<SidebarBodies | undefined>(undefined);
 
-/** The `workers` tab: the team list. */
-export function WorkersTab(): ReactNode {
+/** The `workers` section: the team list. */
+export function WorkersSection(): ReactNode {
   const sidebar = useContext(SidebarBodiesContext);
   return sidebar === undefined ? null : sidebar.drawTeammates(sidebar.teamName, sidebar.team);
 }
 
-/** The `contributors` tab: the teammates that hand no work on. */
-export function ContributorsTab(): ReactNode {
+/** The `contributors` section: the teammates that hand no work on. */
+export function ContributorsSection(): ReactNode {
   const sidebar = useContext(SidebarBodiesContext);
-  return sidebar === undefined ? null : sidebar.drawTeammates("Contributors", sidebar.delegates);
+  return sidebar === undefined ? null : sidebar.drawTeammates("Experts", sidebar.delegates);
 }
