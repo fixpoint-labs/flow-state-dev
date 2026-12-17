@@ -107,6 +107,15 @@ export const SET_WORK_PROJECT_ACTION = "setWorkProject";
  */
 export const SET_SESSION_FIELDS_ACTION = "setSessionFields";
 
+// FIX-2174 D3.
+/**
+ * The action that compacts the conversation it runs in: every settled turn is
+ * folded into the worker's history summary, with optional `instructions` for
+ * what the summary keeps. Stored items are never deleted. The agent and
+ * coordinator flows declare it; it runs once the turn in flight ends.
+ */
+export const COMPACT_ACTION = "compact";
+
 // FIX-1793 S6.
 /**
  * The session-state field that names the workstream a task session works

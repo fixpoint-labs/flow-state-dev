@@ -1,5 +1,5 @@
 /**
- * Sidebar tab item (`teammates.slots.tabItems` → `decisions/ledger`).
+ * Sidebar section item (`teammates.slots.sectionItems` → `decisions/ledger`).
  * Opens the full `decision-log/ledger` sheet.
  */
 import "./decision-log.css";
