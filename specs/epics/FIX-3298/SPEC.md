@@ -121,7 +121,8 @@ the picture. FIX-3309, in FIX-3307, consumes FIX-3300's ask ([seams](DECISIONS.m
   task that isn't moving.
 - **The task session**: one per task and worker (`taskSessionKey`, `workforce/src/conversation-board/board.ts:484`).
 - **The derived worker session id** (`workers/derive-session-id.ts`). The DM session is one more
-  of its criteria, the asking worker.
+  of its criteria, the asking worker, the same key FIX-3168's and FIX-3311's sessions use. The
+  worker sessions view's list of a person's conversations leaves it out ([D3](DECISIONS.md#d3)).
 - **`ctx.suspendForUser`**, the engine's stop for a person, which every ask rides.
 
 ## What's already here, and the debt

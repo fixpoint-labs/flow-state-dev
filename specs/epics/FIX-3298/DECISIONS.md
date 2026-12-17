@@ -85,12 +85,24 @@ session id is per user, organisation, flow and criteria (`workers/derive-session
 criteria already name the conversation a delegate session serves. FIX-3300 adds the asking worker
 as one more criterion: one DM session, wherever the asker works from, with no stored map.
 
-This answers FIX-3311's question for its side: a reply between members can be scoped to a
-workgroup session, which plugs in as an `into` target. FIX-3311 stays FIX-3307's to scope.
+**One way to key a teammate's other sessions.** The DM session is not a second scheme beside
+FIX-3168's several sessions per teammate or FIX-3311's workgroup sessions. All three are worker
+sessions keyed and found by their criteria (`WorkerSessionCriteria`): the DM session by the asker,
+a workgroup session by one more key of FIX-3311's, and the extra conversations FIX-3168 lets a
+person switch between by the worker alone. The worker sessions view already lists a person's
+conversations with a worker (`workerConversations`, FIX-2725), and leaves out any session that
+carries another key, as it leaves out task, delegate and lead sessions today. So a DM session
+stays out of the list where FIX-3168 shows a teammate's sessions: the person doesn't converse
+there; it holds the pair's exchanges.
+
+The `into` target leaves FIX-3311's question answerable: a reply between members could be scoped to
+a workgroup session that way. FIX-3311 answers it, and stays FIX-3307's to scope.
 
 **What would change my mind:** FIX-3300's spec finds that one tool can't cover a person and an
 agent, or the no-task form, without a third answer route beside the two `main` has. Then it is an
-Open item for the owner, never decided away by dropping a form.
+Open item for the owner, never decided away by dropping a form. Or FIX-3168's design keys teammate
+sessions some other way than their criteria; then the DM session moves to that key, so a
+teammate's sessions keep one.
 
 ![D3 trade-off: one blocking ask to a person or an agent, owned by FIX-3300, chosen, beside each epic asking its own way and an ask into a long or a fresh session; decided by who calls it and what the answer needs, a workstream with no task and a teammate with shared history; the price is a cross-epic contract, a DM session per pair, and a wider Ask entry](figures/d3-one-ask.svg)
 
@@ -106,7 +118,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
 | ER-1 | **Three verbs, one meaning each.** `tell` lets another session know and wants no reply. A task is work with a result, and nobody blocks on it. `ask` blocks for an answer. Between workers, a tell or an ask lands in the pair's DM session or a session named with `into`, never either top-level long session and never a fresh one. Anything a teammate or a delegate can do is a task for them. The person is asked only what no teammate or tool can answer | FIX-3299 · FIX-3300 uses · FIX-3317 checks | The closure, leg a |
-| ER-2 | **One `ask`, to a person or an agent.** To a person, `kind` is one of `question`, `confirm`, `approval`, `review`: on a task it holds the task and resumes it on the answer; with no task it suspends the turn and the answer returns there; at filing it holds the new task. To an agent, it goes to the pair's DM session, one per asker, target and user on the derived worker session id, or `into` a session the asker can reach; it blocks the same way, and the answering turn gets no tool that files, delegates or asks. Every ask has a time limit, and an ask from an answering turn is refused by name. One tool, and one Inbox item per ask to a person; no third answer route beside the holds' two sources, and no second question field. FIX-3309 uses the person's form ([D3](#d3)) | FIX-3300 · FIX-3317 checks | FIX-3300's spec review; the closure, legs a and b |
+| ER-2 | **One `ask`, to a person or an agent.** To a person, `kind` is one of `question`, `confirm`, `approval`, `review`: on a task it holds the task and resumes it on the answer; with no task it suspends the turn and the answer returns there; at filing it holds the new task. To an agent, it goes to the pair's DM session, one per asker, target and user, keyed by the asker as one more worker-session criterion on the derived id, or `into` a session the asker can reach; it blocks the same way, and the answering turn gets no tool that files, delegates or asks. Every ask has a time limit, and an ask from an answering turn is refused by name. One tool, and one Inbox item per ask to a person; no third answer route beside the holds' two sources, and no second question field. FIX-3309 uses the person's form ([D3](#d3)) | FIX-3300 · FIX-3317 checks | FIX-3300's spec review; the closure, legs a and b |
 | ER-3 | **One way to say "not moving":** status `waiting`, with `holds` saying why. Each hold names what releases it, open children included. The `held` status and `keptOpenBy` go; `getTask`'s `wait` slot stays. A release follows the filing rule for its assignee | FIX-3301 · FIX-3300, FIX-3302 use | FIX-3300's and FIX-3302's spec review |
 | ER-4 | **One status vocabulary:** the stored status is what an app shows. It takes the words the Inbox view shows today (`inbox/task-view.ts:28`), without `held`. No app or view keeps a mapping | FIX-3301 · FIX-3317 checks | FIX-3301's PR |
 | ER-5 | **One link to a parent:** `parent`, read as a tree with `listTasks({ under })`. A worker's own step is a task for `"me"` on the same board, so it may depend on a delegate's task. A parent ends after its children. Depth and breadth limits stay where FIX-2947 puts them, on the row | FIX-3302 · FIX-3306 uses | FIX-3306's spec review |
@@ -121,7 +133,8 @@ re-decide it; a *checks* cell is where the closure proves it.
 | The ask tools' text and refusal | FIX-3299 and FIX-3300 | 3299 lands on today's tools first, with `tell` and no reply; until 3300 lands, a quick fact is a task. 3300 keeps its goal check green on `ask` |
 | The one ask, across epics | FIX-3300 and FIX-3309 (FIX-3307) | 3300 owns it (ER-2). 3309 uses what is on `main` when it lands; whichever merges second renames its call. FIX-3307's ER-4 is being amended on #6614 to name FIX-3300 |
 | Tell's landing | FIX-3299 and FIX-3300 | 3299 renames `sendMessage` to `tell` and removes the reply, where messages land today. 3300 opens the DM session and moves tell's landing there with the ask's |
-| Workgroup sessions | FIX-3300 and FIX-3311 (FIX-3307) | 3300 owns the DM default and the `into` parameter. 3311 owns workgroup and topic sessions, and plugs in as an `into` target. Its question, "can a reply between members be scoped to a workgroup session?", is answered yes by this design |
+| Workgroup sessions | FIX-3300 and FIX-3311 (FIX-3307) | 3300 owns the DM default and the `into` parameter. 3311 owns workgroup and topic sessions, and plugs in as an `into` target. That leaves its question, "can a reply between members be scoped to a workgroup session?", answerable; FIX-3311 answers it |
+| Sessions beyond a teammate's long one | FIX-3300, FIX-3168 and FIX-3311 (FIX-3307) | One way to key and find them: the worker-session criteria on `main` (`WorkerSessionCriteria`, the derived id). 3300 adds the asker for the DM session; 3311 keys a workgroup session as one more criterion; 3168's extra conversations carry the worker alone, which the worker sessions view lists (`workerConversations`). That list leaves out a session carrying any other key, so the DM session never shows where 3168 lists a teammate's sessions. None waits on another. #6614 names the same owner |
 | An ask to an agent, from a workstream | FIX-3300 and FIX-3309 (FIX-3307 ER-4) | ER-4 covers the person's form and is unchanged. A workstream asks an agent through ER-2's agent form, the same call; whether it does is FIX-3309's call, not a second ask |
 | The demo's quick ask | FIX-3299, FIX-3300 and FIX-3259 (#6556) | 3259's demo shows the chief of staff messaging researcher for facts. Whichever merges second moves it to a task, and to an ask once 3300 lands |
 | A task's holds | FIX-3301 and FIX-3300 | 3301 owns the list's kinds and the status; 3300 writes its holds through them |
@@ -143,7 +156,8 @@ Seeds, not rules. Each binds one child.
 - **FIX-3300** · Settle the filing field's name with the *Ask* entry's `ask-mark` sweep; its
   `ask-symbol` sweep refuses `askAgent`, so the agent form is the same `ask` with a target. `kind:
   "input"`'s no-task behaviour becomes `question`. Say whether the holds' two sources stay two.
-  For the agent form: the DM session's criterion on `WorkerSessionCriteria`; the `into` check,
+  For the agent form: the DM session's criterion on `WorkerSessionCriteria`, listed in
+  `CRITERIA_STATE_KEYS` so `workerConversations` leaves the DM session out of a person's list; the `into` check,
   which today's `{ session }` target (`messages/message-target.ts`) already makes on the session's
   own record (BP-031); the hold an ask to an agent writes (an `external` hold released by the
   answer's delivery, `due` for the limit); and which tools a DM-session turn on a tell keeps.
@@ -182,6 +196,10 @@ Seeds, not rules. Each binds one child.
   session, or `into` a topic session; never a fresh one, which is task territory. This replaced a
   first fold that sent an agent's ask into a short session of its own. Keyed by the derived worker
   session id, not keyed dispatch, so the pair keeps one history ([D3](#d3)).
+- **One way to key a teammate's other sessions (architect review, round 1).** The DM session,
+  FIX-3168's extra conversations and FIX-3311's workgroup sessions all key on the worker-session
+  criteria; the conversation list leaves the DM session out. FIX-3311's question is left to
+  FIX-3311, no longer answered here. Folded into [D3](#d3), ER-2 and the seams.
 
 ## What the end-state POC showed
 
