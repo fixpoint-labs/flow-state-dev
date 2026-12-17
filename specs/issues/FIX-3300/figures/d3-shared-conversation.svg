@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D3, what happens to a pair&#x27;s DM session over time. Chosen: keep it, with the history window and summary fold every worker session has. Instead of: expiring it, or rolling it over after a set age. It comes down to whether the pair keeps its history, the owner&#x27;s reason for the DM session: kept, where expiry throws it away. The price: one more session per pair that grows. What a turn reads is a tie, bounded by the window either way. Locks in: one DM session per asking worker, target and user, retained like every worker session. Flips if folds lose what a pair needs, or the size costs the store."
+<svg viewBox="0 0 940 418" role="img" aria-label="D3, where two workers&#x27; exchanges live. Chosen: one shared conversation per pair, a user-scoped record of attributed messages that each worker reads from its own side. Instead of: a session per asking worker and target. It comes down to the two directions: a session per asker splits them into two half-duplex histories, where one record holds both. Workgroups use the same record with more parties. The price: a turn&#x27;s history is read from the record, a second read path beside a session&#x27;s own items. Locks in: one shared conversation per pair or group and user, and each worker&#x27;s own session stays private. Flips if no answer reads an earlier exchange."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -39,67 +39,67 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
-    <text class="t-q" x="32" y="52">What happens to a pair&#x27;s DM session over time?</text>
+    <text class="t-q" x="32" y="52">Where do two workers&#x27; exchanges live?</text>
   </g>
 
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Keep it, folded like any session</text>
+    <text class="t-h c-code" x="228" y="112">One shared conversation</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Expire it, or roll it over</text>
+    <text class="t-h c-lost" x="592" y="112">A session per asker and target</text>
   </g>
 
   <g id="row-decides">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">THE PAIR&#x27;S</text>
-    <text class="t-lbl" x="32" y="169">HISTORY</text>
+    <text class="t-lbl" x="32" y="156">BOTH</text>
+    <text class="t-lbl" x="32" y="169">DIRECTIONS</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Kept, and folded</text>
-    <text class="t-s" x="248" y="179">the reason the DM session exists</text>
+    <text class="t-b" x="248" y="161">One history</text>
+    <text class="t-s" x="248" y="179">A to B and B to A, read by both</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Thrown away</text>
-    <text class="t-s" x="612" y="179">each expiry starts the pair blank</text>
+    <text class="t-b" x="612" y="161">Two half-duplex sessions</text>
+    <text class="t-s" x="612" y="179">neither sees the other&#x27;s side</text>
   </g>
 
   <g id="row-1">
-    <text class="t-lbl" x="32" y="226">STORAGE</text>
-    <text class="mark minus" x="228" y="228">−</text>
-    <text class="t-b" x="248" y="227">Grows, one session per pair</text>
-    <text class="t-s" x="248" y="245">nothing prunes it</text>
-    <text class="mark plus" x="592" y="228">+</text>
-    <text class="t-b" x="612" y="227">Bounded</text>
-    <text class="t-s" x="612" y="245">by the expiry age</text>
+    <text class="t-lbl" x="32" y="226">WORKGROUPS</text>
+    <text class="mark plus" x="228" y="228">+</text>
+    <text class="t-b" x="248" y="227">The same record</text>
+    <text class="t-s" x="248" y="245">with N parties</text>
+    <text class="mark minus" x="592" y="228">−</text>
+    <text class="t-b" x="612" y="227">A second scheme</text>
+    <text class="t-s" x="612" y="245">the DM session thrown away</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
 
   <g id="row-2">
-    <text class="t-lbl" x="32" y="284">WHAT A TURN</text>
-    <text class="t-lbl" x="32" y="297">READS</text>
-    <text class="mark tie" x="228" y="286">=</text>
-    <text class="t-b" x="248" y="285">The history window</text>
-    <text class="t-s" x="248" y="303">and the summary fold</text>
-    <text class="mark tie" x="592" y="286">=</text>
-    <text class="t-b" x="612" y="285">The same window</text>
-    <text class="t-s" x="612" y="303">over a shorter history</text>
+    <text class="t-lbl" x="32" y="284">A TURN&#x27;S</text>
+    <text class="t-lbl" x="32" y="297">HISTORY</text>
+    <text class="mark minus" x="228" y="286">−</text>
+    <text class="t-b" x="248" y="285">Read from the record</text>
+    <text class="t-s" x="248" y="303">by perspective, a new read path</text>
+    <text class="mark plus" x="592" y="286">+</text>
+    <text class="t-b" x="612" y="285">The session&#x27;s own items</text>
+    <text class="t-s" x="612" y="303">as every turn today</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
 
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">One DM session per worker pair and user</text>
-    <text class="t-s" x="32" y="387">kept as long as the user&#x27;s sessions are</text>
+    <text class="t-b" x="32" y="369">One per pair or group, per user</text>
+    <text class="t-s" x="32" y="387">each worker&#x27;s own session stays private</text>
   </g>
 
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">Folds lose what a pair needs</text>
-    <text class="t-s" x="494" y="387">or the size costs the store: a rule for all sessions</text>
+    <text class="t-b" x="494" y="369">No answer reads an earlier exchange</text>
+    <text class="t-s" x="494" y="387">then turns read none; the record stays</text>
   </g>
 
 </svg>

@@ -4,7 +4,8 @@
 
 Three calls inside the epic's one ask ([D3](../../epics/FIX-3298/DECISIONS.md#d3), ER-2). The split
 into `askUser` and `askSession` is the owner's, 2026-12-17, and is not reopened. D1 amends the
-epic's wording.
+epic's wording. D3, the three kinds in D2 and the slimmed turn guard are the owner's, from his review
+of #6619.
 
 ## The tree
 
@@ -12,10 +13,10 @@ epic's wording.
 flowchart TD
   I["FIX-3300"] --> D1["D1 · askSession parks on the wait gate"]
   D1 -.->|"rejected"| X1["every ask on ctx.suspendForUser · a user stop in the Inbox"]
-  I --> D2["D2 · the host decides how a question waits"]
-  D2 -.->|"rejected"| X2["the model or the kind picks · the old choice, renamed"]
-  I --> D3["D3 · the DM session keeps its history, folded"]
-  D3 -.->|"rejected"| X3["expire or roll it · the pair's history is why it exists"]
+  I --> D2["D2 · three kinds · the host decides how a question or an approval waits"]
+  D2 -.->|"rejected"| X2["the model picks · four kinds with hidden mechanisms"]
+  I --> D3["D3 · one shared conversation per pair, read from each side"]
+  D3 -.->|"rejected"| X3["a session per asker and target · two half-duplex histories"]
 ```
 
 Solid edges are what you sign. Dashed edges lost, and the label says why.
@@ -34,60 +35,70 @@ Solid edges are what you sign. Dashed edges lost, and the label says why.
 It comes down to the Inbox: a user stop for a worker's question shows the person one that isn't theirs.
 
 <a name="d2"></a>
-## D2 · The host decides how a `question` waits; the other kinds go where their actions live
+## D2 · Three kinds; the host decides how a `question` or an `approval` waits, and a `review` always suspends
 
 | | |
 |---|---|
-| **Instead of** | The model picking (today's two tools), or the host deciding every kind |
-| **Because** | The model picking is the failure the epic removes. For a `question`, a host that can hold a suspension (durable execution, as by default) suspends the turn in place, so it resumes with its context; a host that can't ends the turn and holds the task, and the answer starts the next turn with it in its brief. The other kinds' answers carry actions only one source has (Greptile, #6619, verified on `main`): `approval` and `review` always suspend, since their payloads and actions are the suspension's, and need durable execution as `suspendForUser` does today; `confirm` on a task is always an own hold, since its `onNo` lives there, and with no task it is a suspension `input` whose answer is yes or no. Either way the task carries one hold (ER-2) |
-| **Locks in** | A `question` and a `confirm` work on every host; `approval` and `review` are refused by name on a host without durable execution. The model never picks a source. One ask per turn, across both tools, and one `askUser` call holds all of a turn's questions; a second call in the same step is refused, naming the first, by the hold write on the committed row (`askedInTurn`), so `turn-wait.ts` goes |
+| **Instead of** | The model picking (today's two tools); or four kinds, where `confirm` holds the task only because its `onNo` lives on the own hold, and a mix the call accepts is refused at run time |
+| **Because** | The owner, on #6619: "Collapse `confirm` into `approval` (giving `approval` optional `onReject`, defaulting to `"cancel"` on a task, and applying `onReject` in the answer handler rather than tying it to own-holds)", and "Enforce the batching rule in the schema". With `onReject` in the answer handler, an approval no longer needs one source: a host that can hold a suspension (durable execution, as by default) suspends the turn in place, so it resumes with its context; a host that can't ends the turn and holds the task, and the answer starts the next turn. The same holds for a `question`. A `review` carries the suspension's payload and actions, so it always suspends and needs durable execution, as `suspendForUser` does today. Either way the task carries one hold (ER-2) |
+| **Locks in** | `question`, `approval`, `review`. A `question` and an `approval` work on every host; a `review` is refused by name on a host without durable execution. The model never picks a source. `onReject` is `"cancel"` or `"continue"`, `"cancel"` by default on a task; with no task there is nothing to cancel, so an `onReject` there is refused by name. The batching rule is in the schema ([decided](#decided-not-asked)) |
 
-![D2 trade-off: the host decides for a question and each other kind goes where its actions live, chosen, beside the model or the host deciding every kind; decided by whether the model chooses a mechanism](figures/d2-host-decides.svg)
+![D2 trade-off: three kinds, with the host deciding how a question or an approval waits and a review always suspending, chosen, beside the model picking or four kinds with hidden mechanisms; decided by whether the model chooses a mechanism](figures/d2-host-decides.svg)
 
 It comes down to the model: any choice it makes about mechanism is one it can make wrong.
 
 <a name="d3"></a>
-## D3 · The DM session keeps its history, folded like any worker session
+## D3 · Two workers share one conversation, each reading it from its own side (owner)
 
 | | |
 |---|---|
-| **Instead of** | A DM session that expires, or rolls over after a set age |
-| **Because** | The owner's reason for it is "a history of working together that is useful" ([epic D3](../../epics/FIX-3298/DECISIONS.md#d3)); expiry throws that away. The history window and summary fold (FIX-1613) already bound what a turn reads |
-| **Locks in** | One DM session per asking worker, target and user, kept for as long as the user's sessions are. Its retention is the store's, like every worker session. Nothing prunes it |
+| **Instead of** | The spec set's first form: a DM session per asking worker, target and user, keyed as one more worker-session criterion |
+| **Because** | The owner, on #6619: keying it that way "creates two separate half-duplex sessions per pair: `A → B` lands in `(worker: B, askingWorker: A)`, while `B → A` lands in `(worker: A, askingWorker: B)`. Neither side sees the other direction's history, so it isn't a real shared DM and becomes throwaway work once Workgroups (FIX-3311) land." A session belongs to one worker, so a history both read has to live outside both: a user-scoped record of attributed messages, which a workgroup is too, with more parties |
+| **Locks in** | A `sharedConversations` collection, user-scoped: each record holds messages with `sender`, content and time. With no `into`, `askSession` and `tell` use the pair's conversation, its id derived from the sorted pair, created on first use. With `into` a session whose state carries a `sharedConversationId` (a workgroup's), they append to that one. A turn on a conversation reads its history from the record by perspective (its own messages as `assistant`, everyone else's as `user`, named) and appends its final outward message. Its own session keeps tool calls, reasoning, streaming and wait-gate state, private. Retention moves to the conversation: the record is kept as the user's sessions are; what a turn reads is a window of its latest messages |
 
-![D3 trade-off: keep and fold the DM session, chosen, beside expiring it; decided by whether the pair keeps its history](figures/d3-dm-history.svg)
+![D3 trade-off: one shared conversation per pair, read from each side, chosen, beside a session per asker and target; decided by whether both directions share one history; the price is a second read path for a turn's history](figures/d3-shared-conversation.svg)
 
-It comes down to the history: the DM session exists to keep it.
+It comes down to the two directions: a session per asker splits them; one record holds both.
 
 **What would change my mind:** the history has to earn its keep. In plugin testing, read the
-transcripts of the first twenty `askSession` answers: if none reads an earlier exchange of the same
-pair, the answering turn goes history-less and the DM session is dropped, keeping `into`. If folds
-lose what a pair needs, or the sessions' size costs the store, a retention rule is filed against all
-worker sessions, not this one.
+transcripts of the first twenty `askSession` answers: if none reads an earlier exchange, a turn on a
+conversation reads none, and the record stays only for workgroups. If the window loses what a pair
+needs, a summary fold over the record is filed.
 
 ## Decided, not asked
 
-- **`askUser({ questions: [{ kind, prompt, title?, data? }, …], deadline? })`.** One call carries
-  every question the turn has, as filing `questions` and the task holds (an array) do on main: each
-  question is its own hold and Inbox entry, and the turn resumes once all are answered. `kind` is
-  `question`, `confirm`, `approval` or `review`. Several `question` and `confirm` entries mix
-  freely. An `approval` or `review` is one suspension, so it comes alone, and a call that mixes one
-  with other questions is refused by name. Its deadline rule is today's (the call's, else the
-  host's, else none): a person may take a week. No `to`, no `into`. The filing `askUser` field takes
-  the same list.
+- **`askUser({ questions, deadline? })`, batched in the schema** (owner). `questions` is a union:
+  one or more `{ kind: "question", prompt, title?, data? }`, or a one-item list holding `{ kind:
+  "approval", prompt, title?, data?, onReject? }` or `{ kind: "review", prompt, title?, data }`. The
+  union sits under `questions`, not at the input's root, because a tool's input must be an object
+  for the model's function call. Each question is its own hold and Inbox entry, and the turn resumes
+  once all are answered. Its deadline rule is today's (the call's, else the host's, else none): a
+  person may take a week. No `to`, no `into`. The filing `askUser` field takes the same union.
 - **`askSession({ to, prompt, into?, deadline? })`.** `to` is a worker on the roster; `into` is
   today's `{ session }` target, checked on the session's own record (BP-031). It always has a time
   limit, the call's `deadline` or the host's default; at it the call returns `no_answer` and any hold
-  closes. One from a turn answering an `askSession` is refused by name, so no chain or cycle forms.
-- **Hold kinds** (ER-2): `askUser` on a task writes `question` or `confirm` (own hold) or the
-  suspension's mirror (`approval`, `review`, and `question` when suspended, as `input`). `askSession`
+  closes. It lands in the pair's shared conversation, or the one `into` names ([D3](#d3)). One from a turn answering an `askSession` is refused by name, so no chain or cycle forms.
+- **Hold kinds** (ER-2): `askUser` on a task writes `question` or `approval` (own hold; `approval`
+  is today's `confirm`, renamed here with `onNo` → `onReject`) or the suspension's mirror
+  (`approval`, `review`, and `question` when suspended, as `input`). `askSession`
   on a task writes `external`, `actor: "system"`, released by `{ by: "event", event: "answer", key:
   <message id> }`, `due` at the limit. FIX-3301 owns the kinds; this writes them through its one
   hold write.
-- **The DM criterion:** one more key on `WorkerSessionCriteria`, the asking worker, listed in
-  `CRITERIA_STATE_KEYS` so `workerConversations` leaves the DM session out of a person's list.
+- **A worker's session on a conversation** is keyed by one more key on `WorkerSessionCriteria`, the
+  conversation's id, listed in `CRITERIA_STATE_KEYS` so `workerConversations` leaves it out of a
+  person's list. The answering turn runs there; its history comes from the record, not the session.
+- **Named apart from a person's conversations.** A *worker conversation* is a person's session with a
+  worker (`workerConversations`, FIX-2725, and FIX-3168's extra ones). The new record is a *shared
+  conversation*: the collection `sharedConversations`, the state key `sharedConversationId`. This
+  PR coins the glossary entry, which says it is not a worker conversation. *Thread* is guarded.
 - **The answering turn** gets no tool that files, delegates or asks; its final text is the answer.
-  A turn started by a tell gets `tell` only.
+  A turn started by a tell gets `tell` and keeps its flow's `uses`, so memory's tools and capture
+  (as the app composes them) can keep what it learned (owner); it gets no tool that files,
+  delegates or asks.
+- **One ask per turn: `turn-wait.ts` stays, slimmed** (owner, reversing the second look's
+  "delete"). Its per-request map is keyed by `ctx.request.identity.id`, so a turn with no task is
+  covered, and it guards `askUser` and `askSession`, which a model can call side by side in one
+  step. `askedInTurn` stays on the task row, for a resume in another process.
 - **The filing field is `askUser`**, named for the tool whose input it takes: the *Ask* entry's
   `ask-mark` sweep refuses a task's `ask` field (`\bask\??:`), and the field passes it unamended.
   Its schema is `askUser`'s input schema, defined once in orchestration and referenced by the tool
@@ -102,8 +113,9 @@ worker sessions, not this one.
   PR admits exactly `askUser` and `askSession`, as identifiers and tool names, and still refuses every
   other ask-built identifier. The exemptions for the two old tools go; `ask-prose` keeps refusing
   "asked worker", and its key names avoid `asker`.
-- **FIX-3307 seams** (#6614): FIX-3309 calls `askUser` with no task; FIX-3311's workgroup session is
-  an `into` target; FIX-3168's sessions and the DM session key on `WorkerSessionCriteria`.
+- **FIX-3307 seams** (#6614): FIX-3309 calls `askUser` with no task; FIX-3311's workgroups are
+  shared conversations with N parties, reached by `into` a session carrying one; FIX-3168's
+  sessions and a worker's session on a conversation key on `WorkerSessionCriteria`.
 
 ## Considered and dropped
 
@@ -113,18 +125,24 @@ worker sessions, not this one.
 | Two issues, `askUser` and `askSession` | They share the glossary entry and the goal check; two PRs give the same independent merge |
 | `consult` for the worker's tool | `consultSessionHistory` already means reading a conversation without waking it, and ask beside consult reads as two unrelated verbs (owner) |
 | A question to a worker in a fresh session | Rejected in the epic: a question that needs one is a task |
+| A DM session per asking worker and target | Two half-duplex histories per pair, thrown away when workgroups land (owner, D3) |
+| Deleting `turn-wait.ts` for the row's `askedInTurn` | A turn with no task has no row, and the two tools can race in one step (owner) |
+| A flat question list refused at run time | The schema can say it (owner, D2) |
 
 ## Analysis
 
 2026-12-17 · watermark 2026-12-17 · **Right approach, one change folded (D1).** Run over the set.
 Reuse: every form runs on a piece main has. Prior art: LangGraph's `interrupt`, CrewAI's "ask
 question". Other shapes: one tool with a target, rejected by the owner. New factors: Greptile's P1
-(D1). Necessity: the epic's centre. Ergonomics: the target is in the tool's name. Concerns: the DM
-session's growth (D3); the issue's size, met by two PRs.
+(D1). Necessity: the epic's centre. Ergonomics: the target is in the tool's name. Concerns: the shared
+conversation's growth (D3); the issue's size, met by two PRs.
 
 ## How it got here
 
 - **Drafted (2026-12-17)** as a spec-set member. D1 settled Greptile's P1 against the code and
   amended the epic. The owner then split the one ask into `askUser` and `askSession`.
+- **Owner's review of #6619 (2026-12-17).** One `askUser` call carries several questions. Shared
+  conversations replace the DM session (D3); three kinds with `onReject` and the batching union (D2);
+  `turn-wait.ts` stays, slimmed.
 
 **Open: none.**

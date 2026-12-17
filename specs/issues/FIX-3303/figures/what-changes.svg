@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 360" role="img" aria-label="What changes in FIX-3303, four rows from today to after. defineSessionBoard, which builds a board factory that a block resolves and may find empty, becomes one session board the flow builder installs on the existing taskBoard. Spreading tools, messages, actions, entries and views by hand becomes three declared entries: onMessageReceived, work and onTaskSettled. The internal entries a flow wires today, dispatch, checkWaitingTask and onTaskSteered, are added by the builder. The board id hard-coded as tasks in apps becomes one exported name."
+<svg viewBox="0 0 940 360" role="img" aria-label="What changes in FIX-3303, four rows from today to after. defineSessionBoard, which builds a board factory that a block resolves and may find empty, becomes one session board the flow builder installs on the existing taskBoard. Spreading tools, messages, actions, entries and views by hand becomes three declared entries: onMessageReceived, onTaskReceived and onTaskSettled. The internal entries a flow wires today, dispatch, checkWaitingTask and onTaskSteered, are added by the builder. The board id hard-coded as tasks in apps becomes one exported name."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -67,7 +67,7 @@
     <path class="arrow" d="M552 190 L584 190 M578 185 L584 190 L578 195"/>
     <rect class="chosen" x="588" y="166" width="336" height="48" rx="5"/>
     <text class="t-b" x="602" y="186">Three declared entries</text>
-    <text class="t-s" x="602" y="203">onMessageReceived, work, onTaskSettled</text>
+    <text class="t-s" x="602" y="203">onMessageReceived, onTaskReceived, onTaskSettled</text>
   </g>
 
   <g id="row-3">

@@ -22,7 +22,7 @@ never an ask to the person and never a message; a request only the person can an
 |---|---|
 | **The real need** | Jake, 2026-12-16: "too many cases in plugin testing where we have modeled asks instead of tasks". The epic's leg a |
 | **Smaller, and rejected** | "The tool text says to file a task." `sendMessage`'s text already says it, and the chief of staff's own prompt (line 37) overrides it. Text with no check passes review and changes nothing |
-| **Bigger, and not this issue's** | `askUser`, and a quick fact as an `askSession` into the pair's DM session: [FIX-3300](../FIX-3300/SPEC.md). Until it lands, a quick fact is a task |
+| **Bigger, and not this issue's** | `askUser`, and a quick fact as an `askSession` into the pair's shared conversation: [FIX-3300](../FIX-3300/SPEC.md). Until it lands, a quick fact is a task |
 | **Not done if** | The check passes on a request a prompt was tuned on · it passes on a mocked model · a `tell` can still carry `replyRequested` or `wait` · a request only the person can answer stops reaching the Inbox |
 
 ```mermaid

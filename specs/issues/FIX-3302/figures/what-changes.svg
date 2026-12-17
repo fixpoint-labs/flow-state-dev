@@ -80,7 +80,7 @@
     <path class="arrow" d="M552 250 L584 250 M578 245 L584 250 L578 255"/>
     <rect class="chosen" x="588" y="226" width="336" height="48" rx="5"/>
     <text class="t-b" x="602" y="246">Tasks for self, on the same board</text>
-    <text class="t-s" x="602" y="263">a step may wait on a delegate&#x27;s task</text>
+    <text class="t-s" x="602" y="263">one dispatcher runs them</text>
   </g>
 
   <g id="row-4">

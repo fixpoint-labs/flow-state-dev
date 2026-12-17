@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2, does each tool between sessions mean one thing? Chosen: three verbs, tell, task and ask: tell wants no reply, a task is work nobody blocks on, and an ask blocks for an answer, askUser from a person and askSession from a worker. Instead of: a message that may ask for a reply, with prompts judging what is work. It comes down to the next prompt: with one meaning per tool, work can&#x27;t go by tell, where a message with a reply rests on the model&#x27;s judgement, and the tool text already forbids it while models still message. Where it lands: a tell is one line in the pair&#x27;s DM session and nothing comes back, and an askSession goes there too, against a request in one long session and its reply in the other. The price: sendMessage is renamed across prompts, and FIX-3259&#x27;s demo changes. Locks in: FIX-3299 renames sendMessage to tell and removes replyRequested and wait; a quick fact becomes an askSession once FIX-3300 lands. Flips if a tell&#x27;s information sits in a DM session while the work it was for runs in the long session."
+<svg viewBox="0 0 940 418" role="img" aria-label="D2, does each tool between sessions mean one thing? Chosen: three verbs, tell, task and ask: tell wants no reply, a task is work nobody blocks on, and an ask blocks for an answer, askUser from a person and askSession from a worker. Instead of: a message that may ask for a reply, with prompts judging what is work. It comes down to the next prompt: with one meaning per tool, work can&#x27;t go by tell, where a message with a reply rests on the model&#x27;s judgement, and the tool text already forbids it while models still message. Where it lands: a tell is one line in the pair&#x27;s shared conversation and nothing comes back, and an askSession goes there too, against a request in one long session and its reply in the other. The price: sendMessage is renamed across prompts, and FIX-3259&#x27;s demo changes. Locks in: FIX-3299 renames sendMessage to tell and removes replyRequested and wait; a quick fact becomes an askSession once FIX-3300 lands. Flips if a tell&#x27;s information sits in a shared conversation while the work it was for runs in the long session."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -73,7 +73,7 @@
     <text class="t-lbl" x="32" y="220">WHERE IT LANDS</text>
     <text class="mark plus" x="228" y="226">+</text>
     <text class="t-b" x="248" y="225">A tell: one line, nothing back</text>
-    <text class="t-s" x="248" y="243">askSession: the pair&#x27;s DM session</text>
+    <text class="t-s" x="248" y="243">askSession: the pair&#x27;s shared conversation</text>
     <text class="mark minus" x="592" y="226">−</text>
     <text class="t-b" x="612" y="225">Two long sessions</text>
     <text class="t-s" x="612" y="243">the request in one, the reply in the other</text>
@@ -98,7 +98,7 @@
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">A tell sits in a DM session</text>
+    <text class="t-b" x="494" y="369">A tell sits in a shared conversation</text>
     <text class="t-s" x="494" y="387">away from the work; then it gains a target</text>
   </g>
 </svg>

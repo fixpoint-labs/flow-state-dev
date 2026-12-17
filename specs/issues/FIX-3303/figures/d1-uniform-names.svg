@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1, what the three entry points are called. Chosen: the names main has, onMessageReceived, work and onTaskSettled. Instead of: the epic&#x27;s onMessage and onTask beside onTaskSettled. It comes down to what apps already name: two of the three are on main and past tense, where the epic&#x27;s names are two new ones for existing entries. The price: work is the odd one out in a declaration. A new author learns three names either way. Locks in: ER-7&#x27;s names, amended in this PR. Flips if the owner prefers uniform names; then work becomes onTaskReceived and nothing else moves."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, what the three entry points are called. Chosen: work becomes onTaskReceived, so the declaration reads onMessageReceived, onTaskReceived and onTaskSettled, on plus entity plus past-tense event. Instead of: keeping the names main has, with work the odd one out. It comes down to the builder: whatever it declares is the public API from here on. The price: 49 worker and goal files rename work, in a PR that already rewrites 24 goal files. A new author learns three names either way. Locks in: ER-7&#x27;s names, and work refused by its old name. The owner&#x27;s call, on PR 6619."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -45,35 +45,35 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">The names main has</text>
+    <text class="t-h c-code" x="228" y="112">onTaskReceived beside the two</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">onMessage and onTask</text>
+    <text class="t-h c-lost" x="592" y="112">Keep work, as main has it</text>
   </g>
 
   <g id="row-decides">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">WHAT APPS</text>
-    <text class="t-lbl" x="32" y="169">ALREADY NAME</text>
+    <text class="t-lbl" x="32" y="156">THE DECLARATION</text>
+    <text class="t-lbl" x="32" y="169">READS</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Unchanged</text>
-    <text class="t-s" x="248" y="179">two of three are on main, past tense</text>
+    <text class="t-b" x="248" y="161">One pattern</text>
+    <text class="t-s" x="248" y="179">on, entity, past-tense event</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Two renames</text>
-    <text class="t-s" x="612" y="179">new names for existing entries</text>
+    <text class="t-b" x="612" y="161">work is the odd one out</text>
+    <text class="t-s" x="612" y="179">frozen into the builder</text>
   </g>
 
   <g id="row-1">
-    <text class="t-lbl" x="32" y="226">THE DECLARATION</text>
-    <text class="t-lbl" x="32" y="239">READS</text>
+    <text class="t-lbl" x="32" y="226">FILES THAT</text>
+    <text class="t-lbl" x="32" y="239">NAME IT</text>
     <text class="mark minus" x="228" y="228">−</text>
-    <text class="t-b" x="248" y="227">work is the odd one out</text>
-    <text class="t-s" x="248" y="245">not an on-name</text>
+    <text class="t-b" x="248" y="227">49 rename work</text>
+    <text class="t-s" x="248" y="245">in a PR that rewrites 24 goals</text>
     <text class="mark plus" x="592" y="228">+</text>
-    <text class="t-b" x="612" y="227">Three on-names</text>
-    <text class="t-s" x="612" y="245">though two are not past tense</text>
+    <text class="t-b" x="612" y="227">Unchanged</text>
+    <text class="t-s" x="612" y="245">two of three on main already</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
 
@@ -91,15 +91,15 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">onMessageReceived, work, onTaskSettled</text>
-    <text class="t-s" x="32" y="387">ER-7&#x27;s names, amended in this PR</text>
+    <text class="t-b" x="32" y="369">onMessageReceived, onTaskReceived, onTaskSettled</text>
+    <text class="t-s" x="32" y="387">work refused by its old name</text>
   </g>
 
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">The owner prefers uniform names</text>
-    <text class="t-s" x="494" y="387">then work becomes onTaskReceived, alone</text>
+    <text class="t-b" x="494" y="369">The owner&#x27;s call, on #6619</text>
+    <text class="t-s" x="494" y="387">taken now as this card&#x27;s own flip</text>
   </g>
 
 </svg>

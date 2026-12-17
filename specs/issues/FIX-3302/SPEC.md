@@ -38,8 +38,8 @@ The check reads the board through `listTasks`, as an app would.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/task-board/a-worker-plans-its-own-steps/`, rewritten on the new API · `n/a` model · the implementer runs it at completion · the verdict lands in the implementation PR |
-| **Signal** | `listTasks({ under })` returns the parent's tree, three levels; the dependent step starts only after the delegate's task ends; the parent reads `waiting` on its children and ends after the last; the plan's answer step runs once the steps end |
-| **Input** | A two-step plan with one cross dependency; a three-level tree. A different plan shape must pass too |
+| **Signal** | `listTasks({ under })` returns the parent's tree, three levels; the dependent step starts only after the delegate's task ends; the parent reads `waiting` on its children and ends after the last; the filer's next turn answers once the steps end, and a conversation with no parent task is woken to answer too; each `"self"` step is claimed once, by the board |
+| **Input** | A two-step plan with one cross dependency, filed once from a task turn and once from a conversation turn; a three-level tree. A different plan shape must pass too |
 | **Anti-game** | Read the board through `listTasks`; never assert on a key's spelling or a private field |
 | **Control that must fail** | Today's `main`: the dependent step is refused `deps_across_ledgers`, so *the dependent step starts after the delegate's task* FAILS |
 
@@ -72,11 +72,13 @@ Each row is a link or a ledger that goes, and the one field that replaces it.
 | `filedByTask`, `PIECE_OF`, `FILED_MARKER` | **Replaces** all three with `parent` |
 | `listTasks`' `filedByTask` filter | **Extends** to `under`, a tree |
 | The `plan` ledger (`conversation-board/plan.ts`), `deps_across_ledgers` | **Removes**; steps are tasks for `"self"` ([D2](DECISIONS.md#d2)) |
-| The plan's answer step (`planned`, `MAX_ANSWERS_AGAIN`) | **Kept** in `planned`, for a conversation turn and a task turn alike |
+| `planned`'s drain: the plan board, its request state and step sessions (`plan.ts`, about 380 of its 517 lines; imported by ten Workforce source files) | **Removes** ([D2](DECISIONS.md#d2)): the board's one dispatcher runs a `"self"` step, as it runs a delegate's task |
+| The answer-again step (`planned`'s last 70 lines, `MAX_ANSWERS_AGAIN`, `finishedTasksAnswerAgain`) | **Kept**, on its own, with one source: the tasks that finished while the turn answered |
+| `onTaskSettled`'s `wake-turn` arm (`task-settled.ts:382`, `:401`) | **Extends**: the last open `"self"` task's ending always wakes the filer's turn |
 | FIX-3301's `children` hold and its writer | **Kept**; the writer finds the children by `parent`, not `filedByTask` |
 | FIX-2532's field indexes | **Builds on**: one on `parent` |
 | [FIX-2947's spec](../FIX-2947/SPEC.md): depth and top on the row; the chain record goes | **Builds on**; lands after |
-| FIX-2082 D2: a worker's step runs through its own `work` entry | **Kept**: a task for `"self"` does |
+| FIX-2082 D2: a worker's step runs through its own `work` entry | **Kept**, as `onTaskReceived` (FIX-3303): every task for `"self"` does |
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
@@ -86,9 +88,9 @@ Each row is a link or a ledger that goes, and the one field that replaces it.
 
 | The debt | |
 |---|---|
-| **Removes** | Two metadata marks, a filing field, the `plan` ledger and its refusal |
+| **Removes** | Two metadata marks, a filing field, the `plan` ledger, its refusal and its drain |
 | **Adds** | None |
-| **Leaves** | One model turn per step, as a plan step costs today; no claim or dispatch is added ([D2](DECISIONS.md#d2)) |
+| **Leaves** | Each step is a claimed request, as a delegate's task is, not a turn inside the filing request; the answer comes in a woken turn ([D2](DECISIONS.md#d2)) |
 
 **Net: down.** Three links and a ledger become one field and an index.
 
@@ -97,14 +99,14 @@ Each row is a link or a ledger that goes, and the one field that replaces it.
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** one link, one tree read, one board.
 If wrong: a tree read that misses the sub-tasks filed the old ways.
 
-**[The debt](#whats-already-here-and-the-debt), net down.** If wrong: the plan's answer step lost
-with its ledger.
+**[The debt](#whats-already-here-and-the-debt), net down.** If wrong: a conversation's plan that
+never answers, because nothing wakes it.
 
 1. **[D1](DECISIONS.md#d1) · The key stays flat; `parent` is an indexed field.** If wrong: a deep tree
    read costs one index read per level.
-2. **[D2](DECISIONS.md#d2) · A worker's steps are tasks for `"self"`, and its answer step waits on their
-   ending.** If wrong: a worker's private steps crowd the board a person reads.
+2. **[D2](DECISIONS.md#d2) · A worker's steps are tasks for `"self"`, run by the board's one dispatcher;
+   their ending wakes the filer to answer.** If wrong: a plan's answer arrives a turn later than today.
 
-**Open: none.** D1 is the one to weigh.
+**Open: none.** D2 is the one to weigh: an engineering call the owner left open, with its evidence.
 
 Improvement · `orchestration`, `workforce` · medium · epic [FIX-3298](../../epics/FIX-3298/SPEC.md)

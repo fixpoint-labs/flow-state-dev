@@ -37,7 +37,7 @@ The check runs a worker written only against public exports.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workforce-workers/a-worker-declares-its-entry-points/` · `n/a` model · the implementer runs it at completion · the verdict lands in the implementation PR |
-| **Signal** | The flow compiles against the public exports; a message files a task; the delegate's `work` takes it; `onTaskSettled` hears its end. And a flow with a manager's entry and no taking delegate is refused at registration, by name |
+| **Signal** | The flow compiles against the public exports; a message files a task; the delegate's `onTaskReceived` takes it; `onTaskSettled` hears its end. And a flow with a manager's entry and no taking delegate is refused at registration, by name |
 | **Input** | A two-worker team; a different team shape must pass too |
 | **Anti-game** | Compile against the package's public exports, never a relative import |
 | **Control that must fail** | Today's `main`: the declaration doesn't compile, so *the flow compiles* FAILS |
@@ -68,7 +68,8 @@ page changes at release.
 ## What stays as it is
 
 - **`taskBoard` and `ctx.fns.<name>`**, with `.at({ session })` (FIX-2946, ER-6).
-- **The entries' names on `main`:** `onMessageReceived`, `work`, `onTaskSettled` ([D1](DECISIONS.md#d1)).
+- **Two of the entries' names on `main`:** `onMessageReceived` and `onTaskSettled`. `work` becomes
+  `onTaskReceived` ([D1](DECISIONS.md#d1)).
 - **The internal entries** (`dispatch`, `checkWaitingTask`, `onTaskSteered`, `fileScheduledTask`):
   the builder adds them; their names are unchanged.
 
@@ -88,7 +89,7 @@ page changes at release.
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
-| Three declared entries | `worker-roles`' table, `workerFlow`'s `roles` | **Extends** the table; no second declaration |
+| Three declared entries, `work` renamed `onTaskReceived` | `worker-roles`' table (`WORKER_TASK_ENTRY`), `workerFlow`'s `roles` | **Extends** the table; no second declaration. The old name is refused by name (BP-034) |
 | The installed board | `taskBoard` | **Reuses** it; no `defineBoard` (ER-6) |
 | A board-name constant | the literal `"tasks"` in apps | **Replaces** the literals |
 
@@ -108,11 +109,11 @@ spread. If wrong: a helper over the same plumbing.
 **[The debt](#whats-already-here-and-the-debt), net down.** If wrong: 24 goals rewritten for a
 declaration nobody else uses.
 
-1. **[D1](DECISIONS.md#d1) · The entries keep the names `main` has.** If wrong: `work` reads as the
-   odd one out in every declaration.
+1. **[D1](DECISIONS.md#d1) · `work` becomes `onTaskReceived`, so the three read alike** (owner). If
+   wrong: every app and goal renames one entry for symmetry.
 2. **[D2](DECISIONS.md#d2) · The flow builder installs the board.** If wrong: a worker flow that
    needs two delegation boards has to build the second itself.
 
-**Open: none.** D1 is the one to weigh; it amends the epic's ER-7.
+**Open: none.** D1 is the owner's; it amends the epic's ER-7.
 
 Improvement · `workforce`, `shift-manager`, apps, goals · large · epic [FIX-3298](../../epics/FIX-3298/SPEC.md)
