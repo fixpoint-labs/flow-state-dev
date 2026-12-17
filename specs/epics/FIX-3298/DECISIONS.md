@@ -123,7 +123,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 | ER-2 | **One ask, two tools: `askUser` to a person, `askSession` to a worker's session.** `askUser`'s `kind` is one of `question`, `confirm`, `approval`, `review`: on a task it holds the task and resumes it on the answer; with no task it suspends the turn and the answer returns there; at filing it holds the new task. One Inbox item per ask; no third answer route beside the holds' two sources, and no second question field. `askSession` goes to the pair's DM session, one per asking worker, target and user, keyed as one more worker-session criterion on the derived id, or `into` a session the asking worker can reach. It parks on the wait gate, never `ctx.suspendForUser`, so it never reaches the Inbox; the answering turn gets no tool that files, delegates or asks; it always has a time limit; and an `askSession` from an answering turn is refused by name. FIX-3309 uses `askUser` ([D3](#d3)) | FIX-3300 · FIX-3317 checks | FIX-3300's spec review; the closure, legs a and b |
 | ER-3 | **One way to say "not moving":** status `waiting`, with `holds` saying why. Each hold names what releases it, open children included. The `held` status and `keptOpenBy` go; `getTask`'s `wait` slot stays. A release follows the filing rule for its assignee | FIX-3301 · FIX-3300, FIX-3302 use | FIX-3300's and FIX-3302's spec review |
 | ER-4 | **One status vocabulary:** the stored status is what an app shows. It takes the words the Inbox view shows today (`inbox/task-view.ts:28`), without `held`. No app or view keeps a mapping | FIX-3301 · FIX-3317 checks | FIX-3301's PR |
-| ER-5 | **One link to a parent:** `parent`, read as a tree with `listTasks({ under })`. A worker's own step is a task for `"me"` on the same board, so it may depend on a delegate's task. A parent ends after its children. Depth and breadth limits stay where FIX-2947 puts them, on the row | FIX-3302 · FIX-3306 uses | FIX-3306's spec review |
+| ER-5 | **One link to a parent:** `parent`, read as a tree with `listTasks({ under })`. A worker's own step is a task for `"self"` on the same board, so it may depend on a delegate's task. A parent ends after its children. Depth and breadth limits stay where FIX-2947 puts them, on the row | FIX-3302 · FIX-3306 uses | FIX-3306's spec review |
 | ER-6 | **One way for code to reach a board:** the `taskBoard` mixin and `ctx.fns.<name>`, with `.at({ session })` for another session's. No `defineBoard` or `boards()` beside them | FIX-3303 · FIX-3302 uses | Each spec review |
 | ER-7 | **Three entry points:** a worker flow declares `onMessageReceived`, `work` and `onTaskSettled`, the names on `main`; the flow builder adds the rest. Nothing is spread by hand | FIX-3303 · FIX-3317 checks | The closure, leg b |
 | ER-8 | **No read loads a whole board to find what is open** (BP-033). Finished tasks are read a page at a time | FIX-3306 · FIX-3302 uses | FIX-3302's spec review |
@@ -229,7 +229,7 @@ Seeds, not rules. Each binds one child.
   into the set table and the box.
 - **The spec-set review (#6619, second look and Cursor).** FIX-3299 keeps the message log's reply
   fields and FIX-3300 owns the answer-to-gate link. FIX-3301 defines and writes the children hold;
-  FIX-3302 finds the children by `parent`. A `"me"` step costs one turn, as a plan step does today.
+  FIX-3302 finds the children by `parent`. A `"self"` step costs one turn, as a plan step does today.
   The no-taker refusal runs in the installation's roster pass, beside `roleProblems`, which sees one
   flow. `turn-wait.ts` goes. Two pools, under [verification pools](#verification-pools). FIX-3300
   stays one issue in two PRs. From Greptile's eleven: the filing field is `askUser`, which the
@@ -266,7 +266,7 @@ one after another in one context, because isolated sub-agents were again unavail
    approach.
 5. Necessity: it should exist, leaner. D1's mind-change test is read when FIX-3299 merges.
 6. Ergonomics: `onMessage` and `onTask` break the past-tense pattern; the stored `waiting` is wider
-   than the Inbox's; `"me"` is a literal. Seeds for FIX-3301 and FIX-3303.
+   than the Inbox's; `"self"` is a literal. Seeds for FIX-3301 and FIX-3303.
 7. Concerns: `main` already has two answer routes for a person's answer (`tasks/schema/hold.ts`).
    **Folded:** ER-2 forbids a third. The `wait` slot is not a "not moving" mark. **Folded:** it
    stays. 24 goal files use `defineSessionBoard`. **Folded** into the debt.

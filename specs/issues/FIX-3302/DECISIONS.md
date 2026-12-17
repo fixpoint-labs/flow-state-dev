@@ -10,7 +10,7 @@ Two calls. One `parent` and the tree read are the epic's (ER-5) and are not reop
 flowchart TD
   I["FIX-3302"] --> D1["D1 · a flat key, parent indexed"]
   D1 -.->|"rejected"| X1["the key spells the tree · a task found only through its parent"]
-  I --> D2["D2 · steps are tasks for me · the answer step waits on them"]
+  I --> D2["D2 · steps are tasks for self · the answer step waits on them"]
   D2 -.->|"rejected"| X2["keep the plan ledger · lift the cross-ledger refusal"]
 ```
 
@@ -33,15 +33,15 @@ It comes down to the id: every caller finds a task by it, and a tree key hides i
 the tree, beside the flat key, is weighed.
 
 <a name="d2"></a>
-## D2 · A worker's steps are tasks for `"me"`, and its answer step waits on their ending
+## D2 · A worker's steps are tasks for `"self"`, and its answer step waits on their ending
 
 | | |
 |---|---|
 | **Instead of** | Keeping the `plan` ledger and lifting `deps_across_ledgers`, so a step there may depend on a task on the board |
 | **Because** | Two ledgers with links across them are two places to read a tree. On one board, a step is a task like any other: it may depend on a delegate's task, and anyone can read it. The plan's answer step survives without a ledger and stays in `planned`: it works the steps its request filed, then answers, up to `MAX_ANSWERS_AGAIN` times, as today, whether the turn is a conversation's (no parent) or a task's. When the filer is a task, the task also waits on its children (FIX-3301's hold) |
-| **Locks in** | A worker's own steps show on the board a person reads, under their parent. `"me"` is only an input word: it is stored as the filer's worker id. Each step gets its own model turn in the filing request, as a plan step does today (`plan.ts`: the plan board's one worker is the worker's own turn): `planned` works the open `"me"` tasks its request filed, read by id or by the `parent` index, and a step waiting on a delegate's task parks the drain until it ends, as a `session: "new"` step does today. No claim or dispatch is added, and no turn more than today |
+| **Locks in** | A worker's own steps show on the board a person reads, under their parent. `"self"` is only an input word: it is stored as the filer's worker id. Each step gets its own model turn in the filing request, as a plan step does today (`plan.ts`: the plan board's one worker is the worker's own turn): `planned` works the open `"self"` tasks its request filed, read by id or by the `parent` index, and a step waiting on a delegate's task parks the drain until it ends, as a `session: "new"` step does today. No claim or dispatch is added, and no turn more than today |
 
-![D2 trade-off: steps as tasks for me on one board, chosen, beside the plan ledger with links across; decided by whether a step can wait on a delegate's task and anyone can read the tree; the price is a worker's steps on the board a person reads](figures/d2-steps-for-me.svg)
+![D2 trade-off: steps as tasks for self on one board, chosen, beside the plan ledger with links across; decided by whether a step can wait on a delegate's task and anyone can read the tree; the price is a worker's steps on the board a person reads](figures/d2-steps-for-self.svg)
 
 It comes down to the cross dependency: on one board it is an ordinary one.
 
@@ -64,18 +64,18 @@ It comes down to the cross dependency: on one board it is an ordinary one.
 | Alternative | Why not |
 |---|---|
 | `under` returns direct children only | An app would walk the tree itself, five calls for what one read answers |
-| Hide `"me"` tasks from the person's board view | A filter in every view; a view may fold them under the parent instead |
+| Hide `"self"` tasks from the person's board view | A filter in every view; a view may fold them under the parent instead |
 
 ## Analysis
 
 2026-12-17 · watermark 2026-12-17 · **Right approach, with one departure (D1).** Run over the set.
 
-1. **Reuse:** FIX-2532's indexes; the `work` entry for `"me"`.
+1. **Reuse:** FIX-2532's indexes; the `work` entry for `"self"`.
 2. **Prior art:** issue trackers keep a parent field and a flat id (Linear, GitHub sub-issues).
 3. **Other shapes:** a key that spells the tree (D1, dropped).
 4. **New factors:** FIX-2947 is still in spec review; this lands after its implementation.
 5. **Necessity:** three links already disagree on which sub-tasks a parent has.
-6. **Ergonomics:** `"me"` reads naturally; it is stored resolved.
+6. **Ergonomics:** `"self"` reads naturally; it is stored resolved.
 7. **Concerns:** none open.
 
 ## How it got here

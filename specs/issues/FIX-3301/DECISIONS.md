@@ -52,7 +52,7 @@ It comes down to one place saying why: a second stored word is a second answer.
   hold closes with no turn parked.
 - **A task whose `deps` are unmet is `queued`**, as it is `pending` today: the board moves it when
   they end, so nothing outside the board has to happen and no hold names it. The claim takes it once
-  they are met. FIX-3302's `"me"` steps rely on this.
+  they are met. FIX-3302's `"self"` steps rely on this.
 - **A release follows the filing rule for its assignee** (ER-3): released to `queued` only when the
   assignee's flow takes tasks; otherwise refused, `no_taker`, and the task stays `waiting`.
 - **The `children` kind** is defined and written here, `actor: "system"`, released by the last open

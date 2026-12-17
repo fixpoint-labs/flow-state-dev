@@ -1,4 +1,4 @@
-# FIX-3302 · A sub-task has a `parent`; your own steps are tasks for `"me"`
+# FIX-3302 · A sub-task has a `parent`; your own steps are tasks for `"self"`
 
 **Spec** · [Decisions](DECISIONS.md)
 
@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **shows a task's sub-tasks in an app** | Reads `filedByTask`, or a `pieceOf` or `filedFrom` mark in metadata, depending on who filed it; there is no tree read | Reads `listTasks({ under: id })`: the task's tree, at any depth FIX-2947 allows |
-| **writes a worker that plans its own steps** | Files them on a second ledger, `plan`, which refuses a step that depends on a delegate's task (`deps_across_ledgers`) | Files each step as a task for `"me"` on the same board. A step may depend on a delegate's task |
+| **writes a worker that plans its own steps** | Files them on a second ledger, `plan`, which refuses a step that depends on a delegate's task (`deps_across_ledgers`) | Files each step as a task for `"self"` on the same board. A step may depend on a delegate's task |
 | **looks at a parent task with work still open under it** | Sees it `in_progress` with `keptOpenBy: "filed"` | Sees it `waiting` on its children (FIX-3301's hold). It ends after them |
 | **maintains orchestration** | Keeps three links and a second ledger in step | Keeps one field |
 
@@ -25,7 +25,7 @@ on the same board as its delegates' tasks, so one may wait on the other.**
 
 ```mermaid
 flowchart LR
-  W["a worker · scripted model · fsdev run"] --> S["files two steps for me · one depends on a delegate's task"]
+  W["a worker · scripted model · fsdev run"] --> S["files two steps for self · one depends on a delegate's task"]
   S --> B["one board"]
   B --> R["listTasks under the parent · each row's status"]
   R -->|"the whole tree · the step waits on the delegate · the parent ends last"| P["PASS"]
@@ -45,7 +45,7 @@ The check reads the board through `listTasks`, as an app would.
 
 ## What changes
 
-![Four rows. filedByTask and two metadata marks become one parent field. No tree read becomes listTasks with under. The plan ledger becomes tasks for me on the same board. A parent's children are found by parent, for FIX-3301's children hold](figures/what-changes.svg)
+![Four rows. filedByTask and two metadata marks become one parent field. No tree read becomes listTasks with under. The plan ledger becomes tasks for self on the same board. A parent's children are found by parent, for FIX-3301's children hold](figures/what-changes.svg)
 
 Each row is a link or a ledger that goes, and the one field that replaces it.
 
@@ -53,7 +53,7 @@ Each row is a link or a ledger that goes, and the one field that replaces it.
 - createTask({ …, metadata: { pieceOf: parentId } })
 + createTask({ …, parent: parentId })
 - plan.add({ goal: "Draft the outline" })
-+ createTask({ assignee: "me", parent: myTaskId, goal: "Draft the outline", deps: [researchTask] })
++ createTask({ assignee: "self", parent: myTaskId, goal: "Draft the outline", deps: [researchTask] })
 + listTasks({ under: parentId })
 ```
 
@@ -71,12 +71,12 @@ Each row is a link or a ledger that goes, and the one field that replaces it.
 |---|---|
 | `filedByTask`, `PIECE_OF`, `FILED_MARKER` | **Replaces** all three with `parent` |
 | `listTasks`' `filedByTask` filter | **Extends** to `under`, a tree |
-| The `plan` ledger (`conversation-board/plan.ts`), `deps_across_ledgers` | **Removes**; steps are tasks for `"me"` ([D2](DECISIONS.md#d2)) |
+| The `plan` ledger (`conversation-board/plan.ts`), `deps_across_ledgers` | **Removes**; steps are tasks for `"self"` ([D2](DECISIONS.md#d2)) |
 | The plan's answer step (`planned`, `MAX_ANSWERS_AGAIN`) | **Kept** in `planned`, for a conversation turn and a task turn alike |
 | FIX-3301's `children` hold and its writer | **Kept**; the writer finds the children by `parent`, not `filedByTask` |
 | FIX-2532's field indexes | **Builds on**: one on `parent` |
 | [FIX-2947's spec](../FIX-2947/SPEC.md): depth and top on the row; the chain record goes | **Builds on**; lands after |
-| FIX-2082 D2: a worker's step runs through its own `work` entry | **Kept**: a task for `"me"` does |
+| FIX-2082 D2: a worker's step runs through its own `work` entry | **Kept**: a task for `"self"` does |
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
@@ -102,7 +102,7 @@ with its ledger.
 
 1. **[D1](DECISIONS.md#d1) · The key stays flat; `parent` is an indexed field.** If wrong: a deep tree
    read costs one index read per level.
-2. **[D2](DECISIONS.md#d2) · A worker's steps are tasks for `"me"`, and its answer step waits on their
+2. **[D2](DECISIONS.md#d2) · A worker's steps are tasks for `"self"`, and its answer step waits on their
    ending.** If wrong: a worker's private steps crowd the board a person reads.
 
 **Open: none.** D1 is the one to weigh.

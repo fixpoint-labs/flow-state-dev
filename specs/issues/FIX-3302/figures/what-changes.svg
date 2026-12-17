@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 360" role="img" aria-label="What changes in FIX-3302, four rows from today to after. filedByTask and two metadata marks, pieceOf and filedFrom, become one parent field. With no tree read today, listTasks gains under, which returns a task&#x27;s tree. The plan ledger, which refuses dependencies across ledgers, becomes tasks for me on the same board. A parent&#x27;s children, found today by filedByTask, are found by parent, for the children hold FIX-3301 defines and writes."
+<svg viewBox="0 0 940 360" role="img" aria-label="What changes in FIX-3302, four rows from today to after. filedByTask and two metadata marks, pieceOf and filedFrom, become one parent field. With no tree read today, listTasks gains under, which returns a task&#x27;s tree. The plan ledger, which refuses dependencies across ledgers, becomes tasks for self on the same board. A parent&#x27;s children, found today by filedByTask, are found by parent, for the children hold FIX-3301 defines and writes."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -79,7 +79,7 @@
     <text class="t-s" x="226" y="263">refuses deps across ledgers</text>
     <path class="arrow" d="M552 250 L584 250 M578 245 L584 250 L578 255"/>
     <rect class="chosen" x="588" y="226" width="336" height="48" rx="5"/>
-    <text class="t-b" x="602" y="246">Tasks for me, on the same board</text>
+    <text class="t-b" x="602" y="246">Tasks for self, on the same board</text>
     <text class="t-s" x="602" y="263">a step may wait on a delegate&#x27;s task</text>
   </g>
 

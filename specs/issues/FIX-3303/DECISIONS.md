@@ -64,9 +64,9 @@ It comes down to agreement: one place installs both, so they can't name differen
   `delegates:` (`createWorkerInstallation`, `installation.ts`) refuses an explicit list in which no
   delegate's flow declares `work`. Everywhere else the rule is the filing rule (ER-3): a filing to a
   delegate that takes no tasks is refused, `no_taker`, against the list as it is then.
-- **Self-planning needs no delegate.** A flow whose turns file, for `"me"` included, gets the board
+- **Self-planning needs no delegate.** A flow whose turns file, for `"self"` included, gets the board
   and the task tools, as `turnFiles` gives a stepper today; the no-taker refusal is for a delegating
-  role only, and a worker filing for `"me"` takes its own steps through `work`.
+  role only, and a worker filing for `"self"` takes its own steps through `work`.
 - **The builder always runs the settlement effects** before the flow's `onTaskSettled`: the next
   attempt's board run and a parked filer's resume (today `decideNotice`'s `run-board` and
   `resume-wait` arms, `task-settled.ts`), whether or not the flow declares the entry. Only the

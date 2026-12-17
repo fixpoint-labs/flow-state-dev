@@ -13,7 +13,7 @@ The epic's five teams, and the check in this plan that walks each one's *after*
 | **writes a worker's prompt** | Three verbs, one meaning each; `tell` with no reply | Leg a, and leg b's prompts |
 | **writes a custom worker flow** | Three declared entries; nothing spread; a delegator with no taker refused | Leg b |
 | **shows tasks in an app** | One stored status, the holds for why, `listTasks({ under })`, open tasks loaded | Journey 4 |
-| **maintains orchestration and Workforce** | One `parent`; your own steps as tasks for `"me"`; no removed name in `packages/*/src` | Journey 5 |
+| **maintains orchestration and Workforce** | One `parent`; your own steps as tasks for `"self"`; no removed name in `packages/*/src` | Journey 5 |
 
 ## The goal, and how we'll know it's met
 
