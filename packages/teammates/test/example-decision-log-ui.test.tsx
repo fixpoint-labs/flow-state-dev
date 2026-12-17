@@ -4,7 +4,7 @@
  * Teammates plugin (browser half; server/pack/tool tests live in
  * `example-decision-log-plugin.test.ts`).
  *
- * Bundles every browser UI fill (`decisions-tab.tsx`, `ledger-item.tsx`,
+ * Bundles every browser UI fill (`decisions-section.tsx`, `ledger-item.tsx`,
  * `proposed-item.tsx`, `ledger-sheet.tsx`, `proposed-sheet.tsx`) through
  * `bundleEntry` (platform: `"browser"`), evaluates the built ES modules against
  * the exact host libraries `provideHostLibraries` exposes on Teammates' page,
@@ -65,7 +65,7 @@ async function buildModule(entry: string, outDir: string): Promise<string> {
 }
 
 type BuiltPluginUi = {
-  readonly DecisionsTab: ComponentType<{ collapsed: boolean }>;
+  readonly DecisionsSection: ComponentType<Record<string, never>>;
   readonly LedgerItem: ComponentType<Record<string, never>>;
   readonly ProposedItem: ComponentType<Record<string, never>>;
   readonly LedgerSheet: ComponentType<Record<string, never>>;
@@ -107,8 +107,8 @@ async function bootBuiltPluginUi(config: { idPrefix?: string; defaultAuthor?: st
     return mod.default as ComponentType<P>;
   };
 
-  const [DecisionsTab, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet] = await Promise.all([
-    loadUi<{ collapsed: boolean }>("decisions-tab.tsx"),
+  const [DecisionsSection, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet] = await Promise.all([
+    loadUi<Record<string, never>>("decisions-section.tsx"),
     loadUi<Record<string, never>>("ledger-item.tsx"),
     loadUi<Record<string, never>>("proposed-item.tsx"),
     loadUi<Record<string, never>>("ledger-sheet.tsx"),
@@ -127,16 +127,16 @@ async function bootBuiltPluginUi(config: { idPrefix?: string; defaultAuthor?: st
   const fetcher: typeof fetch = (input, init) => inProcess(input, init);
   const client = createClient({ userId: "alice", baseUrl: "", fetcher });
 
-  return { DecisionsTab, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet, client, fetcher };
+  return { DecisionsSection, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet, client, fetcher };
 }
 
 describe("examples/plugins/decision-log: built browser UI fills against real decision-log flow", () => {
-  it("renders DecisionsTab (expanded and rail), LedgerItem, and ProposedItem with live counts", async () => {
-    const { DecisionsTab, LedgerItem, ProposedItem, client, fetcher } = await bootBuiltPluginUi();
+  it("renders DecisionsSection, LedgerItem, and ProposedItem with live counts", async () => {
+    const { DecisionsSection, LedgerItem, ProposedItem, client, fetcher } = await bootBuiltPluginUi();
 
-    const { rerender } = render(
+    render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <DecisionsTab collapsed={false} />
+        <DecisionsSection />
         <LedgerItem />
         <ProposedItem />
       </FlowProvider>,
@@ -166,25 +166,6 @@ describe("examples/plugins/decision-log: built browser UI fills against real dec
     const proposedBadge = screen.getByText("Review proposed").closest(".dl-item")!.querySelector(".dl-badge")!;
     await waitFor(() => expect(proposedBadge.getAttribute("data-attention")).toBe("true"), { timeout: 4_000 });
     expect(proposedBadge.textContent).toBe("1");
-
-    // Collapsed rail mode renders compact attention badge pill.
-    rerender(
-      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <DecisionsTab collapsed={true} />
-      </FlowProvider>,
-    );
-    const railPill = await screen.findByTitle(/1 proposed decision awaiting sign-off/i, {}, { timeout: 4_000 });
-    expect(railPill.querySelector(".dl-rail-pill")?.getAttribute("data-attention")).toBe("true");
-    expect(railPill.textContent).toBe("1");
-
-    // Accept the decision -> rail pill clears attention state.
-    await (
-      await client.flow("decision-log").send("update", { id: "DEC-001", status: "accepted" }, { sessionId: "seed-2" })
-    ).result();
-    await waitFor(
-      () => expect(screen.getByTitle(/1 recorded decision/i).querySelector(".dl-rail-pill")?.getAttribute("data-attention")).toBe("false"),
-      { timeout: 4_000 },
-    );
   });
 
   it("supports creating, filtering, searching, accepting, copying ADR, reopening, and deleting in LedgerSheet", async () => {
@@ -313,12 +294,12 @@ describe("examples/plugins/decision-log: built browser UI fills against real dec
 
 describe("examples/plugins/decision-log: sidebar placement and sheet dialogs inside Teammates App", () => {
   it("places Decisions between Team and Contributors and opens both plugin sheets", async () => {
-    const { DecisionsTab, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet } = await bootBuiltPluginUi();
+    const { DecisionsSection, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet } = await bootBuiltPluginUi();
 
     setUiFills([
-      { slot: "tabs", key: "decisions", title: "Decisions", fields: { order: 15 }, component: DecisionsTab },
-      { slot: "tabItems", key: "decisions/ledger", fields: { opens: "decision-log/ledger" }, component: LedgerItem },
-      { slot: "tabItems", key: "decisions/proposed", fields: { opens: "decision-log/proposed" }, component: ProposedItem },
+      { slot: "sections", key: "decisions", title: "Decisions", fields: { order: 15 }, component: DecisionsSection },
+      { slot: "sectionItems", key: "decisions/ledger", fields: { opens: "decision-log/ledger" }, component: LedgerItem },
+      { slot: "sectionItems", key: "decisions/proposed", fields: { opens: "decision-log/proposed" }, component: ProposedItem },
       { slot: "sheets", key: "decision-log/ledger", title: "Decision Log", component: LedgerSheet },
       { slot: "sheets", key: "decision-log/proposed", title: "Proposed Decisions", component: ProposedSheet },
     ]);
@@ -335,6 +316,8 @@ describe("examples/plugins/decision-log: sidebar placement and sheet dialogs ins
       expect(keys).toEqual(["workers", "decisions", "contributors"]);
     });
 
+    // A section of the default sidebar: nothing else to pick, so no rail.
+    expect(screen.queryByRole("navigation", { name: "Rail" })).toBeNull();
     fireEvent.click(await within(sidebar).findByRole("button", { name: /Open decision log/i }));
     const ledgerDialog = await screen.findByRole("dialog", { name: "Decision Log" });
     expect(await within(ledgerDialog).findByRole("button", { name: "+ New decision" })).toBeTruthy();

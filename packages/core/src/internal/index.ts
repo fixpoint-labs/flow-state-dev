@@ -269,3 +269,12 @@ export { answerStarted, answerCompleted } from "../hooks/points";
 /** Whether a mixin preset carries fills: `hooks` set, with at least one point. */
 export { presetFills } from "../mixin/merge";
 export type { SplitHookMixins } from "../mixin/split";
+
+// FIX-2174.
+/**
+ * The one recognizer of a provider's context-overflow message: the generator
+ * raises `ContextLengthError` from it at the model call, and the engine's
+ * provider-error classifier reports the same class through the same function.
+ * The pattern is exported for the goal check that grades a real overflow.
+ */
+export { CONTEXT_LENGTH_PATTERN, contextLengthErrorFrom } from "../errors/context-length-error";
