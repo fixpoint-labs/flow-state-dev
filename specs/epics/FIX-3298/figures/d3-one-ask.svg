@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D3, who owns the one ask, and where does a worker&#x27;s ask land? Chosen: one ask with two tools, owned by FIX-3300: askUser for a person, and askSession, which goes to the pair&#x27;s shared conversation. Instead of: each epic asking its own way, or an ask into a long or a fresh session. It comes down to who calls it and what the answer needs: a workstream asks with no task, and a teammate&#x27;s answer needs the history the pair shares, where the alternative leaves two names and a long session&#x27;s noise or a blank session. The price: a cross-epic contract, and Ask widened to two named tools. The worker answers in the shared conversation, one per pair and user, read by each from its own side, or a named topic session, with no work tools and under a time limit. Locks in: the second to merge renames its call; askSession has a time limit, and one from an answering turn is refused, so asks can&#x27;t chain. Flips if models pick between the two tools wrongly; then one ask with a target is weighed again."
+<svg viewBox="0 0 940 418" role="img" aria-label="D3, who owns the one ask, and where does a worker&#x27;s ask land? Chosen: one ask with two tools, owned by FIX-3300: askUser for a person, and askSession, which goes to the pair&#x27;s message board. Instead of: each epic asking its own way, or an ask into a long or a fresh session. It comes down to who calls it and what the answer needs: a workstream asks with no task, and a teammate&#x27;s answer needs the history the pair shares, where the alternative leaves two names and a long session&#x27;s noise or a blank session. The price: a cross-epic contract, and Ask widened to two named tools. The worker answers in the message board, one per pair and user, read by each from its own side, or a named topic session, with no work tools and under a time limit. Locks in: the second to merge renames its call; askSession has a time limit, and one from an answering turn is refused, so asks can&#x27;t chain. Flips if models pick between the two tools wrongly; then one ask with a target is weighed again."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -82,7 +82,7 @@
   <g id="row-3">
     <text class="t-lbl" x="32" y="278">AN AGENT ANSWERS</text>
     <text class="mark plus" x="228" y="284">+</text>
-    <text class="t-b" x="248" y="283">In the pair&#x27;s shared conversation</text>
+    <text class="t-b" x="248" y="283">On the pair&#x27;s message board</text>
     <text class="t-s" x="248" y="301">or into a topic session; no work tools</text>
     <text class="mark minus" x="592" y="284">−</text>
     <text class="t-b" x="612" y="283">In its long session</text>

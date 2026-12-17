@@ -69,6 +69,18 @@ It comes down to agreement: one place installs both, so they can't name differen
   `resume-wait` arms, `task-settled.ts`), and the filer's wake when its last open `"self"` task
   ends ([FIX-3302 D2](../FIX-3302/DECISIONS.md#d2), today's `wake-turn` arm), whether or not the
   flow declares the entry. Only the notice policy goes.
+- **The bare-board public names on `main` are renamed here** (the owner's rule: "we always say
+  taskBoard or messageBoard not just board"). This PR already removes `defineSessionBoard` and
+  rewires `harness-manager`'s coder flow, so it owns them: `SessionBoard` and `SessionBoardOptions`
+  go with `defineSessionBoard`; `filingConversationBoard` becomes `filingTaskBoard`;
+  `harness-manager`'s `SessionDoorBoard`, its session door's `board` option and `runBoardSegment`
+  become `SessionDoorTaskBoard`, `taskBoard` and `runTaskBoardSegment`; the glossary term "A
+  session's board" becomes "A session's task board". Each old name is refused by name (BP-034).
+- **A sweep holds the rule, in this PR:** a glossary check over `CODE_OR_PUBLISHED` that refuses an
+  exported identifier ending in `Board` without `Task` or `Message` before it. It can go green only
+  once the renames above land, which is here. A sweep over prose ("the board" in docs) is a
+  follow-up for `release-docs`: user docs change at release, and prose has too many fair uses to
+  sweep blind.
 - **Shift Manager's `em.mts`** moves onto the declaration here; it does not wait for Shift Manager.
 - **The board view stays where FIX-3282 puts it**; no second view.
 

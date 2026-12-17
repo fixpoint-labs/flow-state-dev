@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D3, where two workers&#x27; exchanges live. Chosen: one shared conversation per pair, a user-scoped record of attributed messages that each worker reads from its own side. Instead of: a session per asking worker and target. It comes down to the two directions: a session per asker splits them into two half-duplex histories, where one record holds both. Workgroups use the same record with more parties. The price: a turn&#x27;s history is read from the record, a second read path beside a session&#x27;s own items. Locks in: one shared conversation per pair or group and user, and each worker&#x27;s own session stays private. Flips if no answer reads an earlier exchange."
+<svg viewBox="0 0 940 418" role="img" aria-label="D3, where two workers&#x27; exchanges live. Chosen: one message board per pair, a user-scoped record of attributed messages that each worker reads from its own side. Instead of: a session per asking worker and target. It comes down to the two directions: a session per asker splits them into two half-duplex histories, where one record holds both. Workgroups use the same record with more parties. The price: a turn&#x27;s history is read from the record, a second read path beside a session&#x27;s own items. Locks in: one two-member message board per pair or group and user, and each worker&#x27;s own session stays private. Flips if no answer reads an earlier exchange."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -45,7 +45,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">One shared conversation</text>
+    <text class="t-h c-code" x="228" y="112">One message board</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">A session per asker and target</text>

@@ -15,7 +15,7 @@ flowchart TD
   D1 -.->|"rejected"| X1["every ask on ctx.suspendForUser · a user stop in the Inbox"]
   I --> D2["D2 · three kinds · the host decides how a question or an approval waits"]
   D2 -.->|"rejected"| X2["the model picks · four kinds with hidden mechanisms"]
-  I --> D3["D3 · one shared conversation per pair, read from each side"]
+  I --> D3["D3 · one two-member message board per pair, read from each side"]
   D3 -.->|"rejected"| X3["a session per asker and target · two half-duplex histories"]
 ```
 
@@ -48,21 +48,21 @@ It comes down to the Inbox: a user stop for a worker's question shows the person
 It comes down to the model: any choice it makes about mechanism is one it can make wrong.
 
 <a name="d3"></a>
-## D3 · Two workers share one conversation, each reading it from its own side (owner)
+## D3 · Two workers share one message board, each reading it from its own side (owner)
 
 | | |
 |---|---|
 | **Instead of** | The spec set's first form: a DM session per asking worker, target and user, keyed as one more worker-session criterion |
 | **Because** | The owner, on #6619: keying it that way "creates two separate half-duplex sessions per pair: `A → B` lands in `(worker: B, askingWorker: A)`, while `B → A` lands in `(worker: A, askingWorker: B)`. Neither side sees the other direction's history, so it isn't a real shared DM and becomes throwaway work once Workgroups (FIX-3311) land." A session belongs to one worker, so a history both read has to live outside both: a user-scoped record of attributed messages, which a workgroup is too, with more parties |
-| **Locks in** | A `sharedConversations` collection, user-scoped: each record holds messages with `sender`, content and time. With no `into`, `askSession` and `tell` use the pair's conversation, its id derived from the sorted pair, created on first use. With `into` a session whose state carries a `sharedConversationId` (a workgroup's), they append to that one. A turn on a conversation reads its history from the record by perspective (its own messages as `assistant`, everyone else's as `user`, named) and appends its final outward message. Its own session keeps tool calls, reasoning, streaming and wait-gate state, private. Retention moves to the conversation: the record is kept as the user's sessions are; what a turn reads is a window of its latest messages |
+| **Locks in** | A `messageBoards` collection, user-scoped: each record holds messages with `sender`, content and time. With no `into`, `askSession` and `tell` use the pair's two-member message board, its id derived from the sorted pair, created on first use. With `into` a session whose state carries a `messageBoardId` (an N-member board, a workgroup's), they append to that one. A turn on a message board reads its history from the record by perspective (its own messages as `assistant`, everyone else's as `user`, named) and appends its final outward message. Its own session keeps tool calls, reasoning, streaming and wait-gate state, private. Retention moves to the conversation: the record is kept as the user's sessions are; what a turn reads is a window of its latest messages |
 
-![D3 trade-off: one shared conversation per pair, read from each side, chosen, beside a session per asker and target; decided by whether both directions share one history; the price is a second read path for a turn's history](figures/d3-shared-conversation.svg)
+![D3 trade-off: one two-member message board per pair, read from each side, chosen, beside a session per asker and target; decided by whether both directions share one history; the price is a second read path for a turn's history](figures/d3-message-board.svg)
 
 It comes down to the two directions: a session per asker splits them; one record holds both.
 
 **What would change my mind:** the history has to earn its keep. In plugin testing, read the
 transcripts of the first twenty `askSession` answers: if none reads an earlier exchange, a turn on a
-conversation reads none, and the record stays only for workgroups. If the window loses what a pair
+message board reads none, and the record stays only for workgroups. If the window loses what a pair
 needs, a summary fold over the record is filed.
 
 ## Decided, not asked
@@ -77,20 +77,28 @@ needs, a summary fold over the record is filed.
 - **`askSession({ to, prompt, into?, deadline? })`.** `to` is a worker on the roster; `into` is
   today's `{ session }` target, checked on the session's own record (BP-031). It always has a time
   limit, the call's `deadline` or the host's default; at it the call returns `no_answer` and any hold
-  closes. It lands in the pair's shared conversation, or the one `into` names ([D3](#d3)). One from a turn answering an `askSession` is refused by name, so no chain or cycle forms.
+  closes. It lands on the pair's message board, or the one `into` names ([D3](#d3)). One from a turn answering an `askSession` is refused by name, so no chain or cycle forms.
 - **Hold kinds** (ER-2): `askUser` on a task writes `question` or `approval` (own hold; `approval`
   is today's `confirm`, renamed here with `onNo` → `onReject`) or the suspension's mirror
   (`approval`, `review`, and `question` when suspended, as `input`). `askSession`
   on a task writes `external`, `actor: "system"`, released by `{ by: "event", event: "answer", key:
   <message id> }`, `due` at the limit. FIX-3301 owns the kinds; this writes them through its one
   hold write.
-- **A worker's session on a conversation** is keyed by one more key on `WorkerSessionCriteria`, the
-  conversation's id, listed in `CRITERIA_STATE_KEYS` so `workerConversations` leaves it out of a
+- **A worker's session on a message board** is keyed by one more key on `WorkerSessionCriteria`, the
+  board's id, listed in `CRITERIA_STATE_KEYS` so `workerConversations` leaves it out of a
   person's list. The answering turn runs there; its history comes from the record, not the session.
-- **Named apart from a person's conversations.** A *worker conversation* is a person's session with a
-  worker (`workerConversations`, FIX-2725, and FIX-3168's extra ones). The new record is a *shared
-  conversation*: the collection `sharedConversations`, the state key `sharedConversationId`. This
-  PR coins the glossary entry, which says it is not a worker conversation. *Thread* is guarded.
+- **Named a message board** (owner, 2026-12-17): "Boards are resources. Boards track things. So the
+  concept of Board doesn't need to be owned by tasks. It would mean though that we always say
+  taskBoard or messageBoard not just board." Collection `messageBoards`, state key
+  `messageBoardId`. Not `MessageChannel`, which collides with the DOM's global `MessageChannel`; not
+  *thread*, which the glossary guards and which already names a routine's `internal:<topic>` thread;
+  not *shared conversation*, which collides with a person's *worker conversation*
+  (`workerConversations`).
+- **Glossary, this PR:** coins *Message board* (a user-scoped record of attributed messages between
+  workers, two members for a pair, N for a workgroup; read by each member from its own side). Makes
+  *Board* a generic word: a resource that tracks things, of two kinds, task board and message
+  board; a public name or doc always qualifies it (`taskBoard`, `messageBoard`), never a bare
+  "board". FIX-3303 renames the bare-board public names on `main` (see its spec) and adds the sweep.
 - **The answering turn** gets no tool that files, delegates or asks; its final text is the answer.
   A turn started by a tell gets `tell` and keeps its flow's `uses`, so memory's tools and capture
   (as the app composes them) can keep what it learned (owner); it gets no tool that files,
@@ -114,8 +122,8 @@ needs, a summary fold over the record is filed.
   other ask-built identifier. The exemptions for the two old tools go; `ask-prose` keeps refusing
   "asked worker", and its key names avoid `asker`.
 - **FIX-3307 seams** (#6614): FIX-3309 calls `askUser` with no task; FIX-3311's workgroups are
-  shared conversations with N parties, reached by `into` a session carrying one; FIX-3168's
-  sessions and a worker's session on a conversation key on `WorkerSessionCriteria`.
+  N-member message boards, reached by `into` a session carrying one; FIX-3168's
+  sessions and a worker's session on a message board key on `WorkerSessionCriteria`.
 
 ## Considered and dropped
 
@@ -134,15 +142,15 @@ needs, a summary fold over the record is filed.
 2026-12-17 · watermark 2026-12-17 · **Right approach, one change folded (D1).** Run over the set.
 Reuse: every form runs on a piece main has. Prior art: LangGraph's `interrupt`, CrewAI's "ask
 question". Other shapes: one tool with a target, rejected by the owner. New factors: Greptile's P1
-(D1). Necessity: the epic's centre. Ergonomics: the target is in the tool's name. Concerns: the shared
-conversation's growth (D3); the issue's size, met by two PRs.
+(D1). Necessity: the epic's centre. Ergonomics: the target is in the tool's name. Concerns: the message
+board's growth (D3); the issue's size, met by two PRs.
 
 ## How it got here
 
 - **Drafted (2026-12-17)** as a spec-set member. D1 settled Greptile's P1 against the code and
   amended the epic. The owner then split the one ask into `askUser` and `askSession`.
-- **Owner's review of #6619 (2026-12-17).** One `askUser` call carries several questions. Shared
-  conversations replace the DM session (D3); three kinds with `onReject` and the batching union (D2);
+- **Owner's review of #6619 (2026-12-17).** One `askUser` call carries several questions. Message
+  boards replace the DM session (D3), named so by the owner; three kinds with `onReject` and the batching union (D2);
   `turn-wait.ts` stays, slimmed.
 
 **Open: none.**

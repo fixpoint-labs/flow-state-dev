@@ -9,7 +9,7 @@ The epic's five teams, and the check in this plan that walks each one's *after*
 
 | A team that… | What it must see after | Walked by |
 |---|---|---|
-| **uses Teammates in its one long session** | Work a teammate can do as a task; a quick fact as an `askSession` in the pair's shared conversation; the person asked only what no one else can answer | Leg a, the epic's goal check |
+| **uses Teammates in its one long session** | Work a teammate can do as a task; a quick fact as an `askSession` on the pair's message board; the person asked only what no one else can answer | Leg a, the epic's goal check |
 | **writes a worker's prompt** | Three verbs, one meaning each; `tell` with no reply | Leg a, and leg b's prompts |
 | **writes a custom worker flow** | Three declared entries; nothing spread; a delegator with no taker refused | Leg b |
 | **shows tasks in an app** | One stored status, the holds for why, `listTasks({ under })`, open tasks loaded | Journey 4 |
@@ -45,7 +45,7 @@ Leg a is the behaviour Jake saw; leg b keeps it from coming back with the next w
 | How we verify | |
 |---|---|
 | **Goal check** | Leg a **extends** FIX-3299's `goals/teammates-lab/files-work-a-teammate-can-do/` with the quick-fact steps and the closure's sealed pool. Leg b **extends** FIX-3303's `goals/workforce-workers/a-worker-declares-its-entry-points/` with the split and ask steps. A real model, packed Teammates installed outside the workspace, on one `main` commit; the verdict is the closure PR's QA report |
-| **Signal** | Leg a: each teammate request is one task on that teammate, with no ask to the person and no tell carrying it; each quick fact is one `askSession` to the teammate, in the pair's shared conversation, and neither long session gains the exchange; each person-only request is one Inbox ask. Leg b: the fixture, written from the recipes' use cases (1 to 6, and 11) in the member specs' API, compiles against public exports, files, takes, splits and hears tasks, asks the person once with a task and once with none (`askUser`), and asks a teammate once (`askSession`) |
+| **Signal** | Leg a: each teammate request is one task on that teammate, with no ask to the person and no tell carrying it; each quick fact is one `askSession` to the teammate, on the pair's message board, and neither long session gains the exchange; each person-only request is one Inbox ask. Leg b: the fixture, written from the recipes' use cases (1 to 6, and 11) in the member specs' API, compiles against public exports, files, takes, splits and hears tasks, asks the person once with a task and once with none (`askUser`), and asks a teammate once (`askSession`) |
 | **Input** | Leg a: a sealed pool the closure writes, never run by FIX-3299 ([D1](DECISIONS.md#d1)). The facts are drawn per run |
 | **Anti-game** | Assert on what the person sees: the board, the Inbox, each session's history. Never on a prompt or a tool's text. The fixture is not edited to pass |
 | **Control that must fail** | Today's `main`: leg a FAILS *no tell carries it* (the chief of staff messages researcher, `chief-of-staff/WORKER.md:37`); leg b does not compile |

@@ -84,6 +84,7 @@ page changes at release.
 | `workerFlow(build, { roles })` | **Extends** with the three entries |
 | `taskSettledEntry`'s policy, `decideNotice` | **Removes**; `onTaskSettled` reads the ending's record |
 | Shift Manager's `em.mts` | **Moved** onto the declaration |
+| The bare-board public names (`SessionBoard`, `SessionBoardOptions`, `filingConversationBoard`; `harness-manager`'s `SessionDoorBoard`, `board` option, `runBoardSegment`; the glossary's "A session's board") | **Renamed** with `Task` in them, and a sweep refuses a bare `…Board` export ([decided](DECISIONS.md#decided-not-asked)) |
 | 24 goal files on `defineSessionBoard` | **Rewritten**, each by what it proves |
 | Anything else that builds a board | **`defineConversationBoard`** inside `defineSessionBoard`, kept as the builder's internal |
 
