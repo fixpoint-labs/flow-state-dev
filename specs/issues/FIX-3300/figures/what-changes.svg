@@ -1,0 +1,107 @@
+<svg viewBox="0 0 940 420" role="img" aria-label="What changes in FIX-3300, five rows from today to after. holdTaskForUser and the suspendForUser tool, two tools a model picks between, become one ask to the person, where the host decides how it waits. Filing questions with their own onNo become one ask field at filing. A message&#x27;s wait, parked on the wait gate, becomes an ask to an agent, still parked on the wait gate and never in the Inbox. Its landing moves from the teammate&#x27;s long session to the pair&#x27;s DM session. The answering turn, which today keeps every tool, gets none that files, delegates or asks."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; --gone-soft:#F4E3E1; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; --gone-soft:#3A1F1D; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .today  { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .arrow  { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="420"/>
+
+  <g id="heading">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">FIX-3300 · WHAT CHANGES</text>
+    <text class="t-q" x="32" y="52">Four ways to wait become one ask</text>
+  </g>
+
+  <g id="columns">
+    <text class="t-tag c-gone" x="212" y="94">TODAY</text>
+    <text class="t-tag c-code" x="588" y="94">AFTER</text>
+  </g>
+
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="130">ASK THE PERSON</text>
+    <text class="t-lbl" x="32" y="143">IN A TURN</text>
+    <rect class="today" x="212" y="106" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="126">holdTaskForUser or suspendForUser</text>
+    <text class="t-s" x="226" y="143">the model picks; two in a turn refused</text>
+    <path class="arrow" d="M552 130 L584 130 M578 125 L584 130 L578 135"/>
+    <rect class="chosen" x="588" y="106" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="126">ask</text>
+    <text class="t-s" x="602" y="143">the host decides how the turn waits</text>
+  </g>
+
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="190">ASK AT FILING</text>
+    <rect class="today" x="212" y="166" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="186">createTask questions</text>
+    <text class="t-s" x="226" y="203">its own onNo</text>
+    <path class="arrow" d="M552 190 L584 190 M578 185 L584 190 L578 195"/>
+    <rect class="chosen" x="588" y="166" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="186">createTask ask</text>
+    <text class="t-s" x="602" y="203">one question, the tool&#x27;s shape</text>
+  </g>
+
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="250">ASK A TEAMMATE</text>
+    <rect class="today" x="212" y="226" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="246">A message&#x27;s wait</text>
+    <text class="t-s" x="226" y="263">gone since FIX-3299; a task meanwhile</text>
+    <path class="arrow" d="M552 250 L584 250 M578 245 L584 250 L578 255"/>
+    <rect class="chosen" x="588" y="226" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="246">ask with to</text>
+    <text class="t-s" x="602" y="263">parks on the wait gate, never the Inbox</text>
+  </g>
+
+  <g id="row-4">
+    <text class="t-lbl" x="32" y="310">WHERE IT LANDS</text>
+    <rect class="today" x="212" y="286" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="306">The teammate&#x27;s long session</text>
+    <text class="t-s" x="226" y="323">and the reply in yours</text>
+    <path class="arrow" d="M552 310 L584 310 M578 305 L584 310 L578 315"/>
+    <rect class="chosen" x="588" y="286" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="306">The pair&#x27;s DM session</text>
+    <text class="t-s" x="602" y="323">or a session named with into</text>
+  </g>
+
+  <g id="row-5">
+    <text class="t-lbl" x="32" y="370">THE ANSWERING</text>
+    <text class="t-lbl" x="32" y="383">TURN</text>
+    <rect class="today" x="212" y="346" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="366">Keeps every tool</text>
+    <text class="t-s" x="226" y="383">it can file, delegate or ask again</text>
+    <path class="arrow" d="M552 370 L584 370 M578 365 L584 370 L578 375"/>
+    <rect class="chosen" x="588" y="346" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="366">No work tools</text>
+    <text class="t-s" x="602" y="383">its final text is the answer</text>
+  </g>
+
+</svg>
