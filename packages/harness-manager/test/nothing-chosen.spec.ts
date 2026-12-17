@@ -108,8 +108,8 @@ async function boot(ready: readonly string[], defaultHarness?: string) {
     await settle(sent.body.request.id);
   };
   /** The readiness view's rows, read for the conversation (`sessionId`) or, with `bare`, with none. */
-  const readiness = async (bare = false) => {
-    const sent = await post(["harnesses", "views", "readiness"], { userId: "alice", input: bare ? {} : { sessionId: conversation } });
+  const readiness = async (bare = false, as: { userId: string; sessionId?: string } = { userId: "alice" }) => {
+    const sent = await post(["harnesses", "views", "readiness"], { userId: as.userId, input: bare ? {} : { sessionId: as.sessionId ?? conversation } });
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
     if (!Array.isArray(sent.body.output)) throw new Error(JSON.stringify(sent.body).slice(0, 400));
     return sent.body.output as { harness: string; ready: boolean; chosen: boolean }[];
@@ -192,6 +192,15 @@ describe("the readiness view's mark", () => {
     expect(marked(await app.readiness())).toEqual(["claude-code"]);
     expect(await app.file()).toMatchObject({ ok: true });
     expect((await app.board())[0]?.input?.harness).toBe("claude-code");
+  });
+
+  // The session id is the caller's input: another user naming this conversation reads its pick no more than an unknown id.
+  it("marks another user's conversation pick for no one else: their read of its id marks what an unknown id marks", async () => {
+    const app = await boot(["claude-code"]);
+    await app.pick({ harness: "claude-code" });
+    expect(marked(await app.readiness())).toEqual(["claude-code"]);
+    expect(marked(await app.readiness(false, { userId: "bob" }))).toEqual([]);
+    expect(marked(await app.readiness(false, { userId: "alice", sessionId: "no-such-session" }))).toEqual([]);
   });
 
   it("marks the app's setting, read for the conversation or with none", async () => {

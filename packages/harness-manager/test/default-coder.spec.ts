@@ -87,7 +87,7 @@ describe("the harness kit's default coder in the coordinator's context", () => {
     expect(context).not.toContain("default coder");
     expect(context).toContain(
       "No coding agent is chosen in this conversation: Codex (codex) and Cursor (cursor) are ready. Before you file coding work, " +
-        "ask the user to pick one in Code with; a coding task filed before that is refused, unless the worker it is for names its own agent (`harness:`).",
+        "ask the user to pick one in Code with; a coding task you file before that is refused.",
     );
   });
 });

@@ -338,7 +338,7 @@ function unchosenLine(entries: readonly HarnessReadinessView[]): string {
   const which = readyAgents(entries) ?? "none is ready on this machine";
   return (
     `No coding agent is chosen in this conversation: ${which}. Before you file coding work, ask the user to pick one in Code with; ` +
-    `a coding task filed before that is refused, unless the worker it is for names its own agent (\`harness:\`).`
+    `a coding task you file before that is refused.`
   );
 }
 

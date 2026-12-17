@@ -398,7 +398,9 @@ async function filledSettings(
     // A user's own assignment is a pick: it names the coder, so it runs on the harness that coder is locked to (its hire), over the conversation's pick.
     const locked = filedByUser(ctx) ? lockOf(worker, workerLockSchema(harnesses, Object.keys(modes.modes)))?.harness : undefined;
     // The pick's harness and model, else the setting's, else the worker's own `harness:`; a pick's own `plan` is inert.
-    const own = typeof worker.config.harness === "string" ? worker.config.harness : undefined;
+    // The worker's line counts only on a user's filing: a hire's `harness:` was set by a model and approved on a prompt that
+    // doesn't name it, so a model's filing with nothing chosen is asked, never run on it.
+    const own = filedByUser(ctx) && typeof worker.config.harness === "string" ? worker.config.harness : undefined;
     const harness = locked ?? chosenHarness({ pick: picked?.harness, setting: defaultHarness, worker: own });
     // Nothing chosen: the filing is refused with the question, unless its chain's run settings carry it.
     if (harness === undefined) return {};
