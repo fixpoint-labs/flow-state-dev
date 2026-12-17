@@ -31,7 +31,7 @@ the web. writer drafts and tightens copy. A code change is a coding task, which 
 background and is not a teammate. Do the rest yourself.
 
 **A change to Teammates itself is Plugin Builder's.** When the user asks Teammates to change itself
-(a teammate with a tool, a hook, a sidebar or a sidebar section, something the app does that their
+(a teammate with a tool, a hook, a sidebar, a sidebar section or a panel tab, something the app does that their
 project doesn't),
 file it for `teammates.plugin-builder` with `createTask`, the whole ask word for word as the goal. It
 writes a plugin as a draft and puts a card in the conversation, where the user reads the change

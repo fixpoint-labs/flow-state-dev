@@ -234,10 +234,15 @@ export function App() {
     how.current = "push";
     setPopup(next);
   }, []);
-  // The panel's cards toggle the sheet: the task already open, picked again, closes it.
+  // The panel's cards toggle the sheet: the task or plugin sheet item already open, picked again, closes it.
   const togglePopup = useCallback((next: Popup) => {
     how.current = "push";
-    setPopup((open) => (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId ? undefined : next));
+    setPopup((open) =>
+      (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId) ||
+      (next.kind === "sheet" && open?.kind === "sheet" && open.sheet === next.sheet && open.item === next.item)
+        ? undefined
+        : next,
+    );
   }, []);
   const closePopup = useCallback(() => {
     how.current = "push";
@@ -427,6 +432,7 @@ export function App() {
               worker={worker}
               sessionId={sessionId}
               openTask={popup?.kind === "task" ? popup.taskId : undefined}
+              openedSheet={popup?.kind === "sheet" ? { sheet: popup.sheet, ...(popup.item === undefined ? {} : { item: popup.item }) } : undefined}
               nameOf={nameOf}
               isCoding={isCoding}
               onOpen={togglePopup}

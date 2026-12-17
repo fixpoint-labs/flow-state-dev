@@ -14,8 +14,8 @@ A plugin is a folder. Teammates reads it the way it reads its own `.flow-state/`
   workforce/             teammates and their skills, as files
     teams/teammates/workers/<id>/WORKER.md
     teams/teammates/workers/<id>/skills/<skill>/SKILL.md
-  kit/index.ts           only when it needs code: a tool, a hook, a sidebar or section (load plugin-kit)
-  ui/                    a sidebar's, section's or sheet's component, when it has one
+  kit/index.ts           only when it needs code: a tool, a hook, a sidebar, section or panel tab (load plugin-kit)
+  ui/                    a sidebar's, section's, panel tab's or sheet's component, when it has one
 ```
 
 **Files first.** A new teammate is a `WORKER.md` under `workforce/teams/teammates/workers/<id>/`,
