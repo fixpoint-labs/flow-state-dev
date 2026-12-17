@@ -96,7 +96,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 | ER-4 | **One way to ask the person.** `ask`, and a loop past its cap, suspend the turn with `suspendForUser` today; the Inbox lists it with no task. The answer is the verdict and may pass the cap. No second question field or answer route. FIX-3300 (epic FIX-3298) owns the one way to ask that replaces `suspendForUser`, `holdTaskForUser` and filed questions, and keeps a no-task form for a workstream. Whichever of it and FIX-3309 merges second renames the call | FIX-3309 · FIX-3308, FIX-3315 use | FIX-3309's spec review |
 | ER-5 | **One progress entry per workstream**: org-scoped, only the owner writes, any flow reads (`flowIsolation: false`). Published after each turn from session state: milestone, history, the question it waits on | FIX-3309 · FIX-3315, FIX-3311 use · FIX-3316 checks | The closure, as a second principal |
 | ER-6 | **One workstream per key, by keyed dispatch.** The kit opens by key and no other way: no `opensOn`, no key map ([D3](#d3)). A repeat open of a live workstream is a no-op. The Pull Request workstream's key is repository and pull request number, one per org | FIX-3309 · FIX-3315 uses · FIX-3316 checks | The closure, leg b |
-| ER-7 | **Linked to its task; GitHub carries the review, a steer the rest.** Its input names the recording session and task ([D3](#d3)). Reviews, CI and the close reach the task only on its own trusted follow; the workstream's reviewers post there. The workstream steers the session's open task (`"service"`, keyed) only for the cap reached, the person's answer, and an end not done the task wouldn't hear. It hears a push on its own follow, the task's end through `taskSettled`. An outsider's comment is never a verdict | FIX-3315 · FIX-3316 checks | The closure, leg a |
+| ER-7 | **Linked to its task; GitHub carries the review, a steer the rest.** Its input names the recording session and task ([D3](#d3)). Reviews, CI and the close reach the task only on its own trusted follow; the workstream's reviewer, a block the app passes, posts there ([Open](#open)). The workstream steers the session's open task (`"service"`, keyed) only for the cap reached, the person's answer, and an end not done the task wouldn't hear. It hears a push on its own follow, the task's end through `taskSettled`. An outsider's comment is never a verdict | FIX-3315 · FIX-3316 checks | The closure, leg a |
 | ER-8 | **Removed, not migrated.** Today's workstream entries are abandoned (BP-034); the kit imports nothing from `workforce/src/projects/` | FIX-3310 · FIX-3309, FIX-3312 use | FIX-3310's PR |
 | ER-9 | **One vocabulary.** FIX-3309 rewrites the `Workstream` glossary entry and coins **Milestone**, **Verdict** and **Judge** in one PR. A milestone is not Linear's or GitHub's; the `Mode` entry's note says phase stays unused. Judge and Verdict mean what they mean in `goalSeekLoop`, and FIX-3308's verdict type doesn't shadow its exported `Verdict`. No child uses a retired name: `PhaseSpec` and the other `Mode` retirements, `waitingOn` and the other hold names, `.ask`, a `row` name, `work` as a verb or tier, `workGroupId` in a contract | FIX-3309 · every child uses | Each PR's vocabulary checks |
 
@@ -110,6 +110,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 | Done at the merge | FIX-3315 and harness-manager's `awaitPullRequests` | Each hears the close on its own follow. The task's wait is released by its follow's close; the workstream ends on its judge's verdict, or not done (ER-3). Neither writes the other's state |
 | A pull request's feedback | FIX-3315, `followPullRequest` and the board's `steer` | ER-7: reviews, CI and the close reach the task through GitHub only. A steer never repeats one; on a task holding its pull-request wait it answers that wait with one more turn |
 | Two caps on one fix loop | FIX-3315 and the task's steer limit (`MAX_STEERS`, 20) | The review loop's `maxRounds` bounds the fix loop, and past it the person is asked (ER-4). Every steer counts against the limit: GitHub's wakes and the workstream's own. The limit stays a backstop that fails the task; FIX-3315 sets `maxRounds` so a full run stays under it |
+| Review before and after a pull request | FIX-3315 and #6581's `reviewRequested` hook ([Open](#open)) | Before a pull request, the hook at the task's Review dialog; once one is open, the workstream, which re-reviews each new head. The hook skips a session with an open pull request. One record per review, `codeReviews/*`; the entry names it |
 | Several sessions per teammate | FIX-3311 and FIX-3168 | 3311's spec says whether it builds on FIX-3168 or waits for it ([D1](#d1)'s trigger) |
 | Where each piece lives | FIX-3309 and FIX-3315 | The kit depends on core, engine and orchestration only. The Pull Request workstream, which needs GitHub and subscriptions, lives outside the kit |
 
@@ -126,7 +127,7 @@ Seeds, not rules. Each binds one child.
 - **FIX-3315** · Start from the lab's `pull-request.ts`; drop its forwarding (ER-7). Milestones
   named as achievements: `reviewed`, `checksGreen`, `merged`. Open from the follower, beside
   `followPullRequest`. Prove the workstream's session can steer the task's board. Add a push
-  (`synchronize`) to GitHub's normalizer, listed by the workstream's follow only; fill
+  (`synchronize`) to GitHub's normalizer, and take the `reviewed` act from the app (Code Reviewer in Teammates), listed by the workstream's follow only; fill
   `taskSettled` to end a failed or cancelled task's workstreams not done. Keep `awaitPullRequests`,
   the task's follow and `replies` as they are. Set `maxRounds` under the steer limit.
 - **FIX-3310** · Steps 1 to 4 of the teardown plan. `workstreamOpenedEntry` goes.
@@ -175,3 +176,24 @@ Seeds, not rules. Each binds one child.
   after five POCs.
 - **2026-12-17** — drafted; analysed; the owner's answers folded: the link and the steer (D3),
   milestone, FIX-2092 closed.
+
+<a name="open"></a>
+## Open · Who reviews a coding task's pull request once it is open?
+
+- **Plain terms.** Your #6581 runs Code Reviewer at a coding task's Review dialog, on each
+  revision round, into `codeReviews/*`. This epic's workstream reviews the pull request and each
+  pushed fix. Both as they stand: two reviewers, two records, two meanings of "re-review".
+- **The trade-off.** One reviewer per moment costs #6581 a change before it merges: its hook skips
+  a session with an open pull request, and its review runs as a block on a given head, posting one
+  GitHub review. Keeping the hook as the only reviewer changes nothing in #6581, but a fix pushed
+  outside a Review dialog stop is never reviewed.
+- **My recommendation.** Before a pull request, the hook. Once open, the workstream, with Code
+  Reviewer as the `reviewed` milestone's `act`, which Teammates passes in. Re-review means only a
+  new head on an open pull request; the dialog's are revision rounds. The entry names each review.
+- **What would change my mind.** You want reviews read in Teammates only, not on GitHub. Then the
+  workstream steers the findings to the task, and ER-7's "never a review" goes.
+- **If wrong.** A guard and a poster in #6581, both small; nothing in this epic's shape moves.
+
+![Open fork: who reviews an open pull request. Recommended, the workstream running Code Reviewer, beside the Review dialog hook only; decided by a fix pushed to an open pull request](figures/open-one-reviewer.svg)
+
+It comes down to a pushed fix: with the hook alone, one pushed outside a dialog stop goes unreviewed.

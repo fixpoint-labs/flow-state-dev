@@ -6,7 +6,7 @@
 
 | A team that… | Today | After this epic |
 |---|---|---|
-| **runs coding tasks** | In Teammates a coding task holds until its pull request merges, follows each one it records, the harness's own included, and fixes on a trusted review or red CI. No reviewer agent runs on it, nothing re-reviews a fix, and the only bound is a steer limit that fails the task | Each of those pull requests also gets one workstream, linked to the task that opened it. It runs the reviewers, re-reviews each fix and watches CI to the merge. The task hears reviews and CI through GitHub; past the loop's cap the person is asked, and the task is steered their answer |
+| **runs coding tasks** | In Teammates a coding task holds until its pull request merges, follows each one it records, the harness's own included, and fixes on a trusted review or red CI. On `main` no reviewer agent runs; open #6581 adds Code Reviewer at the task's Review dialog. Nothing reviews a fix pushed to an open pull request, and the only bound is a steer limit that fails the task | Each of those pull requests also gets one workstream, linked to the task that opened it. It runs the reviewers, re-reviews each fix and watches CI to the merge. The task hears reviews and CI through GitHub; past the loop's cap the person is asked, and the task is steered their answer |
 | **reads progress on work they don't own** | Reads a status label the lead typed, or nothing: a coding task's progress is in its owner's session. "Done" is a word | Reads each workstream's milestone, history and the question it waits on, from one entry only its owner can write |
 | **builds work in milestones into an app** | Writes its own state machine, or files each step as a task by hand | Writes `milestones` as config: an `act` block and a `judge` block per milestone, verdicts as data. One flow runs it. A loop has a cap, and past the cap the person is asked |
 | **works with several teammates on one thing** | Every message lands in each teammate's one long session, and those sessions become a mess | A workstream opens a workgroup, and its members talk through sessions for that workgroup |
@@ -31,7 +31,7 @@ and cannot change it.**
 | **The real need** | Long-running agent work needs a checked done, and people need to see where it stands without opening the owner's session. Goal 2 |
 | **Smaller, and rejected** | "The kit runs a workstream to done." FIX-3308 and FIX-3309 meet it in a test, opened by hand; the pull request the harness opens on its own is never reviewed in the real host |
 | **Bigger, and not this epic's** | A Workstreams tab in Teammates (FIX-3279, blocked by FIX-3168). Workstreams for issues, projects or releases. Phases on the task board (FIX-2092's shape, [D2](DECISIONS.md#d2)) |
-| **Not done if** | A workstream reaches done without a judge's verdict or the person's answer · a pull request the harness opened has no workstream · a repeated event opens a second workstream · two pull requests from one task share one · a loop passes its cap without asking · a fix merges with no re-review · a member can write the owner's entry, or can't read it · the task misses the person's answer at a cap, or hears GitHub's news twice · a closed pull request or a cancelled task leaves a workstream waiting · today's workstream code or its id is still in Workforce · FIX-3312's decision is not carried out · a closure finding is open |
+| **Not done if** | A workstream reaches done without a judge's verdict or the person's answer · a pull request the harness opened has no workstream · a repeated event opens a second workstream · two pull requests from one task share one · a loop passes its cap without asking · a fix merges with no re-review · one head gets two reviewers · a member can write the owner's entry, or can't read it · the task misses the person's answer at a cap, or hears GitHub's news twice · a closed pull request or a cancelled task leaves a workstream waiting · today's workstream code or its id is still in Workforce · FIX-3312's decision is not carried out · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -127,6 +127,9 @@ waits on all six.
 | `followPullRequest`, its trusted-reviewer screen and subscriptions (FIX-2471, Workforce) | **Builds on.** The task keeps its follow; the workstream follows too, for CI, a push and the close (ER-7) |
 | `suspendForUser`, which the Inbox lists with no task | **Builds on.** `ask`, and the question past a loop's cap. FIX-3300 replaces it with one way to ask, keeping a no-task form (ER-4) |
 | The board's `steer`, which wakes a task's pull-request wait; `taskSettled` | **Builds on.** The channel to the task, and the task's end (ER-7) |
+| #6581, open: Review Manager → Code Reviewer, aspect reviews on another harness | **Builds on**, if [Open](DECISIONS.md#open) goes as recommended: Teammates passes its review as the `reviewed` act |
+| #6581's `harnesses.slots.hooks.reviewRequested`, at the Review dialog on each revision round | **Narrowed**: reviews only work with no open pull request. Its rounds are revision rounds, not re-reviews |
+| #6581's `codeReviews/*`, one record per review, shown in the Review dialog | **Builds on.** The one review record; the entry names a review, never copies it |
 | `goalSeekLoop` (orchestration): a judge-gated loop with a `Verdict` | **Named against.** Judge and verdict mean what they mean there (ER-9) |
 | `router`, `sequencer`, `doWhile`, `tapIf`; `defineResourceCollection` with `ownerWrites` | **Builds on.** The one flow and the entry |
 | Projects in Workforce | **Decided** by FIX-3312 |
@@ -137,7 +140,7 @@ waits on all six.
 | The kit package (FIX-3309) | `defineKit`; Workforce | **Extends `defineKit`**, on core, engine and orchestration only |
 | The progress entry | Today's workstream entry; a view | **Extends** a collection with `ownerWrites`: a view can't serve it. New shape: milestone, history, question |
 | Open by key, one per key | The lab's key map and `opensOn` | **Reuses** keyed dispatch (ER-6) |
-| The Pull Request workstream (FIX-3315) | `awaitPullRequests`; `followPullRequest` | **Extends** both, and GitHub's normalizer with a push. The task keeps its follow and wait (ER-7) |
+| The Pull Request workstream (FIX-3315) | `awaitPullRequests`; `followPullRequest`; #6581's hook | **Extends** both, and GitHub's normalizer with a push. The task keeps its follow and wait (ER-7) |
 | The link and the channel to the task | A stored link; a worker message, which a coder's open task session refuses | **Reuses** the follower's `run.taskId` and `steer` |
 | `ask` | Task holds; a question field | **Reuses** `suspendForUser` (ER-4) |
 | Workgroups (FIX-3311) | FIX-3168; task `target` routing; FIX-2941 | **Extends** `target` and FIX-3168. Whether "workgroup" earns a new noun is FIX-3311's spec to prove |
@@ -165,6 +168,9 @@ workstreams out. If wrong: two workstreams with one name.
    doesn't change.** If wrong: work for a later step can't wait on a board ahead of time.
 3. **[D3](DECISIONS.md#d3) · Open by key, linked to the task that opened it; GitHub carries the
    review, a steer the rest.** If wrong: the task misses the person's answer at a cap.
+
+**Open: [who reviews an open pull request](DECISIONS.md#open).** I recommend the workstream,
+running your Code Reviewer; the Review dialog hook keeps work with no pull request.
 
 Epic · 7 issues · Teammates and plugins · Goal 2, differentiate on hard problems · Goal 4, keep
 the foundation honest
