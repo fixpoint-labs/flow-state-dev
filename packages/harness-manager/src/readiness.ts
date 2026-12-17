@@ -23,6 +23,8 @@ import { z } from "zod";
 import { answerWithin } from "./answer-within";
 import { singleFlight } from "./single-flight";
 import { chosenHarness, readyAgents } from "./chosen-harness";
+import { CODE_WITH_FIELD } from "./code-with-field";
+import { requestHostOf } from "@flow-state-dev/core/internal";
 
 /** How long a check may take before it reads as unanswered: 30 s, a cold Codex start. */
 export const READINESS_CHECK_TIMEOUT_MS = 30_000;
@@ -227,11 +229,16 @@ export function formatHarnessReadiness(rows: readonly HarnessReadinessView[]): s
   return ["Coding harnesses on this machine:", ...lines].join("\n");
 }
 
-/** What the readiness view takes: `refresh: true` is Re-check. */
-const readinessViewInputSchema = z.object({ refresh: z.boolean().optional() });
+/** What the readiness view takes: `refresh: true` is Re-check; `sessionId` reads the mark for that conversation. */
+const readinessViewInputSchema = z.object({ refresh: z.boolean().optional(), sessionId: z.string().min(1).optional() });
 
-/** What the readiness view answers: one row per harness, keyed by harness. */
-const readinessViewOutputSchema = z.array(harnessReadinessViewSchema);
+/** What the readiness view answers: one row per harness, keyed by harness, each saying whether it is the chosen agent. */
+const readinessViewOutputSchema = z.array(
+  harnessReadinessViewSchema.extend({
+    /** The agent a coding task filed now runs on (`chosenHarness`): the conversation's pick, else the app's default. At most one row; none while nothing is chosen. */
+    chosen: z.boolean(),
+  }),
+);
 
 /** The readiness view, as {@link harnessReadinessView} builds it. Import as a type in client code. */
 export type HarnessReadinessViewDefinition = ViewDefinition<
@@ -247,6 +254,21 @@ export interface HarnessReadinessViewOptions {
    * user is the machine's owner turns it on. The credential kind is always given.
    */
   exposeAccount?: boolean;
+  /** The app's default agent (the harness kit's `defaultHarness`), marked `chosen` where no pick names another. */
+  defaultHarness?: string;
+}
+
+/**
+ * The *Code with* pick's harness in the conversation `sessionId`, read as the caller's own session;
+ * `undefined` for none, a session that isn't the caller's, or a host that can't read sessions.
+ */
+async function pickIn(ctx: BlockContext, sessionId: string): Promise<string | undefined> {
+  const sessions = requestHostOf(ctx)?.sessions;
+  if (sessions === undefined) return undefined;
+  // `read` answers readonly fields alone; a turn-written pick is read from the list, which owns the same rule.
+  const listed = (await sessions.list({ ids: [sessionId] })).sessions[0];
+  const pick = listed?.state[CODE_WITH_FIELD] as { harness?: unknown } | undefined;
+  return typeof pick?.harness === "string" ? pick.harness : undefined;
 }
 
 /**
@@ -271,7 +293,11 @@ export function harnessReadinessView(readiness: HarnessReadinessRead, options: H
       name: "harness-readiness",
       inputSchema: readinessViewInputSchema,
       outputSchema: readinessViewOutputSchema,
-      execute: async (input) => (await readiness.read({ refresh: input.refresh === true })).map(shown),
+      execute: async (input, ctx) => {
+        const rows = await readiness.read({ refresh: input.refresh === true });
+        const chosen = chosenHarness({ pick: input.sessionId === undefined ? undefined : await pickIn(ctx, input.sessionId), setting: options.defaultHarness });
+        return rows.map((entry) => ({ ...shown(entry), chosen: entry.harness === chosen }));
+      },
     }),
   }) as HarnessReadinessViewDefinition;
 }

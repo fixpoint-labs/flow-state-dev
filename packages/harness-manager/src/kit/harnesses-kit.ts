@@ -220,7 +220,7 @@ export const harnesses = defineKit({
       [workforce.slots.flows]: {
         [HARNESSES_FLOW]: (installation: WorkerInstallation) => [
           harnessesFlow({
-            readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
+            readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true, ...(config.defaultHarness === undefined ? {} : { defaultHarness: config.defaultHarness }) }),
             [MODELS_VIEW]: harnessModelsView(filled, models),
             [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
           }),

@@ -107,7 +107,14 @@ async function boot(ready: readonly string[], defaultHarness?: string) {
     expect(sent.status, JSON.stringify(sent.body)).toBe(202);
     await settle(sent.body.request.id);
   };
-  return { file, board, pick };
+  /** The readiness view's rows, read for the conversation (`sessionId`) or, with `bare`, with none. */
+  const readiness = async (bare = false) => {
+    const sent = await post(["harnesses", "views", "readiness"], { userId: "alice", input: bare ? {} : { sessionId: conversation } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    if (!Array.isArray(sent.body.output)) throw new Error(JSON.stringify(sent.body).slice(0, 400));
+    return sent.body.output as { harness: string; ready: boolean; chosen: boolean }[];
+  };
+  return { file, board, pick, readiness };
 }
 
 const refusal = (filed: Filed): string => {
@@ -172,5 +179,24 @@ describe("a coding filing once an agent is chosen", () => {
     expect(task?.status).toBe("errored");
     expect(task?.error).toContain("Run `codex login`.");
     expect(task?.input?.harness).toBe("codex");
+  });
+});
+
+describe("the readiness view's mark", () => {
+  const marked = (rows: { harness: string; chosen: boolean }[]) => rows.filter((row) => row.chosen).map((row) => row.harness);
+
+  it("marks no agent while nothing is chosen, then the conversation's pick, the agent its filing froze", async () => {
+    const app = await boot(["claude-code"]);
+    expect(marked(await app.readiness())).toEqual([]);
+    await app.pick({ harness: "claude-code" });
+    expect(marked(await app.readiness())).toEqual(["claude-code"]);
+    expect(await app.file()).toMatchObject({ ok: true });
+    expect((await app.board())[0]?.input?.harness).toBe("claude-code");
+  });
+
+  it("marks the app's setting, read for the conversation or with none", async () => {
+    const app = await boot(["claude-code"], "codex");
+    expect(marked(await app.readiness())).toEqual(["codex"]);
+    expect(marked(await app.readiness(true))).toEqual(["codex"]);
   });
 });
