@@ -732,5 +732,7 @@ describe("historySummary on the engine", () => {
     // It names the option that places a fold on workforce's agent flow today, not a removed one.
     expect(results[5]!.error?.message).toMatch(/hooks: \{ answerStarted: \[\w+\.fold\] \}/);
     expect(results[5]!.error?.message).not.toMatch(/beforeAnswer/);
+    // And the wrapper that runs the fold beside the answer.
+    expect(results[5]!.error?.message).toMatch(/\w+\.answering\(/);
   });
 });

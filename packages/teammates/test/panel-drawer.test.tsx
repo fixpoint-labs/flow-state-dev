@@ -76,6 +76,12 @@ describe("the teammate's panel on a narrow window", () => {
     fireEvent.click(opener()!);
     fireEvent.click(backdrop()!);
     expect(panel()).toBeNull();
+
+    // Folding the panel inside the drawer closes the drawer: a drawer has nowhere to fold to.
+    fireEvent.click(opener()!);
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Fold the panel" }));
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(opener());
   });
 
   it("holds the cursor while open: the page's `/` leaves it be, and Tab past its last stop comes round to its first", async () => {
@@ -93,7 +99,7 @@ describe("the teammate's panel on a narrow window", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(drawer.contains(document.activeElement)).toBe(true);
 
-    const stops = [...drawer.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]')];
+    const stops = [...drawer.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]')].filter((el) => el.closest("[hidden]") === null);
     stops.at(-1)!.focus();
     fireEvent.keyDown(stops.at(-1)!, { key: "Tab" });
     expect(document.activeElement).toBe(stops[0]);

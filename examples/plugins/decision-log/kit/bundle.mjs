@@ -402,8 +402,8 @@ function createDecisionLogFlow(config) {
 var TEAMMATES_KIT = {
   kitName: "teammates",
   slots: {
-    tabs: "teammates.tabs",
-    tabItems: "teammates.tabItems",
+    sections: "teammates.sections",
+    sectionItems: "teammates.sectionItems",
     sheets: "teammates.sheets"
   }
 };
@@ -422,14 +422,14 @@ var index_default = defineKit({
   requires: [TEAMMATES_KIT, WORKFORCE_KIT],
   contributes: ({ config }) => ({
     [WORKFORCE_KIT.slots.uses]: [createDecisionLogMixin(config)],
-    [TEAMMATES_KIT.slots.tabs]: {
+    [TEAMMATES_KIT.slots.sections]: {
       decisions: {
         title: "Decisions",
         order: 15,
-        entry: uiEntry("decisions-tab.tsx")
+        entry: uiEntry("decisions-section.tsx")
       }
     },
-    [TEAMMATES_KIT.slots.tabItems]: {
+    [TEAMMATES_KIT.slots.sectionItems]: {
       "decisions/ledger": {
         opens: "decision-log/ledger",
         entry: uiEntry("ledger-item.tsx")

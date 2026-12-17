@@ -1,20 +1,20 @@
 /**
  * The UI slots' fills a screen test's page reads, stood in: what the host's fills view lists
  * (the `teammates` kit's slots, filled by `teammatesSidebar` unless a test says otherwise) and
- * the modules each listed address imports. The built-in tabs import their real fill modules
+ * the modules each listed address imports. The built-in sections import their real fill modules
  * (`src/sidebar-fills/`), which re-export the page's bodies; a test's own fills are components it
  * hands {@link setUiFills}. A real build and a real import are the goal check's
- * (`goals/app-kit/a-plugin-tab-in-teammates`).
+ * (`goals/app-kit/a-plugin-section-in-teammates`).
  *
  * `setup.ts` stands the page's fill import in with {@link importTestFill}, and the scripted
  * server answers the fills view with {@link listedFills}.
  */
 import type { ComponentType } from "react";
-import { BUILT_IN_TABS } from "../kit.mts";
+import { BUILT_IN_SECTIONS } from "../kit.mts";
 
 /** One fill a test adds: its slot on the `teammates` kit, key, value fields and component. */
 export interface TestFill {
-  readonly slot: "tabs" | "tabItems" | "sheets";
+  readonly slot: "sidebars" | "sections" | "sectionItems" | "sheets";
   readonly key: string;
   readonly title?: string;
   readonly fields?: Readonly<Record<string, string | number | boolean>>;
@@ -25,16 +25,16 @@ type Listed = { slot: string; key: string; title?: string; fields?: Record<strin
 
 const ADDRESS = "/test-fills/";
 const builtIn = (without: readonly string[]): Listed[] =>
-  Object.entries(BUILT_IN_TABS)
+  Object.entries(BUILT_IN_SECTIONS)
     .filter(([key]) => !without.includes(key))
-    .map(([key, tab]) => ({ slot: "teammates.tabs", key, title: tab.title, fields: { order: tab.order }, url: `${ADDRESS}built-in/${key}` }));
+    .map(([key, section]) => ({ slot: "teammates.sections", key, title: section.title, fields: { order: section.order }, url: `${ADDRESS}built-in/${key}` }));
 
 let listed: Listed[] = builtIn([]);
 let components = new Map<string, ComponentType<any>>();
 /** Each set's addresses are new, as a rebuilt fill's are: the page imports an address once. */
 let generation = 0;
 
-/** The fills from now on: the built-in tabs but `without`, then `fills`, as a host started with them lists them. */
+/** The fills from now on: the built-in sections but `without`, then `fills`, as a host started with them lists them. */
 export function setUiFills(fills: readonly TestFill[] = [], without: readonly string[] = []): void {
   generation += 1;
   const at = (fill: TestFill) => `${ADDRESS}${generation}/${fill.slot}/${fill.key}`;

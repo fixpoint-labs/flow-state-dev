@@ -135,7 +135,7 @@ describe("examples/plugins/decision-log: pack freshness & config schema", () => 
       "plugin.json",
       "ui/api.ts",
       "ui/decision-log.css",
-      "ui/decisions-tab.tsx",
+      "ui/decisions-section.tsx",
       "ui/ledger-item.tsx",
       "ui/ledger-sheet.tsx",
       "ui/proposed-item.tsx",
@@ -299,15 +299,15 @@ describe("examples/plugins/decision-log: end-to-end inside Teammates host", () =
 
     // 2. All five custom UI slots built cleanly and serve valid JS + CSS without forbidden host imports.
     const fillsView = viewRef("app-ui", "fills");
-    const tabs = (await client.view(fillsView, { slot: "teammates.tabs" } as never)).value as ListedFill[];
-    const tabItems = (await client.view(fillsView, { slot: "teammates.tabItems" } as never)).value as ListedFill[];
+    const sections = (await client.view(fillsView, { slot: "teammates.sections" } as never)).value as ListedFill[];
+    const sectionItems = (await client.view(fillsView, { slot: "teammates.sectionItems" } as never)).value as ListedFill[];
     const sheets = (await client.view(fillsView, { slot: "teammates.sheets" } as never)).value as ListedFill[];
 
-    const decisionsTab = tabs.find((f) => f.key === "decisions");
-    expect(decisionsTab).toMatchObject({ key: "decisions", title: "Decisions", fields: { order: 15 } });
-    expect(decisionsTab?.error).toBeUndefined();
+    const decisionsSection = sections.find((f) => f.key === "decisions");
+    expect(decisionsSection).toMatchObject({ key: "decisions", title: "Decisions", fields: { order: 15 } });
+    expect(decisionsSection?.error).toBeUndefined();
 
-    expect(tabItems.map((f) => ({ key: f.key, opens: f.fields?.opens, err: f.error }))).toEqual([
+    expect(sectionItems.map((f) => ({ key: f.key, opens: f.fields?.opens, err: f.error }))).toEqual([
       { key: "decisions/ledger", opens: "decision-log/ledger", err: undefined },
       { key: "decisions/proposed", opens: "decision-log/proposed", err: undefined },
     ]);
@@ -316,7 +316,7 @@ describe("examples/plugins/decision-log: end-to-end inside Teammates host", () =
       { key: "decision-log/proposed", title: "Proposed Decisions", err: undefined },
     ]);
 
-    for (const fill of [decisionsTab!, ...tabItems, ...sheets]) {
+    for (const fill of [decisionsSection!, ...sectionItems, ...sheets]) {
       const jsRes = await loopback(`${fill.url!}&userId=alice`);
       expect(jsRes.status).toBe(200);
       const jsText = await jsRes.text();
