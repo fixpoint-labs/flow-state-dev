@@ -20,7 +20,7 @@ import { z } from "zod";
 
 /** A value mapping: a ref, a literal, or an object/array of mappings. */
 export type Mapping = string | number | boolean | null | Mapping[] | { [key: string]: Mapping };
-export const mappingSchema: z.ZodType<Mapping> = z.lazy(() =>
+const mappingSchema: z.ZodType<Mapping> = z.lazy(() =>
   z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(mappingSchema), z.record(mappingSchema)])
 );
 
@@ -36,7 +36,7 @@ export type Condition =
   | { any: Condition[] }
   | { not: Condition };
 const ref = z.string().startsWith("$");
-export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
+const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
   z.union([
     z.object({ ref, eq: z.unknown() }).strict(),
     z.object({ ref, ne: z.unknown() }).strict(),
@@ -59,7 +59,7 @@ export type Step =
   | { parallel: Record<string, Step[]>; as?: string }
   | { forEach: string; do: Step[]; as?: string }
   | { loop: { until: Condition; max: number }; do: Step[]; as?: string };
-export const stepSchema: z.ZodType<Step> = z.lazy(() =>
+const stepSchema: z.ZodType<Step> = z.lazy(() =>
   z.union([
     z.object({ block: z.string().min(1), input: mappingSchema.optional(), as: stepName.optional() }).strict(),
     z.object({ if: conditionSchema, then: z.array(stepSchema).min(1), else: z.array(stepSchema).min(1).optional(), as: stepName.optional() }).strict(),

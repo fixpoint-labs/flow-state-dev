@@ -75,8 +75,8 @@ const stateOf = (ctx: BlockContext) => {
   if (!ref) throw new Error("a compiled workflow step ran outside its workflow sequencer");
   return ref as unknown as { state: WorkflowState; patchState(p: Partial<WorkflowState>): Promise<unknown>; setStateRecord(f: string, k: string, v: unknown): Promise<boolean> };
 };
-/** What refs see at this point of the run. Exported for emitted source. */
-export const scopeAt = (value: unknown, ctx: BlockContext): Scope => {
+/** What refs see at this point of the run. */
+const scopeAt = (value: unknown, ctx: BlockContext): Scope => {
   const s = stateOf(ctx).state;
   return { value, input: s.input, steps: s.steps };
 };

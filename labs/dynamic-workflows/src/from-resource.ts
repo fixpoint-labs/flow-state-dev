@@ -20,7 +20,7 @@ import { type Catalog, checkWorkflow, compileWorkflow } from "./compile";
 import { type WorkflowSpec, workflowSpecSchema } from "./spec";
 
 /** Saved workflow configs, one per name. User-scoped here; a team would put them on the org. */
-export const workflowConfigs = defineResourceCollection({
+const workflowConfigs = defineResourceCollection({
   pattern: "workflows/[name]",
   scope: "user",
   stateSchema: z.object({ spec: workflowSpecSchema, version: z.number() })

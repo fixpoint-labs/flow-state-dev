@@ -69,6 +69,7 @@
 
     "labs/knowledge-hub/src/index.ts",
     "labs/knowledge-hub/fsdev.config.ts",
+    "labs/dynamic-workflows/fsdev.config.ts",
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
     "packages/teammates/fsdev.config.mts",
