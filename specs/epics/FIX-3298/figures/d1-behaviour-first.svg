@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1, is the API worth changing now, or do the prompts alone stop the asks? Chosen: six children and a closure, prompts first. Instead of: FIX-3299&#x27;s prompts alone. It comes down to the tool list: the chosen set leaves one way to ask and five task tools, where the prompts alone leave three ways to ask on offer for every new worker prompt to fight. The price: six children of API change and 24 goal files rewritten. Relief now is a tie: FIX-3299 ships first either way. Locks in: FIX-3299 before FIX-3300, with FIX-3304 and FIX-3305 merged in. Flips if FIX-3299 passes and plugin testing goes quiet."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, is the API worth changing now, or do the prompts alone stop the asks? Chosen: seven children and a closure, prompts first. Instead of: FIX-3299&#x27;s prompts alone. It comes down to the tool list: the chosen set leaves one way to ask and five task tools, where the prompts alone leave three ways to ask on offer for every new worker prompt to fight. The price: seven children of API change and 24 goal files rewritten. Relief now is a tie: FIX-3299 ships first either way. Locks in: FIX-3299 before FIX-3300, with FIX-3304 and FIX-3305 merged in. Flips if FIX-3299 passes and plugin testing goes quiet."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -51,7 +51,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Six children and a closure, prompts first</text>
+    <text class="t-h c-code" x="228" y="112">Seven children and a closure, prompts first</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">FIX-3299&#x27;s prompts alone</text>
@@ -71,7 +71,7 @@
   <g id="row-2">
     <text class="t-lbl" x="32" y="220">SIZE</text>
     <text class="mark minus" x="228" y="226">−</text>
-    <text class="t-b" x="248" y="225">Six children of API change</text>
+    <text class="t-b" x="248" y="225">Seven children of API change</text>
     <text class="t-s" x="248" y="243">and 24 goal files rewritten</text>
     <text class="mark plus" x="592" y="226">+</text>
     <text class="t-b" x="612" y="225">One child, shipped now</text>
@@ -92,7 +92,7 @@
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
     <text class="t-b" x="32" y="369">FIX-3299 before FIX-3300</text>
-    <text class="t-s" x="32" y="387">FIX-3304 and FIX-3305 merge in: six with work</text>
+    <text class="t-s" x="32" y="387">FIX-3304 and FIX-3305 merge in: seven with work</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>

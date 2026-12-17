@@ -59,7 +59,7 @@ Leg a is the behaviour Jake saw; leg b keeps it from coming back with the next w
 2. **Journey 5, a maintainer:** the removed names (`defineSessionBoard`, `holdTaskForUser`, the
    `suspendForUser` tool, `sendMessage`, filing `questions`, `held`, `keptOpenBy`, `filedByTask`,
    `PIECE_OF`, `FILED_MARKER`, the `plan` ledger) are absent from `packages/*/src`, and the vocabulary
-   checks pass with the *Tell* and *Ask* entries.
+   checks pass with the *Tell*, *Ask* and *Message board* entries.
 3. **Every child's goal check**, re-run on the same commit, except where leg a or b already walks it.
 4. **A gap sweep:** each seam in the [epic's coordination seams](../../epics/FIX-3298/DECISIONS.md#coordination-seams)
    exercised from both sides (FIX-3309's no-task ask among them, where it has landed); the docs the

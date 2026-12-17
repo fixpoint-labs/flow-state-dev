@@ -75,7 +75,8 @@ spec-set PR.
 |---|---|---|---|
 | [FIX-3299](https://linear.app/fixpoint-labs/issue/FIX-3299) | Prompts and tool text say when to tell, file a task, or ask. `sendMessage` becomes `tell`, which wants no reply (`replyRequested` and `wait` go); coins *Tell*. A real-model goal check | Jake's driver, now. Ships before any API change, and every later child keeps its check green | Backlog |
 | [FIX-3301](https://linear.app/fixpoint-labs/issue/FIX-3301) | One `waiting` status beside the holds list that already says why; the stored status uses the words apps show, and apps' mappings go | Three "not moving" marks become one; FIX-2860 and FIX-3111 are their disagreement | Backlog |
-| [FIX-3300](https://linear.app/fixpoint-labs/issue/FIX-3300) | One ask, two tools. `askUser`, to a person: in a task turn, in a turn with no task, and at filing. `askSession`, to a worker: onto the pair's message board or one a named session carries, answered with no work tools, under a time limit. Moves tell's landing to the same session | Three ways to ask a person become one tool, and a message's wait becomes the other. The one ask, for this epic and FIX-3307 ([D3](DECISIONS.md#d3)) | Backlog · blocked by FIX-3299, FIX-3301 |
+| [FIX-3318](https://linear.app/fixpoint-labs/issue/FIX-3318) | Message boards: one per pair of workers, N members for a workgroup, a user-scoped record each member reads from its own side; its messages are the message log's rows, its sender the server's. Moves tell's landing between workers there | The landing `tell` and `askSession` share, and the record FIX-3311's workgroups build on. Split out of FIX-3300 by the spec set ([D3](DECISIONS.md#d3)) | In Spec Review · blocked by FIX-3299 |
+| [FIX-3300](https://linear.app/fixpoint-labs/issue/FIX-3300) | One ask, two tools. `askUser`, to a person: in a task turn, in a turn with no task, and at filing. `askSession`, to a worker: onto the pair's message board or one a named session carries, answered with no work tools, under a time limit | Three ways to ask a person become one tool, and a message's wait becomes the other. The one ask, for this epic and FIX-3307 ([D3](DECISIONS.md#d3)) | Backlog · blocked by FIX-3299, FIX-3301, FIX-3318 |
 | [FIX-3302](https://linear.app/fixpoint-labs/issue/FIX-3302) | `parent`; your own steps are tasks for `"self"` on the same board; `listTasks({ under })` | Three links and a second ledger become one field, and a tree anyone can read | Backlog · blocked by FIX-3301, FIX-2947 |
 | [FIX-3303](https://linear.app/fixpoint-labs/issue/FIX-3303) | The task board, declared once on the existing `taskBoard`, and three entry points; `defineSessionBoard`, its resolver and its spreads go | Recipes 1 to 3: the custom worker's plumbing | Backlog |
 | [FIX-3304](https://linear.app/fixpoint-labs/issue/FIX-3304) | Three entry points | **Merges into FIX-3303** ([D1](DECISIONS.md#d1)): a mixin can't carry the entries it would remove | Backlog · proposed to close |
@@ -83,7 +84,8 @@ spec-set PR.
 | [FIX-3306](https://linear.app/fixpoint-labs/issue/FIX-3306) | A board loads its open tasks; finished ones page in. **Deferrable**: performance, not verb misuse | A long session's board grows for weeks (BP-033) | Backlog · blocked by FIX-3302 |
 | [FIX-3317](https://linear.app/fixpoint-labs/issue/FIX-3317) · closure · **required** | The QA run: the goal check, each team's journey, each child's goal check, the seams | The only child that proves the whole | Backlog · blocked by every other child |
 
-8 children filed, 6 with work once D1 is signed, 1 closure. FIX-3304 and FIX-3305 met their
+9 children filed, 7 with work once D1 is signed, 1 closure. FIX-3318 was split out of FIX-3300 by
+the spec set, on the owner's question. FIX-3304 and FIX-3305 met their
 collapse triggers while drafting: a mixin carries no actions, views or entries, so removing
 `defineSessionBoard` is the entry points' change too; and `listTasks` already filters by
 `filedByTask`. On sign-off they close, their scope moved as the table says. FIX-3306 is the weakest
@@ -96,6 +98,8 @@ children there ([D1](DECISIONS.md#d1)).
 ```mermaid
 flowchart LR
   A["FIX-3299 · tell, task, ask, in the prompts"] -->|"the refusal and its goal check"| B["FIX-3300 · askUser · askSession"]
+  A -->|"tell, renamed"| MB["FIX-3318 · message boards"]
+  MB -->|"the landing askSession posts to"| B
   W["FIX-3301 · one waiting status"] -->|"the holds an ask writes"| B
   W -->|"a hold for open children"| P["FIX-3302 · parent and the tree"]
   X["FIX-2947 · depth and top on the row · consumed"] -.-> P
@@ -106,7 +110,7 @@ flowchart LR
 
 An edge is what one issue hands the next; a dashed input is consumed, not owned. FIX-3299, FIX-3301
 and FIX-3303 start in parallel. Every child blocks the closure issue; those edges are left out of
-the picture. FIX-3309, in FIX-3307, consumes FIX-3300's ask ([seams](DECISIONS.md#coordination-seams)).
+the picture. FIX-3311, in FIX-3307, builds workgroups on FIX-3318's boards; FIX-3309 consumes FIX-3300's ask ([seams](DECISIONS.md#coordination-seams)).
 
 ## What stays as it is
 
@@ -115,13 +119,14 @@ the picture. FIX-3309, in FIX-3307, consumes FIX-3300's ask ([seams](DECISIONS.m
 - **Lifecycles, phases, verdicts and loops** (recipes 9 and 12). FIX-3307 owns them.
 - **Workspaces and run settings** (recipes 8 and 10): `mode` shipped in FIX-2878; `workspace` is
   FIX-2659's and FIX-2929's.
-- **A message's delivery** (`messages/send-message.ts`), as `tell`. Only its name, its reply and
+- **A message's delivery** (`messages/send-message.ts`), as `tell`, and its log, whose rows are a
+  message board's messages and whose sender the server stamps (FIX-3318). Only its name, its reply and
   its wait go ([D2](DECISIONS.md#d2)). Whether a reply inside a workgroup is still needed is FIX-3311's question.
 - **`getTask`'s wait**, the row's `wait` slot. It is one request waiting on a task's end, not a
   task that isn't moving.
 - **The task session**: one per task and worker (`taskSessionKey`, `workforce/src/conversation-board/board.ts:484`).
 - **The derived worker session id** (`workers/derive-session-id.ts`). A worker's session on a
-  message board is one more of its criteria, the conversation's id, the same criteria
+  message board is one more of its criteria, the board's id (FIX-3318), the same criteria
   FIX-3168's sessions use. The worker sessions view's list of a person's conversations leaves it
   out ([D3](DECISIONS.md#d3)).
 - **`ctx.suspendForUser`**, the engine's stop for a person, which every `askUser` rides. An `askSession`
@@ -139,14 +144,15 @@ the picture. FIX-3309, in FIX-3307, consumes FIX-3300's ask ([seams](DECISIONS.m
 | FIX-3097: the coding-run judge removed | **Kept removed.** Verdicts are FIX-3307's |
 | [FIX-2947's spec](https://github.com/fixpoint-labs/flow-state-dev/blob/main/specs/issues/FIX-2947/SPEC.md) (merged in [#5783](https://github.com/fixpoint-labs/flow-state-dev/pull/5783)): depth and the top task on each row; the chain record goes | **Builds on.** The chain limits' home. FIX-3302 lands after it |
 | FIX-1876 D3: *Ask* means only a question to a person | **Amended.** *Ask* becomes the umbrella, a blocking question, still never delivering work, with two tools: `askUser` and `askSession`. FIX-3300's PR edits the entry's `ask-symbol` sweep to admit exactly those names ([D3](DECISIONS.md#d3)) |
-| FIX-2239, FIX-2318: `sendMessage({ wait })`, a blocking reply by message (`messages/wait-for-reply.ts`) | **Reshaped** into `askSession`: it parks on the wait gate as today, with an `external` hold on a task, and goes to the pair's message board, not the long session ([D3](DECISIONS.md#d3)) |
+| FIX-2239, FIX-2318: `sendMessage({ wait })`, a blocking reply by message (`messages/wait-for-reply.ts`) | **Reshaped** into `askSession`: it parks on the wait gate as today, with an `external` hold on a task, and goes to the pair's message board (FIX-3318), not the long session ([D3](DECISIONS.md#d3)) |
 | FIX-2317: a question is one kind of hold | **Kept.** FIX-3301 makes waiting one status beside it |
 | FIX-3307's epic spec ([#6614](https://github.com/fixpoint-labs/flow-state-dev/pull/6614), open), ER-4: a workstream asks with `suspendForUser` | **Amended by agreement:** FIX-3300 owns the call; whichever merges second renames ([D3](DECISIONS.md#d3)) |
 
 | Adds | Existing piece considered | Verdict, and how composed |
 |---|---|---|
 | `tell` (FIX-3299) | `sendMessage` and its delivery | **Reuses** the delivery under one name, less the reply and the wait |
-| `askUser` and `askSession` (FIX-3300) | `holdTaskForUser`, the `suspendForUser` tool, filing `questions`, `ctx.suspendForUser`; `sendMessage({ wait })` | **`askUser` replaces three tools**, on `ctx.suspendForUser` and the holds' two sources (`tasks/schema/hold.ts`). **`askSession` replaces a message's wait**: it **reuses** a message's delivery and the wait gate, with an `external` hold on a task, and adds a user-scoped `messageBoards` collection the pair reads from both sides, with a worker's session on it keyed by one more criterion; `into` is today's `{ session }` target. No new transport |
+| `askUser` and `askSession` (FIX-3300) | `holdTaskForUser`, the `suspendForUser` tool, filing `questions`, `ctx.suspendForUser`; `sendMessage({ wait })` | **`askUser` replaces three tools**, on `ctx.suspendForUser` and the holds' two sources (`tasks/schema/hold.ts`). **`askSession` replaces a message's wait**: it **reuses** a message's delivery and the wait gate, with an `external` hold on a task, posting to FIX-3318's board; `into` is today's `{ session }` target. No new transport |
+| Message boards (FIX-3318) | The message log (`messages/message-log.ts`); a worker session per asker and target | **Extends** the log: each row gains `messageBoardId`, and a small `messageBoards` record keeps a board's members and a window of its row ids. A worker's session on it is keyed by one more criterion |
 | The `waiting` status (FIX-3301) | The `held` status; `Task.holds`; the Inbox view's `waiting` (`inbox/task-view.ts:28`) | **Reuses** `holds` for why, and **extends** the status with the view's word |
 | `parent` and `listTasks({ under })` (FIX-3302) | `filedByTask`, its two markers, and `listTasks`' `filedByTask` filter | **Replaces** three links with one, and **extends** the filter to a tree |
 | The task board, declared once (FIX-3303) | `taskBoard` and `ctx.fns.<name>`; `defineSessionBoard` | **Reuses `taskBoard`.** No `defineBoard` or `boards()` beside it (ER-6) |
@@ -156,7 +162,7 @@ the picture. FIX-3309, in FIX-3307, consumes FIX-3300's ask ([seams](DECISIONS.m
 | The debt | |
 |---|---|
 | **Removes** | Two ask tools and filing questions; `sendMessage`'s name, `replyRequested`, and `wait` on a message with its `wait-for-reply.ts`; the `held` status and `keptOpenBy`; three sub-task links and the `plan` ledger; `defineSessionBoard` in nine package files and 24 goal files; `taskSettledEntry`'s policy and `decideNotice` |
-| **Adds** | Two tools (`askUser`, `askSession`), one renamed tool (`tell`), one field, one status word, one index, one collection (`messageBoards`); one entry renamed (`onTaskReceived`) |
+| **Adds** | Two tools (`askUser`, `askSession`), one renamed tool (`tell`), one field, one status word, one index, one small collection (`messageBoards`, members and a window over the log's rows); one entry renamed (`onTaskReceived`) |
 | **Leaves** | Shift Manager's devteam worker (`em.mts`) on `defineSessionBoard`: FIX-3303 moves it, or it goes with Shift Manager. The goals that prove a removed behaviour (`asks-a-person-one-way`, `a-worker-plans-its-own-steps`) are rewritten by the child that removes it, not kept green on the old API |
 
 **Net: down.** Every Add replaces two or more things; `tell` is a rename that drops two options.
@@ -171,16 +177,16 @@ session still fills with asks, or we keep a tool surface that invites them.
 **[The set's debt](#whats-already-here-and-the-debt), net down:** each Add replaces two or more
 things. If wrong: a renamed API with the old one still beside it.
 
-1. **[D1](DECISIONS.md#d1) · Six children and a closure, behaviour first.** If wrong: a cycle on
+1. **[D1](DECISIONS.md#d1) · Seven children and a closure, behaviour first.** If wrong: a cycle on
    Goal 4 cleanup that the prompts alone would have made unnecessary.
 2. **[D2](DECISIONS.md#d2) · Three verbs: `tell` wants no reply, a task is work, an ask blocks (`askUser`, `askSession`).**
    If wrong: `sendMessage` renamed across prompts and a demo for no gain.
 3. **[D3](DECISIONS.md#d3) · One ask, two tools, `askUser` and `askSession`, owned by FIX-3300.** An
-   `askSession` or a tell to a worker goes to the pair's message board, or `into` one a session
+   `askSession` or a tell to a worker goes to the pair's message board (FIX-3318), or `into` one a session
    carries; never a fresh one. If wrong: what the target learns there misses the work in its long
    session, or FIX-3307 renames once.
 
 **Open: none.**
 
-Epic · 9 issues · Teammates and plugins · Goal 1, validate through real usage · Goal 4, keep the
+Epic · 10 issues · Teammates and plugins · Goal 1, validate through real usage · Goal 4, keep the
 foundation honest

@@ -65,7 +65,7 @@ guide change at release. FIX-3300's changeset carries the shared story.
 
 ## What stays as it is
 
-- **A message's delivery**, log, retries and landing. FIX-3300 moves the landing.
+- **A message's delivery**, log, retries and landing. FIX-3318 moves the landing between workers.
 - **The person's ask tools**: only their text changes. FIX-3300 replaces them.
 - **`wait-for-reply.ts`'s blocking half**, which FIX-3300 reshapes, and the message-log fields its
   wake reads (`inReplyTo`, `answeredBy`, `deadlineAt`, `waitEndedAt`, `fromSession`, `waitGate`).

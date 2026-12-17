@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="What changes in FIX-3300, five rows from today to after. holdTaskForUser and the suspendForUser tool, two tools a model picks between, become askUser, where the host decides how the turn waits. Filing questions with their own onNo become a filing askUser field, a list in askUser&#x27;s own schema. A message&#x27;s wait, gone since FIX-3299, becomes askSession, parked on the wait gate and never in the Inbox. Its landing moves from the teammate&#x27;s long session to the pair&#x27;s message board, which each worker reads from its own side, or one named with into. The answering turn, which today keeps every tool, gets none that files, delegates or asks."
+<svg viewBox="0 0 940 420" role="img" aria-label="What changes in FIX-3300, five rows from today to after. holdTaskForUser and the suspendForUser tool, two tools a model picks between, become askUser, where the host decides how the turn waits. Filing questions with their own onNo become a filing askUser field, a list in askUser&#x27;s own schema. A message&#x27;s wait, gone since FIX-3299, becomes askSession, parked on the wait gate and never in the Inbox. Its landing moves from the teammate&#x27;s long session to the pair&#x27;s message board, FIX-3318&#x27;s, or one named with into. The answering turn, which today keeps every tool, gets none that files, delegates or asks."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -89,7 +89,7 @@
     <path class="arrow" d="M552 310 L584 310 M578 305 L584 310 L578 315"/>
     <rect class="chosen" x="588" y="286" width="336" height="48" rx="5"/>
     <text class="t-b" x="602" y="306">The pair&#x27;s message board</text>
-    <text class="t-s" x="602" y="323">read from each side, or into</text>
+    <text class="t-s" x="602" y="323">FIX-3318&#x27;s, or one named with into</text>
   </g>
 
   <g id="row-5">
