@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /**
  * The open sidebar moves the workers with no delegates of their own into a
- * Contributors section you can fold away, drawn as the same entries the team list
+ * Experts section you can fold away, drawn as the same entries the team list
  * draws, and leaves them out of the team list so nobody appears twice. A worker
- * that hands work on stays in the team list. The rail draws everyone.
+ * that hands work on stays in the team list.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,7 +20,7 @@ beforeEach(() => window.localStorage.clear());
 
 const sidebar = () => screen.getByRole("navigation", { name: "Workers" });
 const section = () => within(sidebar()).getByTestId("sidebar-contributors");
-const toggle = () => within(section()).getByRole("button", { name: /^Contributors/ });
+const toggle = () => within(section()).getByRole("button", { name: /^Experts/ });
 /** The names drawn as worker entries under `root`, shown or not. */
 const names = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-worker]")].map((el) => el.dataset.worker);
 /** The entries a viewer can see under `root`: a folded section keeps its entries mounted but hidden. */
@@ -35,7 +35,7 @@ function renderApp() {
   );
 }
 
-describe("the sidebar Contributors section", () => {
+describe("the sidebar Experts section", () => {
   // The scripted lab: Lead declares delegates ("all"); researcher and writer declare none.
   it("moves the workers with no delegates of their own into it, as entries with a status, and out of the team list", async () => {
     renderApp();
@@ -94,15 +94,15 @@ describe("the sidebar Contributors section", () => {
     expect(within(toggle()).getByText("you")).toBeTruthy();
   });
 
-  it("keeps every entry, in place, on the rail, with the section's header gone and its fold ignored", async () => {
+  it("keeps every entry mounted, in place, while the list panel is folded", async () => {
     renderApp();
     await waitFor(() => expect(names(section())).toEqual(["Researcher", "Writer"]));
-    fireEvent.click(toggle());
-    const entry = section().querySelector<HTMLElement>('[data-worker="Writer"]')!;
-    fireEvent.click(within(sidebar()).getByRole("button", { name: /Collapse sidebar$/ }));
-    await waitFor(() => expect(within(section()).queryByRole("button", { name: "Contributors" })).toBeNull());
-    expect(shown(sidebar())).toEqual(["Lead", "Researcher", "Writer"]);
-    // The same element: the rail didn't remount it.
-    expect(section().querySelector('[data-worker="Writer"]')).toBe(entry);
+    const contributors = section();
+    const entry = contributors.querySelector<HTMLElement>('[data-worker="Writer"]')!;
+    fireEvent.click(screen.getByRole("button", { name: /Collapse sidebar$/ }));
+    await waitFor(() => expect(entry.closest("[hidden]")).not.toBeNull());
+    // The same element: folding didn't remount it, so what it reports keeps counting.
+    expect(entry.isConnected).toBe(true);
+    expect(contributors.querySelector('[data-worker="Writer"]')).toBe(entry);
   });
 });

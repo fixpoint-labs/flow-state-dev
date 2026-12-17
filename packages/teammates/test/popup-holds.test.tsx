@@ -339,6 +339,13 @@ describe("accepting a coding task's review says where its work goes", () => {
     fireEvent.click(within(popup).getByRole("button", { name: "Open pull request" }));
 
     const result = await within(popup).findByRole("region", { name: "Result" }, { timeout: 3000 });
+    // Each click on a way to land is its own line naming that way: a landing that failed asks again, and its retry must not
+    // read as a second, identical approval of one decision.
+    expect([...popup.querySelectorAll('[data-step="decision"]')].map((d) => d.textContent)).toEqual([
+      "Accepted: merge locally",
+      "Accepted: merge locally",
+      "Accepted: open pull request",
+    ]);
     await waitFor(() => expect(result.textContent).toMatch(/Opened pull request #7 into main\. Next: review and merge it\./));
     expect(within(result).getByRole("link", { name: "pull request #7" }).getAttribute("href")).toBe("https://github.com/acme/relay/pull/7");
   }, 20_000);

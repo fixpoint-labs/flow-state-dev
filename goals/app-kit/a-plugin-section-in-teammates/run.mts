@@ -1,5 +1,5 @@
 /**
- * Goal: a plugin adds a tab, an item and a sheet to Teammates' sidebar without touching Teammates'
+ * Goal: a plugin adds a section, an item and a sheet to Teammates' sidebar without touching Teammates'
  * code, and they look and behave like the built-in ones, which are fills of the same slots, drawn
  * the same way. See goal.md.
  *
@@ -10,19 +10,21 @@
  * sidebar draws.
  *
  * Signals:
- *   a:tab          the usage plugin's tab is in the sidebar, its body drawn, under a header built
- *                  as the built-in Team tab's is
- *   a:item-opens   the usage tab's item opens its sheet over the conversation
- *   a:item-only    a plugin with only an item in the built-in Team tab: the item is drawn there,
+ *   a:section      the usage plugin's section is in the sidebar, its body drawn, under a header built
+ *                  as the built-in Team section's is
+ *   a:no-rail      with no plugin sidebar and no pin, no rail is drawn: a section is part of the
+ *                  default sidebar
+ *   a:item-opens   the usage section's item opens its sheet over the conversation
+ *   a:item-only    a plugin with only an item in the built-in Team section: the item is drawn there,
  *                  after the team's rows, and opens its sheet
- *   b:withheld     restarted with the built-in Contributors tab withheld, it is gone
- *   b:others       ...and the Team tab, its rows and the plugin's tab draw as before
+ *   b:withheld     restarted with the built-in Contributors section withheld, it is gone
+ *   b:others       ...and the Team section, its rows and the plugin's section draw as before
  *
  * Controls:
- *   GOAL_CONTROL=hand-drawn-built-ins  the page draws the built-in tabs by hand beside the slot's
+ *   GOAL_CONTROL=hand-drawn-built-ins  the page draws the built-in sections by hand beside the slot's
  *                                      fills: must FAIL b:withheld
  *
- * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-tab-in-teammates/run.mts
+ * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-section-in-teammates/run.mts
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -34,25 +36,25 @@ import { teammatesFolder } from "../../teammates-lab/lab.mts";
 
 const PACKAGE = repoPath("packages", "teammates");
 const USER = "u_goal";
-const say = (s: string) => console.error(`[plugin-tab ${new Date().toISOString().slice(11, 19)}] ${s}`);
+const say = (s: string) => console.error(`[plugin-section ${new Date().toISOString().slice(11, 19)}] ${s}`);
 
 type Patch = { file: string; from: string; to: string; why: string };
 const CONTROLS: Record<string, Patch[]> = {
   "": [],
-  // The built-in tabs drawn by hand, the slot's fills appended: what D2 rejects. Withholding one has no effect.
+  // The built-in sections drawn by hand, the slot's fills appended: what D2 rejects. Withholding one has no effect.
   "hand-drawn-built-ins": [
     {
-      file: "src/components/SidebarTabs.tsx",
+      file: "src/components/SidebarSections.tsx",
       from: 'import { SidebarSection } from "./SidebarSection";',
-      to: 'import { SidebarSection } from "./SidebarSection";\nimport { ContributorsTab, WorkersTab } from "./sidebar-bodies";',
+      to: 'import { SidebarSection } from "./SidebarSection";\nimport { ContributorsSection, WorkersSection } from "./sidebar-bodies";',
       why: "the sidebar imports the built-in bodies to draw them itself",
     },
     {
-      file: "src/components/SidebarTabs.tsx",
-      from: "const ordered = useMemo(() => inTabOrder(tabs.fills), [tabs.fills]);",
+      file: "src/components/SidebarSections.tsx",
+      from: "const ordered = useMemo(() => inOrder(sections.fills), [sections.fills]);",
       to:
-        'const ordered = useMemo(() => inTabOrder([...([["workers", "Team", 10, WorkersTab], ["contributors", "Contributors", 20, ContributorsTab]] as const).filter(([key]) => !tabs.fills.some((f) => f.key === key)).map(([key, title, order, component]) => ({ key, title, fields: { order }, state: "ready" as const, component })), ...tabs.fills]), [tabs.fills]);',
-      why: "the built-in tabs are drawn whatever the slot lists, the plugins' fills beside them",
+        'const ordered = useMemo(() => inOrder([...([["workers", "Team", 10, WorkersSection], ["contributors", "Contributors", 20, ContributorsSection]] as const).filter(([key]) => !sections.fills.some((f) => f.key === key)).map(([key, title, order, component]) => ({ key, title, fields: { order }, state: "ready" as const, component })), ...sections.fills]), [sections.fills]);',
+      why: "the built-in sections are drawn whatever the slot lists, the plugins' fills beside them",
     },
   ],
 };
@@ -96,7 +98,7 @@ function buildPages(scratch: string, patches: readonly Patch[]): string {
 }
 
 /**
- * Teammates on `pages`, with the plugins `plugins` names and the built-in tab `withhold` withheld:
+ * Teammates on `pages`, with the plugins `plugins` names and the built-in section `withhold` withheld:
  * `fsdev dev` over the fixture config in a Teammates folder of its own (the lab's `teammatesFolder`,
  * a scratch repository trusted under a scratch home), so each start has a fresh store.
  */
@@ -114,10 +116,10 @@ async function startTeammates(scratch: string, pages: string, port: number, plug
   });
 }
 
-/** What the sidebar draws: each tab's key, its header's text and class, and its text. */
+/** What the sidebar draws: each section's key, its header's text and class, and its text. */
 async function readSidebar(page: Page): Promise<{ key: string; header: string | null; headerClass: string | null; text: string }[]> {
   const nav = page.getByRole("navigation", { name: "Workers" });
-  // Every tab had its chance to load: the team list's rows are the last to land.
+  // Every section had its chance to load: the team list's rows are the last to land.
   await nav.locator("[data-worker]").first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1_000);
   return nav.locator("[data-sidebar-section]").evaluateAll((sections) =>
@@ -147,7 +149,7 @@ async function openSheet(page: Page, item: string, sheet: string): Promise<strin
 }
 
 await runGoal(async (failures, tell) => {
-  const scratch = goalTmpDir("a-plugin-tab-in-teammates");
+  const scratch = goalTmpDir("a-plugin-section-in-teammates");
   const pages = buildPages(scratch, CONTROLS[CONTROL]!);
   const browser = await launchChromium();
   const port = await freePort();
@@ -160,49 +162,53 @@ await runGoal(async (failures, tell) => {
 
     await page.goto(host.origin);
     const first = await readSidebar(page);
-    tell.over("a · the sidebar's tabs", first.map((tab) => `${tab.key}: ${JSON.stringify(tab.text)}`));
-    const team = first.find((tab) => tab.key === "workers");
-    const usage = first.find((tab) => tab.key === "usage");
-    if (usage === undefined || !usage.text.includes("Spent this week: $12.40")) failures.push(`a:tab: the usage plugin's tab isn't in the sidebar with its body; tabs: ${JSON.stringify(first)}`);
+    tell.over("a · the sidebar's sections", first.map((section) => `${section.key}: ${JSON.stringify(section.text)}`));
+    const team = first.find((section) => section.key === "workers");
+    const usage = first.find((section) => section.key === "usage");
+    if (usage === undefined || !usage.text.includes("Spent this week: $12.40")) failures.push(`a:section: the usage plugin's section isn't in the sidebar with its body; sections: ${JSON.stringify(first)}`);
     else if (team === undefined || usage.header !== "Usage" || usage.headerClass !== team.headerClass) {
-      failures.push(`a:tab: the usage tab's header isn't the frame the built-in Team tab has: ${JSON.stringify({ usage: [usage.header, usage.headerClass], team: [team?.header, team?.headerClass] })}`);
-    } else notes.push(`a:tab: tabs ${first.map((tab) => tab.key).join(", ")}; usage header "${usage.header}" in Team's frame`);
+      failures.push(`a:section: the usage section's header isn't the frame the built-in Team section has: ${JSON.stringify({ usage: [usage.header, usage.headerClass], team: [team?.header, team?.headerClass] })}`);
+    } else notes.push(`a:section: sections ${first.map((section) => section.key).join(", ")}; usage header "${usage.header}" in Team's frame`);
+
+    const rails = await page.getByRole("navigation", { name: "Rail" }).count();
+    if (rails !== 0) failures.push(`a:no-rail: a rail is drawn though the default sidebar is all there is (${rails})`);
+    else notes.push("a:no-rail: no rail beside the default sidebar");
 
     const spend = await openSheet(page, "Spend by teammate", "Spend this week");
-    if (spend === undefined || !spend.includes("Chief of staff spent $9.10")) failures.push(`a:item-opens: the usage tab's item didn't open its sheet; read ${JSON.stringify(spend)}`);
+    if (spend === undefined || !spend.includes("Chief of staff spent $9.10")) failures.push(`a:item-opens: the usage section's item didn't open its sheet; read ${JSON.stringify(spend)}`);
     else notes.push(`a:item-opens: ${JSON.stringify(spend.split("\n").filter(Boolean))}`);
 
-    // Where the item is: in the Team tab, after the team's rows (a DOM order read, not a slot read).
+    // Where the item is: in the Team section, after the team's rows (a DOM order read, not a slot read).
     const placed = await page
       .getByRole("navigation", { name: "Workers" })
       .locator('[data-sidebar-section="workers"]')
-      .evaluate((tab) => {
-        const item = [...tab.querySelectorAll("button")].find((b) => b.textContent === "Team notes");
-        const lastTeammate = [...tab.querySelectorAll("[data-worker]")].at(-1);
+      .evaluate((section) => {
+        const item = [...section.querySelectorAll("button")].find((b) => b.textContent === "Team notes");
+        const lastTeammate = [...section.querySelectorAll("[data-worker]")].at(-1);
         return item === undefined ? "absent" : lastTeammate === undefined || lastTeammate.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING ? "after" : "before";
       })
       .catch(() => "absent");
-    if (placed === "absent") failures.push(`a:item-only: the team-notes item isn't in the Team tab; it reads ${JSON.stringify(team?.text)}`);
+    if (placed === "absent") failures.push(`a:item-only: the team-notes item isn't in the Team section; it reads ${JSON.stringify(team?.text)}`);
     else if (placed === "before") failures.push(`a:item-only: the team-notes item is drawn before the team's rows: ${JSON.stringify(team?.text)}`);
     else {
       const sheet = await openSheet(page, "Team notes", "Team notes");
       if (sheet === undefined || !sheet.includes("Standup moves to Thursday")) failures.push(`a:item-only: the team-notes item didn't open its sheet; read ${JSON.stringify(sheet)}`);
-      else notes.push("a:item-only: Team tab item opens its sheet");
+      else notes.push("a:item-only: Team section item opens its sheet");
     }
-    const contributors = first.find((tab) => tab.key === "contributors");
-    if (contributors === undefined) failures.push(`setup: the Contributors tab isn't drawn before it is withheld, so withholding it proves nothing; tabs: ${JSON.stringify(first.map((tab) => tab.key))}`);
+    const contributors = first.find((section) => section.key === "contributors");
+    if (contributors === undefined) failures.push(`setup: the Contributors section isn't drawn before it is withheld, so withholding it proves nothing; sections: ${JSON.stringify(first.map((section) => section.key))}`);
 
     host.stop();
     await host.exited;
     host = await startTeammates(scratch, pages, port, "usage,team-notes", "contributors");
     await page.goto(host.origin);
     const second = await readSidebar(page);
-    tell.over("b · the sidebar's tabs, Contributors withheld", second.map((tab) => `${tab.key}: ${JSON.stringify(tab.text)}`));
-    if (second.some((tab) => tab.key === "contributors" || tab.header === "Contributors")) failures.push(`b:withheld: the withheld Contributors tab is still drawn: ${JSON.stringify(second.map((tab) => tab.key))}`);
-    else notes.push(`b:withheld: tabs ${second.map((tab) => tab.key).join(", ")}`);
-    const same = (key: string) => second.find((tab) => tab.key === key)?.text === first.find((tab) => tab.key === key)?.text;
+    tell.over("b · the sidebar's sections, Contributors withheld", second.map((section) => `${section.key}: ${JSON.stringify(section.text)}`));
+    if (second.some((section) => section.key === "contributors" || section.header === "Contributors")) failures.push(`b:withheld: the withheld Contributors section is still drawn: ${JSON.stringify(second.map((section) => section.key))}`);
+    else notes.push(`b:withheld: sections ${second.map((section) => section.key).join(", ")}`);
+    const same = (key: string) => second.find((section) => section.key === key)?.text === first.find((section) => section.key === key)?.text;
     if (!same("workers") || !same("usage")) {
-      failures.push(`b:others: the Team and Usage tabs don't draw as before: before ${JSON.stringify(first.filter((tab) => tab.key !== "contributors"))}, after ${JSON.stringify(second)}`);
+      failures.push(`b:others: the Team and Usage sections don't draw as before: before ${JSON.stringify(first.filter((section) => section.key !== "contributors"))}, after ${JSON.stringify(second)}`);
     } else notes.push("b:others: Team and Usage unchanged");
 
     if (pageErrors.length > 0) failures.push(`page errors: ${pageErrors.join(" | ")}`);
