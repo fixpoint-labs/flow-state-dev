@@ -93,7 +93,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 | ER-1 | **Milestones are an object in key order**, each named for what it achieves; integer-like keys are refused. Verdicts are data: `"next"`, `"done"`, `{ to, maxRounds }`, with `wait` and `ask` built in. A move to a milestone that already ran needs `maxRounds` | FIX-3308 · FIX-3309, FIX-3315 use | FIX-3309's and FIX-3315's spec review |
 | ER-2 | **`act` and `judge` are blocks**, and the turn is a sequencer whose routers pick them. No handler calls a block (BP-011) | FIX-3309 · FIX-3315, FIX-3311 use | Each spec review |
 | ER-3 | **Done is a verdict, never a write.** Only a judge's `done`, `next` from the last milestone, or the person's answer ends a workstream as done. A finish the turn doesn't end is refused. A workstream also ends **not done**, with its reason, and never waits on after: for the Pull Request workstream, a pull request closed without merging, or a coding task cancelled or failed | FIX-3309 · FIX-3315 uses · FIX-3316 checks | The closure's control |
-| ER-4 | **One way to ask the person.** `ask`, and a loop past its cap, suspend the turn with `suspendForUser` today; the Inbox lists it with no task. The answer is the verdict and may pass the cap. No second question field or answer route. FIX-3300 (epic FIX-3298) owns the one way to ask that replaces `suspendForUser`, `holdTaskForUser` and filed questions, and keeps a no-task form for a workstream. Whichever of it and FIX-3309 merges second renames the call | FIX-3309 · FIX-3308, FIX-3315 use | FIX-3309's spec review |
+| ER-4 | **One way to ask the person.** `ask`, and a loop past its cap, suspend the turn with `suspendForUser` today; the Inbox lists it with no task. The answer is the verdict and may pass the cap. No second question field or answer route. FIX-3300 (epic FIX-3298) owns the one way to ask that replaces `suspendForUser`, `holdTaskForUser` and filed questions, and keeps a no-task form for a workstream. Whichever of it and FIX-3309 merges second renames the call. Whether a workstream asks an agent too is FIX-3309's call: no, until one needs it | FIX-3309 · FIX-3308, FIX-3315 use | FIX-3309's spec review |
 | ER-5 | **One progress entry per workstream**: org-scoped, only the owner writes, any flow reads (`flowIsolation: false`). Published after each turn from session state: milestone, history, the question it waits on | FIX-3309 · FIX-3315, FIX-3311 use · FIX-3316 checks | The closure, as a second principal |
 | ER-6 | **One workstream per key, by keyed dispatch.** The kit opens by key and no other way: no `opensOn`, no key map ([D3](#d3)). A repeat open of a live workstream is a no-op. The Pull Request workstream's key is repository and pull request number, one per org | FIX-3309 · FIX-3315 uses · FIX-3316 checks | The closure, leg b |
 | ER-7 | **Linked to its task; GitHub carries the review, a steer the rest.** Its input names the recording session and task ([D3](#d3)). Reviews, CI and the close reach the task only on its own trusted follow; the workstream's reviewer, a block the app passes, posts there ([Open](#open)). The workstream steers the session's open task (`"service"`, keyed) only for the cap reached, the person's answer, and an end not done the task wouldn't hear. It hears a push on its own follow, the task's end through `taskSettled`. An outsider's comment is never a verdict | FIX-3315 · FIX-3316 checks | The closure, leg a |
@@ -105,13 +105,14 @@ re-decide it; a *checks* cell is where the closure proves it.
 | Seam | Between | Rule |
 |---|---|---|
 | `Workstream` names and the glossary entry | FIX-3310 and FIX-3309 | 3310 merges first; 3309 coins the names after (ER-9) |
-| Task `target` routing | FIX-3310 and FIX-3311 | 3310 keeps `target` and removes only the workstream lead; 3311 routes workgroup messages through it |
+| Task `target` routing | FIX-3310 and FIX-3311 | 3310 keeps `target` and removes only the workstream lead; 3311 uses it for a workgroup's tasks |
 | Projects' reads of workstream entries (`project-progress.ts`, `readProject`) | FIX-3310 and FIX-3312 | 3310 removes the workstream half; 3312 decides the rest |
 | Done at the merge | FIX-3315 and harness-manager's `awaitPullRequests` | Each hears the close on its own follow. The task's wait is released by its follow's close; the workstream ends on its judge's verdict, or not done (ER-3). Neither writes the other's state |
 | A pull request's feedback | FIX-3315, `followPullRequest` and the board's `steer` | ER-7: reviews, CI and the close reach the task through GitHub only. A steer never repeats one; on a task holding its pull-request wait it answers that wait with one more turn |
 | Two caps on one fix loop | FIX-3315 and the task's steer limit (`MAX_STEERS`, 20) | The review loop's `maxRounds` bounds the fix loop, and past it the person is asked (ER-4). Every steer counts against the limit: GitHub's wakes and the workstream's own. The limit stays a backstop that fails the task; FIX-3315 sets `maxRounds` so a full run stays under it |
 | Review before and after a pull request | FIX-3315 and #6581's `reviewRequested` hook ([Open](#open)) | Before a pull request, the hook at the task's Review dialog; once one is open, the workstream, which re-reviews each new head. The hook skips a session with an open pull request. One record per review, `codeReviews/*`; the entry names it |
-| Several sessions per teammate | FIX-3311 and FIX-3168 | 3311's spec says whether it builds on FIX-3168 or waits for it ([D1](#d1)'s trigger) |
+| Workgroup sessions | FIX-3311 and FIX-3300 (epic FIX-3298) | 3300 owns tell, ask, the DM session and `into`, and merges first; a workgroup session is an `into` target |
+| A teammate's extra sessions | FIX-3168, FIX-3300's DM session per pair, FIX-3311's workgroup sessions | One owner keys and lists them: FIX-3300, provisionally; #6618 settles only its DM key, the derived worker session id. 3311 says whether it builds on FIX-3168 or waits ([D1](#d1)) |
 | Where each piece lives | FIX-3309 and FIX-3315 | The kit depends on core, engine and orchestration only. The Pull Request workstream, which needs GitHub and subscriptions, lives outside the kit |
 
 ## For the child specs
@@ -132,7 +133,7 @@ Seeds, not rules. Each binds one child.
   the task's follow and `replies` as they are. Set `maxRounds` under the steer limit.
 - **FIX-3310** · Steps 1 to 4 of the teardown plan. `workstreamOpenedEntry` goes.
 - **FIX-3311** · The open question stays its own: are some asks between teammates right once
-  scoped to a workgroup session, or should that always be tasks?
+  scoped to a workgroup session, or always tasks? FIX-3300's `into` makes yes possible.
 - **FIX-3312** · Put the choice to the owner in the six-part shape, then carry it out.
 - **FIX-3316** · The goal check runs in Teammates against a scratch repository; it needs a host
   that receives GitHub's events.

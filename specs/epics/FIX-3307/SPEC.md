@@ -77,7 +77,7 @@ A reviewed snapshot; Linear holds live state. Issue specs follow as one spec-set
 | [FIX-3309](https://linear.app/fixpoint-labs/issue/FIX-3309) | The kit package: one workstream flow, the progress entry, open by key, one per key | Makes config runnable and readable by the project | Backlog · blocked by FIX-3308, FIX-3310 |
 | [FIX-3315](https://linear.app/fixpoint-labs/issue/FIX-3315) | The Pull Request workstream, opened by each pull request a coding task opens | The substance: the goal's own workstream | Backlog · blocked by FIX-3309 |
 | [FIX-3310](https://linear.app/fixpoint-labs/issue/FIX-3310) | Today's workstreams removed from Workforce, entries abandoned | Two meanings of one word, and Goal 4 | Backlog |
-| [FIX-3311](https://linear.app/fixpoint-labs/issue/FIX-3311) | Workgroups: members of a workstream talk through their own sessions for it | The owner's answer to teammates' sessions filling up | Backlog · blocked by FIX-3309 |
+| [FIX-3311](https://linear.app/fixpoint-labs/issue/FIX-3311) | Workgroups: a workstream's members talk in its sessions, an `into` target of FIX-3300's tell and ask | The owner's answer to teammates' sessions filling up | Backlog · blocked by FIX-3309, FIX-3300 |
 | [FIX-3312](https://linear.app/fixpoint-labs/issue/FIX-3312) | A decision, carried out: Projects move to their own package, or go | Once workstreams leave, Projects have no reason to stay in Workforce | Backlog · blocked by FIX-3310 |
 | [FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316) · closure · **required** | The QA run: the goal check, each team's journey, each child's goal check, the seams | The only child that proves the whole | Backlog · blocked by all six |
 
@@ -95,6 +95,7 @@ flowchart LR
   R -->|"workstreams out of projects"| J["FIX-3312 · Projects, decided"]
   S["FIX-2471 · subscriptions · consumed"] -.-> P
   M["FIX-3168 · several sessions per teammate · consumed"] -.-> G
+  T["FIX-3300 · tell, ask and into · blocks"] -.-> G
   P --> Z["FIX-3316 · closure · required"]
   G --> Z
   J --> Z
@@ -143,7 +144,7 @@ waits on all six.
 | The Pull Request workstream (FIX-3315) | `awaitPullRequests`; `followPullRequest`; #6581's hook | **Extends** both, and GitHub's normalizer with a push. The task keeps its follow and wait (ER-7) |
 | The link and the channel to the task | A stored link; a worker message, which a coder's open task session refuses | **Reuses** the follower's `run.taskId` and `steer` |
 | `ask` | Task holds; a question field | **Reuses** `suspendForUser` (ER-4) |
-| Workgroups (FIX-3311) | FIX-3168; task `target` routing; FIX-2941 | **Extends** `target` and FIX-3168. Whether "workgroup" earns a new noun is FIX-3311's spec to prove |
+| Workgroups (FIX-3311) | FIX-3168; FIX-3300's `into`; `target`; FIX-2941 | **Composes** FIX-3300's `into`, `target` for tasks; extends FIX-3168. A new noun is FIX-3311's to prove |
 
 | The debt | |
 |---|---|
