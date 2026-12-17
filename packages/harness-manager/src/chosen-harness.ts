@@ -30,8 +30,8 @@ export function chosenHarness({ pick, setting, worker }: ChoiceSources): string 
 /** `text` ending in one full stop. */
 const withStop = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
-/** `Label (id)`, as the question names an agent: the label a person reads, the id a model or a setting uses. */
-const named = (row: HarnessReadinessView) => (row.label === row.harness ? row.harness : `${row.label} (${row.harness})`);
+/** `Label (id)`, as the question names an agent: the label a user reads, the id a model or a setting uses. */
+const named = (entry: HarnessReadinessView) => (entry.label === entry.harness ? entry.harness : `${entry.label} (${entry.harness})`);
 
 /** `a`, `a and b`, `a, b and c`. */
 const listed = (items: readonly string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
@@ -41,7 +41,7 @@ const listed = (items: readonly string[]) => (items.length <= 1 ? items.join("")
  * (`Claude Code (claude-code) is ready`); `undefined` when none is.
  */
 export function readyAgents(rows: readonly HarnessReadinessView[]): string | undefined {
-  const ready = rows.filter((row) => row.ready);
+  const ready = rows.filter((entry) => entry.ready);
   return ready.length === 0 ? undefined : `${listed(ready.map(named))} ${ready.length === 1 ? "is" : "are"} ready`;
 }
 
@@ -53,7 +53,7 @@ export function readyAgents(rows: readonly HarnessReadinessView[]): string | und
 export function nothingChosen(rows: readonly HarnessReadinessView[]): string {
   const ready = readyAgents(rows);
   if (ready !== undefined) return `no coding agent is chosen for this conversation. Ask the user to pick one in Code with: ${ready} here.`;
-  const remedies = rows.map((row) => `${named(row)}: ${withStop(row.reason ?? "its check failed")}${row.remedy === null ? "" : ` ${withStop(row.remedy)}`}`);
+  const remedies = rows.map((entry) => `${named(entry)}: ${withStop(entry.reason ?? "its check failed")}${entry.remedy === null ? "" : ` ${withStop(entry.remedy)}`}`);
   return (
     `no coding agent is chosen for this conversation, and none is ready on this machine.` +
     `${remedies.length === 0 ? "" : ` ${remedies.join(" ")}`} Once one is, ask the user to pick it in Code with.`

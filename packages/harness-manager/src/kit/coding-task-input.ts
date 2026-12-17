@@ -454,7 +454,7 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
       // Resolved first, so a filing with no root is refused as any other is.
       const own = await filledSettings(ctx, options, worker);
       const chain = followUp === undefined ? undefined : chainSettings(followUp, modeIn(input, resolved), resolved);
-      // No pick, setting or worker names an agent: nothing is filed, and the person is asked to pick one.
+      // No pick, setting or worker names an agent: nothing is filed, and the user is asked to pick one.
       if (chain === undefined && own.harness === undefined) {
         throw new TaskWriteRefusedError("harness_unchosen", `${nothingChosen((await options.readiness?.()) ?? [])} ${nothingFiled}`);
       }
