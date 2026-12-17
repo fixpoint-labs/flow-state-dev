@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 406" role="img" aria-label="Who owns what: eight rules by seven issues, each rule with exactly one owner. ER-1, work is a task, never a reply: owned by FIX-3299, uses FIX-3300, checks FIX-3317. ER-2, one way to ask a person: owned by FIX-3300, checks FIX-3317. ER-3, waiting, with holds saying why: owned by FIX-3301, uses FIX-3300, uses FIX-3302. ER-4, one status vocabulary: owned by FIX-3301, checks FIX-3317. ER-5, one link to a parent: owned by FIX-3302, uses FIX-3306. ER-6, one way for code to reach a board: owned by FIX-3303, uses FIX-3302. ER-7, three entry points: owned by FIX-3303, checks FIX-3317. ER-8, no read loads a whole board: owned by FIX-3306, uses FIX-3302."
+<svg viewBox="0 0 940 406" role="img" aria-label="Who owns what: eight rules by seven issues, each rule with exactly one owner. ER-1, tell, task, ask, one meaning each: owned by FIX-3299, uses FIX-3300, checks FIX-3317. ER-2, one ask, to a person or an agent: owned by FIX-3300, checks FIX-3317. ER-3, waiting, with holds saying why: owned by FIX-3301, uses FIX-3300, uses FIX-3302. ER-4, one status vocabulary: owned by FIX-3301, checks FIX-3317. ER-5, one link to a parent: owned by FIX-3302, uses FIX-3306. ER-6, one way for code to reach a board: owned by FIX-3303, uses FIX-3302. ER-7, three entry points: owned by FIX-3303, checks FIX-3317. ER-8, no read loads a whole board: owned by FIX-3306, uses FIX-3302."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -61,7 +61,7 @@
   </g>
   <g id="er-1">
     <text class="t-tag c-mute" x="16" y="97">ER-1</text>
-    <text class="t-b" x="62" y="97">work is a task, never a reply</text>
+    <text class="t-b" x="62" y="97">tell, task, ask: one meaning each</text>
     <rect class="own" x="321" y="80" width="74" height="26" rx="4"/>
     <text class="t-tag c-code" x="358" y="97" text-anchor="middle">OWNS</text>
     <rect class="use" x="409" y="80" width="74" height="26" rx="4"/>
@@ -71,7 +71,7 @@
   </g>
   <g id="er-2">
     <text class="t-tag c-mute" x="16" y="131">ER-2</text>
-    <text class="t-b" x="62" y="131">one way to ask a person</text>
+    <text class="t-b" x="62" y="131">one ask, to a person or an agent</text>
     <rect class="own" x="409" y="114" width="74" height="26" rx="4"/>
     <text class="t-tag c-code" x="446" y="131" text-anchor="middle">OWNS</text>
     <rect class="cell" x="849" y="114" width="74" height="26" rx="4"/>

@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D3, who owns the one way to ask a person, and must it work with no task? Chosen: one ask, owned by FIX-3300, with a no-task form. Instead of: each epic asking its own way. It comes down to who else calls it: a workstream asks with no task, and so does a plain Teammates turn, where the alternative leaves FIX-3307 building on what this epic replaces. The price: a cross-epic contract and an edit to the Ask glossary entry. The name is ask, which the glossary already means as a question to a person. Locks in: the second to merge renames its call. Flips if one tool can&#x27;t cover both forms; then it is Open and the no-task form stays."
+<svg viewBox="0 0 940 418" role="img" aria-label="D3, who owns the one ask, and where does an ask to an agent land? Chosen: one blocking ask, owned by FIX-3300, to a person or an agent, and an agent&#x27;s ask goes to the pair&#x27;s DM session. Instead of: each epic asking its own way, or an ask into a long or a fresh session. It comes down to who calls it and what the answer needs: a workstream asks with no task, and a teammate&#x27;s answer needs the history the pair shares, where the alternative leaves two names and a long session&#x27;s noise or a blank session. The price: a cross-epic contract and a wider Ask glossary entry. The agent answers in the DM session, one per asker, target and user, or a named topic session, with no work tools and under a time limit. Locks in: the second to merge renames its call; FIX-3300 widens the Ask entry; an ask from an answering turn is refused, so asks can&#x27;t chain. Flips if one tool can&#x27;t cover a person and an agent; then it is Open and no form is dropped."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -46,59 +46,59 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
-    <text class="t-q" x="32" y="52">Who owns the one way to ask a person, and must it work with no task?</text>
+    <text class="t-q" x="32" y="52">Who owns the one ask, and where does an ask to an agent land?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">One ask, owned by FIX-3300, no-task form</text>
+    <text class="t-h c-code" x="228" y="112">One ask, FIX-3300: a person or an agent</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Each epic asks its own way</text>
+    <text class="t-h c-lost" x="592" y="112">Own ways; a long or fresh session</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">WHO ELSE</text>
-    <text class="t-lbl" x="32" y="169">CALLS IT</text>
+    <text class="t-lbl" x="32" y="156">WHO ASKS,</text>
+    <text class="t-lbl" x="32" y="169">AND FROM WHAT</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">A workstream, with no task</text>
-    <text class="t-s" x="248" y="179">and a plain Teammates turn, on one call</text>
+    <text class="t-b" x="248" y="161">A workstream and a teammate</text>
+    <text class="t-s" x="248" y="179">with no task; with shared history</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">FIX-3307 builds on what this replaces</text>
-    <text class="t-s" x="612" y="179">two names, one renamed later</text>
+    <text class="t-b" x="612" y="161">Two names, and a reply by message</text>
+    <text class="t-s" x="612" y="179">a long session&#x27;s noise, or a blank one</text>
   </g>
   <g id="row-2">
     <text class="t-lbl" x="32" y="220">COST</text>
     <text class="mark minus" x="228" y="226">−</text>
     <text class="t-b" x="248" y="225">A cross-epic contract</text>
-    <text class="t-s" x="248" y="243">and an edit to the Ask glossary entry</text>
+    <text class="t-s" x="248" y="243">and a wider Ask glossary entry</text>
     <text class="mark plus" x="592" y="226">+</text>
     <text class="t-b" x="612" y="225">Each epic moves alone</text>
     <text class="t-s" x="612" y="243">no shared name to wait on</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
-    <text class="t-lbl" x="32" y="278">THE NAME</text>
+    <text class="t-lbl" x="32" y="278">AN AGENT ANSWERS</text>
     <text class="mark plus" x="228" y="284">+</text>
-    <text class="t-b" x="248" y="283">ask, as the glossary means it</text>
-    <text class="t-s" x="248" y="301">a question to a person, nothing else</text>
+    <text class="t-b" x="248" y="283">In the pair&#x27;s DM session</text>
+    <text class="t-s" x="248" y="301">or into a topic session; no work tools</text>
     <text class="mark minus" x="592" y="284">−</text>
-    <text class="t-b" x="612" y="283">suspendForUser beside a new name</text>
-    <text class="t-s" x="612" y="301">two words for one job</text>
+    <text class="t-b" x="612" y="283">In its long session</text>
+    <text class="t-s" x="612" y="301">the question buries its conversation</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
     <text class="t-b" x="32" y="369">The second to merge renames its call</text>
-    <text class="t-s" x="32" y="387">FIX-3300 edits the Ask entry</text>
+    <text class="t-s" x="32" y="387">FIX-3300 widens Ask; asks can&#x27;t chain</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">One tool can&#x27;t cover both forms</text>
-    <text class="t-s" x="494" y="387">then it is Open; the no-task form stays</text>
+    <text class="t-b" x="494" y="369">One tool can&#x27;t cover a person and an agent</text>
+    <text class="t-s" x="494" y="387">then it is Open; no form is dropped</text>
   </g>
 </svg>
