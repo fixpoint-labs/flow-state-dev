@@ -89,6 +89,29 @@ spec-set member; see the set PR's analysis line.
 6. **Ergonomics:** one tool name less to misuse.
 7. **Concerns:** one module with no caller for one merge. Recorded in the debt.
 
+## Changed in the build
+
+Five things the build found that the spec didn't say, recorded here so none is off-spec silently.
+
+- **The ask tools point at `listDelegates`; they don't list the roster** (D1's "Locks in"). A tool
+  description is fixed when the flow is built, and the roster is read per turn, so naming each
+  delegate in the text would freeze it at build. The text says "listDelegates says who does what",
+  which names a new teammate with no prompt edit, as D1 wanted.
+- **A question only the user can answer reaches the Inbox through `suspendForUser`.** The chief of
+  staff's prompt now names it for a preference, a decision or a fact only the user holds. Before,
+  it answered such a question in chat, which no Inbox lists, so "one Inbox ask" had no tool behind
+  it. FIX-3300's `askUser` takes this over.
+- **The debt table missed two Shift Manager goals.** `workers-message-each-other` legs 10, 10b and
+  10c and `workers-talk-together` scenes *ac* and *ed* call `tell` with `wait: true`. They are red by
+  design until FIX-3300 rebuilds them; each goal says so. The blocking half also lost its
+  end-to-end tests with the tool option (a call by message, and a question while calling); one
+  unit test of its depth stays. FIX-3300 owes them back with `askSession`.
+- **The sent line keeps its `wait` and a row its `deadlineAt`.** `SentMessageWait` and the field
+  the blocking half sets stay, with no tool writing them, for FIX-3300 to reshape with the module.
+- **The goal's control serves `main` itself**, from a built checkout named by
+  `GOAL_MAIN_CHECKOUT`, rather than patching today's prompts back in: a patch can't restore the
+  removed tool option, so it would not be today's `main`.
+
 ## How it got here
 
 - **Drafted (2026-12-17)** as a spec-set member, after the epic merged. The transcripts never
