@@ -326,7 +326,9 @@ export function lockedToHarness(settings: Readonly<Record<string, unknown>>): Re
 /**
  * The harness a task runs on, as its first claim resolves it: the task's own
  * (the server's fill), then its worker's `harness:`, then the kit's
- * `defaultHarness`; `undefined` when none names one.
+ * `defaultHarness`; `undefined` when none names one. A filing writes the agent
+ * {@link chosenHarness} gives onto the task, so for a task filed now the first
+ * of these answers.
  */
 export function taskHarness(
   input: TaskInputRecord,
@@ -448,7 +450,7 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
         throw new TaskWriteRefusedError("legacy_marker", `${LEGACY_MARKER} is no longer accepted; file mode: "implement" with issue instead. ${nothingFiled}`);
       }
     },
-    // An unmarked value is absent: a claim fills nothing, so the task runs on its worker's harness, then the kit's.
+    // A filing writes the chosen agent (`chosenHarness`) onto the task; a claim fills nothing and reads what was written.
     fill: async ({ ctx, at, input, followUp, worker }) => {
       if (at === "claim") return {};
       // Resolved first, so a filing with no root is refused as any other is.

@@ -127,7 +127,7 @@ export function ConversationNotch({
   };
 
   const ready = harnesses?.filter((r) => r.ready).length;
-  // The agent the readiness view marks chosen (the harness setting's); none while nothing is chosen.
+  // The agent marked chosen: the conversation's pick, else the harness setting's; none while nothing is chosen.
   const entry = harnesses?.find((r) => r.chosen === true);
   const harnessDot = harnesses === undefined ? "unknown" : entry !== undefined && harnessState(entry) === "not-ready" ? "not-ready" : ready === harnesses.length ? "ready" : "unknown";
   // What waits on you is a card in the conversation, never words here: the sidebar's chip and the task panel's dots say it waits.

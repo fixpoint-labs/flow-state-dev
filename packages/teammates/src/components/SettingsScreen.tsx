@@ -86,7 +86,7 @@ export function SettingsScreen() {
       ) : (
         <>
           {GROUPS.map((group) => (
-            <SettingsGroup key={group.title} group={group} saved={isRecord(app?.folder) ? app.folder : {}} context={context} onSaved={settings.refresh} />
+            <SettingsGroup key={group.title} group={group} saved={isRecord(app?.folder) ? app.folder : {}} inherited={isRecord(app?.user) ? app.user : {}} context={context} onSaved={settings.refresh} />
           ))}
           <KeysGroup onSaved={settings.refresh} />
           <ScreenSection ref={pluginsSection} title="Plugins" description="What extends this team, from this folder and your own. A change applies on the restart you approve.">
@@ -99,7 +99,7 @@ export function SettingsScreen() {
   );
 }
 
-function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typeof GROUPS)[number]; saved: Saved; context: Context; onSaved: () => void }) {
+function SettingsGroup({ group, saved: folder, inherited, context, onSaved }: { group: (typeof GROUPS)[number]; saved: Saved; inherited: Saved; context: Context; onSaved: () => void }) {
   const saveSettings = useAdminAction<SaveAnswer>(APP_ADMIN_SAVE);
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(folder)])) as Record<FieldName, string>, [group, folder]);
   const [draft, setDraft] = useState(saved);
@@ -155,7 +155,8 @@ function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typ
             <Field key={name} label={spec.label} hint={hint}>
               {name === "harness" ? (
                 <select {...common} value={shown} onChange={(e) => set(e.target.value)}>
-                  <option value="">None: each conversation picks one in Code with</option>
+                  {/* Unset here, your own settings' agent still applies; only with none there does each conversation pick. */}
+                  <option value="">{typeof inherited.harness === "string" ? `From your own settings (${inherited.harness})` : "None: each conversation picks one in Code with"}</option>
                   {HARNESSES.map((h) => (
                     <option key={h} value={h}>
                       {h}

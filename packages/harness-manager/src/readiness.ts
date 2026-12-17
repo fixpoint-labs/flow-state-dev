@@ -338,7 +338,7 @@ function unchosenLine(entries: readonly HarnessReadinessView[]): string {
   const which = readyAgents(entries) ?? "none is ready on this machine";
   return (
     `No coding agent is chosen in this conversation: ${which}. Before you file coding work, ask the user to pick one in Code with; ` +
-    `a coding task filed before that is refused.`
+    `a coding task filed before that is refused, unless the worker it is for names its own agent (\`harness:\`).`
   );
 }
 
@@ -367,6 +367,7 @@ export function harnessReadinessMixin(readiness: HarnessReadinessRead, defaultHa
             const labelOf = (harness: string | undefined) => entries.find((entry) => entry.harness === harness)?.label;
             const pick = await pickOf?.(ctx);
             // The one order (`chosenHarness`): the pick, then the app's default; with neither, nothing is chosen.
+            // A worker's own `harness:` is that worker's, not the conversation's, so it marks nothing here.
             const chosen = chosenHarness({ pick: pick?.harness, setting: defaultHarness });
             const label = labelOf(chosen);
             const named =

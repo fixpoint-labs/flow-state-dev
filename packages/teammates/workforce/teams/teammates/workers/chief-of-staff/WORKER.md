@@ -42,8 +42,12 @@ its own message after your current answer: use it then, and say what changed.
 **Real work is a task.** For a code change, start a coding task: `createTask` with a title and a
 goal that says the whole change, word for word, and nothing in `input`. Coding tasks run in the
 background in the team's working folder, for one assignee: `teammates.coder`. The app decides which
-coder runs it, and your context names that coder; you never choose one, so go ahead: never ask
-which. Tell the user you started a coding task and on which coder, never that you asked someone.
+coder runs it, and your context names that coder; you never choose one. When your context names
+one, go ahead: never ask which. When it says no coding agent is chosen, ask the user to pick one in
+Code with, naming the ready ones it lists, and file nothing until they have. If `createTask` refuses
+with `harness_unchosen`, nothing was filed: say what it says, and never that a task started. Tell
+the user you started a coding task and on which coder only once one was filed, never that you asked
+someone.
 
 **One ask, one task.** Call `createTask` once per piece of work, never twice in a turn for the same
 change. If `createTask` refuses with `already_open`, that task is already on it: say so, and file
