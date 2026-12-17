@@ -66,6 +66,7 @@ import { codingBrief } from "../coding-brief";
 import { commandCheck, type CommandCheckCommands } from "../command-check";
 import type { ScreenshotCommand, ScreenshotCommands } from "../screenshots";
 import type { Harness } from "@flow-state-dev/core/harness";
+import type { HarnessReadinessRead } from "../readiness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
@@ -408,7 +409,8 @@ export function codingDrainBudgetMs(
  * workforce's `workerFlows` slot.
  *
  * @param harnesses Every harness the app filled, by id.
- * @param refusal Why a harness can't run on this machine, asked before each task starts; `undefined` when it can.
+ * @param readiness The agents' readiness: `refusal` is asked before each task starts, and `read`'s rows name
+ *   the ready agents in a filing's refusal when none is chosen.
  * @throws When no harness is filled, `defaultHarness` names one that isn't, the
  *   modes don't resolve (`codingModes`), or `worker` declares a setting or
  *   action the flow already has.
@@ -416,8 +418,9 @@ export function codingDrainBudgetMs(
 export function coderWorkerFlow(
   options: CoderFlowOptions,
   harnesses: Readonly<Record<string, Harness>>,
-  refusal: (harness: string) => Promise<string | undefined>,
+  readiness: Pick<HarnessReadinessRead, "read" | "refusal">,
 ) {
+  const refusal = (harness: string) => readiness.refusal(harness);
   const ids = Object.keys(harnesses);
   if (ids.length === 0) throw new Error(`${CODER_FLOW}: no harness is filled; fill the harness kit's \`harnesses\` slot.`);
   if (options.defaultHarness !== undefined && !ids.includes(options.defaultHarness)) {
@@ -437,6 +440,7 @@ export function coderWorkerFlow(
         harnesses: ids,
         planHarnesses: [...planHarnesses],
         ...(options.project === true ? { project: true } : {}),
+        readiness: () => readiness.read(),
       });
       const follower = options.onPullRequestRecorded?.(installation);
       const board = async (ctx: Parameters<typeof filingConversationBoard>[0]) => {

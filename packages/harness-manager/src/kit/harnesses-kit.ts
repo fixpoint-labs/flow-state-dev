@@ -209,7 +209,7 @@ export const harnesses = defineKit({
     const readiness = readinessOf(filled);
     const models = modelListsOf(filled);
     return {
-      [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow({ ...config, workspace }, filled, (id) => readiness.refusal(id)) },
+      [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow({ ...config, workspace }, filled, readiness) },
       // The turn's pick is named by its label; a session whose filings would be refused names none.
       [workforce.slots.uses]: [harnessReadinessMixin(readiness, config.defaultHarness, instructedPick)],
       // The user's *Code with* pick, written by each of their turns.

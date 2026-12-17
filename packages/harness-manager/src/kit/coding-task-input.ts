@@ -16,9 +16,11 @@
  *   they are that run's; below one, the run's stamped on each task filed
  *   below it (`carriedRun`), once the filing traces to its conversation; otherwise, for a task a user files from the
  *   board for a coder locked to a harness (as a hire locks it), that harness (the assignment is the
- *   pick; a model's filing never takes it); otherwise the conversation's *Code with* pick
- *   (`conversationPick`), and with none the server's default, the kit's
- *   `defaultHarness` and its default model. Under a pick or the default, the
+ *   pick; a model's filing never takes it); otherwise the agent `chosenHarness` names: the
+ *   conversation's *Code with* pick (`conversationPick`), then the kit's `defaultHarness` with its
+ *   default model, then the worker's own `harness:`. With none of them nothing is chosen, and the
+ *   filing is refused (`harness_unchosen`) with the question that names the ready agents
+ *   (`nothingChosen`): readiness never picks one. Under a pick or the default, the
  *   plan setting is the one the harness implies (on only for a plan harness,
  *   {@link isPlanHarness}), so a stored task says what its run is. A follow-up carries none
  *   of those when it continues its chain's run: it carries what the task that
@@ -55,6 +57,8 @@ import { CODER_FLOW } from "../coder-flow-name";
 import type { ResolvedModes } from "./coder-modes";
 import { quotedList as listed } from "./quoted-list";
 import { carriedRun, conversationPick } from "./code-with";
+import { chosenHarness, nothingChosen } from "../chosen-harness";
+import type { HarnessReadinessView } from "../readiness";
 
 /** The run settings a coding task carries, written by the server only. */
 const RUN_SETTINGS = ["harness", "model", "plan"] as const;
@@ -352,6 +356,11 @@ export interface CodingTaskInputOptions {
   readonly planHarnesses?: readonly string[];
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
+  /**
+   * The agents' readiness rows as last read, for the question a filing with no
+   * agent chosen is refused with. Absent: the question names no ready agent.
+   */
+  readonly readiness?: () => Promise<readonly HarnessReadinessView[]>;
 }
 
 /**
@@ -386,10 +395,12 @@ async function filledSettings(
     if (above !== undefined) return above;
     // A user's own assignment is a pick: it names the coder, so it runs on the harness that coder is locked to (its hire), over the conversation's pick.
     const locked = filedByUser(ctx) ? lockOf(worker, workerLockSchema(harnesses, Object.keys(modes.modes)))?.harness : undefined;
-    // The pick's harness and model, else the default's; a pick's own `plan` is inert.
-    const harness = locked ?? picked?.harness ?? defaultHarness;
+    // The pick's harness and model, else the setting's, else the worker's own `harness:`; a pick's own `plan` is inert.
+    const own = typeof worker.config.harness === "string" ? worker.config.harness : undefined;
+    const harness = locked ?? chosenHarness({ pick: picked?.harness, setting: defaultHarness, worker: own });
+    // Nothing chosen: the filing is refused with the question, unless its chain's run settings carry it.
     if (harness === undefined) return {};
-    const model = locked === undefined ? (picked === undefined ? defaultModel?.() : picked.model) : harness === defaultHarness ? defaultModel?.() : undefined;
+    const model = locked === undefined && picked !== undefined ? picked.model : harness === defaultHarness ? defaultModel?.() : undefined;
     // The plan setting the harness implies: neither a filer nor a pick turns plan mode on or off.
     const plan = planHarnesses?.includes(harness) === true;
     return model === undefined ? { harness, plan } : { harness, model, plan };
@@ -443,6 +454,10 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
       // Resolved first, so a filing with no root is refused as any other is.
       const own = await filledSettings(ctx, options, worker);
       const chain = followUp === undefined ? undefined : chainSettings(followUp, modeIn(input, resolved), resolved);
+      // No pick, setting or worker names an agent: nothing is filed, and the person is asked to pick one.
+      if (chain === undefined && own.harness === undefined) {
+        throw new TaskWriteRefusedError("harness_unchosen", `${nothingChosen((await options.readiness?.()) ?? [])} ${nothingFiled}`);
+      }
       return { ...(chain ?? own) };
     },
     check: (input, { worker }) => {
