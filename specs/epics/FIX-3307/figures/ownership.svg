@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 394" role="img" aria-label="Who owns what: nine rules by seven issues. FIX-3308 owns ER-1, phases in key order and verdicts as data, which FIX-3309 and FIX-3315 use. FIX-3309 owns ER-2, act and judge are blocks; ER-3, done is a verdict, never a write; ER-4, one way to ask the person, which FIX-3315 uses with ER-3; ER-5, one entry only the owner writes; ER-6, one workstream per key; and ER-9, one vocabulary, which every other child uses. FIX-3315 owns ER-7, GitHub is the one channel to the coding task. FIX-3310 owns ER-8, removed, not migrated, which FIX-3309 and FIX-3312 use. The closure, FIX-3316, checks ER-3, ER-5, ER-6 and ER-7. Every rule has exactly one owner."
+<svg viewBox="0 0 940 394" role="img" aria-label="Who owns what: nine rules by seven issues. FIX-3308 owns ER-1, milestones in key order and verdicts as data, which FIX-3309 and FIX-3315 use. FIX-3309 owns ER-2, act and judge are blocks; ER-3, done is a verdict, never a write; ER-4, one way to ask the person, which FIX-3315 uses with ER-3; ER-5, one entry only the owner writes; ER-6, one workstream per key; and ER-9, one vocabulary, which every other child uses. FIX-3315 owns ER-7, linked to the task that opened the pull request, GitHub carrying the review and a steer the rest. FIX-3310 owns ER-8, removed, not migrated, which FIX-3309 and FIX-3312 use. The closure, FIX-3316, checks ER-3, ER-5, ER-6 and ER-7. Every rule has exactly one owner."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -61,7 +61,7 @@
   </g>
   <g id="er-1">
     <text class="t-tag c-mute" x="16" y="97">ER-1</text>
-    <text class="t-b" x="62" y="97">phases in key order, verdicts as data</text>
+    <text class="t-b" x="62" y="97">milestones in key order, verdicts as data</text>
     <rect class="own" x="335" y="80" width="74" height="26" rx="4"/>
     <text class="t-tag c-code" x="372" y="97" text-anchor="middle">OWNS</text>
     <rect class="use" x="421" y="80" width="74" height="26" rx="4"/>
@@ -123,7 +123,7 @@
   </g>
   <g id="er-7">
     <text class="t-tag c-mute" x="16" y="301">ER-7</text>
-    <text class="t-b" x="62" y="301">GitHub is the one channel to the task</text>
+    <text class="t-b" x="62" y="301">linked task; GitHub, then a steer</text>
     <rect class="own" x="507" y="284" width="74" height="26" rx="4"/>
     <text class="t-tag c-code" x="544" y="301" text-anchor="middle">OWNS</text>
     <rect class="cell" x="851" y="284" width="74" height="26" rx="4"/>

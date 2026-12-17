@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D3, how is a workstream reached, and how does the coding task hear its review? Chosen: open by key, and GitHub stays the channel to the coding task. Instead of: a key map with an event each workstream opens on, and the workstream forwarding reviews and CI to the task. It comes down to a repeat or a second pull request: the same key derives the same session with nothing stored, where a map must be kept in step with sessions. Review feedback reaches the task on its own follow, trusted reviewers only, and that follow wakes it at the merge; forwarding would be a second path that moves that wake. The price: two follows on one pull request, the workstream&#x27;s for CI and the close only. Flips if there is no stable parent per org to open from; then the kit needs a key index."
+<svg viewBox="0 0 940 418" role="img" aria-label="D3, how does a pull request&#x27;s workstream reach the coding task that opened it? Chosen: linked to that task, GitHub carries the review and a steer carries the rest. Instead of: GitHub as the only channel with no link, or the workstream forwarding everything to the task. It comes down to the person&#x27;s answer at a cap: linked, it reaches the task once as a steer; with GitHub only it never reaches the task; forwarding everything reaches it too. Reviews and CI: linked and GitHub only both leave them on the task&#x27;s own follow, which wakes it at the merge; forwarding would be a second path that moves that wake. Steers against the task&#x27;s limit of twenty: linked adds a few, at the cap and its answer; GitHub only adds none; forwarding adds one per event. Locks in: the link from the follower&#x27;s run task, a steer for three things only, never a review, CI or the close. Flips if a full run&#x27;s steers near the task&#x27;s limit; then only the person&#x27;s answer is steered."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -46,59 +46,70 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
-    <text class="t-q" x="32" y="52">How is a workstream reached, and how does the coding task hear its review?</text>
+    <text class="t-q" x="32" y="52">How does a pull request&#x27;s workstream reach the task that opened it?</text>
   </g>
   <g id="options">
-    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
-    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Open by key; GitHub reaches the task</text>
-    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
-    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">A key map; the workstream forwards</text>
+    <rect class="chosen" x="212" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-code" x="224" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="224" y="112">Linked; GitHub + a steer</text>
+    <rect class="lost" x="452" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="464" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="464" y="112">GitHub only, no link</text>
+    <rect class="lost" x="692" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="704" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="704" y="112">Forward everything</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">A REPEAT OR</text>
-    <text class="t-lbl" x="32" y="169">A SECOND PR</text>
+    <text class="t-lbl" x="32" y="156">THE ANSWER</text>
+    <text class="t-lbl" x="32" y="169">AT A CAP</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
-    <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Same key, same session, derived</text>
-    <text class="t-s" x="248" y="179">nothing stored that can drift</text>
-    <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">A map kept in step with sessions</text>
-    <text class="t-s" x="612" y="179">a second way to find a session</text>
+    <text class="mark plus" x="224" y="162">+</text>
+    <text class="t-b" x="242" y="161">Reaches the task once</text>
+    <text class="t-s" x="242" y="179">one keyed steer</text>
+    <text class="mark minus" x="464" y="162">−</text>
+    <text class="t-b" x="482" y="161">Never reaches the task</text>
+    <text class="t-s" x="482" y="179">it fixes on, unaware</text>
+    <text class="mark plus" x="704" y="162">+</text>
+    <text class="t-b" x="722" y="161">Reaches the task</text>
+    <text class="t-s" x="722" y="179">with everything else</text>
   </g>
   <g id="row-2">
     <text class="t-lbl" x="32" y="220">REVIEW AND CI</text>
-    <text class="mark plus" x="228" y="226">+</text>
-    <text class="t-b" x="248" y="225">The task&#x27;s own follow, as today</text>
-    <text class="t-s" x="248" y="243">trusted reviewers only; wakes it at the merge</text>
-    <text class="mark minus" x="592" y="226">−</text>
-    <text class="t-b" x="612" y="225">The workstream sends it on</text>
-    <text class="t-s" x="612" y="243">a second path; the task&#x27;s merge wake moves</text>
+    <text class="mark plus" x="224" y="226">+</text>
+    <text class="t-b" x="242" y="225">The task&#x27;s own follow</text>
+    <text class="t-s" x="242" y="243">wakes it at the merge</text>
+    <text class="mark plus" x="464" y="226">+</text>
+    <text class="t-b" x="482" y="225">The task&#x27;s own follow</text>
+    <text class="t-s" x="482" y="243">as today</text>
+    <text class="mark minus" x="704" y="226">−</text>
+    <text class="t-b" x="722" y="225">Sent on a second path</text>
+    <text class="t-s" x="722" y="243">moves the merge wake</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
-    <text class="t-lbl" x="32" y="278">FOLLOWS PER PR</text>
-    <text class="mark minus" x="228" y="284">−</text>
-    <text class="t-b" x="248" y="283">Two: the task&#x27;s and the workstream&#x27;s</text>
-    <text class="t-s" x="248" y="301">the workstream&#x27;s hears CI and the close</text>
-    <text class="mark plus" x="592" y="284">+</text>
-    <text class="t-b" x="612" y="283">One</text>
-    <text class="t-s" x="612" y="301">the workstream&#x27;s, passed on</text>
+    <text class="t-lbl" x="32" y="278">STEERS, OF 20</text>
+    <text class="mark minus" x="224" y="284">−</text>
+    <text class="t-b" x="242" y="283">A few more</text>
+    <text class="t-s" x="242" y="301">at the cap and its answer</text>
+    <text class="mark plus" x="464" y="284">+</text>
+    <text class="t-b" x="482" y="283">None added</text>
+    <text class="mark minus" x="704" y="284">−</text>
+    <text class="t-b" x="722" y="283">One per event</text>
+    <text class="t-s" x="722" y="301">the limit comes fast</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">Open by key; nothing forwarded</text>
-    <text class="t-s" x="32" y="387">no key map, no opensOn; the task keeps its follow</text>
+    <text class="t-b" x="32" y="369">The follower&#x27;s task is the link</text>
+    <text class="t-s" x="32" y="387">a steer for three things; never a review, CI or the close</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">No stable parent per org to open from</text>
-    <text class="t-s" x="494" y="387">then the kit needs a key index</text>
+    <text class="t-b" x="494" y="369">A full run&#x27;s steers near the limit</text>
+    <text class="t-s" x="494" y="387">then only the person&#x27;s answer is steered</text>
   </g>
 </svg>
