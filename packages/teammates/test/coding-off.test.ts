@@ -169,6 +169,21 @@ describe("Teammates with coding off", () => {
     expect(refused).toContain("teammates.coding");
   });
 
+  // Coding off leaves Coder off the roster, not its name free: a folder worker taking it would stop the start once coding is on again.
+  it("keeps the built-in Coder's name reserved with coding off", async () => {
+    const s = scratch(true);
+    const scope = join(s.work, ".flow-state");
+    const file = join(scope, "workforce", "teams", "teammates", "workers", "coder", "WORKER.md");
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, "---\ndescription: Not a coder.\n---\n\nYou help.\n");
+    const folders = { scopes: [{ path: scope, scope: "folder" as const }], trusted: (path: string) => path === scope };
+    const refused = await openHost(s, SET_OFF(s.work), {}, { folders }).then(
+      () => "started",
+      (error: Error) => error.message,
+    );
+    expect(refused).toContain('"teammates.coder" is a built-in worker\'s name');
+  });
+
   it("says in the app context that there is no working folder and that coding is off, with why and what to do", async () => {
     const s = scratch(false);
     const host = await openHost(s, NO_REPOSITORY(s.work));

@@ -154,7 +154,7 @@ export async function openTeammates(options: TeammatesOptions) {
         : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
       ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
       branchPrefix: "teammates/",
-      logReadiness: true,
+      logReadiness: coding.on,
       exposeAccount: options.user === undefined,
       onPullRequestRecorded: reviewers.follow(github),
     }),

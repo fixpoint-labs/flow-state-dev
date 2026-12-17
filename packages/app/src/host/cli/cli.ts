@@ -589,7 +589,8 @@ export type FolderRepository = { readonly gitRuns: false } | { readonly gitRuns:
 
 /**
  * `gitRepository`'s check of a folder an app works in, before anything is written there. The folder
- * and its parents are walked for a `.git` first ({@link dotGitHolder}), before git is asked anything;
+ * and its parents are walked for a `.git` first ({@link dotGitHolder}), before git is asked anything,
+ * along the path as named and along its real path, so a link into a repository is no way around it;
  * then whether git runs at all is asked on its own (`git --version`), so a `git` that only opens an
  * installer (exits non-zero) reads as none. With no git, a folder no `.git` is at or above answers
  * `{ gitRuns: false }`: the app goes on without a repository. With git, the repository that holds it,
@@ -600,7 +601,7 @@ export type FolderRepository = { readonly gitRuns: false } | { readonly gitRuns:
  *   `git --version` doesn't end in time. What `workingRepositoryTop` throws.
  */
 export async function folderRepository(folder: string): Promise<FolderRepository> {
-  const holder = dotGitHolder(folder);
+  const holder = dotGitHolder(folder) ?? dotGitHolder(realFolder(folder));
   if (!(await gitRuns())) {
     if (holder !== undefined) {
       throw new AppHostError(
@@ -641,6 +642,13 @@ export function dotGitHolder(folder: string): string | undefined {
     if (existsSync(join(dir, ".git"))) return dir;
     if (dirname(dir) === dir) return undefined;
   }
+}
+
+/** `folder`'s real path: its nearest existing parent's (or its own), links resolved, with the part not made yet kept. */
+function realFolder(folder: string): string {
+  let existing = resolve(folder);
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  return join(realpathSync(existing), relative(existing, resolve(folder)));
 }
 
 /** `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}. */
