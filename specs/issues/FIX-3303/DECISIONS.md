@@ -50,7 +50,7 @@ It comes down to agreement: one place installs both, so they can't name differen
 ## Decided, not asked
 
 - **Tools on a worker's turn:** `createTask`, `updateTask`, `getTask`, `listTasks` (the task tools),
-  `ask` (FIX-3300), `tell` (FIX-3299), `reportProgress` (a note on its own task: neither a tell nor
+  `askUser` and `askSession` (FIX-3300), `tell` (FIX-3299), `reportProgress` (a note on its own task: neither a tell nor
   an ask, kept) and `listDelegates` (a read, kept). The *Task tools* glossary entry is edited only if
   the set changes from what it names.
 - **`onTaskSettled` reads the ending's record** when `decideNotice` goes; it hears every ending of a

@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2, who decides how a person&#x27;s ask waits on a task. Chosen: the host, which suspends the turn in place when it can hold a suspension and otherwise ends the turn and holds the task. Instead of: the model picking, as with today&#x27;s two tools, or the kind picking. It comes down to whether the model chooses a mechanism: with the host deciding it never does. The price: a turn resumes in place on one host and restarts from its brief on another. The Inbox is a tie: one hold either way. Locks in: every kind works on every host. Flips if a kind&#x27;s meaning needs one mechanism, as a review that must keep its turn."
+<svg viewBox="0 0 940 418" role="img" aria-label="D2, who decides how askUser waits on a task. Chosen: the host, which suspends the turn in place when it can hold a suspension and otherwise ends the turn and holds the task. Instead of: the model picking, as with today&#x27;s two tools, or the kind picking. It comes down to whether the model chooses a mechanism: with the host deciding it never does. The price: a turn resumes in place on one host and restarts from its brief on another. The Inbox is a tie: one hold either way. Locks in: every kind works on every host. Flips if a kind&#x27;s meaning needs one mechanism, as a review that must keep its turn."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -39,7 +39,7 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D2 · THE CALL</text>
-    <text class="t-q" x="32" y="52">On a task, who decides how a person&#x27;s ask waits?</text>
+    <text class="t-q" x="32" y="52">On a task, who decides how askUser waits?</text>
   </g>
 
   <g id="options">

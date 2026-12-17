@@ -91,7 +91,7 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">One DM session per asker, target and user</text>
+    <text class="t-b" x="32" y="369">One DM session per worker pair and user</text>
     <text class="t-s" x="32" y="387">kept as long as the user&#x27;s sessions are</text>
   </g>
 

@@ -9,7 +9,7 @@ The epic's five teams, and the check in this plan that walks each one's *after*
 
 | A team that… | What it must see after | Walked by |
 |---|---|---|
-| **uses Teammates in its one long session** | Work a teammate can do as a task; a quick fact as an ask in the pair's DM session; the person asked only what no one else can answer | Leg a, the epic's goal check |
+| **uses Teammates in its one long session** | Work a teammate can do as a task; a quick fact as an `askSession` in the pair's DM session; the person asked only what no one else can answer | Leg a, the epic's goal check |
 | **writes a worker's prompt** | Three verbs, one meaning each; `tell` with no reply | Leg a, and leg b's prompts |
 | **writes a custom worker flow** | Three declared entries; nothing spread; a delegator with no taker refused | Leg b |
 | **shows tasks in an app** | One stored status, the holds for why, `listTasks({ under })`, open tasks loaded | Journey 4 |
@@ -44,8 +44,8 @@ Leg a is the behaviour Jake saw; leg b keeps it from coming back with the next w
 
 | How we verify | |
 |---|---|
-| **Goal check** | Leg a: `goals/teammates-lab/a-worker-asks-you-only-what-no-one-else-can/`. Leg b: `goals/task-board/a-worker-on-the-smaller-api/`. A real model, packed Teammates installed outside the workspace. Run by the closure worker on one `main` commit; the verdict is the closure PR's QA report |
-| **Signal** | Leg a: each teammate request is one task on that teammate, with no ask to the person and no tell carrying it; each quick fact is one ask to the teammate, in the pair's DM session, and neither long session gains the exchange; each person-only request is one Inbox ask. Leg b: the fixture, written from the recipes' proposed column (1 to 6, and 11), compiles against public exports, files, takes, splits and hears tasks, asks the person once with a task and once with none, and asks an agent once |
+| **Goal check** | Leg a **extends** FIX-3299's `goals/teammates-lab/files-work-a-teammate-can-do/` with the quick-fact steps and the closure's sealed pool. Leg b **extends** FIX-3303's `goals/workforce-workers/a-worker-declares-its-entry-points/` with the split and ask steps. A real model, packed Teammates installed outside the workspace, on one `main` commit; the verdict is the closure PR's QA report |
+| **Signal** | Leg a: each teammate request is one task on that teammate, with no ask to the person and no tell carrying it; each quick fact is one `askSession` to the teammate, in the pair's DM session, and neither long session gains the exchange; each person-only request is one Inbox ask. Leg b: the fixture, written from the recipes' proposed column (1 to 6, and 11), compiles against public exports, files, takes, splits and hears tasks, asks the person once with a task and once with none (`askUser`), and asks a teammate once (`askSession`) |
 | **Input** | Leg a: a sealed pool the closure writes, never run by FIX-3299 ([D1](DECISIONS.md#d1)). The facts are drawn per run |
 | **Anti-game** | Assert on what the person sees: the board, the Inbox, each session's history. Never on a prompt or a tool's text. The fixture is not edited to pass |
 | **Control that must fail** | Today's `main`: leg a FAILS *no tell carries it* (the chief of staff messages researcher, `chief-of-staff/WORKER.md:37`); leg b does not compile |
@@ -77,32 +77,31 @@ A browser check runs here first, and goes to `fsd-qa` over the mailbox only if t
 
 | Already here | What this does with it |
 |---|---|
-| FIX-3299's check and its synthetic pool | **Re-runs** it; leg a uses its own sealed pool |
-| The lab's harness (`goals/teammates-lab/lab.mts`) | **Builds on** for leg a |
-| `goals/task-board/` | **Builds on** for leg b, which stays there after the wrap ([D2](DECISIONS.md#d2)) |
+| FIX-3299's goal check and its harness | **Extends** it for leg a, with a sealed pool beside its own |
+| FIX-3303's goal check | **Extends** it for leg b, which keeps running after the wrap ([D2](DECISIONS.md#d2)) |
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
-| Two goal checks | Each child's check | **Composes** them on one commit; adds only what crosses children |
+| Steps that cross children, and a sealed pool | FIX-3299's and FIX-3303's goal checks | **Extends** both; no new goal directory |
 
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
-| **Adds** | Two goals that keep running after the wrap |
+| **Adds** | Steps in two existing goals, and a second request pool |
 | **Leaves** | Every finding, filed under the epic and blocking this issue |
 
-**Net: flat.** Two checks are added and kept; they are the epic's regression guard.
+**Net: flat.** Two existing checks grow; they are the epic's regression guard.
 
 ## Sign off
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** the epic's goal on one commit, as a
 person and an author meet it. If wrong: an epic that wraps on green children with a broken seam.
 
-**[The debt](#whats-already-here-and-the-debt), net flat.** If wrong: two goals nobody keeps green.
+**[The debt](#whats-already-here-and-the-debt), net flat.** If wrong: two goals that grow past what one run can keep green.
 
 1. **[D1](DECISIONS.md#d1) · Leg a runs a sealed pool FIX-3299 never saw.** If wrong: two pools to
    write and keep apart.
-2. **[D2](DECISIONS.md#d2) · Leg b's fixture lives in `goals/`, where it keeps running.** If wrong: a
+2. **[D2](DECISIONS.md#d2) · Leg b's fixture lives in `goals/`, in FIX-3303's check, where it keeps running.** If wrong: a
    fixture that breaks with every later API change, by design.
 
 **Open: none.**

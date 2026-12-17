@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="What changes in FIX-3300, five rows from today to after. holdTaskForUser and the suspendForUser tool, two tools a model picks between, become one ask to the person, where the host decides how it waits. Filing questions with their own onNo become one ask field at filing. A message&#x27;s wait, parked on the wait gate, becomes an ask to an agent, still parked on the wait gate and never in the Inbox. Its landing moves from the teammate&#x27;s long session to the pair&#x27;s DM session. The answering turn, which today keeps every tool, gets none that files, delegates or asks."
+<svg viewBox="0 0 940 420" role="img" aria-label="What changes in FIX-3300, five rows from today to after. holdTaskForUser and the suspendForUser tool, two tools a model picks between, become askUser, where the host decides how the turn waits. Filing questions with their own onNo become one ask field at filing, shaped like askUser. A message&#x27;s wait, gone since FIX-3299, becomes askSession, parked on the wait gate and never in the Inbox. Its landing moves from the teammate&#x27;s long session to the pair&#x27;s DM session, or a session named with into. The answering turn, which today keeps every tool, gets none that files, delegates or asks."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -39,7 +39,7 @@
   <g id="heading">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">FIX-3300 · WHAT CHANGES</text>
-    <text class="t-q" x="32" y="52">Four ways to wait become one ask</text>
+    <text class="t-q" x="32" y="52">Four ways to wait become one ask, with two tools</text>
   </g>
 
   <g id="columns">
@@ -55,7 +55,7 @@
     <text class="t-s" x="226" y="143">the model picks; two in a turn refused</text>
     <path class="arrow" d="M552 130 L584 130 M578 125 L584 130 L578 135"/>
     <rect class="chosen" x="588" y="106" width="336" height="48" rx="5"/>
-    <text class="t-b" x="602" y="126">ask</text>
+    <text class="t-b" x="602" y="126">askUser</text>
     <text class="t-s" x="602" y="143">the host decides how the turn waits</text>
   </g>
 
@@ -67,7 +67,7 @@
     <path class="arrow" d="M552 190 L584 190 M578 185 L584 190 L578 195"/>
     <rect class="chosen" x="588" y="166" width="336" height="48" rx="5"/>
     <text class="t-b" x="602" y="186">createTask ask</text>
-    <text class="t-s" x="602" y="203">one question, the tool&#x27;s shape</text>
+    <text class="t-s" x="602" y="203">one question, askUser&#x27;s shape</text>
   </g>
 
   <g id="row-3">
@@ -77,7 +77,7 @@
     <text class="t-s" x="226" y="263">gone since FIX-3299; a task meanwhile</text>
     <path class="arrow" d="M552 250 L584 250 M578 245 L584 250 L578 255"/>
     <rect class="chosen" x="588" y="226" width="336" height="48" rx="5"/>
-    <text class="t-b" x="602" y="246">ask with to</text>
+    <text class="t-b" x="602" y="246">askSession, to a worker</text>
     <text class="t-s" x="602" y="263">parks on the wait gate, never the Inbox</text>
   </g>
 

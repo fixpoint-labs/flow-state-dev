@@ -36,7 +36,7 @@ It comes down to tuning: a pool the prompts were tuned on proves the tuning.
 | | |
 |---|---|
 | **Instead of** | Keeping it under this spec's `poc/`, as a retained experiment |
-| **Because** | Leg b exists to stop the old plumbing coming back with the next worker. That needs it to run after the wrap, in the suites that run, and the closure rule commits the end-to-end checks where they keep running |
+| **Because** | Leg b exists to stop the old plumbing coming back with the next worker. That needs it to run after the wrap, in the suites that run, and the closure rule commits the end-to-end checks where they keep running. FIX-3303's goal check already runs a worker on the declared entries; leg b adds its split and ask steps there, so one fixture is kept, not two (set review) |
 | **Locks in** | A later change to the task API breaks this fixture, on purpose. Whoever changes the API updates it in the same PR |
 
 ![D2 trade-off: the fixture in goals, chosen, beside under the spec's poc; decided by whether it runs after the wrap; the price is a fixture every later API change must update](figures/d2-fixture-in-goals.svg)

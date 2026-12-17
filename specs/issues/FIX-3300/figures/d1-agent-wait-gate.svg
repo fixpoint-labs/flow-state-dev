@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1, what an ask to an agent parks on. Chosen: the wait gate, the non-user wait a message&#x27;s wait uses today, with an external hold on a task. Instead of: ctx.suspendForUser for every ask, the epic&#x27;s first wording. It comes down to what the Inbox shows: the wait gate never reaches it, where a user stop lists the agent&#x27;s question as the person&#x27;s, with nothing wired to answer it. The price: two primitives under one tool, both on main. Waking on the answer favours the wait gate, which the answer&#x27;s delivery already resumes. Locks in: no third answer route, and the epic&#x27;s wording is amended. Flips if the engine gains one stop that tells a person from an agent."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, what askSession, a question to a worker&#x27;s session, parks on. Chosen: the wait gate, the non-user wait a message&#x27;s wait uses today, with an external hold on a task. Instead of: ctx.suspendForUser, as askUser does, the epic&#x27;s first wording. It comes down to what the Inbox shows: the wait gate never reaches it, where a user stop lists the worker&#x27;s question as the person&#x27;s, with nothing wired to answer it. The price: two primitives, one per tool, both on main. Waking on the answer favours the wait gate, which the answer&#x27;s delivery already resumes. Locks in: no third answer route, and the epic&#x27;s wording is amended. Flips if the engine gains one stop that tells a person from a worker."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -39,7 +39,7 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
-    <text class="t-q" x="32" y="52">What does an ask to an agent park on?</text>
+    <text class="t-q" x="32" y="52">What does askSession park on?</text>
   </g>
 
   <g id="options">
@@ -48,7 +48,7 @@
     <text class="t-h c-code" x="228" y="112">The wait gate</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">ctx.suspendForUser, like every ask</text>
+    <text class="t-h c-lost" x="592" y="112">ctx.suspendForUser, like askUser</text>
   </g>
 
   <g id="row-decides">
@@ -61,18 +61,18 @@
     <text class="t-b" x="248" y="161">Only the person&#x27;s questions</text>
     <text class="t-s" x="248" y="179">reason wait is not a user reason</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">The agent&#x27;s question as yours</text>
+    <text class="t-b" x="612" y="161">The worker&#x27;s question as yours</text>
     <text class="t-s" x="612" y="179">a user stop, with no answer wired</text>
   </g>
 
   <g id="row-1">
     <text class="t-lbl" x="32" y="226">PRIMITIVES</text>
     <text class="mark minus" x="228" y="228">−</text>
-    <text class="t-b" x="248" y="227">Two under one tool</text>
+    <text class="t-b" x="248" y="227">Two, one per tool</text>
     <text class="t-s" x="248" y="245">a person&#x27;s stop and the wait gate</text>
     <text class="mark plus" x="592" y="228">+</text>
     <text class="t-b" x="612" y="227">One</text>
-    <text class="t-s" x="612" y="245">every ask on ctx.suspendForUser</text>
+    <text class="t-s" x="612" y="245">both tools on ctx.suspendForUser</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
 
@@ -83,7 +83,7 @@
     <text class="t-b" x="248" y="285">The delivery resumes the gate</text>
     <text class="t-s" x="248" y="303">wakeHeldWait, as today</text>
     <text class="mark minus" x="592" y="286">−</text>
-    <text class="t-b" x="612" y="285">A new route from agent to stop</text>
+    <text class="t-b" x="612" y="285">A new route from worker to stop</text>
     <text class="t-s" x="612" y="303">a third answer route</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
@@ -99,7 +99,7 @@
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
     <text class="t-b" x="494" y="369">The engine gains one stop for both</text>
-    <text class="t-s" x="494" y="387">that tells a person&#x27;s answer from an agent&#x27;s</text>
+    <text class="t-s" x="494" y="387">that tells a person&#x27;s answer from a worker&#x27;s</text>
   </g>
 
 </svg>

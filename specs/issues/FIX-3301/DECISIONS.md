@@ -47,8 +47,9 @@ It comes down to one place saying why: a second stored word is a second answer.
 
 - **The stored words:** `queued`, `running`, `waiting`, `done`, `failed`, `cancelled`. Transitions:
   `queued → running | waiting | cancelled`; `running → done | failed | queued | waiting | cancelled`;
-  `waiting → queued | running | cancelled`. A `waiting` task resumes `running` when a suspension
-  resumes, and `queued` when an own hold closes.
+  `waiting → queued | running | cancelled`. A `waiting` task resumes `running` when its parked turn
+  resumes (a suspension, or FIX-3300's wait gate under an `external` hold), and `queued` when an own
+  hold closes with no turn parked.
 - **A release follows the filing rule for its assignee** (ER-3): released to `queued` only when the
   assignee's flow takes tasks; otherwise refused, `no_taker`, and the task stays `waiting`.
 - **The `children` kind** is defined here, `actor: "system"`, released by the last open child's

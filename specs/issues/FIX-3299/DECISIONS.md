@@ -55,7 +55,7 @@ phrased as a status update, say). Their requests join the pool, and the check is
 - **The goal lives in `goals/teammates-lab/`**, on the lab's harness, since Teammates packed is the
   surface Jake tests. The closure re-runs it.
 - **`tell` refuses `replyRequested` and `wait` by name** (BP-034), naming `createTask` for work and
-  `ask` (after FIX-3300) for a question. No alias for `sendMessage`.
+  `askSession` (after FIX-3300) for a teammate's quick answer. No alias for `sendMessage`.
 - **A teammate that wants to answer a tell tells back.** Nothing waits on it, and nothing is owed.
 - **The ask tools' text says one rule:** ask the person only what no teammate or tool can answer.
   The task tools' text says: anything a teammate can do is a task for them.
