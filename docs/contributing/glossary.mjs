@@ -598,6 +598,30 @@ export const ENTRIES = [
       },
     ],
   },
+  {
+    term: "Tell",
+    means: "A message that lets another session know something: news, wanting no reply and never carrying work. Work a teammate can do is a task; a question only the user can answer is an ask.",
+    decision: "FIX-3299",
+    retires: [
+      {
+        id: "tell-names",
+        check: "sweep",
+        files: new RegExp(`${CODE.source}|^docs\\/architecture\\/.*\\.md$`),
+        // The tool's old name and its reply-owed pass. A tell that names an option a message
+        // once took is refused by name, on a line that carries the marker.
+        pattern:
+          /\b(SEND_MESSAGE_TOOL|sendMessageInputSchema|defineSendMessageMixin|replyRequested|payReplyDebts|owedRepliesOf|WORKER_REPLIES_OWED_STATE|RECEIVED_REPLY_OWED_STATE)\b/,
+      },
+      {
+        id: "tell-tool-name",
+        check: "sweep",
+        // The tool's name as a string, where it names the tool. Elsewhere `sendMessage` is the
+        // delivery function, which keeps its name, or an unrelated action.
+        files: /^(packages\/(workforce|teammates|ui|shift-manager|react)|apps\/kitchen-sink|labs)\/.*\.(ts|tsx|mts|md)$/,
+        pattern: /["'`]sendMessage["'`]/,
+      },
+    ],
+  },
 
   // Workforce's words -------------------------------------------------------------------------
   {

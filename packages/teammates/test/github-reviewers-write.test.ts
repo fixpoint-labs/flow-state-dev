@@ -239,9 +239,9 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
       "rules_read",
       "rules_remove",
       "saveRoutine",
-      "sendMessage",
       "setGitHubReviewers",
       "suspendForUser",
+      "tell",
       "updateTask"
     ]);
     expect(offered["teammates.researcher"]).not.toContain("setGitHubReviewers");

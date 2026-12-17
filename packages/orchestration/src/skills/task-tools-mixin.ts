@@ -646,7 +646,8 @@ export function createHoldTaskForUser(options: TaskTurnToolOptions) {
       "which region, which account, whether you may delete something. The task waits for their " +
       "answer, and your turn ends: after calling this, end your turn with a short note. Their " +
       "answer starts your next turn on this task, with everything you did so far. Use it instead " +
-      "of guessing.",
+      "of guessing. Ask the user only what no teammate or tool can answer: anything one of your " +
+      "delegates can do (listDelegates says who does what) is a task for them, filed with createTask.",
     inputSchema: z.object({ question: z.string().min(1).max(QUESTION_LIMIT) }),
     outputSchema: z.union([
       z.object({ ok: z.literal(true), taskId: z.string(), questionId: z.string() }),
@@ -719,7 +720,9 @@ export function createSuspendForUserTool(options: TaskTurnToolOptions) {
       "kind review asks them to look at work and give a verdict; kind input asks for a value you " +
       "need, and is only for a turn that isn't running a task (on a task, use holdTaskForUser). The " +
       "user's answer is this tool's result. It may come back with answered: false when nobody " +
-      "answered in time: then go on without it, or end your turn.",
+      "answered in time: then go on without it, or end your turn. Ask the user only what no " +
+      "teammate or tool can answer: anything one of your delegates can do (listDelegates says who " +
+      "does what) is a task for them, filed with createTask.",
     inputSchema: z.object({
       kind: z.enum(WAIT_KINDS),
       prompt: z.string().min(1),
@@ -941,6 +944,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     : "";
   const createTaskDescription =
     "File a new task on your delegation board. Returns the new task id. " +
+    "Anything one of your delegates can do (find a fact, look something up, draft copy) is a task for them, " +
+    "filed here: never a question to the user, and never a message. " +
     "assignee names one of your delegates; leave it unset only when you have one delegate. " +
     "The task starts as its start setting says: at once; after deps, task ids on this board " +
     "that must finish first; or, with held: true, once you release it with updateTask " +

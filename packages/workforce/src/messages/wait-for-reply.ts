@@ -1,11 +1,10 @@
-// FIX-2239, FIX-2318.
+// FIX-2239, FIX-2318; FIX-3299: no tool calls it now, and FIX-3300 reshapes it.
 /**
- * Waiting for a reply, folded into the reply request:
- * `sendMessage({ to, text, wait: true })` asks for a reply and parks in this
- * request until that answer or the deadline. The answer is `sendMessage({ inReplyTo })`.
- * While the sender still waits, that send is held and is the tool's result.
- * Once the wait has ended, at the deadline with no answer yet, the tool answers
- * `running` and the same answer arrives later as a message.
+ * Waiting for a reply: {@link sendAndWaitForReply} sends a message and parks
+ * in this request until its answer or the deadline. The answer is a send with
+ * `inReplyTo`. While the sender still waits, that send is held and is the
+ * wait's result. Once the wait has ended, at the deadline with no answer yet,
+ * the wait answers `running` and the same answer arrives later as a message.
  */
 import { requestHostOf, waitOnRequest } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -16,7 +15,7 @@ import { sendMessage, type ChainPause, type SendMessageInput } from "./send-mess
 
 /** What a wait came to, once its checks passed. `sent` is the message's id. */
 export type WaitResult =
-  | { readonly status: "answered"; readonly sent: string; readonly reply: string; readonly noAnswer?: true }
+  | { readonly status: "answered"; readonly sent: string; readonly reply: string }
   | { readonly status: "running"; readonly sent: string; readonly recipient?: "waiting_on_person" }
   | { readonly status: "failed"; readonly sent: string; readonly error: string };
 
@@ -38,8 +37,7 @@ async function checkWait(
   const call = toolCallOf(ctx);
   const unavailable =
     "wait_unavailable: this host can't hold a wait (it needs durable execution, a store that keeps wakes and a " +
-    "sweeper that resumes waits at their deadline). Nothing was sent. Send with replyRequested and without wait, " +
-    "and the answer comes back as a message.";
+    "sweeper that resumes waits at their deadline). Nothing was sent.";
   if (call === undefined) return { ok: false, error: unavailable };
   const checked = await checkWaitable(ctx, {
     key: call.logicalId,
@@ -55,7 +53,7 @@ async function checkWait(
 }
 
 /**
- * Send a message that asks for a reply, and wait for the answer.
+ * Send a message and wait for its answer.
  *
  * @param from The sending block's name, for the dispatch's provenance.
  */
@@ -76,7 +74,7 @@ export async function sendAndWaitForReply(
   const { deadline: _deadline, ...message } = input;
   const sendThenWait = async (): Promise<WaitOutcome> => {
     const sent = await once(`fsd.call.send:${checked.key}`, () =>
-      sendMessage(ctx, installation, flowKind, message, from, { id, replyRequested: { deadlineAt } })
+      sendMessage(ctx, installation, flowKind, message, from, { id, waitUntil: deadlineAt })
     );
     if (!sent.ok) return { ok: false, error: sent.error, ...(sent.paused === undefined ? {} : { paused: sent.paused }) };
     return awaitAnswer(ctx, id, checked.key, deadlineAt, sent.requestId);
@@ -128,7 +126,7 @@ export async function wakeHeldWait(ctx: BlockContext, row: Pick<WorkerMessageRes
 /** The answer `answeredBy` names, as the wait's result. */
 async function answered(ctx: BlockContext, id: string, answeredBy: string): Promise<WaitResult> {
   const answer = (await messageLogOf(ctx).getOptional(answeredBy))?.state;
-  return { status: "answered", sent: id, reply: answer?.text ?? "", ...(answer?.noAnswer === true ? { noAnswer: true as const } : {}) };
+  return { status: "answered", sent: id, reply: answer?.text ?? "" };
 }
 
 /** Park on the request acting on message `id` until its answer, or the deadline. */

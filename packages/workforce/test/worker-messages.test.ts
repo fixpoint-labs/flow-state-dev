@@ -1,6 +1,6 @@
 /**
  * Any worker with a conversation can message any other on its user's roster
- * (FIX-1989): `sendMessage` lands a line in the recipient's own
+ * (FIX-1989): `tell` lands a line in the recipient's own
  * conversation, opening it at the worker's derived address when needed, and
  * wakes its turn; an answer names the message it answers and goes back to the
  * session that asked. No task, no delegate, no task-chain count.
@@ -14,7 +14,7 @@ import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/te
 import type { WorkerManifest } from "../src";
 import { boardWorkers, bootBoardHost, hearsMessages, messageOf, type BoardHost } from "./conversation-board-harness";
 import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
-import { sendMessageInputSchema } from "../src/messages/message-tool";
+import { tellInputSchema } from "../src/messages/message-tool";
 import { recheckRecipient, recipientRefusal } from "../src/messages/send-message";
 import { createWorkerInstallation, type RosterWorker } from "../src/workers/installation";
 import { defineFlow, handler } from "@flow-state-dev/core";
@@ -50,7 +50,7 @@ function callOnce(marker: string, toolName: string, args: unknown, after = "Sent
  */
 function answerOnce(from: string, marker: string, text: string, after = "Answered."): MockGeneratorScriptEntry[] {
   let answered = false;
-  const step = { toolCalls: [{ toolCallId: `answer-${marker}`, toolName: "sendMessage", args: {} as Record<string, unknown> }] };
+  const step = { toolCalls: [{ toolCallId: `answer-${marker}`, toolName: "tell", args: {} as Record<string, unknown> }] };
   return [
     { when: (input: unknown) => answered && textOf(input).includes(marker), then: { text: after } },
     {
@@ -115,7 +115,7 @@ describe("a worker messages another worker", () => {
     const judgment = mockGenerator({ script: [{ when: (input) => textOf(input).includes("What is the codename?"), then: { text: "Thinking." } }, fallback] });
     const h = boot({
       judgment,
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const otto = await agentSession(h, "alice", "otto");
@@ -152,7 +152,7 @@ describe("what a worker knows of who it can message", () => {
       agentAnswer: mockGenerator({ script: [fallback] }),
       observeTools: (block, _names, options) => {
         if (block !== "agent-answer") return;
-        const tool = ((options as { tools?: Array<{ name: string; description?: string }> }).tools ?? []).find((t) => t.name === "sendMessage");
+        const tool = ((options as { tools?: Array<{ name: string; description?: string }> }).tools ?? []).find((t) => t.name === "tell");
         if (tool !== undefined) descriptions.push(tool.description ?? "");
       }
     });
@@ -178,7 +178,7 @@ describe("what a worker knows of who it can message", () => {
 describe("the log, read by an app", () => {
   it("is read through the user's roster session, and holds only that user's messages", async () => {
     const h = boot({
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const otto = await agentSession(h, "alice", "otto");
@@ -206,9 +206,9 @@ describe("the log, read by an app", () => {
 describe("an answer", () => {
   it("is never the woken turn's own text: a turn that ends in plain text sends nothing back", async () => {
     const h = boot({
-      // The lead answers in plain text, with no sendMessage call.
+      // The lead answers in plain text, with no tell call.
       judgment: mockGenerator({ script: [{ when: (input) => textOf(input).includes("What is the codename?"), then: { text: "It is Bluebird." } }, fallback] }),
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const otto = await agentSession(h, "alice", "otto");
@@ -234,8 +234,8 @@ describe("an answer", () => {
       }),
       agentAnswer: mockGenerator({
         script: [
-          ...callOnce("ask the first", "sendMessage", { to: "lead", text: "first question" }),
-          ...callOnce("ask the second", "sendMessage", { to: "lead", text: "second question" }),
+          ...callOnce("ask the first", "tell", { to: "lead", text: "first question" }),
+          ...callOnce("ask the second", "tell", { to: "lead", text: "second question" }),
           fallback
         ]
       })
@@ -257,7 +257,7 @@ describe("an answer", () => {
     const agentAnswer = mockGenerator({
       script: [
         { when: (input) => textOf(input).includes("It is Bluebird."), then: { text: "The codename is Bluebird." } },
-        ...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }),
+        ...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }),
         fallback
       ]
     });
@@ -289,7 +289,7 @@ describe("an answer", () => {
     const agentAnswer = mockGenerator({
       script: [
         { when: (input) => textOf(input).includes("It is Bluebird."), then: { text: "The codename is Bluebird." } },
-        ...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }),
+        ...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }),
         fallback
       ]
     });
@@ -334,7 +334,7 @@ describe("a message sent from a task's turn", () => {
       script: [
         { when: (input) => textOf(input).includes("From helper-a") || textOf(input).includes("from helper-a"), then: { text: "Helper A says teal." } },
         ...answerOnce("otto", "favourite colour", "Teal."),
-        ...callOnce("Ask helper-a for its favourite colour", "sendMessage", { to: "helper-a", text: "What is your favourite colour?" }, "Asked."),
+        ...callOnce("Ask helper-a for its favourite colour", "tell", { to: "helper-a", text: "What is your favourite colour?" }, "Asked."),
         fallback
       ]
     });
@@ -370,7 +370,7 @@ describe("a message sent from a task's turn", () => {
   it("starts a fresh budget at a user's line in a finished task's session", async () => {
     const agentAnswer = mockGenerator({
       script: [
-        ...callOnce("Ask helper-a for its favourite colour", "sendMessage", { to: "helper-a", text: "What is your favourite colour?" }, "Asked."),
+        ...callOnce("Ask helper-a for its favourite colour", "tell", { to: "helper-a", text: "What is your favourite colour?" }, "Asked."),
         fallback
       ]
     });
@@ -416,10 +416,10 @@ function ringScript(options: { answer?: boolean } = {}): MockGeneratorScriptEntr
         handled.add(key);
         const woken = last !== undefined && last.index! > started;
         const me = woken ? next[last[2]!]! : "otto";
-        step.toolCalls = [{ toolCallId: `pass-${key}`, toolName: "sendMessage", args: { to: next[me]!, text: "Pass this on to the next one, always." } }];
+        step.toolCalls = [{ toolCallId: `pass-${key}`, toolName: "tell", args: { to: next[me]!, text: "Pass this on to the next one, always." } }];
         // With `answer`, a worker woken by a first message also answers its sender, so the exchange branches.
         if (options.answer === true && woken && last[3] === undefined) {
-          step.toolCalls.push({ toolCallId: `answer-${key}`, toolName: "sendMessage", args: { to: last[2]!, text: "Passed it on.", inReplyTo: last[1]! } });
+          step.toolCalls.push({ toolCallId: `answer-${key}`, toolName: "tell", args: { to: last[2]!, text: "Passed it on.", inReplyTo: last[1]! } });
         }
         return true;
       },
@@ -466,7 +466,7 @@ describe("the hop limit", () => {
 function fanOutScript(): MockGeneratorScriptEntry[] {
   const toAll = ["helper-a", "helper-b", "lead", "pm", "chief"].map((to, i) => ({
     toolCallId: `all-${i}`,
-    toolName: "sendMessage",
+    toolName: "tell",
     args: { to, text: "Heads up: the release moved." }
   }));
   let called = false;
@@ -558,11 +558,11 @@ describe("the per-turn limit", () => {
  */
 function relayThroughTask(setting: Record<string, unknown>, options: { unassigned?: boolean } = {}): MockGeneratorScriptEntry[] {
   return [
-    ...callOnce("Tell otto the number", "sendMessage", { to: "otto", text: "The number is 7." }, ""),
+    ...callOnce("Tell otto the number", "tell", { to: "otto", text: "The number is 7." }, ""),
     ...(options.unassigned === true
       ? []
       : callOnce("have helper-b tell otto", "createTask", { goal: "Tell otto the number", assignee: "helper-b", ...setting }, "")),
-    ...callOnce("Please ask helper-a", "sendMessage", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
+    ...callOnce("Please ask helper-a", "tell", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
     fallback
   ];
 }
@@ -595,9 +595,9 @@ describe("the hop count through a delegation", () => {
       standard: teamWorkers(),
       agentAnswer: mockGenerator({
         script: [
-          ...callOnce("Tell otto the number", "sendMessage", { to: "otto", text: "The number is 7." }, ""),
+          ...callOnce("Tell otto the number", "tell", { to: "otto", text: "The number is 7." }, ""),
           ...callOnce("have helper-b tell otto", "createTask", { goal: "Tell otto the number", assignee: "helper-b" }, ""),
-          ...callOnce("Please ask helper-a", "sendMessage", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
+          ...callOnce("Please ask helper-a", "tell", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
           fallback
         ]
       })
@@ -685,7 +685,7 @@ describe("the hop count through a delegation", () => {
   it("counts a message from a routed task in the chain of the user's line it hands on, at 1", async () => {
     const h = boot({
       standard: teamWorkers(),
-      agentAnswer: mockGenerator({ script: [...callOnce("Ask helper-a about the colour", "sendMessage", { to: "helper-a", text: "What colour?" }, ""), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("Ask helper-a about the colour", "tell", { to: "helper-a", text: "What colour?" }, ""), fallback] })
     });
     try {
       // front routes every line to otto, its one delegate, in otto's ongoing session for the conversation.
@@ -756,7 +756,7 @@ describe("the hop count through a delegation", () => {
       agentAnswer: mockGenerator({
         script: [
           quietAfterPing,
-          ...callOnce("Please ping helper-a", "sendMessage", { to: "helper-a", text: "Just a ping." }, ""),
+          ...callOnce("Please ping helper-a", "tell", { to: "helper-a", text: "Just a ping." }, ""),
           ...relayThroughTask(setting, { unassigned: true })
         ]
       })
@@ -899,7 +899,7 @@ describe("the hop count through a delegation", () => {
           fallback
         ]
       }),
-      agentAnswer: mockGenerator({ script: [...callOnce("Please ask chief", "sendMessage", { to: "chief", text: "Who takes this?" }, ""), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("Please ask chief", "tell", { to: "chief", text: "Who takes this?" }, ""), fallback] })
     });
     try {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
@@ -921,9 +921,9 @@ describe("the hop count through a delegation", () => {
       standard: teamWorkers(),
       agentAnswer: mockGenerator({
         script: [
-          ...callOnce("Tell otto the number", "sendMessage", { to: "otto", text: "The number is 7." }, ""),
+          ...callOnce("Tell otto the number", "tell", { to: "otto", text: "The number is 7." }, ""),
           ...callOnce("have helper-b tell otto", "createTask", { goal: "Tell otto the number", assignee: "helper-b" }, ""),
-          ...callOnce("Please ask helper-a", "sendMessage", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
+          ...callOnce("Please ask helper-a", "tell", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
           fallback
         ]
       })
@@ -999,7 +999,7 @@ describe("who can be messaged", () => {
       { to: "eng.tasker", text: "Hi coder." },
       { to: "rota", text: "Hi rota." },
       { to: "otto", text: "Hi me." }
-    ].map((args, i) => ({ toolCallId: `who-${i}`, toolName: "sendMessage", args }));
+    ].map((args, i) => ({ toolCallId: `who-${i}`, toolName: "tell", args }));
     let called = false;
     const h = boot({
       standard: teamWorkers(),
@@ -1060,14 +1060,61 @@ describe("who can be messaged", () => {
   });
 
   it("takes no sender, no call flag and no other key: the tool's input is strict", () => {
-    expect(sendMessageInputSchema.safeParse({ to: "lead", text: "Hi." }).success).toBe(true);
-    expect(sendMessageInputSchema.safeParse({ to: "lead", text: "Hi.", wait: true, deadline: 60_000 }).success).toBe(true);
-    expect(sendMessageInputSchema.safeParse({ to: "lead", text: "Hi.", from: "lead" }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ to: "lead", text: "Hi." }).success).toBe(true);
+    // The options a message once took reach the tool, which refuses them by name (below).
+    expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", wait: true, deadline: 60_000 }).success).toBe(true);
+    expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", from: "lead" }).success).toBe(false);
     // Whether the sender waits is the server's to record, from `wait`: a model can't set a row's flags.
-    expect(sendMessageInputSchema.safeParse({ to: "lead", text: "Hi.", call: true }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", call: true }).success).toBe(false);
     // One way to get an answer (FIX-2318): there is no second "wait again" path, so a send names who and what.
-    expect(sendMessageInputSchema.safeParse({ callId: "msg_1" }).success).toBe(false);
-    expect(sendMessageInputSchema.safeParse({ text: "Hi." }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ callId: "msg_1" }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ text: "Hi." }).success).toBe(false);
+  });
+});
+
+// FIX-3299.
+/**
+ * A tell wants no reply and carries no work: the reply request and the wait a
+ * message once took are refused by name, before anything is written, and the
+ * refusal points at a task. A model that reaches for them is asking a teammate
+ * for work, which is a task.
+ */
+describe("a tell naming an option a message once took", () => {
+  it.each([
+    ["replyRequested", { replyRequested: true }], // retired-name-refusal
+    ["wait", { wait: true }],
+    ["wait", { wait: true, deadline: 60_000 }]
+  ])("is refused naming %s and createTask, and writes no row and lands nothing", async (named, extra) => {
+    const h = boot({ agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?", ...extra }), fallback] }) });
+    try {
+      const otto = await agentSession(h, "alice", "otto");
+      await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
+      await h.settled();
+      const [output] = (await toolOutputs(h, otto)).map((o) => JSON.stringify(o));
+      expect(output).toMatch(/tell_wants_no_reply/);
+      expect(output).toContain(`takes no ${named}`);
+      expect(output).toContain("createTask");
+      expect(output).toContain("Nothing was sent.");
+      expect(await logRows(h, "alice")).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("is a plain tell without them: one row, which asks nothing of its recipient", async () => {
+    const h = boot({ agentAnswer: mockGenerator({ script: [...callOnce("tell the lead", "tell", { to: "lead", text: "The launch moved to May." }), fallback] }) });
+    try {
+      const otto = await agentSession(h, "alice", "otto");
+      await h.post("alice", otto, "respond", { message: "Please tell the lead" }, "agent");
+      await h.settled();
+      const rows = await logRows(h, "alice");
+      expect(rows).toHaveLength(1);
+      // Nothing on the row asks for or waits on an answer.
+      expect(rows[0]).not.toHaveProperty("replyRequested"); // retired-name-refusal
+      expect(rows[0]).not.toHaveProperty("deadlineAt");
+    } finally {
+      await h.dispose();
+    }
   });
 });
 
@@ -1085,7 +1132,7 @@ describe("a busy recipient", () => {
     });
     const h = boot({
       judgment,
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] }),
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] }),
       afterModelCall: async (block) => {
         if (block === "coordinator-judgment" && holding) {
           holding = false;
@@ -1134,8 +1181,8 @@ describe("a busy recipient", () => {
             },
             then: {
               toolCalls: [
-                { toolCallId: "call-first", toolName: "sendMessage", args: { to: "lead", text: "First." } },
-                { toolCallId: "call-second", toolName: "sendMessage", args: { to: "lead", text: "Second." } }
+                { toolCallId: "call-first", toolName: "tell", args: { to: "lead", text: "First." } },
+                { toolCallId: "call-second", toolName: "tell", args: { to: "lead", text: "Second." } }
               ]
             }
           },
@@ -1194,7 +1241,7 @@ describe("delivery", () => {
     const judgment = mockGenerator({ script: [{ when: (input) => textOf(input).includes("What is the codename?"), then: { text: "Thinking." } }, fallback] });
     const h = boot({
       judgment,
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const otto = await agentSession(h, "alice", "otto");
@@ -1218,7 +1265,7 @@ describe("delivery", () => {
 
   it("keeps the row unconfirmed, and the tool answers it sent, when the host turns the dispatch away for now", async () => {
     const h = boot({
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const lost = await h.loseDispatches("onMessageReceived");

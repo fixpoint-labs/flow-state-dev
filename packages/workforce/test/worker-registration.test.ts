@@ -139,7 +139,7 @@ describe("hireWorkforce", () => {
   // it again after a crash or a lost dispatch (FIX-2240). A flow that offers
   // the tool with no pass would send each message once and lose the rest, so
   // the hire refuses it (FIX-2271).
-  it("refuses a worker flow that offers sendMessage with no dispatch pass, naming it, and hires it once it mounts the board's entries", () => {
+  it("refuses a worker flow that offers tell with no dispatch pass, naming it, and hires it once it mounts the board's entries", () => {
     const hire = (withPass: boolean) => {
       let flows: Record<string, unknown> = {};
       const made = createWorkerInstallation({
@@ -159,7 +159,7 @@ describe("hireWorkforce", () => {
       flows = { research: researchFlow(made), chatty: withPass ? { flow: chatty, roles: ["manager"] } : chatty };
       return () => hireWorkforce(made);
     };
-    expect(hire(false)).toThrow(/refused 1 worker flow[\s\S]*worker flow "chatty" offers "sendMessage" but has no "dispatch" pass[\s\S]*board\.entries\(turn\)/);
+    expect(hire(false)).toThrow(/refused 1 worker flow[\s\S]*worker flow "chatty" offers "tell" but has no "dispatch" pass[\s\S]*board\.entries\(turn\)/);
     expect(hire(true)).not.toThrow();
   });
 

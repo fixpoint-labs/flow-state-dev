@@ -10,7 +10,7 @@
  * be told, in the session its next turn reads.
  *
  * On a durable host whose router runs the sweeper, so the pass's wake fires.
- * The send's own dispatch (`from: "sendMessage"`) can be made to throw, in
+ * The send's own dispatch (`from: "tell"`) can be made to throw, in
  * this file alone; a resend (`MESSAGE_RESEND_FROM`) never is.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -39,14 +39,14 @@ vi.mock("@flow-state-dev/core/internal", async (original) => {
     ...actual,
     dispatchThroughSeam: (ctx: never, spec: { action: string; from?: string }) => {
       // The send ended between its row and its dispatch: nothing was started.
-      if (spec.action === "onMessageReceived" && spec.from === "sendMessage" && fault.dropFastPathOnce) {
+      if (spec.action === "onMessageReceived" && spec.from === "tell" && fault.dropFastPathOnce) {
         fault.dropFastPathOnce = false;
         return Promise.reject(new Error("the process died before the dispatch"));
       }
-      if (spec.action === "onMessageReceived" && spec.from === "sendMessage" && fault.throwFastPath) {
+      if (spec.action === "onMessageReceived" && spec.from === "tell" && fault.throwFastPath) {
         return Promise.reject(new Error("the connection dropped"));
       }
-      if (spec.action === "onMessageReceived" && spec.from === "sendMessage" && fault.refuseFastPath) {
+      if (spec.action === "onMessageReceived" && spec.from === "tell" && fault.refuseFastPath) {
         return Promise.resolve({ ok: false, refused: "session-not-found", detail: "no such session" });
       }
       if (spec.action === "onMessageReceived" && spec.from === "worker-message-resend" && fault.refuseResends) {
@@ -54,7 +54,7 @@ vi.mock("@flow-state-dev/core/internal", async (original) => {
       }
       // Accepted, and the request it starts ends before its take: as a queued
       // request the host stopped would.
-      if (spec.action === "onMessageReceived" && spec.from === "sendMessage" && fault.loseFastPath) {
+      if (spec.action === "onMessageReceived" && spec.from === "tell" && fault.loseFastPath) {
         return actual.dispatchThroughSeam(ctx, { ...(spec as never as Record<string, unknown>), payload: { messageId: "msg_never_taken" } } as never);
       }
       return actual.dispatchThroughSeam(ctx, spec as never);
@@ -95,7 +95,7 @@ afterEach(async () => {
 });
 
 /** Otto's first turn mentioning `marker` messages `to` once. */
-function ottoSends(to: string, marker = "ask the lead", extra: Record<string, unknown> = {}) {
+function ottoSends(to: string, marker = "ask the lead") {
   let called = false;
   return mockGenerator({
     script: [
@@ -105,7 +105,7 @@ function ottoSends(to: string, marker = "ask the lead", extra: Record<string, un
           called = true;
           return true;
         },
-        then: { toolCalls: [{ toolCallId: "ask", toolName: "sendMessage", args: { to, text: "What is the codename?", ...extra } }] }
+        then: { toolCalls: [{ toolCallId: "ask", toolName: "tell", args: { to, text: "What is the codename?" } }] }
       },
       { when: () => true, then: { text: "" } }
     ]
@@ -232,22 +232,6 @@ describe("a final refusal of the send's own dispatch", () => {
   }, 30_000);
 });
 
-describe("a final refusal of a reply-requested message's own dispatch", () => {
-  // A reply-requested message that never landed has nobody to answer it: the refusal is the
-  // whole answer, never a "no answer" beside it (FIX-2310).
-  it("is told by the refusal alone: no answer comes back for it", async () => {
-    fault.refuseFastPath = true;
-    const { h, otto } = await boot("lead", { agentAnswer: ottoSends("lead", "ask the lead", { replyRequested: true }) });
-    await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
-    await h.settled();
-    expect((await toolOutputs(h, otto))[0]).toMatch(/not_delivered.*session-not-found/);
-    await sleep(2_500);
-    const rows = await logRows(h);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: "refused", replyRequested: true });
-    expect(rows[0]!.answeredBy).toBeUndefined();
-  }, 30_000);
-});
 
 describe("a message the host accepted", () => {
   it("isn't delivered until the recipient takes it: one whose request ended before the take is sent again and heard once", async () => {
@@ -394,9 +378,9 @@ function repeatingSenderFlow(installation: WorkerInstallation, results: unknown[
       resources: { ...installation.resources, ...workerMessagesResources },
       execute: async (input, ctx) => {
         if (!input.message.startsWith("send")) return "";
-        // From "sendMessage", as the tool's send is, so this file's send faults reach it.
+        // From "tell", as the tool's send is, so this file's send faults reach it.
         for (let i = 0; i < 2; i += 1) {
-          results.push(await sendMessage(ctx as never, installation, "sender", { to: "lead", text: "Once?" }, "sendMessage", { id: "msg_fixedrepeat" }));
+          results.push(await sendMessage(ctx as never, installation, "sender", { to: "lead", text: "Once?" }, "tell", { id: "msg_fixedrepeat" }));
         }
         return "";
       }
@@ -427,7 +411,7 @@ function passlessSenderFlow(installation: WorkerInstallation, results: unknown[]
     resources: { ...installation.resources, ...workerMessagesResources },
     execute: async (_input, ctx) => {
       for (let i = 0; i < 2; i += 1) {
-        results.push(await sendMessage(ctx as never, installation, "sender", { to: "lead", text: "Once?" }, "sendMessage", { id: "msg_fixedrepeat" }));
+        results.push(await sendMessage(ctx as never, installation, "sender", { to: "lead", text: "Once?" }, "tell", { id: "msg_fixedrepeat" }));
       }
       return "";
     }

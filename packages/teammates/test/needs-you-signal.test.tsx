@@ -37,7 +37,7 @@ const waiting = (id: string, startedAgo: number): CodingBoardTask =>
   codingTask({ id, assignee: "chief", title: `Task ${id}`, status: "in_progress", asks: [hold("review", PROMPT, { id: `review-${id}`, taskId: id })], startedAt: NOW - startedAgo * MIN });
 const TWO_WAITING = [waiting("w1", 1), waiting("w2", 2)];
 
-const inputs = (over: Partial<StatusInputs> = {}): StatusInputs => ({ activity: { running: false, lastActiveAt: NOW - MIN }, lines: [], talk: [], tasks: TWO_WAITING, now: NOW, ...over });
+const inputs = (over: Partial<StatusInputs> = {}): StatusInputs => ({ activity: { running: false, lastActiveAt: NOW - MIN }, lines: [], tasks: TWO_WAITING, now: NOW, ...over });
 const status = (over?: Partial<StatusInputs>) => statusOf("chief", inputs(over), (id) => id, () => false);
 
 describe("the status line with two tasks waiting on you", () => {

@@ -645,7 +645,7 @@ describe("judgment (V7)", () => {
     );
     // Never in its prompt: the turn's system text names no delegate. Two
     // lists are left out because they name every roster worker the
-    // coordinator could message, delegate or not: sendMessage's tool list,
+    // coordinator could message, delegate or not: tell's tool list,
     // and the identity layer's (FIX-2334), which leads the system message.
     const messages = judgment.calls[0]!.input as Array<{ role: string; content: unknown }>;
     // The layer ends with its rule, so the strip ends there too.

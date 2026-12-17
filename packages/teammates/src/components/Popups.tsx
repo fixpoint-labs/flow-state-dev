@@ -120,16 +120,15 @@ export function runSummaryLine({ files, commands, durationMs }: RunSummary): str
 }
 
 /** How a sent message stands. */
-export type AnswerStatus = "working" | "replied" | "no answer";
+export type AnswerStatus = "working" | "replied";
 
 /**
  * How a message stands, from the message log: `replied` by a reply message
- * (one a waited send took as its result is in the log too); `no answer` when
- * the reply is the framework's "no answer"; `working` until then.
+ * (one a waited send took as its result is in the log too); `working` until then.
  */
 export const answerIn = (talk: readonly WorkerMessageResourceState[], messageId: string): AnswerStatus => {
   const reply = talk.find((row) => row.inReplyTo === messageId);
-  if (reply !== undefined) return reply.noAnswer === true ? "no answer" : "replied";
+  if (reply !== undefined) return "replied";
   return "working";
 };
 

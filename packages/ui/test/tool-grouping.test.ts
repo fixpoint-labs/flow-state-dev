@@ -159,7 +159,7 @@ describe("workforce and task tools in a run", () => {
 
   it("names the task tools by what they did, a board-qualified one as its base", () => {
     expect(composeToolGroupLabel(["createTask_tasks", "createTask", "getTask"])).toBe("Started 2 tasks and checked on a task");
-    expect(composeToolGroupLabel(["sendMessage", "reportProgress"])).toBe("Sent a message and noted progress");
+    expect(composeToolGroupLabel(["tell", "reportProgress"])).toBe("Sent a message and noted progress");
   });
 });
 
