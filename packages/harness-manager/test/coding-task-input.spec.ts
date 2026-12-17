@@ -414,14 +414,17 @@ describe("the filler", () => {
   const fill = (ctx: BlockContext, at: "filing" | "claim" = "filing") =>
     declaration.fill!({ ctx, at, input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
 
-  // A hire's `harness:` was set by a model and approved on a prompt that doesn't name it, so it isn't a
-  // user's choice: with no pick and no default, a model's filing for that worker is asked, not run on it.
-  it("with no pick and no default, refuses a model's filing for a worker naming its own harness, and takes it for a user's", async () => {
+  // A hired worker's `harness:` was set at runtime and approved on a prompt that doesn't name it, so it isn't a
+  // user's choice: with no pick and no default, a model's filing for that worker is asked, not run on it. A worker
+  // file's `harness:` is the developer's choice, so a model's filing for it runs there.
+  it("with no pick and no default, refuses a model's filing for a hired worker naming its own harness, and takes it for a user's or a worker file's", async () => {
     const bare = codingTaskInput({ modes: resolved, harnesses: ["codex", "cursor"] });
-    const fillAs = (ctx: BlockContext) => bare.fill!({ ctx, at: "filing", input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
+    const fillAs = (ctx: BlockContext, fromFile?: true) =>
+      bare.fill!({ ctx, at: "filing", input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" }, ...(fromFile ? { fromFile } : {}) }, flow: "coder" });
     await expect(fillAs(filing({ state: {} }, new Map()))).rejects.toMatchObject({ code: "harness_unchosen" });
     const byUser = { ...filing({ state: {} }, new Map()), _blockIdentity: { blockInstanceId: "req_1:root:1", blockPath: "root" } } as unknown as BlockContext;
     expect(await fillAs(byUser)).toMatchObject({ harness: "cursor" });
+    expect(await fillAs(filing({ state: {} }, new Map()), true)).toMatchObject({ harness: "cursor" });
   });
 
   it("writes the filing coding run's settings, whatever the worker's own harness says", async () => {
