@@ -193,6 +193,9 @@ Seeds, not rules. Each binds one child.
 - **What would change my mind.** You want reviews read in Teammates only, not on GitHub. Then the
   workstream steers the findings to the task, and ER-7's "never a review" goes.
 - **If wrong.** A guard and a poster in #6581, both small; nothing in this epic's shape moves.
+- **Whoever lands second adds the guard.** If you take the recommendation, #6581 adds "skip a
+  session with an open pull request" to its `reviewRequested` hook before it merges. If #6581
+  merges first without it, FIX-3315 adds it, so the two reviewers never overlap.
 
 ![Open fork: who reviews an open pull request. Recommended, the workstream running Code Reviewer, beside the Review dialog hook only; decided by a fix pushed to an open pull request](figures/open-one-reviewer.svg)
 
