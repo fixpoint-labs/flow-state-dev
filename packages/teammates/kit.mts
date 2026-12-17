@@ -37,7 +37,7 @@ const fill = (name: string) => join(dirname(fileURLToPath(import.meta.url)), "sr
 /** The default sidebar's built-in sections, by the public key an app withholds one by: the team list, and the teammates that hand no work on. */
 export const BUILT_IN_SECTIONS = Object.freeze({
   workers: { title: "Team", order: 10, entry: fill("workers") },
-  contributors: { title: "Contributors", order: 20, entry: fill("contributors") },
+  contributors: { title: "Experts", order: 20, entry: fill("contributors") },
 });
 
 /** Fills `teammates`' sections with {@link BUILT_IN_SECTIONS}. */

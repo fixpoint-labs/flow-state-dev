@@ -32,5 +32,5 @@ export function WorkersSection(): ReactNode {
 /** The `contributors` section: the teammates that hand no work on. */
 export function ContributorsSection(): ReactNode {
   const sidebar = useContext(SidebarBodiesContext);
-  return sidebar === undefined ? null : sidebar.drawTeammates("Contributors", sidebar.delegates);
+  return sidebar === undefined ? null : sidebar.drawTeammates("Experts", sidebar.delegates);
 }

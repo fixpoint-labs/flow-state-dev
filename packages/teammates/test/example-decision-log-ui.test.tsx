@@ -293,7 +293,7 @@ describe("examples/plugins/decision-log: built browser UI fills against real dec
 });
 
 describe("examples/plugins/decision-log: sidebar placement and sheet dialogs inside Teammates App", () => {
-  it("places Decisions between Team and Contributors and opens both plugin sheets", async () => {
+  it("places Decisions between Team and Experts and opens both plugin sheets", async () => {
     const { DecisionsSection, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet } = await bootBuiltPluginUi();
 
     setUiFills([

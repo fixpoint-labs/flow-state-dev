@@ -48,7 +48,7 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * place in the list. The browser tab's title counts the teammates with something for you, and *Notify
  * me* adds a desktop notification while the tab is in the background.
  *
- * The teammates with no delegates of their own move out of the team list into a Contributors
+ * The teammates with no delegates of their own move out of the team list into an Experts
  * section under it you can fold away, drawn as the same entries (`groups`). Every section is a
  * fill of the `teammates` kit's slots (`SidebarSections`), drawn by the path a plugin's section
  * is, which draw this list's rows (`SidebarBodies`). An item a section lists opens its sheet
@@ -93,7 +93,7 @@ export function WorkersList({
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
   onHiring: (open: boolean) => void;
-  /** The teammates split for the sidebar: `delegates` in the Contributors section, `team` in the team list. Without it, everyone is in the team list. */
+  /** The teammates split for the sidebar: `delegates` in the Experts section, `team` in the team list. Without it, everyone is in the team list. */
   groups?: { delegates: readonly RosterEntry[]; team: readonly RosterEntry[] };
   /** What a new teammate's model is picked from. */
   choices?: SettingsChoices;
@@ -132,7 +132,7 @@ export function WorkersList({
   const nudge = waiting && !notify.on && supported();
   const teamName = teamNameOf(workers);
   const { delegates, team } = groups ?? { delegates: [], team: workers };
-  // A folded Contributors section hides its entries' pills: its header carries one for them.
+  // A folded Experts section hides its entries' pills: its header carries one for them.
   const delegateWaits = delegates.some((d) => waitsOn(d.id));
   const sidebars = openSidebar?.sidebars ?? [];
   const open = openSidebar && sidebars.some((sidebar) => sidebar.key === openSidebar.open) ? openSidebar.open : DEFAULT_SIDEBAR;
@@ -302,7 +302,7 @@ export function WorkersList({
             )}
           </div>
           <div className="flex-1 overflow-y-auto px-2 pt-1 pb-4">
-            {/* Every section, the team list and Contributors included, is a fill of the teammates kit's slots; the rail picks the sidebar. */}
+            {/* Every section, the team list and Experts included, is a fill of the teammates kit's slots; the rail picks the sidebar. */}
             <div hidden={open !== DEFAULT_SIDEBAR} data-default-sidebar>
               <SidebarBodiesContext.Provider value={bodies}>
                 <SidebarSections
