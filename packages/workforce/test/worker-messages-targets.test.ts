@@ -1,6 +1,6 @@
 /**
  * A message addressed to a task or to one of the user's conversations
- * (FIX-2160): `sendMessage({ to: { task } })` lands in the session that
+ * (FIX-2160): `tell({ to: { task } })` lands in the session that
  * works the task, and `{ to: { session } }` in that conversation, each checked
  * on its own record before anything is written.
  *
@@ -19,7 +19,7 @@ import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/te
 import type { WorkerManifest } from "../src";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
-import { sendMessageInputSchema } from "../src/messages/message-tool";
+import { tellInputSchema } from "../src/messages/message-tool";
 
 const ORG = "acme";
 
@@ -39,7 +39,7 @@ function callsOnce(marker: string, calls: () => Array<Record<string, unknown>>):
       when: (input: unknown) => {
         if (called || !textOf(input).includes(marker)) return false;
         called = true;
-        step.toolCalls = calls().map((args, i) => ({ toolCallId: `${marker}-${i}`, toolName: "sendMessage", args }));
+        step.toolCalls = calls().map((args, i) => ({ toolCallId: `${marker}-${i}`, toolName: "tell", args }));
         return true;
       },
       then: step
@@ -281,7 +281,7 @@ describe("a message to a conversation by its id", () => {
     // worker that sent the question, which here is the same worker.
     const ids: { second?: string } = {};
     let answered = false;
-    const answer = { toolCalls: [{ toolCallId: "answer-self", toolName: "sendMessage", args: {} as Record<string, unknown> }] };
+    const answer = { toolCalls: [{ toolCallId: "answer-self", toolName: "tell", args: {} as Record<string, unknown> }] };
     const agentAnswer = mockGenerator({
       script: [
         ...callsOnce("Ask your other conversation", () => [{ to: { session: ids.second }, text: "Which name did we pick?" }]),
@@ -372,9 +372,9 @@ describe("a message to a conversation by its id", () => {
 
 describe("the tool's input", () => {
   it("takes a worker's id, { task } or { session }, and nothing else in to", () => {
-    expect(sendMessageInputSchema.safeParse({ to: { task: "t1" }, text: "Hi." }).success).toBe(true);
-    expect(sendMessageInputSchema.safeParse({ to: { session: "s1" }, text: "Hi." }).success).toBe(true);
-    expect(sendMessageInputSchema.safeParse({ to: { task: "t1", session: "s1" }, text: "Hi." }).success).toBe(false);
-    expect(sendMessageInputSchema.safeParse({ to: { worker: "lead" }, text: "Hi." }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ to: { task: "t1" }, text: "Hi." }).success).toBe(true);
+    expect(tellInputSchema.safeParse({ to: { session: "s1" }, text: "Hi." }).success).toBe(true);
+    expect(tellInputSchema.safeParse({ to: { task: "t1", session: "s1" }, text: "Hi." }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ to: { worker: "lead" }, text: "Hi." }).success).toBe(false);
   });
 });

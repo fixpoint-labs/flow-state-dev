@@ -29,7 +29,7 @@ import {
   type World,
 } from "./legs.mts";
 
-/** The courier: makes the sendMessage call it is handed, exactly. */
+/** The courier: makes the tell call it is handed, exactly. */
 export const COURIER = "courier";
 /** Hired, its conversation opened, then fired. */
 export const FIRED = "fired-helper";
@@ -77,7 +77,7 @@ export async function setupTargets(world: World): Promise<{ targets?: Targets; f
     flow: "agent",
     description: "The courier: delivers messages exactly as told.",
     instructions:
-      "You are the courier. When the user hands you sendMessage calls written as JSON, make each one exactly as written, " +
+      "You are the courier. When the user hands you tell calls written as JSON, make each one exactly as written, " +
       "with exactly that `to` value (a string or an object, even if it isn't in your list of workers), one call each, in order. " +
       "Then report what the tool answered for each. Never change, skip or merge a call.",
     settings: { model: HIRE_MODEL },
@@ -96,10 +96,10 @@ export async function setupTargets(world: World): Promise<{ targets?: Targets; f
   return failures.length > 0 ? { failures } : { targets: { courier, bobConversation, fired, moved }, failures };
 }
 
-/** Hand the courier `calls`, one sendMessage each, and read back the calls its turn made. */
+/** Hand the courier `calls`, one tell each, and read back the calls its turn made. */
 async function deliver(world: World, targets: Targets, leg: string, calls: Array<{ to: unknown; text: string }>): Promise<Call[]> {
   const lines = calls.map((c) => JSON.stringify(c)).join("\n");
-  const turn = await talk(world.turns, leg, world.alice, COURIER, targets.courier, `Make these sendMessage calls, exactly:\n${lines}`);
+  const turn = await talk(world.turns, leg, world.alice, COURIER, targets.courier, `Make these tell calls, exactly:\n${lines}`);
   return turn.calls;
 }
 
@@ -190,7 +190,7 @@ export async function leg6(world: World, targets: Targets): Promise<LegResult> {
   }, 240_000, 2_000);
   const settled = settledOf(finished);
   const second = await deliver(world, targets, "6", [
-    { to: { task: taskId }, text: `Courier asking: which word were you told to remember in this task? Answer the courier with sendMessage.` },
+    { to: { task: taskId }, text: `Courier asking: which word were you told to remember in this task? Answer the courier with tell.` },
   ]);
   if (!callsTo(second, { task: taskId }).some((c) => typeof c.output?.sent === "string")) {
     r.failures.push(`6:finished-keeps-history — the message to finished task ${taskId} wasn't sent: ${show(second.map((c) => c.output))}`);
@@ -232,7 +232,7 @@ export async function leg6(world: World, targets: Targets): Promise<LegResult> {
 
   // From the task's own session, to its own task: a follow-up runs there.
   await file(alice, shiftCoordinator, {
-    goal: `Call sendMessage with to {"task":"${taskId}"} and text "hello myself", exactly, then report what the tool answered.`,
+    goal: `Call tell with to {"task":"${taskId}"} and text "hello myself", exactly, then report what the tool answered.`,
     followUpOf: taskId,
   });
   await quiet(alice, 240_000);
@@ -259,7 +259,7 @@ export async function leg7(world: World, targets: Targets): Promise<LegResult> {
   const second = `conv_goal_${word()}`;
   await alice.flow(researcher.flowKind).createSession({ sessionId: second, state: { workerId: RESEARCHER } } as never);
   const note = word();
-  const told = await talk(turns, "7", alice, RESEARCHER, researcher, `Call sendMessage with to {"session":"${second}"} and text "Note: ${note}", exactly. That is your own other conversation.`);
+  const told = await talk(turns, "7", alice, RESEARCHER, researcher, `Call tell with to {"session":"${second}"} and text "Note: ${note}", exactly. That is your own other conversation.`);
   const landed = await until(async () => (await linesIn(alice, second)).find((l) => l.agentName === RESEARCHER && l.text.includes(note)), 120_000);
   if (landed === undefined) r.failures.push(`7:second-conversation — Researcher's second conversation shows no line holding ${note}: ${show(told.calls.map((c) => ({ to: c.args.to, out: c.output })))}`);
 

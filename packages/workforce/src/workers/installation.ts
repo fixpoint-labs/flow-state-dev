@@ -55,7 +55,6 @@ import { serverFieldsStamp } from "../conversation-board/held-task";
 import { settleRefusedSession } from "../conversation-board/refused-session";
 import { reportRefusedFailures } from "../error-reporter/refused-failures";
 import { payMessageDebts } from "../messages/delivery";
-import { payReplyDebts } from "../messages/owed-replies";
 import { recheckRecipient } from "../messages/send-message";
 import { SESSION_BOARD_SERVER_OWNED, workerMessageStateShape } from "../conversation-board/session-board";
 import { criteriaOfState, deriveWorkerSessionId, isDerivedWorkerSessionId } from "./derive-session-id";
@@ -943,13 +942,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       // The session's message debts, as its pass pays them (`../conversation-board/session-board`).
       // This request is refused for good, so a debt it owes counts as ended,
       // whatever its record says (a replay put it back `in_progress`).
-      const payMessages = async (inner: BlockContext) => {
-        const refusedHere = inner.request.identity.id;
-        const sends = await payMessageDebts(inner, (at, message) => recheckRecipient(at, installation, message), refusedHere);
-        const replies = await payReplyDebts(inner, installation, flowKind, refusedHere);
-        const due = [sends, replies].filter((at): at is number => at !== undefined);
-        return due.length === 0 ? undefined : Math.min(...due);
-      };
+      const payMessages = (inner: BlockContext) =>
+        payMessageDebts(inner, (at, message) => recheckRecipient(at, installation, message), inner.request.identity.id);
       // Its final failures first, as a notice entry reports one before acknowledging it:
       // a report the intake didn't take settles nothing, so it goes again with the next turn.
       let unsettled: string | undefined;

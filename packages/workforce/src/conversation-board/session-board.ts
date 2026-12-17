@@ -54,10 +54,9 @@ import { DELEGATES_VIEW } from "../delegates/delegate-keys";
 import type { InferredWork } from "../coordinator/coordinator-keys";
 import { INFERRED_FORWARD_METADATA, messageHopStateShape, RECEIVED_FORWARD_STATE, turnForwardOf } from "../messages/hop";
 import { workerMessagesResources } from "../messages/message-log";
-import { defineSendMessageMixin } from "../messages/message-tool";
+import { defineTellMixin } from "../messages/message-tool";
 import { MESSAGE_RECEIVED_ENTRY } from "../messages/keys";
 import { messageDeliveryStateShape, payMessageDebts } from "../messages/delivery";
-import { payReplyDebts } from "../messages/owed-replies";
 import { messageReceivedEntry, promptedMessageTurn } from "../messages/message-received-entry";
 import { recheckRecipient } from "../messages/send-message";
 import { fileScheduledTaskEntry } from "../schedules/file-scheduled-task";
@@ -185,16 +184,9 @@ export function defineSessionBoard(options: SessionBoardOptions) {
     // The app's session fields go down every hand-over with the filing project.
     sessionFields: options.installation.sessionFields,
     // The messages the session sent that haven't landed (FIX-2240): the pass sends them again.
-    // And the reply-requested messages it landed that its turns never answered (FIX-2310): the pass says "no answer".
     messages: {
       resources: { ...options.installation.resources, ...workerMessagesResources },
-      payDebts: async (ctx) => {
-        const sends = await payMessageDebts(ctx, (inner, row) => recheckRecipient(inner, options.installation, row));
-        const replies = await payReplyDebts(ctx, options.installation, options.flowKind);
-        // The earlier of the two next looks, if either owes one.
-        const due = [sends, replies].filter((at): at is number => at !== undefined);
-        return due.length === 0 ? undefined : Math.min(...due);
-      }
+      payDebts: (ctx) => payMessageDebts(ctx, (inner, row) => recheckRecipient(inner, options.installation, row))
     },
     ...(options.routes === undefined ? {} : { routes: options.routes }),
     // On an inferred turn in `observe`, every filing waits on the user's yes.
@@ -208,7 +200,7 @@ export function defineSessionBoard(options: SessionBoardOptions) {
   });
 
   // A message would hand inferred work on without the yes the board's filings wait on.
-  const messages = defineSendMessageMixin(options.installation, options.flowKind, (ctx) =>
+  const messages = defineTellMixin(options.installation, options.flowKind, (ctx) =>
     inferredOn(ctx) === "observe"
       ? "inferred_work_waits: nobody asked for this, so what you hand on from this turn waits on the user's yes. File it as a task for a delegate; it starts once they say yes. Nothing was sent."
       : undefined
@@ -254,7 +246,7 @@ export function defineSessionBoard(options: SessionBoardOptions) {
     delegateTools: delegates.toolsMixin,
     // FIX-1989.
     /**
-     * `sendMessage`, on every turn of a session that runs a
+     * `tell`, on every turn of a session that runs a
      * worker: one entry for the model block's `uses`, beside `tools`.
      */
     messages,

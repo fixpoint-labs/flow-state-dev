@@ -177,8 +177,6 @@ describe("the teammates screen", () => {
     const line = await within(conversation()).findByRole("button", { name: "Messaged Researcher: What's our launch date?" }, FEED_READ);
     expect(line.getAttribute("aria-expanded")).toBeNull();
 
-    // While Lead waits, its row says so.
-    await waitFor(() => expect(workerRow("Lead").querySelector("[data-status]")?.textContent).toBe("Messaging Researcher"));
     act(() => researcherAnswers());
 
     // researcher sees the message as a line from Lead.
@@ -876,7 +874,6 @@ describe("the teammates screen", () => {
     // researcher answers the message it was sent, and says whose.
     await waitFor(() => expect(status("Researcher")).toBe("Replying to Lead"), { interval: 5, timeout: 3000 });
     act(() => releaseResearcher());
-    await waitFor(() => expect(status("Lead")).toBe("Messaging Researcher"), { interval: 5, timeout: 2000 });
     // Once the reply is in and read, nothing is running: idle, and nothing made up.
     await waitFor(() => expect(status("Researcher")).toMatch(/^Idle/), { timeout: 3000 });
 

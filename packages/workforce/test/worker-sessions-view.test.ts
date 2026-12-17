@@ -34,7 +34,7 @@ function tellsOtto(): MockGeneratorScriptEntry[] {
         sent = true;
         return true;
       },
-      then: { toolCalls: [{ toolCallId: "tell-otto", toolName: "sendMessage", args: { to: "otto", text: "Hello otto." } }] }
+      then: { toolCalls: [{ toolCallId: "tell-otto", toolName: "tell", args: { to: "otto", text: "Hello otto." } }] }
     },
     fallback
   ];

@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 /**
- * A received message that asks for a reply is marked as one: its sender is
- * owed this worker's answer, so someone watching the
- * conversation has to tell it apart from a plain message, which wants nothing back.
+ * A received message is a tell: it wants no reply, so its line asks nothing of
+ * whoever watches the conversation. One that answers a message of this
+ * worker's says it is a reply.
  *
  * Its text is drawn as Markdown, as the worker's own replies are: a
  * worker that answers with a table or a link wrote it for the user to read, and
  * shown raw it reads as pipes, which pushed the Shift Coordinator to restate it.
  * HTML in it stays text: another worker wrote it.
  */
-// FIX-2310, FIX-2318.
+// FIX-2318; FIX-3299.
 import { cleanup, render, screen } from "@testing-library/react";
 import type { DataItem } from "@flow-state-dev/core/items";
 import { FlowProvider, ItemsRenderer, conversationLines } from "@flow-state-dev/react";
@@ -36,15 +36,10 @@ const line = () => document.querySelector<HTMLElement>('[data-line="received"]')
 const label = () => line().querySelector('[data-part="label"]')!.textContent;
 
 describe("a received message", () => {
-  it("marks a reply request, since its sender is owed this worker's answer", () => {
-    render(<ReceivedMessage item={received({ replyRequested: true })} />);
-    expect(line().dataset.replyRequested).toBe("true");
-    expect(label()).toContain("asks for a reply");
-  });
-
-  it("marks a reply request that answers a message of this worker's with both notes", () => {
-    render(<ReceivedMessage item={received({ replyRequested: true, inReplyTo: "msg_0" })} />);
-    expect(label()).toContain(" · reply · asks for a reply");
+  it("marks one that answers a message of this worker's as a reply, and asks for none", () => {
+    render(<ReceivedMessage item={received({ inReplyTo: "msg_0" })} />);
+    expect(label()).toContain(" · reply");
+    expect(label()).not.toContain("asks for a reply");
   });
 
   it("lands with the time it came and a link to Messages, where the whole exchange is", () => {
@@ -52,10 +47,9 @@ describe("a received message", () => {
     expect(screen.getByTestId("messages-link").textContent).toContain("Messages");
   });
 
-  it("draws a plain message without the mark, and an item with no flag as a plain message", () => {
+  it("draws a plain tell with no note", () => {
     render(<ReceivedMessage item={received({})} />);
-    expect(line().dataset.replyRequested).toBe("false");
-    expect(label()).not.toContain("asks for a reply");
+    expect(label()).not.toContain("·");
   });
 });
 

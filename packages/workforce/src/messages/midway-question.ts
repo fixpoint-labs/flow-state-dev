@@ -8,7 +8,7 @@
  * that turn asks again.
  *
  * Each question is one message from the task's worker to the worker that
- * filed the task, landing in the session that filed it (`sendMessage`'s
+ * filed the task, landing in the session that filed it (`tell`'s
  * rule for a task's session; a workstream's session names that session by
  * the row's filer). The message is the server's, so it costs no
  * budget, and its id is derived from the task and the question, so a replay
@@ -75,7 +75,7 @@ export function midwayQuestionText(row: Task, hold: OwnHold): string {
 
 /**
  * Where the question goes: the filing worker, which a task's session names and
- * `sendMessage` lands in the session that filed it; or, in a workstream's
+ * `tell` lands in the session that filed it; or, in a workstream's
  * session, which names no filer, the conversation the row was filed from.
  */
 function filerOf(ctx: BlockContext, row: Task): MessageTarget | undefined {

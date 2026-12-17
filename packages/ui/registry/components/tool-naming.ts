@@ -207,7 +207,7 @@ const WORK_TOOLS: Record<string, (args: Fields, output: Fields | undefined) => s
     const title = textOf(args, "title");
     return title === undefined ? asks : `${asks}: ${title}`;
   },
-  sendMessage: (args) => {
+  tell: (args) => {
     const to = args.to;
     if (typeof to === "string" && to.trim() !== "") return `Message ${to.trim()}`;
     const target = asFields(to);

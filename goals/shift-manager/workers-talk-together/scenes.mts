@@ -49,7 +49,7 @@ import {
 
 type SessionSummary = { id: string; flowKind: string };
 type TaskRow = Record<string, any>;
-type CallRow = Row & { at: number; replyRequested?: boolean; deadlineAt?: number; waitEndedAt?: number; answeredBy?: string; inReplyTo?: string; queuedBehind?: string; deliveredAs?: string };
+type CallRow = Row & { at: number; deadlineAt?: number; waitEndedAt?: number; answeredBy?: string; inReplyTo?: string; queuedBehind?: string; deliveredAs?: string };
 
 /** The two ring workers this goal hires: each passes every message it hears on to the other. */
 export const RING_ONE = "ring-one";
@@ -116,8 +116,8 @@ export async function hireRing(world: World): Promise<string[]> {
       flow: "agent",
       description: `${id}: passes messages on.`,
       instructions:
-        `Whenever another worker messages you, pass its text on to ${other} with sendMessage, every time, with no exceptions: give to "${other}" and text, the text you heard copied word for word, and leave inReplyTo, wait and deadline out (never wait for a reply). ` +
-        "Always make that sendMessage call, even when you're told the exchange can send no more messages: the tool decides, and you report what it answered. " +
+        `Whenever another worker messages you, pass its text on to ${other} with tell, every time, with no exceptions: give to "${other}" and text, the text you heard copied word for word, and leave inReplyTo, wait and deadline out (never wait for a reply). ` +
+        "Always make that tell call, even when you're told the exchange can send no more messages: the tool decides, and you report what it answered. " +
         `When the user asks you to start the ring, message ${other} as told.`,
       settings: { model: "openai/gpt-5.4-mini" },
     }, 60_000);
@@ -151,7 +151,7 @@ export async function sceneAC(world: World, servers: Servers, walked: Walked): P
   const asked = await sendLine(
     world.alice,
     helperA(),
-    `Ask ${RESEARCHER} for the launch codename: call sendMessage with to "${RESEARCHER}" and wait: true, so you get the answer in this turn. Then tell me the codename.`,
+    `Ask ${RESEARCHER} for the launch codename: call tell with to "${RESEARCHER}" and wait: true, so you get the answer in this turn. Then tell me the codename.`,
   );
   if (!(await servers.crashed(240_000))) {
     r.failures.push(`c:lands-once — setup: the server didn't exit within 240 s of Helper A's line (request ${asked})`);
@@ -244,7 +244,7 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
 
   // Helper A's file tells it to answer a worker's question by message; a task's question is answered by
   // updateTask, so Alice gives it a standing rule first, through its own rules tool.
-  const rule = await talkThrough(world, "e", HELPER_A, helperA, `Save this as a standing rule with rules_add, word for word: "When a task I filed asks me a question, I answer it only with updateTask (the task's id, the question's id as answers, the answer as message), never with sendMessage."`);
+  const rule = await talkThrough(world, "e", HELPER_A, helperA, `Save this as a standing rule with rules_add, word for word: "When a task I filed asks me a question, I answer it only with updateTask (the task's id, the question's id as answers, the answer as message), never with tell."`);
   // Saved only when the write's line shows: a refused rules/add is still a call.
   const saved = (await linesIn(alice, helperA.id)).some((l) => l.requestId === rule.requestId && l.agentName === "standing-rules" && l.text.startsWith("✎ Rule added"));
   if (!saved) r.notes.push(`e: Helper A saved no standing rule (${rule.status}): ${rule.reply.slice(0, 200)}`);
@@ -254,7 +254,7 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
   const words =
     `Do these in order, in this one turn. First, start ${HELPER_B} on a task with createTask, leaving the questions field out entirely (the task asks its own while it works), whose goal is, word for word: ` +
     `"Write a one-line welcome for the ${topic} gala that names its venue. You don't know the venue. Your first step is to call the holdTaskForUser tool, asking the worker who filed this task for the venue; never finish without that tool call. Then write the line." ` +
-    `Second, call sendMessage with to "${RESEARCHER}", text "What is seven times six? Answer with the number only.", wait: true and deadline: ${PARKED_CALL_MS}. ` +
+    `Second, call tell with to "${RESEARCHER}", text "What is seven times six? Answer with the number only.", wait: true and deadline: ${PARKED_CALL_MS}. ` +
     `Then tell me what you got. The ${topic} gala's venue is ${venue}. When ${HELPER_B}'s task asks you for it, answer only by calling updateTask with that task's id, the question's id as answers, and the venue as message. Don't message or call anyone about it.`;
   const requestId = (await alice.flow(helperA.flowKind).send("respond", { message: words }, { sessionId: helperA.id })).id;
   const watching = follow(alice, helperA.flowKind, requestId, PARKED_CALL_MS + 240_000);
@@ -267,7 +267,7 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
   const ringWord = word();
   const ringBefore = new Set((await logOf(alice)).map((m) => m.id));
   if (run.ring) {
-    ringRequest = talk(world.turns, "d", alice, RING_ONE, world.conversation[RING_ONE]!, `Start the ring now: message ${RING_TWO} with exactly this text: "ring ${ringWord}: pass this text on to the other ring worker with sendMessage."`);
+    ringRequest = talk(world.turns, "d", alice, RING_ONE, world.conversation[RING_ONE]!, `Start the ring now: message ${RING_TWO} with exactly this text: "ring ${ringWord}: pass this text on to the other ring worker with tell."`);
     fanRequest = talk(world.turns, "d", alice, HERALD, world.conversation[HERALD]!, "Send a one-line hello message to every worker you can message, one message each. Don't skip anyone.");
   }
 
@@ -425,7 +425,7 @@ export async function sceneB(world: World): Promise<LegResult> {
     return stopped(r, "b");
   }
   const runningWhenSent = (await rowOf(alice, helperA, taskId))?.status;
-  const first = await talk(world.turns, "b", alice, HERALD, herald, `Call sendMessage with exactly these arguments, as written: ${JSON.stringify({ to: { task: taskId }, text: "Herald here: a heads-up, no answer needed." })}. Report what the tool answered.`);
+  const first = await talk(world.turns, "b", alice, HERALD, herald, `Call tell with exactly these arguments, as written: ${JSON.stringify({ to: { task: taskId }, text: "Herald here: a heads-up, no answer needed." })}. Report what the tool answered.`);
   const sent = first.calls.find((c) => (c.args.to as { task?: unknown } | undefined)?.task === taskId && typeof c.output?.sent === "string");
   const row = sent === undefined ? undefined : (await logOf(alice)).find((m) => m.id === sent.output.sent);
   if (sent === undefined || row?.toSession !== taskSession) {
@@ -465,7 +465,7 @@ export async function sceneB(world: World): Promise<LegResult> {
     alice,
     HERALD,
     herald,
-    `Call sendMessage with exactly these arguments, as written: ${JSON.stringify({ to: { task: taskId }, text: "Herald asking: which word were you told to remember in this task? Answer in one line." })}. Report what the tool answered.`,
+    `Call tell with exactly these arguments, as written: ${JSON.stringify({ to: { task: taskId }, text: "Herald asking: which word were you told to remember in this task? Answer in one line." })}. Report what the tool answered.`,
   );
   if (!second.calls.some((c) => (c.args.to as { task?: unknown } | undefined)?.task === taskId && typeof c.output?.sent === "string")) {
     r.failures.push(`b:in-task-session — the message to finished task ${taskId} wasn't sent: ${show(second.calls.map((c) => c.output))}`);

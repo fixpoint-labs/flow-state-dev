@@ -34,7 +34,7 @@ import { endOf, file, rowOf, startOf } from "./legs-targets.mts";
 
 type SessionSummary = { id: string; flowKind: string };
 /** A call's row: a message row with the call's own fields. */
-type CallRow = Row & { at: number; replyRequested?: boolean; deadlineAt?: number; waitEndedAt?: number; answeredBy?: string; inReplyTo?: string; queuedBehind?: string; deliveredAs?: string };
+type CallRow = Row & { at: number; deadlineAt?: number; waitEndedAt?: number; answeredBy?: string; inReplyTo?: string; queuedBehind?: string; deliveredAs?: string };
 
 const ENDED = new Set(["completed", "failed", "aborted", "cancelled", "errored", "expired"]);
 /** The host's wait default this run sets (`DEVTEAM_WAIT_DEFAULT_MS`, run.mts). */
@@ -99,7 +99,7 @@ export async function leg10(world: World): Promise<LegResult> {
     "10",
     HELPER_A,
     helperA,
-    `Ask ${RESEARCHER} for the launch codename: call sendMessage with to "${RESEARCHER}" and wait: true, so you get the answer now. Then tell me the codename.`,
+    `Ask ${RESEARCHER} for the launch codename: call tell with to "${RESEARCHER}" and wait: true, so you get the answer now. Then tell me the codename.`,
   );
   const call = asked.calls.find((c) => isWait(c) && c.args.to === RESEARCHER);
   if (call === undefined || call.output?.status !== "answered" || !String(call.output?.reply ?? "").includes(codename) || !asked.reply.includes(codename)) {
@@ -138,7 +138,7 @@ export async function leg10(world: World): Promise<LegResult> {
     "10",
     HELPER_A,
     helperA,
-    `Call sendMessage with to {"task":"${taskId}"} and wait: true, asking which colour it was told to remember. Then tell me the colour.`,
+    `Call tell with to {"task":"${taskId}"} and wait: true, asking which colour it was told to remember. Then tell me the colour.`,
   );
   const toTask = taskCall.calls.find((c) => isWait(c) && (c.args.to as { task?: unknown } | undefined)?.task === taskId);
   if (toTask === undefined || toTask.output?.status !== "answered" || !String(toTask.output?.reply ?? "").includes(colour)) {
@@ -179,7 +179,7 @@ export async function leg10b(world: World): Promise<LegResult> {
     "10b",
     HELPER_A,
     helperA,
-    `Do two things. First, ask ${RESEARCHER} "What is seven times six? Answer with the number only." by calling sendMessage with wait: true and deadline: 5000. ` +
+    `Do two things. First, ask ${RESEARCHER} "What is seven times six? Answer with the number only." by calling tell with wait: true and deadline: 5000. ` +
       `Then send ${RESEARCHER} a plain message, without wait: "FYI: ${fyi}". Then tell me what you got.`,
   );
   const call = queuedTurn.calls.find((c) => isWait(c) && c.args.to === RESEARCHER);
@@ -211,7 +211,7 @@ export async function leg10b(world: World): Promise<LegResult> {
     "10",
     HELPER_A,
     helperA,
-    `Call sendMessage with to "${RESEARCHER}", text "Are you there?" and wait: true. Don't pass a deadline. Then tell me what it answered.`,
+    `Call tell with to "${RESEARCHER}", text "Are you there?" and wait: true. Don't pass a deadline. Then tell me what it answered.`,
   );
   const plainCall = defaultTurn.calls.find((c) => isWait(c) && c.args.to === RESEARCHER);
   if (plainCall === undefined || plainCall.args.deadline !== undefined) {
@@ -275,7 +275,7 @@ export async function leg10c(world: World): Promise<LegResult> {
     "10c",
     HELPER_A,
     helperA,
-    `In one single step, make two sendMessage calls at the same time, as parallel tool calls, both with wait: true: one to "${RESEARCHER}" with text "ping one?" and one to "${HELPER_B}" with text "ping two?". Then tell me what each returned.`,
+    `In one single step, make two tell calls at the same time, as parallel tool calls, both with wait: true: one to "${RESEARCHER}" with text "ping one?" and one to "${HELPER_B}" with text "ping two?". Then tell me what each returned.`,
   );
   const waits = both.calls.filter(isWait);
   if (waits.length < 2) {
@@ -286,7 +286,7 @@ export async function leg10c(world: World): Promise<LegResult> {
   await quiet(alice, 180_000);
 
   const herald = world.conversation[HERALD]!;
-  await talkThrough(world, "10c", HERALD, herald, `Call sendMessage with exactly these arguments, as written: {"to":"${HELPER_B}","text":"hello from the herald","call":true}. Report what the tool answered.`);
+  await talkThrough(world, "10c", HERALD, herald, `Call tell with exactly these arguments, as written: {"to":"${HELPER_B}","text":"hello from the herald","call":true}. Report what the tool answered.`);
   const sessions = await alice.routes.sessions();
   const callIds = new Set<string>();
   let taken = 0;
