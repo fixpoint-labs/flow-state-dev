@@ -98,14 +98,17 @@ flowchart LR
 ```
 
 What the run loaded comes back through the SDK's own messages and one callback hook in the
-run's options, never a settings-file hook.
+SDK query options' `hooks`, beside the access mapping's `PreToolUse` callback (`withPreToolUse`
+in `sdk/access.ts`). It is not the block's own `hooks` (`HookFillsConfig`), and never a
+settings-file hook.
 
 ## What stays as it is
 
 - Personal `~/.claude` settings stay out of Teammates runs ([D3](DECISIONS.md#d3)).
 - The repository's settings-file hooks stay off (FIX-2421 D1).
 - The tools a run may use. Web search and fetch stay off (FIX-3323).
-- Kitchen Sink, its `KITCHEN_SINK_HARNESS_PASS` and its session header. Other hosts of
+- Kitchen Sink's `KITCHEN_SINK_HARNESS_PASS` and its session header behave as today; only its
+  parsing moves to the shared parser. Other hosts of
   `claudeCodeHarness` keep Claude Code's own effort unless they set one.
 
 ## What's already here, and the debt
@@ -114,8 +117,9 @@ run's options, never a settings-file hook.
 |---|---|
 | `coding-harness` · `claudeCodeHarness`, `claudeCodeAgent` | **Extends.** An `effort` option on both |
 | A model's settings as `params` (FIX-2878; Cursor's `cursorSelection`) | **Builds on.** Claude Code reads `params.effort` the way Cursor reads its params: the fed model wins, the option is the default |
-| harness-manager's model check (`listsModel`) | **Builds on.** Claude Code's model list reports each model's effort levels as `variants`, the shape the check reads |
-| Passing named keys to a run: `harnessEnv({ pass })`, which Kitchen Sink extends with `KITCHEN_SINK_HARNESS_PASS` (FIX-2421), and each harness factory's `extraEnv` | **Builds on.** Teammates resolves its `pass` names with `harnessEnv({ pass })` and hands them to each factory's `extraEnv`, as it already does for the GitHub account. No package change. The second host setting that names keys; one allowlist under both |
+| harness-manager's model check (`listsModel`) | **Builds on.** Claude Code's model list reports each model's effort levels as `variants`, the shape the check reads. The levels come from the SDK: each `supportedModels()` row's `supportedEffortLevels` (`ModelInfo` in `sdk.d.ts`, SDK ≥ 0.3.316), one variant `{ params: { effort } }` per level. No static list. A row with no levels (or `supportsEffort: false`) gets no variants, so a selection that names an effort for it fails the check and runs the default model with the refusal recorded, as an unlisted Cursor variant does today |
+| Passing named keys to a run: `harnessEnv({ pass })`, which Kitchen Sink extends with `KITCHEN_SINK_HARNESS_PASS` (FIX-2421), and each harness factory's `extraEnv` | **Builds on.** Teammates resolves its `pass` names with `harnessEnv({ pass })` and hands them to each factory's `extraEnv`, as it already does for the GitHub account. The second host setting that names keys; one allowlist under both |
+| Reading a list of key names: Kitchen Sink's `readHarnessTrust` (`apps/kitchen-sink/lib/harness-workspace.ts:84-95`: split, trim, drop blanks, variable-name check, dedupe) | **Lifted.** One `parseHarnessPass` in `@flow-state-dev/core/harness`, beside `harnessEnv`, returns the names and the ones that are not variable names. Kitchen Sink and Teammates' settings schema both call it; each refuses by its own setting's name |
 | Saying what a run loaded: Kitchen Sink's session header (FIX-2421) | **Leaves alone.** It states what the host asked for; this line states what the run reported. Searched `init`, `InstructionsLoaded`, `loaded`, `skills` across `packages/` and `apps/`: nothing else. `translate.ts` drops the `init` message today |
 | Naming a tool step: ui's `toolSubject`, `TOOL_VERB_MAP` | **Extends.** `toolSubject` reads the call's `skill` for the step's name (`Used skill <name>`); one `TOOL_VERB_MAP` row gives a group's `used N skills` |
 | FIX-2421 [D1](../FIX-2421/DECISIONS.md#d1) (project settings in, settings-file hooks off) and [D2](../FIX-2421/DECISIONS.md#d2) (personal settings out) | **Kept**, both. D2 by [D3](DECISIONS.md#d3) |
@@ -123,20 +127,21 @@ run's options, never a settings-file hook.
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | `effort` on `claudeCodeAgent` and `claudeCodeHarness` | `coding-harness` · Cursor's model `params` | Composed: Cursor's order; the option is the default for a model that names none |
-| Effort `variants` in Claude Code's model list | `listsModel` · Cursor's `variants` | Composed: the same shape; the check is unchanged |
-| Teammates `pass`, `TEAMMATES_PASS` | `harnessEnv` · `extraEnv` · Kitchen Sink's setting | Composed: names through `harnessEnv` into `extraEnv` |
-| One `data` item type: what a harness run loaded | `status` · Kitchen Sink's header · a `message` | A status is transient and hidden in Teammates; a header states config; a message enters history |
-| An `InstructionsLoaded` callback | Settings-file hooks · the access mapping's `hooks` | Merged into the one `hooks` option |
+| Effort `variants` in Claude Code's model list | `listsModel` · Cursor's `variants` · the SDK's `supportedEffortLevels` | Composed: the same shape, read from the SDK; the check is unchanged |
+| Teammates `pass`, `TEAMMATES_PASS` | `harnessEnv` · `extraEnv` · Kitchen Sink's setting | Composed: names through `parseHarnessPass` and `harnessEnv` into `extraEnv` |
+| `parseHarnessPass` in `core/harness` | Kitchen Sink's `readHarnessTrust` · `harnessEnv` | Lifted from Kitchen Sink, so two hosts share one parser |
+| One `data` item type in `@flow-state-dev/claude-code`: what the run loaded | `status` · Kitchen Sink's header · a `message` · a neutral type in `core/harness` | A status is transient and hidden in Teammates; a header states config; a message enters history. Not `core/harness`: only Claude Code produces it. It moves there when a second harness reports what loaded |
+| An `InstructionsLoaded` callback | Settings-file hooks · the block's `hooks` (`HookFillsConfig`) · the SDK query options' `hooks` | Merged into the SDK query options' `hooks` beside `withPreToolUse` |
 | A Skill step's name, and a `skill` row for groups | `toolSubject` · `TOOL_VERB_MAP` | Extends them |
 
 | The debt | |
 |---|---|
-| **Removes** | Nothing |
-| **Adds** | A second host setting naming keys, beside Kitchen Sink's: permanent by design, each host owns its settings over one mechanism. A neutral item type only Claude Code fills: permanent by design, a harness fills what its vendor reports |
+| **Removes** | Kitchen Sink's own copy of the key-name parsing in `readHarnessTrust`, replaced by `parseHarnessPass` |
+| **Adds** | A second host setting naming keys, beside Kitchen Sink's: permanent by design, each host owns its settings over one parser and one mechanism. A Claude Code item type and a Teammates renderer for it: permanent by design, scoped to the one producer until a second harness reports what loaded |
 | **Leaves** | Codex and Cursor runs show no first line (their vendors' load reports are not checked here). Teammates' Codex runs `contained` and reaches GitHub only, so a named key for another service reaches Codex but the service does not: an owner call on network reach, beside FIX-3323. Each adapter keeps its own emit helper (`coding-harness` row). Web tools (FIX-3323) and an effort pick on the page (FIX-3324) |
 
-**Net: up, a little.** Three options and one item type are added and nothing is removed; each
-composes on a piece that exists.
+**Net: up, a little.** Three options, one shared parser and one Claude Code item type are added;
+one copy of the parser is removed. Each composes on a piece that exists.
 
 ## Sign off
 
@@ -144,8 +149,9 @@ composes on a piece that exists.
 graded on a real run. If wrong: we ship a stronger coder nobody can check, or hold this for a
 page-level effort picker it was never meant to carry.
 
-**[The debt](#whats-already-here-and-the-debt), net up a little:** three options and one item
-type, nothing removed. If wrong: a first line only Claude Code fills, kept forever.
+**[The debt](#whats-already-here-and-the-debt), net up a little:** three options, one shared
+parser and one Claude Code item type; Kitchen Sink's parser copy removed. If wrong: a second
+harness that reports what loaded has to move the item type into `core/harness`.
 
 1. **[D1](DECISIONS.md#d1) · Teammates' Claude Code coder thinks at high effort unless its model
    names another.** If wrong: every coding task costs more and runs longer than it needs to.
@@ -158,4 +164,4 @@ type, nothing removed. If wrong: a first line only Claude Code fills, kept forev
 **Open: none.** D3 is the one to weigh: it narrows "like the CLI" to "like the CLI in this
 repository". The reasoning, what lost and what each locks in: [DECISIONS.md](DECISIONS.md).
 
-Improvement · `claude-code` + `core` + `ui` + `teammates` · medium · no epic
+Improvement · `claude-code` + `core` + `ui` + `teammates` + Kitchen Sink · medium · no epic

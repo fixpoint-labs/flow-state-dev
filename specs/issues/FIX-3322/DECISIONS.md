@@ -51,7 +51,7 @@ person raise it per task.
 | **Where is it persisted?** | `settings.json` → `teammates.pass`, in the user file or a trusted folder's; `TEAMMATES_PASS` in the launch environment wins |
 | **Who can change it?** | The operator. An untrusted folder's value is not read |
 | **Which apps read it?** | Teammates only. Kitchen Sink keeps its own setting |
-| **What happens to values that exist today?** | None exist. A name that is not a variable name is refused by name, at start |
+| **What happens to values that exist today?** | None exist. A name that is not a variable name is refused by name, at start, through the parser Kitchen Sink also uses (`parseHarnessPass`) |
 
 ![D2: which coders get a key the operator names. All three, chosen, beside Claude Code only. Decides it: a task re-run on another coder keeps its keys. Price: a key named for Claude's skills also reaches Codex and Cursor. Tie: an unnamed key reaches no coder either way. Flips if operators need different keys per coder](figures/d2-keys-every-coder.svg)
 
@@ -78,17 +78,31 @@ trusted-only Teammates setting that opts in, off by default, never the default.
 
 ## Decided, not asked
 
-- **What the run loaded comes back as one keyed `data` line per run**, under a neutral data type
-  in `@flow-state-dev/core/harness`, drawn by a renderer in `ui` that Teammates registers. Its
+- **What the run loaded comes back as one keyed `data` line per run**, under a data type that
+  `@flow-state-dev/claude-code` defines and exports, drawn by a renderer Teammates registers for
+  that type. `ui` gets no renderer and `claude-code` gets no React. The type moves to
+  `@flow-state-dev/core/harness` only when a second harness reports what loaded. Its
   fields, and only these: the model and the skill names from the SDK's `init` message (shown as a
   count, names when opened), each `CLAUDE.md` path from the `InstructionsLoaded` callback, and the
   effort. The effort is the one the run reports on its first tool hook; until a hook reports
   one, the line shows the effort asked for, labelled as asked (`effort high (asked)`), and a turn
   that uses no tool keeps that label. The first hook and a `CLAUDE.md` loaded mid-run update the
   same line. A harness that reports nothing draws no line.
-- **The hook goes through the SDK, not the environment or a settings file.** It is a callback in
-  the run's query options, merged with the access mapping's `hooks`. The POC shows it fires with
-  `disableAllHooks` on; the repository's own hooks stay off (FIX-2421 D1).
+- **The hook goes through the SDK, not the environment or a settings file.** It is an
+  `InstructionsLoaded` callback in the SDK query options' `hooks`, merged beside the access
+  mapping's `PreToolUse` callback where `withPreToolUse` builds them (`sdk/access.ts`). It is not
+  the block's `hooks: HookFillsConfig` (`sdk/agent.ts`), which are FSD lifecycle fills. The POC
+  shows it fires with `disableAllHooks` on; the repository's own hooks stay off (FIX-2421 D1).
+- **Effort `variants` come from the SDK, never a static list:** each `supportedModels()` row's
+  `supportedEffortLevels`, one `{ params: { effort } }` variant per level. `SdkModelEntry` in
+  `sdk/model-list.ts` reads those fields beside the four it reads today. A row with no levels, or
+  `supportsEffort: false`, gets no variants, so `listsModel` refuses an effort selection for that
+  model and the task runs the default model with the refusal recorded.
+- **One parser for a list of key names**: `parseHarnessPass` in `@flow-state-dev/core/harness`,
+  beside `harnessEnv`. It splits a comma list (or takes an array), trims, drops blanks, dedupes,
+  and returns the names that are not variable names. Kitchen Sink's `readHarnessTrust` and
+  Teammates' settings schema (both `settings.json` and `TEAMMATES_PASS`) call it. Each host
+  writes its own refusal, naming its own setting.
 - **A Skill step is named from its call**, in ui's tool naming: `Used skill <name>`, and
   `used N skills` in a group. No hook is needed: the call carries `skill`. Harness-neutral.
 - **Effort resolves in the harness value:** the fed model's `params.effort`, then the `effort`
@@ -146,6 +160,13 @@ Inputs for the implementer, not instructions.
   "implementation PR 1 can land D1+D2 + goal legs `effort`/`keys`; PR 2 the line +
   `skills`/`instructions` legs."
 
+- **Default effort on a model with no levels** (round 2, architect): the `effort` option is not
+  checked against the list; only a fed selection is. The implementer checks what the SDK does with
+  `effort` on such a model, and omits the option for it if the SDK refuses it.
+- **Round 2** ([architect](https://github.com/fixpoint-labs/flow-state-dev/pull/6634#issuecomment-7824991629)):
+  the shared parser, the effort source and the item's package, folded above; where the hook
+  merges, made exact.
+
 ## Analysis
 
 2026-12-17 · watermark 2026-12-17 (issue filed) · **Right approach.** Run by the author
@@ -165,5 +186,8 @@ inline (no fresh sub-agent in this session): weigh it as the author's.
   visibility), confirmed by a POC; effort follows Cursor's model params, keys reuse `harnessEnv`
   and `extraEnv` as Kitchen Sink does, and visibility is one keyed line from the SDK's own
   reports.
+- **Review round 2** — the line's item type moved from `core/harness` into `claude-code`,
+  because only Claude Code produces it; Kitchen Sink's key-name parsing was lifted into
+  `core/harness` as `parseHarnessPass`, because Teammates would have copied it.
 
 **Open: none.**
