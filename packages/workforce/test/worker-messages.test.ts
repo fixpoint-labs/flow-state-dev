@@ -1107,11 +1107,11 @@ describe("a tell naming an option a message once took", () => {
       const otto = await agentSession(h, "alice", "otto");
       await h.post("alice", otto, "respond", { message: "Please tell the lead" }, "agent");
       await h.settled();
-      const rows = await logRows(h, "alice");
-      expect(rows).toHaveLength(1);
+      const logged = await logRows(h, "alice");
+      expect(logged).toHaveLength(1);
       // Nothing on the row asks for or waits on an answer.
-      expect(rows[0]).not.toHaveProperty("replyRequested"); // retired-name-refusal
-      expect(rows[0]).not.toHaveProperty("deadlineAt");
+      expect(logged[0]).not.toHaveProperty("replyRequested"); // retired-name-refusal
+      expect(logged[0]).not.toHaveProperty("deadlineAt");
     } finally {
       await h.dispose();
     }

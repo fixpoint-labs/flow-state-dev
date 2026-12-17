@@ -69,6 +69,8 @@ The spec's other-organization signals (`6:other-org`, and another org's session 
 
 **Before-state:** `GOAL_COMMIT=e2ee2c18` is `main` with FIX-1989's spec merged and nothing built: every leg fails, there is no message tool. For FIX-2238, `main` before it (`e2c190e64`) has no `sendMessage`, so every leg fails, `1:own-item` first. For legs 6 to 8 (FIX-2160), `GOAL_COMMIT=<FIX-2238's head>` is the stack's base: `to` takes a worker's id only, so every leg fails.
 
+**Red by design until FIX-3300:** Legs 10, 10b and 10c have the sender call `tell` with `wait: true`. FIX-3299 took the wait off the tool (a tell that passes it is refused by name, `tell_wants_no_reply`), so they FAIL until FIX-3300's ask to a session rebuilds them on the blocking half, which stays in the package with no tool calling it.
+
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
