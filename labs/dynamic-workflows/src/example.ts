@@ -69,7 +69,7 @@ export const catalog = {
   })
 } satisfies Catalog;
 
-export const triage: WorkflowSpec = {
+export const triageConfig: WorkflowSpec = {
   name: "triage",
   description: "Classify a ticket, look into it, tag and route it, scan its files, and draft a reply.",
   steps: [

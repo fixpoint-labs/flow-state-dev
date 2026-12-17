@@ -11,13 +11,13 @@ import { defineFlow } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { compileWorkflow } from "./src/compile";
-import { catalog, triage } from "./src/example";
+import { catalog, triageConfig } from "./src/example";
 import { workflowRunnerFlow } from "./src/from-resource";
 import { triage as generated } from "./src/generated/triage";
 
 const compiledFlow = defineFlow({
   kind: "compiled-workflows",
-  actions: { compiled: { block: compileWorkflow(triage, catalog) }, generated: { block: generated } }
+  actions: { compiled: { block: compileWorkflow(triageConfig, catalog) }, generated: { block: generated } }
 } as never);
 
 export default createFlowState({

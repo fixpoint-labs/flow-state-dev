@@ -7,7 +7,7 @@ import type { FlowInstance } from "@flow-state-dev/core/types";
 import { testFlow } from "@flow-state-dev/testing";
 import { describe, expect, it } from "vitest";
 import { checkWorkflow, compileWorkflow } from "../src/compile";
-import { catalog, triage } from "../src/example";
+import { catalog, triageConfig } from "../src/example";
 
 const run = async (spec: unknown, input: unknown) => {
   const flow = defineFlow({ kind: "compiled", actions: { run: { block: compileWorkflow(spec, catalog) } } } as never);
@@ -18,7 +18,7 @@ const run = async (spec: unknown, input: unknown) => {
 
 describe("compileWorkflow", () => {
   it("runs every step kind: block, if/else, parallel, forEach, loop, saved steps and output mapping", async () => {
-    const out = await run(triage, { text: "App crash on login export", files: ["log.txt", "x.exe"] });
+    const out = await run(triageConfig, { text: "App crash on login export", files: ["log.txt", "x.exe"] });
     expect(out).toEqual({
       label: "bug",
       owner: "on-call",
@@ -35,7 +35,7 @@ describe("compileWorkflow", () => {
   });
 
   it("takes the else branch when the condition fails", async () => {
-    const out = await run(triage, { text: "How do I change billing?", files: [] });
+    const out = await run(triageConfig, { text: "How do I change billing?", files: [] });
     expect(out).toMatchObject({ label: "question", owner: "support", tags: ["billing"], reproduced: false, scans: [] });
   });
 

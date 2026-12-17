@@ -5,7 +5,7 @@
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createTestContext, testFlow } from "@flow-state-dev/testing";
 import { describe, expect, it } from "vitest";
-import { catalog, triage } from "../src/example";
+import { catalog, triageConfig } from "../src/example";
 import { workflowRunnerFlow } from "../src/from-resource";
 
 async function runner() {
@@ -21,16 +21,16 @@ async function runner() {
 describe("workflowRunnerFlow", () => {
   it("runs a saved config, the same as the compiled one", async () => {
     const call = await runner();
-    expect(await call("save", { spec: triage })).toMatchObject({ status: "completed", output: { name: "triage", version: 1 } });
+    expect(await call("save", { spec: triageConfig })).toMatchObject({ status: "completed", output: { name: "triage", version: 1 } });
     const ran = await call("run", { workflow: "triage", input: { text: "App crash on login export", files: ["log.txt"] } });
     expect(ran.output).toMatchObject({ label: "bug", owner: "on-call", reproduced: true, rounds: 3 });
   });
 
   it("runs an edited config as edited on the next request, with no new flow", async () => {
     const call = await runner();
-    await call("save", { spec: triage });
+    await call("save", { spec: triageConfig });
     // Edit: drafts must now score above 4, and the reply skips scanning.
-    const edited = structuredClone(triage);
+    const edited = structuredClone(triageConfig);
     edited.steps = edited.steps.filter((s) => !("forEach" in s));
     (edited.steps.at(-1) as any).loop.until.gt = 4;
     delete (edited.output as any).scans;

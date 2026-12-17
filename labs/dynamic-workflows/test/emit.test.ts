@@ -9,7 +9,7 @@ import { testFlow } from "@flow-state-dev/testing";
 import { describe, expect, it } from "vitest";
 import { compileWorkflow } from "../src/compile";
 import { emitWorkflowSource } from "../src/emit";
-import { catalog, triage } from "../src/example";
+import { catalog, triageConfig } from "../src/example";
 import { triage as generated } from "../src/generated/triage";
 
 const run = async (block: BlockDefinition<any, any>, input: unknown) => {
@@ -21,7 +21,7 @@ const run = async (block: BlockDefinition<any, any>, input: unknown) => {
 
 describe("emitWorkflowSource", () => {
   it("matches the committed src/generated/triage.ts (run `pnpm generate` after changing the config)", () => {
-    const fresh = emitWorkflowSource(triage, catalog, { catalogModule: "../example", runtimeModule: "../compile" });
+    const fresh = emitWorkflowSource(triageConfig, catalog, { catalogModule: "../example", runtimeModule: "../compile" });
     expect(fresh).toBe(readFileSync(new URL("../src/generated/triage.ts", import.meta.url), "utf8"));
   });
 
@@ -29,6 +29,6 @@ describe("emitWorkflowSource", () => {
     { text: "App crash on login export", files: ["log.txt", "x.exe"] },
     { text: "How do I change billing?", files: [] }
   ])("runs to the same output as the compiled sequencer: %o", async (input) => {
-    expect(await run(generated, input)).toEqual(await run(compileWorkflow(triage, catalog), input));
+    expect(await run(generated, input)).toEqual(await run(compileWorkflow(triageConfig, catalog), input));
   });
 });
