@@ -38,7 +38,7 @@ flowchart TD
 |---|---|
 | **Instead of** | The kit and the Pull Request workstream alone, with removal, Projects and workgroups left for later |
 | **Because** | Two workstreams side by side would share one name, one glossary entry and colliding exports. Projects can only be decided once workstreams are out of them. Workgroups is the owner's answer to teammates' sessions filling up, and a workstream is what opens one |
-| **Locks in** | FIX-3310 merges before FIX-3309. Two collapse triggers: FIX-3311 leaves the set if FIX-3300 doesn't land; FIX-3308 and FIX-3309 merge if FIX-3308 can't be tested without the flow |
+| **Locks in** | FIX-3310 merges before FIX-3309. Two collapse triggers: FIX-3311 leaves the set if FIX-3318, or FIX-3300's `into`, doesn't land; FIX-3308 and FIX-3309 merge if FIX-3308 can't be tested without the flow |
 
 **What would change my mind:** coding tasks in Teammates rarely open pull requests in practice.
 Then the Pull Request workstream proves nothing anyone uses, and the epic should be a removal.
@@ -111,8 +111,8 @@ re-decide it; a *checks* cell is where the closure proves it.
 | A pull request's feedback | FIX-3315, `followPullRequest` and the task board's `steer` | ER-7: reviews, CI and the close reach the task through GitHub only. A steer never repeats one; on a task holding its pull-request wait it answers that wait with one more turn |
 | Two caps on one fix loop | FIX-3315 and the task's steer limit (`MAX_STEERS`, 20) | The review loop's `maxRounds` bounds the fix loop, and past it the person is asked (ER-4). Every steer counts against the limit: GitHub's wakes and the workstream's own. The limit stays a backstop that fails the task; FIX-3315 sets `maxRounds` so a full run stays under it |
 | Review before and after a pull request | FIX-3315 and #6581's `reviewRequested` hook ([Open](#open)) | Before a pull request, the hook at the task's Review dialog; once one is open, the workstream, which re-reviews each new head. The hook skips a session with an open pull request. One record per review, `codeReviews/*`; the entry names it |
-| Workgroup sessions | FIX-3311 and FIX-3300 (epic FIX-3298) | 3300 owns the verbs, message boards (a pair's by default) and `into`, and merges first. A workgroup is one with N parties, reached `into` a session carrying its `messageBoardId`. 3311 owns who is in it and its sessions |
-| A teammate's extra sessions | FIX-3300, FIX-3168 and FIX-3311 | One key scheme, `WorkerSessionCriteria`, owned by FIX-3300 (#6619): it adds the message board's id, a pair's from the sorted pair. 3311 needs no key; 3168's conversations carry only the worker |
+| Workgroup sessions | FIX-3311, FIX-3318 and FIX-3300 (epic FIX-3298) | 3318 owns message boards (a pair's by default) and the N-member board; 3300 keeps `askSession` and `into`. Both merge first. A workgroup is one with N parties, reached `into` a session carrying its `messageBoardId`. 3311 owns who is in it and its sessions |
+| A teammate's extra sessions | FIX-3318, FIX-3168 and FIX-3311 | One key scheme, `WorkerSessionCriteria`, on `main`: FIX-3318 (#6619) adds the message board's id, a pair's from the sorted pair. 3311 needs no key; 3168's conversations carry only the worker |
 | Where each piece lives | FIX-3309 and FIX-3315 | The kit depends on core, engine and orchestration only. The Pull Request workstream, which needs GitHub and subscriptions, lives outside the kit |
 
 ## For the child specs
@@ -133,7 +133,7 @@ Seeds, not rules. Each binds one child.
   the task's follow and `replies` as they are. Set `maxRounds` under the steer limit.
 - **FIX-3310** · Steps 1 to 4 of the teardown plan. `workstreamOpenedEntry` goes.
 - **FIX-3311** · The open question stays its own: is `askSession` between teammates right in a
-  workgroup session, or always a task? FIX-3300's message boards make a scoped reply possible.
+  workgroup session, or always a task? FIX-3318's message boards make a scoped reply possible.
 - **FIX-3312** · Put the choice to the owner in the six-part shape, then carry it out.
 - **FIX-3316** · The goal check runs in Teammates against a scratch repository; it needs a host
   that receives GitHub's events.

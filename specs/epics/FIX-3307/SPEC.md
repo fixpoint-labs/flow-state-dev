@@ -77,7 +77,7 @@ A reviewed snapshot; Linear holds live state. Issue specs follow as one spec-set
 | [FIX-3309](https://linear.app/fixpoint-labs/issue/FIX-3309) | The kit package: one workstream flow, the progress entry, open by key, one per key | Makes config runnable and readable by the project | Backlog · blocked by FIX-3308, FIX-3310 |
 | [FIX-3315](https://linear.app/fixpoint-labs/issue/FIX-3315) | The Pull Request workstream, opened by each pull request a coding task opens | The substance: the goal's own workstream | Backlog · blocked by FIX-3309 |
 | [FIX-3310](https://linear.app/fixpoint-labs/issue/FIX-3310) | Today's workstreams removed from Workforce, entries abandoned | Two meanings of one word, and Goal 4 | Backlog |
-| [FIX-3311](https://linear.app/fixpoint-labs/issue/FIX-3311) | Workgroups: a workstream's members talk on one of FIX-3300's message boards, an `into` target | The owner's answer to teammates' sessions filling up | Backlog · blocked by FIX-3309, FIX-3300 |
+| [FIX-3311](https://linear.app/fixpoint-labs/issue/FIX-3311) | Workgroups: a workstream's members talk on one of FIX-3318's message boards, FIX-3300's `into` target | The owner's answer to teammates' sessions filling up | Backlog · blocked by FIX-3309, FIX-3318, FIX-3300 |
 | [FIX-3312](https://linear.app/fixpoint-labs/issue/FIX-3312) | A decision, carried out: Projects move to their own package, or go | Once workstreams leave, Projects have no reason to stay in Workforce | Backlog · blocked by FIX-3310 |
 | [FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316) · closure · **required** | The QA run: the goal check, each team's journey, each child's goal check, the seams | The only child that proves the whole | Backlog · blocked by all six |
 
@@ -94,7 +94,8 @@ flowchart LR
   K -->|"a workstream to open a workgroup from"| G["FIX-3311 · workgroups"]
   R -->|"workstreams out of projects"| J["FIX-3312 · Projects, decided"]
   S["FIX-2471 · subscriptions · consumed"] -.-> P
-  T["FIX-3300 · message boards and into · blocks"] -.-> G
+  M["FIX-3318 · message boards · blocks"] -.-> G
+  T["FIX-3300 · into · blocks"] -.-> G
   P --> Z["FIX-3316 · closure · required"]
   G --> Z
   J --> Z
@@ -143,7 +144,7 @@ waits on all six.
 | The Pull Request workstream (FIX-3315) | `awaitPullRequests`; `followPullRequest`; #6581's hook | **Extends** both, and GitHub's normalizer with a push. The task keeps its follow and wait (ER-7) |
 | The link and the channel to the task | A stored link; a worker message, which a coder's open task session refuses | **Reuses** the follower's `run.taskId` and `steer` |
 | `ask` | Task holds; a question field | **Reuses** `askUser`'s no-task form, `suspendForUser` today (ER-4) |
-| Workgroups (FIX-3311) | FIX-3168; FIX-3300's `into`; `target`; FIX-2941 | **Composes** FIX-3300's message board and `into`, plus `target` for tasks. A new noun is FIX-3311's to prove |
+| Workgroups (FIX-3311) | FIX-3168; FIX-3318's boards; FIX-3300's `into`; `target`; FIX-2941 | **Composes** FIX-3318's message board and FIX-3300's `into`, plus `target` for tasks. A new noun is FIX-3311's to prove |
 
 | The debt | |
 |---|---|

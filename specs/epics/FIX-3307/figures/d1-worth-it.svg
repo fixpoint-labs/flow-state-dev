@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1, is the whole set worth doing now, or only the kit and its first workstream? Chosen: six children and a closure, now. Instead of: the kit and the Pull Request workstream alone. It comes down to two workstreams at once: the chosen set removes today&#x27;s in this epic, so one name keeps one meaning, where the alternative leaves both with colliding names. The price: six children, one of them a decision, and FIX-3311 may wait on FIX-3300. Projects get decided while the code is open. Locks in: FIX-3310 merges before the kit, with two collapse triggers. Flips if coding tasks rarely open pull requests."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, is the whole set worth doing now, or only the kit and its first workstream? Chosen: six children and a closure, now. Instead of: the kit and the Pull Request workstream alone. It comes down to two workstreams at once: the chosen set removes today&#x27;s in this epic, so one name keeps one meaning, where the alternative leaves both with colliding names. The price: six children, one of them a decision, and FIX-3311 may wait on FIX-3318 and FIX-3300. Projects get decided while the code is open. Locks in: FIX-3310 merges before the kit, with two collapse triggers. Flips if coding tasks rarely open pull requests."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -73,7 +73,7 @@
     <text class="t-lbl" x="32" y="220">SIZE</text>
     <text class="mark minus" x="228" y="226">−</text>
     <text class="t-b" x="248" y="225">Six children, one of them a decision</text>
-    <text class="t-s" x="248" y="243">FIX-3311 may wait on FIX-3300</text>
+    <text class="t-s" x="248" y="243">FIX-3311 may wait on FIX-3318 and FIX-3300</text>
     <text class="mark plus" x="592" y="226">+</text>
     <text class="t-b" x="612" y="225">Two children, sooner</text>
     <text class="t-s" x="612" y="243">the rest left for later</text>
