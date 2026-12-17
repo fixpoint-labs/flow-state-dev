@@ -8,13 +8,14 @@ A working build of option B-declared from the Workstreams spec, on the real engi
 - `src/types/`: Pull request, Issue and Project types. An Issue files a PR child; a Project files Issue children.
 - `test/workstreams.test.ts`: boots the engine in-process, runs Project → Issue → PR to a checked done with two back-moves, refuses an early finish, and has Alice read progress mid-run and fail to forge Jake's entry.
 
-## The lifecycle version (`src/lifecycle/`)
+## Config with blocks, and the reactive Pull Request workstream (`src/workstream/`)
 
-The same three kinds of work, written at the workflow level instead of the board level. A lifecycle is a list of phases. Each phase can act (do its work), open children, and has a judge that returns a verdict. A verdict map turns each verdict into a step: `next()`, `done()`, `back(phase, { maxRounds })` or `toPerson(question)`. Two verdicts are built in: `wait` ends the turn, and `ask` puts a question to the person, whose `answer({ verdict })` becomes that phase's verdict.
+A workstream is plain config. `phases` is an object whose key order is the phase order (integer-like keys are refused, since they don't keep insertion order). Each phase names an `act` block and a `judge` block, and `verdicts` maps the judge's verdict to `"next"`, `"done"` or `{ to: phase, maxRounds }`. A loop past its cap asks the person; the person's answer can go past it.
 
-- `define.ts`: `lifecycle`, `phase` and the steps. Declaring checks that every back target exists.
-- `flow.ts`: one flow runs any lifecycle, one session per run, and publishes the same entry the B-declared flow does.
-- `lifecycles.ts`: `feature` (implement, review, ci, merged), `issue` (triage, fix, verify) and `project` (objective, run, objective-met).
-- `test/lifecycle.test.ts`: Project → Issue → feature to done through review and CI loops, an event that sends the feature back to review, and a CI loop that hits its cap and hands the call to the person.
+- `define.ts`: `defineWorkstream` and the block contracts (`phaseInputSchema` in; a string or `{ verdict, reason }` out).
+- `flow.ts`: one flow runs any workstream. A turn is a sequencer: begin, then rounds (act router once per round, judge router, follow the verdict) until it waits, asks or is done, then publish the entry.
+- `pull-request.ts`: reactive. Opened by `pull-request-opened` (ours or the harness's), one per PR, linked to the coding task that owns the branch. Runs reviewers, sends threads or a red CI to the coding task, re-reviews, done at merge.
+- `host.ts`: routes an event to the workstream open for its key, or opens one.
+- `test/pull-request.test.ts`: the full PR cycle, a second PR from the same task, a duplicate event, and a cap the person overrides.
 
 Run: `pnpm --filter @flow-state-dev/workstreams-lab test`.
