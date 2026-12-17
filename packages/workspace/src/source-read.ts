@@ -14,6 +14,8 @@
  * the functions below on its way out, so a tool built on the view adds no cap
  * of its own, and a result is always bounded (a tool result is recorded).
  */
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { Script, createContext } from "node:vm";
 import picomatch from "picomatch";
 import { getPatternPrefix } from "@flow-state-dev/core/types";
@@ -288,12 +290,11 @@ function compileGrep(pattern: string): { matcher: RegExp; dialect: GrepDialect }
  * the rows are read, and each key is checked again on the way out.
  */
 export async function readKeptFiles(projectId: string, files: RunFiles, request: SourceReadRequest): Promise<SourceReadResult> {
-  const at: SourceReadAt = { kind: "files" };
   const within = `${projectId}/`;
   const patternPrefix = getPatternPrefix(files.collection.pattern);
   const strip = (path: string) => (patternPrefix !== "" && path.startsWith(`${patternPrefix}/`) ? path.slice(patternPrefix.length + 1) : path);
-  const rows = async () => {
-    const out: { path: string; read: () => Promise<string | null> }[] = [];
+  const listFiles = async () => {
+    const out: ReadableFile[] = [];
     for (const entry of await files.collection.list(within)) {
       const key = strip(entry.path);
       if (!key.startsWith(within)) continue;
@@ -301,13 +302,58 @@ export async function readKeptFiles(projectId: string, files: RunFiles, request:
     }
     return out;
   };
+  return readListedFiles(listFiles, request);
+}
 
+/** The most files a folder read lists: a folder past it is read as cut at that many. */
+const FOLDER_FILES_CAP = 20_000;
+
+/**
+ * Read a folder on this machine as the read view reads kept files: its regular files, by their
+ * paths under `root`, skipping every `node_modules` folder and every hidden name. A link directly
+ * under `root` to a folder is read as that folder (a package manager lays packages side by side as
+ * links); any deeper link is skipped, so a read reaches only `root` and what it links at its top.
+ * At most 20,000 files are listed. Text only; nothing is written. For FSD's own packages, which read code
+ * on the host they run on (`@flow-state-dev/workspace/internal`).
+ */
+export async function readFolderSource(root: string, request: SourceReadRequest): Promise<SourceReadResult> {
+  const listFiles = async () => {
+    const out: ReadableFile[] = [];
+    const walk = async (dir: string, prefix: string): Promise<void> => {
+      for (const entry of (await readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+        if (out.length >= FOLDER_FILES_CAP) return;
+        if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+        const path = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+        const full = join(dir, entry.name);
+        if (entry.isSymbolicLink()) {
+          if (prefix === "" && (await stat(full).catch(() => undefined))?.isDirectory() === true) await walk(full, path);
+          continue;
+        }
+        if (entry.isDirectory()) await walk(full, path);
+        else if (entry.isFile()) out.push({ path, read: () => readFile(full, "utf8") });
+      }
+    };
+    await walk(root, "");
+    return out;
+  };
+  return readListedFiles(listFiles, request);
+}
+
+/** One file a read sees: its path from the root, and its text (`null` when it is gone). */
+interface ReadableFile {
+  readonly path: string;
+  read(): Promise<string | null>;
+}
+
+/** Answer `request` from the files `listFiles` lists: the part of a read that needs no git. */
+async function readListedFiles(listFiles: () => Promise<ReadableFile[]>, request: SourceReadRequest): Promise<SourceReadResult> {
+  const at: SourceReadAt = { kind: "files" };
   if (request.kind === "glob") {
-    return { kind: "glob", at, ...globPaths((await rows()).map((row) => row.path), request.pattern, request.limit) };
+    return { kind: "glob", at, ...globPaths((await listFiles()).map((row) => row.path), request.pattern, request.limit) };
   }
   if (request.kind === "read") {
     const path = checkSourcePath(request.path);
-    const listed = await rows();
+    const listed = await listFiles();
     const row = listed.find((candidate) => candidate.path === path);
     const text = row === undefined ? null : await row.read();
     if (text === null) {
@@ -324,7 +370,7 @@ export async function readKeptFiles(projectId: string, files: RunFiles, request:
   const keep = matchCap(request.maxResults);
   const found: { path: string; line: number; snippet: string }[] = [];
   let total = 0;
-  for (const row of (await rows()).sort((a, b) => a.path.localeCompare(b.path))) {
+  for (const row of (await listFiles()).sort((a, b) => a.path.localeCompare(b.path))) {
     if (!underPrefix(row.path, prefix)) continue;
     const text = await row.read();
     if (text === null || looksBinary(text)) continue;

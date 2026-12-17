@@ -2,15 +2,18 @@
  * Plugin Builder: the built-in teammate that changes Teammates by writing plugins, as a draft the
  * operator reads and applies on a card in the conversation. Two pieces:
  *
- * - the mixin `pluginBuilder`, its tools over the drafts (`plugin-drafts.ts`): list, start, read,
- *   write and delete a draft's files, read installed plugins as examples, and put a draft's card in
- *   the conversation (`offerPluginDraft`, a `data` item holding `{ draft, scope }` and nothing else);
- * - the `plugin-builder` worker flow it runs on: the agent's turn with this mixin and no memory, so
+ * - the mixin `pluginBuilder`, its tools over the drafts (`plugin-drafts.ts`), in two presets:
+ *   `plan` for Plugin Builder, which reads drafts and installed plugins and puts a draft's card in
+ *   the conversation (`offerPluginDraft`, a `data` item holding `{ draft, scope }` and nothing
+ *   else), and `build` for Plugin Writer, which reads, starts, writes and deletes a draft's files in
+ *   the task Plugin Builder filed for it;
+ * - the `plugin-builder` worker flow both run on: the agent's turn with this mixin and no memory, so
  *   a builder turn neither records an episode nor recalls one (a worker file can add a mixin to the
  *   `agent` flow, never drop its memory).
  *
  * No tool stages, previews or applies: the card's *Show the change* is the operator's press on the
- * guarded admin action, which a model's turn can't reach. No shell, git, network or task tool.
+ * guarded admin action, which a model's turn can't reach. No shell, git or network tool; Plugin
+ * Builder's task tools are the board's, for its writer alone (its `delegates:`).
  *
  * Only the workers whose own file picks the mixin hold the tools (`holders`, read off the server's
  * session state, never the input), and only on a trusted folder: on an untrusted one, or a server
@@ -19,6 +22,11 @@
 import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { defineAgentWorkerFlow, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
+import { sourceReadTools } from "@flow-state-dev/workforce/internal";
+import { WorkspaceRefusedError } from "@flow-state-dev/workspace";
+import { readFolderSource } from "@flow-state-dev/workspace/internal";
+import { dirname } from "node:path";
+import { packageRoot } from "./package-root.ts";
 import { z } from "zod";
 import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
 import {
@@ -34,9 +42,16 @@ import {
   type PluginScope,
 } from "./plugin-drafts.ts";
 
-/** The mixin's name, as a worker file picks it: `mixins: { pluginBuilder: [tools] }`. */
+/** The mixin's name, as a worker file picks it: `mixins: { pluginBuilder: [plan] }`. */
 export const PLUGIN_BUILDER_MIXIN = "pluginBuilder";
-/** The worker flow Plugin Builder runs on, as its file names it: `flow: plugin-builder`. */
+/**
+ * The mixin's presets, as a worker file picks one: `plan` for Plugin Builder (read, offer the
+ * card), `build` for Plugin Writer (read, start, write and delete a draft's files).
+ */
+/** Plugin Writer's worker id: the built-in worker Plugin Builder files each build to, as a task. */
+export const PLUGIN_WRITER_WORKER = "teammates.plugin-writer";
+export const PLUGIN_BUILDER_PRESETS = { plan: "plan", build: "build" } as const;
+/** The worker flow Plugin Builder and Plugin Writer run on, as their files name it: `flow: plugin-builder`. */
 export const PLUGIN_BUILDER_FLOW = "plugin-builder";
 
 /** The folder the tools change: where `teammates` was started, whether it is trusted, and its plugin scopes. */
@@ -168,12 +183,47 @@ export function pluginBuilderMixin(options: PluginBuilderOptions) {
     },
   );
 
+  const source = frameworkSourceTools();
+  const reading = [listDraftsTool, readDraftTool, listInstalledTool, listInstalledFilesTool, readInstalledTool, source.glob, source.read, source.grep];
   return defineMixin({
     name: PLUGIN_BUILDER_MIXIN,
     presets: {
-      tools: { tools: [listDraftsTool, startDraftTool, readDraftTool, writeDraftTool, deleteDraftTool, listInstalledTool, listInstalledFilesTool, readInstalledTool, offerDraftTool] },
+      // Plugin Builder: it reads, plans and offers the card; the build is a task for its writer.
+      [PLUGIN_BUILDER_PRESETS.plan]: { tools: [...reading, offerDraftTool] },
+      // Plugin Writer: it writes the draft in that task's session, and offers no card.
+      [PLUGIN_BUILDER_PRESETS.build]: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool] },
     },
   });
+}
+
+/**
+ * The folder Teammates' own package sits in beside the flow-state-dev packages it runs on: `packages/`
+ * in a checkout, `node_modules/@flow-state-dev/` in an install.
+ */
+const FRAMEWORK_SOURCE_ROOT = dirname(packageRoot(import.meta.url));
+
+/**
+ * Three read-only tools over that folder, so the builder learns how Teammates and its packages work
+ * from their code rather than asking another teammate. They read any worker's turn the same: the
+ * code is the operator's install, holds no secret of theirs, and nothing here writes.
+ */
+function frameworkSourceTools() {
+  return sourceReadTools(
+    async (_ctx, request) => {
+      try {
+        return await readFolderSource(FRAMEWORK_SOURCE_ROOT, request);
+      } catch (error) {
+        if (error instanceof WorkspaceRefusedError) return { kind: "refused", reason: error.reason, message: error.message };
+        throw error;
+      }
+    },
+    {
+      names: { glob: "globTeammatesSource", read: "readTeammatesSource", grep: "grepTeammatesSource" },
+      what: "Teammates' own code and the flow-state-dev packages it runs on (read-only)",
+      root: "the folder holding those packages, starting with the package's folder (e.g. 'teammates/server/kit.ts', 'core/src/index.ts')",
+      uses: [],
+    },
+  );
 }
 
 /** What the `plugin-builder` worker flow is built with: the team's model, and the mixin. */

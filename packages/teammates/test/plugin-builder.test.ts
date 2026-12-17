@@ -28,7 +28,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
 import { teammates } from "../kit.mts";
 import { resolveSettings } from "../server/kit.ts";
-import { type PluginBuilderFolder } from "../server/plugin-builder.ts";
+import { PLUGIN_WRITER_WORKER, type PluginBuilderFolder } from "../server/plugin-builder.ts";
 import { PLUGIN_BUILDER_WORKER } from "../src/lib/plugin-draft.ts";
 import { deleteDraftFile, installedPlugins, readDraftFile, readInstalledFile, startDraft, writeDraftFile, type PluginScope } from "../server/plugin-drafts.ts";
 import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
@@ -184,7 +184,16 @@ type Item = { type?: string; dataType?: string; value?: unknown };
  * (in order, one per step) and then answers. Every block a model call is made for is recorded,
  * by the worker whose turn it was, so a memory capture is seen as the call it makes.
  */
-async function openHost(options: { folder?: PluginBuilderFolder; on?: boolean; calls?: Record<string, Array<{ toolName: string; args: Record<string, unknown> }>> }) {
+type Call = { toolName: string; args: Record<string, unknown> };
+type Message = { role?: string; content?: unknown };
+
+async function openHost(options: {
+  folder?: PluginBuilderFolder;
+  on?: boolean;
+  calls?: Record<string, Call[]>;
+  /** In place of `calls`: each step's call for a worker, from its turn's messages; none answers. */
+  script?: (worker: string, messages: Message[]) => Call | undefined | Promise<Call | undefined>;
+}) {
   const data = mkdtempSync(join(tmpdir(), "teammates-plugin-builder-host-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const repo = join(data, "repo");
@@ -195,16 +204,19 @@ async function openHost(options: { folder?: PluginBuilderFolder; on?: boolean; c
   const offered: Record<string, string[]> = {};
   const blocks: Record<string, string[]> = {};
   const results: string[] = [];
-  const answer = (block: string | undefined, o: { tools?: Array<{ name: string }>; messages?: Array<{ role?: string; content?: unknown }> }) => {
-    (blocks[turn] ??= []).push(block ?? "?");
+  const answer = async (block: string | undefined, o: { tools?: Array<{ name: string }>; messages?: Message[] }) => {
+    // Plugin Writer's turns run in a task's session, beside whoever was spoken to: told apart by its tools.
+    const tools = (o.tools ?? []).map((t) => t.name);
+    const who = tools.includes("writePluginDraftFile") ? PLUGIN_WRITER_WORKER : turn;
+    (blocks[who] ??= []).push(block ?? "?");
     // A worker with skills answers on the answer's twin that carries the skill-loading tool.
     // Memory's observer, asked by a capture: one fact worth keeping, so a capture writes an episode.
     if (block === "memory/observe") return { text: JSON.stringify({ items: [{ subject: "user", content: "The user's favourite colour is teal.", importance: 0.9, durability: "permanent", category: "preference" }] }), finishReason: "stop" as const };
     if (block === undefined || !block.startsWith("agent-answer")) return { text: "{}", finishReason: "stop" as const };
-    offered[turn] = (o.tools ?? []).map((t) => t.name).sort();
+    offered[who] = [...tools].sort();
     const done = (o.messages ?? []).filter((m) => m.role === "tool").length;
     results.push(...(o.messages ?? []).filter((m) => m.role === "tool").map((m) => JSON.stringify(m.content)));
-    const call = options.calls?.[turn]?.[done];
+    const call = options.script !== undefined ? await options.script(who, o.messages ?? []) : options.calls?.[who]?.[done];
     if (call === undefined) return { text: "ok", finishReason: "stop" as const };
     return { toolCalls: [{ toolCallId: `call_${++ids}`, ...call }], finishReason: "tool-calls" as const };
   };
@@ -212,7 +224,7 @@ async function openHost(options: { folder?: PluginBuilderFolder; on?: boolean; c
     modelId,
     generateStep: async (o: never) => answer(block, o),
     async *streamStep(o: never) {
-      const result = answer(block, o);
+      const result = await answer(block, o);
       if ("text" in result) yield { type: "text_delta", textDelta: result.text };
       for (const call of ("toolCalls" in result ? result.toolCalls : undefined) ?? []) {
         yield { type: "tool_call_delta", toolCallDelta: { toolCallId: call.toolCallId, toolName: call.toolName, argsDelta: JSON.stringify(call.args) } };
@@ -245,8 +257,8 @@ async function openHost(options: { folder?: PluginBuilderFolder; on?: boolean; c
   const workforce = createWorkforceClient(createClient({ userId: "alice", baseUrl: "", fetcher: (input, init) => loopback(input, init) }));
   const requests = (await (flowState as unknown as { getRuntime(): Promise<{ stores: { request: { get(id: string): Promise<unknown> } } }> }).getRuntime()).stores.request;
 
-  /** Say `message` to `worker` and wait for its turn, memory capture and all, to settle. */
-  const say = async (worker: string, message: string) => {
+  /** Send `message` to `worker`'s conversation, without waiting for its turn. */
+  const send = async (worker: string, message: string) => {
     turn = worker;
     const session = await workforce.ensureWorkerSession({ worker });
     const sent = await loopback(`/api/flows/${session.flowKind}/actions/respond`, {
@@ -254,7 +266,11 @@ async function openHost(options: { folder?: PluginBuilderFolder; on?: boolean; c
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ userId: "alice", sessionId: session.id, input: { message } }),
     });
-    const requestId = ((await sent.json()) as { request: { id: string } }).request.id;
+    return { session, requestId: ((await sent.json()) as { request: { id: string } }).request.id };
+  };
+  /** Say `message` to `worker` and wait for its turn, memory capture and all, to settle. */
+  const say = async (worker: string, message: string) => {
+    const { session, requestId } = await send(worker, message);
     for (let i = 0; i < 400; i += 1) {
       const request = (await requests.get(requestId)) as { status?: string } | undefined;
       if (request?.status !== undefined && request.status !== "in_progress") break;
@@ -267,25 +283,57 @@ async function openHost(options: { folder?: PluginBuilderFolder; on?: boolean; c
   /** The items request `requestId` stored. */
   const items = async (requestId: string): Promise<Item[]> => ((await requests.get(requestId)) as { items?: Item[] } | undefined)?.items ?? [];
   const roster = async () => (await workforce.roster()).map((entry) => ({ id: entry.id, flow: (entry as { flow?: string }).flow }));
-  return { say, items, roster, offered, blocks, writes, results, workerFlowOf: async (worker: string) => (await workforce.ensureWorkerSession({ worker })).flowKind };
+  /** Every request of `sessionId`, with its items. */
+  const requestsOf = async (sessionId: string) =>
+    (await (requests as unknown as { list(o: object): Promise<Array<{ id: string; status?: string; items?: Item[] }>> }).list({ sessionId, withItems: true })) ?? [];
+  /** Every request on Plugin Builder's flow, by session. */
+  const builderRequests = async () => (await (requests as unknown as { list(o: object): Promise<Array<{ id: string; sessionId: string; status?: string }>> }).list({ flowKind: "plugin-builder" })) ?? [];
+  return { say, send, items, requestsOf, builderRequests, roster, offered, blocks, writes, results, workerFlowOf: async (worker: string) => (await workforce.ensureWorkerSession({ worker })).flowKind };
 }
 
 describe("Plugin Builder on the team", () => {
-  it("is on the roster by default, on its own flow, and off it when the setting is off", async () => {
+  it("is on the roster by default with its writer, both on its own flow, and both off it when the setting is off", async () => {
     const on = await openHost({});
     expect(await on.workerFlowOf(PLUGIN_BUILDER_WORKER)).toBe("plugin-builder");
+    expect(await on.workerFlowOf(PLUGIN_WRITER_WORKER)).toBe("plugin-builder");
     const off = await openHost({ on: false });
     expect((await off.roster()).map((entry) => entry.id)).not.toContain(PLUGIN_BUILDER_WORKER);
+    expect((await off.roster()).map((entry) => entry.id)).not.toContain(PLUGIN_WRITER_WORKER);
+  });
+
+  // Its own reads answer how Teammates works, so it needn't ask Researcher: the read is of the code
+  // Teammates runs on, and never reaches past the packages' folder.
+  it("reads Teammates' own code and the packages it runs on, and nothing outside them", async () => {
+    const host = await openHost({
+      calls: {
+        [PLUGIN_BUILDER_WORKER]: [
+          { toolName: "grepTeammatesSource", args: { pattern: "panelTabs", prefix: "teammates/kit.mts" } },
+          { toolName: "readTeammatesSource", args: { path: "core/package.json" } },
+          { toolName: "readTeammatesSource", args: { path: "../package.json" } },
+        ],
+      },
+    });
+    await host.say(PLUGIN_BUILDER_WORKER, "How do panel tabs work?");
+    const [grep, read, outside] = host.results.slice(-3).map((result) => JSON.parse(result)[0].output.value as Record<string, unknown>);
+    expect(grep).toMatchObject({ kind: "grep" });
+    expect((grep.matches as Array<{ path: string }>).map((match) => match.path)).toContain("teammates/kit.mts");
+    expect(read).toMatchObject({ kind: "read", status: "ok" });
+    expect(String(read.content)).toContain('"name": "@flow-state-dev/core"');
+    expect(outside).toMatchObject({ kind: "refused", reason: "invalid-path" });
   });
 
   // Every worker on the agent's turn carries the conversation's own tools (messages, its task list,
   // standing rules, a question to the user); beyond those, the builder holds its drafts tools alone.
-  it("is offered its drafts tools, and no project, shell, web, routine, consult or hiring tool", async () => {
+  // Plugin Builder plans and offers the card but writes no file, so it can't build in its own turn;
+  // Plugin Writer writes but offers no card. Both read drafts, installed plugins and Teammates' code.
+  it("offers Plugin Builder the plan tools and Plugin Writer the build tools, and neither a project, shell, web, routine, consult or hiring tool", async () => {
     const host = await openHost({});
     await host.say(PLUGIN_BUILDER_WORKER, "hi");
-    const drafts = ["deletePluginDraftFile", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "offerPluginDraft", "readInstalledPluginFile", "readPluginDraftFile", "startPluginDraft", "writePluginDraftFile"];
+    await host.say(PLUGIN_WRITER_WORKER, "hi");
+    const reading = ["globTeammatesSource", "grepTeammatesSource", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "readInstalledPluginFile", "readPluginDraftFile", "readTeammatesSource"];
     const everyWorkers = ["createTask", "getTask", "listDelegates", "listTasks", "loadSkill", "rules_add", "rules_change", "rules_read", "rules_remove", "sendMessage", "suspendForUser", "updateTask"];
-    expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...drafts, ...everyWorkers].sort());
+    expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...reading, "offerPluginDraft", ...everyWorkers].sort());
+    expect(host.offered[PLUGIN_WRITER_WORKER]).toEqual([...reading, "deletePluginDraftFile", "startPluginDraft", "writePluginDraftFile", ...everyWorkers].sort());
     // The control: researcher, on the `agent` flow, is offered the web and project tools the builder isn't.
     await host.say("teammates.researcher", "hi");
     expect(host.offered["teammates.researcher"]).toEqual(expect.arrayContaining(["fetch", "search", "readProjectSource", "hire"]));
@@ -304,32 +352,71 @@ describe("a builder turn", () => {
     expect(host.writes[PLUGIN_BUILDER_WORKER]?.filter((key) => /memory/i.test(key)), "nothing of memory was written").toEqual([]);
   });
 
-  it("writes its draft on a trusted folder, and puts the card's { draft, scope } in the conversation, nothing else", async () => {
+  // The build runs as a task in Plugin Writer's session, so Plugin Builder's conversation takes the
+  // next message while it runs, and the card lands in that conversation once the build has ended.
+  it("files the build as a task, takes the next message while it runs, and offers the card when it ends", { timeout: 30_000 }, async () => {
     const s = scratch();
     const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
     const host = await openHost({
       folder: { workingRoot: s.repo, trusted: true, scopes: s.scopes },
-      calls: {
-        [PLUGIN_BUILDER_WORKER]: [
-          { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: manifest } },
-          { toolName: "offerPluginDraft", args: { draft: "time-teller", scope: "folder" } },
-        ],
+      script: async (worker, messages) => {
+        const text = JSON.stringify(messages);
+        const called = (tool: string) => text.includes(`"toolName":"${tool}"`);
+        if (worker === PLUGIN_WRITER_WORKER) {
+          if (!called("writePluginDraftFile")) {
+            await held;
+            return { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: manifest } };
+          }
+          if (text.includes("Also say the date.") && !text.includes('"path":"README.md"')) return { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "README.md", content: "Says the time and the date.\n" } };
+          return undefined;
+        }
+        if (worker !== PLUGIN_BUILDER_WORKER) return undefined;
+        if (!called("createTask")) return { toolName: "createTask", args: { title: "Build time-teller", goal: "Draft time-teller: a teammate that says the time. Load plugin-manifest, plugin-workers, plugin-review.", assignee: PLUGIN_WRITER_WORKER } };
+        // Woken by the build's ending, it offers the card.
+        if (!called("offerPluginDraft") && text.includes(`completed by ${PLUGIN_WRITER_WORKER}`)) return { toolName: "offerPluginDraft", args: { draft: "time-teller", scope: "folder" } };
+        // A change to the draft: a follow-up of its build.
+        const asked = messages.filter((m) => m.role === "user").at(-1)?.content;
+        const build = /"taskId\\":\\"(task_[a-z0-9]+)/.exec(text)?.[1];
+        if (asked === "Make it say the date too." && text.lastIndexOf("followUpOf") < text.lastIndexOf(asked)) return { toolName: "createTask", args: { title: "Add the date", goal: "Also say the date.", followUpOf: build } };
+        return undefined;
       },
     });
-    const { requestId } = await host.say(PLUGIN_BUILDER_WORKER, "A teammate with a tool that says the time.");
+    const first = await host.say(PLUGIN_BUILDER_WORKER, "A teammate with a tool that says the time.");
+    // b:filed: its turn ended with the build filed, and nothing written yet.
+    expect(existsSync(join(s.drafts, "time-teller", "plugin.json")), "nothing written by its own turn").toBe(false);
+    // b:free: a second message is answered while the build is still held.
+    const second = await host.say(PLUGIN_BUILDER_WORKER, "How is it going?");
+    expect((await host.requestsOf(first.session.id)).find((r) => r.id === second.requestId)?.status).toBe("completed");
+    expect(existsSync(join(s.drafts, "time-teller", "plugin.json"))).toBe(false);
+    release();
+    // b:built: the writer's task session writes the draft, in a session other than the conversation's.
+    for (let i = 0; i < 400 && !existsSync(join(s.drafts, "time-teller", "plugin.json")); i += 1) await new Promise((r) => setTimeout(r, 25));
     expect(readFileSync(join(s.drafts, "time-teller", "plugin.json"), "utf8")).toBe(manifest);
-    const cards = (await host.items(requestId)).filter((item) => item.type === "data" && item.dataType === PLUGIN_DRAFT_DATA_TYPE);
-    expect(cards.map((card) => card.value)).toEqual([{ draft: "time-teller", scope: "folder" }]);
+    const sessions = new Set((await host.builderRequests()).map((r) => r.sessionId));
+    expect(sessions.size, "the build ran in a session of its own").toBeGreaterThan(1);
+    // The build's ending wakes Plugin Builder, whose own turn offers the card in its conversation.
+    const cards = async () =>
+      (await host.requestsOf(first.session.id)).flatMap((r) => r.items ?? []).filter((item) => item.type === "data" && item.dataType === PLUGIN_DRAFT_DATA_TYPE);
+    for (let i = 0; i < 400 && (await cards()).length === 0; i += 1) await new Promise((r) => setTimeout(r, 25));
+    expect((await cards()).map((card) => card.value)).toEqual([{ draft: "time-teller", scope: "folder" }]);
+    // b:follow: a change to the draft is a follow-up of its build, worked in the build's own session.
+    const before = new Set((await host.builderRequests()).map((r) => r.sessionId));
+    await host.say(PLUGIN_BUILDER_WORKER, "Make it say the date too.");
+    for (let i = 0; i < 400 && !existsSync(join(s.drafts, "time-teller", "README.md")); i += 1) await new Promise((r) => setTimeout(r, 25));
+    expect(readFileSync(join(s.drafts, "time-teller", "README.md"), "utf8")).toContain("date");
+    expect(new Set((await host.builderRequests()).map((r) => r.sessionId)), "no new session: the follow-up re-entered the build's").toEqual(before);
   });
 
   it("writes nothing on a folder nobody trusted, and says why", async () => {
     const s = scratch();
     const host = await openHost({
       folder: { workingRoot: s.repo, trusted: false, scopes: s.scopes },
-      calls: { [PLUGIN_BUILDER_WORKER]: [{ toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: "{}" } }] },
+      calls: { [PLUGIN_WRITER_WORKER]: [{ toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: "{}" } }] },
     });
     const before = s.files();
-    await host.say(PLUGIN_BUILDER_WORKER, "A teammate with a tool that says the time.");
+    await host.say(PLUGIN_WRITER_WORKER, "A teammate with a tool that says the time.");
     expect(host.results.join("\n")).toContain("isn't a trusted folder");
     expect(s.files()).toEqual(before);
     expect(existsSync(s.drafts)).toBe(false);
@@ -337,23 +424,34 @@ describe("a builder turn", () => {
 });
 
 describe("its files and its setting", () => {
-  const WORKER_DIR = fileURLToPath(new URL("../workforce/teams/teammates/workers/plugin-builder", import.meta.url));
+  const WORKERS = fileURLToPath(new URL("../workforce/teams/teammates/workers", import.meta.url));
+  const BUILDER_DIR = join(WORKERS, "plugin-builder");
+  const WRITER_DIR = join(WORKERS, "plugin-writer");
+  const BUILD_SKILLS = ["plugin-flow", "plugin-kit", "plugin-manifest", "plugin-review", "plugin-ui", "plugin-workers"];
+  const skillText = (name: string) => readFileSync(join(name === "plugin-plan" ? BUILDER_DIR : WRITER_DIR, "skills", name, "SKILL.md"), "utf8");
 
-  const SKILLS = ["plugin-flow", "plugin-kit", "plugin-manifest", "plugin-plan", "plugin-review", "plugin-ui", "plugin-workers"];
-  const skillText = (name: string) => readFileSync(join(WORKER_DIR, "skills", name, "SKILL.md"), "utf8");
-
-  // The set is fixed: a skill added or renamed is a decision, and plugin-plan must route to it.
-  it("ships exactly its seven skills", () => {
-    expect(readdirSync(join(WORKER_DIR, "skills")).sort()).toEqual(SKILLS);
+  // Each skill sits with the worker that uses it: planning with Plugin Builder, building with Plugin Writer.
+  it("keeps plugin-plan with Plugin Builder and the six build skills with Plugin Writer", () => {
+    expect(readdirSync(join(BUILDER_DIR, "skills")).sort()).toEqual(["plugin-plan"]);
+    expect(readdirSync(join(WRITER_DIR, "skills")).sort()).toEqual(BUILD_SKILLS);
   });
 
-  // The builder loads plugin-plan first and only what it names: a skill plugin-plan doesn't name is never loaded.
-  it("routes from plugin-plan to every other skill, and WORKER.md loads plugin-plan first", () => {
+  // Plugin Writer loads what the build task names, and plugin-plan writes that list: a build skill it doesn't name is never loaded.
+  it("routes from plugin-plan to every build skill, and each worker's file says how it starts", () => {
     const plan = skillText("plugin-plan");
-    for (const skill of SKILLS.filter((name) => name !== "plugin-plan" && name !== "plugin-review")) expect(plan, skill).toContain(`\`${skill}\``);
-    const worker = readFileSync(join(WORKER_DIR, "WORKER.md"), "utf8");
-    expect(worker).toContain("`plugin-plan` first");
-    expect(worker).toContain("`plugin-review`");
+    for (const skill of BUILD_SKILLS) expect(plan, skill).toContain(`\`${skill}\``);
+    expect(readFileSync(join(BUILDER_DIR, "WORKER.md"), "utf8")).toContain("Load `plugin-plan`");
+    expect(readFileSync(join(WRITER_DIR, "WORKER.md"), "utf8")).toContain("`plugin-review`");
+  });
+
+  // Plugin Builder files builds for its writer alone, with the plan preset; the writer writes, with the build preset.
+  it("has Plugin Builder delegate to Plugin Writer, each picking its own preset", () => {
+    const builder = readFileSync(join(BUILDER_DIR, "WORKER.md"), "utf8");
+    const writer = readFileSync(join(WRITER_DIR, "WORKER.md"), "utf8");
+    expect(builder).toMatch(new RegExp(`^delegates: \\[${PLUGIN_WRITER_WORKER.replace(".", "\\.")}\\]$`, "m"));
+    expect(builder).toMatch(/^  pluginBuilder: \[plan\]$/m);
+    expect(writer).toMatch(/^  pluginBuilder: \[build\]$/m);
+    expect(writer).toMatch(/^flow: plugin-builder$/m);
   });
 
   // A UI fill that imports a library the page doesn't supply fails to load; the list must be the page's own.
@@ -395,7 +493,7 @@ describe("its files and its setting", () => {
 
   // plugin-kit carries Teammates' slots as its reference: a slot it doesn't name is one the builder can't fill.
   it("names every slot of the teammates kit in plugin-kit", () => {
-    const skill = readFileSync(join(WORKER_DIR, "skills", "plugin-kit", "SKILL.md"), "utf8");
+    const skill = skillText("plugin-kit");
     const slots = Object.values(teammates.slots);
     expect(slots.length).toBeGreaterThan(0);
     for (const slot of slots) expect(skill, slot).toContain(`\`${slot}\``);

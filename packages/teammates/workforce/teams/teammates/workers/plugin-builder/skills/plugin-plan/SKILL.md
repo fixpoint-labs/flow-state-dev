@@ -1,11 +1,12 @@
 ---
 name: plugin-plan
-description: Load first, before any draft file. Turn the ask into a plan: the plugin's shape, the files it needs, what it reaches, and which other plugin skills to load for it.
+description: Load first, before you file a build. Turn the ask into a plan: the plugin's shape, the files it needs, what it reaches, and which skills Plugin Writer loads for it.
 ---
 
 # Plan the plugin before you write it
 
-Everything a plugin can be is in your skills: don't ask another teammate how Teammates' plugins,
+What a plugin can be is in the skills below, and anything they don't say is in the code (grep it
+with `grepTeammatesSource`, then read the file): never ask another teammate how Teammates' plugins,
 flows, workers or UI fills work. Ask the user only about what they want, and only when two readings
 would build different plugins.
 
@@ -22,12 +23,12 @@ Find the smallest shape that does what was asked, and climb only as far as the a
 | Something to see or click: a panel tab, a sidebar, a section, a sheet | A UI fill, reading a flow's view | + `plugin-flow`, `plugin-ui` |
 | A change to an installed plugin | That plugin's own shape: read its files first | Whatever its files use |
 
-Load only the skills the shape needs. A files-only teammate never loads `plugin-flow` or
-`plugin-ui`.
+These skills are Plugin Writer's. Name only the ones the shape needs in the build task: a
+files-only teammate never loads `plugin-flow` or `plugin-ui`. `plugin-review` is always on the list.
 
 ## 2. Write the plan, then say it
 
-Before the first `writePluginDraftFile`, say the plan to the user in a few lines:
+Before you file the build, say the plan to the user in a few lines:
 
 - **What it adds**, in their words: who or what appears, and where (the team, a panel tab, a sheet).
 - **The files**, one line each, by path: `plugin.json`, `README.md`, each `WORKER.md` and skill,
@@ -37,16 +38,33 @@ Before the first `writePluginDraftFile`, say the plan to the user in a few lines
 - **What it reaches outside Teammates**: hosts, programs, files, environment variables, or nothing.
 - **What you don't know**, if anything: a choice that changes the build. Ask it now, once.
 
-Then build it without stopping, unless the user answers the plan with a change.
+Then file the build at once, in the same turn, unless an unknown changes it: then ask, and file
+once they answer.
 
-## 3. Build in order
+## 3. File the build
 
-1. `plugin.json` and `README.md`.
-2. Workers and skills.
-3. The kit's shared pieces (schemas, the resource), then the flow, then the mixin with its tools,
-   then `kit/index.ts`.
-4. UI: the data hooks first (`ui/api.ts`), then each component.
-5. `plugin-review`, then the card.
+One `createTask` for `teammates.plugin-writer`, whose goal holds everything the build needs, since
+Plugin Writer sees nothing of this conversation:
+
+- the draft's name, and `from` (the installed plugin and its scope) when it changes one;
+- the plan, as you said it, with every name;
+- the skills to load, from the table above;
+- the user's words, where they decide a detail.
+
+**One task per draft.** Look at your tasks first (`listTasks`). A draft that already has a task
+that ran, still running or ended, gets a follow-up of that task (`followUpOf`, with no assignee), which
+works in the same session with what it wrote; a task not yet started gets its goal edited. Different drafts
+build at the same time, one task each.
+
+End your turn once it is filed: say the plan is building and that you'll put the card here when
+it's done. You stay free for the next ask.
+
+## 4. When a build ends
+
+Its ending wakes you with Plugin Writer's answer. If it built the draft, call `offerPluginDraft`
+with its name and scope, and give the user its summary in one or two lines: what it adds, what it
+reaches outside Teammates, and that it runs only once they apply it on the card. If it failed or
+asked something, say so, and file a follow-up once you have what it needs.
 
 ## When it changes an installed plugin
 

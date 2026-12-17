@@ -79,5 +79,5 @@ computed name (`globalThis[name]`), `String.fromCharCode`, long encoded strings,
 `node:module`. Write every import and every name out in full. A network call, a program started, a
 file read or an environment variable is allowed, and listed on the card for the operator to tick.
 
-Never write `kit/bundle.mjs`. If the card says the kit does not build, read the error it names,
-fix that line, and offer the card again.
+Never write `kit/bundle.mjs`. If your task says the card found the kit doesn't build, read the
+error it names and fix that line.

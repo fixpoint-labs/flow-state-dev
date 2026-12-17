@@ -96,7 +96,7 @@ export const grepProjectSourceOutputSchema = z.union([
 ]);
 
 /** A refusal, from the run source or the host, as a tool answers it. */
-type Refused = z.infer<typeof refusedSchema>;
+export type Refused = z.infer<typeof refusedSchema>;
 
 /**
  * The host's result types and the tools' recorded schemas describe the same
@@ -131,7 +131,7 @@ export async function readProjectSourceFor(
 }
 
 /** How one set of the three read tools names itself and what it reads, to the model. */
-interface SourceReadWording {
+export interface SourceReadWording {
   /** The tools' names: glob, read and grep. */
   readonly names: { readonly glob: string; readonly read: string; readonly grep: string };
   /** What is read, as the descriptions say it: "the project this session works in". */
@@ -151,11 +151,15 @@ const PROJECT_WORDING: SourceReadWording = {
   uses: [projectWorkspaceMixin],
 };
 
+/** One read, answered or refused: what each of the three tools passes its question to. */
+export type SourceRead = (ctx: BlockContext, request: SourceReadRequest) => Promise<SourceReadResult | Refused>;
+
 /**
- * The three read tools over `workspace`, named and described by `wording`.
- * Each asks the host's run source for what to read, then its read view.
+ * The three read tools, named and described by `wording`, each passing its
+ * question to `read`: for a workspace host, {@link readProjectSourceFor}, which
+ * asks the host's run source for what to read, then its read view.
  */
-export function sourceReadTools(workspace: WorkspaceHost, wording: SourceReadWording) {
+export function sourceReadTools(read: SourceRead, wording: SourceReadWording) {
   const { names, what, root } = wording;
   const uses = [...wording.uses];
   const glob = handler({
@@ -171,10 +175,10 @@ export function sourceReadTools(workspace: WorkspaceHost, wording: SourceReadWor
     outputSchema: globProjectSourceOutputSchema,
     ...(uses.length === 0 ? {} : { uses }),
     execute: async (input, ctx) =>
-      (await readProjectSourceFor(workspace, ctx, { kind: "glob", pattern: input.pattern, limit: input.limit })) as never
+      (await read(ctx, { kind: "glob", pattern: input.pattern, limit: input.limit })) as never
   });
 
-  const read = handler({
+  const readFile = handler({
     name: names.read,
     description:
       `Read one file of ${what}, by its path from ${root} (e.g. 'src/index.ts'), or a range of its lines. ` +
@@ -188,7 +192,7 @@ export function sourceReadTools(workspace: WorkspaceHost, wording: SourceReadWor
     outputSchema: readProjectSourceOutputSchema,
     ...(uses.length === 0 ? {} : { uses }),
     execute: async (input, ctx) =>
-      (await readProjectSourceFor(workspace, ctx, {
+      (await read(ctx, {
         kind: "read",
         path: input.path,
         startLine: input.startLine,
@@ -210,7 +214,7 @@ export function sourceReadTools(workspace: WorkspaceHost, wording: SourceReadWor
     outputSchema: grepProjectSourceOutputSchema,
     ...(uses.length === 0 ? {} : { uses }),
     execute: async (input, ctx) =>
-      (await readProjectSourceFor(workspace, ctx, {
+      (await read(ctx, {
         kind: "grep",
         pattern: input.pattern,
         prefix: input.prefix,
@@ -218,7 +222,7 @@ export function sourceReadTools(workspace: WorkspaceHost, wording: SourceReadWor
       })) as never
   });
 
-  return { glob, read, grep };
+  return { glob, read: readFile, grep };
 }
 
 /**
@@ -228,7 +232,7 @@ export function sourceReadTools(workspace: WorkspaceHost, wording: SourceReadWor
  * {@link projectWorkspaceMixin}, whose collections they read.
  */
 export function projectSourceTools(workspace: WorkspaceHost) {
-  const tools = sourceReadTools(workspace, PROJECT_WORDING);
+  const tools = sourceReadTools((ctx, request) => readProjectSourceFor(workspace, ctx, request), PROJECT_WORDING);
   return { globProjectSource: tools.glob, readProjectSource: tools.read, grepProjectSource: tools.grep };
 }
 
