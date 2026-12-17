@@ -4,6 +4,6 @@
  * resolves it. The checkout's own typecheck reads the real module through `tsconfig.json`'s paths.
  */
 declare module "@flow-state-dev/teammates/sidebar" {
-  export const WorkersTab: unknown;
-  export const ContributorsTab: unknown;
+  export const WorkersSection: unknown;
+  export const ContributorsSection: unknown;
 }

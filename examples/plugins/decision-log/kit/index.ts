@@ -4,8 +4,8 @@
  * Contributes:
  * - `workforce.uses`: the `decisionLog` mixin (`recordDecision`,
  *   `updateDecision`, `listDecisions` tools + `brief` context preset)
- * - `teammates.tabs`: a collapsible `Decisions` sidebar section (`order: 15`)
- * - `teammates.tabItems`: two items inside `Decisions` opening the ledger and
+ * - `teammates.sections`: a collapsible `Decisions` sidebar section (`order: 15`)
+ * - `teammates.sectionItems`: two items inside `Decisions` opening the ledger and
  *   proposed-triage sheets
  * - `teammates.sheets`: two interactive sheets (`Decision Log` and
  *   `Proposed Decisions`) backed by the `decision-log` flow
@@ -24,8 +24,8 @@ import { decisionLogConfigSchema } from "./schema";
 const TEAMMATES_KIT = {
   kitName: "teammates",
   slots: {
-    tabs: "teammates.tabs",
-    tabItems: "teammates.tabItems",
+    sections: "teammates.sections",
+    sectionItems: "teammates.sectionItems",
     sheets: "teammates.sheets",
   },
 } as const;
@@ -48,14 +48,14 @@ export default defineKit({
   requires: [TEAMMATES_KIT, WORKFORCE_KIT],
   contributes: ({ config }) => ({
     [WORKFORCE_KIT.slots.uses]: [createDecisionLogMixin(config)],
-    [TEAMMATES_KIT.slots.tabs]: {
+    [TEAMMATES_KIT.slots.sections]: {
       decisions: {
         title: "Decisions",
         order: 15,
-        entry: uiEntry("decisions-tab.tsx"),
+        entry: uiEntry("decisions-section.tsx"),
       },
     },
-    [TEAMMATES_KIT.slots.tabItems]: {
+    [TEAMMATES_KIT.slots.sectionItems]: {
       "decisions/ledger": {
         opens: "decision-log/ledger",
         entry: uiEntry("ledger-item.tsx"),

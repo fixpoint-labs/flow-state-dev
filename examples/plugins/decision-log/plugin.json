@@ -1,7 +1,7 @@
 {
   "name": "decision-log",
   "version": "1.0.0",
-  "description": "Adds an Archivist teammate, decision-tracking tools, and a live Decisions sidebar tab and sheets to Teammates.",
+  "description": "Adds an Archivist teammate, decision-tracking tools, and a live Decisions sidebar section and sheets to Teammates.",
   "host": {
     "flow-state-dev": ">=0.7.0 <0.8.0"
   },

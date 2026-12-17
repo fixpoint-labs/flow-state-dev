@@ -3,7 +3,7 @@
 "@flow-state-dev/app": patch
 ---
 
-Plugin Builder joins the built-in team: ask Teammates for a change to itself (a teammate with a tool, a hook, a sidebar tab) and the team's lead hands it over (FIX-3161, the worker half).
+Plugin Builder joins the built-in team: ask Teammates for a change to itself (a teammate with a tool, a hook, a sidebar or a sidebar section) and the team's lead hands it over (FIX-3161, the worker half).
 
 - **It writes a draft, never a live plugin.** Plugin Builder writes a plugin's files under `.flow-state/data/.plugin-drafts/<name>/`, outside `plugins/` and git, and puts a card in the conversation holding the draft's name and scope. It stages, shows and applies nothing: *Show the change* and Apply on the card are the operator's.
 - **You approve it on the card.** *Show the change* stages the draft and opens the diff on the card: every file's lines against the installed plugin of that name, and what its code can reach outside Teammates (hosts it calls, programs it starts, files it touches, environment variables it reads), each with its file and line. While that list isn't empty, Apply waits for a tick; a plugin that reaches nothing says *Reaches nothing outside Teammates*. Apply restarts Teammates, and the card then says whether the plugin runs or the start failed and put it back. The card shows up in the conversation you asked in, under the task the team's lead filed, and links to the same change on the Plugins screen, which shows the lines and the reach too.

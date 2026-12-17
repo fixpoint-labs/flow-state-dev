@@ -233,20 +233,31 @@ writing under the `date` context key from a mixin it composes — the one place 
 the layer, and it is free text nothing checks.
 
 **The history summary is the layer's third section (FIX-2500), in the context half.** Core's
-`historySummary` with the summarizer the Teammates lab proved, on the worker's own model: its fold
-runs as a `.tapIf` before the `answerStarted` point, and its `<earlier-conversation>` section and history
-mark reach the answer as a per-turn `uses` entry, its resource declared statically. One reader of
-`defaults.historySummary` decides both halves (`defaults: false` turns it off too). An app that
+`historySummary` with the summarizer the Teammates lab proved, on the worker's own model, and
+`foldAt: { tokens: 100_000 }` (FIX-2174 D1), so big turns fold by size as well as by turn count. Each
+arm of the answer `branch` (plain, with the activate tool) has a twin wrapped in the summary's
+`answering`, picked when the summary is on: the fold runs beside the answer, not before it (FIX-2174
+D2), and an overflow on the answer's first model call compacts every settled turn and answers once
+more. Around each arm rather than the branch, so the `answerCompleted` side chain and the board's
+`planned` answer-again run once, as on any turn. Its `<earlier-conversation>` section and history
+mark reach the answer as a per-turn `uses` entry, its resource declared statically. The agent and
+coordinator flows declare a `compact` action (`COMPACT_ACTION`, input `{ instructions? }`, deferred
+on the reply line with `AFTER_REPLY_CONCURRENCY`), which runs the summary's `compact`: the same write
+path as every fold, and conversation compaction, not orchestration's `flowPolicy.compact`. A
+compact's `instructions` reach the summarizer through the coordinator's own turn reader too, and the
+summarizer has an objective to follow them. One reader of `defaults.historySummary` decides all of
+it (`defaults: false` turns it off too): a worker with it off answers plain, with no fold and no
+retry, and its `compact` is refused. An app that
 brings its own summary — a top-level static `uses` mixin declaring a resource on core's
 `historySummaryStateSchema`, matched in `catalogWorkerMixins`' reading — replaces it, fold
-and section; a dynamic entry is not seen and doubles. Its content is outside the ceiling. Its
+and section, and the flow's `compact` is refused, naming the app's own; a dynamic entry is not seen and doubles. Its content is outside the ceiling. Its
 resource is core's one definition at the default name, `historySummaryResource`, which the browser
 entry exports so a screen reads the same resource (`useResource(historySummaryResource, { sessionId })`)
 and draws the "earlier turns summarized" divider beside the session turns view's `historyStart`
 (FIX-2772 D1).
 
 **The answer points (FIX-3134, FIX-3196).** `agent-run` places core's `answerStarted`
-(`.tap(answerStarted.block)`, after the summary's fold, waited for: a fill that throws fails the
+(`.tap(answerStarted.block)`, before the answer and the summary's fold beside it: a fill that throws fails the
 turn when it is the only fill, and with several is logged while the next runs) and
 `answerCompleted` (after the answer, alongside, with the answer text). The agent option `hooks`
 fills them, then any mixin in `uses` whose preset carries fills, in `uses` order. Each answer
@@ -430,7 +441,7 @@ Three things, and they are separate:
    **not** remember out of the box. (Memory here means the memory system's stores. The worker's
    answer does read the earlier turns of its own conversation through the generator's `history`
    slot, bounded by the session's history window, which is 50 turns by default: FIX-1612. Turns
-   about to leave it are folded into the session's `historySummary` (FIX-2500): one session
+   about to leave it, or past its token budget, are folded into the session's `historySummary` (FIX-2500, FIX-2174): one session
    resource of core's, not a memory store, so the checks below are unaffected.) The default worker flow and the hire package's required graph stay
    free of memory resources and static memory imports. **"Attached" means an app composed memory
    into its own worker flow at definition time** — spreading the mixin's resource maps plus `uses`,
