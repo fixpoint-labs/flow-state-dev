@@ -521,6 +521,24 @@ describe("init with gitRepository", () => {
     expect(out.lines.join("\n")).toMatch(/xcode-select --install/);
   });
 
+  // A link is no way around that refusal: the walk follows the folder's real path too, so a link (or a folder
+  // still to be made under one) into a repository's subfolder is refused as the subfolder itself is.
+  it("refuses, writing nothing, when git doesn't run and the folder links into a repository", async () => {
+    vi.stubEnv("PATH", "");
+    const repository = join(box.home, "dotfiles");
+    const inside = join(repository, "team");
+    mkdirSync(join(repository, ".git"), { recursive: true });
+    mkdirSync(inside);
+    const linked = join(box.root, "linked");
+    symlinkSync(inside, linked);
+    for (const folder of [linked, join(linked, "new")]) {
+      const out = io();
+      expect(await repoCli(true).run(["init", folder, "--trust"], out)).toBe(1);
+      expect(out.lines.join("\n")).toContain(`${join(repository, ".git")} is at or above ${folder}`);
+    }
+    expect(readdirSync(inside)).toEqual([]);
+  });
+
   it("makes the trusted folder a git repository when none holds it", async () => {
     const out = io();
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
