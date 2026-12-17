@@ -740,8 +740,17 @@ export const placeDecisions = (decisions: readonly Decision[], count: number): D
   return decisions.map((d) => ({ ...d, after: (at = Math.min(count, Math.max(at, d.after))) }));
 };
 
-/** "Accepted", or "Asked for changes: …" with the words sent. */
-const decisionLine = (answer: ReviewAnswer) => (answer.verdict === "accepted" ? "Accepted" : `Asked for changes: ${answer.words}`);
+/**
+ * "Accepted", naming the way to land when the accept asked for one ("Accepted: open pull request"), or
+ * "Asked for changes: …" with the words sent. The line records what was asked, not that it landed: a landing
+ * that fails asks again, so a retry reads as another attempt at that way, not a second approval.
+ */
+const decisionLine = (answer: ReviewAnswer) =>
+  answer.verdict !== "accepted"
+    ? `Asked for changes: ${answer.words}`
+    : answer.land === undefined
+      ? "Accepted"
+      : `Accepted: ${answer.land === "pull-request" ? "open pull request" : "merge locally"}`;
 
 /** A question the task's run asked you, with a box for your answer; the run goes on with it. */
 function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task: CodingBoardTask, answer: { text: string }) => Promise<void> }) {
