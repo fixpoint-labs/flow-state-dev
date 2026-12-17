@@ -12,7 +12,9 @@ flowchart LR
   D1 -.->|"runs in the same request: the chat stays busy"| X2["a step for itself, session new"]
   D2 -.->|"its turn can still build in the chat; the card lands in the writer's session"| X3["both hold every tool"]
   D3 -.->|"two tasks writing one draft"| X4["a new task per ask"]
+  I --> D5["D5 · both read Teammates' own code, read-only"]
   D4 -.->|"the same file in two places"| X5["copies in both folders"]
+  D5 -.->|"every question about Teammates becomes a message"| X6["ask Researcher"]
 ```
 
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
@@ -53,3 +55,12 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | **Instead of** | The same skills in both folders, or a team-level skills folder |
 | **Because** | A copy drifts; a team folder lists plugin skills to Chief of Staff, Researcher and Writer too |
 | **Locks in** | `plugin-plan` in Plugin Builder's folder; `plugin-manifest`, `plugin-workers`, `plugin-kit`, `plugin-flow`, `plugin-ui`, `plugin-review` in Plugin Writer's. `plugin-plan` has the task's goal name the skills the writer should load |
+
+<a name="d5"></a>
+## D5 · Both read Teammates' own code and the packages it runs on, read-only
+
+| | |
+|---|---|
+| **Instead of** | Asking Researcher, which reads the user's project and the web, not Teammates; or waiting for a codebase oracle |
+| **Because** | Jake: "The plugin builder is also way too reliant on Researcher … It should be able to research the codebase on its own." What a skill leaves out (a slot's props, a block's options) is in the code Teammates runs on, which is on this machine. An oracle that maps the code can replace these reads later |
+| **Locks in** | `globTeammatesSource`, `readTeammatesSource`, `grepTeammatesSource` in both presets: Workforce's three read tools (`sourceReadTools`, now exported from `@flow-state-dev/workforce/internal`) over the folder Teammates' package sits in, `packages/` in a checkout or `node_modules/@flow-state-dev/` in an install, read by Workspace's new `readFolderSource` (`@flow-state-dev/workspace/internal`). A link at that folder's top is read as its package; deeper links, hidden names and `node_modules` never are. Nothing writes. The instructions say to read the code rather than ask another teammate |

@@ -83,5 +83,6 @@ flowchart LR
 |---|---|
 | **Reused** | The agent flow's session board (`defineSessionBoard`), which the `plugin-builder` flow already carries; `delegates:` on a built-in worker; follow-ups (`followUpOf`); the task card with the draft card under it (`DraftLine`); `holders`, which already admits every worker whose file picks the mixin |
 | **New** | One worker file; the `plan` and `build` presets on the `pluginBuilder` mixin, in place of `tools`; skills moved between folders; Plugin Builder's and Chief of Staff's instructions |
+| **Also** | Jake, on the same thread: Plugin Builder asks Researcher for nearly everything. Both workers read Teammates' own code and the packages it runs on themselves ([D5](DECISIONS.md#d5)) |
 | **Leaves** | A build can't ask the operator mid-way: an unknown is asked by Plugin Builder before it files, per `plugin-plan`. Plugin Writer shows on the roster like Coder does. Workforce's rule that a worker is never its own delegate stands |
 | **Docs** | None: Teammates is a private app. No changeset |
