@@ -52,16 +52,16 @@ It comes down to one name: the smaller set leaves two workstreams under it.
 
 | | |
 |---|---|
-| **Instead of** | FIX-2092: a `phase` on each task, fan-in dependencies and `defineWorkflow` filing steps. Or POC D, phases on the board |
-| **Because** | POC B-declared passed every check with no task-board change; D needed four, to schema, claim and completion. Config of blocks makes a milestone's work any block, so the board isn't the only shape work can take |
+| **Instead of** | FIX-2092: a `phase` on each task, fan-in dependencies and `defineWorkflow` filing steps. Or POC D, phases on the task board |
+| **Because** | POC B-declared passed every check with no task-board change; D needed four, to schema, claim and completion. Config of blocks makes a milestone's work any block, so the task board isn't the only shape work can take |
 | **Locks in** | One session per workstream. Its state is the truth; the entry is the readable copy, published after each turn. A turn is a sequencer whose routers pick the blocks (BP-011). A workstream is a session, not a task: `ask` and the question past a cap are `askUser`'s no-task form, not a new field (ER-4). Milestones are chosen at open from the input and don't change mid-run |
 
-**What would change my mind:** a real need to queue a later step's work on a board ahead of
+**What would change my mind:** a real need to queue a later step's work on a task board ahead of
 time, such as "write docs" filed on day one for the accepted milestone. That is the one thing D does.
 
 ![D2 trade-off: a session running config of blocks, chosen, beside phases on the task board; decided by changes to the task board](figures/d2-config-of-blocks.svg)
 
-It comes down to the board: phases on it change three rules every flow depends on.
+It comes down to the task board: phases on it change three rules every flow depends on.
 
 <a name="d3"></a>
 ## D3 · Open by key, linked to the task that opened it; GitHub carries the review, a steer the rest
@@ -108,11 +108,11 @@ re-decide it; a *checks* cell is where the closure proves it.
 | Task `target` routing | FIX-3310 and FIX-3311 | 3310 keeps `target` and removes only the workstream lead; 3311 uses it for a workgroup's tasks |
 | Projects' reads of workstream entries (`project-progress.ts`, `readProject`) | FIX-3310 and FIX-3312 | 3310 removes the workstream half; 3312 decides the rest |
 | Done at the merge | FIX-3315 and harness-manager's `awaitPullRequests` | Each hears the close on its own follow. The task's wait is released by its follow's close; the workstream ends on its judge's verdict, or not done (ER-3). Neither writes the other's state |
-| A pull request's feedback | FIX-3315, `followPullRequest` and the board's `steer` | ER-7: reviews, CI and the close reach the task through GitHub only. A steer never repeats one; on a task holding its pull-request wait it answers that wait with one more turn |
+| A pull request's feedback | FIX-3315, `followPullRequest` and the task board's `steer` | ER-7: reviews, CI and the close reach the task through GitHub only. A steer never repeats one; on a task holding its pull-request wait it answers that wait with one more turn |
 | Two caps on one fix loop | FIX-3315 and the task's steer limit (`MAX_STEERS`, 20) | The review loop's `maxRounds` bounds the fix loop, and past it the person is asked (ER-4). Every steer counts against the limit: GitHub's wakes and the workstream's own. The limit stays a backstop that fails the task; FIX-3315 sets `maxRounds` so a full run stays under it |
 | Review before and after a pull request | FIX-3315 and #6581's `reviewRequested` hook ([Open](#open)) | Before a pull request, the hook at the task's Review dialog; once one is open, the workstream, which re-reviews each new head. The hook skips a session with an open pull request. One record per review, `codeReviews/*`; the entry names it |
-| Workgroup sessions | FIX-3311 and FIX-3300 (epic FIX-3298) | 3300 owns the verbs, shared conversations (a pair's by default) and `into`, and merges first. A workgroup is one with N parties, reached `into` a session carrying its `sharedConversationId`. 3311 owns who is in it and its sessions |
-| A teammate's extra sessions | FIX-3300, FIX-3168 and FIX-3311 | One key scheme, `WorkerSessionCriteria`, owned by FIX-3300 (#6619): it adds the shared conversation's id, a pair's from the sorted pair. 3311 needs no key; 3168's conversations carry only the worker |
+| Workgroup sessions | FIX-3311 and FIX-3300 (epic FIX-3298) | 3300 owns the verbs, message boards (a pair's by default) and `into`, and merges first. A workgroup is one with N parties, reached `into` a session carrying its `messageBoardId`. 3311 owns who is in it and its sessions |
+| A teammate's extra sessions | FIX-3300, FIX-3168 and FIX-3311 | One key scheme, `WorkerSessionCriteria`, owned by FIX-3300 (#6619): it adds the message board's id, a pair's from the sorted pair. 3311 needs no key; 3168's conversations carry only the worker |
 | Where each piece lives | FIX-3309 and FIX-3315 | The kit depends on core, engine and orchestration only. The Pull Request workstream, which needs GitHub and subscriptions, lives outside the kit |
 
 ## For the child specs
@@ -127,13 +127,13 @@ Seeds, not rules. Each binds one child.
   Prove a pull request event that arrives while the workstream is suspended is not lost.
 - **FIX-3315** · Start from the lab's `pull-request.ts`; drop its forwarding (ER-7). Milestones
   named as achievements: `reviewed`, `checksGreen`, `merged`. Open from the follower, beside
-  `followPullRequest`. Prove the workstream's session can steer the task's board. Add a push
+  `followPullRequest`. Prove the workstream's session can steer the task on the task board. Add a push
   (`synchronize`) to GitHub's normalizer, and take the `reviewed` act from the app (Code Reviewer in Teammates), listed by the workstream's follow only; fill
   `taskSettled` to end a failed or cancelled task's workstreams not done. Keep `awaitPullRequests`,
   the task's follow and `replies` as they are. Set `maxRounds` under the steer limit.
 - **FIX-3310** · Steps 1 to 4 of the teardown plan. `workstreamOpenedEntry` goes.
 - **FIX-3311** · The open question stays its own: is `askSession` between teammates right in a
-  workgroup session, or always a task? FIX-3300's shared conversations make a scoped reply possible.
+  workgroup session, or always a task? FIX-3300's message boards make a scoped reply possible.
 - **FIX-3312** · Put the choice to the owner in the six-part shape, then carry it out.
 - **FIX-3316** · The goal check runs in Teammates against a scratch repository; it needs a host
   that receives GitHub's events.

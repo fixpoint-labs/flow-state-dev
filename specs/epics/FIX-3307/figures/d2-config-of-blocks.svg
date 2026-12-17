@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2, where do a workstream&#x27;s phases live? Chosen: a session running config of blocks. Instead of: phases on the task board, as FIX-2092 and POC D had them. It comes down to task board changes: none for the chosen shape, where POC B-declared passed every check, against four changes to schema, claim and completion. A phase&#x27;s work is any block, not a step filed as a task. The price: one session per workstream. Locks in: the task board stays as it is. Flips if later-phase work must queue on a board ahead of time."
+<svg viewBox="0 0 940 418" role="img" aria-label="D2, where do a workstream&#x27;s phases live? Chosen: a session running config of blocks. Instead of: phases on the task board, as FIX-2092 and POC D had them. It comes down to task board changes: none for the chosen shape, where POC B-declared passed every check, against four changes to schema, claim and completion. A phase&#x27;s work is any block, not a step filed as a task. The price: one session per workstream. Locks in: the task board stays as it is. Flips if later-phase work must queue on a task board ahead of time."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -76,7 +76,7 @@
     <text class="t-s" x="248" y="243">a sequencer, a generator, a hook</text>
     <text class="mark minus" x="592" y="226">−</text>
     <text class="t-b" x="612" y="225">Steps filed as tasks</text>
-    <text class="t-s" x="612" y="243">each step one task on the board</text>
+    <text class="t-s" x="612" y="243">each step one task on the task board</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
@@ -99,6 +99,6 @@
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
     <text class="t-b" x="494" y="369">Later-phase work must queue ahead</text>
-    <text class="t-s" x="494" y="387">on a board, from day one</text>
+    <text class="t-s" x="494" y="387">on a task board, from day one</text>
   </g>
 </svg>
