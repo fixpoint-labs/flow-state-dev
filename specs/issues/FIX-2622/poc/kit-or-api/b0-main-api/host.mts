@@ -8,7 +8,7 @@
  *   has `sendMessage` and one conversation where messages land. Memory is
  *   composed in through `uses` (read) and `afterAnswer` (record each turn).
  *   A history summary keeps what was said before the history window: its
- *   capability goes in `uses` and its fold runs as `beforeAnswer`, so a turn
+ *   mixin goes in `uses` and its fold runs as `beforeAnswer`, so a turn
  *   is summarized before it leaves the window the worker reads word for word.
  *   The flow's tool catalog holds web search and fetch, and `uses` adds
  *   reading the working folder's source; each worker's `tools:` line picks its
@@ -58,7 +58,7 @@ import {
   harnessDrainBudgetMs,
   harnessReadiness,
   harnessReadinessAction,
-  harnessReadinessCapability,
+  harnessReadinessMixin,
   scriptedHarness,
   resolveOwnership,
   type HarnessReadinessRead,
@@ -70,7 +70,7 @@ import { utility } from "@flow-state-dev/core";
 import { fetch, search } from "@flow-state-dev/tools";
 import {
   AGENT_FLOW,
-  consultSessionsCapability,
+  consultSessionsMixin,
   createWorkerInstallation,
   defineAgentWorkerFlow,
   hireWorkforce,
@@ -357,12 +357,12 @@ export async function openTeammates(options: TeammatesOptions) {
               fetch: fetch(),
             },
             uses: [
-              mem.capability.presets({ recall: false, connect: false, semantic: true, episodic: true }),
-              earlier.capability,
+              mem.mixin.presets({ recall: false, connect: false, semantic: true, episodic: true }),
+              earlier.mixin,
               // Offered to a worker whose file picks `consultSessions: [consult]` (Lead).
-              consultSessionsCapability(installation),
+              consultSessionsMixin(installation),
               // Which harnesses can run here, so a coding task is filed only on a ready one.
-              harnessReadinessCapability(readiness),
+              harnessReadinessMixin(readiness),
             ],
             beforeAnswer: earlier.fold,
             afterAnswer: mem.captureFromItems,

@@ -58,9 +58,9 @@ The host, and one pane:
 ```diff
   createFlowState({                                                          // FIX-2627's kit host
     kits: [
--     workforce({ agent: { model: o.model, afterAnswer: titler(), uses: [projectSourceCapability({ workspace })] }, coordinator: { … } }),
+-     workforce({ agent: { model: o.model, afterAnswer: titler(), uses: [projectSourceMixin({ workspace })] }, coordinator: { … } }),
 -     harnesses({ workspace: { …, source: projectWorkspace() }, coder: { needsProject: true, … } }),
-+     workforce({ model: o.model, sessionFields: { repository }, agent: { uses: [sourceReadCapability({ workspace })] } }),
++     workforce({ model: o.model, sessionFields: { repository }, agent: { uses: [sourceReadMixin({ workspace })] } }),
 +     harnesses({ workspace: { root: join(o.data, "runs"), source: repositoryOfRun, setup: o.setup } }),
       claudeCode(),
 +     claudeCodeStyle({ utilityModel: o.utilityModel, answerAgain: o.answerAgain }),
@@ -140,7 +140,7 @@ A screen reads; a run finds its repository from the session that opened it or fi
 
 | Issue | Must |
 |---|---|
-| **FIX-2627** | **Moves the lab's host onto kits, and the lab's own files out of `workforce/flows/`** in the PR that turns on workforce's claim pass, unchanged, into the lab's `flows:` · the harness kit's `workspace` takes an app `source`, and the coding worker flow needs no workforce project (`needsProject`, `projectChecks`, `projectWorkspaceCapability` are config, not built in) · `sourceReadCapability`, for a non-coding worker that asks the host's source with no project resources (today's `projectSourceCapability`'s job) · an app's server-written session field on the agent and coordinator flows, through workforce's `sessionFields` option · the views this lab reads: worker sessions, turns, the coding board (with the harness before a run reports, the 42 lines), a run's work, readiness |
+| **FIX-2627** | **Moves the lab's host onto kits, and the lab's own files out of `workforce/flows/`** in the PR that turns on workforce's claim pass, unchanged, into the lab's `flows:` · the harness kit's `workspace` takes an app `source`, and the coding worker flow needs no workforce project (`needsProject`, `projectChecks`, `projectWorkspaceMixin` are config, not built in) · `sourceReadMixin`, for a non-coding worker that asks the host's source with no project resources (today's `projectSourceMixin`'s job) · an app's server-written session field on the agent and coordinator flows, through workforce's `sessionFields` option · the views this lab reads: worker sessions, turns, the coding board (with the harness before a run reports, the 42 lines), a run's work, readiness |
 | **FIX-2594 / FIX-2592** | Own the word in the UI, Settings and the dialog. Which issue moves the storage is [Q1](DECISIONS.md#q1) |
 | **FIX-2593** | The host's list is the one list of registered repositories (worktrees); an unlisted `file://` repository runs in a clone if the host's `checkRepository` finds it usable, and is refused at run start otherwise ([amended 2026-11-15](DECISIONS.md#how-it-got-here)) |
 | **FIX-2629** | Leg a reads this issue's inventory script and `works-in-its-repository`. This issue owns that one inventory, including FIX-2629 D1's two content rules and the app-types list |

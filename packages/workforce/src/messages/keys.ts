@@ -12,7 +12,7 @@ export const SEND_MESSAGE_TOOL = "sendMessage";
 
 // FIX-2271.
 /**
- * The mark on the capability that offers {@link SEND_MESSAGE_TOOL}, read by
+ * The mark on the mixin that offers {@link SEND_MESSAGE_TOOL}, read by
  * the hire. A registered symbol, so two installed copies of this
  * package read each other's mark.
  */

@@ -20,7 +20,7 @@ import {
   defineSessionBoard,
   defineWorkstreamBlocks,
   projectWorkspace,
-  projectWorkspaceCapability,
+  projectWorkspaceMixin,
   workerConfigSchema,
   workstreamOpenedEntry
 } from "../src/index";
@@ -49,7 +49,7 @@ const askSource = handler({
   name: "ask-source",
   inputSchema: z.object({ provision: z.string().optional(), runAs: z.string().optional() }),
   outputSchema: z.unknown(),
-  uses: [projectWorkspaceCapability],
+  uses: [projectWorkspaceMixin],
   execute: async (input, ctx) => {
     const asked =
       input.runAs === undefined
@@ -239,7 +239,7 @@ describe("projectWorkspace for a task filed from a workstream session", () => {
     const turn = handler({
       name: "taker-turn",
       inputSchema: doorInput,
-      uses: [projectWorkspaceCapability],
+      uses: [projectWorkspaceMixin],
       resources: { ...installation.resources },
       execute: async (_input, ctx) => {
         await installation.resolveWorker(ctx, "taker");

@@ -37,7 +37,7 @@ const draftReply = generator({
   prompt: "You answer customer support messages. Be brief and specific.",
   inputSchema: z.string(),
   user: (input) => input,
-  uses: [mem.capability],
+  uses: [mem.mixin],
 });
 
 export default defineFlow({
@@ -47,7 +47,7 @@ export default defineFlow({
 });
 ```
 
-`working: true` takes every default for a tier. `draftReply` installs the memory with `uses: [mem.capability]`.
+`working: true` takes every default for a tier. `draftReply` installs the memory with `uses: [mem.mixin]`.
 
 ## Quick answers
 
@@ -68,12 +68,12 @@ export default defineFlow({
 
 | Entry | Returns | Writes memory |
 |---|---|---|
-| `createMemoryCapability(options)` | A capability plus `sessionResources`, `userResources`, `tiers`, `recallToolBlock`, and `connectToolBlock` when relations is on | Only through the `ctx.cap` helpers (for example `workingMemory.add`, `episodicMemory.encode`, `semanticMemory.addFact`). It has no capture, consolidation, prune or janitor pipeline. |
-| `system(config)` | A `MemorySystem`: everything above as `mem.capability`, plus capture, consolidation, prune, the janitor and digest regeneration | Yes |
+| `createMemoryMixin(options)` | A mixin plus `sessionResources`, `userResources`, `tiers`, `recallToolBlock`, and `connectToolBlock` when relations is on | Only through the `ctx.fns` helpers (for example `workingMemory.add`, `episodicMemory.encode`, `semanticMemory.addFact`). It has no capture, consolidation, prune or janitor pipeline. |
+| `system(config)` | A `MemorySystem`: everything above as `mem.mixin`, plus capture, consolidation, prune, the janitor and digest regeneration | Yes |
 
-`system()` builds `createMemoryCapability` itself, so `mem.capability` is the object the factory returns.
+`system()` builds `createMemoryMixin` itself, so `mem.mixin` is the object the factory returns.
 
-### `createMemoryCapability` options
+### `createMemoryMixin` options
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -103,7 +103,7 @@ Both entry points check tier dependencies when they are built.
 |---|---|
 | `semantic` without `episodic` | `Semantic memory requires episodic memory to be configured` |
 | `digest` without `semantic` | `Digest requires semantic memory to be configured` |
-| `model` null or an empty array | `createMemoryCapability requires a \`model\` for the recall tool` |
+| `model` null or an empty array | `createMemoryMixin requires a \`model\` for the recall tool` |
 
 `working` alone is allowed.
 
@@ -111,7 +111,7 @@ Both entry points check tier dependencies when they are built.
 
 | Member | Present when | What it is |
 |---|---|---|
-| `capability` | always | The composed capability, for `uses`. |
+| `mixin` | always | The composed mixin, for `uses`. |
 | `capture` | always | Sequencer: observe, reflect, tick, plus consolidate and prune as side chains when `semantic` is set. It reads the session's unread `message` items. A string input is used only when there are none. |
 | `captureFromItems` | always | `capture`, reading its input from session items: the last user message, up to 3 earlier user messages as context, and the assistant reply. A message with no text is left out, and assistant text past 500 characters is cut and ends ` [truncated]`. Run it after the generator with `.sideChain()`. |
 | `consolidate`, `prune` | `semantic` set | Standalone sequencers. |
@@ -122,7 +122,7 @@ Both entry points check tier dependencies when they are built.
 | `working`, `episodic`, `semantic`, `digest` | per tier | `{ resource, helpers }`. |
 | `sessionResources` | always | `workingMemory`, `memorySystem`, and `janitor` when the janitor exists. |
 | `userResources` | per tier | `episodicMemory`, `semanticMemory`, `digestMemory`. |
-| `workingMemoryCapability`, `episodicMemoryCapability`, `semanticMemoryCapability`, `digestMemoryCapability` | per tier | The per-tier capabilities. |
+| `workingMemoryMixin`, `episodicMemoryMixin`, `semanticMemoryMixin`, `digestMemoryMixin` | per tier | The per-tier mixins. |
 | `tool.recall()`, `tool.connect()` | always, and with relations only | The tool blocks. |
 
 When `hygiene` is set explicitly, `schedule` is not `'manual'`, and neither `semantic` nor `episodic` is set, `system()` logs `[memory] hygiene is enabled but neither semantic nor episodic memory is configured — janitor will no-op.`
@@ -206,19 +206,19 @@ The digest's isolation follows its sources:
 | omitted, with a scope that differs from the semantic tier's | any | isolated |
 | otherwise | | follows the flow |
 
-Setting up tiers by hand skips this rule. Pass `flowIsolation: true` to `createDigestMemoryResource` or `createDigestMemoryCapability` whenever either source is isolated.
+Setting up tiers by hand skips this rule. Pass `flowIsolation: true` to `createDigestMemoryResource` or `createDigestMemoryMixin` whenever either source is isolated.
 
 | Factory | Signature |
 |---|---|
 | `createEpisodicMemoryResource` | `(scope, options?)` |
 | `createDigestMemoryResource` | `(scope, options?)` |
 | `createSemanticMemoryResource` | `(scope, relations?, options?)` |
-| `createEpisodicMemoryCapability` | `(config?)`: `scope`, `maxEpisodes` (default `200`), `flowIsolation` |
-| `createSemanticMemoryCapability` | `(config?)`: `scope`, `edges?`, `flowIsolation` |
-| `createDigestMemoryCapability` | `(config?)`: `scope`, `flowIsolation` |
-| `createWorkingMemoryCapability` | `(config?)`: the working helper config |
+| `createEpisodicMemoryMixin` | `(config?)`: `scope`, `maxEpisodes` (default `200`), `flowIsolation` |
+| `createSemanticMemoryMixin` | `(config?)`: `scope`, `edges?`, `flowIsolation` |
+| `createDigestMemoryMixin` | `(config?)`: `scope`, `flowIsolation` |
+| `createWorkingMemoryMixin` | `(config?)`: the working helper config |
 
-`options` is `{ flowIsolation?: boolean }`. The default instances are `workingMemoryCapability`, `episodicMemoryCapability`, `semanticMemoryCapability` and `digestMemoryCapability`.
+`options` is `{ flowIsolation?: boolean }`. The default instances are `workingMemoryMixin`, `episodicMemoryMixin`, `semanticMemoryMixin` and `digestMemoryMixin`.
 
 ## Hygiene
 
@@ -251,7 +251,7 @@ Effective confidence is `confidence * 0.5 ^ (elapsedDays / halfLife)`. It is com
 
 | Reader | Uses effective confidence |
 |---|---|
-| `mem.recall()` and `ctx.cap.memory.recall()` | Yes, with the configured `halfLife`. Raw confidence when `confidenceDecay` is off or `hygiene` is `false`. |
+| `mem.recall()` and `ctx.fns.memory.recall()` | Yes, with the configured `halfLife`. Raw confidence when `confidenceDecay` is off or `hygiene` is `false`. |
 | The janitor's cull | Yes |
 | The built-in `llm-filter` recall tool | No. Every semantic fact is a candidate and the model sees raw `confidence`. |
 | `intrinsicSemanticScore(fact, now?, halfLife?)` | Yes, with a default half-life of `180`. The built-in strategy does not call it. It is exported for custom strategies. |
@@ -302,7 +302,7 @@ Read it in DevTool or the resource registry. The janitor in the consolidation ch
 
 ### Installing it
 
-`recall` is a preset on `mem.capability` and on the capability from `createMemoryCapability`, on by default. `recall: false` turns it off. It installs the `memory/recall` tool and a sentence in the `<memory>` context block telling the model to call `memory_recall` before saying it does not know. The tool searches the episodic and semantic tiers that are configured. A generator that declares its own `tools:` list gets only that list, so name the tool in it: `tools: [lookupOrder, mem.tool.recall()]`.
+`recall` is a preset on `mem.mixin` and on the mixin from `createMemoryMixin`, on by default. `recall: false` turns it off. It installs the `memory/recall` tool and a sentence in the `<memory>` context block telling the model to call `memory_recall` before saying it does not know. The tool searches the episodic and semantic tiers that are configured. A generator that declares its own `tools:` list gets only that list, so name the tool in it: `tools: [lookupOrder, mem.tool.recall()]`.
 
 With only `working` configured, the tool installs but reads only semantic facts and episodes, never working memory, so every call returns `No memories matched "<query>".` Turn `recall` off for a working-only setup.
 
@@ -329,7 +329,7 @@ The model reads a summary string, not the envelope: `- <content>` per result, wi
 
 ### Tool configuration
 
-`tool` on `system()` and `createMemoryCapability` is a `MemoryToolConfig`.
+`tool` on `system()` and `createMemoryMixin` is a `MemoryToolConfig`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -385,9 +385,9 @@ Installed by the `connect` preset, which is on only when relations is on, and as
 
 It returns the recall envelope with `strategy: 'graph'`, each edge a result with metadata `{ from, to, relationType, confidence }`. Entities are lowercased and trimmed. An unreachable pair returns empty results. With relations off it returns `{ error: 'The relations graph is not enabled for this memory. Enable the relations tier to use connect.', query, strategy }`.
 
-## Presets and capabilities
+## Presets and mixins
 
-Presets on the composed capability. `MEMORY_CAPABILITY_PRESETS` exports `digest`, `working`, `semantic`, `episodic` and `recall`; `connect` is a sixth preset that is not in it.
+Presets on the composed mixin. `MEMORY_MIXIN_PRESETS` exports `digest`, `working`, `semantic`, `episodic` and `recall`; `connect` is a sixth preset that is not in it.
 
 | Preset | Default | What it does |
 |---|---|---|
@@ -398,13 +398,13 @@ Presets on the composed capability. `MEMORY_CAPABILITY_PRESETS` exports `digest`
 | `episodic` | off | Adds `<memory><episodic>`: the 5 most recent episodes by `occurredAtTurn`, as `- (category, turn n) content`. Empty without the tier. |
 | `connect` | on with relations | Installs `memory/connect`. A no-op without relations. |
 
-Switch them with `mem.capability.with({ recall: false })`. Presets change only what one block's prompt and tools contain (see [Capabilities](./capabilities.md)). The capture pipeline runs for every configured tier whatever the presets say, and the `ctx.cap` helpers and resources are installed regardless.
+Switch them with `mem.mixin.with({ recall: false })`. Presets change only what one block's prompt and tools contain (see [Mixins](./mixins.md)). The capture pipeline runs for every configured tier whatever the presets say, and the `ctx.fns` helpers and resources are installed regardless.
 
 For another `topN` or `limit`, call `createMemoryContextFormatter({ digest?, working?, semantic?: boolean | { topN? }, episodic?: boolean | { limit? } })` and register the result under `context: { memory: ... }`. It returns `undefined` when every section is empty, so no `<memory>` block is rendered. `DEFAULT_SEMANTIC_TOP_N` (`10`) and `DEFAULT_EPISODIC_LIMIT` (`5`) are exported, with `createDigestEntry`, `createWorkingEntry`, `createSemanticEntry` and `createEpisodicEntry`.
 
-`workingMemoryCapability` has no presets: every block that uses it gets the working section and helpers. With `workingMemoryCapture` it is the working-only setup without `system()`.
+`workingMemoryMixin` has no presets: every block that uses it gets the working section and helpers. With `workingMemoryCapture` it is the working-only setup without `system()`.
 
-| Capability name on `ctx.cap` | Helpers |
+| Mixin name on `ctx.fns` | Helpers |
 |---|---|
 | `memory` | `recall(cue?)`, `connections(entity, opts?)`, `relate(from, to, opts?)`, `egoGraph(entity, opts?)` |
 | `workingMemory` | `add`, `evict`, `pin`, `unpin`, `refresh`, `tick`, `items`, `format` |
@@ -438,7 +438,7 @@ A stored edge has `id`, `from`, `to`, `type`, `confidence` (default `1`), `valid
 
 Each reinforce leaves a superseded record behind, and superseded records count toward `maxEdges`.
 
-Handlers read the graph through `ctx.cap.memory`. Each helper returns an empty result when relations is off, and entities are trimmed and lowercased.
+Handlers read the graph through `ctx.fns.memory`. Each helper returns an empty result when relations is off, and entities are trimmed and lowercased.
 
 | Helper | Returns |
 |---|---|
@@ -479,9 +479,9 @@ Every part is a resource declared by the package and registered by the app, as `
 
 | Part | Scope | Written by | Seen by | How many |
 |---|---|---|---|---|
-| `workingMemory` (`entries`, `currentTurn`) | session | The capture pipeline and the working helpers, and the app through `ctx.cap.workingMemory` | Server blocks. The model, through `<memory><working>`. | One per session. Up to `capacity` entries, more only when all are pinned. |
+| `workingMemory` (`entries`, `currentTurn`) | session | The capture pipeline and the working helpers, and the app through `ctx.fns.workingMemory` | Server blocks. The model, through `<memory><working>`. | One per session. Up to `capacity` entries, more only when all are pinned. |
 | `memorySystem` (`lastProcessedIndex`, `readMessages`, `episodicWritesSinceLastConsolidation`, `evictedPersistentSinceLastConsolidation`, `lastConsolidationTurn`) | session | The capture pipeline's bookkeeping | Server blocks only | One per session. Always in `sessionResources`. |
 | `janitor` | session | The janitor | Server blocks, DevTool, the resource registry | One per session, overwritten each run. |
 | `episodicMemory` (`episodes`, `totalEncoded`) | `user` (default) or `org` | Capture writes. Consolidation marks `consolidated`. The janitor deletes persistent episodes and flags permanent ones. | Server blocks. The model, through `<memory><episodic>` (off by default) and the recall tool. | One per user or org, shared by that user's sessions. Per flow with `flowIsolation`. Up to `maxEpisodes`. |
-| `semanticMemory` (`facts`, `totalExtracted`, `totalConsolidations`, and `edges` with relations) | `user` (default) or `org` | Consolidation and prune. The janitor culls. At capture, a persistent or permanent observation in any category except `event` and `task` also becomes a fact straight away, without waiting for consolidation. The `ctx.cap.semanticMemory` helpers. | As above, plus `<memory><semantic>` (off by default) and the connect tool | One per user or org. The fact count has no cap. Prune acts at `pruneThreshold`, and the janitor culls by decay. |
+| `semanticMemory` (`facts`, `totalExtracted`, `totalConsolidations`, and `edges` with relations) | `user` (default) or `org` | Consolidation and prune. The janitor culls. At capture, a persistent or permanent observation in any category except `event` and `task` also becomes a fact straight away, without waiting for consolidation. The `ctx.fns.semanticMemory` helpers. | As above, plus `<memory><semantic>` (off by default) and the connect tool | One per user or org. The fact count has no cap. Prune acts at `pruneThreshold`, and the janitor culls by decay. |
 | `digestMemory` (`digest`, `totalGenerated`) | the semantic tier's scope | Digest regeneration | `<memory><digest>` (on by default) | One per user or org. Each regeneration replaces it. |

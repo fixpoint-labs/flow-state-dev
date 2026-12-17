@@ -1,6 +1,6 @@
 /**
  * Smoke tests for the kitchen-sink app's MCP env shorthand. Exhaustive logic
- * tests for the manager, capability, and filter live in @flow-state-dev/tools/mcp.
+ * tests for the manager, mixin, and filter live in @flow-state-dev/tools/mcp.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
@@ -25,14 +25,14 @@ describe("kitchen-sink mcp shorthand", () => {
 
   it("exports null when LINEAR_MCP_API_KEY is unset", async () => {
     const mod = await import("../lib/mcp");
-    expect(mod.mcpCapability).toBeNull();
+    expect(mod.mcpMixin).toBeNull();
   });
 
-  it("exports a named capability when LINEAR_MCP_API_KEY is set", async () => {
+  it("exports a named mixin when LINEAR_MCP_API_KEY is set", async () => {
     setEnv("LINEAR_MCP_API_KEY", "test-key");
     vi.resetModules();
     const mod = await import("../lib/mcp");
-    expect(mod.mcpCapability).not.toBeNull();
-    expect((mod.mcpCapability as any).name).toBe("mcp");
+    expect(mod.mcpMixin).not.toBeNull();
+    expect((mod.mcpMixin as any).name).toBe("mcp");
   });
 });

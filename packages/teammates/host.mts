@@ -72,7 +72,7 @@ export interface TeammatesOptions {
   kits?: readonly KitInstance[];
   /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
   folders?: FolderSources;
-  /** The sidebar's built-in tabs. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.tabs, key)` withholds one. */
+  /** The default sidebar's built-in sections. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.sections, key)` withholds one. */
   sidebar?: KitInstance;
   /** Where the UI slots' fills are built at start, emptied first. Default `ui-fills` beside `runsRoot`. */
   uiFillsDir?: string;
@@ -106,7 +106,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const folders: FolderSources = options.folders ?? { scopes: [] };
   const team = await openBuiltInTeam(tree, folders);
   // Who each worker hands work to, and who picks the reviewers' tool: the built-in team's alone, since no other worker may declare either.
-  const declared = team.roster.workers.map((w) => [w.id, w.declared.delegates, w.declared.capabilities] as const);
+  const declared = team.roster.workers.map((w) => [w.id, w.declared.delegates, w.declared.mixins] as const);
   const delegates = Object.fromEntries(declared.filter(([, d]) => d === "all" || Array.isArray(d)).map(([id, d]) => [id, d])) as Record<string, "all" | string[]>;
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   const agents = codingAgents(options.agentGitHub);
@@ -137,7 +137,7 @@ export async function openTeammates(options: TeammatesOptions) {
         retiredSettings: ["harness"],
         model: options.model,
         catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
-        uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },

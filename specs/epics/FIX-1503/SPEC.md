@@ -11,7 +11,7 @@ identity axis beside Done [FIX-1442](https://linear.app/fixpoint-labs/issue/FIX-
 |---|---|---|
 | **exposes a host to the network** | Anyone who can reach `/api/flows` is whoever they typed in the body | Every route except mint requires a verified principal |
 | **already has login** | Writes a custom resolver or ships open | Exchanges the host session for a short Bearer and keeps its login |
-| **lists flows or capabilities from a browser** | Those two reads answer with no credential | The same reads require a token; kinds stay a host-wide registry |
+| **lists flows or mixins from a browser** | Those two reads answer with no credential | The same reads require a token; kinds stay a host-wide registry |
 | **runs kitchen-sink, Devtool, or a Lab** | Sends `userId` in JSON and it works | Mints, or names the local-dev escape; CyberForce proves the real path |
 
 **Why now.** Organization identity is already principal-owned ([FIX-1442](https://linear.app/fixpoint-labs/issue/FIX-1442)).
@@ -33,7 +33,7 @@ A dated snapshot of the reviewed scope. Live state is Linear and the implementat
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| FIX-XXX · mint + verified default + close exemptions | The mint route, the default flip, `list_flows` and `capabilities` gated, the named local-dev escape | The substance. Without it consumers have nothing to call and the two open reads stay open | **No child — named gap.** Engine-side; small relative to cutover |
+| FIX-XXX · mint + verified default + close exemptions | The mint route, the default flip, `list_flows` and `mixins` gated, the named local-dev escape | The substance. Without it consumers have nothing to call and the two open reads stay open | **No child — named gap.** Engine-side; small relative to cutover |
 | FIX-XXX · consumer + test cutover | Kitchen-sink, Devtool, docs examples, MCP / scheduled / voice / BullMQ, HTTP `goals/` and labs, integration-tests' HTTP faces | The expensive part. A default flip with no callers is a red repo, not a posture | **No child — named gap.** Sequences around these, not a one-line flip |
 | FIX-XXX · CyberForce proof · **required** | The pentest Lab reaches `/api/flows` with a minted token and is refused without one | Framework-green is not the finish line the programme named | **No child — named gap.** Waits on both above |
 | [FIX-906](https://linear.app/fixpoint-labs/issue/FIX-906) · thin leftover | Principal on session/resource/read routes + Next vs `fsdev serve` parity, including `transcribe` | Default-posture is absorbed here; leftover must not become a second gate-the-surface epic | **Backlog** · already parented. Not a competing programme |
@@ -77,7 +77,7 @@ is done input. [FIX-1486](https://linear.app/fixpoint-labs/issue/FIX-1486) and
 
 1. **[D1](DECISIONS.md#d1) · Three new issues and the leftover, sequenced around callers.**
    If wrong: a one-line default flip that paints the repo red, or a mega-issue nobody can review.
-2. **[D2](DECISIONS.md#d2) · `list_flows` and `capabilities` become authenticated-global, not kinds-per-principal.**
+2. **[D2](DECISIONS.md#d2) · `list_flows` and `mixins` become authenticated-global, not kinds-per-principal.**
    If wrong: a third inventory of truth beside [FIX-1486](https://linear.app/fixpoint-labs/issue/FIX-1486), or a gated route that still leaks to the internet.
 3. **[D3](DECISIONS.md#d3) · Fifteen-minute JWT; host-asserted `sub` and `org`; reuse today's HS256 verify.**
    If wrong: tokens that live as long as a session, or a second auth algorithm the verifiers do not speak.

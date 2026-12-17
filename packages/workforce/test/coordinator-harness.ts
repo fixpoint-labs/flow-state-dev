@@ -186,7 +186,7 @@ export type HostOptions = {
   standard?: WorkerManifest[];
   /** The judgment turn's scripted model. Omitted, a judgment turn has no script and fails. */
   judgment?: MockGeneratorInstance;
-  /** The options the judgment turn is built with: the agent worker flow's catalog and capabilities. */
+  /** The options the judgment turn is built with: the agent worker flow's catalog and mixins. */
   agent?: CoordinatorFlowOptions["agent"];
   /** How long a round waits for its answers. */
   roundDeadlineMs?: number;

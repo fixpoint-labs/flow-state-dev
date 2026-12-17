@@ -3,7 +3,7 @@
  * Consulting a conversation: a worker answers a read-only question
  * from another of its user's conversations, without waking it.
  *
- * `consultSessionsCapability(installation)` puts `consultSessionHistory` on a
+ * `consultSessionsMixin(installation)` puts `consultSessionHistory` on a
  * worker's turns: core's `utility.consultSessionHistoryTool`, which reads the
  * conversation's finished turns through the engine's session read (the user's
  * own sessions only) and answers on a cheaper model. Nothing lands in that
@@ -20,11 +20,11 @@
  * Its one preset, `consult`, is off until a worker's own file names it:
  *
  * ```yaml
- * capabilities:
+ * mixins:
  *   consultSessions: [consult]
  * ```
  */
-import { defineCapability, utility, type GeneratorConfig } from "@flow-state-dev/core";
+import { defineMixin, utility, type GeneratorConfig } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { conversationLedgerResources } from "../conversation-board/ledger";
@@ -35,8 +35,8 @@ import { messageHearingOf } from "./received-mark";
 import { conversationAddress } from "./send-message";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
-/** The capability's name, as a worker file names it. */
-export const CONSULT_SESSIONS_CAPABILITY = "consultSessions";
+/** The mixin's name, as a worker file names it. */
+export const CONSULT_SESSIONS_MIXIN = "consultSessions";
 /** The tool's name, as the model calls it. */
 export const CONSULT_SESSION_HISTORY_TOOL = "consultSessionHistory";
 
@@ -63,7 +63,7 @@ const DESCRIPTION =
   "smaller model and returns a reading as of a time, not that worker's reply. The worker is not told, runs nothing " +
   `and doesn't change, so this only finds what was already said there. To have a worker act, decide, or learn something, use ${SEND_MESSAGE_TOOL}.`;
 
-/** Options for {@link consultSessionsCapability}. */
+/** Options for {@link consultSessionsMixin}. */
 export type ConsultSessionsOptions = {
   /** The model the answer runs on. Default `intent/utility`: the app's `models.intents.utility`. */
   model?: GeneratorConfig["model"];
@@ -102,15 +102,15 @@ async function resolveOf(
 }
 
 /**
- * The capability: `consultSessionHistory` on the turns of a worker whose own
+ * The mixin: `consultSessionHistory` on the turns of a worker whose own
  * file names `consultSessions: [consult]`.
  *
  * @example
- *   defineAgentWorkerFlow({ installation, model, uses: [consultSessionsCapability(installation)] });
+ *   defineAgentWorkerFlow({ installation, model, uses: [consultSessionsMixin(installation)] });
  *   // and the app says what "cheaper" is, once:
  *   createFlowState({ flows, stores, models: { default: model, intents: { utility: ["openai/gpt-6-luna"] } } });
  */
-export function consultSessionsCapability(installation: WorkerInstallation, options: ConsultSessionsOptions = {}) {
+export function consultSessionsMixin(installation: WorkerInstallation, options: ConsultSessionsOptions = {}) {
   const tool = utility.consultSessionHistoryTool({
     name: CONSULT_SESSION_HISTORY_TOOL,
     description: DESCRIPTION,
@@ -121,8 +121,8 @@ export function consultSessionsCapability(installation: WorkerInstallation, opti
       resolve: (input: z.infer<typeof consultSessionHistoryInputSchema>, ctx) => resolveOf(ctx, installation, input.of)
     }
   });
-  return defineCapability({
-    name: CONSULT_SESSIONS_CAPABILITY,
+  return defineMixin({
+    name: CONSULT_SESSIONS_MIXIN,
     // `{ task }` finds its row in the conversation ledger.
     resources: { ...installation.resources, ...conversationLedgerResources },
     presets: {

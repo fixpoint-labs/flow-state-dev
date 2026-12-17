@@ -174,7 +174,7 @@ const proxy = createProxy({
   ...(mode === "dev" ? { changed: lifecycle.changed, restartable: lifecycle.restartable, restart: lifecycle.restart } : {}),
 });
 proxy.on("error", (error) => {
-  const hint = error.code === "EACCES" ? ` Port ${port} needs root here; run with PORT=8080, or grant node the bind capability.` : "";
+  const hint = error.code === "EACCES" ? ` Port ${port} needs root here; run with PORT=8080, or grant node the bind mixin.` : "";
   process.stderr.write(`[super-app] can't listen on ${host}:${port}: ${error.message}.${hint}\n`);
   stopAll();
   process.exitCode = 1;

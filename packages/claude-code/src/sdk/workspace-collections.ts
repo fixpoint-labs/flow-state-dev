@@ -52,7 +52,7 @@ export const claudeCodeWorkspaceOutcomesCollection = defineResourceCollection({
 });
 
 /**
- * The resource map the capability declares, widened for the reason
+ * The resource map the mixin declares, widened for the reason
  * `claudeCodeWorkRecorderResources` is.
  */
 export const claudeCodeWorkspaceResources: Record<string, DeclaredResourceEntry> = {

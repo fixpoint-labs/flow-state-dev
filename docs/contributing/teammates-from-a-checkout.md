@@ -351,7 +351,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 - **Teammates** you hire from the page are rows of your own roster, written through the workforce
   kit's roster flow; nothing restarts.
 - **Hiring from the conversation:** Lead holds workforce's `hire` and `fire` tools (the `hireWorkers`
-  capability), so you can ask it for a teammate or to let one go. They are the roster's own hire and
+  mixin), so you can ask it for a teammate or to let one go. They are the roster's own hire and
   fire, the same as the page's. A hire you ask for lands at once; a fire waits for your Approve in
   Inbox. Only your own message can start either. A hire's
   model must be one of `TEAMMATES_MODELS` with a key or gateway set, on the page's form too; a taken
@@ -366,7 +366,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   its default until it is first saved. A coding run follows its pull request through the list's
   follow, which hears a listed bot or a listed person who can push, and nobody else; the GitHub
   service trusts no bot of its own. The list's only writer is its `setGitHubReviewers` tool, which
-  Lead alone picks, through the `githubReviewers` capability rather than a `tools:` line, so it
+  Lead alone picks, through the `githubReviewers` mixin rather than a `tools:` line, so it
   keeps every tool it had. No HTTP action writes the list.
 - Every request is the lab's own user in the lab's own org, never a user the request names: the
   operator-only GitHub token is gated on it. `openTeammates`'s `user` option, which names the user

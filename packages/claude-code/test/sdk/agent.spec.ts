@@ -10,7 +10,7 @@ import { normalizeResourcePath } from "@flow-state-dev/core/types";
 import { isWindowsReservedName } from "@flow-state-dev/core/helpers";
 import { CLAUDE_CODE_PASS } from "../../src/sdk/env-pass";
 import { harnessEnv, harnessRunNamespace } from "@flow-state-dev/core/harness";
-import { defineCapability, handler, isAbortLike, sequencer } from "@flow-state-dev/core";
+import { defineMixin, handler, isAbortLike, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
   abortExitGrace,
@@ -283,30 +283,30 @@ describe("claudeCodeAgent", () => {
     expect(seen).toEqual(["test-session"]);
   });
 
-  it("installs the capabilities it is handed on the block itself", async () => {
-    // Without this slot a caller who wants the agent to carry a capability has
-    // to abandon the factory and hand-roll the block. The capability carries
+  it("installs the mixins it is handed on the block itself", async () => {
+    // Without this slot a caller who wants the agent to carry a mixin has
+    // to abandon the factory and hand-roll the block. The mixin carries
     // session state rather than tools, because the agent is a handler and
     // tools are a generator-only slot.
-    const cap = defineCapability({
+    const mixin = defineMixin({
       name: "agent-uses-probe",
       sessionStateSchema: z.object({
         probe: z.string().nullable().default(null),
       }),
     });
-    const block = claudeCodeAgent({ uses: [cap] }) as unknown as {
-      config: { uses?: unknown[]; __resolvedCapabilities?: unknown[] };
+    const block = claudeCodeAgent({ uses: [mixin] }) as unknown as {
+      config: { uses?: unknown[]; __resolvedMixins?: unknown[] };
     };
 
-    expect(block.config.uses).toEqual([cap]);
+    expect(block.config.uses).toEqual([mixin]);
     // Stored is not the same as installed: assert it was actually resolved,
-    // which is what a capability has to be to do anything.
-    expect(block.config.__resolvedCapabilities).toHaveLength(1);
+    // which is what a mixin has to be to do anything.
+    expect(block.config.__resolvedMixins).toHaveLength(1);
   });
 
-  it("declares no capabilities when handed none", async () => {
+  it("declares no mixins when handed none", async () => {
     // BP-035's off state. Absent must stay absent rather than becoming an
-    // empty array — a block that declares an empty capability set is not the
+    // empty array — a block that declares an empty mixin set is not the
     // same shape as one that declares none.
     const block = claudeCodeAgent({}) as unknown as {
       config: Record<string, unknown>;

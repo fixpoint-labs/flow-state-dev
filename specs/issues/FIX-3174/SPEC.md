@@ -14,7 +14,7 @@ first draft shipped them as kits.
 | **Not read** | Subagents (`.claude/agents/`) | They name Claude Code's tools; a later issue adds a tool mapping ([D2](DECISIONS.md#d2)) |
 | **Not read** | Hooks | They run shell commands; a hook mapping is a plugin `hooks/` design of its own |
 | **Not read** | Settings (`settings.json`, `settings.local.json`) | They hold keys and permissions (FIX-3229) |
-| **Not read** | MCP config (`.mcp.json`) | It starts servers; tools come through capabilities |
+| **Not read** | MCP config (`.mcp.json`) | It starts servers; tools come through mixins |
 | **Not read** | Commands (`.claude/commands/`) | No workforce slot for them; a later issue if someone asks |
 | **Not read** | Claude Code plugins (`.claude-plugin/`) | A different layout; FSD's own plugins are the way in |
 

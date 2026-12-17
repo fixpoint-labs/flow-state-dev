@@ -40,7 +40,7 @@ import {
   type TaskWorkerInput
 } from "../../src/tasks";
 import { MIN_LEASE_DURATION_MS } from "../../src/tasks/collection/internal";
-import { createTaskToolsCapability, taskSettledEntry } from "../../src";
+import { createTaskToolsMixin, taskSettledEntry } from "../../src";
 
 /**
  * The one failure a test arms. Each is spent the first time it fires, except
@@ -256,7 +256,7 @@ function planFlow(filer?: GeneratorModel): FlowInstance {
                   model: filer,
                   prompt: "p",
                   uses: [
-                    createTaskToolsCapability(
+                    createTaskToolsMixin(
                       async (ctx) =>
                         getOrCreateTaskCollection({
                           ctx: ctx as never,

@@ -23,7 +23,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { HarnessAccess, HarnessBlock, HarnessRunInput } from "@flow-state-dev/core/harness";
@@ -313,7 +313,7 @@ export function claimHost(options: HostOptions) {
     ...(options.manager ?? {}),
   } as never);
 
-  const ledgerResources = defineCapability({
+  const ledgerResources = defineMixin({
     name: "claim-host-ledgers",
     resources: { [FIXED_BOARD]: fixedLedger, ...taskLedgerResources(conversations) },
   });

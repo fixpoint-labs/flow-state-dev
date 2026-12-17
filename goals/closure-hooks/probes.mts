@@ -7,11 +7,11 @@
  * - **Refused by name.** Each deleted attach option, given to the builder
  *   that took it, throws an error naming the option. So do a second
  *   `defineHook` of one name in a flow, a fill for a point its block places
- *   no hook block of, and a capability's fill on a block that lists it but
+ *   no hook block of, and a mixin's fill on a block that lists it but
  *   places no hook block of the point.
  * - **One point, four sources.** A point filled from a block's config, two
- *   capabilities, a kit's hooks slot and the app runs its fills in ER-2's
- *   order: the block's own, capabilities in `uses` order, kits in install
+ *   mixins, a kit's hooks slot and the app runs its fills in ER-2's
+ *   order: the block's own, mixins in `uses` order, kits in install
  *   order, the app's last. Read from what the fills wrote while they ran.
  *
  * Imports are dynamic, so a tree that lacks a symbol fails that probe, not
@@ -36,7 +36,7 @@ function refused(name: string, names: RegExp[], build: () => unknown): void {
 
 async function main(): Promise<void> {
   const core = (await import("@flow-state-dev/core")) as Record<string, any>;
-  const { defineFlow, handler, sequencer, defineCapability, defineHook, defineKit, slot } = core;
+  const { defineFlow, handler, sequencer, defineMixin, defineHook, defineKit, slot } = core;
   const noop = (n: string) => handler({ name: n, inputSchema: z.any(), execute: () => ({}) });
   const run = { inputSchema: z.any(), block: noop("work") };
   const flow = (extra: Record<string, unknown>) => () => defineFlow({ kind: "closure-probe", actions: { run }, ...extra })();
@@ -61,7 +61,7 @@ async function main(): Promise<void> {
   }
 
   if (typeof defineHook !== "function") {
-    for (const name of ["two hooks of one name", "an undeclared fill", "a capability on a block that doesn't declare", "one point, four sources"]) {
+    for (const name of ["two hooks of one name", "an undeclared fill", "a mixin on a block that doesn't declare", "one point, four sources"]) {
       probes.push({ name, held: false, saw: "defineHook is not exported from @flow-state-dev/core" });
     }
   } else {
@@ -73,9 +73,9 @@ async function main(): Promise<void> {
     refused("an undeclared fill", [/"plain" places no "closure\.reviewed" hook block/], () =>
       defineFlow({ kind: "closure-undeclared", actions: { run: { inputSchema: z.any(), block: handler({ name: "plain", inputSchema: z.any(), hooks: { "closure.reviewed": [noop("fill")] }, execute: () => ({}) }) } } })(),
     );
-    const capability = defineCapability({ name: "closure-audit", presets: { record: { hooks: { "closure.reviewed": [noop("cap-fill")] } } } });
-    refused("a capability on a block that doesn't declare", [/closure-audit/, /places no "closure\.reviewed" hook block/], () =>
-      defineFlow({ kind: "closure-cap", actions: { run: { inputSchema: z.any(), block: sequencer({ name: "lists", uses: [capability] }).step(noop("a")) } } })(),
+    const mixin = defineMixin({ name: "closure-audit", presets: { record: { hooks: { "closure.reviewed": [noop("cap-fill")] } } } });
+    refused("a mixin on a block that doesn't declare", [/closure-audit/, /places no "closure\.reviewed" hook block/], () =>
+      defineFlow({ kind: "closure-cap", actions: { run: { inputSchema: z.any(), block: sequencer({ name: "lists", uses: [mixin] }).step(noop("a")) } } })(),
     );
 
     // One point, four sources, read from what each fill wrote as it ran.
@@ -83,8 +83,8 @@ async function main(): Promise<void> {
     const internal = (await import("@flow-state-dev/core/internal")) as Record<string, any>;
     const ran: string[] = [];
     const writes = (label: string) => handler({ name: `closure-${label}`, inputSchema: z.any(), execute: () => (ran.push(label), {}) });
-    const cap = (label: string) => defineCapability({ name: `closure-cap-${label}`, presets: { record: { hooks: { "closure.reviewed": [writes(label)] } } } });
-    const block = sequencer({ name: "review", uses: [cap("cap-1"), cap("cap-2")], hooks: { "closure.reviewed": [writes("own")] } }).step(noop("judge")).tap(reviewed.block);
+    const mixinFor = (label: string) => defineMixin({ name: `closure-mixin-${label}`, presets: { record: { hooks: { "closure.reviewed": [writes(label)] } } } });
+    const block = sequencer({ name: "review", uses: [mixinFor("mixin-1"), mixinFor("mixin-2")], hooks: { "closure.reviewed": [writes("own")] } }).step(noop("judge")).tap(reviewed.block);
     const host = defineKit({
       name: "closure-host",
       slots: { hooks: slot.hooks({ reviewed }) },
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
         stores: runtime.stores,
         runtimeConfig: runtime.runtimeConfig,
       });
-      const want = ["own", "cap-1", "cap-2", "kit", "app"];
+      const want = ["own", "mixin-1", "mixin-2", "kit", "app"];
       probes.push({
         name: "one point, four sources",
         held: result.error === undefined && JSON.stringify(ran) === JSON.stringify(want),

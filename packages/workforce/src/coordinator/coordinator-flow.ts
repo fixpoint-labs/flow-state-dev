@@ -133,7 +133,7 @@ import { declareBuiltInRoles, markRolePiece } from "../worker-roles";
 import { reportRescuedFailure } from "../error-reporter/rescued";
 import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { workerRoutineVerbs } from "../routines/routines";
-import { SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
+import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { doorFields, setSessionFieldsAction } from "../workers/session-fields";
 import { setWorkProjectAction } from "../projects/work-project";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
@@ -218,9 +218,9 @@ export interface CoordinatorFlowOptions {
   routeModel: string | EvaluationModel;
   /**
    * What the judgment turn is built with: the options the app gives the
-   * built-in `agent` flow (its tool catalog, capabilities, skills and model
+   * built-in `agent` flow (its tool catalog, mixins, skills and model
    * choices). Judgment is the agent's own turn, so a coordinator worker's
-   * `model`, `tools`, `skills` and `capabilities` read the way an `agent`
+   * `model`, `tools`, `skills` and `mixins` read the way an `agent`
    * worker's do, against the same catalog. Its `isolateUserState` keys this
    * flow's user-scoped storage by its copy, as it does the agent flow's.
    * Omitted, the agent's defaults.
@@ -851,11 +851,11 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   /**
    * The judgment turn: the built-in agent's own turn, shared rather than
    * copied, run as this conversation's worker. It reads the worker's
-   * instructions, model, tools, skills and capabilities as an `agent` worker's
+   * instructions, model, tools, skills and mixins as an `agent` worker's
    * are read, and carries the delegate tools (`listDelegates`, and the three
    * that change the list on one set to `editsOwnDelegates`), the dispatch
    * tool and the task tools on every coordinator, whatever the worker's
-   * `tools:` line grants. The task tools come from one capability instance, the
+   * `tools:` line grants. The task tools come from one mixin instance, the
    * conversation's board's, composed by the turn once, so no skill or preset
    * adds a second set; they are on a turn while one of its delegates takes a
    * task.
@@ -1748,6 +1748,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
+      // Fold the conversation into its history summary on request, once the turn in flight ends.
+      [COMPACT_ACTION]: turn.compact,
       // The app's session fields, when it declares any. Deferred on the reply line: it runs once the turn in flight,
       // and any notice waiting ahead of it, has ended, so it never changes a running turn's.
       ...(Object.keys(installation.sessionFields).length === 0

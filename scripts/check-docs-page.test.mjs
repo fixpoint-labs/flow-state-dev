@@ -61,11 +61,11 @@ const SITEMAP_CONCEPTS = `# Sitemap · Concepts
 
 **Sources.** \`fundamentals/state-and-scopes\` (rewrite to about 1,000) · \`state/mutation-model\` (to Reference).
 
-### C-11 · Capabilities
+### C-11 · Mixins
 
-\`concepts/capabilities\` · concept · 900 words
+\`concepts/mixins\` · concept · 900 words
 
-**Sources.** \`fundamentals/capabilities\` (keep; later in the order) · \`advanced/capabilities-authoring\` (to Reference).
+**Sources.** \`fundamentals/mixins\` (keep; later in the order) · \`advanced/mixins-authoring\` (to Reference).
 
 ### C-06 · Sessions
 
@@ -126,7 +126,7 @@ describe("check-docs-page", () => {
       [at("skip-kept-trim.record.md")]: record("K-22", { 3: "Skipped: the audit kept it." }),
       [at("skip-kept-recipe.md")]: page("Deploy to Railway", "1. Deploy.", "recipe"),
       [at("skip-kept-recipe.record.md")]: record("B-09", { 3: "Skipped: the audit kept it." }),
-      [at("skip-kept-note.md")]: page("Capabilities", "A capability bundles tools."),
+      [at("skip-kept-note.md")]: page("Mixins", "A mixin bundles tools."),
       [at("skip-kept-note.record.md")]: record("C-11", { 3: "Skipped: the audit kept it." }),
       [at("skip-merge.md")]: page("Debate", "Argue.", "catalog"),
       [at("skip-merge.record.md")]: record("K-23", { 3: "Skipped: kept." }),

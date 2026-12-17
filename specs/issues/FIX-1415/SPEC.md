@@ -16,11 +16,11 @@ This set is a direction brief. Approving it retains the exploration. It does **n
 | **tries to delete the standup that was declared in a file** | There is no delete tool. Re-opening the room leaves its members as they were at first open | Refused. A declared room stays. Delete applies to a Collab-minted room |
 | **tries to invent a new channel kind from the tool** | n/a | Refused. Create opens a session on a kind the app already registered |
 
-An app can already declare rooms and open one session per room on one shared kind. A **seat** cannot open, close, or change membership while work is running. That gap is a capability, the same shape as seat-hire. It is not a new kind of thing in the framework, and it is not a merge of the two tickets.
+An app can already declare rooms and open one session per room on one shared kind. A **seat** cannot open, close, or change membership while work is running. That gap is a mixin, the same shape as seat-hire. It is not a new kind of thing in the framework, and it is not a merge of the two tickets.
 
 ## What changes
 
-![Two panels. Today a manager can talk but cannot open a room, file rooms become sessions on one kind, and discover only shows rooms in both the file tree and the inventory. After, the kind installs a channel-admin capability, the seat names the tools, and a new room is a session on that kind. Declared rooms stay. Whether teammates can find a room with no file is the open call.](figures/what-changes.svg)
+![Two panels. Today a manager can talk but cannot open a room, file rooms become sessions on one kind, and discover only shows rooms in both the file tree and the inventory. After, the kind installs a channel-admin mixin, the seat names the tools, and a new room is a session on that kind. Declared rooms stay. Whether teammates can find a room with no file is the open call.](figures/what-changes.svg)
 
 Read the fence row. Room admin is a catalog tool a seat must name. The door it writes is a session on the channel kind that already exists. A declared room is not that door. The yellow box is the live call: after a seat opens a room that has no file, can teammates find it the way they find every other room?
 
@@ -31,7 +31,7 @@ Read the fence row. Room admin is a catalog tool a seat must name. The door it w
   flow: agent
   description: Opens a room when the work needs one.
 + tools: [create, delete, invite, uninvite]
-+ capabilities:
++ mixins:
 +   channel-admin: []
 ```
 
@@ -63,6 +63,6 @@ The verb names are the recommended cut. They are [still open](DECISIONS.md#recom
 This is **ratify, then file ship tickets** — not implement. The four walls named on the issue stay open. The leans are in [DECISIONS.md](DECISIONS.md#recommended-still-open). Ratifying this brief does not close them.
 
 1. **[D1](DECISIONS.md#d1) · After a seat opens a room that was never in a file, teammates find it the same way they find declared rooms.** The minted-room list is the "declared" half for a room with no file. The inventory row is still required. If wrong: dynamic rooms are a second, quieter directory, and "what rooms are there?" has two answers.
-2. **The surface is a capability plus named tools, on sessions of a channel kind the app already registered.** Declared rooms cannot be created, deleted, or re-membered by the tool. Dynamic rooms come from Collab's mint. Not a Channel type, not a second registry, not always-on, not a new flow kind. If wrong: we have taught "capability" as the thing you add when the noun is important, which is how Channel and ChannelAdmin become types.
+2. **The surface is a mixin plus named tools, on sessions of a channel kind the app already registered.** Declared rooms cannot be created, deleted, or re-membered by the tool. Dynamic rooms come from Collab's mint. Not a Channel type, not a second registry, not always-on, not a new flow kind. If wrong: we have taught "mixin" as the thing you add when the noun is important, which is how Channel and ChannelAdmin become types.
 
 The POC ran the current join, the current binder, and a re-open. A room that exists only as an inventory row is **invisible**. Two declared rooms share **one** instance. A file that says `system:` is **refused**. Re-opening a bound room **does not** change its members. That is why D1 is the call to weigh, and why invite cannot be "edit the file." [POC](poc/channel-admin-compose/README.md).

@@ -10,7 +10,7 @@ When assessing a candidate for deepening, classify its dependencies. The categor
 
 Pure computation, in-memory state, no I/O. Always deepenable — merge the modules and test through the new interface directly. No adapter needed.
 
-**FSD examples:** most of `@flow-state-dev/core` (block builders, sequencer DSL, item type classification, schema utilities, capability factories), much of `@flow-state-dev/patterns` (factory composition), pure handlers, and any utility generator that doesn't touch a model. Tests are vitest specs co-located with the source (`foo.ts` → `foo.spec.ts`).
+**FSD examples:** most of `@flow-state-dev/core` (block builders, sequencer DSL, item type classification, schema utilities, mixin factories), much of `@flow-state-dev/patterns` (factory composition), pure handlers, and any utility generator that doesn't touch a model. Tests are vitest specs co-located with the source (`foo.ts` → `foo.spec.ts`).
 
 ### 2. Local-substitutable
 

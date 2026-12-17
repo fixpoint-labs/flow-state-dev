@@ -9,7 +9,7 @@
 | **cleans up when a request ends** (Kitchen Sink's bash sandbox, the harness manager's turn end) | One block in `request.onFinished`. A second cleanup means a wrapper sequencer | A list: `request: { hooks: { requestFinished: [bash.cleanupBlock, flushLogs] } }` |
 | **owns a block that must clean up when it fails** (Claude Code's workspace, the harness manager's screenshots) | A function, which composes the caller's own by hand in a `try / finally` | A block on `blockErrored`; the caller's fills join the same list |
 | **has a cleanup that throws** | On success the throw lands in the failure path after the client was told *completed*; on failure it is swallowed with nothing said | The request ends as it ended. One `warn` on the request's logger names the point and the block |
-| **writes a block others should attach work to** | Adds an option per job, threaded by hand (`afterAnswer`) | `.hook(point)` in a sequencer, `declares` and `ctx.hook()` in a handler; its config fills it (capabilities and kits: FIX-3134, FIX-3135) |
+| **writes a block others should attach work to** | Adds an option per job, threaded by hand (`afterAnswer`) | `.hook(point)` in a sequencer, `declares` and `ctx.hook()` in a handler; its config fills it (mixins and kits: FIX-3134, FIX-3135) |
 | **upgrades a flow that set `request.onFinished` or `tools.onToolStarted`** | n/a | The build refuses it by name and names the replacement |
 
 ## The goal, and how we'll know it's met
@@ -21,7 +21,7 @@ and any block can declare a point of its own that its config fills.**
 |---|---|
 | **The real need** | Behaviour at a point attaches only through an option threaded by hand ([FIX-3130](../../epics/FIX-3130/SPEC.md#the-goal-and-how-well-know-its-met)) |
 | **Smaller, and rejected** | "Ship `defineHook` and `.hook()`." Meets the issue title, and leaves the five lifecycle mechanisms beside it: two ways to attach, not one |
-| **Bigger, and not this issue's** | Capability fills and the memory move (FIX-3134); kit fills, the board, the seed and the user turn (FIX-3135) |
+| **Bigger, and not this issue's** | Mixin fills and the memory move (FIX-3134); kit fills, the board, the seed and the user turn (FIX-3135) |
 | **Not done if** | An old field still works · one fill per point is all that runs · a rescued fill leaves no log line · fill resolution adds a third walk · tool observers or the engine seams survive |
 
 ```mermaid
@@ -54,8 +54,8 @@ Same points, same rows. The left column is five mechanisms with one owner each; 
 
 ```diff
   defineFlow({
--   request: { onFinished: bashCap.cleanupBlock },
-+   request: { hooks: { requestFinished: [bashCap.cleanupBlock, flushLogs] } },
+-   request: { onFinished: bashMixin.cleanupBlock },
++   request: { hooks: { requestFinished: [bashMixin.cleanupBlock, flushLogs] } },
     actions: {
 -     report: { block: report, onErrored: releaseClaim },
 +     report: { block: report, hooks: { actionErrored: [releaseClaim] } },
@@ -120,7 +120,7 @@ Fills resolve in a walk `defineFlow` already runs; `runObserver` becomes the one
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
-| `defineHook` and a per-flow registry | `walkBlockGraph`; capabilities' identity refusal (`capability/merge.ts:321`) | **Reuse**: built and checked in the existing second walk; no module global (ER-1) |
+| `defineHook` and a per-flow registry | `walkBlockGraph`; mixins' identity refusal (`mixin/merge.ts:321`) | **Reuse**: built and checked in the existing second walk; no module global (ER-1) |
 | `.hook()`, `declares`, `ctx.hook()` | `sequencer-dsl` · `.tap`, `.sideChain`, `.rescue`; the request side-chain pool | **Composed**: a point lowers to a tap or a side chain, its failure mode onto `.rescue` ([D2](DECISIONS.md#d2)) |
 | A block config's `hooks` | The fields it replaces | **Replaces** five fields with one |
 | The list runner | `runObserver` | **Extended**, not a second runner |

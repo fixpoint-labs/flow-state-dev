@@ -27,7 +27,7 @@ Solid edges are what you sign. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Each block that ends a task or asks a question places the point as its own child (`h.handler()`), as `taskSettled` is placed. Or a split: the two askers place `midwayQuestionAsked`, and only the undeliverable point rides the ledger |
 | **Because** | A hook fill reaches only a placement the flow's walk finds. An ending is written from any block that holds the ledger (the claim gate, the result recorder, a cancel tool, the filer's pass), and the question from any caller of `askMidway` (the task tools, harness-manager's ask step, tests). The one thing they all share is the ledger they declare, so the ledger is the convergence point (tenet 5). The split would leave two placement rules for one job, and the undeliverable half needs the ledger rule anyway |
-| **Locks in** | A rule in core: a task collection may carry hook blocks, and every flow that declares it places them, taking kit fills only (no placing block, so no config or capability fills). A writer added later gets both moments without knowing they exist. Moving back to explicit placements means visiting every writer. It amends the FIX-3130 note *No raise outside a declaring block* |
+| **Locks in** | A rule in core: a task collection may carry hook blocks, and every flow that declares it places them, taking kit fills only (no placing block, so no config or mixin fills). A writer added later gets both moments without knowing they exist. Moving back to explicit placements means visiting every writer. It amends the FIX-3130 note *No raise outside a declaring block* |
 
 ![D1 trade-off: the ledger carries its two points, chosen, beside each writer placing them. Decides it: a writer added later. The price: core learns one placement rule. Locks in a core rule that a task collection's hook blocks are placed wherever it is declared; flips if endings converged on one block](figures/d1-ledger-carries.svg)
 
@@ -66,7 +66,7 @@ It comes down to the resend: a `taskSettled` fill that throws here waits for a r
   raise runs the carried hook block as a traced child of the asking block at a path keyed by the
   board, the task and the hold ids, so a replay finds its recorded run.
 - **Where the carried hook blocks sit in the walk.** Each is a placement with no placing block, so
-  it takes kit fills only. A block's or a capability's `hooks` config that names either point is
+  it takes kit fills only. A block's or a mixin's `hooks` config that names either point is
   refused when the flow is built, by `resolveHookFills`' existing "places no hook block" refusal;
   nothing is silently ignored. The placement rule is core and general, but only a collection that
   declares hook blocks carries any: the conversation ledger carries both points, the plan ledger

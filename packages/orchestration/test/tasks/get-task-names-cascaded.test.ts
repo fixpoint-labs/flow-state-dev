@@ -25,7 +25,7 @@ import { createFlowState, inMemoryStores, type StoreAdapter } from "@flow-state-
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { z } from "zod";
 import {
-  createTaskToolsCapability,
+  createTaskToolsMixin,
   taskSettledEntry,
   type TaskSettledInput
 } from "../../src";
@@ -89,7 +89,7 @@ function toolFlow(
   heard: TaskSettledInput[],
   worker?: { pauses: Array<() => Promise<void>>; claimed: () => void; wait: Promise<void> }
 ): FlowInstance {
-  const tools = createTaskToolsCapability(boardOf, roster, { resumesWaits: true, dispatches: true });
+  const tools = createTaskToolsMixin(boardOf, roster, { resumesWaits: true, dispatches: true });
   const failTool = handler({
     name: "fail_research",
     inputSchema: z.object({}).passthrough(),

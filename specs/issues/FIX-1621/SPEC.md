@@ -87,7 +87,7 @@ carries a gate of its own; where the ask sits is FIX-1719's first question.
   ([FIX-1475 D2](../FIX-1475/DECISIONS.md#d2)). Nothing repairs at boot.
 - **Kinds enter only through the boot map.** Nothing maps, registers or hot-loads a kind
   ([ER-12](../../epics/FIX-1650/BUSINESS-RULES.md#what-no-child-may-do)).
-- **The seat-hire capability's tools** stay `hire` and `fire`. Mounting the read and re-hire as
+- **The seat-hire mixin's tools** stay `hire` and `fire`. Mounting the read and re-hire as
   tools behind an ask is FIX-1719's.
 - **The inventory binder** still never deletes; only fire does, for a hired seat's own row.
 - **A seat's history.** Retire, like fire, keeps its sessions, state and resources.

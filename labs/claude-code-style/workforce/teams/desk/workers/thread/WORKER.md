@@ -1,6 +1,6 @@
 ---
 description: Works one request in its own session and hands it back for review. It can't see or change the project's code.
-capabilities:
+mixins:
   routines: [tools]
 ---
 

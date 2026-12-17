@@ -19,7 +19,7 @@
  *   failure rather than a passing test about the wrong thing.
  */
 import { describe, expect, it } from "vitest";
-import { defineCapability, defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
   defineTaskCollection,
@@ -222,11 +222,11 @@ describe("task dispatch — construction-time refusals (decision 11)", () => {
     ).toThrow(/sessionStateSchema/);
   });
 
-  it("refuses a dispatched entry block whose capability declares sessionStateSchema", () => {
+  it("refuses a dispatched entry block whose mixin declares sessionStateSchema", () => {
     // The schema arrives through `uses`, not the block's own config, and lands
     // in the same shared child session; the refusal reads the block's resolved
-    // capabilities so the channel does not matter.
-    const memo = defineCapability({
+    // mixins so the channel does not matter.
+    const memo = defineMixin({
       name: "memo",
       sessionStateSchema: z.object({ topic: z.string() }),
     });
@@ -243,7 +243,7 @@ describe("task dispatch — construction-time refusals (decision 11)", () => {
         actions: { run: { block: board.drain } },
         task: { actions: { implement: { block: worker("impl-cap", { uses: [memo] }) } } },
       })
-    ).toThrow(/via capability "memo"/);
+    ).toThrow(/via mixin "memo"/);
   });
 
   it("accepts a durable dispatched board with a boardId", () => {

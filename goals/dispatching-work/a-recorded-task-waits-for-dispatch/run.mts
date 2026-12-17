@@ -56,7 +56,7 @@ const CONTROLS: Record<string, Control> = {
     assertions: ["rec:not-started"],
     patches: [
       {
-        module: "packages/orchestration/src/skills/task-tools-capability.ts",
+        module: "packages/orchestration/src/skills/task-tools-mixin.ts",
         from: String.raw`\.\.\.\(input\.held === true \? \{ held: true \} : \{\}\),`,
         to: "",
       },

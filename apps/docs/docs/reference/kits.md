@@ -429,7 +429,7 @@ The `readiness` view on the `harnesses` flow has one row per harness filled, rea
 
 - A ready `HarnessReadiness` can carry `credential`, `"login"` or `"api-key"`, and for a login `account`, an email or a plan name. Neither is ever a key or token value, and absent means unknown.
 - The view gives every caller `credential`. It gives `account` only with `exposeAccount: true` on the kit, and `null` otherwise. Every user of the app reads the view, so turn it on only where the one user owns the machine. `harnessReadinessView(readiness, { exposeAccount: true })` from the package root is the same switch for a view you install yourself.
-- The kit adds the readiness rows to a coordinator's context. Under them it names the conversation's *Code with* pick by its label when there is one, and otherwise the `defaultHarness` as the app's default coder. `harnessReadinessCapability(readiness, defaultHarness?)` builds that context entry for a flow of your own.
+- The kit adds the readiness rows to a coordinator's context. Under them it names the conversation's *Code with* pick by its label when there is one, and otherwise the `defaultHarness` as the app's default coder. `harnessReadinessMixin(readiness, defaultHarness?)` builds that context entry for a flow of your own.
 
 ## What stops an app from starting
 

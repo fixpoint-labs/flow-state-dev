@@ -8,7 +8,7 @@ I covered the whole page: the task fields, claim and lease rules, board loop and
 |---|---|---|
 | "Kits install the flows that hold a board" / today: "No `defineKit` yet." | `defineKit`, slots and `createFlowState({ kits })` already exist in `core` and `engine`. The page itself says the kit surface is "planned". | `packages/core/src/kit/define-kit.ts:211` (header shows `createFlowState({ kits: [workforce(...), harnesses({})] })`), exported from `packages/core/src/index.ts`; `packages/engine/src/flowstate/kits.ts` and `createFlowState.ts` |
 | Retired shapes: "Hold list named `questions` → `holds`; read forward by `retired-shapes.ts`", and "Today that applies to three" | `retired-shapes.ts` says "Two shapes are read": status `blocked` and the hold marker `row`. There is no `questions` handling in `tasks/schema` or in `withRetiredShapes`. Only a changelog line and a README note claim it still reads. | `packages/orchestration/src/tasks/schema/retired-shapes.ts:9-15,38-41`; contrast `packages/orchestration/CHANGELOG.md:100` |
-| `taskToolReads`: "19 across the repo, 6 of them source or README" | The 19 total is right. Only 4 are source or README: `orchestration/README.md`, `internal.ts`, `task-tools-capability.ts`, `workforce/src/conversation-board/board.ts`. The rest are changelogs, a changeset, specs and a POC test. | Grep of `taskToolReads` across the repo |
+| `taskToolReads`: "19 across the repo, 6 of them source or README" | The 19 total is right. Only 4 are source or README: `orchestration/README.md`, `internal.ts`, `task-tools-mixin.ts`, `workforce/src/conversation-board/board.ts`. The rest are changelogs, a changeset, specs and a POC test. | Grep of `taskToolReads` across the repo |
 
 ## 2. UNSUPPORTED claims
 
@@ -34,7 +34,7 @@ I counted 56 claims as RIGHT. Ten representative ones:
 6. Claim orders are `fifo` (the default) and `priority` (highest first, ties by oldest `createdAt`), with no `topological` (`task-board/shared.ts:27-38`, `claim-orders/priority.ts`). The glossary does say `topological` is the default (`apps/docs/docs/glossary.md:89`).
 7. Default board concurrency is 4 (`task-board/index.ts:402-405`). Worker-failure policy is `"skip"` or `"fail"`, with `skip` the default (`index.ts:495-501`). `onIdle` defaults to `complete-or-blocked`.
 8. Steers and open questions share a cap of 20 (`tasks/schema/steer.ts:10`, `tasks/steers.ts:83`).
-9. The task tools are `createTask`, `getTask`, `listTasks`, `updateTask` and `reportProgress` (`skills/task-tools-capability.ts:679,1362,1549,1888,1945`). `updateTask` refuses changes to filing settings, and cancelling is sent alone.
+9. The task tools are `createTask`, `getTask`, `listTasks`, `updateTask` and `reportProgress` (`skills/task-tools-mixin.ts:679,1362,1549,1888,1945`). `updateTask` refuses changes to filing settings, and cancelling is sent alone.
 10. Hold kinds are question, confirm, external (an event wait) and a run's suspension. A confirm's No either cancels or continues (`tasks/schema/hold.ts:99-116`). Board modes are `"plan"` and `"delegation"`, and `goalSeekLoop` refuses a delegation board (`goal-seek-loop.ts:343`).
 
 Other RIGHT claims worth noting:

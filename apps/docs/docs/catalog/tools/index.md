@@ -17,8 +17,8 @@ A tool is a handler block a generator can call. The generator shows the model th
 | `tools.search()` | Web search through a provider | Needs at least one search API key |
 | `tools.fetch()` | Fetch one page as markdown | None |
 | `tools.crawl()` | Crawl a site from a root URL, returning markdown per page | None |
-| `createBashCapability()` | Run bash commands in a sandbox; files from your resource collections are copied in and changes are copied back | Needs the optional `just-bash` package to run commands |
-| `createMcpCapability()` | Expose the tools of MCP servers | Needs the optional `@ai-sdk/mcp` package |
+| `createBashMixin()` | Run bash commands in a sandbox; files from your resource collections are copied in and changes are copied back | Needs the optional `just-bash` package to run commands |
+| `createMcpMixin()` | Expose the tools of MCP servers | Needs the optional `@ai-sdk/mcp` package |
 
 Search, fetch and crawl go in a generator's `tools` array. Bash and MCP attach through `uses`; see [Bash](./bash.md) and [MCP](./mcp.md).
 

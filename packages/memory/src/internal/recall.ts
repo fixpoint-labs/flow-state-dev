@@ -3,7 +3,7 @@
  *
  * Builds the `recall(ctx, cue?)` helper that queries working, episodic, and
  * semantic stores, deduplicates, and ranks by relevance. Shared between the
- * composed memory capability (`createMemoryCapability`) and the full
+ * composed memory mixin (`createMemoryMixin`) and the full
  * lifecycle factory (`system()`) so both expose an identical recall function
  * without duplicating the ranking logic. Internal-only — not re-exported from
  * the package index.

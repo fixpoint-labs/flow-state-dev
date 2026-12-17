@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskTools, READ_OUTPUT_LIMIT, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, READ_OUTPUT_LIMIT, taskToolActions } from "../../src/skills/task-tools-mixin";
 import { ticketForClaim, type Task, type TaskCollectionRef } from "../../src/tasks";
 import { MAX_STEERS } from "../../src/tasks/schema/steer";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";

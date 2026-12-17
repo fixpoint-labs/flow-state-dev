@@ -39,7 +39,7 @@ const PROBES = repoPath("goals", "closure-hooks", "probes.mts");
 const HOOK_FILLS_TEST = repoPath("packages", "workforce", "test", "workforce-hook-fills.test.ts");
 const CHILD_GOALS = {
   lifecycle: repoPath("goals", "hooks", "a-lifecycle-point-takes-a-list", "run.mts"),
-  memory: repoPath("goals", "memory", "capture-rides-the-capability", "run.mts"),
+  memory: repoPath("goals", "memory", "capture-rides-the-mixin", "run.mts"),
 } as const;
 
 // ---- helpers ----------------------------------------------------------------
@@ -292,8 +292,8 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
 
     // Each seam from both sides, in the tests the children wrote for it.
     const suites: Array<[string, string[]]> = [
-      ["core", ["test/hooks.test.ts", "test/capability-hooks.test.ts", "test/kit-hook-fills.test.ts", "test/tool-observers-refused.test.ts"]],
-      ["engine", ["test/capability-hooks.test.ts", "test/flowstate/kits.test.ts", "test/request-spend.test.ts"]],
+      ["core", ["test/hooks.test.ts", "test/mixin-hooks.test.ts", "test/kit-hook-fills.test.ts", "test/tool-observers-refused.test.ts"]],
+      ["engine", ["test/mixin-hooks.test.ts", "test/flowstate/kits.test.ts", "test/request-spend.test.ts"]],
       ["workforce", ["test/workforce-hook-fills.test.ts", "test/agent-answer-points.test.ts", "test/routines-seed.test.ts", "test/answer-again-finished-tasks.test.ts"]],
     ];
     for (const [pkg, files] of suites) {
@@ -314,15 +314,15 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
       }
     };
     check("docs · hooks.md", doc("docs/architecture/hooks.md") !== undefined, "docs/architecture/hooks.md is missing");
-    for (const page of ["capabilities.md", "kits.md"]) check(`docs · ${page} links hooks.md`, /\]\([^)]*hooks\.md/.test(doc(`docs/architecture/${page}`) ?? ""), `docs/architecture/${page} has no link to hooks.md`);
+    for (const page of ["mixins.md", "kits.md"]) check(`docs · ${page} links hooks.md`, /\]\([^)]*hooks\.md/.test(doc(`docs/architecture/${page}`) ?? ""), `docs/architecture/${page} has no link to hooks.md`);
     check("docs · seams doc gone", doc("docs/architecture/internal-execution-seams.md") === undefined, "docs/architecture/internal-execution-seams.md still exists");
     const docsLines: Array<[string, string, RegExp]> = [
       ["lifecycle points", "packages/core/CHANGELOG.md", /The epic's story lands with the rest of FIX-3133/],
       ["lifecycle points", ".changeset/hooks-lifecycle-points.md", /^Docs:.*Hooks concept and reference pages/m],
-      ["capability door", ".changeset/a-capability-preset-fills-a-hook.md", /^Docs:.*hooks page .* gains the answer points and the capability way to fill/m],
+      ["mixin door", ".changeset/a-mixin-preset-fills-a-hook.md", /^Docs:.*hooks page .* gains the answer points and the mixin way to fill/m],
       ["kit door", ".changeset/a-kit-fills-hooks.md", /^Docs:.*hooks/m],
     ];
     for (const [child, path, re] of docsLines) check(`docs · ${child} changeset`, re.test(doc(path) ?? ""), `${path} doesn't carry ${child}'s part of the docs line`);
-    evidence("docs: hooks.md linked from capabilities.md and kits.md, the seams doc gone, each child's docs line present");
+    evidence("docs: hooks.md linked from mixins.md and kits.md, the seams doc gone, each child's docs line present");
   })
   .run();

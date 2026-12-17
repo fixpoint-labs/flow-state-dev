@@ -25,7 +25,7 @@
  * sustained queue backlog fail every dispatch.
  */
 import { sequencer } from "@flow-state-dev/core";
-import type { DefinedCapability } from "@flow-state-dev/core";
+import type { DefinedMixin } from "@flow-state-dev/core";
 import { taskDispatchInputSchema } from "@flow-state-dev/core/types";
 import { requestResumeOf } from "@flow-state-dev/core/internal";
 import type {
@@ -79,7 +79,7 @@ export interface TaskGateOptions {
    * The board's resource declarations, the same `uses` the drain carries: a `task` dispatch enters
    * here directly, so nothing the drain installed is in scope.
    */
-  uses?: readonly DefinedCapability[];
+  uses?: readonly DefinedMixin[];
   /**
    * The board's worker-failure policy: `"skip"` settles the row and lets the child's request
    * complete; `"fail"` also fails that request.
@@ -128,7 +128,7 @@ export interface TaskLedgersOptions {
     taskId: string
   ) => Promise<TaskCollectionRef | undefined>;
   /** Declarations the resolved ledgers need in scope (their resources). */
-  uses?: readonly DefinedCapability[];
+  uses?: readonly DefinedMixin[];
   /** The worker-failure policy, as on a board. Default `"skip"`. */
   onError?: "skip" | "fail";
   /**
@@ -179,7 +179,7 @@ function buildTaskGate(options: {
   name: string;
   boardId: string;
   ledger: GateLedger;
-  uses?: readonly DefinedCapability[];
+  uses?: readonly DefinedMixin[];
   onError: "skip" | "fail";
   allowSessionState?: boolean;
   endRules?: TaskEndRules;

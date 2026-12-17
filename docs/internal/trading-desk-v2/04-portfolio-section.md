@@ -312,7 +312,7 @@ a real store adapter at the `lib/server.ts` seam and a real user id threaded thr
 
 Create `src/flows/trading-desk/portfolio/portfolio-resources.ts` (imports only
 `@flow-state-dev/core` + zod + the pure `./portfolio-schema` leaf — NEVER imports the
-action handlers, to keep the capability↔resource graph cycle-free per BP-019):
+action handlers, to keep the mixin↔resource graph cycle-free per BP-019):
 
 ```ts
 import { defineResourceCollection } from "@flow-state-dev/core";
@@ -678,7 +678,7 @@ Weight bars (if desired) are inline flex/SVG like `PmHero`'s rating bar — no n
 
 - ❌ Portfolio-aware ANALYSIS (fit / initiate-add-trim-exit-hold sizing, target weight,
   rewriting PM/trader prompts). That is a separate v2 feature; this spec must NOT touch
-  `capability.ts`, `portfolio-manager.ts`, `trader.ts`, or the PM/trader prompt
+  `mixin.ts`, `portfolio-manager.ts`, `trader.ts`, or the PM/trader prompt
   disclaimers.
 - ❌ Tax-lots, realized P/L, dividends, ledger/transactions. Design-for only (§2.5).
 - ❌ A new store adapter / DB. Reuse the filesystem store.

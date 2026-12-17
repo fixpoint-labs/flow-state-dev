@@ -7,7 +7,7 @@
  *
  * A hook is placed as a block (`h.block`, `h.handler()`), and each placement
  * gets its own fills, in one order (epic ER-2): the placing
- * block's own `hooks` config, then the capabilities its own `uses` lists, in
+ * block's own `hooks` config, then the mixins its own `uses` lists, in
  * `uses` order ({@link hookSourcesOf}), then a kit's fills (in install order,
  * the app's last), which reach the flow on its session config
  * (`./kit-fills`). Every block has the two block lifecycle points
@@ -44,14 +44,14 @@ export function hookIdentityOf(block: BlockDefinition<any, any>): BlockDefinitio
 
 /** One source of a block's fills. */
 type HookSource = {
-  /** Who listed the fill, for a refusal: the block's config, or a capability's preset. */
+  /** Who listed the fill, for a refusal: the block's config, or a mixin's preset. */
   readonly from: () => string;
   readonly hooks: HookFillsConfig;
 };
 
 /**
  * A block's fill sources, in the order its fills run: the block's own `hooks`
- * config, then each capability its own `uses` lists, in `uses` order. The
+ * config, then each mixin its own `uses` lists, in `uses` order. The
  * resolver reads these; `filledPointsOf` reads the same two fields, so a point
  * the resolver fills is never skipped at run time.
  *
@@ -60,15 +60,15 @@ type HookSource = {
 export function hookSourcesOf(block: BlockDefinition<any, any>): HookSource[] {
   return [
     ...(block.config.hooks === undefined ? [] : [{ from: () => `block "${block.name}"`, hooks: block.config.hooks }]),
-    ...(block.capabilityHooks ?? []).map((entry) => ({
-      from: () => `capability "${entry.capability}" (preset "${entry.preset}"), which block "${block.name}" lists in uses,`,
+    ...(block.mixinHooks ?? []).map((entry) => ({
+      from: () => `mixin "${entry.mixin}" (preset "${entry.preset}"), which block "${block.name}" lists in uses,`,
       hooks: entry.hooks
     }))
   ];
 }
 
 /**
- * The names of the points a block's own config and its capabilities fill,
+ * The names of the points a block's own config and its mixins fill,
  * computed once as the block is built. A block lifecycle point is raised only
  * when it is in this set.
  *
@@ -76,10 +76,10 @@ export function hookSourcesOf(block: BlockDefinition<any, any>): HookSource[] {
  */
 export function filledPointsOf(
   config: HookFillsConfig | undefined,
-  capabilityHooks: readonly { readonly hooks: HookFillsConfig }[]
+  mixinHooks: readonly { readonly hooks: HookFillsConfig }[]
 ): ReadonlySet<string> {
   const points = new Set<string>();
-  for (const hooks of [...(config === undefined ? [] : [config]), ...capabilityHooks.map((entry) => entry.hooks)]) {
+  for (const hooks of [...(config === undefined ? [] : [config]), ...mixinHooks.map((entry) => entry.hooks)]) {
     for (const [name, list] of Object.entries(hooks)) if (list.length > 0) points.add(name);
   }
   return points;
@@ -238,7 +238,7 @@ export function resolveHookFills(
           throw new Error(
             `Flow "${kind}": ${source.from()} fills hook "${name}", but "${block.name}" places no "${name}" hook block. ` +
               `A fill reaches the hook blocks its block places (.tap(h.block), .step(h.block), a h.handler() step) and the two ` +
-              "every block has, blockCompleted and blockErrored; a capability's fill reaches only a block whose own uses lists it."
+              "every block has, blockCompleted and blockErrored; a mixin's fill reaches only a block whose own uses lists it."
           );
         }
         for (const target of targets) append(target, placements.get(target)!.hook, list, source.from());

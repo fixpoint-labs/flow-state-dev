@@ -4,14 +4,14 @@
  * said before the window, and the model reads that summary instead of the turn.
  *
  * The flow is this goal's own: a chat whose answer generator installs core's
- * `historySummary` capability and runs its fold step first, on a real model,
+ * `historySummary` mixin and runs its fold step first, on a real model,
  * over the SQLite store, with no memory. The host is disposed and started again
  * on the same file midway, so later folds read the summary back from the store.
  * The legs and what each control must fail are in goal.md.
  *
  * Run: pnpm tsx goals/history-window/remembers-turns-past-the-window/run.mts
  * Size: GOAL_WINDOW=50 GOAL_TURNS=60 (default 8 and 14); GOAL_RUNS (default 3)
- * Controls: GOAL_CONTROL=no-summary (no capability, no fold) · GOAL_CONTROL=no-mark (no historyStart)
+ * Controls: GOAL_CONTROL=no-summary (no mixin, no fold) · GOAL_CONTROL=no-mark (no historyStart)
  */
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
@@ -132,7 +132,7 @@ function startHost(db: string, calls: ModelCall[]) {
     prompt: "You are a helpful assistant. Answer in one or two sentences.",
     history: true,
     itemVisibility: { client: true, history: true },
-    ...(earlier ? { uses: [earlier.capability] } : {})
+    ...(earlier ? { uses: [earlier.mixin] } : {})
   });
   const chat = sequencer({ name: "chat", inputSchema: z.object({ message: z.string() }) });
   const flow = defineFlow({

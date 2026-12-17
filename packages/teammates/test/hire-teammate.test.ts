@@ -1,6 +1,6 @@
 /**
  * Lead hires a teammate from its conversation, with workforce's `hire` (the
- * `hireWorkers` capability). The user approves it before it lands; and
+ * `hireWorkers` mixin). The user approves it before it lands; and
  * the hire is the roster's own `hire`, the one the page's form makes, so the
  * teammate is on the roster once approved, where Lead's messages and tasks reach it.
  *
@@ -144,7 +144,7 @@ const hireCall = (args: Record<string, unknown>) => ({ [LEAD]: { toolName: "hire
 const onModel = (model: string) => ({ ...analyst, settings: { ...analyst.settings, model } });
 
 describe("Lead's hire", () => {
-  // Every teammate on the list can hire on the user's ask: Lead picks the capability, researcher and writer name its tools.
+  // Every teammate on the list can hire on the user's ask: Lead picks the mixin, researcher and writer name its tools.
   it("is offered, with fire, to every teammate: Lead, researcher and writer", async () => {
     const host = await openHost({});
     for (const worker of [LEAD, "teammates.researcher", "teammates.writer"]) {

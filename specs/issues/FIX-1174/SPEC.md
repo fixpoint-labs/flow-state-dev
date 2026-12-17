@@ -39,7 +39,7 @@ broken link ([PLAN → Checks](PLAN.md#checks)).
 
 ## What changes
 
-![The claude-code package today and after: the /cli entry loses the remote dispatch block, capability, parser, terminal wrapper, handle type, errors and their tests, keeping only the resolver seam; /sdk and the root are unchanged; the remote-dispatch docs page is removed and its address redirects to the SDK agent page](figures/what-changes.svg)
+![The claude-code package today and after: the /cli entry loses the remote dispatch block, mixin, parser, terminal wrapper, handle type, errors and their tests, keeping only the resolver seam; /sdk and the root are unchanged; the remote-dispatch docs page is removed and its address redirects to the SDK agent page](figures/what-changes.svg)
 
 Left is today, right is after. Everything green survives untouched; everything dashed red goes.
 

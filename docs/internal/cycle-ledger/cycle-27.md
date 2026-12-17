@@ -66,7 +66,7 @@ the lead point of each thread and are approximate (about ±10%). Times are UTC.
 
 | PR | Rounds | Endpoint | Threads | Lead classes | Shape of the review | Felt off? |
 |---|---|---|---|---|---|---|
-| [#3759](https://github.com/fixpoint-labs/flow-state-dev/pull/3759) spec 2141 | 1 | merge 10-23 19:52Z | 8 | over-engineered · missed-edge-case | Second look, Cursor, Codex and the Architect all on `726441e`. Adopted: the run hook moved to 2142, one current record per harness (Codex P1), the query became a flow action (Codex P1: a capability adds no route), single-flight refresh | no |
+| [#3759](https://github.com/fixpoint-labs/flow-state-dev/pull/3759) spec 2141 | 1 | merge 10-23 19:52Z | 8 | over-engineered · missed-edge-case | Second look, Cursor, Codex and the Architect all on `726441e`. Adopted: the run hook moved to 2142, one current record per harness (Codex P1), the query became a flow action (Codex P1: a mixin adds no route), single-flight refresh | no |
 | [#3771](https://github.com/fixpoint-labs/flow-state-dev/pull/3771) spec 2142 | **3** (third after merge) | merge 20:54Z | 17 | missed-edge-case | Cursor's seven notes recorded, one of them *"a single named merge spec … would shrink implementer error surface."* Codex's account-ordering findings ran 3 → 4 → 3, each pass on the previous fold's rules. **Merged 3.5 min before the requested third pass posted three P1s** (d) | yes |
 | [#3886](https://github.com/fixpoint-labs/flow-state-dev/pull/3886) spec 2145 | 2 | merge 10-27 21:44Z | 9 | over-engineered · missed-edge-case | r1: Codex P2 ×2 (suspended and killed runs keep their spend), folded. r2: the Architect held on a second `onRequestEnded` on the session config, folded to one registry (the job check working) | no |
 
@@ -90,7 +90,7 @@ the lead point of each thread and are approximate (about ±10%). Times are UTC.
 Direction: 6 rounds over 3 artifacts; 1 took three, and its third posted after merge.
 
 **Classes.** Direction (~34 threads): `missed-edge-case` leads (#3771's account order), then
-`over-engineered` (Cursor's notes, recorded) and one `design-off` (#3759's query as a capability).
+`over-engineered` (Cursor's notes, recorded) and one `design-off` (#3759's query as a mixin).
 Implementation (~66 threads): `missed-edge-case` leads, and (a) is about 16 of them. `stale-restatement`
 ×2 (#4013's P1, #3916). Reading labels: `overclaim` on 1 (#3916: the docs said three feeds).
 No `vacuous-assertion` found.

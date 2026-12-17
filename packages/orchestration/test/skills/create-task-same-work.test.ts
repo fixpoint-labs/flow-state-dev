@@ -17,7 +17,7 @@ import {
 import {
   taskToolsForTurn,
   type AssigneeRoster,
-} from "../../src/skills/task-tools-capability";
+} from "../../src/skills/task-tools-mixin";
 import { createFakeSequencerState } from "../helpers";
 
 function boardCtx(): BlockContext {

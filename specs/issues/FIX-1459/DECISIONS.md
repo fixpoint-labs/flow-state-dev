@@ -29,7 +29,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 | | |
 |---|---|
-| **Instead of** | The ticket's rule: *attaching a package never widens what a seat may call; a package tool the seat doesn't list in `tools:` fails loudly at load*. Today that is also how capability presets work: picking one gives a worker its text and none of its tools |
+| **Instead of** | The ticket's rule: *attaching a package never widens what a seat may call; a package tool the seat doesn't list in `tools:` fails loudly at load*. Today that is also how mixin presets work: picking one gives a worker its text and none of its tools |
 | **Because** | On 2026-09-19 the owner locked the opposite for presets ([FIX-1464](https://linear.app/fixpoint-labs/issue/FIX-1464)): picking a preset *implies* its tools, `tools: []` still means nothing. That ticket lists this one as a clash it hasn't resolved. Shipping packages on the old rule would teach a rule the owner has already retired, and would leave two authoring stories that disagree, which FIX-1464 forbids by name. So this spec builds FIX-1464's rule once, for both. Its open question, what an **omitted** `tools:` means, is answered here: the tools of everything the worker chose. A **written** `tools:` line keeps meaning exactly what it lists, `tools: []` included. Adding chosen tools to a written list was the first draft, and review showed its cost: a worker that picks a preset and lists two catalog tools would gain the preset's tools on upgrade, with no line that keeps its old reach, because `tools: []` also drops the two it listed. Only what the worker's own file chose counts: presets the kind switches on by default still grant nothing, and chosen tools don't travel to a delegate |
 | **Locks in** | A worker with no `tools:` line reaches what it holds and picks; one with a line reaches that line. A worker that writes a list and holds a package names the package's blocks in the list to call them. **Existing workers that pick a tool-bearing preset and write no `tools:` line gain its tools** on upgrade; they had no tools before, so `tools: []` restores their old reach exactly. This ships with a changelog line and that migration note |
 
@@ -50,8 +50,8 @@ the project thread.
 
 | | |
 |---|---|
-| **Instead of** | Registering a package's blocks in the app's tool catalog, which is what a TypeScript capability does today |
-| **Because** | The catalog is app-wide. A package held by one worker would become a name every worker of the kind could list. The ratify made this call, and it is the reason a package is worth more than a capability for handing something to one worker |
+| **Instead of** | Registering a package's blocks in the app's tool catalog, which is what a TypeScript mixin does today |
+| **Because** | The catalog is app-wide. A package held by one worker would become a name every worker of the kind could list. The ratify made this call, and it is the reason a package is worth more than a mixin for handing something to one worker |
 | **Locks in** | Two workers that want the same package's tool both hold the package, from their own folders or from a shared library. A package's block name must not collide with anything else the worker can call; a collision is refused, not shadowed |
 
 ## Decided, not asked
@@ -61,7 +61,7 @@ the project thread.
   reading `PACKAGE.md` takes the file's text, so a package stored as a resource later is a new
   caller of that reader. The tool half has no run-time route and is recorded as a known gap.
 - **Instructions reach the worker the way its team's instructions do**, in what the hire step hands
-  the worker, not as a generated capability preset. Same observable result; a preset would have to be
+  the worker, not as a generated mixin preset. Same observable result; a preset would have to be
   installed on the whole kind and switched off for every other worker. See [Evolution](EVOLUTION.md).
 - **Every block in a package's `blocks/` is a tool of that package.** No list in the frontmatter to
   keep in step with the folder.
@@ -74,7 +74,7 @@ the project thread.
 
 | Alternative | Why not |
 |---|---|
-| Compile to a capability preset, as ratified | Works, but the preset lives on the kind and reaches every worker unless switched off per worker. The hire step already carries per-worker instructions |
+| Compile to a mixin preset, as ratified | Works, but the preset lives on the kind and reaches every worker unless switched off per worker. The hire step already carries per-worker instructions |
 | Reuse `SKILL.md` for packages | The ratify's variant A: a skill cannot carry a tool's code and has no always-on mode |
 | Hold this ticket until FIX-1464 ships on its own | Two tickets changing the same grant rule in sequence, with a window where they disagree. The rule is small; the format is the bigger half |
 | A pluggable "package source" so resource-stored packages work now | Nobody asked for it yet, and it buys nothing for the tool half, which is the hard half |

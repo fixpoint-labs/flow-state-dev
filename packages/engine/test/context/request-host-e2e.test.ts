@@ -10,7 +10,7 @@
  *
  * It also pins the *off* state (BP-035), which is the shipped default and the
  * one most likely to be discovered in production rather than here: on a registry
- * that is not shared across processes the liveness capability is **absent from
+ * that is not shared across processes the liveness mixin is **absent from
  * the bundle**, and a block that reaches for it must be refused rather than
  * receiving a plausible-looking wrong answer.
  */
@@ -116,10 +116,10 @@ describe("request-host seam, end to end", () => {
     expect(seen[0]).toEqual({ req_sibling: true, req_never_existed: false });
   });
 
-  it("OFF STATE: on a per-process registry the liveness capability is absent and the block is refused", async () => {
-    // The shipped default. The block asks for a capability the deployment
+  it("OFF STATE: on a per-process registry the liveness mixin is absent and the block is refused", async () => {
+    // The shipped default. The block asks for a mixin the deployment
     // cannot support, and must fail loudly rather than get a wrong answer.
-    let sawCapability: unknown = "unset";
+    let sawMixin: unknown = "unset";
 
     const probe = handler({
       name: "probe-off",
@@ -127,7 +127,7 @@ describe("request-host seam, end to end", () => {
       outputSchema: z.boolean(),
       execute: async (_input, ctx) => {
         const host = requireRequestHost(ctx);
-        sawCapability = host.livenessOf;
+        sawMixin = host.livenessOf;
         // Deliberately unguarded: a deployment that cannot answer must not let
         // this look like it worked.
         await host.livenessOf!(["req_x"]);
@@ -153,7 +153,7 @@ describe("request-host seam, end to end", () => {
       runtimeConfig: { requestHost: HEALTHY_LIVENESS }
     });
 
-    expect(sawCapability).toBeUndefined();
+    expect(sawMixin).toBeUndefined();
     expect(result.error).toBeDefined();
   });
 

@@ -73,14 +73,15 @@ export function reportedPage(event: Extract<LauncherEvent, { event: "ready" }>):
 
 /**
  * The environment the command starts with: this process's, less Electron's own variables (they
- * would make the bundled Node act as Electron), with `PATH` extended by `toolPaths`.
+ * would make the bundled Node act as Electron), with `first` put at the front of `PATH` (the
+ * bundled Node's folder) and `toolPaths` added at its end.
  */
-export function launchEnv(env: NodeJS.ProcessEnv, toolPaths: readonly string[], delimiter: string): NodeJS.ProcessEnv {
+export function launchEnv(env: NodeJS.ProcessEnv, toolPaths: readonly string[], delimiter: string, first: readonly string[] = []): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(env)) if (!/^(ELECTRON_|CHROME_)/.test(name) && name !== LAUNCHER_ENV) out[name] = value;
   const pathKey = Object.keys(out).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
   const parts = (out[pathKey] ?? "").split(delimiter).filter(Boolean);
-  out[pathKey] = [...parts, ...toolPaths.filter((dir) => !parts.includes(dir))].join(delimiter);
+  out[pathKey] = [...first, ...parts.filter((dir) => !first.includes(dir)), ...toolPaths.filter((dir) => !parts.includes(dir) && !first.includes(dir))].join(delimiter);
   return out;
 }
 

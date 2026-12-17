@@ -27,7 +27,7 @@ Plates live beside their page (`apps/docs/docs/workforce/<name>.svg`, as the pro
 | S15 | `guides/anatomy-of-a-flow.md` · 3 and 5 | reuses S10, S12 | — | A sentence or two each | 5 |
 | S16 | `workforce/project-*.svg`, five files | recolour | Dark palette added, style block only (BR-16) | — | first PR cut after the projects PR merges |
 
-No plate, by decision: Code on disk, Capabilities on disk, Packages on disk, Installation, Project structure, Setting up models, Existing project, Quick start ([Decided, not asked](DECISIONS.md#decided-not-asked)).
+No plate, by decision: Code on disk, Mixins on disk, Packages on disk, Installation, Project structure, Setting up models, Existing project, Quick start ([Decided, not asked](DECISIONS.md#decided-not-asked)).
 
 ## Sequence · the PR plan
 

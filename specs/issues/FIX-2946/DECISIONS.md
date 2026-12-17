@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-The board's door is the owner's ([Q2](../../epics/FIX-2941/DECISIONS.md#q2)): `ctx.cap.<name>.at({ session })`
+The board's door is the owner's ([Q2](../../epics/FIX-2941/DECISIONS.md#q2)): `ctx.fns.<name>.at({ session })`
 and `.acrossSessions()`, no `boards()` helper. The owner asked this spec to say which boards offer
 them. That is D1. D2 is how the rows already stored get to their new home.
 
@@ -60,23 +60,23 @@ as the approved D2 described it.
 |---|---|
 | **Instead of** | Letting a view use `ctx.resources.at` to read · keeping these screens on user scope |
 | **Because** | Three screens show one conversation, not all of them: the coding board, the worker sessions view and the Inbox's per-conversation rows. `ctx.resources.at` refuses a view (FIX-2942's rule), and reading every session's board to keep one is a list-then-discard read, which BP-033 rules out |
-| **Locks in** | The filter is a narrowing of FIX-2945's owner join, in the store's query, in every store; each row is still admitted per session, so a session the caller can't reach answers an empty page, never an error. It combines with `key` and `index`, and the sealed cursor binds it (Superseded Dec 2 ([FIX-3060](https://linear.app/fixpoint-labs/issue/FIX-3060)): the cursor is plain and binds no filter). A board reads it as `ctx.cap.<name>.acrossSessions().list({ where: { session } })` |
+| **Locks in** | The filter is a narrowing of FIX-2945's owner join, in the store's query, in every store; each row is still admitted per session, so a session the caller can't reach answers an empty page, never an error. It combines with `key` and `index`, and the sealed cursor binds it (Superseded Dec 2 ([FIX-3060](https://linear.app/fixpoint-labs/issue/FIX-3060)): the cursor is plain and binds no filter). A board reads it as `ctx.fns.<name>.acrossSessions().list({ where: { session } })` |
 
 **What would change my mind:** the predicate needing a query shape other than the join.
 
 ## Decided, not asked
 
-- **`ctx.cap.<name>.task()` is set by the claim gate from the claimed row**, server-side, with
+- **`ctx.fns.<name>.task()` is set by the claim gate from the claimed row**, server-side, with
   the task's id and the session whose board it sits on. Never from the envelope's input (BP-031).
   It is the one convergence point for "which board is my task on" in a claimed turn. *Amended
-  after approval:* it lives on the board's capability, not as an engine-level `ctx.task`, because
+  after approval:* it lives on the board's mixin, not as an engine-level `ctx.task`, because
   orchestration can't add fields to the engine's context and the engine doesn't know what a task
   is. A turn that holds no claim (a notice of a piece's ending, a steer, a held-task lookup, a
   cascade, delivery, progress) reads the session's birth state through
   `boardSessionFromBirthState`, which FIX-2947 deletes together with the state it reads:
   stamping every unclaimed turn here would build half of FIX-2947 inside this issue.
 - **The claim gate and the settle reach the parent task's board through
-  `ctx.cap.<name>.at({ session: ctx.cap.<name>.task().session })`**, admitted by owner
+  `ctx.fns.<name>.at({ session: ctx.fns.<name>.task().session })`**, admitted by owner
   (FIX-2942's owner-only reach). *Amended after approval:* a task session that runs as a machine
   (a routed task, a dispatch, a Lab worker) reaches its conversation's board the same way a
   person's does; nothing here widens who may reach a session.
@@ -107,7 +107,7 @@ as the approved D2 described it.
 2026-11-26 · watermark 2026-11-25 · **Right approach.** Run over the whole set in the epic agent's
 own context.
 
-1. **Reuse:** the capability, FIX-2942's reach and FIX-2945's read; the Adds table has three rows,
+1. **Reuse:** the mixin, FIX-2942's reach and FIX-2945's read; the Adds table has three rows,
    each extending a piece. See [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt).
 2. **Prior art:** the concept doc's walkthrough composes this end state on paper.
 3. **Other shapes:** a tracer that moves the conversation board first and the plan ledger later;

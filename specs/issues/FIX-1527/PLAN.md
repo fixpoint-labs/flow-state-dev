@@ -10,7 +10,7 @@ package change, no changeset (private app).
 
 | ID | Where · role | Change | Rules |
 |---|---|---|---|
-| S1 | `apps/kitchen-sink/workforce/hire.ts` · the `agent` kind | Compose `createSeatHireCapability` and `createWorkforceCapability` onto the existing kind (D1). The capability closes over **the same object** exported as `kitchenSinkKinds`, so declare the map first and assign `agent` into it. **Export the options as one object, `kitchenSinkSeatHireOptions`**, and pass that same object to the capability. FIX-1500's PR-D passes it to `createSeatHireBlocks` for the rail ([shared options](DECISIONS.md#shared-options)). If PR-D lands first, import its object and don't build a second. Its fields: `register` → `workforceRegistrar.registerFromRoster(seat, { pin })`, `kindAt` → the registrar, and `unregister` → **`workforceRegistrar.isFromRoster(id) && workforceRegistrar.unregister(id)`**, so a fire never releases an address the roster did not register (D2, BR-13). No `allowKinds`, no `channelBoards`. Discover: `inventory.seats` + `hiredRoster` keys, empty file roster | BR-1 to BR-11 BR-13 |
+| S1 | `apps/kitchen-sink/workforce/hire.ts` · the `agent` kind | Compose `createSeatHireMixin` and `createWorkforceMixin` onto the existing kind (D1). The mixin closes over **the same object** exported as `kitchenSinkKinds`, so declare the map first and assign `agent` into it. **Export the options as one object, `kitchenSinkSeatHireOptions`**, and pass that same object to the mixin. FIX-1500's PR-D passes it to `createSeatHireBlocks` for the rail ([shared options](DECISIONS.md#shared-options)). If PR-D lands first, import its object and don't build a second. Its fields: `register` → `workforceRegistrar.registerFromRoster(seat, { pin })`, `kindAt` → the registrar, and `unregister` → **`workforceRegistrar.isFromRoster(id) && workforceRegistrar.unregister(id)`**, so a fire never releases an address the roster did not register (D2, BR-13). No `allowKinds`, no `channelBoards`. Discover: `inventory.seats` + `hiredRoster` keys, empty file roster | BR-1 to BR-11 BR-13 |
 | S2 | same file · header | The header says nothing outside `fsdev.config.ts` reaches this subtree (`:10-16`). It now imports `lib/workforce-registrar`, so say so (BP-034) | — |
 | S3 | `apps/kitchen-sink/workforce/teams/support/workers/mara/WORKER.md` · new seat | `description:`, `tools: [hire, fire]`, no `flow:`. The body says it staffs the desk by hiring kinds the app already has | BR-1 BR-2 |
 | S4 | `apps/kitchen-sink/test/` · one new file | Promote the POC's legs to a real test over **the app's exported kinds** rather than a rebuilt copy. **Import `kitchenSinkKinds` and `kitchenSinkSeatHireOptions` from `@/workforce/hire`.** The POC's `kitchenSinkKindsWithHire()` rebuilds the composition inside the test, so it would stay green while `hire.ts` composes something else. The promoted test would not | V1 to V7, V9 |
@@ -50,7 +50,7 @@ The second path (BP-035) is V2 plus V7: the default organization, and the other 
 | Where | Name | Why pinned |
 |---|---|---|
 | Seat | `support.mara` (folder `workforce/teams/support/workers/mara/`) | README, docs and FIX-1500's rail all name it |
-| Seat tools | `[hire, fire]` | The capability's own tool names, and what the teach shows |
+| Seat tools | `[hire, fire]` | The mixin's own tool names, and what the teach shows |
 | `workforce/hire.ts` export | `kitchenSinkSeatHireOptions` | FIX-1500's PR-D imports it for the rail, so the two doors share one object |
 
 Everything else is yours.
@@ -59,9 +59,9 @@ Everything else is yours.
 
 | Rule | Because |
 |---|---|
-| One kinds object: `kitchenSinkKinds` **is** the map the capability closed over | Otherwise the file roster, the operator and mara hire different `agent` kinds, and `hire.ts` warns against exactly this (`:64-69`) |
+| One kinds object: `kitchenSinkKinds` **is** the map the mixin closed over | Otherwise the file roster, the operator and mara hire different `agent` kinds, and `hire.ts` warns against exactly this (`:64-69`) |
 | Register only through the registrar's roster door | The operator's fire and the reload depend on its provenance mark (D2) |
-| Don't add, rename or reshape any capability export, and don't pass `orgId` | FIX-1525/1526 own the surface, and FIX-1500 owns `createSeatHireBlocks`. Org comes from the principal (BP-031) |
+| Don't add, rename or reshape any mixin export, and don't pass `orgId` | FIX-1525/1526 own the surface, and FIX-1500 owns `createSeatHireBlocks`. Org comes from the principal (BP-031) |
 | Don't route around BR-2 in this PR: no dev resolver, no org remap, no catch that turns the refusal into success | FIX-1536 lists remapping the placeholder org as an invent-kill. The app's one organization is FIX-1500's PR-B ([D6](../FIX-1500/DECISIONS.md#d6)), and it is a resolver, not a remap |
 | One seat-hire options object, and an `unregister` that checks `isFromRoster` | Two objects let the rail and mara hire or release differently. A bare `unregister` releases what the roster never registered (BR-13) |
 | Don't fix FIX-1540 here | Separate bug, and `discover` isn't misled by it |
@@ -75,9 +75,9 @@ README only.
 
 ```
 kinds map ← generated kinds                     (one object, exported as kitchenSinkKinds)
-seat-hire ← capability(kinds map, the registrar's roster door)
-discover  ← workforce capability(seat inventory key, hired roster key)
-agent     ← the kind, uses: team capabilities + seat-hire + discover, catalog: blocks
+seat-hire ← mixin(kinds map, the registrar's roster door)
+discover  ← workforce mixin(seat inventory key, hired roster key)
+agent     ← the kind, uses: team mixins + seat-hire + discover, catalog: blocks
 kinds map.agent ← agent
 ```
 
@@ -97,12 +97,12 @@ alone a registration the roster did not make (N6).
 - F1 is answered *ship* ([#2112](https://github.com/fixpoint-labs/flow-state-dev/pull/2112)).
   Build.
 - FIX-1500's `createSeatHireBlocks` landed in
-  [#2123](https://github.com/fixpoint-labs/flow-state-dev/pull/2123), and the capability's tools
+  [#2123](https://github.com/fixpoint-labs/flow-state-dev/pull/2123), and the mixin's tools
   are built from it. Nothing in S1 changes, since mara still uses the tools. Re-run V1 to V7.
 - **Has FIX-1500's PR-D landed?** If it has, `kitchenSinkSeatHireOptions` already exists. Import
   it.
 - Line citations in this set are against origin/main `ffe2b6e26`. The #2094 build fix, ported
-  onto this PR, shifts `seat-hire-capability.ts` lines after `:250` by a few.
+  onto this PR, shifts `seat-hire-mixin.ts` lines after `:250` by a few.
 - [FIX-1540](https://linear.app/fixpoint-labs/issue/FIX-1540) may have landed. If so, V1's
   inventory-row-present assertion flips. Follow the shipped behaviour.
 - **Has FIX-1500's PR-B landed?** If it has, kitchen-sink's seats run as one named
@@ -110,7 +110,7 @@ alone a registration the roster did not make (N6).
 
 ## Follow-ups
 
-- `apps/docs` documents `createSeatHireCapability` nowhere. That's the package's surface, so
+- `apps/docs` documents `createSeatHireMixin` nowhere. That's the package's surface, so
   it belongs to FIX-1525's docs, not this app.
 - Kitchen-sink writes no seat inventory for file-declared seats, so `discover` lists only
   runtime hires. Owned by the rail and read-model work

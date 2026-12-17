@@ -327,9 +327,10 @@ describe("the teammates screen", () => {
     await screen.findByLabelText("Message Lead");
     expect(screen.queryByRole("complementary", { name: "Talk" })).toBeNull();
     expect(screen.queryByRole("button", { name: /talk/i })).toBeNull();
-    // Its routines, a tab that always shows (Tasks and Pull Requests show once they hold something); who it is lives in the conversation's header.
-    await waitFor(() => expect(within(panel("Lead")).getByRole("tab", { name: /^Routines/ }).getAttribute("aria-selected")).toBe("true"));
-    expect(within(panel("Lead")).getByRole("region", { name: "Routines" })).toBeTruthy();
+    // Its routines, a tab that always shows (Tasks and Pull Requests show once they hold something), here the only one, so the panel's header names it and no rail is drawn; who it is lives in the conversation's header.
+    await waitFor(() => expect(within(panel("Lead")).getByRole("heading", { level: 2, name: "Routines" })).toBeTruthy());
+    expect(within(panel("Lead")).queryByRole("tablist", { name: "Panel" })).toBeNull();
+    expect(within(panel("Lead")).getAllByRole("region", { name: "Routines" }).length).toBeGreaterThan(0);
     expect(within(panel("Lead")).getByText("Schedule a routine for Lead.")).toBeTruthy();
   });
 

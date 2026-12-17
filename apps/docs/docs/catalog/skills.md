@@ -39,11 +39,11 @@ Other files in the folder travel with the skill, and the body can point at them 
 
 A skill adds its body to the prompt of a generator, the block that calls a model, and nothing else. Every frontmatter key and the naming rules are on the [reference](../reference/skill-md.md#frontmatter-fields).
 
-## Skill or capability?
+## Skill or mixin?
 
-A capability is code that ships with the app: tools, stored data and prompt additions, on for every generator that lists it. A skill is Markdown, on only when something activates it, and editable by anyone who can write to the app's skills.
+A mixin is code that ships with the app: tools, stored data and prompt additions, on for every generator that lists it. A skill is Markdown, on only when something activates it, and editable by anyone who can write to the app's skills.
 
-A checklist for writing release notes is a skill. It is text, it applies to some turns, and an editor can tune it. Reach for a [capability](../concepts/capabilities.md) when the guidance needs a tool or data the generator can't already reach. The skills library, below, is itself installed as a capability. The skills it carries are Markdown.
+A checklist for writing release notes is a skill. It is text, it applies to some turns, and an editor can tune it. Reach for a [mixin](../concepts/mixins.md) when the guidance needs a tool or data the generator can't already reach. The skills library, below, is itself installed as a mixin. The skills it carries are Markdown.
 
 ## Install it
 
@@ -74,7 +74,7 @@ export const allowed = ["release-notes"];
 export const skills = createSkillsLibrary({ initialSkills });
 ```
 
-`createSkillsLibrary` returns the skills library: a capability that stores the skills and puts them in a generator's prompt. Listing `skills` in `uses` on its own gives a generator no skills. `skills.with({ allowed })` says which ones it gets (see Give skills to one generator).
+`createSkillsLibrary` returns the skills library: a mixin that stores the skills and puts them in a generator's prompt. Listing `skills` in `uses` on its own gives a generator no skills. `skills.with({ allowed })` says which ones it gets (see Give skills to one generator).
 
 ### How a skill activates
 
@@ -143,4 +143,4 @@ A skill's body is read from the store on every step, so an edit shows from the n
 ## Next
 
 - [SKILL.md and skills options](../reference/skill-md.md): every frontmatter key, folder rule and option.
-- [Capabilities](../concepts/capabilities.md): the code-side counterpart to a skill.
+- [Mixins](../concepts/mixins.md): the code-side counterpart to a skill.

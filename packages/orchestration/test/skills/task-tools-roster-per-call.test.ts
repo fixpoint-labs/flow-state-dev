@@ -20,7 +20,7 @@ import { z } from "zod";
 import {
   buildTaskTools,
   type AssigneeRoster,
-} from "../../src/skills/task-tools-capability";
+} from "../../src/skills/task-tools-mixin";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,

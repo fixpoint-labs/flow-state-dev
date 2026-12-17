@@ -42,7 +42,7 @@ The target names one of three review objects. Resolve it first — the object an
 | `<name>` (feature/area) | the current code implementing it | the issue/PR/wave it came from | current LOC of the isolated surface |
 
 - **`FIX-XXX`** → use Linear for the issue outcome and spec links. Read `specs/issues/<ISSUE-ID>/` from the approved review head before merge, or `main` and merged amendments afterward. Read `SPEC.md` and `DECISIONS.md` (a set retained in the older shape may also carry `BUSINESS-RULES.md`, `PLAN.md`, `DOCS.md` or `EVOLUTION.md`; read those too), including *what's already here*, its predecessor anchors, and the debt table, whose *Adds* rows are surface the spec must justify. Compare prior intent with current code/docs. Historical PR/Linear provenance is valid when no retained file exists, not a reason to invent a path. Recommend cuts against the current direction, not a superseded predecessor; post-merge changes would need a new amendment PR.
-- **`<name>`** → use the `Explore` agent to **isolate the surface first** (which blocks/patterns/capabilities/files implement it), then review what's there. Pull the wave plan + journal under `docs/internal/waves/` or the originating PR for intent.
+- **`<name>`** → use the `Explore` agent to **isolate the surface first** (which blocks/patterns/mixins/files implement it), then review what's there. Pull the wave plan + journal under `docs/internal/waves/` or the originating PR for intent.
 
 For diff and feature targets, pull the **real line counts** before estimating. Every Δlines number is anchored to that real size (or, for a spec, a stated forward estimate) — report the size in the verdict.
 
@@ -69,8 +69,8 @@ For diff and feature targets, pull the **real line counts** before estimating. E
 
 | Pattern | Smell | Leaner shape |
 |---------|-------|--------------|
-| Pattern/capability config option with no caller | Configurability nobody asked for | Drop the option; keep the one real path |
-| Capability wrapping a single block | Indirection with no leverage | Inline the block; delete the capability |
+| Pattern/mixin config option with no caller | Configurability nobody asked for | Drop the option; keep the one real path |
+| Mixin wrapping a single block | Indirection with no leverage | Inline the block; delete the mixin |
 | Sequencer steps for a requirement that didn't land | Dead branches in the pipeline | Remove the steps |
 | Generator `outputSchema` fields never read downstream | Schema surface > consumed surface | Trim to consumed fields |
 | One-adapter "seam" | Hypothetical seam (one adapter = hypothetical; two = real, per `improve-codebase-architecture/LANGUAGE.md`) | Collapse the indirection until a 2nd adapter is real |

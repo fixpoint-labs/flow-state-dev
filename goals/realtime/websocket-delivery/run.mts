@@ -52,7 +52,7 @@ const POLL_MS = 2_000;
 const IDLE_WINDOW_MS = 10_000;
 
 const PATCHES: Record<string, ModulePatch[]> = {
-  // Capabilities still says push, but the upgrade is never served.
+  // Mixins still says push, but the upgrade is never served.
   "no-socket": [
     {
       module: "packages/node/src/serve.ts",

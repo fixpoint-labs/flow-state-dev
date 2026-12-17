@@ -10,7 +10,7 @@ Written for the implementing agent. IDs cross-reference [BUSINESS-RULES.md](BUSI
 | ID | Package · role | Change | Rules |
 |---|---|---|---|
 | S1 | `core` · the block definition type (`types/block.ts`, beside `asTool`) | Add `as(options: { name?: string; description?: string })`, returning a `BlockDefinition` with the same schema generics. Doc comment says how it differs from `.asTool()` (D3) | BR-1–3 BR-6 |
-| S2 | `core` · the shared rebuild (`buildBlock`) | **Refactor while there:** extract one internal rebuild-with-overrides inside `buildBlock` that carries the forwarded set once (resources, own resources, capabilities, children, static tools, dispatch address read off the built definition, model-output mapper). `.connectInput`, `.mapModelOutput`, `.rescue` and `.connectOutput` move onto it and each state only what they change; no behavior change for them. Then add `.as()` on it: new name and description, nothing else. Re-apply a sequencer's informational output schema, which the sequencer stamps on the built block after `buildBlock` and a plain rebuild drops (D1) | BR-1–6 BR-13 BR-14 |
+| S2 | `core` · the shared rebuild (`buildBlock`) | **Refactor while there:** extract one internal rebuild-with-overrides inside `buildBlock` that carries the forwarded set once (resources, own resources, mixins, children, static tools, dispatch address read off the built definition, model-output mapper). `.connectInput`, `.mapModelOutput`, `.rescue` and `.connectOutput` move onto it and each state only what they change; no behavior change for them. Then add `.as()` on it: new name and description, nothing else. Re-apply a sequencer's informational output schema, which the sequencer stamps on the built block after `buildBlock` and a plain rebuild drops (D1) | BR-1–6 BR-13 BR-14 |
 | S3 | `core` · the shared run path, and the builders that read their own name while running: generator, router, evaluator, sequencer | The shared run path hands the builder's execute the definition that is running. The builders read their name from it, not from the authored config captured at construction. Known sites at [At implement time](#at-implement-time). See [Where a running block's name comes from](#where-a-running-blocks-name-comes-from) (D1) | BR-7 BR-11 |
 | S4 | `workforce` · tests only | A spec that defines the agent worker flow with a renamed catalog entry, and one with a mismatched key. **No source change** (D2) | BR-17 BR-18 BR-20 |
 | S5 | Docs and release | [DOCS.md](DOCS.md)'s three operations; a `minor` changeset for `@flow-state-dev/core` | — |
@@ -39,7 +39,7 @@ flowchart TD
 | V3 | S3 | **One name (BR-7), a matrix plus a control.** Positives, one kind per emission class: a generator copy as a tool (tool attribution, default `agentName`, approval), a router copy (route record, `RouteUnavailableError`, suspend), a sequencer copy (output validation, `/connect-input` step). Each asserts the original name is absent from that copy's items and trace. Assert on names, not on message text. The PR lists the S3 sites found by re-grep. **Negative control:** a copy made by overwriting only `name` on the definition object (no rebuild) must fail for the generator and the router. Show that failure in the PR |
 | V4 | S3 | Suspension (BR-9, BR-10, BR-11): a renamed tool that calls `ctx.suspend()` resumes under the new name with its side effect counted once from a real counter; a deny reaches the model; a renamed router whose branch suspends resumes on its recorded route |
 | V5 | S2 | `.asTool()` in both orders (BR-15, BR-16); `ctx.wasRescued` and route lookups by the copy (BR-12); the original beside its copy keeps its own name (BR-8) |
-| V6 | S4 | Workforce: `defineAgentWorkerFlow` with catalog `{ hire: <the real Workforce hire block>.as({ name: "hire", … }) }` passes the one-name check under the new name and is offered to a worker naming it, with the new description (BR-17). Control: the same catalog with the block passed without `.as()` must be refused; a mismatched key is refused with today's message (BR-18); a capability and the catalog giving different copies under one key are refused (BR-20) |
+| V6 | S4 | Workforce: `defineAgentWorkerFlow` with catalog `{ hire: <the real Workforce hire block>.as({ name: "hire", … }) }` passes the one-name check under the new name and is offered to a worker naming it, with the new description (BR-17). Control: the same catalog with the block passed without `.as()` must be refused; a mismatched key is refused with today's message (BR-18); a mixin and the catalog giving different copies under one key are refused (BR-20) |
 | VG | S6 | [The goal](SPEC.md#the-goal-and-how-well-know-its-met): both legs PASS on `openai/gpt-5.4-mini`, after both FAILED under `GOAL_CONTROL=no-as`. Verdict log rows for both runs |
 
 S2's extraction is proved by the existing `connectInput` / `mapModelOutput` / `rescue` /
@@ -87,7 +87,7 @@ with or without an engine scope, on a first call and on resume.
   sees its parent's identity or none. A fallback to the construction closure when it is absent is
   the half-rename V3 exists to catch.
 - **Not each builder owning its rebuild** (re-invoking the factory with the authored config). It
-  also fixes future name reads by construction, but it re-runs capability resolution and
+  also fixes future name reads by construction, but it re-runs mixin resolution and
   construction checks per copy, needs every builder to keep its authored config, and needs the
   sequencer to reuse its operations list, in four builders instead of one run path. A later
   builder that captures `config.name` in a closure is still caught by V3, which stays.
@@ -144,7 +144,7 @@ From the round-1 review (#2874), for the implementer to weigh against real code:
   route name. A description-only copy, `block.as({ description })`, has the same name but is not
   reference-equal, so a router listing both the original and the copy now throws. BR-2 says "name
   unchanged" without mentioning this. Add a line to DOCS.md or BR-12 so it isn't a surprise.
-- **BR-20 is a footgun.** Two `.as()` calls make two non-identical objects, so a capability and an
+- **BR-20 is a footgun.** Two `.as()` calls make two non-identical objects, so a mixin and an
   app catalog that each write `blocks.hire.as({ name: "hire" })` get refused, and the rule is
   "reuse one copy value". DOCS.md should show the shared-const pattern, since the error will read
   as a mystery.

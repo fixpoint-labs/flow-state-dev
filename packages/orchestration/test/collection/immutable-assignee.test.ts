@@ -262,7 +262,7 @@ describe("setAssignee on an ordinary board — the off state (BP-035)", () => {
  * The guard above is correct and could still never fire: it engages only if
  * `taskBoard` decides a board dispatches and threads that decision down to the
  * collection. And a board is reachable two ways — the drain's own factory and
- * the `ctx.cap.<name>` accessor — over the *same* ledger. Guarding one of them
+ * the `ctx.fns.<name>` accessor — over the *same* ledger. Guarding one of them
  * leaves the other as a way to the same write, so the accessor is what these
  * drive.
  */
@@ -276,18 +276,18 @@ describe("taskBoard wires assignee immutability onto its collection", () => {
     }) as TaskWorker;
   }
 
-  /** Reassign a task through `ctx.cap.<board>`, reporting the outcome. */
-  function reassignThroughCapability(
+  /** Reassign a task through `ctx.fns.<board>`, reporting the outcome. */
+  function reassignThroughMixin(
     boardHandle: ReturnType<typeof taskBoard>,
     boardName: string
   ) {
     return handler({
       name: `${boardName}-reassign`,
       inputSchema: z.unknown(),
-      uses: [boardHandle.capability],
+      uses: [boardHandle.mixin],
       execute: async (_input, ctx) => {
         const tasks: TaskCollectionRef = await (
-          ctx.cap as Record<string, { tasks: () => Promise<TaskCollectionRef> }>
+          ctx.fns as Record<string, { tasks: () => Promise<TaskCollectionRef> }>
         )[boardName].tasks();
         const task = await tasks.createTask({ goal: "work", assignee: "implement" });
         // Claimed, so an attempt holds it: the one status the freeze refuses.
@@ -298,7 +298,7 @@ describe("taskBoard wires assignee immutability onto its collection", () => {
     });
   }
 
-  it("declines reassignment through the board capability when an assignee dispatches", async () => {
+  it("declines reassignment through the board mixin when an assignee dispatches", async () => {
     const name = "wired-dispatch-board";
     const boardHandle = taskBoard({
       name,
@@ -308,7 +308,7 @@ describe("taskBoard wires assignee immutability onto its collection", () => {
       workers: { implement: assignee("wired-impl") },
     });
 
-    const result = await testBlock(reassignThroughCapability(boardHandle, name), {
+    const result = await testBlock(reassignThroughMixin(boardHandle, name), {
       input: undefined,
     });
 
@@ -330,7 +330,7 @@ describe("taskBoard wires assignee immutability onto its collection", () => {
       workers: { implement: workerBlock("wired-inline-impl") },
     });
 
-    const result = await testBlock(reassignThroughCapability(boardHandle, name), {
+    const result = await testBlock(reassignThroughMixin(boardHandle, name), {
       input: undefined,
     });
 
@@ -345,7 +345,7 @@ describe("taskBoard wires assignee immutability onto its collection", () => {
 /**
  * The policy belongs to the LEDGER, not to whichever ref reached it.
  *
- * The two routes above — the drain's factory and `ctx.cap.<board>` — are the two
+ * The two routes above — the drain's factory and `ctx.fns.<board>` — are the two
  * a *single* board owns, and covering both is what makes the guard
  * unbypassable from inside that board. It says nothing about a second board.
  *
@@ -371,17 +371,17 @@ describe("assignee immutability is a property of the shared ledger", () => {
     }) as TaskWorker;
   }
 
-  function reassignThroughCapability(
+  function reassignThroughMixin(
     boardHandle: ReturnType<typeof taskBoard>,
     boardName: string
   ) {
     return handler({
       name: `${boardName}-reassign`,
       inputSchema: z.unknown(),
-      uses: [boardHandle.capability],
+      uses: [boardHandle.mixin],
       execute: async (_input, ctx) => {
         const tasks: TaskCollectionRef = await (
-          ctx.cap as Record<string, { tasks: () => Promise<TaskCollectionRef> }>
+          ctx.fns as Record<string, { tasks: () => Promise<TaskCollectionRef> }>
         )[boardName].tasks();
         const task = await tasks.createTask({ goal: "work", assignee: "implement" });
         // Claimed, so an attempt holds it: the one status the freeze refuses.
@@ -414,7 +414,7 @@ describe("assignee immutability is a property of the shared ledger", () => {
       workers: { implement: workerBlock("sibling-impl-a") },
     });
 
-    const result = await testBlock(reassignThroughCapability(sibling, "sibling-a"), {
+    const result = await testBlock(reassignThroughMixin(sibling, "sibling-a"), {
       input: undefined,
     });
 
@@ -444,7 +444,7 @@ describe("assignee immutability is a property of the shared ledger", () => {
       workers: { implement: assignee("owner-impl-b") },
     });
 
-    const result = await testBlock(reassignThroughCapability(sibling, "sibling-b"), {
+    const result = await testBlock(reassignThroughMixin(sibling, "sibling-b"), {
       input: undefined,
     });
 
@@ -472,7 +472,7 @@ describe("assignee immutability is a property of the shared ledger", () => {
       workers: { implement: workerBlock("plain-impl-2-c") },
     });
 
-    const result = await testBlock(reassignThroughCapability(second, "plain-second-c"), {
+    const result = await testBlock(reassignThroughMixin(second, "plain-second-c"), {
       input: undefined,
     });
 
@@ -507,7 +507,7 @@ describe("assignee immutability is a property of the shared ledger", () => {
       workers: { implement: workerBlock("survivor-impl-e") },
     });
 
-    const result = await testBlock(reassignThroughCapability(survivor, "survivor-e"), {
+    const result = await testBlock(reassignThroughMixin(survivor, "survivor-e"), {
       input: undefined,
     });
 
@@ -539,7 +539,7 @@ describe("assignee immutability is a property of the shared ledger", () => {
       workers: { implement: workerBlock("survivor-impl-f") },
     });
 
-    const result = await testBlock(reassignThroughCapability(survivor, "survivor-f"), {
+    const result = await testBlock(reassignThroughMixin(survivor, "survivor-f"), {
       input: undefined,
     });
 
@@ -570,7 +570,7 @@ describe("assignee immutability is a property of the shared ledger", () => {
       workers: { implement: workerBlock("unrelated-impl-d") },
     });
 
-    const result = await testBlock(reassignThroughCapability(unrelated, "unrelated-d"), {
+    const result = await testBlock(reassignThroughMixin(unrelated, "unrelated-d"), {
       input: undefined,
     });
 

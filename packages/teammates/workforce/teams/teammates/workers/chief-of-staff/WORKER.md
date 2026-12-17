@@ -4,7 +4,7 @@ description: Runs the team's work with you. It asks researcher and writer for fa
 icon: pip
 color: amber
 delegates: all
-capabilities:
+mixins:
   consultSessions: [consult]
   routines: [tools]
   githubReviewers: [tool]

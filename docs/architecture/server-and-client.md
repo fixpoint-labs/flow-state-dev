@@ -257,11 +257,11 @@ that can no longer be read as `no longer available`; a reference never reaches
 a provider. Re-sent files are billed as input on every call; prompt caching is
 what keeps that cheap.
 
-A generator that installs `attachmentsCapability` (`@flow-state-dev/core/attachments`,
+A generator that installs `attachmentsMixin` (`@flow-state-dev/core/attachments`,
 beside `recordAttachments`) reads its history with `ItemQuery.earlierDocuments:
 "named"`: an earlier turn's document is not re-sent but named with its id
 (`[document: q3.pdf, id b_…, not re-sent; read it with readAttachment]`), and
-images keep the window. The capability's context lists the session's newest
+images keep the window. The mixin's context lists the session's newest
 documents from the `attachments` list; its `readAttachment` tool takes an id or
 a name (matched against the whole list) and reads through `ATTACHMENT_SEAM`, so
 a file not this session's answers "not in this conversation". The tool's output,

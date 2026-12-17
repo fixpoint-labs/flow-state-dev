@@ -1,14 +1,14 @@
 // FIX-2614.
 /**
  * The routine options an installation's `hireWorkforce` was given, kept per
- * installation so the routines capability a worker flow uses reads them
+ * installation so the routines mixin a worker flow uses reads them
  * without being told twice. A worker flow is built before `hireWorkforce`
- * runs, so the capability reads them when a verb runs, not when it is built.
+ * runs, so the mixin reads them when a verb runs, not when it is built.
  */
 import type { ScheduleIndex, ScheduleIndexEntry } from "@flow-state-dev/scheduled";
 import type { SubscriptionProvider } from "../subscriptions/subscribe";
 
-/** The options the capability reads: the schedule index and the providers. */
+/** The options the mixin reads: the schedule index and the providers. */
 export interface RoutinesReach {
   readonly index?: ScheduleIndex;
   readonly providers?: readonly SubscriptionProvider[];

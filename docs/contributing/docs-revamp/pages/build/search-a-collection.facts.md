@@ -16,7 +16,7 @@ Abbreviations:
 - `opf` = `packages/engine/test/owner-private-fence.test.ts`
 - `uck` = `packages/engine/test/user-cell-keys.test.ts`
 - `rv` = `packages/engine/test/resource-visibility.test.ts`
-- `kb` = `examples/knowledge-base/src/` (`capability.ts`, `concepts.ts`, `flow.ts`)
+- `kb` = `examples/knowledge-base/src/` (`mixin.ts`, `concepts.ts`, `flow.ts`)
 - `resp` = `docs/contributing/docs-revamp/pages/concepts/resources.md` (the drafted C-08 page, cited for the example's names only)
 
 Legend: **[page]** the page states it. **[ref]** belongs on `reference/resources`; the page links, does not state it. **[verify]** not confirmed against running code; keep off the page or soften. **[contradiction]** two sources disagree; the ruling is given. **[answers Qn]** the sitemap question it answers. **[ran]** I ran it against the source in this checkout (throwaway test, removed). **[test]** pinned by a test. **[source]** read from source, not run.
@@ -36,7 +36,7 @@ The sitemap's two questions are **Q1: What is searched?** and **Q2: Whose record
 
 The page uses the revamp's support desk (`user-docs.md` "Code examples"). The drafted C-08 page defines `ticketNotes`: `defineResourceCollection({ pattern: "ticketNotes/**", scope: "session", stateSchema: z.object({ author: z.string(), pinned: z.boolean().default(false) }) })` in `src/flows/support/resources/ticket-notes.ts` (`resp:60-70`), written by `addNote`, which does `ctx.resources.notes.create(input.key, { author })` then `note.writeContent(input.text)` (`resp:80-94`), and `draftReply`, a generator (`resp:42-58`). C-08's "Next" links to this page as "finds notes by path and by content" (`resp:177`). **[names only; the page adds `llmReadable: true` to `ticketNotes`.]**
 
-Existing worked example for comparison: `kb/concepts.ts` declares `conceptCollection` with `pattern: "concepts/**", scope: "user", llmReadable: true, llmWritable: true`; `kb/capability.ts` installs `[nav.globResources, nav.grepResourceContent, nav.searchResources, readContent]` as a generator's tools and `kb/flow.ts` mounts `kb.nav.searchResources` as the `searchConcepts` action. **[example for shape only]**
+Existing worked example for comparison: `kb/concepts.ts` declares `conceptCollection` with `pattern: "concepts/**", scope: "user", llmReadable: true, llmWritable: true`; `kb/mixin.ts` installs `[nav.globResources, nav.grepResourceContent, nav.searchResources, readContent]` as a generator's tools and `kb/flow.ts` mounts `kb.nav.searchResources` as the `searchConcepts` action. **[example for shape only]**
 
 ## Step 1: Mark the collection searchable (`llmReadable`)
 
@@ -71,9 +71,9 @@ The three blocks come from one call: `const { globResources, grepResourceContent
 
 ## Step 3: Give search to a model
 
-30. **The three blocks go in a generator's `tools`.** `tools: [search.globResources, search.grepResourceContent, search.searchResources]` (`srch:17-28`; `kb/capability.ts` search preset: `[nav.globResources, nav.grepResourceContent, nav.searchResources, readContent]`). The collection is declared on the same generator, `resources: { notes }`, as in `col:456-470` (same shape with `readResourceContentTool()` and `writeResourceContentTool()`). **[page; example must declare the collection, see fact 3.]**
+30. **The three blocks go in a generator's `tools`.** `tools: [search.globResources, search.grepResourceContent, search.searchResources]` (`srch:17-28`; `kb/mixin.ts` search preset: `[nav.globResources, nav.grepResourceContent, nav.searchResources, readContent]`). The collection is declared on the same generator, `resources: { notes }`, as in `col:456-470` (same shape with `readResourceContentTool()` and `writeResourceContentTool()`). **[page; example must declare the collection, see fact 3.]**
 31. **Tool names the model sees.** `globResources`, `grepResourceContent`, `searchResources` are the block names (`rst:117`, `:141`, `:185`); each block's `description` is what the model reads (`rst:118-119`, `:142-143`, `:186-187`), and the input schema's `.describe(...)` text is the argument hint (`rst:125`, `:145`, `:189`). **[page: no need to quote them.]**
-32. **The model needs `readResourceContentTool()` to read a whole body.** A hit carries a 200-character snippet; the full text comes from reading the uri (`kb/capability.ts` comment: "`readResourceContent` lets the model fetch a full concept body by uri when the snippet isn't enough"; `rst:36-37`). **[page: add it to `tools` in the example.]**
+32. **The model needs `readResourceContentTool()` to read a whole body.** A hit carries a 200-character snippet; the full text comes from reading the uri (`kb/mixin.ts` comment: "`readResourceContent` lets the model fetch a full concept body by uri when the snippet isn't enough"; `rst:36-37`). **[page: add it to `tools` in the example.]**
 33. **A flow can narrow what the model reaches on a turn.** `resourceVisibility` is a function returning `"visible"`, `"read-only"` or `"hidden"` per resource; a hidden resource is not listed, searched, read or written and answers like one that does not exist (`ov:295`, `rt:24-54`, `rv:1-26`, `:78-113`, **[test]**). With no rule, every `llmReadable` resource the flow declares is reached (`rt:37-38`). **[ref: the page may say "a flow can narrow this per turn" with a link.]** [answers Q1]
 34. **The model's calls are recorded as tool calls like any block's.** **[verify]** Not needed on the page.
 

@@ -1,0 +1,34 @@
+{
+  "colours": ["amber", "cobalt", "crimson", "jade", "ochre", "violet", "silver", "teal", "umber", "saffron"],
+  "animals": ["heron", "otter", "lynx", "badger", "falcon", "marmot", "gecko", "walrus", "ibis", "tapir"],
+  "numbers": [214, 377, 452, 519, 608, 731, 846, 903, 128, 265],
+  "places": ["the loading dock", "the back office", "the mail room", "the lobby", "the second floor", "the basement"],
+  "fillers": [
+    "In one sentence, why does bread go stale?",
+    "Give me one tip for keeping houseplants alive.",
+    "In one sentence, how does a bicycle stay upright?",
+    "Name a good stretch for a stiff neck, briefly.",
+    "In one sentence, what makes a sourdough starter work?",
+    "In one sentence, why is the sea salty?",
+    "What is a quick way to chill a drink?",
+    "In one sentence, how do noise-cancelling headphones work?",
+    "Give me a one-line idea for a rainy Sunday.",
+    "In one sentence, why do onions make you cry?",
+    "In one sentence, why do cats purr?",
+    "In one sentence, how does a heat pump heat a house?",
+    "Give me one tip for writing a clear email.",
+    "In one sentence, what does a thermostat do?",
+    "What is a good habit for better sleep, in one line?"
+  ],
+  "words": [
+    "the", "a", "team", "review", "process", "meeting", "agreed", "plan", "steady", "careful", "report", "noted",
+    "several", "options", "before", "after", "during", "season", "practical", "budget", "schedule", "workshop",
+    "members", "discussed", "general", "approach", "detail", "summary", "kept", "moving", "forward", "slowly",
+    "quietly", "clear", "notes", "section", "draft", "outline", "routine", "update", "minor", "change", "office",
+    "shared", "folder", "weekly", "check", "progress", "small", "issue", "resolved", "pending", "follow", "up",
+    "with", "and", "of", "to", "in", "on", "for", "was", "were", "is", "are", "some", "most", "each", "other",
+    "group", "project", "tasks", "items", "list", "order", "simple", "usual", "standard", "policy", "guidance",
+    "feedback", "questions", "answers", "context", "background", "rough", "final", "early", "late", "morning",
+    "afternoon", "evening", "framework", "document", "archive", "record", "entry", "paragraph", "chapter"
+  ]
+}

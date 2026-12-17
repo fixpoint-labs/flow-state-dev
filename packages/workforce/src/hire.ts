@@ -341,7 +341,7 @@ export interface HireOptions {
    * first match wins; the first two arrive here already collapsed by the
    * generated map, and this step is where the last hop happens.
    *
-   * Per worker and never installed on the worker flow: a flow's capabilities and
+   * Per worker and never installed on the worker flow: a flow's mixins and
    * resources are shared by every worker of it, so one worker's folder installed
    * there would change every sibling. That is why a block here may USE a store
    * the flow has and may not DECLARE one — see

@@ -5,7 +5,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **files a task in the launch chat** (em) | Writes one per-user ledger, under the launch chat's partition, with flow isolation forced off so coder's flow can reach it | Writes the launch chat's own copy of the board |
-| **settles a task from its own session** (coder) | Finds the board through `boardAboveOf` (the filing session, or the conversation that routed it) and a partition | Reaches it through the task: `ctx.cap.work.at({ session: ctx.cap.work.task().session })`. The claim still guards the settle, and the filer's turn starts once |
+| **settles a task from its own session** (coder) | Finds the board through `boardAboveOf` (the filing session, or the conversation that routed it) and a partition | Reaches it through the task: `ctx.fns.work.at({ session: ctx.fns.work.task().session })`. The claim still guards the settle, and the filer's turn starts once |
 | **opens Shift Manager's board, the coding board or the Inbox** | Each reads across conversations its own way | Each is a user-scope view reading across sessions (`acrossSessions()`), one conversation's board through `where: { session }` ([D3](DECISIONS.md#d3)), and hears a sub-task filed in a session made after it opened |
 | **sends a worker message to a task by id** | Workforce asks a partition index which conversation holds the task | Workforce reads across sessions, filtered at the store by the row's key, which is the task id |
 | **had boards and plans before the upgrade** | Rows under user scope, keyed by partition | The old partitioned rows are abandoned, not moved: hosts reset that data before launch ([D2](DECISIONS.md#d2)). A ledger declared with `partitionBy`, and a dispatch naming a partition, are refused by name |
@@ -22,7 +22,7 @@ opened, with no partition left in the code.**
 | **The real need** | The epic's leg a, and its *learns task boards* team: a board has a copy per session, reached by naming the session ([FIX-2941](../../epics/FIX-2941/SPEC.md)) |
 | **Smaller, and rejected** | "The conversation board moves to session scope." Leaves the plan ledger partitioned, so `partition.ts` stays ([epic D2](../../epics/FIX-2941/DECISIONS.md#d2)), and the three screens on their own paths |
 | **Bigger, and not this issue's** | Merging the plan and delegation boards, task lifecycles, verdict templates, one person-wait tool: the follow-on task-API epic ([D1](../../epics/FIX-2941/DECISIONS.md#d1)) |
-| **Not done if** | A task board's `partitionBy`, `findTaskPartitions` or the `byTaskId` index remain (the skills library's `partitionBy` is FIX-2948's) · a claimed turn finds its board any way but `ctx.cap.<name>.task()` (a turn that holds no claim reads the session's birth state through `boardSessionFromBirthState`, which FIX-2947 deletes with the state it reads) · a screen reads a board through a session · em's turn starts twice · the goal passed only on SQLite |
+| **Not done if** | A task board's `partitionBy`, `findTaskPartitions` or the `byTaskId` index remain (the skills library's `partitionBy` is FIX-2948's) · a claimed turn finds its board any way but `ctx.fns.<name>.task()` (a turn that holds no claim reads the session's birth state through `boardSessionFromBirthState`, which FIX-2947 deletes with the state it reads) · a screen reads a board through a session · em's turn starts twice · the goal passed only on SQLite |
 
 ```mermaid
 flowchart LR
@@ -68,14 +68,14 @@ across sessions; the partition, its index and the board-above helper go.
 
 ```diff
 - const board = await conversationLedgerAt(ctx, boardAboveOf(ctx))
-+ const board = ctx.cap.work.at({ session: ctx.cap.work.task()!.session })
++ const board = ctx.fns.work.at({ session: ctx.fns.work.task()!.session })
   await board.settle(taskId, result)
 ```
 
-*Amended after approval:* the task's board session is `ctx.cap.<name>.task()`, on the board's own
-capability, not an engine-level `ctx.task`: orchestration can't add fields to the engine's block
+*Amended after approval:* the task's board session is `ctx.fns.<name>.task()`, on the board's own
+mixin, not an engine-level `ctx.task`: orchestration can't add fields to the engine's block
 context, and the engine doesn't know what a task is. It is a function because every member of a
-capability's accessor is one.
+mixin's accessor is one.
 
 *Amended after approval:* this ships in three PRs. PR 1 adds the reach (D1: `.at({ session })`
 and `.acrossSessions()`, typed by backing). PR 2 moves the boards to session scope and takes the
@@ -93,7 +93,7 @@ the bare word and `partitionBy` stay while the skills library uses them, until F
 - **What a task is**: its rows, statuses, claim, settle and cascade. This issue moves where boards
   live, not their lifecycle (epic D1).
 - **Two stores**: the delegation ledger and the plan ledger keep their shapes (epic D2).
-- **`defineTaskCollection`**, the one board definer, and `ctx.cap.<name>` for a block's own copy.
+- **`defineTaskCollection`**, the one board definer, and `ctx.fns.<name>` for a block's own copy.
 - **The board's settle as a named action** (epic Q1).
 
 ## What's already here, and the debt
@@ -103,7 +103,7 @@ the bare word and `partitionBy` stay while the skills library uses them, until F
 | The conversation ledger (`workforce/src/conversation-board/ledger.ts`) and the plan ledger (`plan.ts`), user scope, `partitionBy` | **Moves** both to session scope, shapes kept |
 | `partition.ts`, `find-task-partitions.ts` and `define-task-collection.ts`'s forced `flowIsolation: false` and `byTaskId` index (`orchestration/src/tasks/collection/`) | **Removes** |
 | `boardAboveOf` (`board-above.ts`) | **Replaced** by `ctx.task.session` |
-| The board's typed capability (`TaskBoardHandle.capability`, `ctx.cap.<name>`) | **Extends** with `.at({ session })` and `.acrossSessions()` over FIX-2942's and FIX-2945's reads ([Q2](../../epics/FIX-2941/DECISIONS.md#q2), [D1](DECISIONS.md#d1)) |
+| The board's typed mixin (`TaskBoardHandle.mixin`, `ctx.fns.<name>`) | **Extends** with `.at({ session })` and `.acrossSessions()` over FIX-2942's and FIX-2945's reads ([Q2](../../epics/FIX-2941/DECISIONS.md#q2), [D1](DECISIONS.md#d1)) |
 | The parent-row read and settle on the request host (`core/src/types/request-host.ts`) | **Replaced** by reach through the task |
 | `taskSessionOf` and `findTaskPartitions` in `workforce/src/messages/` (`message-target.ts`, `queue.ts`, `consult.ts`) | **Replaced** by the read across sessions, filtered at the store by the row's key (ER-7) |
 | Shift Manager's board read through kit views (FIX-2683; FIX-2777 deletes `reads.ts`), the coding board (`harness-manager/src/kit/coding-board.ts`), the Inbox view (`workforce/src/workers/inbox-view.ts`) | **Moved** onto one view's read across sessions |
@@ -112,8 +112,8 @@ the bare word and `partitionBy` stay while the skills library uses them, until F
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
-| `ctx.cap.<name>.at({ session })`, `.acrossSessions()` | The capability; a `boards()` helper | Two methods on the capability, thin over the resource reads. No `boards()` (Q2) |
-| `ctx.cap.<name>.task()` (the task's id and its board's session) | `boardAboveOf`; the task entry's server-written state | Set by the claim gate from the claimed row, server-side. Replaces the helper in claimed turns; a turn with no claim reads the birth state until FIX-2947 |
+| `ctx.fns.<name>.at({ session })`, `.acrossSessions()` | The mixin; a `boards()` helper | Two methods on the mixin, thin over the resource reads. No `boards()` (Q2) |
+| `ctx.fns.<name>.task()` (the task's id and its board's session) | `boardAboveOf`; the task entry's server-written state | Set by the claim gate from the claimed row, server-side. Replaces the helper in claimed turns; a turn with no claim reads the birth state until FIX-2947 |
 | `where: { session }` on a read across sessions ([D3](DECISIONS.md#d3)) | `ctx.resources.at` in a view; reading every board and keeping one | A narrowing of FIX-2945's owner join, in the store's query |
 
 | The debt | |

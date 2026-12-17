@@ -10,7 +10,7 @@
  *
  * Two things are configuration and never block input — the directory a run
  * writes in and the conversation it continues — because this block is exposed
- * to models as a tool through its capability, and a field on the input is a
+ * to models as a tool through its mixin, and a field on the input is a
  * field a model can set. Both arrive through resolvers the host writes.
  * The write side of the second one is `onSession`: the moment the SDK opens an
  * agent, the id goes to the host's durable state, BEFORE the prompt is sent. A
@@ -128,7 +128,7 @@ export interface CursorAgentOptions {
    *
    * **A resolver, never a field on the block's input** — a correctness
    * constraint, not a style preference. The same block is a model-facing tool
-   * through the capability, so a directory reachable from the input is one the
+   * through the mixin, so a directory reachable from the input is one the
    * model could choose. Omit it and the SDK picks its own default,
    * which is almost never what a host wants.
    */
@@ -293,7 +293,7 @@ export interface CursorAgentOptions {
    * together with `env`.
    */
   resolveCursorClient?: ResolveCursorClient;
-  /** Capabilities forwarded to the underlying handler. */
+  /** Mixins forwarded to the underlying handler. */
   uses?: UsesSlot;
   /** Block name. Default `"cursor-agent"`. */
   name?: string;

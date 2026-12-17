@@ -20,7 +20,7 @@ import {
 } from "../../src/tasks";
 import { createStateBackedTaskCollection } from "../../src/tasks/collection/state-backed";
 import { taskBoard, taskWorkerInputSchema } from "../../src/task-board";
-import { createReportProgress } from "../../src/skills/task-tools-capability";
+import { createReportProgress } from "../../src/skills/task-tools-mixin";
 import { createFakeSequencerState } from "../helpers";
 
 function boardCollection(collectionId: string): TaskCollectionRef {

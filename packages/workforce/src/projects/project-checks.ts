@@ -33,7 +33,7 @@ export type ProjectChecksResolver = (run: { ctx: BlockContext }) => Promise<stri
 
 /**
  * The resolver. The run's context must hold the collections
- * `projectWorkspaceCapability` installs, as a run on `projectWorkspace()` does.
+ * `projectWorkspaceMixin` installs, as a run on `projectWorkspace()` does.
  */
 export function projectChecks(): ProjectChecksResolver {
   return async (run) => {

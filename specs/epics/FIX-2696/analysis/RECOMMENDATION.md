@@ -117,7 +117,7 @@ Five pages: What Flow State is, Run a starter, Make it yours, Build with your co
 
 Concepts is a short book, read front to back. Each page teaches one idea in 1,500 words or fewer, opens on the problem the idea solves, and carries no option tables.
 
-- **The model:** Blocks. Generators and tools (the "there is no `agent()`" page). Composition. Flows and actions. Sessions, items and streaming. State and scopes. Resources. Views. Capabilities. Kits and slots.
+- **The model:** Blocks. Generators and tools (the "there is no `agent()`" page). Composition. Flows and actions. Sessions, items and streaming. State and scopes. Resources. Views. Mixins. Kits and slots.
 - **Running it:** Serving flows. Persistence. Pausing, resuming and surviving a crash. Background work. Auth and tenancy. Models.
 - **Getting work done:** Tasks and boards. Workers. Coding harnesses.
 
@@ -178,7 +178,7 @@ Every kit page answers the same six questions in the same order:
 5. **Slots it fills and views it serves.** What it adds to others, and what your screens can read from it.
 6. **Change it.** The files it owns in your repo and how to replace a piece.
 
-A kit page is 1,500 words or fewer. Longer features get sub-pages on the same template, one per capability a user would name: Coordinators, Messaging, Standing rules, Projects. Refusal tables, delivery states and file-format rules go to Reference.
+A kit page is 1,500 words or fewer. Longer features get sub-pages on the same template, one per mixin a user would name: Coordinators, Messaging, Standing rules, Projects. Refusal tables, delivery states and file-format rules go to Reference.
 
 Starters use a sibling template: a screenshot, who it is for, run it, the kits it installs, the first three things to change, what isn't wired yet.
 
@@ -423,7 +423,7 @@ The auditors' verdict for each page on the site today. Paths are under `apps/doc
 | `fundamentals/state-and-scopes` | 4,625 | Rewrite to about 1,000; split out session creation and tenancy |
 | `fundamentals/state-operations` | 3,529 | Reference |
 | `state/mutation-model` | 4,110 | Reference, or cut as internals |
-| `fundamentals/capabilities` | 1,675 | Keep; later in the order |
+| `fundamentals/mixins` | 1,675 | Keep; later in the order |
 | `fundamentals/type-system` | 2,187 | Keep; trim the helper tables |
 | `fundamentals/models` | 4,842 | Short concept page plus Reference. Cut migration, SDK-version and roadmap notes |
 | `configuration/*` (6 pages) | 9,074 | Reference |
@@ -461,7 +461,7 @@ The auditors' verdict for each page on the site today. Paths are under `apps/doc
 | `advanced/manual-flow-execution` | 1,038 | Keep; it is a basic task |
 | `advanced/inbound-transports` | 1,648 | Reference |
 | `advanced/flow-isolation`, `voice` | 2,547 | Keep; trim upgrade notes |
-| `advanced/capabilities-authoring`, `generator-context`, `generator-prompts-markdown`, `resource-templates-markdown`, `custom-model-resolver` | 11,043 | Rewrite and regroup under Prompts and Models |
+| `advanced/mixins-authoring`, `generator-context`, `generator-prompts-markdown`, `resource-templates-markdown`, `custom-model-resolver` | 11,043 | Rewrite and regroup under Prompts and Models |
 | `advanced/block-state`, `sequencer-state`, `state-targets-and-parents` | 3,761 | Merge into one state page |
 | `advanced/sequencer-side-chains` | 2,944 | Rewrite with background work; delete the changelog |
 | `client/overview` | 2,958 | Keep, trim |
@@ -495,7 +495,7 @@ The auditors' verdict for each page on the site today. Paths are under `apps/doc
 | `workforce/coordinators` | 8,324 | Sub-page of about 1,500, plus Reference |
 | `workforce/delegating-work` | 4,323 | Rewrite to about 1,200; cut "After upgrading" |
 | `workforce/messaging-workers` | 7,673 | Sub-page plus Reference |
-| `workforce/documents-on-disk`, `code-on-disk`, `capabilities-on-disk`, `packages-on-disk` | 8,411 | Merge into one "The workforce folder" page |
+| `workforce/documents-on-disk`, `code-on-disk`, `mixins-on-disk`, `packages-on-disk` | 8,411 | Merge into one "The workforce folder" page |
 | `workforce/projects` | 10,212 | Sub-page of about 1,500; the coding half to Harnesses |
 | `workforce/inventory`, `worker-usage` | 2,364 | Reference |
 | `workforce/shift-coordinator` | 3,175 | Move to the Shift Manager starter |

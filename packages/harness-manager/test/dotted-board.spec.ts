@@ -152,9 +152,9 @@ function host(options: { script: Array<"finished" | "failed">; gate: boolean }) 
     name: "dotted-board-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["dotted-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["dotted-board"];
       if ((await tasks.getTask(TASK_ID)) === undefined) {
         await tasks.createTask({
           id: TASK_ID,

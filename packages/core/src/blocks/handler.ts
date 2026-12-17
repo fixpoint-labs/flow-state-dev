@@ -11,15 +11,15 @@ import type {
 import type { AnyResourceRef } from "../types/resource";
 import type { DeclaredResourceEntry } from "../types/block";
 import type {
-  InferCapabilities,
-  InferCapabilityOwnState,
-  InferCapabilityResources,
-  InferCapabilitySequencerState,
-  InferCapabilitySessionState,
+  InferMixinFns,
+  InferMixinOwnState,
+  InferMixinResources,
+  InferMixinSequencerState,
+  InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
   UsesEntry,
-} from "../capability/types";
+} from "../mixin/types";
 
 import { buildHandler } from "./internal/build-handler";
 
@@ -39,29 +39,29 @@ export interface HandlerConfig<
   // each resource via `defineResource({ scope })`.
   TResourceDefs extends Record<string, DeclaredResourceEntry> | undefined = undefined,
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
-  // Capability type inference. Declared above the derived state/resource
-  // params so their defaults can intersect capability contributions.
+  // Mixin type inference. Declared above the derived state/resource
+  // params so their defaults can intersect mixin contributions.
   TUses extends readonly UsesEntry[] = readonly [],
   // Derive-once: evaluate z.infer exactly once per provided schema, then
-  // intersect with capability-declared shapes (block-own on the LEFT of `&`
+  // intersect with mixin-declared shapes (block-own on the LEFT of `&`
   // so its property declaration wins on a valid-object collision).
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
   TParentInput = TParentInputSchema extends ZodTypeAny ? z.infer<TParentInputSchema> : unknown,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   // Merged target schema map handed to BlockContext (which runs its own
   // schema → handle conversion at `ctx.targets`).
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   // FIX-914: this block's own state (`stateSchema`) and its immediate
   // parent's state (`parentStateSchema`). Appended at the end so existing
   // positional `HandlerConfig<...>` usages stay valid.
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   // FIX-1331: what this block requires of the flow that installs it
   // (`flowConfigSchema`), and the shape `ctx.flow.config` reads. Appended at
@@ -103,7 +103,7 @@ export interface HandlerConfig<
   resources?: TResourceDefs;
   connectInput?: ConnectorFn<unknown, TInput>;
   targetStateSchemas?: TTargetSchemas;
-  /** Capabilities to install. Merges resources, state schemas, targets,
+  /** Mixins to install. Merges resources, state schemas, targets,
    *  and any active preset surfaces into this block's config. */
   uses?: TUses;
   execute: (
@@ -111,7 +111,7 @@ export interface HandlerConfig<
     ctx: BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState,
       TResources, TSequencerState, TParentInput, TMergedTargetSchemas,
-      TCapabilities, TSelfState, TParentState, TFlowConfig
+      TMixinFns, TSelfState, TParentState, TFlowConfig
     >
   ) => Promise<TOutput> | TOutput;
 }
@@ -131,17 +131,17 @@ export function handler<
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
   TUses extends readonly UsesEntry[] = readonly [],
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
   TParentInput = TParentInputSchema extends ZodTypeAny ? z.infer<TParentInputSchema> : unknown,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   // FIX-1331: what this block requires of the flow that installs it
   // (`flowConfigSchema`), and the shape `ctx.flow.config` reads. Appended at
@@ -154,7 +154,7 @@ export function handler<
     TRequestStateSchema, TSessionStateSchema, TUserStateSchema, TOrgStateSchema, TSequencerStateSchema, TParentInputSchema,
     TResourceDefs, TTargetSchemas, TUses,
     TRequestState, TSessionState, TUserState, TOrgState, TSequencerState, TParentInput,
-    TResources, TMergedTargetSchemas, TCapabilities, TStateSchema, TParentStateSchema, TSelfState, TParentState,
+    TResources, TMergedTargetSchemas, TMixinFns, TStateSchema, TParentStateSchema, TSelfState, TParentState,
     TFlowConfigSchema, TFlowConfig
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
@@ -165,7 +165,7 @@ export function handler<
 /**
  * The subset of `HandlerConfig` fields that make sense to default — shared
  * scaffolding like state schemas, declared resources, the output schema, and
- * the capability list. `name`, `inputSchema`, `execute`, and `description`
+ * the mixin list. `name`, `inputSchema`, `execute`, and `description`
  * are deliberately excluded: those vary per block.
  */
 export type HandlerDefaults<
@@ -253,17 +253,17 @@ handler.withDefaults = function withDefaults<
     TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
     TUses extends readonly UsesEntry[] = TDUses,
     TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-    TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+    TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
     TUserState extends object = InferStateFromSchema<TUserStateSchema>,
     TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-    TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
+    TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
     TParentInput = TParentInputSchema extends ZodTypeAny ? z.infer<TParentInputSchema> : unknown,
-    TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+    TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
     TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-    TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+    TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
     TStateSchema extends ZodTypeAny | undefined = undefined,
     TParentStateSchema extends ZodTypeAny | undefined = undefined,
-    TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+    TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
     TParentState extends object = InferStateFromSchema<TParentStateSchema>,
     TFlowConfigSchema extends ZodTypeAny | undefined = undefined,
     TFlowConfig extends object = InferFlowConfigFromSchema<TFlowConfigSchema>,
@@ -274,7 +274,7 @@ handler.withDefaults = function withDefaults<
         TRequestStateSchema, TSessionStateSchema, TUserStateSchema, TOrgStateSchema, TSequencerStateSchema, TParentInputSchema,
         TResourceDefs, TTargetSchemas, TUses,
         TRequestState, TSessionState, TUserState, TOrgState, TSequencerState, TParentInput,
-        TResources, TMergedTargetSchemas, TCapabilities, TStateSchema, TParentStateSchema, TSelfState, TParentState,
+        TResources, TMergedTargetSchemas, TMixinFns, TStateSchema, TParentStateSchema, TSelfState, TParentState,
         TFlowConfigSchema, TFlowConfig
       >,
       keyof typeof defaults
@@ -284,7 +284,7 @@ handler.withDefaults = function withDefaults<
         TRequestStateSchema, TSessionStateSchema, TUserStateSchema, TOrgStateSchema, TSequencerStateSchema, TParentInputSchema,
         TResourceDefs, TTargetSchemas, TUses,
         TRequestState, TSessionState, TUserState, TOrgState, TSequencerState, TParentInput,
-        TResources, TMergedTargetSchemas, TCapabilities, TStateSchema, TParentStateSchema, TSelfState, TParentState,
+        TResources, TMergedTargetSchemas, TMixinFns, TStateSchema, TParentStateSchema, TSelfState, TParentState,
         TFlowConfigSchema, TFlowConfig
       >,
       keyof typeof defaults & keyof HandlerConfig
@@ -298,7 +298,7 @@ handler.withDefaults = function withDefaults<
       TRequestStateSchema, TSessionStateSchema, TUserStateSchema, TOrgStateSchema, TSequencerStateSchema, TParentInputSchema,
       TResourceDefs, TTargetSchemas, TUses,
       TRequestState, TSessionState, TUserState, TOrgState, TSequencerState, TParentInput,
-      TResources, TMergedTargetSchemas, TCapabilities, TStateSchema, TParentStateSchema, TSelfState, TParentState,
+      TResources, TMergedTargetSchemas, TMixinFns, TStateSchema, TParentStateSchema, TSelfState, TParentState,
       TFlowConfigSchema, TFlowConfig
     >;
     return handler(merged);

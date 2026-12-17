@@ -89,9 +89,9 @@ function coordinatorFlow(narrow: boolean) {
     name: "file",
     inputSchema: z.object({ id: z.string() }),
     outputSchema: z.null(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx: any) => {
-      await ctx.cap.chain_board.addTask({
+      await ctx.fns.chain_board.addTask({
         id: input.id,
         goal: input.id,
         assignee: "work",
@@ -106,9 +106,9 @@ function coordinatorFlow(narrow: boolean) {
     name: "read",
     inputSchema: z.object({}),
     outputSchema: z.object({ ids: z.array(z.string()) }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx: any) => {
-      const rows = (await ctx.cap.chain_board.listTasks({})) as Array<{ id: string }>;
+      const rows = (await ctx.fns.chain_board.listTasks({})) as Array<{ id: string }>;
       return { ids: rows.map((r) => r.id).sort() };
     },
   });

@@ -15,7 +15,7 @@
  * `kitchen-sink` generated kinds and catalog, the real `workforceRegistrar`
  * proxy (installed over the router's own registry, as `fsdev.config.ts`
  * installs it over FlowState's), `createSeatHireBlocks` as PR-D mounts it,
- * `createSeatHireCapability` + discover on the `agent` kind as FIX-1527 S1
+ * `createSeatHireMixin` + discover on the `agent` kind as FIX-1527 S1
  * composes it, the real `workforce-admin` flow and its bearer resolver, and the
  * boot's own `reloadHiredSeats` + `admitReloadedSeats`. The requests go through
  * `createFlowApiRouter` — session create, action, and resource read routes —
@@ -29,7 +29,7 @@
  *   N4  a restart (fresh registry, fresh router, same stores) reloads it
  *   N5  the operator's `workforce-admin` fire releases a rail hire and a
  *       seat-tool hire, with a token bound to the named org (FIX-1527 BR-10)
- *   N6  the capability's `fire` goes through `isFromRoster`: an address held by
+ *   N6  the mixin's `fire` goes through `isFromRoster`: an address held by
  *       a registration the roster did not make is left alone
  *   N7  what the resolver's user id does to route-level ownership checks
  *   N8  a store written BEFORE the change (every record in the default org):
@@ -48,8 +48,8 @@ import { createMockModelResolver, mockGenerator } from "@flow-state-dev/testing"
 import { createSessionClient } from "@flow-state-dev/client";
 import {
   createSeatHireBlocks,
-  createSeatHireCapability,
-  createWorkforceCapability,
+  createSeatHireMixin,
+  createWorkforceMixin,
   defineAgentWorkerFlow,
   defineHiredRosterCollection,
   defineSeatInventoryCollection,
@@ -60,7 +60,7 @@ import {
   HIRED_ROSTER_RESOURCE,
   SEAT_INVENTORY_RESOURCE,
   type HireOptions,
-  type SeatHireCapabilityOptions,
+  type SeatHireMixinOptions,
 } from "@flow-state-dev/workforce";
 
 import { admitReloadedSeats } from "@/lib/roster-reload-report";
@@ -132,29 +132,29 @@ const splitResolver: PrincipalResolver = (context) => ({
 /**
  * The shared seat-hire options object — ONE object that both doors take:
  * PR-D's `createSeatHireBlocks` (the rail) and FIX-1527's
- * `createSeatHireCapability` (mara). In PR-B/FIX-1527 it is exported from
+ * `createSeatHireMixin` (mara). In PR-B/FIX-1527 it is exported from
  * `apps/kitchen-sink/workforce/hire.ts`.
  */
 function kitchenSinkSeatHire() {
-  const { capabilities } = splitResourceModules(resourceModules);
+  const { mixins } = splitResourceModules(resourceModules);
   const kinds: NonNullable<HireOptions["kinds"]> = { ...generatedKinds };
-  const seatHireOptions: SeatHireCapabilityOptions = {
+  const seatHireOptions: SeatHireMixinOptions = {
     kinds,
     register: (seat, pin) => workforceRegistrar.registerFromRoster(seat, { pin }),
     // Provenance first: release only an address THIS app registered from a
-    // roster row. The capability's own `fire` checks kind, not provenance.
+    // roster row. The mixin's own `fire` checks kind, not provenance.
     unregister: UNGUARDED
       ? (id) => workforceRegistrar.unregister(id)
       : (id) => workforceRegistrar.isFromRoster(id) && workforceRegistrar.unregister(id),
     kindAt: (id) => workforceRegistrar.kindAt(id),
   };
-  const discover = createWorkforceCapability({
+  const discover = createWorkforceMixin({
     roster: { workers: [], channels: [] },
     inventory: { seats: SEAT_INVENTORY_RESOURCE },
     hiredRoster: HIRED_ROSTER_RESOURCE,
   });
   kinds.agent = defineAgentWorkerFlow({
-    uses: [...capabilities, createSeatHireCapability(seatHireOptions), discover],
+    uses: [...mixins, createSeatHireMixin(seatHireOptions), discover],
     catalog: blocks,
   });
   return { kinds, seatHireOptions };
@@ -172,7 +172,7 @@ function kitchenSinkSeatHire() {
  * first run of this POC hit it. So PR-D re-keys the panel's roster to
  * `HIRED_ROSTER_RESOURCE`; this POC reads through that key.
  */
-function railFlow(seatHireOptions: SeatHireCapabilityOptions): FlowInstance {
+function railFlow(seatHireOptions: SeatHireMixinOptions): FlowInstance {
   const seatHire = createSeatHireBlocks(seatHireOptions);
   const defined = defineFlow({
     kind: RAIL,
@@ -393,7 +393,7 @@ describe("FIX-1500 POC · kitchen-sink runs as one named organization", () => {
     }
   });
 
-  it("N6 · the capability's fire leaves an address the roster did not register", async () => {
+  it("N6 · the mixin's fire leaves an address the roster did not register", async () => {
     const stores = createInMemoryStores();
     const { router, registry, kinds } = await boot({
       stores,
@@ -404,7 +404,7 @@ describe("FIX-1500 POC · kitchen-sink runs as one named organization", () => {
     });
     await hireFromRail(router, "support.pat");
     // The address is released and re-taken by a registration the roster did
-    // not make, of the SAME kind — so the capability's kind check cannot tell.
+    // not make, of the SAME kind — so the mixin's kind check cannot tell.
     workforceRegistrar.unregister(ADDR("support.pat"));
     const [squatter] = hireWorkforce([{ id: ADDR("support.pat"), declared: {}, body: "declared elsewhere" }], { kinds });
     workforceRegistrar.register(squatter!);

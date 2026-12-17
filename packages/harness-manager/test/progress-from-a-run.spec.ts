@@ -119,9 +119,9 @@ function host(script: Script, options: { instructions?: (run: { workspacePath: s
     name: "progress-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["progress-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["progress-board"];
       await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 1 });
       return { id: TASK_ID };
     },

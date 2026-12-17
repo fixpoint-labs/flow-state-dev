@@ -25,7 +25,7 @@ import {
 import { type RuntimeConfig } from "@flow-state-dev/engine/host";
 import { createMockModelResolver, runForTest } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { createTaskToolsCapability } from "../../src/skills";
+import { createTaskToolsMixin } from "../../src/skills";
 import { taskWorkerInputSchema } from "../../src/task-board";
 import { createTaskGate } from "../../src/task-board/task-entry";
 import type { TaskWorkerInput } from "../../src/tasks";
@@ -44,7 +44,7 @@ async function harness() {
   await parent.createTask({ id: "t1", goal: "do it", assignee: "coder", input: {} });
   const claimed = (await parent.claim("drain", { leaseDurationMs: 60_000 }))!;
 
-  const tools = createTaskToolsCapability(async () => ledger());
+  const tools = createTaskToolsMixin(async () => ledger());
   const presets = (tools as unknown as { __presetDefs?: { tools?: { controlTools?: unknown } } }).__presetDefs;
   const list = presets?.tools?.controlTools;
   const createTask = ((typeof list === "function" ? list({}) : list) as GeneratorTool[]).find((t) => t.config?.name === "createTask")!;

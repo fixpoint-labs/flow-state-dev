@@ -48,7 +48,7 @@ import {
   messageReceivedSchema,
   projectChecks,
   projectScreenshots,
-  projectWorkspaceCapability,
+  projectWorkspaceMixin,
   startOwedSteerTurn,
   steerTurnEntry,
   workerConfigOf,
@@ -491,7 +491,7 @@ export function coderWorkerFlow(
           ...(options.replies === undefined ? {} : { replies: options.replies }),
           ...(options.approveTools === true ? { approveTools: true } : {}),
           // A mode may work in its task's project when the kit doesn't, or not when it does.
-          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceCapability] } : {}),
+          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceMixin] } : {}),
         });
         // The claim gate shares a task's child session between tasks, so a harness that authors
         // session state beneath `work` would corrupt another task's: refused here, at start, naming the entry.

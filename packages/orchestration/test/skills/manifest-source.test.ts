@@ -52,7 +52,7 @@ function buildCtx(collection: Collection, key = "skills"): never {
     },
     signal: new AbortController().signal,
     response: { emit: async () => {} },
-    cap: {},
+    fns: {},
     emit: { message: () => {}, data: () => {}, status: () => {} },
   } as never;
 }

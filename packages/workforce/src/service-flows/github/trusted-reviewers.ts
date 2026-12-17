@@ -30,7 +30,7 @@
  *   A later screen goes after the list screen and sees only senders it passed
  *   (an injection evaluator, when it lands).
  */
-import { defineCapability, defineResource, type DefinedCapability } from "@flow-state-dev/core";
+import { defineMixin, defineResource, type DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { z } from "zod";
@@ -45,8 +45,8 @@ import { GITHUB_REVIEWERS_DOC, GITHUB_REVIEWERS_SCREEN, githubLoginsListed, gith
 import { githubReviewersTool } from "./reviewers-tool";
 
 export { GITHUB_REVIEWERS_SCREEN };
-/** The capability a worker picks the tool through (`capabilities: { githubReviewers: [tool] }`). */
-const GITHUB_REVIEWERS_CAPABILITY = "githubReviewers";
+/** The mixin a worker picks the tool through (`mixins: { githubReviewers: [tool] }`). */
+const GITHUB_REVIEWERS_MIXIN = "githubReviewers";
 
 /** The permissions that can push to a repository. */
 const WRITES = new Set(["admin", "maintain", "write"]);
@@ -138,7 +138,7 @@ export interface GitHubTrustedReviewersOptions {
   readonly judgeModel: string;
   /**
    * The workers that may use the tool (`worker id`s): the host's coordinator. Any other worker that
-   * reaches it, a hired one that picked its capability or named it in `tools:`, is refused.
+   * reaches it, a hired one that picked its mixin or named it in `tools:`, is refused.
    */
   readonly holders: readonly string[];
   /** Where `GITHUB_REVIEWERS` is read from, once, when this is called. Default `process.env`. */
@@ -160,11 +160,11 @@ export interface GitHubTrustedReviewers {
    */
   readonly tool: ReturnType<typeof githubReviewersTool>;
   /**
-   * The same tool as a capability, `githubReviewers`, with the document: for a worker
-   * that writes no `tools:` line, which picks it under `capabilities:`
+   * The same tool as a mixin, `githubReviewers`, with the document: for a worker
+   * that writes no `tools:` line, which picks it under `mixins:`
    * (`githubReviewers: [tool]`). Picked by no worker, it grants nothing.
    */
-  readonly capability: DefinedCapability;
+  readonly mixin: DefinedMixin;
   /**
    * The follower a coding run's pull request is followed through: `followPullRequest`
    * listing the list screen first, taking outsiders, and handing bots on to it.
@@ -201,7 +201,7 @@ export function githubTrustedReviewers(options: GitHubTrustedReviewersOptions): 
     resources,
     read,
     tool,
-    capability: defineCapability({ name: GITHUB_REVIEWERS_CAPABILITY, resources, presets: { tool: { tools: [tool] } } }),
+    mixin: defineMixin({ name: GITHUB_REVIEWERS_MIXIN, resources, presets: { tool: { tools: [tool] } } }),
     follow: (github) => (installation) =>
       followPullRequest({
         providers: [github],

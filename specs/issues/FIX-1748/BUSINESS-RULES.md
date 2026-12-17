@@ -11,7 +11,7 @@ The cases, written as rules. A rename changes no behaviour, so most rules say wh
 | BR-1 | A builder imports from any published package | Only mailbox names are exported. No export, type or constant carries `channel` for the pipe | Typecheck of every renamed consumer · guard |
 | BR-2 | A team writes `teams/<team>/mailboxes/<name>/MAILBOX.md` | Mailbox `<team>.<name>` loads and opens, by the same id rule as today | Renamed loader and binder suites |
 | BR-3 | A builder adds a kind under `workforce/flows/mailboxes/` | `fsdev gen` exports it in `mailboxKinds` and reports "mailbox kind(s)" | Renamed codegen suite |
-| BR-4 | An agent in a seat posts, reads or discovers | It calls `post-to-mailbox`, asks for the `mailboxes` domain, and every tool and action description says mailbox | Renamed capability and discovery suites · guard |
+| BR-4 | An agent in a seat posts, reads or discovers | It calls `post-to-mailbox`, asks for the `mailboxes` domain, and every tool and action description says mailbox | Renamed mixin and discovery suites · guard |
 | BR-5 | A person posts from Shift Manager or the kitchen-sink | The line is a `mailbox-post` item; labels, placeholders and errors say mailbox | Renamed e2e and Shift Manager suites · copy table in the PR |
 | BR-6 | Someone opens the DevTool's Inventory tab | It reads `inventory/mailboxes/` and titles the section "Registered mailboxes" | Renamed inventory-view suite |
 

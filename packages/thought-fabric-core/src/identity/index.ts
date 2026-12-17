@@ -191,16 +191,16 @@ export type {
 } from './perspective-blocks'
 
 // ---------------------------------------------------------------------------
-// Capability + system factory
+// Mixin + system factory
 // ---------------------------------------------------------------------------
 
 export {
-  createPerspectiveCapability,
-} from './perspective-capability'
+  createPerspectiveMixin,
+} from './perspective-mixin'
 export type {
-  PerspectiveCapability,
-  PerspectiveCapabilityConfig,
-} from './perspective-capability'
+  PerspectiveMixin,
+  PerspectiveMixinConfig,
+} from './perspective-mixin'
 
 export {
   system,

@@ -4,7 +4,7 @@ import type { BlockConfig } from "../src/types/block";
 import { buildBlock } from "../src/blocks/internal/build-block";
 import { asRuntime } from "../src/types/block";
 import {
-  defineCapability,
+  defineMixin,
   defineFlow,
   defineResource,
   dispatcher,
@@ -415,12 +415,12 @@ describe("BlockDefinition.as", () => {
       expect(flow.resources?.store).toBe(store);
     });
 
-    it("capabilities, whose accessors the copy still builds", async () => {
-      const greeter = defineCapability({ name: "greeter", fns: () => ({ hello: () => "hi" }) });
+    it("mixins, whose accessors the copy still builds", async () => {
+      const greeter = defineMixin({ name: "greeter", fns: () => ({ hello: () => "hi" }) });
       const copy = handler({
         name: "greet",
         uses: [greeter],
-        execute: (_input, ctx) => (ctx as unknown as { cap: { greeter: { hello(): string } } }).cap.greeter.hello()
+        execute: (_input, ctx) => (ctx as unknown as { fns: { greeter: { hello(): string } } }).fns.greeter.hello()
       }).as({ name: "salute" });
       await expect(runForTest(copy, {}, createMockContext())).resolves.toBe("hi");
     });

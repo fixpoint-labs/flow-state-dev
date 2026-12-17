@@ -34,7 +34,7 @@ import { isZodSchema } from "@flow-state-dev/core/helpers";
 import {
   formatHarnessReadiness,
   harnessReadiness,
-  harnessReadinessCapability,
+  harnessReadinessMixin,
   harnessReadinessView,
   type HarnessReadinessRead,
 } from "../readiness";
@@ -132,7 +132,7 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
 const stops = new WeakMap<HarnessReadinessRead, AbortController>();
 
 /**
- * One readiness read per filled slot: the capability `contributes` adds and
+ * One readiness read per filled slot: the mixin `contributes` adds and
  * the view `install` serves read the same kept rows.
  */
 const readinessOf = (() => {
@@ -191,7 +191,7 @@ export const harnesses = defineKit({
     return {
       [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id)) },
       // The turn's pick is named by its label; a session whose filings would be refused names none.
-      [workforce.slots.uses]: [harnessReadinessCapability(readiness, config.defaultHarness, instructedPick)],
+      [workforce.slots.uses]: [harnessReadinessMixin(readiness, config.defaultHarness, instructedPick)],
       // The user's *Code with* pick, written by each of their turns.
       // And a coding run's settings, which each hand-over below it carries.
       [workforce.slots.sessionFields]: { [CODE_WITH_FIELD]: codeWithField(filled, models), [CODING_RUN_FIELD]: codingRunField() },

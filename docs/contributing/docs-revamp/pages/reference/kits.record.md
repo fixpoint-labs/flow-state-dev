@@ -53,6 +53,8 @@ Written by `docs-writer` (sonnet), 2291 words. Scenario: The support app that in
 
 - After the release docs pass for 2026-12-07, page sha256 29601355b56b: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 305790394c23: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 b7a1e89ba03a, and the 8 Reference row(s) pass 6 moved.
@@ -75,6 +77,8 @@ Final fact check of the page as it closed, sha256 ed3f296bc6e8: 1 untrue, fixed 
 - Re-run after the review edit: checked against `packages/workspace/src/local-host.ts:681,1427-1431`. No untrue claim remains open.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 29601355b56b): every line the pass added or changed was checked against packages/ by a read-only code reader, about 70 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 305790394c23): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 
@@ -106,7 +110,7 @@ Not sampled. The owner replaces this with `Read`, the date and what they found, 
 
 ## Reference rows
 
-- Kit options row for `harnesses` and `claudeCode`: what each kit contributes to which slot (`coder` flow, readiness capability, `harnesses` flow, `claude-code`, `claude-code-plan` with `{ plan: true }`), and that `harnesses` requires `workspace`. R-11 keeps only the Kit/Requires/Declares table. → R-27
+- Kit options row for `harnesses` and `claudeCode`: what each kit contributes to which slot (`coder` flow, readiness mixin, `harnesses` flow, `claude-code`, `claude-code-plan` with `{ plan: true }`), and that `harnesses` requires `workspace`. R-11 keeps only the Kit/Requires/Declares table. → R-27
 - Harness-kit refusal rows: empty `harnesses` slot, and `defaultHarness` naming an id nobody filled, each with its message and that it throws from `createFlowState`. → R-27
 - Refusal row: a worker's `harness:` naming an unfilled id is refused at `ready()` inside the `hireWorkforce: ... problem(s); nothing was registered:` message, naming the worker, the id and the filled ids. Includes the no-`harness:` fallback to `defaultHarness` and the task-start failure when neither exists (that last part is a harness-run row). → R-25
 - Refusal row: a worker file naming a flow not in the worker flows passed to `hireWorkforce` reads `names flow "<flow>", which is not in the worker flows passed to hireWorkforce`, followed by the flows that were passed. → R-25

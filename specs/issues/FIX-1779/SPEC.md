@@ -88,8 +88,8 @@ the post arrives.
 **The host, once:**
 
 ```diff
-  const seatHire = createSeatHireCapability({ register, unregister, kindAt, ... })
-+ const mailboxSetup = createMailboxSetupCapability({ open: openMailboxAtRunTime({ client, userId }) })
+  const seatHire = createSeatHireMixin({ register, unregister, kindAt, ... })
++ const mailboxSetup = createMailboxSetupMixin({ open: openMailboxAtRunTime({ client, userId }) })
 - notify: wakeMemberSeats(seats)
 + notify: wakeMemberSeats(() => registry.list())   // asked on every post, not at start
 ```

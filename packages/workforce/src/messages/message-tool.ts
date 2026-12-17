@@ -1,7 +1,7 @@
 // FIX-1989; FIX-2160; FIX-2318; FIX-2310.
 /**
  * `sendMessage`: the tool a worker's model sends a message with,
- * as one capability a worker turn composes. Talk, not delegation: no task
+ * as one mixin a worker turn composes. Talk, not delegation: no task
  * row, no delegate, no result owed.
  *
  * Its input is strict (`to`, `text`, `inReplyTo`, `replyRequested`, `wait`,
@@ -16,7 +16,7 @@
  * message, read before each model call: the roster's workers that have a
  * conversation, by id and description.
  */
-import { defineCapability, handler, sequencer, SuspensionError } from "@flow-state-dev/core";
+import { defineMixin, handler, sequencer, SuspensionError } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { WorkerInstallation } from "../workers/installation";
@@ -144,14 +144,14 @@ function waitOf(outcome: z.infer<typeof waitResultSchema>): SentMessageWait {
 }
 
 /**
- * The capability: `sendMessage` on every turn of a session that runs a
+ * The mixin: `sendMessage` on every turn of a session that runs a
  * worker. `controlTools`, so a worker's `tools:` line doesn't fence it out.
  *
  * @param flowKind The flow the sessions run on: where an answer comes back.
  * @param refuses Why the running turn sends nothing, or `undefined` when it may:
  *   read server-side on every send, before anything is written.
  */
-export function defineSendMessageCapability(installation: WorkerInstallation, flowKind: string, refuses?: (ctx: BlockContext) => string | undefined) {
+export function defineSendMessageMixin(installation: WorkerInstallation, flowKind: string, refuses?: (ctx: BlockContext) => string | undefined) {
   // FIX-3159.
   /** The send itself, once the loop check has had its say. */
   const send = handler({
@@ -201,7 +201,7 @@ export function defineSendMessageCapability(installation: WorkerInstallation, fl
   /**
    * The tool: the loop check on the chain's latest full window when it has no verdict yet, then the send.
    * Built when a turn asks for it, so the check's model is the hire's: a prebuilt flow defines this
-   * capability before `hireWorkforce` installs its limits.
+   * mixin before `hireWorkforce` installs its limits.
    */
   const toolWith = (description: string) =>
     sequencer({ name: SEND_MESSAGE_TOOL, description, inputSchema: sendMessageInputSchema, outputSchema: sendMessageOutputSchema })
@@ -214,7 +214,7 @@ export function defineSendMessageCapability(installation: WorkerInstallation, fl
       .step(send.connectInput((_step: unknown, ctx) => sendMessageInputSchema.parse(ctx.parent?.input)));
   // One tool per distinct list, so a roster that doesn't change keeps one block.
   const built = new Map<string, ReturnType<typeof toolWith>>();
-  const capability = defineCapability({
+  const mixin = defineMixin({
     name: "workerMessages",
     resources: { ...workerMessagesResources },
     presets: {
@@ -236,6 +236,6 @@ export function defineSendMessageCapability(installation: WorkerInstallation, fl
     }
   });
   // The hire reads it: a flow that offers the tool must carry the pass that resends (FIX-2271).
-  (capability as unknown as Record<symbol, true>)[SENDS_MESSAGES_MARK] = true;
-  return capability;
+  (mixin as unknown as Record<symbol, true>)[SENDS_MESSAGES_MARK] = true;
+  return mixin;
 }

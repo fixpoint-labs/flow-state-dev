@@ -72,7 +72,7 @@ Paths are relative to `/home/user/flow-state-dev/`.
 | 8 | By default tasks last one request (40) | RIGHT | `index.ts` collection doc (request-backed default) |
 | 9 | Kept in a collection at session, user or org scope, they last across requests (40) | RIGHT | `tasks/collection/define-task-collection.ts:114` |
 | 10 | The drain works only inside a request; a task added elsewhere wakes nothing (42, 111) | RIGHT | `index.ts` header |
-| 11 | `createTask` files a task with a goal, assignee and deps (50) | RIGHT | `skills/task-tools-capability.ts:1363` |
+| 11 | `createTask` files a task with a goal, assignee and deps (50) | RIGHT | `skills/task-tools-mixin.ts:1363` |
 | 12 | `listTasks` and `getTask` read the board (51) | RIGHT | `:1889`, `:1946` |
 | 13 | `updateTask` changes a task before it starts, messages a running one, or cancels one (52) | RIGHT | `:1550-1560` |
 | 14 | No tool marks a task done; it ends when its assignee returns or throws (54) | RIGHT | The claimless `done` field only answers a confirm (`:1578-1584`) |
@@ -88,12 +88,12 @@ Paths are relative to `/home/user/flow-state-dev/`.
 | 24 | A task with unfinished deps stays `pending` (76) | RIGHT | |
 | 25 | When a dep fails for good or is cancelled, its dependents are cancelled, each naming the cause (76) | RIGHT | `task.ts` `causedBy` |
 | 26 | A task asking a person keeps its place and nothing else claims it (78) | RIGHT | `index.ts:62-68` |
-| 27 | The answer can come from the inbox, a line in the task's session, or the filer (78) | RIGHT | `task-tools-capability.ts:1550-1560` (the filer answers only midway questions) |
+| 27 | The answer can come from the inbox, a line in the task's session, or the filer (78) | RIGHT | `task-tools-mixin.ts:1550-1560` (the filer answers only midway questions) |
 | 28 | After the answer the task gets one more turn on the same attempt, from its brief and the answer (78) | RIGHT | `task-board/task-request.ts:847` |
-| 29 | A task can be filed held and waits for a release (80) | RIGHT | `task-init.ts:68`; `task-tools-capability.ts:30` |
+| 29 | A task can be filed held and waits for a release (80) | RIGHT | `task-init.ts:68`; `task-tools-mixin.ts:30` |
 | 30 | A coding task can wait for its PR to merge while the board moves on (82) | RIGHT | `task-board/blocks/board-meta.ts:215-217` |
-| 31 | `getTask` with `wait: true` pauses until the task ends or a deadline passes; otherwise the ending arrives as a notice (84) | RIGHT (nuance) | `task-tools-capability.ts:42-51`. This works only where the host can hold a wait and the board resumes waits; elsewhere the field is refused |
-| 32 | "Each ending is final" (88) | **WRONG** | Contradicted by line 94 of the same page and by `retryTask` (`task-tools-capability.ts:2151-2156`), which puts an errored or cancelled task back to waiting. Only `completed` is final |
+| 31 | `getTask` with `wait: true` pauses until the task ends or a deadline passes; otherwise the ending arrives as a notice (84) | RIGHT (nuance) | `task-tools-mixin.ts:42-51`. This works only where the host can hold a wait and the board resumes waits; elsewhere the field is refused |
+| 32 | "Each ending is final" (88) | **WRONG** | Contradicted by line 94 of the same page and by `retryTask` (`task-tools-mixin.ts:2151-2156`), which puts an errored or cancelled task back to waiting. Only `completed` is final |
 | 33 | `completed`: its output never changes (90) | RIGHT | |
 | 34 | `errored` means no attempts left; `maxAttempts` gives more; each retry gets the previous error as feedback (91) | RIGHT | `task.ts:50-56` |
 | 35 | `cancelled`: cancelled, or a dependency ended without completing (92) | RIGHT | |
@@ -107,7 +107,7 @@ Paths are relative to `/home/user/flow-state-dev/`.
 | 48 | An unknown assignee fails the task unless the board has a `defaultWorker` (113) | RIGHT | `index.ts` `defaultWorker` doc |
 | 49 | Figure: a throw with attempts left goes back to pending; a lapsed claim is claimed again; a retry returns an errored or cancelled task to pending (58) | RIGHT | |
 
-Omission, not scored: the page lists four task tools but leaves out `retryTask` (`task-tools-capability.ts:2152`), even though line 94 describes retrying.
+Omission, not scored: the page lists four task tools but leaves out `retryTask` (`task-tools-mixin.ts:2152`), even though line 94 describes retrying.
 
 ## workers.md
 

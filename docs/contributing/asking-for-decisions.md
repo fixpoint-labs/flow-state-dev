@@ -52,7 +52,7 @@ contents.
 ### Plain terms
 
 Describe the behaviour a person would observe. No file paths, no symbol names, no framework
-vocabulary (`sequencer`, `scope`, `capability`, `item`) unless you define it in the same
+vocabulary (`sequencer`, `scope`, `mixin`, `item`) unless you define it in the same
 sentence and it's load-bearing for the decision.
 
 The test: **could they explain the problem back to a customer?** If explaining it requires

@@ -187,7 +187,7 @@ Retired by FIX-1183, when a goal that can't tell stopped counting as a pass. Eac
 - `suspension/resumes-and-completes-after-approval`: its whole signal (the approved output carries the request and the note; the request completes) is leg (b) of `suspension/resumes-after-a-cold-restart`, which proves it after a restart too.
 - `workforce-conventions/files-alone-produce-the-roster`: a loader call graded on the data it returns, with no model. `packages/workforce/test/read-workforce-directory.test.ts` proves the same reads in CI.
 - `workforce-conventions/documents-come-from-files-alone`: the same, for `resources/`; `packages/workforce/test/read-resources-directory.test.ts` proves those reads in CI.
-- `capability-config/resolver-reaches-generator`: build-time only. Its assertions moved to `packages/core/test/capability-config.test.ts` ("config reaches a generator's assembled context"), where CI runs them.
+- `mixin-config/resolver-reaches-generator`: build-time only. Its assertions moved to `packages/core/test/mixin-config.test.ts` ("config reaches a generator's assembled context"), where CI runs them.
 
 Retired by FIX-1788, when workers became data on one copy per worker flow. Hiring writes a row in the hiring user's own scope and registers nothing, so there is no hired seat to pin, reload, repair or list:
 

@@ -105,7 +105,7 @@ A `tools:` entry that names a block nothing registers stops the app at start-up,
 
 **Skills.** A skill is a folder holding a `SKILL.md`, under `org/skills/`, a team's `skills/`, or a worker's own. A message that starts `/<skill>` activates it for that turn, and a worker that holds one is offered a tool to load it. The [Workforce reference](../../reference/workforce.md#skills) has the settings.
 
-**Memory.** A worker sees its conversation's last 50 turns and nothing said in another. Long-term memory is off until you put the memory capability in `agent.uses` and its write side in `agent.afterAnswer`:
+**Memory.** A worker sees its conversation's last 50 turns and nothing said in another. Long-term memory is off until you put the memory mixin in `agent.uses` and its write side in `agent.afterAnswer`:
 
 ```ts title="fsdev.config.ts"
 import { createFlowState } from "@flow-state-dev/engine";
@@ -119,7 +119,7 @@ export default createFlowState({
     workforce({
       agent: {
         model: "openai/gpt-6-luna",
-        uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true })],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true })],
         afterAnswer: mem.captureFromItems,
       },
     }),
@@ -155,7 +155,7 @@ export async function hireScribe(userId: string, baseUrl: string) {
 
 You can't hire, fork into, or fire under a standard worker's id, or hire under an id already on the roster. The call rejects, naming the id ([messages](../../reference/workforce.md#roster-writes)).
 
-Editing a standard worker makes the user's own copy under the same id, and other users keep the file's version. The copy takes its core instructions, `capabilities:` and `tools:` from the file on every turn, and an edit can't change them. A user adds `additionalInstructions`, which the worker reads after its own each turn, under `## Additional instructions`:
+Editing a standard worker makes the user's own copy under the same id, and other users keep the file's version. The copy takes its core instructions, `mixins:` and `tools:` from the file on every turn, and an edit can't change them. A user adds `additionalInstructions`, which the worker reads after its own each turn, under `## Additional instructions`:
 
 ```ts title="src/lib/tune-billing.ts"
 import type { WorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -166,7 +166,7 @@ export async function tuneBilling(workforce: WorkforceClient) {
 }
 ```
 
-`instructions(id)` answers `{ instructions, additionalInstructions, fixed }`, and `fixed` is `true` for a standard worker. A fork is the user's own worker under a new id, so its instructions, capabilities and tools are all theirs to change. `reset(id)` deletes the copy.
+`instructions(id)` answers `{ instructions, additionalInstructions, fixed }`, and `fixed` is `true` for a standard worker. A fork is the user's own worker under a new id, so its instructions, mixins and tools are all theirs to change. `reset(id)` deletes the copy.
 
 | Stored part | Whose | Who sees it |
 | --- | --- | --- |
@@ -180,12 +180,12 @@ A user in two organizations has a separate roster in each.
 
 ### Hiring from a conversation
 
-A worker can do the hiring. The `hireWorkers` capability gives it two tools, `hire` and `fire`, which write the roster of the user it is talking to:
+A worker can do the hiring. The `hireWorkers` mixin gives it two tools, `hire` and `fire`, which write the roster of the user it is talking to:
 
 ```md title="workforce/teams/support/workers/lead/WORKER.md"
 ---
 description: Runs the support desk and staffs it.
-capabilities:
+mixins:
   hireWorkers: [tools]
 ---
 
@@ -241,14 +241,14 @@ The [harnesses](../harnesses/index.md) kit declares a turn field of its own, `co
 
 `discover` is a tool a worker calls to list the workers, skills and resources around it, for one `domain` or all three. It keeps that list out of the instructions, where it would cost tokens on every step. It returns only what the worker is allowed to read.
 
-The kit does not switch `discover` on: add `createWorkforceCapability` to `agent.uses`. The [Workforce reference](../../reference/workforce.md#discovery) has its options.
+The kit does not switch `discover` on: add `createWorkforceMixin` to `agent.uses`. The [Workforce reference](../../reference/workforce.md#discovery) has its options.
 
 ## Slots it opens
 
 Workforce opens four slots and fills none.
 
 - **`workerFlows`** adds a kind of worker, which a file picks with `flow:`. The `harnesses` kit fills it with `coder`.
-- **`uses`** adds a capability to the agent flow.
+- **`uses`** adds a mixin to the agent flow.
 - **`flows`** serves another kit's or the app's own flows beside this one's.
 - **`sessionFields`** adds a value to every worker session, as above.
 

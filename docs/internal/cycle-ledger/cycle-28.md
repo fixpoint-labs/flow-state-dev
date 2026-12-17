@@ -219,7 +219,7 @@ listed here):
   `refuseRetiredDispatcherOption` (`engine/src/transports/runner.ts:178`, called from four entry
   points), the board's `dispatcher` check (`task-board/index.ts:759`), `hopLimit`
   (`workforce/src/messages/message-limits.ts:31`), and `answers_not_question`
-  (`orchestration/src/skills/task-tools-capability.ts:1469`). Each one is hand-written. **Fold: FIX-2352.**
+  (`orchestration/src/skills/task-tools-mixin.ts:1469`). Each one is hand-written. **Fold: FIX-2352.**
 - **refuse a retired name in CI, 3→3.** `one-word-per-thing`, `check-retired-terms` (its `goal-names`
   exception deleted) and `runs-on-one-task`. FIX-2056's removed task tools are now refused by two of
   them: `task-tool-names` in `RETIRED`, and `runs-on-one-task`'s `REMOVED`. Cursor raised it on #4092,

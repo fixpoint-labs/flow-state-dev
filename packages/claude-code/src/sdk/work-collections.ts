@@ -6,8 +6,8 @@
  * they are defined in `@flow-state-dev/core/harness`, and this module
  * declares them beside its own.
  *
- * Collected here so the agent block and the capability declare the SAME
- * definitions (see `./capability`); two would be two storage slots that look
+ * Collected here so the agent block and the mixin declare the SAME
+ * definitions (see `./mixin`); two would be two storage slots that look
  * like one. No collection stores file contents.
  */
 import { defineResourceCollection } from "@flow-state-dev/core";
@@ -112,7 +112,7 @@ export const claudeCodeGapsCollection = defineResourceCollection({
 export type ObservedGapKind = z.infer<typeof observedGapKindSchema>;
 
 /**
- * The resource map the agent block and the capability both declare when
+ * The resource map the agent block and the mixin both declare when
  * `recordWork` is on. Widened on purpose: a literal type would narrow
  * `ctx.resources` and stop helpers taking a plain `BlockContext` accepting it.
  */

@@ -16,7 +16,7 @@
  * the base come from the task's run record, by the rule `readRunCommits`
  * documents, so the files a review's data lists are the files this reads.
  */
-import { defineView, handler, type DefinedCapability } from "@flow-state-dev/core";
+import { defineView, handler, type DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
@@ -53,8 +53,8 @@ export interface HarnessRunChangesViewOptions {
   readonly name?: string;
   /** The board the session's run is on, as the session door is given it: resolved from server state, never from the input. */
   readonly board: (ctx: BlockContext) => Promise<SessionDoorBoard | undefined>;
-  /** Capabilities the view's block holds, for the board ledgers `board` resolves. */
-  readonly uses?: readonly DefinedCapability[];
+  /** Mixins the view's block holds, for the board ledgers `board` resolves. */
+  readonly uses?: readonly DefinedMixin[];
 }
 
 /** Why the changes view found nothing to read. The view fails with this. */

@@ -3,7 +3,7 @@
  * MCP servers a coding run on a project is relayed, and with whose key.
  *
  * Each delegate's turn calls the resolver the way a coding harness would,
- * holding `projectWorkspaceCapability` and `mcpCredentialsCapability`, and
+ * holding `projectWorkspaceMixin` and `mcpCredentialsMixin`, and
  * keeps what it was relayed, what its session was told and which key each
  * connection was opened with. The MCP client is scripted: no network.
  *
@@ -29,10 +29,10 @@ import {
   defineProjectBlocks,
   defineSessionBoard,
   defineWorkstreamBlocks,
-  mcpCredentialsCapability,
+  mcpCredentialsMixin,
   projectChecks,
   projectMcpTools,
-  projectWorkspaceCapability,
+  projectWorkspaceMixin,
   type ProjectMcpServers,
   workerConfigSchema,
   workstreamOpenedEntry
@@ -117,7 +117,7 @@ function takerFlow(installation: WorkerInstallation, runs: Relayed[], keys: Reco
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
-    uses: [projectWorkspaceCapability, mcpCredentialsCapability],
+    uses: [projectWorkspaceMixin, mcpCredentialsMixin],
     resources: { ...installation.resources },
     execute: async (_input, ctx) => {
       await installation.resolveWorker(ctx, "taker");

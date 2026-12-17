@@ -67,7 +67,7 @@ export const sessionStateSchema = z.object({
   requestCount: z.number().default(0),
   lastAction: z.string().optional(),
   features: featuresSchema,
-  /** The skills the router and the load tool activated (see `capabilities/features.ts`). */
+  /** The skills the router and the load tool activated (see `mixins/features.ts`). */
   activeSkills: activeSkillsArraySchema,
 });
 

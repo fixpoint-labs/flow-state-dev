@@ -54,7 +54,7 @@ flowchart LR
   Codex add a line to the README", Chief of Staff files **no** task on the Codex worker and its
   reply names what to run (it may offer, or use, Cursor).
 - **Control that must fail:** `GOAL_CONTROL=no-readiness-context` leaves the readiness
-  capability off Chief of Staff's `uses`. It must file the Codex task in at least 2 of 3 runs,
+  mixin off Chief of Staff's `uses`. It must file the Codex task in at least 2 of 3 runs,
   which is the incident. A second control, `GOAL_CONTROL=kept-answer`, makes `refresh` return
   the kept rows; the re-check signal must fail.
 - **Package (unit, no model):** a check that throws, hangs past its timeout, or rejects reads as
@@ -69,7 +69,7 @@ flowchart LR
 
 ```diff
   // labs/teammates/host.mts
-+ import { formatHarnessReadiness, harnessReadiness, harnessReadinessAction, harnessReadinessCapability } from "@flow-state-dev/harness-manager";
++ import { formatHarnessReadiness, harnessReadiness, harnessReadinessAction, harnessReadinessMixin } from "@flow-state-dev/harness-manager";
 + import { checkCodexReadiness } from "@flow-state-dev/codex";
 + import { checkCursorReadiness } from "@flow-state-dev/cursor";
 + import { checkClaudeCodeReadiness } from "@flow-state-dev/claude-code/sdk";
@@ -88,7 +88,7 @@ flowchart LR
 
     uses: [
       …,
-+     harnessReadinessCapability(readiness),        // Chief of Staff's context
++     harnessReadinessMixin(readiness),        // Chief of Staff's context
     ],
 -   ready: READY,
 +   ready: readiness.refusal,                        // re-checks a not-ready harness once, then the remedy sentence
@@ -109,7 +109,7 @@ flowchart LR
   thrown or rejected check is a not-ready row with a plain reason. Around it:
   `formatHarnessReadiness(rows)` (the start table and the context text, one formatter),
   `harnessReadinessAction(readiness)` (input `{ refresh? }`, output `{ harnesses: rows }`, the
-  shape `harnessUsageAction` uses), `harnessReadinessCapability(readiness)` (a context entry a
+  shape `harnessUsageAction` uses), `harnessReadinessMixin(readiness)` (a context entry a
   host adds to its coordinator's `uses`), and `readiness.refusal(harness)` for a coding flow's
   pre-start gate.
 - **Adoption, after the package slice merges**, per the epic's build order: Teammates and Claude
@@ -156,7 +156,7 @@ change adds one.
 | `check*Readiness` ×3 (integrations) | each package's probe | extend: wraps it with the remedy |
 | `harnessReadiness`, `formatHarnessReadiness` | KS `decideAvailability` and its memo | extend: the lifted shape |
 | `harnessReadinessAction` | `harnessUsageAction` | reuse its shape |
-| `harnessReadinessCapability` | `defineCapability` context entries | reuse |
+| `harnessReadinessMixin` | `defineMixin` context entries | reuse |
 
 **Removes:** four app copies of sign-in checks (three now, plus Claude Code-style's missing
 one). **Adds:** two core types, three small integration functions, one harness-manager module.

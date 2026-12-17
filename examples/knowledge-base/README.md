@@ -1,10 +1,10 @@
 # @flow-state-dev/example-knowledge-base (reference app)
 
-A complete, working personal knowledge wiki, preserved as a frozen reference app. Built as an [Open Knowledge Format (OKF)](https://cloud.google.com/blog/products/data-analytics/how-the-open-knowledge-format-can-improve-data-sharing) v0.1 interchange adapter and a thin `knowledgeBase` capability over the resource graph — hardened into a secured, user-scoped personal MCP server: a small always-on wiki that Claude (or any MCP client) can read, search, create, update, delete, and link concepts on, over a bearer-secured network connection.
+A complete, working personal knowledge wiki, preserved as a frozen reference app. Built as an [Open Knowledge Format (OKF)](https://cloud.google.com/blog/products/data-analytics/how-the-open-knowledge-format-can-improve-data-sharing) v0.1 interchange adapter and a thin `knowledgeBase` mixin over the resource graph — hardened into a secured, user-scoped personal MCP server: a small always-on wiki that Claude (or any MCP client) can read, search, create, update, delete, and link concepts on, over a bearer-secured network connection.
 
 This grew up in `labs/` and moved here once it was done; its living successor is the Knowledge Hub lab ([`labs/knowledge-hub`](../../labs/knowledge-hub)), which builds a larger system on the same OKF long-term-memory layer. Treat this app as frozen — a self-contained snapshot to read and copy from, not a place for new features.
 
-This is **not a published package** (`private: true`). OKF v0.1 is a proof-of-concept, and the typed-edge primitive it maps onto has only one other consumer (memory relations), so the adapter and capability live here rather than in a public `@flow-state-dev/*` package. OKF extraction into its own package is deferred to the first Knowledge Hub issue that consumes it. The agent-facing content-navigation tools the same issue depends on (`globResources` / `grepResourceContent` / `searchResources`) already shipped in `@flow-state-dev/core` — this example consumes them, it does not redefine them.
+This is **not a published package** (`private: true`). OKF v0.1 is a proof-of-concept, and the typed-edge primitive it maps onto has only one other consumer (memory relations), so the adapter and mixin live here rather than in a public `@flow-state-dev/*` package. OKF extraction into its own package is deferred to the first Knowledge Hub issue that consumes it. The agent-facing content-navigation tools the same issue depends on (`globResources` / `grepResourceContent` / `searchResources`) already shipped in `@flow-state-dev/core` — this example consumes them, it does not redefine them.
 
 ## What's here
 
@@ -12,7 +12,7 @@ This is **not a published package** (`private: true`). OKF v0.1 is a proof-of-co
 | -- | -- | -- |
 | OKF import/export adapter (`parseOkfBundle` / `importOkf` / `exportOkf`) | `src/okf/` | Adapter |
 | Concept collection (OKF frontmatter → state, links → edges; `scope: "user"`) | `src/concepts.ts` | Collection |
-| `createKnowledgeBaseCapability()` — nav tools + CRUD `fns` (`listConcepts` / `readConcept` / `createConcept` / `updateConcept` / `deleteConcept` / `relate` / `importBundle` / `exportBundle`) | `src/capability.ts` | Capability |
+| `createKnowledgeBaseMixin()` — nav tools + CRUD `fns` (`listConcepts` / `readConcept` / `createConcept` / `updateConcept` / `deleteConcept` / `relate` / `importBundle` / `exportBundle`) | `src/mixin.ts` | Mixin |
 | MCP server flow (`knowledge`) — 8 CRUD/search tools over MCP, bearer-secret auth, CLI-only import/export | `src/flow.ts` | MCP server |
 | Server entry (`npm run serve` → `fsdev serve`, no hand-written entry) | `package.json` / `fsdev.config.ts` | MCP server |
 | Sample OKF bundle | `sample-bundle/` | Fixture |
@@ -129,4 +129,4 @@ Two design questions this example was built to answer, and the answers:
 
 This app is frozen: it works, and it stays as-is so it remains a stable reference to read and copy from. New knowledge-system work happens in the Knowledge Hub lab ([`labs/knowledge-hub`](../../labs/knowledge-hub)), not here.
 
-The OKF adapter + capability are the natural candidate for a shared package. That extraction is deferred until the Knowledge Hub actually consumes them (the first real second consumer) and OKF has stabilized past v0.1 — at which point the hub depends on the extracted package while this example keeps its own self-contained copy.
+The OKF adapter + mixin are the natural candidate for a shared package. That extraction is deferred until the Knowledge Hub actually consumes them (the first real second consumer) and OKF has stabilized past v0.1 — at which point the hub depends on the extracted package while this example keeps its own self-contained copy.

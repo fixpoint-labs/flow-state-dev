@@ -7,9 +7,9 @@
   "action": "keep",
   "why": "No flagged shape."
  },
- "capability-config/resolver-reaches-generator": {
+ "mixin-config/resolver-reaches-generator": {
   "action": "prune",
-  "why": "Build-time only, no runtime and no model: its assertions belong in packages/core/test/capability-config.test.ts, where CI runs them. Move them there; drop the goal."
+  "why": "Build-time only, no runtime and no model: its assertions belong in packages/core/test/mixin-config.test.ts, where CI runs them. Move them there; drop the goal."
  },
  "cascading-router/fails-closed-on-a-real-evaluation-model": {
   "action": "keep",
@@ -451,7 +451,7 @@
   "action": "keep",
   "why": "Flagged loops walk fixture- or constant-derived lists, which are never empty at run time."
  },
- "workforce-conventions/capabilities-come-from-files-alone": {
+ "workforce-conventions/mixins-come-from-files-alone": {
   "action": "keep",
   "why": "Flagged loops walk fixture- or constant-derived lists, which are never empty at run time."
  },

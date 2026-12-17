@@ -142,10 +142,10 @@ An edge is what one issue hands the next; a dashed input is a piece already on `
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| `workerDefaultLayer`: named sections, opt-outs, a master switch and a token ceiling (FIX-2498) | The prompt array; capabilities; `workerConfigSchema` | Owns the array's first entry and the tagged context after the worker's text; opt-outs are one `defaults` key beside `skills`. A capability per section is a second way in for fixed text |
-| The `date` block (FIX-2498) | `capability` context keys; Kitchen Sink's `todaysDate` | Composed: a function under the `date` key, current each turn. Exported for a generator that is not a worker |
+| `workerDefaultLayer`: named sections, opt-outs, a master switch and a token ceiling (FIX-2498) | The prompt array; mixins; `workerConfigSchema` | Owns the array's first entry and the tagged context after the worker's text; opt-outs are one `defaults` key beside `skills`. A mixin per section is a second way in for fixed text |
+| The `date` block (FIX-2498) | `mixin` context keys; Kitchen Sink's `todaysDate` | Composed: a function under the `date` key, current each turn. Exported for a generator that is not a worker |
 | The skills index on (FIX-2498) | `createSkillsLibrary` | Reuse: a default flip |
-| A guidance field on a tool (FIX-2499) | `buildToolDescriptionContext`; skill `whenToUse`; the bash capability's `guidance` | Extend: a field travels with the tool into a list of held tools only. A preset prints even when a fence removed the tool |
+| A guidance field on a tool (FIX-2499) | `buildToolDescriptionContext`; skill `whenToUse`; the bash mixin's `guidance` | Extend: a field travels with the tool into a list of held tools only. A preset prints even when a fence removed the tool |
 | The summary on by default (FIX-2500) | `historySummary` and `summarizer`; Teammates' summarizer | Reuse: Teammates' proven summarizer, moved into workforce as a section of `workerDefaultLayer`. No new summary content; the fixed shape was cut |
 | One coding brief (FIX-2502) | Three apps' builders; `buildPrompt`; `heldPromptSection`; `commandCheck` | A helper each `buildPrompt` calls, appended to the harness preset |
 

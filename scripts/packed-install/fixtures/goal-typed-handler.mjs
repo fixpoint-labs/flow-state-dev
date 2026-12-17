@@ -1,12 +1,12 @@
 /**
  * Runs inside the consumer project for `types.typed-handler`: an adopter's
- * handler that declares `uses: [cap]` hands its own `ctx`, with no cast, to
+ * handler that declares `uses: [mixin]` hands its own `ctx`, with no cast, to
  * `getOrCreateTaskCollection` from `@flow-state-dev/orchestration/tasks`, a
  * helper typed `BlockContext` on a public entry, and the file compiles under
  * `strict` against the INSTALLED declarations.
  *
  * A handler with scope state schemas alone already compiles on the control, so
- * the probe declares a capability: that is the case that needed `ctx as never`.
+ * the probe declares a mixin: that is the case that needed `ctx as never`.
  * Two guards keep a pass honest: the handler's `ctx` and the helper's `ctx`
  * parameter must not be `any` (a missing or loosened declaration would let
  * anything compile), and the probe below carries no `as` and no `@ts-`
@@ -21,14 +21,14 @@ import ts from "typescript";
 
 const probe = "goal-typed-handler.probe.ts";
 const source = `import { z } from "zod";
-import { defineCapability, handler } from "@flow-state-dev/core";
+import { defineMixin, handler } from "@flow-state-dev/core";
 import { getOrCreateTaskCollection } from "@flow-state-dev/orchestration/tasks";
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
 type HelperCtx = Parameters<typeof getOrCreateTaskCollection>[0]["ctx"];
 const helperCtxIsTyped: IsAny<HelperCtx> = false;
 
-const notes = defineCapability({
+const notes = defineMixin({
   name: "goal-notes",
   sessionStateSchema: z.object({ seen: z.number().default(0) }),
 });

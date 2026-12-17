@@ -10,7 +10,7 @@ import { voiceContext } from "@flow-state-dev/engine";
 import { workerDate } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import { inputSchema, userStateSchema, sessionStateSchema } from "../../shared/schemas";
-import { featuresCapability } from "../../shared/capabilities/features";
+import { featuresMixin } from "../../shared/mixins/features";
 import { mem, analystPerspective } from "../cognition";
 import { loadPrompt } from "../../shared/prompts";
 import { coalesceKitchenSinkModel } from "../../../../lib/models";
@@ -27,19 +27,19 @@ export const assistantGenerator = generator({
   userStateSchema,
   sessionStateSchema: sessionStateSchema.pick({ mode: true }),
 
-  // Capabilities: auto-install resources, context formatters, and tools.
-  // mem.capability defaults: `digest`, `working`, `recall` on (capture off
+  // Mixins: auto-install resources, context formatters, and tools.
+  // mem.mixin defaults: `digest`, `working`, `recall` on (capture off
   // here: `run` records each turn, see run.ts) — renders
   // the rolling digest + working-memory entries under <memory> and installs
   // the agent-invocable recall tool. Workers further down opt out of the
   // two context presets via `.with({ digest: false, working: false })`.
-  // p.capability injects perspective framing (static + accumulated presets).
+  // p.mixin injects perspective framing (static + accumulated presets).
   // Perspective context appears in all modes but accumulated state only
   // grows in ask mode (capture is gated via sideChainIf below).
-  uses: [mem.capability.with({ capture: false }), featuresCapability, analystPerspective.capability],
+  uses: [mem.mixin.with({ capture: false }), featuresMixin, analystPerspective.mixin],
 
   // Object-form context: each entry becomes its own XML tag in the rendered
-  // system message. Capabilities (mem, perspective) contribute their own
+  // system message. Mixins (mem, perspective) contribute their own
   // tags; same-key contributions across sources aggregate cleanly. See
   // docs/fundamentals/generator-context.md for the full contract.
   context: {

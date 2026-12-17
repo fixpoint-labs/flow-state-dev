@@ -133,10 +133,10 @@ export function sweepTaskSurface({ repo, plants = [], tracked: given, table: tab
   const lineOf = (sf, node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
   const lineText = (sf, node) => sf.text.split("\n")[lineOf(sf, node) - 1] ?? "";
 
-  // ---- tools · every task tool the capability declares --------------------------------------
+  // ---- tools · every task tool the mixin declares --------------------------------------
   // A tool is a call of one of core's five block builders, read by symbol: any import name, a
   // namespace member, a local alias, or `.withDefaults`. Read in the file that defines
-  // `createTaskToolsCapability` and, transitively, the files it imports from that same directory.
+  // `createTaskToolsMixin` and, transitively, the files it imports from that same directory.
   // A tool imported from another directory is not read: the task board's handler blocks live
   // there and are not tools. An allowed name that was not read is CAN'T TELL.
   const cantTell = [];
@@ -168,10 +168,10 @@ export function sweepTaskSurface({ repo, plants = [], tracked: given, table: tab
     return `(computed: ${init.getText()})`;
   };
   const byFile = new Map(ownFiles.map((sf) => [sf.fileName, sf]));
-  const capabilityFiles = ownFiles.filter((sf) => sf.statements.some((s) => ts.isFunctionDeclaration(s) && s.name?.text === "createTaskToolsCapability"));
+  const mixinFiles = ownFiles.filter((sf) => sf.statements.some((s) => ts.isFunctionDeclaration(s) && s.name?.text === "createTaskToolsMixin"));
   const toolScope = new Set();
   const dirOf = (f) => f.slice(0, f.lastIndexOf("/") + 1);
-  const pending = capabilityFiles.map((sf) => [sf, dirOf(sf.fileName)]);
+  const pending = mixinFiles.map((sf) => [sf, dirOf(sf.fileName)]);
   while (pending.length > 0) {
     const [sf, dir] = pending.pop();
     if (toolScope.has(sf)) continue;
@@ -200,9 +200,9 @@ export function sweepTaskSurface({ repo, plants = [], tracked: given, table: tab
     };
     visit(sf);
   }
-  if (capabilityFiles.length === 0) cantTell.push("tools: no file defines createTaskToolsCapability");
+  if (mixinFiles.length === 0) cantTell.push("tools: no file defines createTaskToolsMixin");
   const unread = [...TOOLS_ALLOWED].filter((n) => !tools.includes(n));
-  if (unread.length > 0) cantTell.push(`tools: the allowed tools ${unread.join(", ")} were not read, so the rule stopped reading the capability`);
+  if (unread.length > 0) cantTell.push(`tools: the allowed tools ${unread.join(", ")} were not read, so the rule stopped reading the mixin`);
 
   // ---- removed · typed matchers (declared props, members called, union members, doors) -----
   const typeDecls = (name, module) =>

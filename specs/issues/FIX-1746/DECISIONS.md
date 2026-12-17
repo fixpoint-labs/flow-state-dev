@@ -67,7 +67,7 @@ It comes down to one review sitting: three plates are checked properly, nine are
 
 - **Hand-authored SVG, beside the page that uses it**, as the projects plates are. No generator: about eleven files under 150 lines each, and a hand-written file is diffable in review. A page reusing a plate links the one file by relative path rather than copying it.
 - **The visual language is the projects plates':** labelled walls for homes, cards for things, a footer naming what is *not a copy*, boxes not steps. Width `940`, system fonts only, no external anything ([`spec-figures.md`](../../../docs/contributing/spec-figures.md)).
-- **No plate for pages that teach file layout or commands:** Code on disk, Capabilities on disk, Packages on disk, Installation, Project structure, Setting up models, Existing project, Quick start. A file tree is a list, and a diagram of a list is harder to read.
+- **No plate for pages that teach file layout or commands:** Code on disk, Mixins on disk, Packages on disk, Installation, Project structure, Setting up models, Existing project, Quick start. A file tree is a list, and a diagram of a list is harder to read.
 - **Plates name only what the docs and API already name.** "Org plane" and "user plane" are not terms the product uses, so plates say *organization*, *user-owned* and *shared across flows*.
 - **The guide-style pages are `apps/docs/guides/`**, the Guides sidebar (`sidebarsGuides.ts`). There is no `docs/guides/`. Of its pages, only Board lifecycle and Anatomy of a flow teach a shape; the rest are task walkthroughs.
 - **Published prose goes through `docs-writer` then `docs-editor`, run by the coordinator** per PR, because the implementing worker can't dispatch them. The worker drafts plates, claims and the brief.

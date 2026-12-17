@@ -58,10 +58,10 @@ export {
 } from "./active-skill-state";
 
 export {
-  createTaskToolsCapability,
+  createTaskToolsMixin,
   type TaskToolsOptions,
   type TaskCollectionResolver,
-  // Part of `createTaskToolsCapability`'s signature, so a caller supplying a
+  // Part of `createTaskToolsMixin`'s signature, so a caller supplying a
   // roster can name its type.
   type AssigneeRoster,
   // A roster fixed, or read per call from the running context.
@@ -74,7 +74,7 @@ export {
   // A task turn's own progress report and the rule for offering it.
   createReportProgress,
   type ReportProgressOptions,
-} from "./task-tools-capability";
+} from "./task-tools-mixin";
 
 // Seeding writes a copy, so pulling a source edit onto a catalog that already
 // holds the skill is its own deliberate call.

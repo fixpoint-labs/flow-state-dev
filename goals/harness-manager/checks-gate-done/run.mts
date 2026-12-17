@@ -207,9 +207,9 @@ async function open(options: { label: string; script: Step[]; commands: string[]
     name: "goal-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["goal-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["goal-board"];
       if ((await tasks.getTask(TASK)) === undefined) {
         await tasks.createTask({ id: TASK, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 2 });
       }

@@ -72,7 +72,7 @@ export const researchBoard = taskBoard({
 });
 ```
 
-The seed writes the first tasks through the board's capability, which is named after the board. Give every task an `id`.
+The seed writes the first tasks through the board's mixin, which is named after the board. Give every task an `id`.
 
 ```ts title="src/flows/research/blocks/plan-research.ts"
 import { handler } from "@flow-state-dev/core";
@@ -82,9 +82,9 @@ import { researchBoard } from "./research-board";
 export const planResearch = handler({
   name: "plan-research",
   inputSchema: z.object({ question: z.string() }),
-  uses: [researchBoard.capability],
+  uses: [researchBoard.mixin],
   execute: async (input, ctx) => {
-    await ctx.cap.research.createTasks([
+    await ctx.fns.research.createTasks([
       { id: "background", goal: `Background on: ${input.question}` },
       { id: "sources", goal: `Primary sources for: ${input.question}` },
     ]);

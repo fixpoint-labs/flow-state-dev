@@ -36,7 +36,7 @@ hides those steps. A caller passes:
 ## 2. Write the factory
 
 Build the board first, then the two blocks that sit around it. The board's
-capability is how a block reads and writes its tasks, so `seed` and `reduce` both
+mixin is how a block reads and writes its tasks, so `seed` and `reduce` both
 list it in `uses`.
 
 ```ts title="src/lib/plan-map-reduce.ts"
@@ -71,9 +71,9 @@ export function planMapReduce<TResult>(
     name: `${config.name}-seed`,
     inputSchema: planOutputSchema,
     outputSchema: z.object({ seeded: z.number() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
-      await ctx.cap[board.capability.name].createTasks(
+      await ctx.fns[board.mixin.name].createTasks(
         input.items.map((item) => ({
           id: item.id,
           goal: item.id,
@@ -89,9 +89,9 @@ export function planMapReduce<TResult>(
     name: `${config.name}-reduce`,
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx): Promise<unknown> => {
-      const done = await ctx.cap[board.capability.name].listTasks({ status: "completed" });
+      const done = await ctx.fns[board.mixin.name].listTasks({ status: "completed" });
       return config.reduce(done.map((task) => task.output));
     },
   });
@@ -107,7 +107,7 @@ export function planMapReduce<TResult>(
 In the sequencer, each step's output is the next step's input. The types don't
 check that, so a `plan` block whose output doesn't match `planOutputSchema` fails
 when the flow runs. `reduce` ignores what the drain hands it and reads the
-finished tasks through the board's capability.
+finished tasks through the board's mixin.
 
 An empty plan is fine. The seed writes no tasks, the drain has nothing to run, and
 `reduce` folds an empty list.
@@ -126,11 +126,11 @@ The failure then aborts the drain and the error comes back non-null. Tasks are c
 
 ### Where `uses` goes
 
-Every block takes a `uses` slot, so a capability for `plan` or `map` goes on the
+Every block takes a `uses` slot, so a mixin for `plan` or `map` goes on the
 block you pass in. The factory forwards nothing. Built-in patterns such as
 `supervisor` accept `uses` because they build default generators themselves and
 install it on those. Here the only blocks the factory builds are `seed` and
-`reduce`, and they already carry the board's capability.
+`reduce`, and they already carry the board's mixin.
 
 ## 3. Use it in a flow
 

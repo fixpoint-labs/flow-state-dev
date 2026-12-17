@@ -1,6 +1,6 @@
 # @flow-state-dev/memory
 
-Cross-turn memory for agents: working, episodic, semantic and digest tiers, as one capability.
+Cross-turn memory for agents: working, episodic, semantic and digest tiers, as one mixin.
 
 ```bash
 pnpm add @flow-state-dev/memory
@@ -8,9 +8,9 @@ pnpm add @flow-state-dev/memory
 
 ```ts
 import { defineFlow, generator } from "@flow-state-dev/core";
-import { createMemoryCapability } from "@flow-state-dev/memory";
+import { createMemoryMixin } from "@flow-state-dev/memory";
 
-const mem = createMemoryCapability({
+const mem = createMemoryMixin({
   model: "openai/gpt-6-luna",
   working: { capacity: 7 },
   episodic: true,

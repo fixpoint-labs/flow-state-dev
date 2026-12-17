@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { handler } from "@flow-state-dev/core";
 import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import { z } from "zod";
-import { defineProjectBlocks, mcpCredentialsCapability, projectResourceStateSchema } from "../src/index";
+import { defineProjectBlocks, mcpCredentialsMixin, projectResourceStateSchema } from "../src/index";
 import { bootProjectsHost, ORG, refusal } from "./projects-harness";
 
 const OFFERED = ["linear", "github"];
@@ -138,7 +138,7 @@ describe("a user's keys read by a client", () => {
     const holder = handler({
       name: "holds-keys",
       inputSchema: z.object({}),
-      uses: [mcpCredentialsCapability],
+      uses: [mcpCredentialsMixin],
       execute: async () => "held"
     });
     const h = await bootProjectsHost({ lab: () => ({ ...defineProjectBlocks().actions, holdKeys: { block: holder } }) });

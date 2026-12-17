@@ -454,7 +454,7 @@ others are missing:
    research. The spec for a bug is worth writing then, and what it carries is the
    reproduction shape and the regression seam.
 3. **It isn't really a bug** — *the worker decides,* before it builds. The "fix" is a new
-   capability, a new way to do a job something already does
+   mixin, a new way to do a job something already does
    ([`asking-for-decisions.md`](asking-for-decisions.md) → "When approving adds a way to do a
    job"), or it changes a contract other code depends on.
    Promote it — a feature must
@@ -1165,7 +1165,7 @@ block, as `spec-poc` → "Publishing it" defines. A POC that changed nothing sti
 
 Some review threads don't converge because they aren't about direction at all — they turn
 on a **factual claim about how the system behaves**. *"A router can't do that."* *"The store
-won't preserve ordering there."* *"That capability doesn't compose with a sequencer's state."*
+won't preserve ordering there."* *"That mixin doesn't compose with a sequencer's state."*
 Prose can't settle a claim like that, so the thread flips: round one the spec looks right,
 round two the reviewer does, round three someone finds an angle that flips it back. Nothing
 in the loop above stops that, because the convergence budget bounds *how many rounds* we

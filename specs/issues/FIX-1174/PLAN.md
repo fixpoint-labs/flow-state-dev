@@ -10,11 +10,11 @@ is the reference scan failing on today's `main`. One PR.
 
 | ID | Package · file or role | Change | Rules |
 |---|---|---|---|
-| S1 | `claude-code` · `src/cli/` | **Remove** `dispatch.ts`, `capability.ts`, `parse-output.ts`, `pty-exec.ts`, `types.ts`, `errors.ts` | BR-1 |
-| S2 | `claude-code` · `test/` | **Remove** `dispatch.spec.ts`, `capability.spec.ts`, `parse-output.spec.ts`, `pty-exec.spec.ts` | BR-3 |
+| S1 | `claude-code` · `src/cli/` | **Remove** `dispatch.ts`, `mixin.ts`, `parse-output.ts`, `pty-exec.ts`, `types.ts`, `errors.ts` | BR-1 |
+| S2 | `claude-code` · `test/` | **Remove** `dispatch.spec.ts`, `mixin.spec.ts`, `parse-output.spec.ts`, `pty-exec.spec.ts` | BR-3 |
 | S3 | `claude-code` · `src/cli/index.ts` | Keep only the resolver-seam exports and the shared-envelope re-exports; rewrite the header comment to say that | BR-1 BR-4 |
 | S4 | `claude-code` · `README.md` | Remove the CLI quick start, "How it works (CLI)", the TTY section, the remote handle under "Session state", "Limitations" and "Choosing `/cli` or `/sdk`"; rewrite the intro; keep the SDK sections intact — several are H3s under "Session state" and need a parent heading. Content in [DOCS.md](DOCS.md) | BR-2 |
-| S5 | `claude-code` · `package.json` `description` · `src/sdk/capability.ts` header | Describe the package without the remote path; drop the "Mirrors `createClaudeCliCapability`" line (comment only) | BR-2 |
+| S5 | `claude-code` · `package.json` `description` · `src/sdk/mixin.ts` header | Describe the package without the remote path; drop the "Mirrors `createClaudeCliMixin`" line (comment only) | BR-2 |
 | S6 | `core` · `src/types/harness.ts` | Comment only: drop `claude-code/cli-remote` from the `HarnessSource` examples | BR-2 |
 | S7 | `apps/docs` | **Remove** `docs/tools/claude-code-cli.md` and its `sidebars.ts` entry; add the redirect to `docusaurus.config.ts`; edit four linking pages per [DOCS.md](DOCS.md) (D2) | BR-7 BR-8 BR-9 |
 | S8 | repo · `CLAUDE.md` package map | The `@flow-state-dev/claude-code` row stops saying "dispatch cloud coding tasks" | BR-2 |
@@ -79,7 +79,7 @@ Publish [DOCS.md](DOCS.md) in the same PR as the removal (S4, S7, S9). No new pa
 every tracked file (`git ls-files`, a totality scan rather than a list of known sites) for the
 sixteen names, the session key, the handle source string and the docs phrases. At spec time it
 reported **20 live files** and 5 history files; its `--control` run planted one unlisted import
-and reported it (21). It found one mention the hand search missed: the SDK capability's header
+and reported it (21). It found one mention the hand search missed: the SDK mixin's header
 comment (now S5). The premise — no code consumer outside the package — held: the only live hits
 outside `packages/claude-code` are docs, the sidebar and one core comment.
 

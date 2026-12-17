@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { generator, handler } from "@flow-state-dev/core";
-import { mergeCapabilities } from "@flow-state-dev/core/capability";
+import { mergeMixins } from "@flow-state-dev/core/mixin";
 import type { InitialSkill } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { createSkillsLibrary } from "../../src/skills/library";
@@ -23,7 +23,7 @@ async function resolveTools(
 ): Promise<Array<{ name: string; execute?: Function; config?: { execute?: Function } }>> {
   const tools = (gen.config as { tools?: unknown }).tools;
   // The merged resolver has the generator's dynamic-tools signature
-  // `(input, ctx)`; capability-contributed entries receive `ctx`.
+  // `(input, ctx)`; mixin-contributed entries receive `ctx`.
   if (typeof tools === "function") return (await (tools as Function)(undefined, ctx)) ?? [];
   return (tools as never[]) ?? [];
 }
@@ -85,9 +85,9 @@ async function renderGeneratorSkills(
 }
 
 describe("createSkillsLibrary — shape", () => {
-  it("returns a branded capability with a config resolver and dynamicActivation preset", () => {
+  it("returns a branded mixin with a config resolver and dynamicActivation preset", () => {
     const skills = createSkillsLibrary();
-    expect(skills.__brand).toBe("Capability");
+    expect(skills.__brand).toBe("Mixin");
     expect(skills.name).toBe("skills");
     expect(skills.__configDef).toBeDefined();
     expect(skills.__presetDefs?.dynamicActivation).toBeDefined();
@@ -192,7 +192,7 @@ describe("createSkillsLibrary — static active binding", () => {
   });
 
   it("registers the whole catalog as a safe superset for a bound skill", async () => {
-    // Registration is a superset (like the legacy capability): the reader renders
+    // Registration is a superset (like the legacy mixin): the reader renders
     // the live manifest, so a per-skill declared-tools subset can't be frozen at
     // build time. The `allowed-tools` note states intent, not access. A skill
     // declaring only `search` still gets the whole catalog registered.
@@ -339,7 +339,7 @@ describe("createSkillsLibrary — dynamicActivation load tool", () => {
     const skills = createSkillsLibrary({
       initialSkills: [inlineSkill("deep-research", "body")],
     });
-    const merged = mergeCapabilities(
+    const merged = mergeMixins(
       // @ts-expect-error — source bug FIX-1378: createSkillsLibrary erases its binding config type.
       [skills.with({ allowed: ["deep-research"], dynamicActivation: true })],
       "generator",
@@ -354,7 +354,7 @@ describe("createSkillsLibrary — dynamicActivation load tool", () => {
     const skills = createSkillsLibrary({
       initialSkills: [inlineSkill("deep-research", "body")],
     });
-    const merged = mergeCapabilities(
+    const merged = mergeMixins(
       [
         skills.with({
           // @ts-expect-error — source bug FIX-1378: createSkillsLibrary erases its binding config type.

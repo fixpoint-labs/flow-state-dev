@@ -80,7 +80,7 @@ export interface RunProject {
  * Find the project a run works on, or refuse.
  *
  * @param ctx The context of the block asking. It must hold the collections
- *   `projectWorkspaceCapability` installs.
+ *   `projectWorkspaceMixin` installs.
  * @returns The project, its visibility and the run's owner, or a refusal.
  */
 export async function runProjectOf(ctx: BlockContext): Promise<RunProject | RunSourceRefusal> {
@@ -223,7 +223,7 @@ export function refused(reason: ProjectWorkspaceRefusalReason, message: string):
   return { kind: "refused", reason, message };
 }
 
-/** A block asking for a run's project that lacks a collection: name the capability that installs it. */
+/** A block asking for a run's project that lacks a collection: name the mixin that installs it. */
 export const notHeld: MissingCollection = (accessor) =>
   `projectWorkspace: the block asking for a run's source does not hold "${accessor}". ` +
-  `Pass projectWorkspaceCapability on its \`uses\` (for harness-manager, \`harnessManager({ uses })\`).`;
+  `Pass projectWorkspaceMixin on its \`uses\` (for harness-manager, \`harnessManager({ uses })\`).`;

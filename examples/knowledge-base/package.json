@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Reference app: OKF (Open Knowledge Format) interchange adapter + knowledgeBase capability over the resource graph. Frozen as a standalone example; not a published package.",
+  "description": "Reference app: OKF (Open Knowledge Format) interchange adapter + knowledgeBase mixin over the resource graph. Frozen as a standalone example; not a published package.",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --root . --passWithNoTests",

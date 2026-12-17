@@ -12,7 +12,7 @@ import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import {
   formatHarnessReadiness,
   harnessReadiness,
-  harnessReadinessCapability,
+  harnessReadinessMixin,
   harnessReadinessView,
   READINESS_GUIDANCE,
   type HarnessReadinessRead,
@@ -271,12 +271,12 @@ describe("harnessReadinessView — read by scope, with no session", () => {
   });
 });
 
-describe("harnessReadinessCapability — the coordinator's context", () => {
+describe("harnessReadinessMixin — the coordinator's context", () => {
   it("puts the rows and the guidance in context, read from the kept rows", async () => {
     const codex = scripted([SIGNED_OUT, READY]);
     const readiness = harnessReadiness({ codex: { label: "Codex", check: codex.check } });
-    const cap = harnessReadinessCapability(readiness);
-    const presets = (cap as any).__presetDefs;
+    const mixin = harnessReadinessMixin(readiness);
+    const presets = (mixin as any).__presetDefs;
     expect(presets.default).toEqual(["context"]);
     const [entry] = presets.context.context as Array<(input: unknown, ctx: unknown) => Promise<{ harnessReadiness: string }>>;
 

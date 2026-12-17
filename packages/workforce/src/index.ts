@@ -21,7 +21,7 @@
  * TypeScript beside the Markdown, and that half lands the same way:
  * `./codegen` finds the modules, `fsdev gen` renders them onto a
  * `resourceModules` map, and `splitResourceModules` here separates the
- * capabilities a worker flow `uses` from the resources that merge into the
+ * mixins a worker flow `uses` from the resources that merge into the
  * same one map the documents fill.
  *
  * A worker is a flow plus its instructions; there is no Agent class here,
@@ -30,7 +30,7 @@
  * with no arguments it *is* the built-in, and called with arguments it is how
  * an app replaces it. Beside them sit two helpers: `definePersona`, which
  * declares the persona resources a flow renders as a system prompt, and
- * `createWorkforceCapability`, which surfaces a roster through the capability
+ * `createWorkforceMixin`, which surfaces a roster through the mixin
  * system.
  *
  * Beside the workers sits the **inventory**: an org-scoped resource
@@ -54,7 +54,7 @@
 export { AGENT_FLOW, defineAgentWorkerFlow, type AgentWorkerFlowOptions } from "./agent-worker-flow";
 export { workerDate } from "./worker-default-layer";
 export { definePersona, type PersonaResourceConfig, type PersonaCollectionConfig } from "./define-persona";
-export { createWorkforceCapability, type WorkforceCapabilityOptions } from "./workforce-capability";
+export { createWorkforceMixin, type WorkforceMixinOptions } from "./workforce-mixin";
 export { type HireOptions, type WorkerFlowEntry } from "./hire";
 export { workerFlowProblems } from "./worker-flow-contract";
 export { WORKER_ROLES, type WorkerRole } from "./worker-roles";
@@ -117,7 +117,7 @@ export { mergeWorkerFlows } from "./merge-worker-flows";
 export { doorTask } from "./worker-door";
 export type { SessionField, SessionFields, SessionFieldWritten } from "./workers/session-fields";
 export { resourcesFromDocs } from "./resources-from-docs";
-export { sourceReadCapability, type SourceReadCapabilityOptions } from "./source-read";
+export { sourceReadMixin, type SourceReadMixinOptions } from "./source-read";
 export { referencesFromDocs } from "./references-from-docs";
 export {
   clearShadowedReferences,
@@ -138,7 +138,7 @@ export type {
   ResourceModules,
   WorkerResourceModuleExport,
 } from "./resource-modules";
-export type { WorkerCapabilitySelection } from "./worker-capabilities";
+export type { WorkerMixinSelection } from "./worker-mixins";
 // Agent discovery (FIX-817) — the workforce's two domains, and the worker-file
 // key that narrows which of a scope's domains one worker reads.
 export {
@@ -147,7 +147,7 @@ export {
   type WorkforceManifestSourceOptions,
 } from "./manifest-sources";
 // `workerDiscoverSelection` / `narrowToWorkerSelection` stay internal: the
-// capability is their only caller, and an export with no consumer is a
+// mixin is their only caller, and an export with no consumer is a
 // contract nobody asked for. `WORKER_DISCOVER_KEY` is public because the key it
 // names is authored by hand in a `WORKER.md` and a second spelling of it is
 // the bug this package refuses rather than resolves.

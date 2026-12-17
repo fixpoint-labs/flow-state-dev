@@ -107,7 +107,7 @@ through the client.
   failures, are the client's unit tests'. Each `*Stream`
   twin becomes an option on its call. One topic encoding for resource paths (the implementer
   picks; today's two disagree).
-- **Namespaces follow route addressing.** The root is user-level: flows, capabilities, sessions,
+- **Namespaces follow route addressing.** The root is user-level: flows, mixins, sessions,
   resources, interrupted requests. `flow(addr)` holds a flow's actions and `request(id)`. The
   request object holds its lifecycle ([D2](#d2)). A stream sits on the thing it streams. For
   example:

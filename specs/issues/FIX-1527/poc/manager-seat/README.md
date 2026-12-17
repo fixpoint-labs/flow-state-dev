@@ -42,7 +42,7 @@ other legs green:
 
 P1 and P4 have no control of their own. P1's roster and registrar assertions are the success
 branch of the same call P2's control flips. P4's inventory assertion restates a fact the
-package suite already asserts (`seat-hire-capability.test.ts:359-376`).
+package suite already asserts (`seat-hire-mixin.test.ts:359-376`).
 
 ### Leg R · the real path
 

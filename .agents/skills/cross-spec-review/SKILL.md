@@ -80,7 +80,7 @@ Sweep every pair (and, where relevant, the whole set) for:
 - **Contradictory decisions.** A numbered Decision in one spec that a sibling's Decision
   reverses or undercuts (different store, different boundary, different default for the
   same surface).
-- **Colliding API / naming surface.** Two specs adding the same export, capability, item
+- **Colliding API / naming surface.** Two specs adding the same export, mixin, item
   type, route, or vocabulary term — or the *same* concept under two different names
   (divergent naming is incoherence even when nothing literally collides).
 - **Assumption conflicts.** One spec relies on behavior, a field, or a shape that another

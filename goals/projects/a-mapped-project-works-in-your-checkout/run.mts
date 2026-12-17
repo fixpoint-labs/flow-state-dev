@@ -41,7 +41,7 @@ import { defineTaskCollection, type Task } from "@flow-state-dev/orchestration/t
 import { openOwnHolds } from "@flow-state-dev/orchestration/internal";
 import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import { harnessManager, harnessTaskInputSchema, runOwnerClaimOrder } from "@flow-state-dev/harness-manager";
-import { defineProjectBlocks, projectWorkspace, projectWorkspaceCapability, type ProjectCheckout } from "@flow-state-dev/workforce";
+import { defineProjectBlocks, projectWorkspace, projectWorkspaceMixin, type ProjectCheckout } from "@flow-state-dev/workforce";
 import { hashContent, localWorkspaceHost } from "@flow-state-dev/workspace";
 import { REPO_ROOT, RUN_STAMP, runPatchedGoal, goalTmpDir, runGoal, silentLogger, type ModulePatch } from "../../lib/index.mts";
 
@@ -212,7 +212,7 @@ await runGoal(async (failures) => {
     runTimeoutMs: SETTLE_MS,
     ownership: { pollMs: 50 },
     harness: scriptedHarness,
-    uses: [projectWorkspaceCapability],
+    uses: [projectWorkspaceMixin],
   });
   // Each row's task session is filed from its project, as a project
   // conversation's hand-over files it: the assignee names which.
@@ -231,9 +231,9 @@ await runGoal(async (failures) => {
     name: "goal-seed",
     inputSchema: z.object({ issue: z.string(), assignee: z.enum(["shared", "private"]) }),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["goal-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["goal-board"];
       const id = `${input.issue}--${PHASE}`;
       await tasks.createTask({ id, goal: input.issue, input: { issue: input.issue, phase: PHASE }, assignee: input.assignee, maxAttempts: 3 });
       return { id };
@@ -244,9 +244,9 @@ await runGoal(async (failures) => {
     name: "goal-answer",
     inputSchema: z.object({ issue: z.string() }),
     outputSchema: z.object({ answered: z.number() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
-      const tasks = await (ctx as { cap: Record<string, any> }).cap["goal-board"].tasks();
+      const tasks = await (ctx as { fns: Record<string, any> }).fns["goal-board"].tasks();
       const id = `${input.issue}--${PHASE}`;
       const row = tasks.get(id) as Task | undefined;
       let answered = 0;

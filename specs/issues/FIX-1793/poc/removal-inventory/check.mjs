@@ -76,7 +76,7 @@ const EDIT = {
   "packages/workforce/src/projects/project-workspace.ts": "S6 · a run finds its project from its workstream",
   "packages/workforce/src/projects/membership-gate.ts": "S3 S7 · its header names the room; the gate stays for project writes and openWorkstream",
   "packages/workforce/src/projects/project-refusal.ts": "S7 · the talk reasons go",
-  "packages/workforce/src/mailbox-post-capability.ts": "S7 · the answer token's talk-session note",
+  "packages/workforce/src/mailbox-post-mixin.ts": "S7 · the answer token's talk-session note",
   "packages/workforce/src/mailbox/mailbox-flow.ts": "S7 · join, bind and the talk branches of post, read and answer go",
   "packages/workforce/src/mailbox/mailbox-binder.ts": "S7 · mintFor goes",
   "packages/workforce/src/inventory/open-inventory.ts": "S7 · the mintFor skip",

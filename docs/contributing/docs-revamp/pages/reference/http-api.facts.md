@@ -40,7 +40,7 @@ The "mount" is `/api/flows`. Every path below is relative to it unless it starts
 
 Columns for the page: method, path, body or query, response. Status codes beyond the success one are in section 5.
 
-### 2.1 Flows and capabilities
+### 2.1 Flows and mixins
 
 | Method | Path | Takes | Answers | Source |
 |---|---|---|---|---|

@@ -41,8 +41,8 @@
  */
 
 import { defineFlow, generator, handler, sequencer, SuspensionRejectedError } from "@flow-state-dev/core";
-import type { CapabilityRef, GeneratorTool } from "@flow-state-dev/core";
-import { flattenCapabilities, resolveActivePresets } from "@flow-state-dev/core/capability";
+import type { MixinRef, GeneratorTool } from "@flow-state-dev/core";
+import { flattenMixins, resolveActivePresets } from "@flow-state-dev/core/mixin";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
@@ -140,11 +140,11 @@ export interface EmWorkerFlowOptions {
    */
   catalog: Record<string, GeneratorTool>;
   /**
-   * Capabilities the turn uses, such as the routines capability. Their
+   * Mixins the turn uses, such as the routines mixin. Their
    * resources are installed, and their default presets' tools join the
    * catalog, so a worker names them in its `tools:` line like the catalog's.
    */
-  uses?: CapabilityRef[];
+  uses?: MixinRef[];
   /**
    * **Control only.** The asking door files its row *before* it suspends, so
    * a row exists while the ask is still pending. The red state of "nothing is
@@ -163,7 +163,7 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
   const { installation } = options;
   const readOwnFacts = defineReadOwnFacts(workerOf(installation, EM_FLOW));
   const factory = defineSessionBoard({ installation, flowKind: EM_FLOW });
-  const catalog = { ...capabilityTools(options.uses ?? []), ...options.catalog };
+  const catalog = { ...mixinTools(options.uses ?? []), ...options.catalog };
   const toolNames = Object.keys(catalog);
   const settings = workerSettingsSchema.extend({
     model: z.string().min(1).optional(),
@@ -402,13 +402,13 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
 }
 
 /**
- * The tools a capability's active presets list, by name. The turn declares
- * `tools:`, which drops a capability's own tools from it, so they are offered
+ * The tools a mixin's active presets list, by name. The turn declares
+ * `tools:`, which drops a mixin's own tools from it, so they are offered
  * through the catalog instead.
  */
-function capabilityTools(uses: CapabilityRef[]): Record<string, GeneratorTool> {
+function mixinTools(uses: MixinRef[]): Record<string, GeneratorTool> {
   const tools: Record<string, GeneratorTool> = {};
-  for (const entry of flattenCapabilities(uses)) {
+  for (const entry of flattenMixins(uses)) {
     for (const { preset } of resolveActivePresets(entry)) {
       if (!Array.isArray(preset.tools)) continue;
       for (const tool of preset.tools) tools[String((tool as { name?: unknown }).name)] = tool as GeneratorTool;

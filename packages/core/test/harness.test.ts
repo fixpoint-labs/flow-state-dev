@@ -104,7 +104,7 @@ describe("the harness contract", () => {
   });
 
   it("asks a harness for the prompt and nothing else", () => {
-    // The input schema is model-facing through a block's capability tool
+    // The input schema is model-facing through a block's mixin tool
     // preset. A working directory or a session id here would be a field a model
     // could set (BP-031) — so neither is accepted onto the contract, and an
     // attempt to smuggle one in is dropped rather than honoured.
