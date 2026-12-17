@@ -1,0 +1,134 @@
+<svg viewBox="0 0 940 406" role="img" aria-label="Who owns what: eight rules by seven issues, each rule with exactly one owner. ER-1, work is a task, never a reply: owned by FIX-3299, uses FIX-3300, checks FIX-3317. ER-2, one way to ask a person: owned by FIX-3300, checks FIX-3317. ER-3, waiting, with holds saying why: owned by FIX-3301, uses FIX-3300, uses FIX-3302. ER-4, one status vocabulary: owned by FIX-3301, checks FIX-3317. ER-5, one link to a parent: owned by FIX-3302, uses FIX-3306. ER-6, one way for code to reach a board: owned by FIX-3303, uses FIX-3302. ER-7, three entry points: owned by FIX-3303, checks FIX-3317. ER-8, no read loads a whole board: owned by FIX-3306, uses FIX-3302."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="406"/>
+  <g id="header">
+    <text class="t-h c-lost" x="358" y="40" text-anchor="middle">FIX-3299</text>
+    <text class="t-s" x="358" y="58" text-anchor="middle">prompts</text>
+    <text class="t-h c-lost" x="446" y="40" text-anchor="middle">FIX-3300</text>
+    <text class="t-s" x="446" y="58" text-anchor="middle">one ask</text>
+    <text class="t-h c-lost" x="534" y="40" text-anchor="middle">FIX-3301</text>
+    <text class="t-s" x="534" y="58" text-anchor="middle">waiting</text>
+    <text class="t-h c-lost" x="622" y="40" text-anchor="middle">FIX-3302</text>
+    <text class="t-s" x="622" y="58" text-anchor="middle">parent</text>
+    <text class="t-h c-lost" x="710" y="40" text-anchor="middle">FIX-3303</text>
+    <text class="t-s" x="710" y="58" text-anchor="middle">the board</text>
+    <text class="t-h c-lost" x="798" y="40" text-anchor="middle">FIX-3306</text>
+    <text class="t-s" x="798" y="58" text-anchor="middle">loading</text>
+    <text class="t-h c-lost" x="886" y="40" text-anchor="middle">FIX-3317</text>
+    <text class="t-s" x="886" y="58" text-anchor="middle">closure</text>
+  </g>
+  <g id="er-1">
+    <text class="t-tag c-mute" x="16" y="97">ER-1</text>
+    <text class="t-b" x="62" y="97">work is a task, never a reply</text>
+    <rect class="own" x="321" y="80" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="358" y="97" text-anchor="middle">OWNS</text>
+    <rect class="use" x="409" y="80" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="446" y="97" text-anchor="middle">USES</text>
+    <rect class="cell" x="849" y="80" width="74" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="886" y="97" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-2">
+    <text class="t-tag c-mute" x="16" y="131">ER-2</text>
+    <text class="t-b" x="62" y="131">one way to ask a person</text>
+    <rect class="own" x="409" y="114" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="446" y="131" text-anchor="middle">OWNS</text>
+    <rect class="cell" x="849" y="114" width="74" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="886" y="131" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-3">
+    <text class="t-tag c-mute" x="16" y="165">ER-3</text>
+    <text class="t-b" x="62" y="165">waiting, with holds saying why</text>
+    <rect class="use" x="409" y="148" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="446" y="165" text-anchor="middle">USES</text>
+    <rect class="own" x="497" y="148" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="534" y="165" text-anchor="middle">OWNS</text>
+    <rect class="use" x="585" y="148" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="622" y="165" text-anchor="middle">USES</text>
+  </g>
+  <g id="er-4">
+    <text class="t-tag c-mute" x="16" y="199">ER-4</text>
+    <text class="t-b" x="62" y="199">one status vocabulary</text>
+    <rect class="own" x="497" y="182" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="534" y="199" text-anchor="middle">OWNS</text>
+    <rect class="cell" x="849" y="182" width="74" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="886" y="199" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-5">
+    <text class="t-tag c-mute" x="16" y="233">ER-5</text>
+    <text class="t-b" x="62" y="233">one link to a parent</text>
+    <rect class="own" x="585" y="216" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="622" y="233" text-anchor="middle">OWNS</text>
+    <rect class="use" x="761" y="216" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="798" y="233" text-anchor="middle">USES</text>
+  </g>
+  <g id="er-6">
+    <text class="t-tag c-mute" x="16" y="267">ER-6</text>
+    <text class="t-b" x="62" y="267">one way for code to reach a board</text>
+    <rect class="use" x="585" y="250" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="622" y="267" text-anchor="middle">USES</text>
+    <rect class="own" x="673" y="250" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="710" y="267" text-anchor="middle">OWNS</text>
+  </g>
+  <g id="er-7">
+    <text class="t-tag c-mute" x="16" y="301">ER-7</text>
+    <text class="t-b" x="62" y="301">three entry points</text>
+    <rect class="own" x="673" y="284" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="710" y="301" text-anchor="middle">OWNS</text>
+    <rect class="cell" x="849" y="284" width="74" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="886" y="301" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-8">
+    <text class="t-tag c-mute" x="16" y="335">ER-8</text>
+    <text class="t-b" x="62" y="335">no read loads a whole board</text>
+    <rect class="use" x="585" y="318" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="622" y="335" text-anchor="middle">USES</text>
+    <rect class="own" x="761" y="318" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="798" y="335" text-anchor="middle">OWNS</text>
+  </g>
+  <g id="key">
+    <line class="row" x1="16" y1="366" x2="924" y2="366"/>
+    <text class="t-s" x="16" y="388">OWNS: decided and built there · USES: must not re-decide it · CHECKS: the closure proves it. FIX-3304 and FIX-3305 merge into FIX-3303, FIX-3302 and FIX-3301 (D1).</text>
+  </g>
+</svg>
