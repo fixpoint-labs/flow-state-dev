@@ -45,7 +45,7 @@ The check reads the board through `listTasks`, as an app would.
 
 ## What changes
 
-![Four rows. filedByTask and two metadata marks become one parent field. No tree read becomes listTasks with under. The plan ledger becomes tasks for me on the same board. keptOpenBy filed becomes a children hold, and a parent ends after its children](figures/what-changes.svg)
+![Four rows. filedByTask and two metadata marks become one parent field. No tree read becomes listTasks with under. The plan ledger becomes tasks for me on the same board. A parent's children are found by parent, for FIX-3301's children hold](figures/what-changes.svg)
 
 Each row is a link or a ledger that goes, and the one field that replaces it.
 
@@ -72,8 +72,8 @@ Each row is a link or a ledger that goes, and the one field that replaces it.
 | `filedByTask`, `PIECE_OF`, `FILED_MARKER` | **Replaces** all three with `parent` |
 | `listTasks`' `filedByTask` filter | **Extends** to `under`, a tree |
 | The `plan` ledger (`conversation-board/plan.ts`), `deps_across_ledgers` | **Removes**; steps are tasks for `"me"` ([D2](DECISIONS.md#d2)) |
-| The plan's answer step (`planned`, `MAX_ANSWERS_AGAIN`) | **Kept**, on the children hold's release |
-| `keptOpenBy: "filed"` | **Replaced** by FIX-3301's `children` hold, written here |
+| The plan's answer step (`planned`, `MAX_ANSWERS_AGAIN`) | **Kept** in `planned`, for a conversation turn and a task turn alike |
+| FIX-3301's `children` hold and its writer | **Kept**; the writer finds the children by `parent`, not `filedByTask` |
 | FIX-2532's field indexes | **Builds on**: one on `parent` |
 | [FIX-2947's spec](../FIX-2947/SPEC.md): depth and top on the row; the chain record goes | **Builds on**; lands after |
 | FIX-2082 D2: a worker's step runs through its own `work` entry | **Kept**: a task for `"me"` does |
@@ -86,9 +86,9 @@ Each row is a link or a ledger that goes, and the one field that replaces it.
 
 | The debt | |
 |---|---|
-| **Removes** | Two metadata marks, a filing field, the `plan` ledger and its refusal, `keptOpenBy: "filed"` |
+| **Removes** | Two metadata marks, a filing field, the `plan` ledger and its refusal |
 | **Adds** | None |
-| **Leaves** | None found |
+| **Leaves** | One model turn per step, as a plan step costs today; no claim or dispatch is added ([D2](DECISIONS.md#d2)) |
 
 **Net: down.** Three links and a ledger become one field and an index.
 
@@ -105,6 +105,6 @@ with its ledger.
 2. **[D2](DECISIONS.md#d2) · A worker's steps are tasks for `"me"`, and its answer step waits on their
    ending.** If wrong: a worker's private steps crowd the board a person reads.
 
-**Open: none.** D1 is the one to weigh: it departs from the issue's first wording.
+**Open: none.** D1 is the one to weigh.
 
 Improvement · `orchestration`, `workforce` · medium · epic [FIX-3298](../../epics/FIX-3298/SPEC.md)

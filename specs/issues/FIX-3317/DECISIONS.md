@@ -24,11 +24,12 @@ Solid edges are what you sign. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Re-running FIX-3299's pool for leg a, or the owner's transcripts, which did not arrive |
 | **Because** | Every API child keeps FIX-3299's check green, and its prompts are tuned against that pool for weeks. A pool the prompts were tuned on proves the tuning, not the goal; the epic's anti-game row forbids it. The closure writes its own pool, from the same three cases (a fact, copy, a preference only the person holds) plus a quick fact for the ask, and no child runs it before the closure does |
-| **Locks in** | Two pools, kept apart: the closure's lives with its goal, written when this issue's implementation starts, not before. If transcripts arrive, their requests go to this pool, not FIX-3299's. Amends the epic's *Input* row, which named the transcripts |
+| **Locks in** | Two pools, kept apart: the closure's lives with its goal, written when this issue's implementation starts, not before. If transcripts arrive, their requests go to this pool, not FIX-3299's. Sealed means written last and never run by a child; it sits under `goals/`, readable by anyone. Once leg a has run, it is no longer held out: later prompt tuning needs a fresh pool. Amends the epic's *Input* row, which named the transcripts |
 
 ![D1 trade-off: a sealed pool FIX-3299 never saw, chosen, beside re-running FIX-3299's pool; decided by whether the prompts were tuned on it; the price is two pools to write and keep apart](figures/d1-sealed-pool.svg)
 
-It comes down to tuning: a pool the prompts were tuned on proves the tuning.
+It comes down to tuning: a pool the prompts were tuned on proves the tuning. Both pools:
+[epic, verification pools](../../epics/FIX-3298/DECISIONS.md#verification-pools).
 
 <a name="d2"></a>
 ## D2 · Leg b's fixture lives in `goals/`, where it keeps running
@@ -48,8 +49,9 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 - **One commit.** Every check runs on one `main` commit after the last other child merges; a check
   made stale by another epic is updated and re-graded in the run, a real regression is filed.
 - **Packed Teammates, installed outside the workspace**, as the epic's goal names.
-- **Leg b is written from the recipes' proposed column** (1 to 6, and 11), against public exports
-  only, before the children land, and compiled only once they have.
+- **Leg b is written from the recipes' use cases** (1 to 6, and 11) in the API the amended ER-2,
+  ER-6 and ER-7 and the member specs fix, never the recipes' spellings (`defineBoard`, `boards()`
+  are rejected). Public exports only, written before the children land, compiled once they have.
 - **FIX-3306 deferred** leaves journey 4's 10,000-task step out, with the deferral quoted.
 
 ## Considered and dropped

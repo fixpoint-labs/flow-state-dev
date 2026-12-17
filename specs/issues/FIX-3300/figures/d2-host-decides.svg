@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2, who decides how askUser waits on a task. Chosen: the host, which suspends the turn in place when it can hold a suspension and otherwise ends the turn and holds the task. Instead of: the model picking, as with today&#x27;s two tools, or the kind picking. It comes down to whether the model chooses a mechanism: with the host deciding it never does. The price: a turn resumes in place on one host and restarts from its brief on another. The Inbox is a tie: one hold either way. Locks in: every kind works on every host. Flips if a kind&#x27;s meaning needs one mechanism, as a review that must keep its turn."
+<svg viewBox="0 0 940 476" role="img" aria-label="D2, who decides how askUser waits. Chosen: the host decides for a question, suspending the turn in place when it can hold a suspension and otherwise ending the turn and holding the task; approval and review always suspend, and a confirm on a task always holds, because their answers carry actions only one source has. Instead of: the model picking, as with today&#x27;s two tools, or the host deciding every kind. It comes down to whether the model chooses a mechanism: here it never does. The price: approval and review need durable execution, and a question&#x27;s turn resumes in place on one host and restarts from its brief on another. The Inbox is a tie: one hold either way. Locks in: the model never picks a source. Flips if own holds gain approval and review actions."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -34,21 +34,21 @@
     .c-acc  { fill:var(--accent); }
     .c-gone { fill:var(--gone); }
   </style>
-  <rect class="bg" x="0" y="0" width="940" height="418"/>
+  <rect class="bg" x="0" y="0" width="940" height="476"/>
 
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D2 · THE CALL</text>
-    <text class="t-q" x="32" y="52">On a task, who decides how askUser waits?</text>
+    <text class="t-q" x="32" y="52">Who decides how askUser waits?</text>
   </g>
 
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">The host</text>
+    <text class="t-h c-code" x="228" y="112">The host, for a question</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">The model, or the kind</text>
+    <text class="t-h c-lost" x="592" y="112">The model, or the host for all</text>
   </g>
 
   <g id="row-decides">
@@ -70,7 +70,7 @@
     <text class="t-lbl" x="32" y="239">CONTEXT</text>
     <text class="mark minus" x="228" y="228">−</text>
     <text class="t-b" x="248" y="227">Kept on one host, not another</text>
-    <text class="t-s" x="248" y="245">a non-durable host restarts from the brief</text>
+    <text class="t-s" x="248" y="245">for a question; a brief elsewhere</text>
     <text class="mark plus" x="592" y="228">+</text>
     <text class="t-b" x="612" y="227">Predictable from the call</text>
     <text class="t-s" x="612" y="245">the same on every host</text>
@@ -88,18 +88,30 @@
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
 
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="342">EACH KIND&#x27;S</text>
+    <text class="t-lbl" x="32" y="355">ANSWER ACTIONS</text>
+    <text class="mark plus" x="228" y="344">+</text>
+    <text class="t-b" x="248" y="343">Kept</text>
+    <text class="t-s" x="248" y="361">approval, review suspend; confirm holds</text>
+    <text class="mark minus" x="592" y="344">−</text>
+    <text class="t-b" x="612" y="343">Lost on one source</text>
+    <text class="t-s" x="612" y="361">the host may pick the wrong one</text>
+    <line class="row" x1="16" y1="370" x2="924" y2="370"/>
+  </g>
+
   <g id="locks-in">
-    <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
-    <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">Every kind works on every host</text>
-    <text class="t-s" x="32" y="387">and one ask per turn</text>
+    <rect class="foot" x="16" y="386" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="407">LOCKS IN</text>
+    <text class="t-b" x="32" y="427">The model never picks a source</text>
+    <text class="t-s" x="32" y="445">approval and review need durable execution</text>
   </g>
 
   <g id="flips-if">
-    <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
-    <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">A kind needs one mechanism</text>
-    <text class="t-s" x="494" y="387">a review that must keep its turn, say</text>
+    <rect class="foot" x="478" y="386" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="407">FLIPS IF</text>
+    <text class="t-b" x="494" y="427">Own holds gain approval actions</text>
+    <text class="t-s" x="494" y="445">then every kind follows the host</text>
   </g>
 
 </svg>

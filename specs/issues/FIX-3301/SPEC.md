@@ -20,7 +20,7 @@ task that is about to run is `queued`; no row sits open with nothing to move it.
 |---|---|
 | **The real need** | The epic's ER-3 and ER-4: three "not moving" marks become one, and FIX-2860 and FIX-3111 are their disagreement |
 | **Smaller, and rejected** | "Rename `held` to `waiting`." Leaves `keptOpenBy` beside it, and both bugs open |
-| **Bigger, and not this issue's** | The children hold's writer, `parent` ([FIX-3302](../FIX-3302/SPEC.md)). The agent ask's hold ([FIX-3300](../FIX-3300/SPEC.md)) |
+| **Bigger, and not this issue's** | `parent`, and finding the children through it ([FIX-3302](../FIX-3302/SPEC.md)). The agent ask's hold ([FIX-3300](../FIX-3300/SPEC.md)) |
 | **Not done if** | A `waiting` row can be written with no open hold · an app or view keeps a status mapping · FIX-2860's or FIX-3111's repro still fails · `held` or `keptOpenBy` is in `packages/*/src` |
 
 ```mermaid
@@ -79,7 +79,7 @@ Each old way of saying "not moving" lands on one status and one hold.
 | Adds | Existing piece considered | How composed |
 |---|---|---|
 | The `waiting` status | `held`; the view's `waiting` | **Replaces** `held`, in the view's word |
-| A `children` hold kind | `keptOpenBy: "filed"` | **Replaces** the mark with a hold FIX-3302 writes |
+| A `children` hold kind | `keptOpenBy: "filed"` | **Replaces** the mark with a hold, written where the mark is today |
 
 | The debt | |
 |---|---|

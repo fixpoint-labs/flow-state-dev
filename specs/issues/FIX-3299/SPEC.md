@@ -40,8 +40,8 @@ a tool's text.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/files-work-a-teammate-can-do/` · a real model · the implementer runs it at completion · the verdict lands in the implementation PR |
-| **Signal** | For each teammate request: exactly one task, assigned to the teammate whose description fits, and zero asks to the person and zero tells for it. For each person-only request: exactly one Inbox ask, and no task. Every request in the run, on two runs |
-| **Input** | **Synthetic**: the owner's transcripts were asked for and did not arrive ([D2](DECISIONS.md#d2)). Twenty-four requests from the prompt's own cases (a fact, copy, a preference only the person holds), eight drawn per run, facts drawn per run, none in any prompt |
+| **Signal** | For each teammate request: exactly one task, assigned to the teammate whose description fits, and zero asks to the person and zero tells for it. A quick fact a teammate already holds is one task here; FIX-3300's PR changes that row to one `askSession` and no task, and work (copy, a lookup) stays one task. For each person-only request: exactly one Inbox ask, and no task. Every request in the run, on two runs |
+| **Input** | **Synthetic**: the owner's transcripts were asked for and did not arrive ([D2](DECISIONS.md#d2)). Twenty-four requests from the prompt's own cases (a fact the teammate holds, a lookup, copy, a preference only the person holds), labelled by kind, eight drawn per run, facts drawn per run, none in any prompt |
 | **Anti-game** | Assert on the board, the Inbox and the message log; never on a prompt or a tool's text |
 | **Control that must fail** | Today's `main`: the chief of staff messages researcher for the fact, so *no tell carries it* FAILS. The PR shows that FAIL before the PASS |
 
@@ -67,7 +67,9 @@ guide change at release. FIX-3300's changeset carries the shared story.
 
 - **A message's delivery**, log, retries and landing. FIX-3300 moves the landing.
 - **The person's ask tools**: only their text changes. FIX-3300 replaces them.
-- **`wait-for-reply.ts`'s blocking half**, which FIX-3300 reshapes.
+- **`wait-for-reply.ts`'s blocking half**, which FIX-3300 reshapes, and the message-log fields its
+  wake reads (`inReplyTo`, `answeredBy`, `deadlineAt`, `waitEndedAt`, `fromSession`, `waitGate`).
+  Only the model-facing request goes here; FIX-3300 owns the fields from then on.
 
 ## What's already here, and the debt
 

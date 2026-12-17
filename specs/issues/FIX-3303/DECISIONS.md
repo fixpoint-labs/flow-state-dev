@@ -41,7 +41,7 @@ It comes down to what apps already name: two of three are past tense on `main` t
 |---|---|
 | **Instead of** | The author adding `uses: [taskBoard(…)]` and declaring the entries beside it |
 | **Because** | `onTaskSettled` must hear the board its flow files on, and `dispatch`, `checkWaitingTask` and the steer entry must run on it. When the author wires both, they can name different boards, which is today's "resolves empty" in another form. A flow that declares `onTaskSettled`, or files at all, gets one session board, named by one exported constant |
-| **Locks in** | One delegation board per worker flow. A flow that wants a second board uses a plain `taskBoard`, with no entries. A worker flow whose role delegates and whose delegates take no tasks is refused at registration (`roleProblems`) |
+| **Locks in** | One delegation board per worker flow. A flow that wants a second board uses a plain `taskBoard`, with no entries. A worker with an explicit `delegates:` list none of whose flows takes tasks is refused at registration, by the installation's roster pass; otherwise the filing rule refuses at run time ([decided](#decided-not-asked)) |
 
 ![D2 trade-off: the builder installs the board, chosen, beside the author adding taskBoard; decided by whether the entries and the board can disagree; the price is one delegation board per worker flow](figures/d2-builder-installs.svg)
 
@@ -54,9 +54,23 @@ It comes down to agreement: one place installs both, so they can't name differen
   an ask, kept) and `listDelegates` (a read, kept). The *Task tools* glossary entry is edited only if
   the set changes from what it names.
 - **`onTaskSettled` reads the ending's record** when `decideNotice` goes; it hears every ending of a
-  task its flow filed.
+  task its flow filed, after the settlement effects below have run.
 - **The internal entries** keep their names and move into the builder, marked as today
   (`markRolePiece`), so `roleProblems` still finds them.
+- **Where the no-taker refusal runs.** `roleProblems` runs at hire, before any worker runs
+  (`hire.ts`, `contractProblemsOf`), but reads one flow and sees no delegates, and a worker's
+  delegates change at run time (`addDelegate`, `delegates: all` resolved per user). So registration
+  keeps the structural checks, and refuses only what is fixed there: the installation's pass over
+  `delegates:` (`createWorkerInstallation`, `installation.ts`) refuses an explicit list in which no
+  delegate's flow declares `work`. Everywhere else the rule is the filing rule (ER-3): a filing to a
+  delegate that takes no tasks is refused, `no_taker`, against the list as it is then.
+- **Self-planning needs no delegate.** A flow whose turns file, for `"me"` included, gets the board
+  and the task tools, as `turnFiles` gives a stepper today; the no-taker refusal is for a delegating
+  role only, and a worker filing for `"me"` takes its own steps through `work`.
+- **The builder always runs the settlement effects** before the flow's `onTaskSettled`: the next
+  attempt's board run and a parked filer's resume (today `decideNotice`'s `run-board` and
+  `resume-wait` arms, `task-settled.ts`), whether or not the flow declares the entry. Only the
+  notice policy goes.
 - **Shift Manager's `em.mts`** moves onto the declaration here; it does not wait for Shift Manager.
 - **The board view stays where FIX-3282 puts it**; no second view.
 

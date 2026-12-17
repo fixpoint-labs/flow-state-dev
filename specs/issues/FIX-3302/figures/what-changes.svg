@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 360" role="img" aria-label="What changes in FIX-3302, four rows from today to after. filedByTask and two metadata marks, pieceOf and filedFrom, become one parent field. With no tree read today, listTasks gains under, which returns a task&#x27;s tree. The plan ledger, which refuses dependencies across ledgers, becomes tasks for me on the same board. keptOpenBy filed becomes a children hold, and a parent ends after its children."
+<svg viewBox="0 0 940 360" role="img" aria-label="What changes in FIX-3302, four rows from today to after. filedByTask and two metadata marks, pieceOf and filedFrom, become one parent field. With no tree read today, listTasks gains under, which returns a task&#x27;s tree. The plan ledger, which refuses dependencies across ledgers, becomes tasks for me on the same board. A parent&#x27;s children, found today by filedByTask, are found by parent, for the children hold FIX-3301 defines and writes."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -84,15 +84,15 @@
   </g>
 
   <g id="row-4">
-    <text class="t-lbl" x="32" y="310">A PARENT WITH</text>
-    <text class="t-lbl" x="32" y="323">WORK OPEN</text>
+    <text class="t-lbl" x="32" y="310">A PARENT&#x27;S</text>
+    <text class="t-lbl" x="32" y="323">CHILDREN</text>
     <rect class="today" x="212" y="286" width="336" height="48" rx="5"/>
-    <text class="t-b" x="226" y="306">keptOpenBy filed</text>
-    <text class="t-s" x="226" y="323">no hold says on what</text>
+    <text class="t-b" x="226" y="306">Found by filedByTask</text>
+    <text class="t-s" x="226" y="323">for the filed mark</text>
     <path class="arrow" d="M552 310 L584 310 M578 305 L584 310 L578 315"/>
     <rect class="chosen" x="588" y="286" width="336" height="48" rx="5"/>
-    <text class="t-b" x="602" y="306">A children hold</text>
-    <text class="t-s" x="602" y="323">it ends after the last child</text>
+    <text class="t-b" x="602" y="306">Found by parent</text>
+    <text class="t-s" x="602" y="323">for FIX-3301&#x27;s children hold</text>
   </g>
 
 </svg>

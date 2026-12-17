@@ -38,8 +38,8 @@ the tree, beside the flat key, is weighed.
 | | |
 |---|---|
 | **Instead of** | Keeping the `plan` ledger and lifting `deps_across_ledgers`, so a step there may depend on a task on the board |
-| **Because** | Two ledgers with links across them are two places to read a tree. On one board, a step is a task like any other: it may depend on a delegate's task, and anyone can read it. The plan's answer step survives without a ledger: the parent waits on its children (FIX-3301's hold), and when the last ends the hold releases and the parent's turn answers, up to `MAX_ANSWERS_AGAIN` times, as today |
-| **Locks in** | A worker's own steps show on the board a person reads, under their parent. `"me"` is only an input word: it is stored as the filer's worker id |
+| **Because** | Two ledgers with links across them are two places to read a tree. On one board, a step is a task like any other: it may depend on a delegate's task, and anyone can read it. The plan's answer step survives without a ledger and stays in `planned`: it works the steps its request filed, then answers, up to `MAX_ANSWERS_AGAIN` times, as today, whether the turn is a conversation's (no parent) or a task's. When the filer is a task, the task also waits on its children (FIX-3301's hold) |
+| **Locks in** | A worker's own steps show on the board a person reads, under their parent. `"me"` is only an input word: it is stored as the filer's worker id. Each step gets its own model turn in the filing request, as a plan step does today (`plan.ts`: the plan board's one worker is the worker's own turn): `planned` works the open `"me"` tasks its request filed, read by id or by the `parent` index, and a step waiting on a delegate's task parks the drain until it ends, as a `session: "new"` step does today. No claim or dispatch is added, and no turn more than today |
 
 ![D2 trade-off: steps as tasks for me on one board, chosen, beside the plan ledger with links across; decided by whether a step can wait on a delegate's task and anyone can read the tree; the price is a worker's steps on the board a person reads](figures/d2-steps-for-me.svg)
 
@@ -47,8 +47,13 @@ It comes down to the cross dependency: on one board it is an ordinary one.
 
 ## Decided, not asked
 
+- **The children hold is FIX-3301's**, defined and written there. This changes only how its writer
+  finds the children: by `parent`.
 - **A parent ends after its children.** Completing with a child open is refused, `children_open`,
   naming them; the turn waits on the children hold or cancels them.
+- **Until FIX-3306's paging lands, nothing on the dispatch path lists the whole board.** The drain
+  and `under` read the `parent` index (ER-8); an implementation PR that adds a whole-board list there
+  is sent back.
 - **`parent` is set at filing and fixed.** A task filed from a task turn gets that task as its
   parent unless it names another on the same board.
 - **Depth and breadth limits stay FIX-2947's**, on the row. This writes `parent` beside them.

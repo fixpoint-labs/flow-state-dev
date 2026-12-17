@@ -50,12 +50,17 @@ It comes down to the later children: without a check now, four API changes land 
 **What would change my mind:** transcripts arrive with a failure shape the pool lacks (an ask
 phrased as a status update, say). Their requests join the pool, and the check is re-run.
 
+The two pools, and what "held out" means for each: [epic, verification pools](../../epics/FIX-3298/DECISIONS.md#verification-pools).
+
 ## Decided, not asked
 
 - **The goal lives in `goals/teammates-lab/`**, on the lab's harness, since Teammates packed is the
   surface Jake tests. The closure re-runs it.
 - **`tell` refuses `replyRequested` and `wait` by name** (BP-034), naming `createTask` for work and
   `askSession` (after FIX-3300) for a teammate's quick answer. No alias for `sendMessage`.
+- **The reply fields stay on the message log**, out of every tool's input: `wakeHeldWait` finds a
+  parked wait through them, and FIX-3300's `askSession` reuses that wake. This removes only
+  `replyRequested`, the option that set them from a tool, and the reply-owed pass.
 - **A teammate that wants to answer a tell tells back.** Nothing waits on it, and nothing is owed.
 - **The ask tools' text says one rule:** ask the person only what no teammate or tool can answer.
   The task tools' text says: anything a teammate can do is a task for them.

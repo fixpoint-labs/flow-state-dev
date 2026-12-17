@@ -140,13 +140,23 @@ re-decide it; a *checks* cell is where the closure proves it.
 | A worker's question, from a workstream | FIX-3300 and FIX-3309 (FIX-3307 ER-4) | ER-4 covers `askUser`, the person's form, and is unchanged but for the name. A workstream that needs a worker's answer calls `askSession`; whether it does is FIX-3309's call, not a second way |
 | The demo's quick ask | FIX-3299, FIX-3300 and FIX-3259 (#6556) | 3259's demo shows the chief of staff messaging researcher for facts. Whichever merges second moves it to a task, and to an `askSession` once 3300 lands |
 | A task's holds | FIX-3301 and FIX-3300 | 3301 owns the list's kinds and the status; 3300 writes its holds through them |
-| Open children | FIX-3301 and FIX-3302 | `keptOpenBy: "filed"` becomes a hold on open children, a kind 3301 defines and 3302 writes |
+| Open children | FIX-3301 and FIX-3302 | `keptOpenBy: "filed"` becomes a hold on open children. 3301 defines it and writes it where the mark is written today, so `main` is whole between the merges; 3302 only changes how the writer finds the children, by `parent` |
 | The chain's limits | FIX-3302 and FIX-2947 | 2947 moves depth and the top task onto the row; 3302 keeps them and lands after |
 | Two open bugs | FIX-3301 and FIX-2860, FIX-3111 | 3301's spec names each bug's end, and their repros become its tests. FIX-3111 may land first on the direct route; 3301 keeps its rule on release |
 | The board view | FIX-3303 and FIX-3282 | 3282 moves the board view out of the coding kit; 3303 adds no second view |
-| The key layout | FIX-3302 and FIX-3306 | 3306 indexes the layout 3302 writes: a flat key, open status and `parent` |
+| The key layout | FIX-3302 and FIX-3306 | 3306 indexes the layout 3302 writes: a flat key, open status and `parent`. Until 3306 pages, 3302 adds no whole-board list on the dispatch path |
 | Stored-shape breaks | FIX-3301 and FIX-3302 | Each abandons stored tasks (BP-034). They ship in the same release, so a tester's boards are abandoned once (the spec set's `adhd` pass) |
 | Glossary entries | FIX-3299, FIX-3300, FIX-3301, FIX-3303 | 3299 coins *Tell* and retires the `sendMessage` tool name, `replyRequested` and a message's `wait`; `tell` is retired by no entry today. 3300 widens *Ask* to the umbrella (a blocking question, to a person with `askUser` or to a worker's session with `askSession`; still never delivering work), and edits its `ask-symbol` sweep, which refuses `ask[A-Z]\w*`, to admit exactly `askUser` and `askSession` and their tool names while still refusing every other ask-built identifier. `consult` was weighed and rejected: `consultSessionHistory` already reads a conversation without waking it, and the owner found ask beside consult confusing. 3301 edits *Hold*; 3303 edits *Task tools* if the tool set changes. Each in the PR that changes the name |
+
+### Verification pools
+
+Two request pools prove ER-1 on a real model, kept apart.
+
+- **FIX-3299's pool** is the development pool. Every child keeps its check green, so prompts are
+  tuned against it: it proves no regression, never the goal.
+- **The closure's pool** (FIX-3317 D1) is written last, by the closure's implementation, and no
+  child runs it. It sits under `goals/`, readable by anyone, so it is held out only until leg a has
+  run; prompt tuning after that needs a fresh pool. Transcripts, if they arrive, join this one.
 
 ## For the child specs
 
@@ -156,7 +166,7 @@ Seeds, not rules. Each binds one child.
   They did not arrive: build the check's requests from that prompt's own cases; the closure keeps
   its own sealed pool, which transcripts join if they come. The control is today's `main`. Count the 11 source files that read
   `replyRequested`. A message's `wait` goes; FIX-3300 reshapes `wait-for-reply.ts`'s blocking half.
-- **FIX-3300** · Settle the filing field's name with the *Ask* entry's `ask-mark` sweep; its
+- **FIX-3300** · Settle the filing field's name with the *Ask* entry's `ask-mark` sweep (settled: `askUser`); its
   `ask-symbol` sweep refuses `askAgent`, so the agent form is not a free `ask…` name (now `askSession`, admitted by name). `kind:
   "input"`'s no-task behaviour becomes `question`. Say whether the holds' two sources stay two.
   For the agent form: the DM session's criterion on `WorkerSessionCriteria`, listed in
@@ -173,7 +183,7 @@ Seeds, not rules. Each binds one child.
   (`dispatch`, `checkWaitingTask`, `onTaskSteered`, `fileScheduledTask`). `onTaskSettled` still
   goes through the ending's record when `decideNotice` goes. Decide `reportProgress`,
   `listDelegates` and `tell` by name against ER-1 and ER-2.
-- **FIX-3306** · Name the archive's age, and whether it is a mark or a move.
+- **FIX-3306** · Bound the reads with an index; no archive (decided in review, below).
 - **FIX-3317** · Leg b's fixture lives where the closure PR keeps it running after the wrap.
 
 ## Decided while drafting, recorded so no child reopens them
@@ -217,6 +227,15 @@ Seeds, not rules. Each binds one child.
   FIX-3299's pool is tuned against. Folded into the spec's *Input* row.
 - **No archive, and FIX-3306 is deferrable (the spec set, FIX-3306 D1; Cursor's review).** Folded
   into the set table and the box.
+- **The spec-set review (#6619, second look and Cursor).** FIX-3299 keeps the message log's reply
+  fields and FIX-3300 owns the answer-to-gate link. FIX-3301 defines and writes the children hold;
+  FIX-3302 finds the children by `parent`. A `"me"` step costs one turn, as a plan step does today.
+  The no-taker refusal runs in the installation's roster pass, beside `roleProblems`, which sees one
+  flow. `turn-wait.ts` goes. Two pools, under [verification pools](#verification-pools). FIX-3300
+  stays one issue in two PRs. From Greptile's eleven: the filing field is `askUser`, which the
+  `ask-mark` sweep allows; `approval` and `review` always suspend and a `confirm` on a task always
+  holds; a task with unmet `deps` is `queued`; the plan's answer step stays in `planned`, parent or
+  not; the builder always runs the settlement effects. Folded into the seams and the members' specs.
 
 ## What the end-state POC showed
 

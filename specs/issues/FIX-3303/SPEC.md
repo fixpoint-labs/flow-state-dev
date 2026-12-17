@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **writes a custom worker flow that files tasks** | Builds `defineSessionBoard`, resolves its board inside a block (it can come back empty), and spreads its tools, messages, actions, entries and views by hand | Declares what the flow does on a message, on a task, and when a task it filed ends. The flow builder adds the board, its tools, actions and views |
-| **registers a worker that delegates but has no delegate that takes tasks** | Finds out when a filing fails at run time | Is refused by name at registration, naming the role and the missing delegate |
+| **registers a worker whose `delegates:` list has no delegate that takes tasks** | Finds out when a filing fails at run time | Is refused by name at registration, naming the worker and the list |
 | **reads a task in an app** | Hard-codes the board id `"tasks"`, in each app that reads one | Reads the board's name from one exported constant |
 | **maintains Workforce** | Keeps `defineSessionBoard` in eight package files, 24 goal files and Shift Manager's `em.mts` | Keeps one table of entries, `worker-roles`, and the existing `taskBoard` |
 
@@ -79,6 +79,7 @@ page changes at release.
 | `defineSessionBoard` (`conversation-board/session-board.ts:171`) | **Removes** it, its resolver and its spreads |
 | `taskBoard`, `ctx.fns.<name>` | **Builds on**; the builder installs one |
 | `worker-roles.ts`, its entry table and `roleProblems` | **Extends**: a role is read from the declared entries |
+| The installation's `delegates:` check (`createWorkerInstallation`) | **Extends**: an explicit list with no delegate that takes tasks is refused |
 | `workerFlow(build, { roles })` | **Extends** with the three entries |
 | `taskSettledEntry`'s policy, `decideNotice` | **Removes**; `onTaskSettled` reads the ending's record |
 | Shift Manager's `em.mts` | **Moved** onto the declaration |

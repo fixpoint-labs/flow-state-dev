@@ -22,7 +22,7 @@ the pair's DM session, without touching either long session or the Inbox.**
 | **The real need** | The epic's ER-2 ([epic](../../epics/FIX-3298/DECISIONS.md#who-owns-what)): three ways to ask a person and a message's wait become one ask with two tools, for this epic and FIX-3307 |
 | **Smaller, and rejected** | "`askUser` only." A quick fact stays a task for good |
 | **Bigger, and not this issue's** | Workgroup sessions as `into` targets (FIX-3311). A tell that reaches the target's long session ([epic D2](../../epics/FIX-3298/DECISIONS.md#d2)'s mind-change test) |
-| **Not done if** | An `askSession` shows in the Inbox · an `askUser` with no task stops reaching the Inbox or resuming its turn · the answering turn can file, delegate or ask · an `askSession` has no time limit · either long session gains the exchange · FIX-3299's check goes red |
+| **Not done if** | An `askSession` shows in the Inbox · an `askUser` with no task stops reaching the Inbox or resuming its turn · the answering turn can file, delegate or ask · an `askSession` has no time limit · the exchange reaches either long session as a message or a turn · FIX-3299's check goes red |
 
 ```mermaid
 flowchart LR
@@ -30,8 +30,8 @@ flowchart LR
   F --> A["askSession of researcher · a fact drawn per run"]
   Q --> I["the Inbox and the board"]
   A --> D["the DM session and both long sessions"]
-  I -->|"one card per question · the turn resumes"| P["PASS"]
-  D -->|"answer in the turn · long sessions and Inbox unchanged"| P
+  I -->|"one card per question · the answer reaches a turn"| P["PASS"]
+  D -->|"answer in the turn · no message or turn in a long session · Inbox unchanged"| P
   C["control · today's main"] -.-> F
   I -.->|"under the control"| X["must FAIL · no askUser tool"]
 ```
@@ -41,7 +41,7 @@ The check reads the Inbox, the board and each session's history as a person woul
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/task-board/one-ask-to-a-person-or-a-session/`, which replaces `asks-a-person-one-way` · a real model · the implementer runs it at completion · the verdict lands in the implementation PR. FIX-3299's check re-runs with it |
-| **Signal** | Each of the three `askUser` forms opens exactly one Inbox card, and answering it resumes the asking turn, which states the answer. The `askSession`: the asking turn states the drawn fact; the DM session holds one exchange; neither long session's history grows; the Inbox gains nothing |
+| **Signal** | Each of the three `askUser` forms opens exactly one Inbox card, and its answer reaches a turn that states it: a stop resumes the asking turn in place; a task's own hold reaches the task's next turn; a filing `askUser` reaches the new task's first turn. The `askSession`: the asking turn states the drawn fact; the DM session holds one exchange; the caller's long session gains no delivered message and the callee's no turn for it; the Inbox gains nothing |
 | **Input** | A fact drawn per run, which only researcher's working folder holds; the person's answers drawn per run |
 | **Anti-game** | Assert on the Inbox, the board and session histories, never on a tool's return |
 | **Control that must fail** | Today's `main`: neither tool exists, so every step fails; and `GOAL_CONTROL=session-on-user-stop` (`askSession` parks on `ctx.suspendForUser`) FAILS *the Inbox gains nothing* |
@@ -58,7 +58,7 @@ Each row is a way of waiting that goes, and the tool that replaces it.
 - createTask({ …, questions: [{ prompt: "Which region?" }] })
 + askUser({ kind: "question", prompt: "Which region?" })
 + askUser({ kind: "approval", prompt: "Ship it?" })
-+ createTask({ …, ask: { kind: "question", prompt: "Which region?" } })
++ createTask({ …, askUser: { kind: "question", prompt: "Which region?" } })
 + askSession({ to: "researcher", prompt: "What's the launch date?" })
 + askSession({ to: "researcher", prompt: "…", into: "<a session the asking worker can reach>" })
 ```
@@ -79,7 +79,8 @@ workers and messages pages change at release.
 **One issue, two PRs.** `askUser` (orchestration's holds and the Inbox) and `askSession`
 (Workforce's messages, the DM session, tell's landing) share the one-ask-per-turn rule, the glossary
 entry and this goal check, so they stay one issue. The implementer ships them as two PRs, `askUser`
-first.
+first. Its PR merges on the goal check's person steps, so a review of `askSession` never holds it;
+the issue closes when the second PR passes the whole check.
 
 ## What stays as it is
 
@@ -94,9 +95,9 @@ first.
 | Already here | What this does with it |
 |---|---|
 | `holdTaskForUser`, the `suspendForUser` tool, filing `questions` | **Replaces** all three with `askUser` |
-| The one-wait-per-turn rule (`turn-wait.ts`) | **Narrowed** to one ask per turn |
+| The one-wait-per-turn rule (`turn-wait.ts`, `takeTurnWait`) | **Removes** the module. With one tool there is no race between two; a second ask in the turn is refused by the hold write, from the row's `askedInTurn` |
 | `ctx.suspendForUser`, `kind: "input"` | **Builds on**; a no-task `question` maps to `input` |
-| `wait-for-reply.ts`, the wait gate, `wakeHeldWait` | **Reshaped** into `askSession`: the gate and the wake stay; the reply pairing went in FIX-3299 |
+| `wait-for-reply.ts`, the wait gate, `wakeHeldWait` | **Reshaped** into `askSession`: the gate, the wake and the log fields it reads stay. FIX-3299 removed only the model-facing request; this owns the answer-to-gate link ([decided](DECISIONS.md#decided-not-asked)) |
 | `messages/message-target.ts`, its `{ session }` check | **Reused** as `into`, checked on the session's own record (BP-031) |
 | `WorkerSessionCriteria`, `CRITERIA_STATE_KEYS` | **Extends** with the asking worker |
 | FIX-1876 D3: *Ask* is a question to a person | **Amended**: the umbrella for a blocking question, with two tools; still never delivering work |
@@ -108,11 +109,11 @@ first.
 | `askUser` | `ctx.suspendForUser`, `holdTaskForUser`, filing `questions` | **Replaces three with one**, on the pieces main has |
 | `askSession` | `wait-gate` · `waitOnRequest`, `sendMessage({ wait })` | **Replaces** a message's wait, on the same gate |
 | A DM-session criterion | `WorkerSessionCriteria` | **Extends** it; no stored map |
-| A filing `ask` field | filing `questions` | **Replaces** it, one question per filing |
+| A filing `askUser` field | filing `questions` | **Replaces** it, one question per filing |
 
 | The debt | |
 |---|---|
-| **Removes** | Three tools and the `questions` field; `takeTurnWait`'s two-tool race; `asks-a-person-one-way`, rewritten |
+| **Removes** | Three tools and the `questions` field; `turn-wait.ts`; `asks-a-person-one-way`, rewritten |
 | **Adds** | One DM session per asking worker, target and user, which grows ([D3](DECISIONS.md#d3)) |
 | **Leaves** | FIX-3259's demo, moved to `askSession` by whichever merges second |
 
@@ -129,8 +130,8 @@ session per pair is added. If wrong: a second session per pair nobody prunes.
 
 1. **[D1](DECISIONS.md#d1) · `askSession` parks on the wait gate, never on a person's stop.** If
    wrong: a teammate's question in the person's Inbox, with nothing wired to answer it.
-2. **[D2](DECISIONS.md#d2) · On a task, the host decides how `askUser` waits.** If wrong: a model
-   that can't tell why a question sometimes loses its turn.
+2. **[D2](DECISIONS.md#d2) · The host decides how a `question` waits; the other kinds go where their
+   actions live.** If wrong: a model that can't tell why a question sometimes loses its turn.
 3. **[D3](DECISIONS.md#d3) · The DM session keeps its history, folded like any worker session.**
    If wrong: a pair's session that grows for months.
 
