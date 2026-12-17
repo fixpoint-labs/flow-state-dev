@@ -84,7 +84,7 @@ describe("the reactive Pull Request workstream, as config with blocks", () => {
     expect(h.host.open).toEqual([`pull-request:pr-${h.github.findPr(BRANCH)!.number}`]);
 
     // The coding task answers the threads and pushes: re-review, approved, on to CI.
-    h.coding.work("code-csv", BRANCH, h.github);
+    h.coding.respond("code-csv", BRANCH, h.github);
     view = await h.webhook("pushed", BRANCH);
     expect(view).toMatchObject({ phase: "ci", stoppedBecause: "ci: checks pending" });
     expect(h.reviewers.runs).toBe(2);
@@ -95,7 +95,7 @@ describe("the reactive Pull Request workstream, as config with blocks", () => {
     expect(view).toMatchObject({ phase: "address", stoppedBecause: "address: code-csv is on it" });
     expect(h.coding.inbox("code-csv").at(-1)).toMatch(/CI is red, fix it$/);
 
-    h.coding.work("code-csv", BRANCH, h.github);
+    h.coding.respond("code-csv", BRANCH, h.github);
     await h.webhook("pushed", BRANCH);
     h.github.setChecks(BRANCH, "green");
     view = await h.webhook("checks-completed", BRANCH);
@@ -131,7 +131,7 @@ describe("the reactive Pull Request workstream, as config with blocks", () => {
       h.github.setChecks(BRANCH, "red");
       view = await h.webhook("checks-completed", BRANCH);
       if (view.phase === "address") {
-        h.coding.work("code-flaky", BRANCH, h.github);
+        h.coding.respond("code-flaky", BRANCH, h.github);
         view = await h.webhook("pushed", BRANCH);
       }
     }

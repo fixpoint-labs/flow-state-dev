@@ -29,7 +29,7 @@ export class FakeCodingTasks {
   }
 
   // The test drives the harness: it handles its inbox for one branch, answering threads and pushing.
-  work(id: string, branch: string, github: FakeGitHub): void {
+  respond(id: string, branch: string, github: FakeGitHub): void {
     for (const t of github.openThreads(branch)) github.resolveThread(branch, t);
     github.pushFix(branch);
     const pr = github.findPr(branch)!.number;
