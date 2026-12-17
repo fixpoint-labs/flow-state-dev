@@ -14,6 +14,7 @@ flowchart TD
   D1 -.->|"rejected"| X1["the prompts alone · FIX-3299"]
   E --> D2["D2 · three verbs · tell, task, ask"]
   D2 -.->|"rejected"| X2["a message that may ask for a reply"]
+  D2 -.->|"rejected"| X2b["one tool · a mode argument or a router"]
   E --> D3["D3 · one blocking ask, to a person or an agent"]
   D3 -.->|"rejected"| X3["each epic asks its own way · an ask into a long or a fresh session"]
 ```
@@ -45,6 +46,15 @@ It comes down to the tool list: prompts alone leave three ways to ask on offer.
 | **Because** | The owner, 2026-12-17: "very clear unambiguous tools for ask and task, and we should add tell." **Tell** lets another session know something and wants no reply. A **task** is work with a result, and the filer doesn't block on it. An **ask** blocks for an answer, from a person or another agent ([D3](#d3)). A message's reply lands in the teammate's long session and comes back into yours; `sendMessage`'s own text already says "for work someone owes you, file a task", and models still message. With one meaning per tool, work can't go by `tell`. Tell and ask between workers land in a session with context, the pair's DM session by default, never either top-level long session ([D3](#d3)) |
 | **Locks in** | FIX-3299 renames `sendMessage` to `tell`, removes `replyRequested` and `wait`, rewrites the chief of staff's prompt, and coins the *Tell* glossary entry. Until FIX-3300 lands, a quick fact costs a task; after, it is an ask. FIX-3259's demo, which shows a message-based quick ask, changes |
 
+**Three tools, not one.** The owner asked whether one tool could pick among the three paths.
+Rejected, two ways. One tool with a mode argument only moves the choice into an argument: its
+merged schema has fields that apply to one mode each, which strict schemas handle badly (BP-016),
+and its description covers three things. One tool that routes for itself adds a hidden model call
+and hides the failure this epic fixes: an ask for work is quietly rerouted instead of refused by
+name. Three tools give each its own short description, fields and refusals, and the choice shows
+in traces, where FIX-3299's goal check reads it. Within `ask`, a person or an agent is the target,
+not a second tool.
+
 This departs from two frameworks on purpose: A2A lets the callee answer with a message, and a
 message there can carry work. CrewAI's split of "delegate work" from "ask question" is the
 nearest prior art, and D3's ask is its "ask question", sent into the pair's DM session because
@@ -52,7 +62,8 @@ ours has a long session per teammate.
 
 **What would change my mind:** plugin testing shows a tell's information sitting in a DM session
 while the work it was for runs in the target's long session. Then a tell gains that session as a
-target, by a follow-up that amends ER-1.
+target, by a follow-up that amends ER-1. Or FIX-3299's check shows models still mispick among the
+three tools at a rate a router would fix; then one routing tool is weighed again.
 
 ![D2 trade-off: three verbs, tell, task and ask, chosen, beside a message that may ask for a reply with prompts judging what is work; decided by what stops the next prompt from sending work by message; the price is a renamed tool and a changed demo](figures/d2-work-is-a-task.svg)
 
@@ -165,6 +176,8 @@ Seeds, not rules. Each binds one child.
 - **Tell, task, ask (owner, 2026-12-17).** Three tools, one meaning each; an ask may go to an
   agent. Folded into [D2](#d2), [D3](#d3), ER-1 and ER-2, and FIX-3300's scope. The person's ask
   and FIX-3307's seam are unchanged.
+- **Three tools, not one (owner question, 2026-12-17).** One tool with a mode, or one that routes
+  for itself, rejected in [D2](#d2); stands unless the owner objects.
 - **The session matters (owner, 2026-12-17).** Tell and ask between workers go to the pair's DM
   session, or `into` a topic session; never a fresh one, which is task territory. This replaced a
   first fold that sent an agent's ask into a short session of its own. Keyed by the derived worker
