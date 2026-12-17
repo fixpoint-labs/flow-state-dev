@@ -23,8 +23,11 @@ export interface BuiltInTeam {
 /** Whether a worker's file puts it on the coding flow (`flow: coder`). */
 const onCodingFlow = (worker: { readonly declared: { readonly flow?: unknown } }) => worker.declared.flow === CODER_FLOW;
 
-/** Read the built-in team from the folder `tree` sits in (`<folder>/workforce/`), trusted in this code; with no coding worker unless `coding`. */
-async function readBuiltInTeam(tree: string, coding: boolean): Promise<BuiltInTeam> {
+/**
+ * Read the built-in team from the folder `tree` sits in (`<folder>/workforce/`), trusted in this code; with no coding worker unless `coding`.
+ * `names` holds every built-in worker's id, the coding ones included, so they stay reserved with coding off.
+ */
+async function readBuiltInTeam(tree: string, coding: boolean): Promise<BuiltInTeam & { readonly names: ReadonlySet<string> }> {
   const folder = join(tree, "..");
   const { fills: read } = await readWorkforceFills({ scopes: [{ path: folder, scope: "folder" }], trusted: (root) => root === folder });
   const rooted = <T extends { readonly root: string }>(entry: T): T => ({ ...entry, root: BUILT_IN_ROOT });
@@ -39,6 +42,7 @@ async function readBuiltInTeam(tree: string, coding: boolean): Promise<BuiltInTe
     references: each(read.references),
   };
   return {
+    names: new Set(Object.values(read.workers).map((worker) => worker.id)),
     roster: assembleRoster(fills),
     fill: {
       [workforce.slots.workers]: fills.workers,
@@ -60,8 +64,8 @@ async function readBuiltInTeam(tree: string, coding: boolean): Promise<BuiltInTe
  *   flow's file, the reason and the `coding` setting.
  */
 export async function openBuiltInTeam(tree: string, folders: FolderSources, coding?: CodingState): Promise<BuiltInTeam> {
-  const team = await readBuiltInTeam(tree, coding?.on !== false);
-  const { claims, coders } = await folderClaims(team.roster, folders);
+  const { names, ...team } = await readBuiltInTeam(tree, coding?.on !== false);
+  const { claims, coders } = await folderClaims(team.roster, names, folders);
   if (claims.length > 0) throw new Error(`teammates: a worker claims what only the built-in team has:\n${claims.map((line) => `  - ${line}`).join("\n")}`);
   if (coding?.on === false && coders.length > 0) {
     throw new Error(
@@ -72,22 +76,21 @@ export async function openBuiltInTeam(tree: string, folders: FolderSources, codi
 }
 
 /**
- * Each claim in `sources` (no built-in entry, so every key is a claimant's) on `builtIn`'s keys or the two privileges, naming its file;
- * and each of its workers on the coding flow, by file.
+ * Each claim in `sources` (no built-in entry, so every key is a claimant's) on a built-in worker's name in `names`, `builtIn`'s team keys
+ * or the two privileges, naming its file; and each of its workers on the coding flow, by file.
  */
-async function folderClaims(builtIn: WorkforceRoster, sources: FolderSources): Promise<{ claims: string[]; coders: string[] }> {
+async function folderClaims(builtIn: WorkforceRoster, names: ReadonlySet<string>, sources: FolderSources): Promise<{ claims: string[]; coders: string[] }> {
   if (sources.scopes.length === 0) return { claims: [], coders: [] };
   // This read installs only Workforce's slots, so a plugin's required files are checked by the app's own install, not here.
   const plugin = sources.plugin;
   const { fills: read } = await readWorkforceFills(plugin === undefined ? sources : { ...sources, plugin: async (root) => ({ ...(await plugin(root)), required: [] }) });
-  const workers = new Set(builtIn.workers.map((worker) => worker.id));
   const teams = new Set(builtIn.teams.map((team) => team.id));
   const problems: string[] = [];
   const coders: string[] = [];
   for (const worker of Object.values(read.workers)) {
     const at = fileLabel(worker.file, sources.scopes);
     if (onCodingFlow(worker)) coders.push(at);
-    if (workers.has(worker.id)) problems.push(`${at}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
+    if (names.has(worker.id)) problems.push(`${at}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
     if (worker.declared.delegates !== undefined) problems.push(`${at}: declares \`delegates\`, which only the built-in team may hold. Remove it.`);
     if (Object.hasOwn(worker.declared.mixins ?? {}, "githubReviewers")) problems.push(`${at}: declares \`mixins.githubReviewers\`, which only the built-in team may hold. Remove it.`);
   }
