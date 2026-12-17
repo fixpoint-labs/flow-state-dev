@@ -243,6 +243,8 @@ async function realTarget(): Promise<Target> {
     workdir: repo,
     runsRoot: join(data, "runs"),
     scriptedHarnessStepMs: 50,
+    // The `harness` setting: with none, a coding task asks for a pick first.
+    harness: "cursor",
     modelResolver: appScript(failing),
   });
   const inProcess = createInProcessFetch(flowState as never) as unknown as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;

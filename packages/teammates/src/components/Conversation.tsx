@@ -438,7 +438,7 @@ export function Conversation({
         uploader={calls}
         harnesses={harnesses}
         // The lab's default coder, where Lead starts coding work; the teammate's own model when it has one set (in Edit teammate), else the lab's.
-        defaultHarness={context?.harness}
+        defaultHarness={harnesses?.find((row) => row.chosen === true)?.harness}
         codeWith={codeWith}
         readModels={readModels}
         replyModel={model}

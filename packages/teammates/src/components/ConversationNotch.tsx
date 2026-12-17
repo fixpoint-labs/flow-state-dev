@@ -127,7 +127,8 @@ export function ConversationNotch({
   };
 
   const ready = harnesses?.filter((r) => r.ready).length;
-  const entry = context?.harness === undefined ? undefined : harnesses?.find((r) => r.harness === context.harness);
+  // The agent the readiness view marks chosen (the harness setting's); none while nothing is chosen.
+  const entry = harnesses?.find((r) => r.chosen === true);
   const harnessDot = harnesses === undefined ? "unknown" : entry !== undefined && harnessState(entry) === "not-ready" ? "not-ready" : ready === harnesses.length ? "ready" : "unknown";
   // What waits on you is a card in the conversation, never words here: the sidebar's chip and the task panel's dots say it waits.
   const line = status.needsYou ? "" : status.text;
@@ -214,9 +215,9 @@ export function ConversationNotch({
                     context={context}
                     harnesses={harnesses}
                     // Its harness's How to fix in the list below, which says what to do.
-                    onSignIn={() => harnessList.current?.querySelector<HTMLElement>(`[data-harness="${context?.harness}"] button`)?.focus()}
+                    onSignIn={() => harnessList.current?.querySelector<HTMLElement>(`[data-harness="${entry?.harness}"] button`)?.focus()}
                     model={model}
-                    harness={context?.coding.on === false ? undefined : context?.harness}
+                    harness={context?.coding.on === false ? undefined : entry?.harness}
                   />
                   <div ref={harnessList} className="-mx-2">
                     <HarnessesPill rows={harnesses} recheck={onRecheck} />

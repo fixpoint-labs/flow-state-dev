@@ -155,7 +155,7 @@ function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typ
             <Field key={name} label={spec.label} hint={hint}>
               {name === "harness" ? (
                 <select {...common} value={shown} onChange={(e) => set(e.target.value)}>
-                  <option value="">Default ({context.harness})</option>
+                  <option value="">None: each conversation picks one in Code with</option>
                   {HARNESSES.map((h) => (
                     <option key={h} value={h}>
                       {h}
