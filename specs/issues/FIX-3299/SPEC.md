@@ -80,6 +80,7 @@ guide change at release. FIX-3300's changeset carries the shared story.
 | `sendMessage({ wait })` | **Removes** the option. Its module stays for FIX-3300 |
 | The Teammates prompts (chief of staff lines 25 and 37; researcher; writer) | **Rewritten:** a fact or copy is a task; tell is for news |
 | `goals/teammates-lab/a-worker-talks-to-another-while-you-talk` | **Rewritten.** Step 3 proves a reply by message, the behaviour this removes |
+| `goals/shift-manager/workers-message-each-other` legs 10 to 10c, `workers-talk-together` scenes *ac* and *ed* | **Red until FIX-3300**: they call `tell` with `wait` ([changed in the build](DECISIONS.md#changed-in-the-build)) |
 | FIX-2239, FIX-2318: a blocking reply by message | **Superseded in part**: the message half here, the blocking half in FIX-3300 |
 | FIX-2310: an owed reply is answered "no answer" | **Superseded.** Nothing owes a reply |
 | Anything that routes work by kind | **None**: searched `delegate`, `route` in `workforce/src`; the model routes from `listDelegates` |
