@@ -12,8 +12,8 @@ The order the epics run in, what each hands the next, and what is deliberately n
 Teammates 1.0's bar is closed: it ran Dec 8 to Dec 13. The app kit's and plugins' bars are closed
 too: both ran Dec 10 to Dec 15. Plugin Builder's bar starts Dec 13, when its epic spec was
 approved. The security epic's lane is empty: it was filed Dec 14 and has not started. So are the
-three lanes filed Dec 16: the workstream kit (its epic spec in review as #6614), a smaller task
-API, and the workstation layout, whose first child shipped before the epic left Backlog.
+three lanes filed Dec 16: the workstream kit and a smaller task API (their epic specs in review as
+#6614 and #6618), and the workstation layout, whose first child shipped before the epic left Backlog.
 Multi-session conversations is dashed because it is a backlog issue, not an epic.
 
 | Lane | Consumes | Releases |
@@ -24,7 +24,7 @@ Multi-session conversations is dashed because it is a backlog issue, not an epic
 | **Plugin Builder** · FIX-3167 | Both kits above, code borrowed from Kit Builder's draft (#6297) | A teammate that changes Teammates through a plugin, safely (FIX-3161); installing, exporting and managing plugins from inside Teammates (FIX-3227) |
 | **one security model** · FIX-3249, *not started* | The security findings plugins deferred, plugin gate hardening (FIX-3225), the desktop window's guard (FIX-3253) | One security model for the app kit and Teammates |
 | **the workstream kit** · FIX-3307, *spec in review* | Today's Workforce workstreams, which it removes | Workstreams as their own kit, with phases to a checked done |
-| **a smaller task API** · FIX-3298, *not started* | Today's task tools and the three ways to ask a person | A task is work, an ask is a question; every task has a board |
+| **a smaller task API** · FIX-3298, *spec in review* | Today's task tools and the three ways to ask a person | A task is work, an ask is a question; every task has a board |
 | **the workstation layout** · FIX-3271, *not started* | Teammates' sidebar and plugin tabs | A rail and two panels, pins, Inbox and ⌘K. FIX-3272 merged |
 
 #6284, #6285 and #6297 are closed drafts, kept only as code to borrow from; none is a dependency.

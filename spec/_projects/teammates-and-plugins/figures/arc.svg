@@ -1,5 +1,5 @@
 <svg viewBox="0 0 940 502" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="The arc of the Teammates and plugins project, Dec 1 2026 to Feb 1 2027. 1.0 is three epics, all done. Lane one, FIX-3151, Teammates 1.0: done, a closed bar from Dec 8 to Dec 13. Lane two, FIX-3165, the app kit: done, a closed bar from Dec 10 to Dec 15, six known gaps carried outside it. Lane three, FIX-3166, plugins and slots filled from files: done, a closed bar from Dec 10 to Dec 15, its gaps carried to owners. Lane four, FIX-3167, Plugin Builder: in flight since Dec 13, FIX-3227 done, FIX-3161 in review. Lane five, FIX-3249, one security model: filed Dec 14, not started, an empty lane. Lane six, FIX-3307, the workstream kit: filed Dec 16, epic spec in review, an empty lane. Lane seven, FIX-3298, a smaller task API: filed Dec 16, not started, an empty lane. Lane eight, FIX-3271, the workstation layout: filed Dec 16, Backlog in Linear, an empty lane, its first child FIX-3272 merged. Lane nine, dashed, FIX-3168, multi-session conversations: a backlog issue, not an epic, after 1.0, no bar. A now line at Dec 17.">
+     aria-label="The arc of the Teammates and plugins project, Dec 1 2026 to Feb 1 2027. 1.0 is three epics, all done. Lane one, FIX-3151, Teammates 1.0: done, a closed bar from Dec 8 to Dec 13. Lane two, FIX-3165, the app kit: done, a closed bar from Dec 10 to Dec 15, six known gaps carried outside it. Lane three, FIX-3166, plugins and slots filled from files: done, a closed bar from Dec 10 to Dec 15, its gaps carried to owners. Lane four, FIX-3167, Plugin Builder: in flight since Dec 13, FIX-3227 done, FIX-3161 in review. Lane five, FIX-3249, one security model: filed Dec 14, not started, an empty lane. Lane six, FIX-3307, the workstream kit: filed Dec 16, epic spec in review, an empty lane. Lane seven, FIX-3298, a smaller task API: filed Dec 16, epic spec in review, an empty lane. Lane eight, FIX-3271, the workstation layout: filed Dec 16, Backlog in Linear, an empty lane, its first child FIX-3272 merged. Lane nine, dashed, FIX-3168, multi-session conversations: a backlog issue, not an epic, after 1.0, no bar. A now line at Dec 17.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -85,7 +85,7 @@
     <rect class="lane" x="16" y="328" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="346">FIX-3298</text>
     <text class="t-s" x="28" y="360">a smaller task API</text>
-    <text class="t-s" x="412" y="352">not started · filed Dec 16 · no epic spec yet</text>
+    <text class="t-s" x="412" y="352">spec in review · filed Dec 16 · #6618 draft</text>
   </g>
 
   <g id="lane-fix-3271">
