@@ -40,7 +40,7 @@ It comes down to the Inbox: a user stop for a worker's question shows the person
 |---|---|
 | **Instead of** | The model picking (today's two tools), or the host deciding every kind |
 | **Because** | The model picking is the failure the epic removes. For a `question`, a host that can hold a suspension (durable execution, as by default) suspends the turn in place, so it resumes with its context; a host that can't ends the turn and holds the task, and the answer starts the next turn with it in its brief. The other kinds' answers carry actions only one source has (Greptile, #6619, verified on `main`): `approval` and `review` always suspend, since their payloads and actions are the suspension's, and need durable execution as `suspendForUser` does today; `confirm` on a task is always an own hold, since its `onNo` lives there, and with no task it is a suspension `input` whose answer is yes or no. Either way the task carries one hold (ER-2) |
-| **Locks in** | A `question` and a `confirm` work on every host; `approval` and `review` are refused by name on a host without durable execution. The model never picks a source. One ask per turn, across both tools; a second in the same step is refused, naming the first, by the hold write on the committed row (`askedInTurn`), so `turn-wait.ts` goes |
+| **Locks in** | A `question` and a `confirm` work on every host; `approval` and `review` are refused by name on a host without durable execution. The model never picks a source. One ask per turn, across both tools, and one `askUser` call holds all of a turn's questions; a second call in the same step is refused, naming the first, by the hold write on the committed row (`askedInTurn`), so `turn-wait.ts` goes |
 
 ![D2 trade-off: the host decides for a question and each other kind goes where its actions live, chosen, beside the model or the host deciding every kind; decided by whether the model chooses a mechanism](figures/d2-host-decides.svg)
 
@@ -67,9 +67,14 @@ worker sessions, not this one.
 
 ## Decided, not asked
 
-- **`askUser({ kind, prompt, title?, deadline?, data? })`.** `kind` is `question`, `confirm`,
-  `approval` or `review`. Its deadline rule is today's (the call's, else the host's, else none): a
-  person may take a week. No `to`, no `into`.
+- **`askUser({ questions: [{ kind, prompt, title?, data? }, …], deadline? })`.** One call carries
+  every question the turn has, as filing `questions` and the task holds (an array) do on main: each
+  question is its own hold and Inbox entry, and the turn resumes once all are answered. `kind` is
+  `question`, `confirm`, `approval` or `review`. Several `question` and `confirm` entries mix
+  freely. An `approval` or `review` is one suspension, so it comes alone, and a call that mixes one
+  with other questions is refused by name. Its deadline rule is today's (the call's, else the
+  host's, else none): a person may take a week. No `to`, no `into`. The filing `askUser` field takes
+  the same list.
 - **`askSession({ to, prompt, into?, deadline? })`.** `to` is a worker on the roster; `into` is
   today's `{ session }` target, checked on the session's own record (BP-031). It always has a time
   limit, the call's `deadline` or the host's default; at it the call returns `no_answer` and any hold

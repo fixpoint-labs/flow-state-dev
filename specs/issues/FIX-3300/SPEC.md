@@ -56,9 +56,9 @@ Each row is a way of waiting that goes, and the tool that replaces it.
 - holdTaskForUser({ prompt: "Which region?" })
 - suspendForUser({ kind: "approval", prompt: "Ship it?" })
 - createTask({ …, questions: [{ prompt: "Which region?" }] })
-+ askUser({ kind: "question", prompt: "Which region?" })
-+ askUser({ kind: "approval", prompt: "Ship it?" })
-+ createTask({ …, askUser: { kind: "question", prompt: "Which region?" } })
++ askUser({ questions: [{ kind: "question", prompt: "Which region?" }, { kind: "confirm", prompt: "Keep the old domain?" }] })
++ askUser({ questions: [{ kind: "approval", prompt: "Ship it?" }] })
++ createTask({ …, askUser: [{ kind: "question", prompt: "Which region?" }, { kind: "question", prompt: "Which tier?" }] })
 + askSession({ to: "researcher", prompt: "What's the launch date?" })
 + askSession({ to: "researcher", prompt: "…", into: "<a session the asking worker can reach>" })
 ```
@@ -109,7 +109,7 @@ the issue closes when the second PR passes the whole check.
 | `askUser` | `ctx.suspendForUser`, `holdTaskForUser`, filing `questions` | **Replaces three with one**, on the pieces main has |
 | `askSession` | `wait-gate` · `waitOnRequest`, `sendMessage({ wait })` | **Replaces** a message's wait, on the same gate |
 | A DM-session criterion | `WorkerSessionCriteria` | **Extends** it; no stored map |
-| A filing `askUser` field | filing `questions` | **Replaces** it, one question per filing |
+| A filing `askUser` field | filing `questions` | **Replaces** it; still a list, so a filing can carry several questions, as `questions` does today |
 
 | The debt | |
 |---|---|
