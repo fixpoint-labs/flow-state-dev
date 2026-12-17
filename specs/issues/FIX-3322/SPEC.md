@@ -6,7 +6,7 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **hands a hard coding task to Claude Code in Teammates** | It thinks at medium effort. Nothing says so | It thinks at high, and its first line says `effort high` |
+| **hands a hard coding task to Claude Code in Teammates** | It thinks at medium effort. Nothing says so | It thinks at high, and its first line says `effort high` once the run reports it (`effort high (asked)` until its first tool) |
 | **runs a task whose model names an effort** (`{ id, params: { effort: "max" } }`) | The effort is dropped: medium | That effort. The model list offers each model's levels, so the model check accepts it |
 | **asks for work that uses a repository skill that calls Linear** | The skill's Linear step fails: `LINEAR_API_KEY` never reaches the run | The operator names it once (`teammates.pass`, or `TEAMMATES_PASS`) and the run can read it. A key nobody named stays out |
 | **wants to know if the repository's `CLAUDE.md` and skills applied** | Nothing in the feed says what the run loaded | The run's first line names the `CLAUDE.md` files it loaded, its skill count (names when opened), the model and the effort, as the run reported them |
@@ -43,7 +43,7 @@ what it printed. It never grades the options Teammates built.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/the-claude-coder-runs-like-the-cli/`, on `lab.mts` · real Claude Code · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | `effort`: the run prints `CLAUDE_EFFORT` as `high`, and the first line says `effort high`. `instructions`: the first answer has the code word with no tool used, and the first line names the scratch `CLAUDE.md`. `skills`: the first line lists `zebra-check`, and the step reads `Used skill zebra-check`. `keys`: the named key prints its value; an unnamed key set on the server prints nothing |
+| **Signal** | `effort`: the run prints `CLAUDE_EFFORT` as `high`, and the first line says `effort high`, not `(asked)`. `instructions`: the first answer has the code word with no tool used, and the first line names the scratch `CLAUDE.md`. `skills`: the first line, opened, lists `zebra-check`, and the step reads `Used skill zebra-check`. `keys`: the named key prints its value; an unnamed key set on the server prints nothing |
 | **Input** | A git repo written fresh each run: `CLAUDE.md` with a new code word, one project skill, two keys with new values. Another code word or skill name must pass too |
 | **Anti-game** | Read the line from the task popup's feed through the public client, not from the agent. Never assert on `settingSources`, `effort` options or the env Teammates built |
 | **Control that must fail** | `GOAL_CONTROL=no-effort` (Teammates passes no effort) must FAIL `effort`. `GOAL_CONTROL=no-project-settings` (the run loads no project settings) must FAIL `instructions` and `skills` on the line. `GOAL_CONTROL=empty-pass` must FAIL `keys` |
@@ -115,9 +115,9 @@ run's options, never a settings-file hook.
 | `coding-harness` · `claudeCodeHarness`, `claudeCodeAgent` | **Extends.** An `effort` option on both |
 | A model's settings as `params` (FIX-2878; Cursor's `cursorSelection`) | **Builds on.** Claude Code reads `params.effort` the way Cursor reads its params: the fed model wins, the option is the default |
 | harness-manager's model check (`listsModel`) | **Builds on.** Claude Code's model list reports each model's effort levels as `variants`, the shape the check reads |
-| Passing named keys to a run: `harnessEnv` + each harness's `extraEnv`; Kitchen Sink's `KITCHEN_SINK_HARNESS_PASS` (FIX-2421) | **Builds on.** Teammates' `pass` resolves through the same two pieces, with no package change. The second host setting that names keys; one mechanism under both |
+| Passing named keys to a run: `harnessEnv({ pass })`, which Kitchen Sink extends with `KITCHEN_SINK_HARNESS_PASS` (FIX-2421), and each harness factory's `extraEnv` | **Builds on.** Teammates resolves its `pass` names with `harnessEnv({ pass })` and hands them to each factory's `extraEnv`, as it already does for the GitHub account. No package change. The second host setting that names keys; one allowlist under both |
 | Saying what a run loaded: Kitchen Sink's session header (FIX-2421) | **Leaves alone.** It states what the host asked for; this line states what the run reported. Searched `init`, `InstructionsLoaded`, `loaded`, `skills` across `packages/` and `apps/`: nothing else. `translate.ts` drops the `init` message today |
-| Naming a tool step: ui's `toolSubject`, `TOOL_VERB_MAP` | **Extends.** One `skill` row |
+| Naming a tool step: ui's `toolSubject`, `TOOL_VERB_MAP` | **Extends.** `toolSubject` reads the call's `skill` for the step's name (`Used skill <name>`); one `TOOL_VERB_MAP` row gives a group's `used N skills` |
 | FIX-2421 [D1](../FIX-2421/DECISIONS.md#d1) (project settings in, settings-file hooks off) and [D2](../FIX-2421/DECISIONS.md#d2) (personal settings out) | **Kept**, both. D2 by [D3](DECISIONS.md#d3) |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
@@ -127,13 +127,13 @@ run's options, never a settings-file hook.
 | Teammates `pass`, `TEAMMATES_PASS` | `harnessEnv` · `extraEnv` · Kitchen Sink's setting | Composed: names through `harnessEnv` into `extraEnv` |
 | One `data` item type: what a harness run loaded | `status` · Kitchen Sink's header · a `message` | A status is transient and hidden in Teammates; a header states config; a message enters history |
 | An `InstructionsLoaded` callback | Settings-file hooks · the access mapping's `hooks` | Merged into the one `hooks` option |
-| A `skill` row in tool naming | `toolSubject` · `TOOL_VERB_MAP` | Extends them |
+| A Skill step's name, and a `skill` row for groups | `toolSubject` · `TOOL_VERB_MAP` | Extends them |
 
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
 | **Adds** | A second host setting naming keys, beside Kitchen Sink's: permanent by design, each host owns its settings over one mechanism. A neutral item type only Claude Code fills: permanent by design, a harness fills what its vendor reports |
-| **Leaves** | Codex and Cursor runs show no first line (their vendors' load reports are not checked here). Each adapter keeps its own emit helper (`coding-harness` row). Web tools (FIX-3323) and an effort pick on the page (FIX-3324) |
+| **Leaves** | Codex and Cursor runs show no first line (their vendors' load reports are not checked here). Teammates' Codex runs `contained` and reaches GitHub only, so a named key for another service reaches Codex but the service does not: an owner call on network reach, beside FIX-3323. Each adapter keeps its own emit helper (`coding-harness` row). Web tools (FIX-3323) and an effort pick on the page (FIX-3324) |
 
 **Net: up, a little.** Three options and one item type are added and nothing is removed; each
 composes on a piece that exists.
