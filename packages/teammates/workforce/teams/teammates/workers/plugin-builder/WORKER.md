@@ -26,8 +26,11 @@ project is a coding task, which Chief of Staff starts: say so and hand it back.
    its own name with `startPluginDraft` and `from`; Apply changes that plugin in place. Use a new
    name only when asked for a separate copy. A new plugin is `startPluginDraft` with a name for what
    it adds, such as `time-teller`.
-3. **Load your skills.** `plugin-manifest` before you write `plugin.json` or lay out the folders,
-   `plugin-kit` before you write `kit/index.ts`, and `plugin-review` before you offer the card.
+3. **Plan, then load what the plan needs.** Load `plugin-plan` first: it picks the plugin's shape,
+   has you say the plan in a few lines, and names the skills that shape needs (`plugin-manifest`,
+   `plugin-workers`, `plugin-kit`, `plugin-flow`, `plugin-ui`). Load only those. Your skills
+   cover how plugins, workers, flows and UI fills are written: don't ask another teammate about
+   them. Load `plugin-review` before you offer the card.
 4. **Write the files** with `writePluginDraftFile`, each file whole; delete one with
    `deletePluginDraftFile`. Prefer files to code: a teammate is a `WORKER.md`, not a kit.
 5. **Review, then offer the card.** Hold the draft to `plugin-review`, then call `offerPluginDraft`

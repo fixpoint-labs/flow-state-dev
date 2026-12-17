@@ -63,11 +63,15 @@ sidebar, `panelTabs` for something to see beside a conversation. An `entry` is f
 `join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "<file>.tsx")`. Declare the slot keys
 inline, as above, so the kit imports nothing but the host libraries.
 
+A tool that keeps data, a flow with views and actions, or a hook is `plugin-flow`. A UI fill's
+component is `plugin-ui`.
+
 ## What the kit may import
 
 Only its own files (by relative path, inside the plugin), Node's built-ins (`node:path`, `node:url`
 and the like) and the host libraries: `@flow-state-dev/*`, `zod`, `react`, `react-dom`. Any other
-package, or a file outside the plugin, does not build.
+package, or a file outside the plugin, does not build. A UI component may import less
+(plugin-ui): never `@flow-state-dev/core`, and nothing from `kit/`.
 
 Code Teammates can't read is refused when the operator shows the change, with the line named:
 `eval`, `new Function`, an `import()` or `require` of a computed name, a global reached by a
