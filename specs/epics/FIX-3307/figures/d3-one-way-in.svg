@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D3, how does an outside event reach a workstream? Chosen: keyed dispatch and one listener per pull request. Instead of: a key map in the kit, with the coding task also hearing its pull request. It comes down to a repeat or a second pull request: the same key derives the same session with nothing stored, where a map must be kept in step with sessions. Pull request feedback reaches the workstream, which sends it to the coding task, instead of both. The price: only the session that recorded the pull request can open its workstream. Flips if an opening has no stable parent session."
+<svg viewBox="0 0 940 418" role="img" aria-label="D3, how is a workstream reached, and how does the coding task hear its review? Chosen: open by key, and GitHub stays the channel to the coding task. Instead of: a key map with an event each workstream opens on, and the workstream forwarding reviews and CI to the task. It comes down to a repeat or a second pull request: the same key derives the same session with nothing stored, where a map must be kept in step with sessions. Review feedback reaches the task on its own follow, trusted reviewers only, and that follow wakes it at the merge; forwarding would be a second path that moves that wake. The price: two follows on one pull request, the workstream&#x27;s for CI and the close only. Flips if there is no stable parent per org to open from; then the kit needs a key index."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -46,15 +46,15 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
-    <text class="t-q" x="32" y="52">How does an outside event reach a workstream?</text>
+    <text class="t-q" x="32" y="52">How is a workstream reached, and how does the coding task hear its review?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Keyed dispatch, one listener</text>
+    <text class="t-h c-code" x="228" y="112">Open by key; GitHub reaches the task</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">A key map in the kit, two listeners</text>
+    <text class="t-h c-lost" x="592" y="112">A key map; the workstream forwards</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
@@ -70,35 +70,35 @@
     <text class="t-s" x="612" y="179">a second way to find a session</text>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="220">PR FEEDBACK</text>
+    <text class="t-lbl" x="32" y="220">REVIEW AND CI</text>
     <text class="mark plus" x="228" y="226">+</text>
-    <text class="t-b" x="248" y="225">The workstream hears it</text>
-    <text class="t-s" x="248" y="243">and sends it to the coding task</text>
+    <text class="t-b" x="248" y="225">The task&#x27;s own follow, as today</text>
+    <text class="t-s" x="248" y="243">trusted reviewers only; wakes it at the merge</text>
     <text class="mark minus" x="592" y="226">−</text>
-    <text class="t-b" x="612" y="225">Both hear it</text>
-    <text class="t-s" x="612" y="243">the task fixes one thread twice</text>
+    <text class="t-b" x="612" y="225">The workstream sends it on</text>
+    <text class="t-s" x="612" y="243">a second path; the task&#x27;s merge wake moves</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
-    <text class="t-lbl" x="32" y="278">WHO CAN OPEN</text>
+    <text class="t-lbl" x="32" y="278">FOLLOWS PER PR</text>
     <text class="mark minus" x="228" y="284">−</text>
-    <text class="t-b" x="248" y="283">The session that recorded the PR</text>
-    <text class="t-s" x="248" y="301">the key derives from its parent</text>
+    <text class="t-b" x="248" y="283">Two: the task&#x27;s and the workstream&#x27;s</text>
+    <text class="t-s" x="248" y="301">the workstream&#x27;s hears CI and the close</text>
     <text class="mark plus" x="592" y="284">+</text>
-    <text class="t-b" x="612" y="283">Any event source</text>
-    <text class="t-s" x="612" y="301">a webhook alone can open one</text>
+    <text class="t-b" x="612" y="283">One</text>
+    <text class="t-s" x="612" y="301">the workstream&#x27;s, passed on</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">No key map, and one listener</text>
-    <text class="t-s" x="32" y="387">the coding task not subscribed to a watched PR</text>
+    <text class="t-b" x="32" y="369">Open by key; nothing forwarded</text>
+    <text class="t-s" x="32" y="387">no key map, no opensOn; the task keeps its follow</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">An opening with no stable parent</text>
+    <text class="t-b" x="494" y="369">No stable parent per org to open from</text>
     <text class="t-s" x="494" y="387">then the kit needs a key index</text>
   </g>
 </svg>
