@@ -22,6 +22,7 @@ import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { answerWithin } from "./answer-within";
 import { singleFlight } from "./single-flight";
+import { chosenHarness, readyAgents } from "./chosen-harness";
 
 /** How long a check may take before it reads as unanswered: 30 s, a cold Codex start. */
 export const READINESS_CHECK_TIMEOUT_MS = 30_000;
@@ -303,6 +304,18 @@ function pickedCoderLine(label: string, model: HarnessModel | undefined): string
   );
 }
 
+/**
+ * The line under the rows when no agent is chosen (no pick, no default): name
+ * the ready agents and ask for a pick, since a filing before one is refused.
+ */
+function unchosenLine(entries: readonly HarnessReadinessView[]): string {
+  const which = readyAgents(entries) ?? "none is ready on this machine";
+  return (
+    `No coding agent is chosen in this conversation: ${which}. Before you file coding work, ask the user to pick one in Code with; ` +
+    `a coding task filed before that is refused.`
+  );
+}
+
 /** The *Code with* pick a turn's filings run on, as the harness kit resolves it for the turn's session; `undefined` for none. */
 export type CodeWithPickOf = (ctx: BlockContext) => Promise<{ readonly harness: string; readonly model?: HarnessModel } | undefined>;
 
@@ -327,16 +340,17 @@ export function harnessReadinessMixin(readiness: HarnessReadinessRead, defaultHa
             const entries = await readiness.read();
             const labelOf = (harness: string | undefined) => entries.find((entry) => entry.harness === harness)?.label;
             const pick = await pickOf?.(ctx);
-            const picked = pick === undefined ? undefined : labelOf(pick.harness);
-            const label = labelOf(defaultHarness);
+            // The one order (`chosenHarness`): the pick, then the app's default; with neither, nothing is chosen.
+            const chosen = chosenHarness({ pick: pick?.harness, setting: defaultHarness });
+            const label = labelOf(chosen);
             const named =
-              pick !== undefined
-                ? picked === undefined
-                  ? ""
-                  : `\n\n${pickedCoderLine(picked, pick.model)}`
+              chosen === undefined
+                ? `\n\n${unchosenLine(entries)}`
                 : label === undefined
                   ? ""
-                  : `\n\n${defaultCoderLine(label)}`;
+                  : pick !== undefined
+                    ? `\n\n${pickedCoderLine(label, pick.model)}`
+                    : `\n\n${defaultCoderLine(label)}`;
             return { harnessReadiness: `${formatHarnessReadiness(entries)}${named}\n\n${READINESS_GUIDANCE}` };
           },
         ],

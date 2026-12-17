@@ -37,15 +37,22 @@ const named = (row: HarnessReadinessView) => (row.label === row.harness ? row.ha
 const listed = (items: readonly string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 /**
+ * The ready agents among `rows` as the question and the context line name them, with their verb
+ * (`Claude Code (claude-code) is ready`); `undefined` when none is.
+ */
+export function readyAgents(rows: readonly HarnessReadinessView[]): string | undefined {
+  const ready = rows.filter((row) => row.ready);
+  return ready.length === 0 ? undefined : `${listed(ready.map(named))} ${ready.length === 1 ? "is" : "are"} ready`;
+}
+
+/**
  * The question a coding filing with nothing chosen is refused with: pick an
  * agent in *Code with*, naming each one `rows` marks ready; with none ready,
  * what to run for each. Readiness informs the question and never answers it.
  */
 export function nothingChosen(rows: readonly HarnessReadinessView[]): string {
-  const ready = rows.filter((row) => row.ready);
-  if (ready.length > 0) {
-    return `no coding agent is chosen for this conversation. Ask the user to pick one in Code with: ${listed(ready.map(named))} ${ready.length === 1 ? "is" : "are"} ready here.`;
-  }
+  const ready = readyAgents(rows);
+  if (ready !== undefined) return `no coding agent is chosen for this conversation. Ask the user to pick one in Code with: ${ready} here.`;
   const remedies = rows.map((row) => `${named(row)}: ${withStop(row.reason ?? "its check failed")}${row.remedy === null ? "" : ` ${withStop(row.remedy)}`}`);
   return (
     `no coding agent is chosen for this conversation, and none is ready on this machine.` +
