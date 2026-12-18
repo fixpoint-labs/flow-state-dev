@@ -213,7 +213,7 @@ export async function legA(n: number, ask: string, failures: string[], notes: st
     // The scripted coder runs, then holds its work for your review: Resolve on its card, as a person does.
     const review = await until(async () => {
       const now = taskOf(filed.id);
-      return columnOfStored(now) === "review" || ["errored", "cancelled", "completed"].includes(now?.status) ? now : undefined;
+      return columnOfStored(now) === "review" || ["failed", "cancelled", "done"].includes(now?.status) ? now : undefined;
     }, 5 * 60_000, 500);
     if (review === undefined || columnOfStored(review) !== "review") {
       const now = taskOf(filed.id);
@@ -226,7 +226,7 @@ export async function legA(n: number, ask: string, failures: string[], notes: st
         .first()
         .click()
         .catch((error: Error) => failures.push(`a:row-changes: no accept on the task's card to resolve its review: ${error.message.split("\n")[0]}`));
-      const done = await until(async () => (taskOf(filed.id)?.status === "completed" ? true : undefined), 3 * 60_000, 250);
+      const done = await until(async () => (taskOf(filed.id)?.status === "done" ? true : undefined), 3 * 60_000, 250);
       if (done === undefined) failures.push(`a:row-changes: ${filed.id} never read completed after Resolve`);
     }
     await sleep(3_000);

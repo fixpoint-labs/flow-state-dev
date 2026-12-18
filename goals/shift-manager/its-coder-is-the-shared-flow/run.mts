@@ -188,7 +188,7 @@ await runGoal(async (failures, tell) => {
       // The stored task the conversation filed, read from the store once it has ended.
       const task = await within(30_000, async () => {
         const filed = (Object.values(await lab.stored("sessions", "tasks/")) as Array<Record<string, any>>).find((stored) => stored.filer?.sessionId === sessionId);
-        return ["completed", "errored", "cancelled", "failed"].includes(filed?.status) ? filed : undefined;
+        return ["done", "failed", "cancelled"].includes(filed?.status) ? filed : undefined;
       });
       if (task === undefined) {
         fail(`b:${id}:settled`, "the coder's task did not settle in 30 s");
@@ -196,7 +196,7 @@ await runGoal(async (failures, tell) => {
       }
       // The default ran the task, and no other harness did: each agent's own run log, and the stored answer.
       const ran = tell.over(`b · ${id} · runs per harness`, Object.entries(stubs).filter(([, stub]) => stub.runs.length > 0).map(([name]) => name));
-      if (task.status !== "completed" || task.output?.answer !== `ran on ${id}` || ran.join() !== id) {
+      if (task.status !== "done" || task.output?.answer !== `ran on ${id}` || ran.join() !== id) {
         fail("b:ran-on-default", `with defaultHarness "${id}" the task ${task.status}, answered ${JSON.stringify(task.output?.answer)}, and ran on [${ran.join(", ")}]`);
       } else {
         evidence.push(`with defaultHarness "${id}", eng.coder (no harness line) ran its task on ${id} only`);

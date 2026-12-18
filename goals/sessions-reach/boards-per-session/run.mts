@@ -369,7 +369,7 @@ async function runLeg(name: "sqlite" | "postgres", attempt: number): Promise<Leg
     // settled-once: the task completed, and em's turn after its ending started exactly once.
     const turns = (await person.view(sessionTurnsViewRef(), { sessionId: launch })).value;
     const after = emTask.completedAt === undefined ? [] : turns.filter((turn) => turn.startedAt >= emTask.completedAt!);
-    if (emTask.status !== "completed" || after.length !== 1) {
+    if (emTask.status !== "done" || after.length !== 1) {
       failures.push(`${tag("settled-once")} · wanted the task completed and one turn of em's after it; task ${show(emTask)}, turns ${show(turns.map((t) => [t.action, t.startedAt]))}`);
     }
 

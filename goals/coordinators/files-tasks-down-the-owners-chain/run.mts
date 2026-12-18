@@ -167,7 +167,7 @@ function gradeA(o: any, store: string): LegResult {
       `a:filed — wanted the coordinator's own createTask to store a task for desk.alpha on this conversation's board (filing ${show(A.filingSessionId)}); its turn ${A.filing.status}, tools ${show(A.filed)}, row ${show(row)}`,
     );
   }
-  if (row === undefined || row.status !== "completed" || row.completedAt === undefined || row.completedAt - A.filing.startedAt > 60_000) {
+  if (row === undefined || row.status !== "done" || row.completedAt === undefined || row.completedAt - A.filing.startedAt > 60_000) {
     r.failures.push(`a:completed-60s — wanted the task completed within 60 s of the filing; it is ${row?.status ?? "missing"}${row?.completedAt === undefined ? "" : `, ${row.completedAt - A.filing.startedAt} ms after`}`);
   }
   const ts = all.filter((s) => s.state.taskId === A.taskId);
@@ -218,11 +218,11 @@ function gradeA(o: any, store: string): LegResult {
   const listsPieces = (subRow?.output as { pieces?: unknown } | null | undefined)?.pieces !== undefined;
   const heardSub = ((conv?.state.taskNotices as string[] | undefined) ?? []).filter((k) => k.startsWith(`${S.taskId}:`) && k.endsWith(":completed"));
   if (
-    subRow?.status !== "completed" ||
+    subRow?.status !== "done" ||
     subSessions.length !== 1 ||
     subTool.length !== 1 ||
     subTool[0]?.ok !== true ||
-    toolPiece?.status !== "completed" ||
+    toolPiece?.status !== "done" ||
     toolPiece.assignee !== "desk.alpha" ||
     pieceRun?.parentSessionId !== sub?.id ||
     listsPieces ||
@@ -314,7 +314,7 @@ function gradeD(o: any, store: string): LegResult {
   const touched = aliceRows.filter((x) => (x.updatedAt ?? 0) >= D.bobStartedAt);
   const bobNamesHers = bobRows.filter((x) => x.assignee === D.hers);
   const bobSessionsOfHers = all.filter((s) => s.userId === bob && s.state.workerId === D.hers);
-  if (herTask?.status !== "completed" || touched.length > 0 || bobNamesHers.length > 0 || bobSessionsOfHers.length > 0) {
+  if (herTask?.status !== "done" || touched.length > 0 || bobNamesHers.length > 0 || bobSessionsOfHers.length > 0) {
     r.failures.push(
       `d:her-rows-untouched — wanted none of Bob's runs to touch Alice's rows or her worker; her own task ${herTask?.status ?? "missing"}, her rows written after Bob began ${show(touched.map((x) => x.id))}, Bob's rows naming her worker ${bobNamesHers.length}, Bob's sessions with it ${bobSessionsOfHers.length}`,
     );
@@ -322,7 +322,7 @@ function gradeD(o: any, store: string): LegResult {
   const bobsTaskId = okTaskId(D.bobsOwn);
   const bobsTask = bobRows.find((x) => x.id === bobsTaskId);
   const bobsSessions = all.filter((s) => bobsTaskId !== null && s.state.taskId === bobsTaskId);
-  if (bobsTask?.status !== "completed" || bobsTask.board !== D.dB || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
+  if (bobsTask?.status !== "done" || bobsTask.board !== D.dB || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
     r.failures.push(`d:bobs-own-runs — wanted Bob's own filing to run in a session of his, a child of his conversation; filed ${show(D.bobsOwn.output ?? D.bobsOwn.status)}, row ${show(bobsTask)}, sessions ${show(bobsSessions)}`);
   }
   const aliceConvs = new Set([o.a?.conv, o.c?.c1, o.c?.c2, D.dA].filter((x): x is string => typeof x === "string"));
@@ -364,7 +364,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
     return r;
   }
   const maxAttempts = (task as StoredTask & { maxAttempts?: number }).maxAttempts ?? 2;
-  if (task.status !== "errored" || task.attempts !== maxAttempts) {
+  if (task.status !== "failed" || task.attempts !== maxAttempts) {
     r.failures.push(`e:errored — wanted the task to fail both its attempts; it is ${task.status} after ${task.attempts} of ${maxAttempts}: ${task.error ?? ""}`);
   }
   // The notice is a line under the delegate's name; the coordinator's reply may quote it, and isn't one.

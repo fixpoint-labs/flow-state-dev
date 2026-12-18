@@ -242,7 +242,7 @@ await runGoal(async (failures, tell) => {
     const running = await until(
       async () => {
         const row = (await rowsOf(fsd, cos)).find((r) => r.id === taskId);
-        const runSession = row?.status === "in_progress" ? row.run?.sessionId : undefined;
+        const runSession = (row?.status === "running" || row?.status === "waiting") ? row.run?.sessionId : undefined;
         return { row, runSession, live: runSession == null ? [] : await inProgress(fsd, runSession) };
       },
       (read) => read.live.length > 0,
@@ -352,7 +352,7 @@ await runGoal(async (failures, tell) => {
       if (hold === undefined) failures.push(`result — the re-run never waited for its review (it reads ${held.value?.status}${held.value?.error ? `: ${held.value.error}` : ""})`);
       else {
         await createInboxClient(fsd).answerOne(hold, { value: { verdict: "accepted" } });
-        const done = await until(async () => (await rowsOf(fsd, board)).find((r) => r.id === rerun!.row.id), (r) => r?.status === "completed", 120_000, 2_000);
+        const done = await until(async () => (await rowsOf(fsd, board)).find((r) => r.id === rerun!.row.id), (r) => r?.status === "done", 120_000, 2_000);
         if (!done.held) failures.push(`result — the re-run reads ${done.value?.status} after its review was accepted, not completed`);
         const notice = await until(
           // The ending's line a client reads: the board's message saying it is the model's only.

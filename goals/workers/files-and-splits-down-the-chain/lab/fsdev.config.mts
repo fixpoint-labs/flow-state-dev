@@ -89,7 +89,7 @@ const plain = (asked: string) => asked.replace(/\[(?:file|split|fan):[^\]]*\]|\[
 /**
  * One turn's script, read from the marks in what it was asked:
  *
- * - a task's notice (`Task "…`) is noted, and files nothing;
+ * - a task's notice (`Task "…`, or its ending read as a `getTask` call) is noted, and files nothing;
  * - `[file:<worker>]` (the first one) files the ask, less that mark, for that worker;
  * - `[split:<a>,<b>]` files one piece for each;
  * - `[fan:<n>]` files `n` unassigned pieces;
@@ -108,7 +108,10 @@ const scripted = {
     const { asked, results } = lastAsk(options.messages ?? []);
     const tools = (options.tools ?? []).map((tool) => String(tool.name ?? "")).sort();
     const toolsLine = asked.includes("[tools]") ? ` tools=${JSON.stringify(tools)}` : "";
-    if (asked.startsWith('Task "')) return { text: "Noted.", finishReason: "stop" };
+    // A turn a task's ending woke: the notice's line, or the ending read as a getTask call in its place.
+    const last = (options.messages ?? []).at(-1);
+    const endingRead = last?.role === "tool" && JSON.stringify(last.content).includes('"toolCallId":"task-ending-');
+    if (asked.startsWith('Task "') || endingRead) return { text: "Noted.", finishReason: "stop" };
     if (results.length > 0) {
       const answered = results.map((r) => textOf(r.content).slice(0, 300)).join(" | ");
       return { text: `The filings answered: ${answered}${toolsLine}`, finishReason: "stop" };

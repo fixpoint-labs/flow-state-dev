@@ -173,7 +173,7 @@ export async function walkSurfaces(
   // Tasks, in each grouping.
   await page.getByTestId("nav-tasks").click();
   if (!(await visible(page, "tasks"))) reach("Tasks does not open");
-  const open_ = rows.filter((r) => r.status !== "completed" && r.status !== "cancelled").map((r) => `${r.ref}/${r.id}`);
+  const open_ = rows.filter((r) => r.status !== "done" && r.status !== "cancelled").map((r) => `${r.ref}/${r.id}`);
   for (const grouping of ["state", "worker", "stream"]) {
     await page.locator(`[role=tab][data-grouping=${grouping}]`).click();
     if (!(await page.locator(`[role=tab][data-grouping=${grouping}][aria-selected=true]`).waitFor({ timeout: 5_000 }).then(() => true, () => false))) reach(`Tasks' ${grouping} grouping is not selected`);
@@ -300,7 +300,7 @@ async function startDevTeam(ctx: LegCtx, label: string, harness: "claude-code" |
 async function runningRow(api: LabApi, userId: string, withinMs: number): Promise<StoredRow | undefined> {
   for (const until = Date.now() + withinMs; Date.now() < until; await sleep(500)) {
     const store = await readStore(api, userId);
-    const row = Object.values(store.rows).flat().find((r) => r.status === "in_progress" && r.run !== null);
+    const row = Object.values(store.rows).flat().find((r) => r.status === "running" && r.run !== null);
     if (row !== undefined) return row;
   }
   return undefined;

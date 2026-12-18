@@ -1,5 +1,6 @@
 import { isSendKey, useDraftSend, useJumpToLatest, useSubmit } from "@flow-state-dev/react";
 import { useMemo, type FormEvent, type KeyboardEvent } from "react";
+import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
 import { pullRequestLinks, useApp, useTaskWork, type CodingBoardTask } from "../app";
 import { useLines, WorkLines } from "./lines";
 import { LoadEarlier } from "./LoadEarlier";
@@ -106,7 +107,7 @@ export function ThreadView({
       toolbar={
         <>
           {/* No Steer box: the composer below steers the task. */}
-          <TaskActions key={task.id} id={task.id} status={task.status} held={task.holds?.some((hold) => hold.ask.kind === "release") === true} actions={actions} />
+          <TaskActions key={task.id} id={task.id} status={task.status} held={waitsForRelease(task)} actions={actions} />
           {/* A failure waits on you until you retry it or dismiss it. */}
           {task.status === "failed" && !dismissed ? (
             <button
