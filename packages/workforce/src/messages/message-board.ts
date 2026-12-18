@@ -105,6 +105,25 @@ export async function postToBoard(ctx: BlockContext, boardId: string, messageId:
 }
 
 /**
+ * Whether session `sessionId` has posted on board `boardId` since `since`: a
+ * message in the board's window that it sent, written at or after that time.
+ *
+ * @param log The message log, as the running block declared it.
+ */
+export async function postedOnBoardSince(
+  ctx: BlockContext,
+  log: ResourceCollectionRef<WorkerMessageResourceState>,
+  boardId: string,
+  sessionId: string,
+  since: number
+): Promise<boolean> {
+  const board = (await messageBoardsOf(ctx).getOptional(boardId))?.state;
+  if (board === undefined) return false;
+  const messages = await Promise.all(board.window.map(async (id) => (await log.getOptional(id))?.state));
+  return messages.some((message) => message?.fromSession === sessionId && message.at >= since);
+}
+
+/**
  * `worker`'s own session on board `boardId`: its derived id on `flow`, and the
  * state the dispatch opens it with when it isn't there yet.
  */

@@ -59,7 +59,7 @@ import { markDelivered, storedEmitters, takeMessage } from "./delivery";
 import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, TELL_TOOL } from "./keys";
 import { messageLimitsOf } from "./message-limits";
 import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, messageLogOf, workerMessagesResources } from "./message-log";
-import { boardSessionAddress, messageBoardOfState, postToBoard } from "./message-board";
+import { boardSessionAddress, messageBoardOfState, postedOnBoardSince, postToBoard } from "./message-board";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
@@ -164,7 +164,8 @@ const messageReceivedOutputSchema = z.object({ reply: z.string().optional(), tur
  * on the same board and in the same exchange, landed where it is written. It
  * wakes no one and costs no budget: the sender reads it the next time a turn
  * of its own runs on the board. Nothing for a session on no board, a turn that
- * ended with no text, or a heard message on no board.
+ * ended with no text, a heard message on no board, or a turn that already
+ * posted on the board with `tell`: one turn, one message there.
  */
 async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation, flowKind: string, heardId: string, text: string): Promise<void> {
   const boardId = messageBoardOfState(ctx.session.state);
@@ -173,6 +174,7 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
   const log = messageLogOf(ctx);
   const heard = (await log.getOptional(heardId))?.state;
   if (heard?.messageBoardId !== boardId) return;
+  if (await postedOnBoardSince(ctx, log, boardId, ctx.session.identity.id, heard.at)) return;
   // One answer per heard message, so a reply step run again after a crash writes it once.
   const id = `${heardId}_answer`;
   const to = await boardSessionAddress(ctx, heard.from, heard.fromFlow, boardId);
@@ -281,7 +283,11 @@ export function messageReceivedEntry(options: {
       // this request ends with the take, and a resend takes it over.
       if ((await queueBehindUser(ctx, row)) === "not_admitted") return { act: "none" };
       await startTurnAtHop(ctx, row.hop, row.chain ?? null);
-      const { budget } = messageLimitsOf(options.installation);
+      const { budget, boardWindow } = messageLimitsOf(options.installation);
+      // On the board's window before the turn that reads it runs: the send put
+      // it there, unless it ended between its log entry and the append, and a
+      // resend never appends. Once, however many copies land.
+      if (row.messageBoardId !== undefined) await postToBoard(ctx, row.messageBoardId, row.id, boardWindow);
       // What is left is the chain's, not the row's: sends since this one (a
       // branch, or a queue behind a busy recipient) have spent it too.
       const chain = row.chain == null ? undefined : await ctx.resources[MESSAGE_CHAINS_RESOURCE].getOptional(row.chain);

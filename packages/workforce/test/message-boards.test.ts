@@ -134,6 +134,37 @@ describe("a pair's message board", () => {
     }
   });
 
+  it("posts one message per board turn: a turn that already told the board leaves its final text off it", async () => {
+    // helper-a's turn on the board tells otto, then ends with text of its own; otto's turn there tells no one.
+    const agentAnswer = mockGenerator({
+      script: [
+        ...tellOnce("Tell helper-a the date", { to: "helper-a", text: "The launch moved to the 9th." }),
+        ...tellOnce("The launch moved to the 9th.", { to: "otto", text: "Got it, the 9th." }, "Done."),
+        fallback
+      ]
+    });
+    const h = bootBoardHost({ standard: workers(), agentAnswer });
+    try {
+      const alice = h.client("alice");
+      const ottoLong = await alice.ensureWorkerSession({ worker: "otto" });
+      await h.post("alice", ottoLong.id, "respond", { message: "Tell helper-a the date" }, "agent");
+      await h.settled();
+
+      const board = pairBoardId("otto", "helper-a");
+      const messages = await logMessages(h);
+      // A second copy of helper-a's answer would put its final text on the board beside its tell.
+      expect(messages.map((message) => [message.from, message.text, message.messageBoardId])).toEqual([
+        ["otto", "The launch moved to the 9th.", board],
+        ["helper-a", "Got it, the 9th.", board],
+        // otto's turn told no one, so its final text is its answer on the board.
+        ["otto", "Done.", board]
+      ]);
+      expect((await boardRecord(h, board))?.window).toEqual(messages.map((message) => message.id));
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it("gives a turn on the board tell and nothing that files, delegates or asks", async () => {
     const offered: Array<{ session: string | undefined; names: string[] }> = [];
     let session: string | undefined;

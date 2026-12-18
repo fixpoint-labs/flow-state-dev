@@ -239,7 +239,7 @@ describe("an answer", () => {
     }
   });
 
-  it("is each tell the woken turn sends and its final text, and nothing for a turn that ends with no text", async () => {
+  it("is the tell the woken turn sends, never its final text beside it, and nothing for a turn that ends with no text", async () => {
     const h = boot({
       judgment: mockGenerator({
         script: [
@@ -263,7 +263,8 @@ describe("an answer", () => {
       await h.post("alice", otto, "respond", { message: "Please ask the second" }, "agent");
       await h.settled();
       const fromLead = (await logRows(h, "alice")).filter((row) => row.from === "lead").map((row) => row.text);
-      expect(fromLead).toEqual(["Answered by tool.", "And some text."]);
+      // One turn, one message on the board: the turn told otto, so its final text stays off it.
+      expect(fromLead).toEqual(["Answered by tool."]);
     } finally {
       await h.dispose();
     }
