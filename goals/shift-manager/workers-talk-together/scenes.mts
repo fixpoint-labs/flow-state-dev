@@ -330,6 +330,14 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
       // The seventh may be sent from a session other than a ring worker's own conversation.
       for (const s of await alice.routes.sessions()) refusal ??= (await callsIn(alice, s.id).catch((): Call[] => [])).find((c) => errorOf(c).startsWith("budget") && String(c.args.text ?? "").includes(ringWord));
     }
+    // On a board the seventh is sent from the sixth's recipient's session there, which lists no session
+    // of Alice's: read that session too, and say what its calls answered.
+    const sixth = sent.at(-1);
+    if (sixth?.toSession !== undefined) {
+      const seventhCalls = await callsIn(alice, sixth.toSession).catch((): Call[] => []);
+      refusal ??= seventhCalls.find((c) => errorOf(c).startsWith("budget") && String(c.args.text ?? "").includes(ringWord));
+      r.notes.push(`d: the sixth's recipient session ${sixth.toSession} made ${seventhCalls.length} tell call(s): ${show(seventhCalls.map((c) => c.output))}`.slice(0, 600));
+    }
     if (refusal !== undefined) walked.ringRefusal = { sessionId: refusal.sessionId, error: errorOf(refusal) };
     r.notes.push(`d: ring ${sent.map((m) => `${m.from}>${m.to}@${m.hop}`).join(", ")}; the seventh ${refusal === undefined ? "was never refused" : `refused in ${refusal.sessionId}: ${errorOf(refusal).slice(0, 120)}`}`);
     if (sent.length !== 6 || refusal === undefined) {
