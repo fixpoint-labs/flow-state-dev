@@ -73,7 +73,7 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
   the chief of staff's file changed and `closure-2` was written. `closure-2` passed sixteen of
   sixteen, but the development pool on the same commit failed two (F6), caused by that change; the
   file changed again and `closure-3` was written after it, before anything ran on it. The verdict
-  stands on `closure-3`. The spent pools stay in the goal, marked so.
+  stands on `closure-3`. The spent pools stay in the goal, marked so. `closure-3` is now spent too.
 - **Leg e runs on a real model, on a durable host with the worker inventory open.** `askUser` and
   `askSession` are model tools, so a handler can't call them; the fixture's `asker` flow is one
   generator turn. The Inbox lists a worker's asks only once the host opens the inventory, as
@@ -99,6 +99,7 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 | F5 | On the first sealed pool, the chief of staff answered a fact from an earlier result that had left it out ("the notes don't include prices"), filed a correction against that, and filed a research task before a copy task | FIX-3299 (its prompt) | **Fixed** in the chief of staff's file: a result is a summary, answer from it only what it states, else file a task; writer reads the files itself, so copy is one task. Re-proved on the fresh pool |
 | F6 | F5's change made the chief of staff file a lookup before asking the user their own facts (the development pool, two of sixteen) | FIX-3299 (its prompt) | **Fixed:** F5's rule is for a teammate's facts; what is the user's own is an ask with no task first. Re-proved on the development pool and a fresh sealed pool |
 | F7 | FIX-3300's check failed once in two runs: writer asked the user two questions, the tone and which product the tagline is for, where the check wants exactly one | FIX-3300 (its check) | **Closed:** not a product defect. The check's notes name no product, so the second question is the user's to answer, the behaviour the epic wants. The second run passed. The check's input, not this PR, is where a fix belongs, and the child owns it |
+| F8 | One request in sixteen misses *one task on the right teammate*, and the miss moves: on `closure-3` the chief of staff rewrote a one-line copy request itself; on the development pool, one run in two filed a second writer task to verify the first. No ask to the user and no tell carried work in any of the 48 requests on the final commit | FIX-3299 (its prompt and its check's bar) | **Open: the owner's call** (below). Another prompt change spends another pool, and F5 to F6 showed a fix can move the miss rather than remove it |
 
 ## Considered and dropped
 
@@ -123,4 +124,6 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 
 - **Drafted (2026-12-17)** with the spec set, as the QA plan, reviewed while the children build.
 
-**Open: none.**
+**Open: F8.** Whether leg a's verdict needs every request on its one right task, or holds on no
+ask and no tell in every request with the routing at fifteen of sixteen. Put to the owner in the
+closure PR; the verdict is not a pass until it is answered.
