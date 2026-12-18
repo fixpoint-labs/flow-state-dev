@@ -51,6 +51,7 @@ import {
   RECEIVED_FORWARD_STATE,
   RECEIVED_LANDED_STATE,
   RECEIVED_MESSAGE_ID_STATE,
+  TURN_POSTED_ON_BOARD_STATE,
   RECEIVED_TURNLESS_STATE,
   startTurnAtHop
 } from "./hop";
@@ -59,7 +60,7 @@ import { markDelivered, storedEmitters, takeMessage } from "./delivery";
 import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, TELL_TOOL } from "./keys";
 import { messageLimitsOf } from "./message-limits";
 import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, messageLogOf, workerMessagesResources } from "./message-log";
-import { boardSessionAddress, messageBoardOfState, postedOnBoardSince, postToBoard } from "./message-board";
+import { boardSessionAddress, messageBoardOfState, postToBoard } from "./message-board";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
@@ -178,7 +179,7 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
   const log = messageLogOf(ctx);
   const heard = (await log.getOptional(heardId))?.state;
   if (heard?.messageBoardId !== boardId) return;
-  if (await postedOnBoardSince(ctx, log, boardId, ctx.session.identity.id, heard.at)) return;
+  if (ctx.request.state?.[TURN_POSTED_ON_BOARD_STATE] === true) return;
   // One answer per heard message, so a reply step run again after a crash writes it once, and pays once.
   const paid = await payPlace(ctx, installation, `${heardId}_answer`);
   if (!paid.ok) return;
@@ -191,6 +192,7 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
     to: heard.from,
     text,
     messageBoardId: boardId,
+    boardOnly: true,
     exchange: heard.exchange,
     inReplyTo: heard.id,
     fromSession: ctx.session.identity.id,
@@ -290,9 +292,9 @@ export function messageReceivedEntry(options: {
       if ((await queueBehindUser(ctx, row)) === "not_admitted") return { act: "none" };
       await startTurnAtHop(ctx, row.hop, row.chain ?? null);
       const { budget, boardWindow } = messageLimitsOf(options.installation);
-      // On the board's window before the turn that reads it runs: the send put
-      // it there, unless it ended between its log entry and the append, and a
-      // resend never appends. Once, however many copies land.
+      // On the board's window where it lands, before the turn that reads it
+      // runs: a message refused or never delivered takes no place there. Once,
+      // however many copies land.
       if (row.messageBoardId !== undefined) await postToBoard(ctx, row.messageBoardId, row.id, boardWindow);
       // What is left is the chain's, not the row's: sends since this one (a
       // branch, or a queue behind a busy recipient) have spent it too.
