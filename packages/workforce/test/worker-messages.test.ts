@@ -1114,7 +1114,7 @@ describe("who can be messaged", () => {
     expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", wait: true, deadline: 60_000 }).success).toBe(true);
     // So do the keys that would name a sender (FIX-3318): the tool refuses them by name too.
     expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", from: "lead" }).success).toBe(true);
-    // Whether the sender waits is the server's to record, from `wait`: a model can't set a row's flags.
+    // A model can't set a row's flags: only the server marks a send its sender waits on (`deadlineAt`).
     expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", call: true }).success).toBe(false);
     // One way to get an answer (FIX-2318): there is no second "wait again" path, so a send names who and what.
     expect(tellInputSchema.safeParse({ callId: "msg_1" }).success).toBe(false);
@@ -1133,7 +1133,8 @@ describe("a tell naming an option a message once took", () => {
   it.each([
     ["replyRequested", { replyRequested: true }], // retired-name-refusal
     ["wait", { wait: true }],
-    ["wait", { wait: true, deadline: 60_000 }]
+    ["wait", { wait: true, deadline: 60_000 }],
+    ["deadline", { deadline: 60_000 }]
   ])("is refused naming %s and createTask, and writes no row and lands nothing", async (named, extra) => {
     const h = boot({ agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?", ...extra }), fallback] }) });
     try {

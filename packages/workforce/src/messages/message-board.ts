@@ -63,10 +63,13 @@ function messageBoardsOf(ctx: BlockContext): ResourceCollectionRef<MessageBoardS
   );
 }
 
-/** The id of the board two workers share: the pair, sorted, so either side names the same one. */
+/**
+ * The id of the board two workers share: the pair, sorted, so either side names the same one. Each id
+ * is URI-encoded, so a `:` in a worker id can't make two pairs one board; plain ids read as they are.
+ */
 export function pairBoardId(a: string, b: string): string {
   const [first, second] = a < b ? [a, b] : [b, a];
-  return `pair:${first}:${second}`;
+  return `pair:${encodeURIComponent(first)}:${encodeURIComponent(second)}`;
 }
 
 /** The board the session whose state is `state` is on, or `undefined` for a session on none. */
@@ -80,11 +83,19 @@ export function onMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
   return messageBoardOfState(ctx.session.state) !== undefined;
 }
 
-/** The pair's board, created on first use with the two as its workers. */
-export async function openPairBoard(ctx: BlockContext, a: string, b: string): Promise<string> {
+/**
+ * The pair's board, created on first use with the two as its workers, or why `a` can't post there:
+ * a board under the pair's id whose workers aren't exactly the pair is someone else's.
+ */
+export async function openPairBoard(ctx: BlockContext, a: string, b: string): Promise<{ readonly id: string } | { readonly error: string }> {
   const id = pairBoardId(a, b);
-  await messageBoardsOf(ctx).getOrCreate(id, { id, members: [a, b].sort(), window: [] });
-  return id;
+  const pair = [a, b].sort();
+  const board = await messageBoardsOf(ctx).getOrCreate(id, { id, members: pair, window: [] });
+  const stored = [...board.state.members].sort();
+  if (stored.length !== pair.length || stored.some((worker, i) => worker !== pair[i])) {
+    return { error: `not_a_member: message board "${id}" isn't "${a}" and "${b}"'s, so "${a}" can't post there. Nothing was sent.` };
+  }
+  return { id };
 }
 
 /** Why `sender` can't post on board `boardId`, or `undefined` when it can: it is on the board. */
@@ -102,25 +113,6 @@ export async function postToBoard(ctx: BlockContext, boardId: string, messageId:
   const ref = await messageBoardsOf(ctx).getOptional(boardId);
   if (ref === undefined) return;
   await ref.updateState((board) => (board.window.includes(messageId) ? board : { ...board, window: [...board.window, messageId].slice(-window) }));
-}
-
-/**
- * Whether session `sessionId` has posted on board `boardId` since `since`: a
- * message in the board's window that it sent, written at or after that time.
- *
- * @param log The message log, as the running block declared it.
- */
-export async function postedOnBoardSince(
-  ctx: BlockContext,
-  log: ResourceCollectionRef<WorkerMessageResourceState>,
-  boardId: string,
-  sessionId: string,
-  since: number
-): Promise<boolean> {
-  const board = (await messageBoardsOf(ctx).getOptional(boardId))?.state;
-  if (board === undefined) return false;
-  const messages = await Promise.all(board.window.map(async (id) => (await log.getOptional(id))?.state));
-  return messages.some((message) => message?.fromSession === sessionId && message.at >= since);
 }
 
 /**
@@ -169,12 +161,13 @@ export async function messageBoardHistory(
   const self = ctx.session.state?.[WORKER_ID_STATE_KEY];
   if (boardId === undefined || typeof self !== "string") return undefined;
   const board = (await messageBoardsOf(ctx).getOptional(boardId))?.state;
-  if (board === undefined) return [];
+  // Only a worker on the board reads it, and only what was posted there.
+  if (board === undefined || !board.members.includes(self)) return [];
   const messages = await Promise.all(board.window.map(async (id) => (await log.getOptional(id))?.state));
   const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
   return readBoardAs(
     self,
-    messages.filter((message): message is WorkerMessageResourceState => message !== undefined),
+    messages.filter((message): message is WorkerMessageResourceState => message?.messageBoardId === boardId),
     typeof heard === "string" ? heard : undefined
   );
 }
