@@ -1,8 +1,8 @@
 /**
  * Message boards (FIX-3318): two workers that tell each other things share
  * one board, `pair:<a>:<b>`. Each message is a row in the user's message log
- * carrying the board's id, and the board keeps its members and a window of
- * its latest rows. Each member hears on the board in a session of its own,
+ * carrying the board's id, and the board keeps its workers and a window of
+ * its latest rows. Each worker hears on the board in a session of its own,
  * whose turn reads the window from its own side (its messages as
  * `assistant`, the other's as `user`, named), files nothing, asks no one and
  * keeps its flow's `tell`. Neither worker's long session gains the exchange,
@@ -107,7 +107,7 @@ describe("a pair's message board", () => {
         ["helper-a", "The vendor is Acme Boxes.", board],
         ["otto", "The 9th, and Acme Boxes.", board]
       ]);
-      // The board keeps its members and the window, not the messages.
+      // The board keeps its workers and the window, not the messages.
       expect(await boardRecord(h, board)).toEqual({ id: board, members: ["helper-a", "otto"], window: rows.map((row) => row.id) });
 
       // Each message landed in the recipient's own session on the board, never a long session.
@@ -220,7 +220,7 @@ describe("who sent a message", () => {
     }
   });
 
-  it("can't be a worker off the board: a message into a member's session there from a third worker is refused by name", async () => {
+  it("can't be a worker off the board: a message into one of its workers' sessions there from a third worker is refused by name", async () => {
     const target = { session: "" };
     const h = bootBoardHost({
       standard: workers(),

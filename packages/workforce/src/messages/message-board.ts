@@ -1,16 +1,16 @@
 // FIX-3318.
 /**
  * Message boards: one shared record of the messages between workers, which
- * each member reads from its own side.
+ * each worker on it reads from its own side.
  *
- * A board is a small user-scoped record: its id, its members, and the ids of
+ * A board is a small user-scoped record: its id, its workers, and the ids of
  * its latest messages (a window, the host's `messages.boardWindow`, 20 by
  * default). The messages themselves are the message log's rows, each carrying
  * the board's `messageBoardId` (D2): a message is stored once. A pair of
  * workers has one board, `pair:<a>:<b>` with the two ids sorted, created on
- * first use; a workgroup's board has N members.
+ * first use; a workgroup's board has N workers.
  *
- * Each member has its own session on the board: a worker session whose
+ * Each of its workers has its own session on the board: a worker session whose
  * readonly `messageBoardId` names it, at the derived id for that worker and
  * board, opened by the message's dispatch. A turn there reads the window by
  * perspective ({@link messageBoardHistory}): its own messages as `assistant`,
@@ -19,7 +19,7 @@
  *
  * Who sent a message is the server's: the sending session's
  * read-only worker id, never a tool's input. A post from a worker that isn't
- * a member is refused by name.
+ * on the board is refused by name.
  */
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import type { BlockContext, LLMMessage, ResourceCollectionRef } from "@flow-state-dev/core/types";
@@ -36,7 +36,7 @@ const MESSAGE_BOARDS_PATTERN = "workforce/message-boards/*";
 /** The accessor a flow declares the boards under. */
 export const MESSAGE_BOARDS_RESOURCE = "workforceMessageBoards";
 
-/** One board: its members and the ids of its latest messages, oldest first. Server-written. */
+/** One board: its workers (`members`) and the ids of its latest messages, oldest first. Server-written. */
 const messageBoardStateSchema = z.object({
   id: z.string().min(1),
   members: z.array(z.string().min(1)).min(2),
@@ -45,7 +45,7 @@ const messageBoardStateSchema = z.object({
 
 export type MessageBoardState = z.infer<typeof messageBoardStateSchema>;
 
-/** The boards, at `workforce/message-boards/*` in the user's scope: a board runs across whatever flows its members run on. Server-only. */
+/** The boards, at `workforce/message-boards/*` in the user's scope: a board runs across whatever flows its workers run on. Server-only. */
 export const messageBoardsCollection = defineResourceCollection({
   pattern: MESSAGE_BOARDS_PATTERN,
   scope: "user",
@@ -80,14 +80,14 @@ export function onMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
   return messageBoardOfState(ctx.session.state) !== undefined;
 }
 
-/** The pair's board, created on first use with the two as its members. */
+/** The pair's board, created on first use with the two as its workers. */
 export async function openPairBoard(ctx: BlockContext, a: string, b: string): Promise<string> {
   const id = pairBoardId(a, b);
   await messageBoardsOf(ctx).getOrCreate(id, { id, members: [a, b].sort(), window: [] });
   return id;
 }
 
-/** Why `sender` can't post on board `boardId`, or `undefined` when it can: it is a member. */
+/** Why `sender` can't post on board `boardId`, or `undefined` when it can: it is on the board. */
 export async function boardPostRefusal(ctx: BlockContext, boardId: string, sender: string): Promise<string | undefined> {
   const board = (await messageBoardsOf(ctx).getOptional(boardId))?.state;
   if (board === undefined) return `no_board: no message board "${boardId}" of yours. Nothing was sent.`;
