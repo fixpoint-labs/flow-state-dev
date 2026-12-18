@@ -41,7 +41,7 @@ the key stays, and nothing else is built on it.
 |---|---|
 | **Instead of** | A required `from` field in each fill, written by the kit or plugin |
 | **Because** | The merge already records who gave every contribution, for its refusals (`kits.ts`: `the app`, `kit "<name>"`, a file's plugin). A file fill's plugin is the walk's, not the plugin's say. A label the filler writes can be left out, misspelled, or name another plugin, and Jake's point is that Chief of Staff can tell which plugins are installed from it |
-| **Locks in** | A list slot may ask the merge for each entry's author (an option on `slot.list`); Workforce's `instructionFills` does. The label Chief of Staff reads: `plugin "<name>"` for a plugin's file or its bundled kit when the walk knows it, `kit "<name>"` otherwise, `the app` for the app's own. Exact option name is the implementer's |
+| **Locks in** | A list slot may ask the merge for each entry's author (an option on `slot.list`); Workforce's `instructionFills` does. This is new engine plumbing: today the list merge drops `from` once the array is merged; the option keeps it, in the engine merge and in `fillSlotsFromFiles`. The label Chief of Staff reads: `plugin "<name>"` for a plugin's file or its bundled kit when the walk knows it, `kit "<name>"` otherwise, `the app` for the app's own. Exact option name is the implementer's |
 
 It comes down to trust in the label: the merge knows; the filler only claims.
 
@@ -65,8 +65,9 @@ the plugin is loaded with its fill dropped and a visible warning, never cut.
 
 ## Decided, not asked
 
-- **Where fills sit:** after the worker's own instructions, before package instructions and the
-  person's additional instructions; one `##` section per declared slot that has a fill, under its
+- **Where fills sit:** appended to the worker's own instructions when the roster is assembled, so
+  the order is identity → team → own instructions → slot sections → additional instructions →
+  package instructions; one `##` section per declared slot that has a fill, under its
   title; one bullet per fill, `From <author>: <text>`; fills in install order, the app's last.
 - **Fill text is plain text.** No headings; a newline in a fill is folded to a space so a fill
   stays one bullet.
@@ -99,5 +100,7 @@ the how-to-read line out of Chief of Staff's body, to keep the no-fill prompt un
 
 - Codex, round 1: a line in Chief of Staff's body about the slot would change the prompt with no fill installed. Folded above: the line is drawn only with a fill.
 - Greptile, round 1: the fixture's worker id (an org worker is `notary`, not `teammates.notary`), a missing **Input** row, and the missing history sections. All folded.
+- Cursor, round 1: one prompt order stated once in SPEC.md (identity → team → own → slots → additional → packages); the integration point named (`assembleRoster`, so turn and hire copy both carry the fills); D2 says it is new engine plumbing; the unit check is scoped to the worker's instructions; a debt-table label reads "rejected in D1". All folded.
+- Cursor, round 1, noted not folded: v1 fills only Chief of Staff's `workers` slot, but any worker may declare one (D1, so FIX-3327's coordinator and hired workers need no new key; a hired worker's copy has no slots until it declares one). Keeping the author Workforce-local was weighed in D2 and dropped: a file fill's plugin is only known to the merge. A count cap waits for real installs; O(10) plugins at 250 characters is under 3,000 characters.
 
 **Open: none.**

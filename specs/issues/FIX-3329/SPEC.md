@@ -46,7 +46,7 @@ Staff that read the fill can follow it.
 | **Input** | The fixture plugin `notary` (an org worker, id `notary`, plus `slots/workers.md`) with a prefix drawn per run. A second plugin that fills the same slot with an unrelated line must not change where the notary task goes |
 | **Anti-game** | Assert on the filed task row and the reply text, never on the prompt |
 | **Control that must fail** | `GOAL_CONTROL=no-fill`: the same plugin without `slots/workers.md`. The title-prefix signal FAILS |
-| **Unit level** | No fill → prompt identical to today's · a 251-character fill refused by name · a file fill labelled with its plugin, a code fill with its kit · a fill naming an undeclared slot refused |
+| **Unit level** | No fill → the worker's instructions identical to today's · a 251-character fill refused by name · a file fill labelled with its plugin, a code fill with its kit · a fill naming an undeclared slot refused |
 
 ## What changes
 
@@ -74,11 +74,20 @@ Staff that read the fill can follow it.
   }),
 ```
 
-What Chief of Staff's turn reads, after its own instructions and before the person's additional
-instructions:
+**Where it lands.** Workforce renders the filled slots when it assembles the roster
+(`assembleRoster`), appending them to the worker's own instructions body. So every path that reads
+that body carries them: the turn's `turnConfig(ctx).instructions` and the hire copy's
+`composedInstructions` alike. One prompt order, for every worker:
+
+> identity → team instructions → the worker's own instructions → **slot sections** → additional
+> instructions (FIX-2988) → package instructions
+
+What Chief of Staff's turn reads in the slot sections:
 
 ```md
 ## Workers and tools your kits and plugins add, and when to use them
+
+These lines come from the kits and plugins installed here, each named. Follow them, and when asked where one came from, name the kit or plugin.
 
 - From plugin "notary": File notary tasks titled 'Notarise: <subject>'. Use it for any signed summary.
 - From kit "plugin-builder": Plugin requests go to teammates.plugin-manager as a task.
@@ -91,8 +100,8 @@ the plugins guide (filling Chief of Staff's slot) change at release. The glossar
 ## What stays as it is
 
 - **The worker's own instructions** are first and unchanged; a fill never replaces a line of them.
-- **Additional instructions** (FIX-2988) stay last, so the person's own words still close the prompt.
-- **Package instructions** (`packageInstructionsOf`) keep their place after the worker's.
+- **Additional instructions** (FIX-2988) still follow the worker's instructions, now after the slot sections, so a fill never outranks the person's own words.
+- **Package instructions** (`packageInstructionsOf`) keep their place, after the worker's instructions and additional instructions (the order above).
 - **`listDelegates`** and the delegate descriptions it reads.
 - **How Chief of Staff routes** (FIX-3327 may change that; this reads the same under either flow).
 
@@ -102,14 +111,14 @@ the plugins guide (filling Chief of Staff's slot) change at release. The glossar
 |---|---|
 | Kit slots and their merge (`core/kit/define-kit.ts`, `engine/flowstate/kits.ts`), which already know who gave each fill (`from`) for refusals | **Builds on.** The merge hands that author to the slot that asks for it ([D2](DECISIONS.md#d2)) |
 | Workforce's file slots (`loader/slots.ts`); a `SlotFile` carries its `plugin` | **Extends** with one list slot and its file pattern |
-| `composedInstructions` (FIX-2988): core, then additional | **Extends**: the declared slots' fills sit between them |
+| The roster's worker bodies (`assembleRoster`), read by the turn (`turnConfig(ctx).instructions`) and by `composedInstructions` (FIX-2988) | **Extends**: slot sections are appended to the body there, so both paths carry them and the fills sit between core and additional |
 | Package instructions after the worker's own | **Considered and not reused:** a worker opts into a package; a plugin cannot make Chief of Staff hold one, and a package has no author line or size cap |
 | A worker's `WORKER.md` frontmatter keys | **Adds** `instructionSlots:` |
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
-| `workforce.slots.instructionFills` (a list) | A Teammates-only slot ([D1](DECISIONS.md#d1)) | **New, small**: `{ worker, slot, text }`, files at `<worker folder>/slots/<slot>.md` |
-| An author on a merged fill | A `from` field the filler writes | **Extends** the merge's existing `from` ([D2](DECISIONS.md#d2)) |
+| `workforce.slots.instructionFills` (a list) | A Teammates-only slot (rejected in [D1](DECISIONS.md#d1)) | **New, small**: `{ worker, slot, text }`, files at `<worker folder>/slots/<slot>.md` |
+| An author on a merged fill | A `from` field the filler writes | **New engine plumbing**: an `authored` list slot gets the merge's existing `from` with each entry ([D2](DECISIONS.md#d2)) |
 | `instructionSlots:` on `WORKER.md` | Free-form frontmatter | **New key**, validated: slot names are segments, titles are one line |
 
 | The debt | |
