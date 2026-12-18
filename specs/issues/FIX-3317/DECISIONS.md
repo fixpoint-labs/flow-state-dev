@@ -88,6 +88,12 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 - **FIX-3309, FIX-3259 (#6556), FIX-2947 and FIX-3282 have not landed.** The seams they share
   were exercised from this side only; whichever merges second follows the seam's rule.
 
+- **Leg a's pass bar, pending owner sign-off.** In every request, no ask to the user for a
+  teammate's work and no tell carrying work (the epic's *not done if*, which the routing check
+  can't excuse), plus at least 15 of 16 requests routed to the right teammate as one task. On the
+  final commit that bar holds: 48 of 48 with no ask and no tell, routing 15 of 16 on `closure-3`.
+  Until the owner signs it, leg a's verdict reads FAIL 15/16 against the 16/16 the check grades.
+
 ### Findings
 
 | # | Finding | Child | What happened |
