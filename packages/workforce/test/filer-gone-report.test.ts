@@ -81,7 +81,7 @@ describe("a task that fails for good where no conversation hears it", () => {
       await host.settled();
       const taskId = (filed.output as { taskId: string }).taskId;
       // The board is still there, and the ending stands on it.
-      expect(((await stores.resourceState.get("session", conv, `tasks/${taskId}`))?.state as Task | undefined)?.status).toBe("errored");
+      expect(((await stores.resourceState.get("session", conv, `tasks/${taskId}`))?.state as Task | undefined)?.status).toBe("failed");
       expect(await reports(host, taken)).toEqual([{ taskId, session: conv, from: "conversation-board-undeliverable" }]);
     } finally {
       await host.dispose();
@@ -103,7 +103,7 @@ describe("a task that fails for good where no conversation hears it", () => {
       await host.settled();
       const taskId = (filed.output as { taskId: string }).taskId;
       const task = (await stores.resourceState.get("session", conv, `tasks/${taskId}`))?.state as Task | undefined;
-      expect(task).toMatchObject({ status: "errored", attempts: 2 });
+      expect(task).toMatchObject({ status: "failed", attempts: 2 });
       expect(await reports(host, taken)).toEqual([{ taskId, session: conv, from: "conversation-board-undeliverable" }]);
     } finally {
       await host.dispose();

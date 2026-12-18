@@ -177,7 +177,7 @@ function gradeA(store: string, w: WalkA, cast: Cast, tell: Tell): string[] {
   const lastEnd = Math.max(...research.map((r) => r.completedAt ?? r.updatedAt ?? Infinity));
   // Its first request ends with the research it filed open, and the task stays running past
   // both: nothing settles it until a request after the research's ending.
-  if (research.length > 0 && !(work !== undefined && work.status === "completed" && (R.completedAt ?? Infinity) > Math.max(work.updatedAt, lastEnd))) {
+  if (research.length > 0 && !(work !== undefined && work.status === "done" && (R.completedAt ?? Infinity) > Math.max(work.updatedAt, lastEnd))) {
     f.push(`a:ends-running — wanted writer's task to stay running past its first request and its research: work ${show(work)}, research ended ${lastEnd}, task ${R.status} at ${R.completedAt}`);
   }
   const settled = settledRequests(store, writerSession);
@@ -189,7 +189,7 @@ function gradeA(store: string, w: WalkA, cast: Cast, tell: Tell): string[] {
   const step = steps[0];
   if (step === undefined) f.push(`a:step-dispatched — writer filed no step for itself in a session of its own`);
   else {
-    if (step.status !== "completed" || step.run?.sessionId === writerSession) f.push(`a:step-dispatched — the fact-check step ${step.status}, run in ${step.run?.sessionId}`);
+    if (step.status !== "done" || step.run?.sessionId === writerSession) f.push(`a:step-dispatched — the fact-check step ${step.status}, run in ${step.run?.sessionId}`);
     if (!((R.completedAt ?? 0) >= (step.completedAt ?? Infinity))) f.push(`a:drain-waits — writer's task ended at ${R.completedAt}, before its dispatched step at ${step.completedAt}`);
     const answeredAfter = items(store, writerSession ?? "", "message").filter((m) => m.role === "assistant" && m.agentName === "agent-answer" && Number(m.ts ?? 0) > (step.completedAt ?? Infinity));
     if (answeredAfter.length === 0) {
@@ -201,14 +201,14 @@ function gradeA(store: string, w: WalkA, cast: Cast, tell: Tell): string[] {
   // A line is matched to its ending by text. When the model writes the follow-up word for word
   // like the original, the two lines read alike, so each is told apart by when it landed: the
   // original's before the follow-up ended, the follow-up's after.
-  const fuEnded = fu?.status === "completed" && outputText(fu.output) === draft ? fu.completedAt : undefined;
+  const fuEnded = fu?.status === "done" && outputText(fu.output) === draft ? fu.completedAt : undefined;
   const draftLines = linesBy(store, w.conv, CAST.writer).filter((m) => textOf(m) === draft && (fuEnded === undefined || Number(m.ts ?? 0) < fuEnded));
-  if (R.status !== "completed" || draftLines.length !== 1) f.push(`a:lands-once — writer's task ${R.status}; ${draftLines.length} line(s) of its result in Alice's conversation`);
+  if (R.status !== "done" || draftLines.length !== 1) f.push(`a:lands-once — writer's task ${R.status}; ${draftLines.length} line(s) of its result in Alice's conversation`);
   if (!draft.includes(cast.word) || !draft.includes(cast.factMark)) f.push(`a:draft-content — the draft lacks ${!draft.includes(cast.word) ? `the word "${cast.word}"` : ""} ${!draft.includes(cast.factMark) ? `researcher's fact (${cast.factMark})` : ""}: ${show(draft, 200)}`);
   // The follow-up's result is a turn of writer's after it was filed, not the original's answer handed back.
   const fuAnswered = fu === undefined ? [] : lines(store, writerSession ?? "").filter((m) => m.agentName === "agent-answer" && Number(m.ts ?? 0) >= (fu.createdAt ?? Infinity) && textOf(m) === outputText(fu.output));
   if (w.followUp === undefined) f.push(`a:follow-up — not filed: writer's task never completed`);
-  else if (fu === undefined || fu.status !== "completed" || (fu as { followUpOf?: string }).followUpOf !== R.id || fu.board !== w.conv || fu.run?.sessionId !== writerSession || fuAnswered.length === 0) {
+  else if (fu === undefined || fu.status !== "done" || (fu as { followUpOf?: string }).followUpOf !== R.id || fu.board !== w.conv || fu.run?.sessionId !== writerSession || fuAnswered.length === 0) {
     f.push(`a:follow-up — wanted a completed follow-up of ${R.id}, filed from Alice's conversation, run in writer's task session, answered by a turn of writer's after it was filed (${fuAnswered.length}): ${show(w.followUp.output)} ${show({ ...fu, output: outputText(fu?.output).slice(0, 80) })}`);
   } else if (outputText(fu.output) === draft) {
     f.push(`a:follow-up-differs — writer's follow-up turn wrote the original word for word: ${show(draft, 160)}`);
@@ -220,7 +220,7 @@ function gradeA(store: string, w: WalkA, cast: Cast, tell: Tell): string[] {
     const heard = lines(store, writerSession ?? "").filter((m) => textOf(m).includes(`(${r.id})`));
     if (heard.length !== 1) f.push(`a:once — researcher's ending of ${r.id} reached writer ${heard.length} time(s)`);
   }
-  if (fu?.status === "completed" && linesBy(store, w.conv, CAST.writer).filter((m) => textOf(m) === outputText(fu.output) && (fuEnded === undefined || Number(m.ts ?? 0) >= fuEnded)).length !== 1) f.push(`a:once — the follow-up's result did not land once in Alice's conversation`);
+  if (fu?.status === "done" && linesBy(store, w.conv, CAST.writer).filter((m) => textOf(m) === outputText(fu.output) && (fuEnded === undefined || Number(m.ts ?? 0) >= fuEnded)).length !== 1) f.push(`a:once — the follow-up's result did not land once in Alice's conversation`);
   return f;
 }
 
@@ -233,9 +233,9 @@ function gradeJ1(store: string, j: Awaited<ReturnType<typeof journeyHandsOut>>, 
   if (research.length === 0) f.push(`j1:files — editor filed nothing for desk.researcher`);
   const works = requests(store).filter((r) => r.sessionId === editorSession && r.actionName === "work");
   const read = items(store, editorSession ?? "", "tool_output").filter(
-    (i) => i.toolCall?.name === "getTask" && works.some((w) => w.id === i.requestId) && JSON.stringify(i.output ?? "").includes('"status":"completed"'),
+    (i) => i.toolCall?.name === "getTask" && works.some((w) => w.id === i.requestId) && JSON.stringify(i.output ?? "").includes('"status":"done"'),
   );
-  if (research.length > 0 && (E.status !== "completed" || works.length !== 1 || read.length === 0)) {
+  if (research.length > 0 && (E.status !== "done" || works.length !== 1 || read.length === 0)) {
     f.push(`j1:waits-in-request — wanted editor's one work request to read the research's ending with getTask: task ${E.status}, ${works.length} work request(s), ${read.length} completed getTask read(s)`);
   }
   // An ending that lands before the getTask wait still starts an onTaskSettled request: nothing
@@ -356,7 +356,7 @@ async function walk(failures: string[], tell: Tell, report: string[]): Promise<v
       assertPatched([KILL_AFTER_ENDING], REPO_ROOT, first.mark);
       const R = allTaskRows(store).find((r) => r.id.startsWith(`routed:${k.turn.requestId}:`));
       const research = R === undefined ? [] : filedBy(store, R.id).filter((r) => r.assignee === CAST.researcher);
-      const ended = research.find((r) => r.status === "completed");
+      const ended = research.find((r) => r.status === "done");
       if (R === undefined) return [`b:routed — no routed task for desk.writer`];
       if (research.length === 0) return [`b:files-research — writer filed nothing for desk.researcher before the server died`];
       if (ended === undefined || !Object.keys(ended.metadata ?? {}).some((m) => m.startsWith("noticeOwed:"))) {
@@ -413,7 +413,7 @@ async function walk(failures: string[], tell: Tell, report: string[]): Promise<v
         const dependent = research.find((r) => ((r as { deps?: string[] }).deps ?? []).length > 0);
         const first = research.find((r) => r !== dependent && ((dependent as { deps?: string[] } | undefined)?.deps ?? []).includes(r.id));
         if (dependent === undefined || first === undefined) return [`c:files-dependent — wanted a research task and one depending on it: ${show(research.map((r) => [r.id, (r as any).deps]))}`];
-        if (first.status !== "errored") f.push(`c:fails-out — the research task ended ${first.status}`);
+        if (first.status !== "failed") f.push(`c:fails-out — the research task ended ${first.status}`);
         if (dependent.status !== "cancelled") f.push(`c:dependent-cancelled — the dependent ended ${dependent.status}`);
         const writerSession = R.run?.sessionId ?? "";
         const notices = lines(store, writerSession).filter((m) => textOf(m).includes(`(${first.id})`));
@@ -422,7 +422,7 @@ async function walk(failures: string[], tell: Tell, report: string[]): Promise<v
           f.push(`c:one-failure-notice — ${notices.length} notice(s) of the failure, naming the dependent: ${notices[0] === undefined ? "-" : textOf(notices[0]).includes(dependent.id)}; ${depNotices.length} of the dependent: ${show(notices.map(textOf), 300)}`);
         }
         // Writer's task must end: one still open when the walk stops was never told how its research ended.
-        if (!["completed", "errored", "cancelled"].includes(R.status)) f.push(`c:writer-ends — writer's task is still ${R.status} when the walk stops`);
+        if (!["done", "failed", "cancelled"].includes(R.status)) f.push(`c:writer-ends — writer's task is still ${R.status} when the walk stops`);
         else if (linesBy(store, c.conv, CAST.writer).length !== 1) f.push(`c:once — writer's task ${R.status}; ${linesBy(store, c.conv, CAST.writer).length} line(s) in Alice's conversation`);
         report.push(`c attempt ${attempt}: research ${first.status}, dependent ${dependent.status}, writer's task ${R.status}; notice ${show(notices.map(textOf), 240)}`);
       } finally {

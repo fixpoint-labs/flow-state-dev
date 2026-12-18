@@ -12,7 +12,7 @@ vi.mock("../src/inbox/holds", async (importOriginal) => {
     ...real,
     // The broken helper: any row's holds are open, whatever its status.
     openUserHolds: (row: Parameters<typeof real.openUserHolds>[0], ...rest: unknown[]) =>
-      (real.openUserHolds as (...args: unknown[]) => unknown)({ ...row, status: "in_progress" }, ...rest),
+      (real.openUserHolds as (...args: unknown[]) => unknown)({ ...row, status: "running" }, ...rest),
   };
 });
 

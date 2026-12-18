@@ -6,6 +6,7 @@
 import { handler, router, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import {
+  attemptOpen,
   renderSteers,
   runningTaskOf,
   takeRunningSteers,
@@ -95,7 +96,7 @@ const steerSessionTask = handler({
     const row = open.ledger.get(open.row.id);
     // In this session already: the turn runs on this flow. A line that answered
     // the task's last open question owes it its turn too (FIX-2133).
-    if (row?.keptOpenBy === "steer" || row?.turnOwed === true) await startOwedSteerTurn(ctx, row);
+    if (row?.turnOwed === true) await startOwedSteerTurn(ctx, row);
     return { steered: open.row.id };
   }
 });
@@ -208,8 +209,8 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
       await afterTaskCheck(ctx, async () => {
         const ledger = await ledgerFromBirthState(ctx);
         const sessionId = ctx.session.identity.id;
-        const row = ledger?.list({ status: "in_progress" }).find((task) => task.run?.sessionId === sessionId);
-        if (row?.keptOpenBy === "steer" || row?.turnOwed === true) return;
+        const row = ledger?.list({ status: ["queued", "running", "waiting"] }).find((task) => task.run?.sessionId === sessionId && attemptOpen(task));
+        if (row?.turnOwed === true) return;
         const wakes = requestHostOf(ctx)?.wakes;
         const read = await wakes?.read(STEER_TURN_ENTRY);
         if (wakes !== undefined && read !== undefined) await wakes.settle(STEER_TURN_ENTRY, read, null);

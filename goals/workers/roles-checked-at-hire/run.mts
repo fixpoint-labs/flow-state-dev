@@ -271,7 +271,7 @@ await runGoal(async (failures, tell) => {
         (value) => value.state as Task
       );
       const row = tell.over("b · the stored tasks", rows).find((r) => r.goal === goal);
-      if (row?.status !== "completed") failures.push(`b:completed · the task is ${row?.status ?? "not stored"}, not completed`);
+      if (row?.status !== "done") failures.push(`b:completed · the task is ${row?.status ?? "not stored"}, not completed`);
       else filedEnded = true;
     } finally {
       await state.dispose?.();

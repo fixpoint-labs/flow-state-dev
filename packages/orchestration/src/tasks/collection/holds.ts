@@ -8,7 +8,7 @@
 import { generateId } from "../generate-id";
 import type { Task } from "../schema/task";
 import { isTerminalStatus } from "../schema/task-status";
-import { MAX_QUESTION_PROMPT, type ExternalWait, type QuestionInit, type OwnHold, type SuspensionHold, type TaskHold } from "../schema/hold";
+import { MAX_QUESTION_PROMPT, type BoardHold, type BoardHoldKind, type ExternalWait, type QuestionInit, type OwnHold, type SuspensionHold, type TaskHold } from "../schema/hold";
 import { MAX_STEERS, type TaskSteer } from "../schema/steer";
 import type { TaskWriteDeclineReason } from "./types";
 
@@ -34,6 +34,79 @@ export function isExternalHold(hold: { readonly source: { readonly kind: string 
 /** Whether `hold` mirrors a task run's stop. */
 export function isSuspensionHold(hold: TaskHold): hold is SuspensionHold {
   return hold.source.kind === "suspension";
+}
+
+/** Whether `hold` is one the board keeps for itself: a filer's release, open children, or a parked request. */
+export function isBoardHold(hold: { readonly source: { readonly kind: string } }): hold is BoardHold {
+  return hold.source.kind === "board";
+}
+
+/** What each board hold says it waits on, as a reader shows it. */
+const BOARD_HOLD_PROMPTS: Readonly<Record<BoardHoldKind, string>> = {
+  release: "Waits for its filer to release it.",
+  children: "Waits on work it filed.",
+  suspended: "Waits on its own request, parked on a stop.",
+};
+
+/** A board hold of `kind`, opened at `at`. Its id names its kind: a row has at most one of each. */
+export function newBoardHold(kind: BoardHoldKind, at: number, requestId?: string): BoardHold {
+  return {
+    id: `board:${kind}`,
+    actor: "system",
+    openedAt: at,
+    source: { kind: "board", ...(requestId === undefined ? {} : { requestId }) },
+    ask: { kind, prompt: BOARD_HOLD_PROMPTS[kind] },
+  };
+}
+
+/** The row's board hold of `kind`, if it has one. */
+export function boardHoldOf(row: Pick<Task, "holds">, kind: BoardHoldKind): BoardHold | undefined {
+  return row.holds?.find((hold): hold is BoardHold => isBoardHold(hold) && hold.ask.kind === kind);
+}
+
+/** `holds` with a board hold of `kind` added, kept when one is already there. */
+export function withBoardHold(holds: Task["holds"], kind: BoardHoldKind, at: number, requestId?: string): NonNullable<Task["holds"]> {
+  const kept = holds ?? [];
+  return kept.some((hold) => isBoardHold(hold) && hold.ask.kind === kind) ? kept : [...kept, newBoardHold(kind, at, requestId)];
+}
+
+/** `holds` with the board holds of `kinds` taken off; `undefined` when nothing is left. */
+export function withoutBoardHolds(holds: Task["holds"], kinds: readonly BoardHoldKind[]): Task["holds"] {
+  const rest = (holds ?? []).filter((hold) => !isBoardHold(hold) || !kinds.includes(hold.ask.kind));
+  return rest.length === 0 ? undefined : rest;
+}
+
+/**
+ * Whether `hold` belongs to a started attempt: a run's stop, a midway question, an external wait,
+ * open children, a parked request. A filer's release and a filing's questions come before any
+ * start.
+ */
+function heldByAttempt(hold: TaskHold): boolean {
+  if (isBoardHold(hold)) return hold.ask.kind !== "release";
+  if (isOwnHold(hold)) return hold.midway === true || hold.ask.kind === "external";
+  return true;
+}
+
+/**
+ * Whether `row`'s attempt is still open: it runs, it waits between turns (an open hold of its
+ * attempt), or it is queued for a turn its attempt owes. A row queued or waiting before its start,
+ * and an ended row, hold no attempt. The claim fence's reading of the status.
+ */
+export function attemptOpen(row: Pick<Task, "status" | "holds" | "steers" | "turnOwed">): boolean {
+  if (row.status === "running") return true;
+  if (row.status === "queued") return row.turnOwed === true;
+  if (row.status === "waiting") return openHolds(row).some(heldByAttempt);
+  return false;
+}
+
+/**
+ * What a waiting row becomes once a write closed its last open hold: `queued`, owing a turn on its
+ * attempt when that attempt had started (no turn is parked to resume). Nothing while a hold stays
+ * open, or on a row that wasn't waiting.
+ */
+export function afterLastHold(before: Task, next: Pick<Task, "status" | "holds" | "steers">): Partial<Task> {
+  if (before.status !== "waiting" || next.status !== "waiting" || hasOpenHold(next)) return {};
+  return attemptOpen(before) ? { status: "queued", turnOwed: true } : { status: "queued" };
 }
 
 /** The steer that answers own question `questionId` on `row`, if one does. */
@@ -225,13 +298,12 @@ export type HoldChange =
 export type HoldWriteResult = { readonly patch: Partial<Task> } | "unchanged" | { readonly decline: TaskWriteDeclineReason };
 
 /**
- * The patch after a write closing own questions on `next`: a running row with none left open is
- * owed one more turn on its same attempt. A pending row needs nothing.
+ * The patch after a write closing own questions on `next`: a waiting row with no hold left open
+ * is queued, owed one more turn on its same attempt when that attempt had started.
  */
 function released(before: Task, next: Pick<Task, "status" | "holds" | "steers">): Partial<Task> {
-  const wasHeld = openOwnHolds(before).length > 0;
-  if (!wasHeld || openOwnHolds(next).length > 0 || before.status !== "in_progress") return {};
-  return { turnOwed: true };
+  if (openOwnHolds(before).length === 0) return {};
+  return afterLastHold(before, next);
 }
 
 /**
@@ -262,12 +334,15 @@ export function holdWrite(task: Task, change: HoldChange): HoldWriteResult {
       if (openHolds(task).some(isSuspensionHold)) return { decline: "open-question" };
       if (steerPlacesTaken(task) + change.holds.length > MAX_STEERS) return { decline: "steer-limit" };
       const holds = [...(task.holds ?? []), ...change.holds];
-      const opened = { holds, leaseUntil: undefined, askedInTurn: task.turn ?? 0 };
+      // The turn's lease drops: the row waits on what it asked.
+      const opened = { holds, leaseUntil: undefined, askedInTurn: task.turn ?? 0, status: "waiting" as const };
       const wait = change.holds.length === 1 && isExternalHold(change.holds[0]!) ? change.holds[0]! : undefined;
-      const waiting = wait === undefined ? undefined : (task.steers ?? []).find((steer) => steer.takenBy !== task.attempts && steer.answers === undefined);
-      if (wait === undefined || waiting === undefined || task.status !== "in_progress") return { patch: opened };
-      const steers = (task.steers ?? []).map((steer) => (steer.id === waiting.id ? { ...steer, answers: wait.id } : steer));
-      return { patch: { ...opened, steers, turnOwed: true } };
+      const untaken = wait === undefined ? undefined : (task.steers ?? []).find((steer) => steer.takenBy !== task.attempts && steer.answers === undefined);
+      if (wait === undefined || untaken === undefined || task.status !== "running") return { patch: opened };
+      // The line answers the wait it landed before: the turn it is owed is queued at once.
+      const steers = (task.steers ?? []).map((steer) => (steer.id === untaken.id ? { ...steer, answers: wait.id } : steer));
+      const next = { ...task, ...opened, steers };
+      return { patch: { ...opened, steers, ...(hasOpenHold(next) ? {} : { status: "queued" as const, turnOwed: true as const }) } };
     }
     case "answer": {
       const { answer } = change;
@@ -342,7 +417,7 @@ export function keptOnEnding(prev: Task, next: Task): Partial<Task> | undefined 
  * record of what was asked; a closed one is closed by its answer or the row's end.
  */
 export function droppedMirror(row: Task): Partial<Task> | undefined {
-  if (suspensionHoldOf(row) === undefined || row.status === "in_progress" || row.resumeOwed === true) return undefined;
+  if (suspensionHoldOf(row) === undefined || row.status === "running" || row.status === "waiting" || row.resumeOwed === true) return undefined;
   return { holds: withoutMirror(row.holds) };
 }
 
@@ -359,11 +434,11 @@ export function nextHoldDue(row: Pick<Task, "status" | "holds" | "steers">): num
 }
 
 /**
- * Whether `row` owes a turn on its same attempt that the claim takes: running, with no lease and
- * no open question, and marked `turnOwed` (by its last own question's release, or a steer no
- * request took). The mark, not `keptOpenBy: "steer"`, which a parked later request also leaves.
+ * Whether `row` owes a turn on its same attempt that the claim takes: queued, with no lease and
+ * no open hold, and marked `turnOwed` (by its last own hold's release, or a steer no request
+ * took).
  */
 export function owesTurn(row: Pick<Task, "status" | "holds" | "steers" | "leaseUntil" | "turnOwed">): boolean {
-  if (row.status !== "in_progress" || row.leaseUntil != null || hasOpenHold(row)) return false;
+  if (row.status !== "queued" || row.leaseUntil != null || hasOpenHold(row)) return false;
   return row.turnOwed === true;
 }

@@ -112,14 +112,14 @@ export async function cancelIfParentEnded(
   const above = boardSessionFromBirthState(ctx);
   if (above === undefined) return false;
   const parent = (await ledgerAt(ctx, above))?.get(taskId);
-  if (parent === undefined || (parent.status !== "errored" && parent.status !== "cancelled")) return false;
+  if (parent === undefined || (parent.status !== "failed" && parent.status !== "cancelled")) return false;
   const outcome = await board.cancel(pieceId, cancelReason(parent));
   return outcome.outcome === "recorded";
 }
 
 /** Why a cascade cancelled a piece, in the piece's row. */
 function cancelReason(row: Task): string {
-  const how = row.status === "pending" ? "is running again" : row.status === "cancelled" ? "was cancelled" : "failed";
+  const how = row.status === "queued" ? "is running again" : row.status === "cancelled" ? "was cancelled" : "failed";
   return `Its parent task "${row.id}" ${how}, so the work it filed was cancelled.`;
 }
 

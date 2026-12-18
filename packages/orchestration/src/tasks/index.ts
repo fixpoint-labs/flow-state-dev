@@ -127,7 +127,7 @@ export type {
   TaskWriteDeclineReason,
   TaskWaitSlot,
   TaskProgress,
-  TaskKeptOpenBy,
+  TaskTurnPark,
   TaskCancelSource,
   CancelOptions,
 } from "./collection/types";

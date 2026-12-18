@@ -52,7 +52,7 @@ describe("a message a policy routes", () => {
 
     const [task] = await aliceTasks(host, id);
     expect(task).toMatchObject({
-      status: "completed",
+      status: "done",
       assignee: "eng.coder",
       session: "ongoing",
       resultTo: "conversation",
@@ -73,8 +73,8 @@ describe("a message a policy routes", () => {
     expect(two!.sessionId).toBe(one!.sessionId);
     const rows = await host.routedRows("alice");
     expect(rows.map((row) => [row.status, row.run.sessionId])).toEqual([
-      ["completed", one!.sessionId],
-      ["completed", one!.sessionId]
+      ["done", one!.sessionId],
+      ["done", one!.sessionId]
     ]);
     const session = await host.sessionState(one!.sessionId);
     expect(session[WORKER_ID_STATE_KEY]).toBe("eng.coder");
@@ -103,8 +103,8 @@ describe("a second message to a busy delegate", () => {
     await until(async () => (await host.routedRows("alice")).length === 2, "both messages were filed");
     const waiting = await aliceTasks(host, id);
     expect(waiting.map((task) => [task.goal.split(" ")[0], task.status])).toEqual([
-      ["first", "in_progress"],
-      ["second", "pending"]
+      ["first", "running"],
+      ["second", "queued"]
     ]);
     expect(host.heard.some((h) => h.message.includes("second"))).toBe(false);
 
@@ -131,7 +131,7 @@ describe("a second message to a busy delegate", () => {
     await new Promise((resolve) => setTimeout(resolve, SLOW_MS + 200));
     await host.settled();
     expect(host.heard.map((h) => h.message.split(": ")[1]!.split(" ")[0])).toEqual(["first"]);
-    expect((await host.routedRows("alice")).map((row) => row.status)).toEqual(["completed", "cancelled"]);
+    expect((await host.routedRows("alice")).map((row) => row.status)).toEqual(["done", "cancelled"]);
     expect((await lines(host, id)).map((m: any) => m.text.split(": ")[2]!.split(" ")[0])).toEqual(["first"]);
   });
 });
@@ -147,7 +147,7 @@ describe("Alice's cancel of a routed task while its delegate works", () => {
     let coder: any;
     await until(async () => {
       coder = (await host.routedRows("alice")).find((row) => row.assignee === "eng.coder");
-      return coder?.status === "in_progress" && host.heard.some((h) => h.worker === "eng.coder");
+      return coder?.status === "running" && host.heard.some((h) => h.worker === "eng.coder");
     }, "eng.coder is working its task");
     const write = async (input: Record<string, unknown>) => {
       const result = await host.act("alice", id, "updateTask_tasks", { id: coder.id, ...input });
@@ -197,7 +197,7 @@ describe("the judgment turn's filing on a turn routing a message", () => {
     ]);
     const [task] = await aliceTasks(host, id);
     // maxAttempts left out reads 1, never the board's default.
-    expect(task).toMatchObject({ status: "completed", session: "ongoing", resultTo: "conversation", maxAttempts: 1 });
+    expect(task).toMatchObject({ status: "done", session: "ongoing", resultTo: "conversation", maxAttempts: 1 });
     expect((await lines(host, id)).filter((m: any) => m.agentName === "eng.em")).toHaveLength(1);
   });
 
@@ -299,7 +299,7 @@ describe("a routed task that fails out", () => {
     await host.settled();
 
     const [task] = await aliceTasks(host, id);
-    expect(task).toMatchObject({ status: "errored", resultTo: "conversation", attempts: 1 });
+    expect(task).toMatchObject({ status: "failed", resultTo: "conversation", attempts: 1 });
     // One line under the delegate's name, naming the task and its error.
     const failed = (await lines(host, id)).filter((m: any) => m.agentName === "eng.em");
     expect(failed).toEqual([{ agentName: "eng.em", text: expect.stringContaining(`(${task.id}) failed for good with eng.em: eng.em could not answer`) }]);
@@ -325,7 +325,7 @@ describe("a routed task that fails out", () => {
     await post(host, id, "Draft it [fail:eng.em]");
     await host.settled();
     const [task] = await aliceTasks(host, id);
-    expect(task).toMatchObject({ status: "errored", resultTo: "conversation" });
+    expect(task).toMatchObject({ status: "failed", resultTo: "conversation" });
     expect((await lines(host, id)).filter((m: any) => m.agentName === "eng.em")).toEqual([
       { agentName: "eng.em", text: expect.stringContaining(`(${task.id}) failed for good with eng.em`) }
     ]);
@@ -345,7 +345,7 @@ describe("a routed task that fails out", () => {
     let row: any;
     await until(async () => {
       row = (await host.routedRows("alice")).find((r) => r.assignee === "eng.em");
-      return row?.status === "in_progress" && host.heard.some((h) => h.worker === "eng.em");
+      return row?.status === "running" && host.heard.some((h) => h.worker === "eng.em");
     }, "eng.em is working its task");
     const calls = judgment.calls.length;
     const cancelled = await host.act("alice", id, "updateTask_tasks", { id: row.id, status: "cancelled" });
@@ -364,7 +364,7 @@ describe("a routed task that fails out", () => {
     await post(host, id, "first [route:eng.coder] [fail:eng.coder]");
     await host.settled();
     const [task] = await aliceTasks(host, id);
-    expect(task).toMatchObject({ status: "errored", assignee: "eng.coder" });
+    expect(task).toMatchObject({ status: "failed", assignee: "eng.coder" });
     // Alice sees who couldn't answer and why, never the task's id or her own message back.
     expect(await lines(host, id)).toEqual([{ agentName: "eng.coder", text: "eng.coder couldn't answer: eng.coder could not answer" }]);
     expect(judgment.calls).toHaveLength(0);
@@ -393,7 +393,7 @@ describe("a routed task that fails out", () => {
     let row: any;
     await until(async () => {
       row = (await host.routedRows("alice")).find((r) => r.assignee === "eng.coder");
-      return row?.status === "in_progress" && host.heard.some((h) => h.worker === "eng.coder");
+      return row?.status === "running" && host.heard.some((h) => h.worker === "eng.coder");
     }, "eng.coder is working its task");
     const cancelled = await host.act("alice", id, "updateTask_tasks", { id: row.id, status: "cancelled" });
     expect(cancelled.output).toEqual({ ok: true });

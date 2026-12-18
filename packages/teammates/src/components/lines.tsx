@@ -409,8 +409,8 @@ function placeholderOf(item: DataItem, value: Partial<FiledTaskValue>): CodingBo
   let task = placeholders.get(item);
   if (task === undefined) {
     const title = value.title ?? "";
-    // Pending with nothing open: the view says `queued` for such a row.
-    task = { id: value.taskId ?? "", goal: title, title, assignee: value.assignee ?? "", status: "pending", state: "queued", attempts: 0, asks: [], harness: null, modelRefused: null, review: null, landed: null, error: null, pullRequests: [], runFlow: null, detail: null, report: null };
+    // Queued, with nothing open on it.
+    task = { id: value.taskId ?? "", goal: title, title, assignee: value.assignee ?? "", status: "queued", attempts: 0, asks: [], harness: null, modelRefused: null, review: null, landed: null, error: null, pullRequests: [], runFlow: null, detail: null, report: null };
     placeholders.set(item, task);
   }
   return task;

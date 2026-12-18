@@ -368,7 +368,7 @@ describe("a message sent from a task's turn", () => {
       // Only the task itself is a row: the message made none.
       const rows = await h.rows("alice");
       expect(rows.map((row) => row.assignee)).toEqual(["otto"]);
-      expect(rows[0]!.status).toBe("completed");
+      expect(rows[0]!.status).toBe("done");
 
       // A message to a worker by name goes on the pair's board, and so does its answer (FIX-3318).
       const log = await logRows(h, "alice");
@@ -401,7 +401,7 @@ describe("a message sent from a task's turn", () => {
       const chief = await h.conversation("alice", "chief");
       await h.act("alice", chief, "createTask_tasks", { goal: "Ask helper-a for its favourite colour", assignee: "otto" });
       await h.settled();
-      expect((await h.rows("alice"))[0]!.status).toBe("completed");
+      expect((await h.rows("alice"))[0]!.status).toBe("done");
       const taskSession = (await logRows(h, "alice")).find((row) => row.from === "otto")!.fromSession;
       const before = (await h.session(taskSession)).state;
 
@@ -663,7 +663,7 @@ describe("the hop count through a delegation", () => {
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       const tasks = await h.rows("alice");
-      expect(tasks.map((row) => [row.assignee, row.session, row.status])).toEqual([["helper-b", "ongoing", "completed"]]);
+      expect(tasks.map((row) => [row.assignee, row.session, row.status])).toEqual([["helper-b", "ongoing", "done"]]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@2", "otto>helper-a@1"]);
       // One exchange: the task's message is in the chain its filing turn was in.
@@ -683,7 +683,7 @@ describe("the hop count through a delegation", () => {
       await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.assignee, row.status])).toEqual([["helper-b", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.assignee, row.status])).toEqual([["helper-b", "done"]]);
       expect((await logRows(h, "alice")).map((row) => `${row.from}>${row.to}@${row.hop}`)).toEqual(["otto>helper-a@1"]);
       const refusals = (await allToolOutputs(h)).filter((output) => /budget: this would be message 2\b/.test(JSON.stringify(output)));
       expect(refusals).toHaveLength(1);
@@ -706,7 +706,7 @@ describe("the hop count through a delegation", () => {
       await h.settled();
       await fileUnassigned(h, { session: "ongoing", metadata: forged });
       const [held] = await h.rows("alice");
-      expect(held!.status).toBe("pending");
+      expect(held!.status).toBe("queued");
       expect(held!.metadata?.[FILED_HOP]).toMatchObject({ hop: 1 });
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
       const patched = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, metadata: forged }, "agent");
@@ -732,7 +732,7 @@ describe("the hop count through a delegation", () => {
       const front = await h.conversation("alice", "front");
       await h.post("alice", front, "respond", { message: "Ask helper-a about the colour" });
       await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.assignee, row.id.startsWith("routed:"), row.status])).toEqual([["otto", true, "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.assignee, row.id.startsWith("routed:"), row.status])).toEqual([["otto", true, "done"]]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`)).toEqual(["otto>helper-a@1"]);
       expect(rows[0]!.chain, "the chain the user's line started in front's conversation").toBe((await h.session(front)).state.workforceMessageChain);
@@ -764,7 +764,7 @@ describe("the hop count through a delegation", () => {
       await h.settled();
       await fileUnassigned(h, setting);
       const [held] = await h.rows("alice");
-      expect([held!.status, held!.assignee]).toEqual(["pending", undefined]);
+      expect([held!.status, held!.assignee]).toEqual(["queued", undefined]);
       expect(held!.metadata?.[FILED_HOP]).toMatchObject({ hop: 1 });
 
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
@@ -774,7 +774,7 @@ describe("the hop count through a delegation", () => {
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
 
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@1", "otto>helper-a@1"]);
       const first = rows.find((row) => row.from === "otto")!;
@@ -810,7 +810,7 @@ describe("the hop count through a delegation", () => {
       await h.settled();
       await fileUnassigned(h, setting);
       const [held] = await h.rows("alice");
-      expect([held!.status, held!.assignee]).toEqual(["pending", undefined]);
+      expect([held!.status, held!.assignee]).toEqual(["queued", undefined]);
       const filedIn = (held!.metadata?.[FILED_HOP] as { chain: string }).chain;
 
       // A new line to otto starts chain W there; otto's message moves helper-a's session to W.
@@ -822,7 +822,7 @@ describe("the hop count through a delegation", () => {
       const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, assignee: "helper-b" }, "agent");
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       const fromTask = (await logRows(h, "alice")).find((row) => row.from === "helper-b")!;
       expect([fromTask.hop, fromTask.chain === filedIn]).toEqual([2, true]);
     } finally {
@@ -844,13 +844,13 @@ describe("the hop count through a delegation", () => {
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       const [held] = await h.rows("alice");
-      expect(held!.status).toBe("held");
+      expect(held!.status).toBe("waiting");
 
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
-      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, status: "pending" }, "agent");
+      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, status: "queued" }, "agent");
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@1", "otto>helper-a@1"]);
       const first = rows.find((row) => row.from === "otto")!;
@@ -884,16 +884,16 @@ describe("the hop count through a delegation", () => {
       expect(filed!.metadata?.[FILED_HOP]).toMatchObject({ hop: 1 });
 
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
-      const held = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, status: "held" }, "agent");
+      const held = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, status: "waiting" }, "agent");
       expect(held.error, messageOf(held.error)).toBeUndefined();
-      expect((await h.rows("alice"))[0]!.status).toBe("held");
+      expect((await h.rows("alice"))[0]!.status).toBe("waiting");
       const assigned = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, assignee: "helper-b" }, "agent");
       expect(assigned.error, messageOf(assigned.error)).toBeUndefined();
-      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, status: "pending" }, "agent");
+      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, status: "queued" }, "agent");
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
 
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@1", "otto>helper-a@1"]);
       const first = rows.find((row) => row.from === "otto")!;
@@ -913,7 +913,7 @@ describe("the hop count through a delegation", () => {
       await h.settled();
       // The held row, as one stored before rows recorded their filing's count.
       const [held] = await h.rows("alice");
-      expect(held!.status).toBe("held");
+      expect(held!.status).toBe("waiting");
       expect(held!.metadata, "the filing recorded its count").toHaveProperty(FILED_HOP);
       const { partition, ...stored } = held!;
       const { [FILED_HOP]: _dropped, ...legacy } = stored.metadata ?? {};
@@ -921,10 +921,10 @@ describe("the hop count through a delegation", () => {
       expect((await h.rows("alice"))[0]!.metadata).not.toHaveProperty(FILED_HOP);
 
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
-      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, status: "pending" }, "agent");
+      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, status: "queued" }, "agent");
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       // No record on the row: the task runs at its session's count, and the
       // delegate's ongoing session was born with its filer's (FIX-2238).
       expect((await logRows(h, "alice")).map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@2", "otto>helper-a@1"]);

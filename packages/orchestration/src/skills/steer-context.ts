@@ -119,7 +119,7 @@ export async function runningTaskOf(
   const requestId = ctx.request.identity.id;
   if (sessionId === undefined) return undefined;
   const row = ledger
-    .list({ status: "in_progress" })
+    .list({ status: "running" })
     .find((task) => task.run?.sessionId === sessionId && task.run.requestId === requestId && task.run.attempt === task.attempts);
   return row === undefined ? undefined : { claim: ticketForClaim(ledger.collectionId, row, ledger.session), ledger, row };
 }
@@ -140,7 +140,7 @@ export async function takeRunningSteers(
   show?: Pick<BlockContext, "emit" | "_emitMessageAwaited">
 ): Promise<ShownSteer[]> {
   const { ledger, claim, row } = running;
-  if (ledger.takeSteers === undefined || row.status !== "in_progress") return [];
+  if (ledger.takeSteers === undefined || row.status !== "running") return [];
   // Nothing new as stored (a steer is another request's write, so the row
   // this request first read can't say): a read, no write. A steer that lands
   // after it is taken before the next model call, or by the gate's check.

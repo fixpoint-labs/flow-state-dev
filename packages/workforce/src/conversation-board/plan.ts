@@ -39,7 +39,7 @@
  *
  * A failed attempt's open steps stay open and the next attempt adopts them.
  * The task-ending cascade doesn't reach them: a request that
- * crashes mid-step records no ending, so its step stays `in_progress` until
+ * crashes mid-step records no ending, so its step stays `running` until
  * its lease runs out. Ending or adopting that step is a follow-up.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
@@ -197,7 +197,7 @@ export async function clearPlanWaiting(ctx: BlockContext): Promise<void> {
 // FIX-2080.
 /** A step the drain would work now: open. A step is never held: its filing refuses `held`, and so does a hold. */
 function isWorkable(row: Task): boolean {
-  return row.status === "pending" || row.status === "in_progress";
+  return row.status === "queued" || row.status === "running" || row.status === "waiting";
 }
 
 /** The longest output or error a step's ending shows the answering turn, in characters of its JSON. */
@@ -227,8 +227,8 @@ function stepMessage(task: TaskWorkerInput): string {
 function answerMessage(steps: readonly Task[]): string {
   const endings = steps.map((row, index) => {
     const label = `${index + 1}. "${taskTitle(row)}" (${row.id})`;
-    if (row.status === "completed") return `${label} completed: ${shown(row.output ?? null)}`;
-    if (row.status === "errored") return `${label} failed: ${row.error ?? "no error was recorded"}`;
+    if (row.status === "done") return `${label} completed: ${shown(row.output ?? null)}`;
+    if (row.status === "failed") return `${label} failed: ${row.error ?? "no error was recorded"}`;
     return `${label} ${row.status}${row.error !== undefined ? `: ${row.error}` : ""}`;
   });
   return [

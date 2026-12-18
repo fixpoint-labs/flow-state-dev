@@ -375,7 +375,7 @@ await runGoal(async (failures) => {
     const retriedRow = rows.get(retried.taskId);
     const first = proofOf(retried.taskId, 1);
     const second = proofOf(retried.taskId, 2);
-    if (retriedRow?.status !== "completed" || retriedRow.attempts !== 2 || first === undefined || second === undefined) {
+    if (retriedRow?.status !== "done" || retriedRow.attempts !== 2 || first === undefined || second === undefined) {
       failures.push(`retry: ${retried.taskId} did not complete on its second run (status ${retriedRow?.status}, attempts ${retriedRow?.attempts})`);
     } else {
       if (retriedRow.run?.requestId === first.requestId) failures.push(`retry: ${retried.taskId} still names its failed first run ${first.requestId}`);
@@ -384,7 +384,7 @@ await runGoal(async (failures) => {
     }
     const failingRow = rows.get(failing.taskId);
     const lastFailed = proofOf(failing.taskId, failingRow?.attempts);
-    if (failingRow?.status !== "errored" || lastFailed === undefined) {
+    if (failingRow?.status !== "failed" || lastFailed === undefined) {
       failures.push(`retry: ${failing.taskId} did not end errored after its runs (status ${failingRow?.status})`);
     } else if (failingRow.run?.requestId !== lastFailed.requestId) {
       failures.push(`retry: ${failing.taskId} ended errored naming ${failingRow.run?.requestId}, not the run that last failed ${lastFailed.requestId}`);

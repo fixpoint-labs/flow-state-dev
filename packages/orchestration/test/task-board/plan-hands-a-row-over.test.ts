@@ -186,9 +186,9 @@ describe("a plan board's row filed session: \"new\" (FIX-2082 D2)", () => {
     // Parked on the handed-over row, which still runs: the drain went no further.
     expect(await until(async () => (await statusOf(run.requestId!)) === "suspended")).toBe(true);
     expect((await rowsNow()).map((row) => [row.id, row.status])).toEqual([
-      ["outline", "completed"],
-      ["fact-check", "in_progress"],
-      ["publish", "pending"]
+      ["outline", "done"],
+      ["fact-check", "running"],
+      ["publish", "queued"]
     ]);
 
     open();
@@ -196,11 +196,11 @@ describe("a plan board's row filed session: \"new\" (FIX-2082 D2)", () => {
     const [outline, factCheck, publish] = await rowsNow();
     expect(outline!.output).toContain(`in ${SESSION}`);
     // The handed-over row ran in a session of its own.
-    expect(factCheck).toMatchObject({ status: "completed" });
+    expect(factCheck).toMatchObject({ status: "done" });
     const own = /in (\S+)$/.exec(factCheck!.output!)![1]!;
     expect(own).not.toBe(SESSION);
     // The next row ran inline, after it, with its output: a value only it produced.
-    expect(publish).toMatchObject({ status: "completed" });
+    expect(publish).toMatchObject({ status: "done" });
     expect(publish!.output).toContain(`in ${SESSION}`);
     expect(publish!.output).toContain(own);
     // Its ending resumed the drain, which owes nothing more.
@@ -218,8 +218,8 @@ describe("a plan board's row filed session: \"new\" (FIX-2082 D2)", () => {
     await new Promise((resolve) => setTimeout(resolve, 2_600));
     expect(await until(async () => (await statusOf(run.requestId!)) === "suspended")).toBe(true);
     const during = await rowsNow();
-    expect(during.find((row) => row.id === "fact-check")).toMatchObject({ status: "in_progress" });
-    expect(during.find((row) => row.id === "publish")).toMatchObject({ status: "pending" });
+    expect(during.find((row) => row.id === "fact-check")).toMatchObject({ status: "running" });
+    expect(during.find((row) => row.id === "publish")).toMatchObject({ status: "queued" });
     // It parked once, then again at each deadline it passed.
     expect(await parks(run.requestId!)).toBeGreaterThanOrEqual(3);
 
@@ -240,13 +240,13 @@ describe("a plan board's row filed session: \"new\" (FIX-2082 D2)", () => {
     // The drain waited again at each deadline, and went no further.
     expect(await until(async () => (await statusOf(run.requestId!)) === "suspended")).toBe(true);
     expect(await parks(run.requestId!)).toBeGreaterThanOrEqual(3);
-    expect((await rowsNow()).find((row) => row.id === "publish")).toMatchObject({ status: "pending" });
+    expect((await rowsNow()).find((row) => row.id === "publish")).toMatchObject({ status: "queued" });
 
     open();
     // The row ends, the drain hears it, the next row runs, and the request ends.
     expect(await until(async () => (await statusOf(run.requestId!)) === "completed")).toBe(true);
     const publish = (await rowsNow()).find((row) => row.id === "publish")!;
-    expect(publish).toMatchObject({ status: "completed" });
+    expect(publish).toMatchObject({ status: "done" });
     expect(publish.output).toContain("Fact-check in");
   }, 20_000);
 });

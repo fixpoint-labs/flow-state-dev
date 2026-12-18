@@ -69,7 +69,7 @@ export interface ResourceBackingSpec extends CommonOptions {
   /** The parameterized resource collection ref. Pattern: `someTopic/{id}`. */
   collection: ResourceCollectionRef<JsonObject>;
   /**
-   * Refuse `setAssignee` on an `in_progress` task. Set by a task board with dispatcher assignees,
+   * Refuse `setAssignee` on a `running` task. Set by a task board with dispatcher assignees,
    * whose child's routing key is derived from the assignee.
    */
   immutableAssignee?: boolean;

@@ -254,9 +254,9 @@ const reportBackgroundWork = handler({
     // this every later turn re-reports every finished job and the reply grows
     // with the whole session's history. A row is marked below after being
     // reported once.
-    const finished = handles.filter((row) => row.status === "completed" && !alreadyReported.has(row.id));
+    const finished = handles.filter((row) => row.status === "done" && !alreadyReported.has(row.id));
     const running = handles.filter(
-      (row) => row.status === "pending" || row.status === "in_progress",
+      (row) => row.status === "queued" || row.status === "running" || row.status === "waiting",
     );
     // A row that never reached a child session — the spawn was refused, or the
     // worker threw. Reported by name: saying "filed as background work" over
@@ -264,7 +264,7 @@ const reportBackgroundWork = handler({
     // must not do.
     const broken = handles.filter(
       (row) =>
-        (row.status === "errored" || row.status === "cancelled") && !alreadyReported.has(row.id),
+        (row.status === "failed" || row.status === "cancelled") && !alreadyReported.has(row.id),
     );
 
     // This turn's own row. Matched on goal and taken newest-first, because
@@ -272,13 +272,13 @@ const reportBackgroundWork = handler({
     const filed = handles
       .filter((task) => task.goal === input.message)
       .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
-    // A spawn refused at dispatch settles the row `errored` inside THIS turn.
+    // A spawn refused at dispatch settles the row `failed` inside THIS turn.
     // Leading with "it runs in its own child session" over a row that never
     // reached one, and then appending "did not run" below, hands the user two
     // contradictory instructions in a single message.
     const filedFailed =
       filed !== undefined &&
-      (filed.status === "errored" || filed.status === "cancelled");
+      (filed.status === "failed" || filed.status === "cancelled");
 
     const label = labelFor(routingTopicFor(input.message));
     const parts = [

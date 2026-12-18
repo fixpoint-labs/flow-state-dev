@@ -113,7 +113,7 @@ describe("the board's task-list view · a board notice", () => {
   it("answers whole for a filtered list, which a changed row may enter or leave", async () => {
     const { act, view } = await boot();
     await act("file", { id: "a" });
-    const answer = await view({ status: "pending" }, boardChange(["a"]));
+    const answer = await view({ status: "queued" }, boardChange(["a"]));
     expect(answer.partial).toBeUndefined();
   });
 

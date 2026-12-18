@@ -105,6 +105,52 @@ describe("createTask with no assignee", () => {
   });
 });
 
+describe("releasing a held task with no assignee", () => {
+  /** A held, unassigned task filed by the model, and its release through updateTask. */
+  async function heldOn(roster: AssigneeRoster | undefined, atRelease: AssigneeRoster | undefined = roster) {
+    const on = await createTaskOn(roster);
+    const filed = await on.call({ goal: "Pick someone", held: true });
+    const tools = taskToolsForTurn(async () => on.board, atRelease, { dispatches: true })(ctx);
+    const update = tools.find((t) => (t as { name?: string }).name === "updateTask") as GeneratorTool;
+    const release = (input: Record<string, unknown> = {}) =>
+      runForTest(update as never, { id: filed.taskId, status: "queued", ...input } as never, ctx) as Promise<{ ok: boolean; error?: string }>;
+    return { ...on, taskId: filed.taskId!, release };
+  }
+
+  it("goes to the roster's one worker at its release, as a filing then would", async () => {
+    // Filed while two could take it, so unassigned; by its release one is left.
+    const { release, collection, taskId } = await heldOn(rosterOf(["desk.coder", "desk.researcher"]), rosterOf(["desk.coder"]));
+    expect(collection.get(taskId)?.assignee).toBeUndefined();
+    expect((await release()).ok).toBe(true);
+    expect(collection.get(taskId)).toMatchObject({ status: "queued", assignee: "desk.coder" });
+  });
+
+  it("is refused by name, and stays waiting, when nothing would take it", async () => {
+    const { release, collection, taskId } = await heldOn(rosterOf(["desk.coder", "desk.researcher"]));
+    const out = await release();
+    expect(out.ok).toBe(false);
+    expect(out.error).toMatch(/^no_taker: /);
+    expect(out.error).toContain("desk.coder, desk.researcher");
+    // Released, it would sit queued with nothing to run it: it stays waiting on its release.
+    const row = collection.get(taskId);
+    expect(row?.status).toBe("waiting");
+    expect(row?.assignee).toBeUndefined();
+  });
+
+  it("is left unassigned on a board whose default worker claims a task naming nobody", async () => {
+    const { release, collection, taskId } = await heldOn(rosterOf(["desk.coder", "desk.researcher"], { claimsUnassigned: true }));
+    expect((await release()).ok).toBe(true);
+    expect(collection.get(taskId)).toMatchObject({ status: "queued" });
+    expect(collection.get(taskId)?.assignee).toBeUndefined();
+  });
+
+  it("goes to the worker the release names, checked as before", async () => {
+    const { release, collection, taskId } = await heldOn(rosterOf(["desk.coder", "desk.researcher"]));
+    expect((await release({ assignee: "desk.researcher" })).ok).toBe(true);
+    expect(collection.get(taskId)).toMatchObject({ status: "queued", assignee: "desk.researcher" });
+  });
+});
+
 describe("a replay of a call whose request recorded no decision about a missing assignee", () => {
   it("is refused assignee_required like a new call: an old request record is not read as a filing", async () => {
     // The request record an older build left: the call's filing id, and no

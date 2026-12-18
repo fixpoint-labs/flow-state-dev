@@ -124,8 +124,8 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
     patches: [
       {
         module: "packages/orchestration/src/tasks/collection/internal.ts",
-        from: String.raw`  if \(hasOpenHold\(task\)\) return false;\n  if \(task\.status !== "pending"`,
-        to: '  if (openOwnHolds(task).length > 1) return false;\n  if (task.status !== "pending"'
+        from: String.raw`  if \(hasOpenHold\(task\)\) return false;\n  if \(task\.status !== "queued"`,
+        to: '  if (openOwnHolds(task).length > 1) return false;\n  if (task.status !== "queued"'
       }
     ],
     legs: ["a", "b"]
@@ -528,7 +528,7 @@ async function legsABC(run: Run): Promise<void> {
   }
   const t1Items = (await inbox(run)).filter((i) => i.task?.taskId === t1).length;
   if (t1Items !== 1) run.failures.push(`a:one-item — wanted t1 listed once; it is listed ${t1Items} times`);
-  if (read?.status !== "pending" || read.attempts !== 0 || (read.holds ?? []).length !== 2) {
+  if (read?.status !== "waiting" || read.attempts !== 0 || (read.holds ?? []).length !== 2) {
     run.failures.push(`a:not-started — wanted getTask to show t1 pending on attempt 0 with two open holds; it shows ${show(read && { status: read.status, attempts: read.attempts, holds: read.holds?.length })}`);
   }
   // A drain, a claim on a dispatching board: touched twice more, past a lease.
@@ -551,7 +551,7 @@ async function legsABC(run: Run): Promise<void> {
   const second = await answer(run, t1, column!, { text: "signup_date" });
   if (second !== "ok") run.failures.push(`c:answered — the Inbox's answer to the second question was refused: ${second}`);
   run.closed.push(column!);
-  await run.h.until(async () => (await run.h.byId(t1))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t1))?.status === "done", 15_000);
   await run.h.idle();
   const turns = proofsOf(t1, "turn");
   if (turns.length !== 1 || turns[0]?.attempt !== 1) run.failures.push(`c:runs-once — wanted t1 to run once, on attempt 1; it ran ${show(turns.map((t) => t.attempt))}`);
@@ -560,7 +560,7 @@ async function legsABC(run: Run): Promise<void> {
     run.failures.push(`c:brief — wanted t1's turn to be handed both answers with their questions; it was handed ${show(brief.slice(0, 600))}`);
   }
   if ((await itemOf(run, t1)) !== undefined) run.failures.push("c:item-gone — t1's item is still listed");
-  await run.h.until(async () => (await run.h.byId(t2))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t2))?.status === "done", 15_000);
   const t2Turns = proofsOf(t2, "turn");
   const t1Done = (await run.h.byId(t1))?.completedAt ?? Number.POSITIVE_INFINITY;
   if (t2Turns.length !== 1 || t2Turns[0]!.at < t1Done) run.failures.push(`c:dependent-after — wanted t2 to run once, after t1 completed; it ran ${t2Turns.length} times`);
@@ -588,8 +588,8 @@ async function legD(run: Run, leg: "d" | "dnowake"): Promise<void> {
       return;
     }
     const held = (await run.h.byId(t4))!;
-    if (held.status !== "in_progress" || held.leaseUntil != null || held.attempts !== 1) {
-      run.failures.push(`${leg}:held — wanted t4 in progress on attempt 1 with no lease; it is ${show({ status: held.status, lease: held.leaseUntil, attempts: held.attempts })}`);
+    if (held.status !== "waiting" || held.leaseUntil != null || held.attempts !== 1) {
+      run.failures.push(`${leg}:held — wanted t4 waiting on attempt 1 with no lease; it is ${show({ status: held.status, lease: held.leaseUntil, attempts: held.attempts })}`);
     }
     // Past the lease, and a touch: no renewal kept it, no reclaim takes it back.
     if (leg === "dnowake") release();
@@ -614,7 +614,7 @@ async function legD(run: Run, leg: "d" | "dnowake"): Promise<void> {
       await run.h.until(async () => proofsOf(t4, "late").length > 0, 10_000);
       goOn();
     }
-    const done = await run.h.until(async () => (await run.h.byId(t4))?.status === "completed", 20_000);
+    const done = await run.h.until(async () => (await run.h.byId(t4))?.status === "done", 20_000);
     await run.h.idle();
     const turns = proofsOf(t4, "turn");
     if (!done || turns.length !== 2 || turns.some((t) => t.attempt !== 1)) {
@@ -679,7 +679,7 @@ async function legE(run: Run): Promise<void> {
   }
   // t9: a task run's suspendForUser approval: one open suspension hold, listed once, answered through FIX-2129's route, closed by the resume.
   const t9 = await file(run, word("t9 Ship the release [approve]"));
-  const mirrored = await run.h.until(async () => openHolds((await run.h.byId(t9)) ?? ({ status: "pending" } as Task)).some((h) => h.source.kind === "suspension"), 15_000);
+  const mirrored = await run.h.until(async () => openHolds((await run.h.byId(t9)) ?? ({ status: "queued" } as Task)).some((h) => h.source.kind === "suspension"), 15_000);
   const t9Row = await run.h.byId(t9);
   const t9Item = await itemOf(run, t9);
   if (!mirrored || t9Item?.holds.length !== 1 || t9Item.holds[0]!.source.kind !== "suspension" || "waitingFor" in (t9Row ?? {})) {
@@ -689,9 +689,9 @@ async function legE(run: Run): Promise<void> {
   const t9Said = t9Item === undefined ? "no item" : await answer(run, t9, t9Item.holds[0]!.id, { approved: true });
   if (t9Said !== "ok") run.failures.push(`e:t9-answered — the Inbox's answer through the engine's route was refused: ${t9Said}`);
   if (t9Item !== undefined) run.closed.push(t9Item.holds[0]!.id);
-  await run.h.until(async () => (await run.h.byId(t9))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t9))?.status === "done", 15_000);
   await run.h.idle();
-  if ((await run.h.byId(t9))?.holds !== undefined || (await run.h.byId(t9))?.status !== "completed") {
+  if ((await run.h.byId(t9))?.holds !== undefined || (await run.h.byId(t9))?.status !== "done") {
     run.failures.push(`e:t9-resume-closes — wanted the resume to close t9's hold and t9 to complete; it is ${show({ status: (await run.h.byId(t9))?.status, holds: (await run.h.byId(t9))?.holds })}`);
   }
   // t10: a confirm, filed: one item with a yes and a no; the yes starts it.
@@ -700,7 +700,7 @@ async function legE(run: Run): Promise<void> {
   if (t10Item?.holds[0]?.ask.kind !== "approval" || proofsOf(t10, "turn").length !== 0) run.failures.push(`e:t10-confirm — wanted one confirm item, unstarted; it shows ${show(t10Item?.holds)}`);
   const yes = t10Item === undefined ? "no item" : await answer(run, t10, t10Item.holds[0]!.id, { approved: true });
   if (t10Item !== undefined) run.closed.push(t10Item.holds[0]!.id);
-  await run.h.until(async () => (await run.h.byId(t10))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t10))?.status === "done", 15_000);
   if (yes !== "ok" || proofsOf(t10, "turn").length !== 1 || !(proofsOf(t10, "turn")[0]?.message ?? "").includes("Yes, go ahead.")) {
     run.failures.push(`e:t10-yes-starts — wanted the yes to start t10 once with it in its brief; ${yes}, ${proofsOf(t10, "turn").length} turns`);
   }
@@ -752,7 +752,7 @@ async function legEDue(run: Run): Promise<void> {
   if (due !== openedAt + DUE_MS) run.failures.push(`edue:due — wanted t5's question due ${DUE_MS} ms after it opened; it is due ${due}, opened ${openedAt}`);
   await sleep(DUE_MS + 500);
   await touch(run);
-  await run.h.until(async () => (await run.h.byId(t5))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t5))?.status === "done", 15_000);
   const row = await run.h.byId(t5);
   const closed = (row?.steers ?? []).find((s) => s.from === "board");
   if (openIds(row).length !== 0 || closed === undefined || proofsOf(t5, "turn").length !== 1 || !(proofsOf(t5, "turn")[0]?.message ?? "").includes("No answer came")) {

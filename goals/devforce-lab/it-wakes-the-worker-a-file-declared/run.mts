@@ -236,7 +236,7 @@ const filing = { issue: fixture.row.issue, goal: fixture.row.goal, maxAttempts: 
 class UnsettledError extends Error {
   constructor(status: string | undefined, timeoutMs: number) {
     super(
-      `the row never left \`in_progress\` inside ${timeoutMs}ms (last status: ${status ?? "absent"}). ` +
+      `the row never left \`running\` or \`waiting\` inside ${timeoutMs}ms (last status: ${status ?? "absent"}). ` +
         `A timeout is a failure, not a result.`,
     );
     this.name = "UnsettledError";
@@ -246,7 +246,7 @@ class UnsettledError extends Error {
 /**
  * Wait until the row stops being worked, and hand back what it settled as.
  *
- * `pending` counts as settled here, deliberately: a re-pended row is the state
+ * `queued` counts as settled here, deliberately: a re-queued row is the state
  * BR-14 claims, and treating it as "still running" would spin until the bound
  * and then report a timeout for a result the check wanted.
  *
@@ -255,7 +255,7 @@ class UnsettledError extends Error {
  * settled one — the same defect this lab exists to prove against.
  */
 async function settled(lab: Lab, timeoutMs = wait.timeoutMs): Promise<Task> {
-  return await until(lab, (row) => row.status !== "in_progress", timeoutMs);
+  return await until(lab, (row) => row.status !== "running" && row.status !== "waiting", timeoutMs);
 }
 
 /**
@@ -268,7 +268,7 @@ async function settled(lab: Lab, timeoutMs = wait.timeoutMs): Promise<Task> {
 async function terminal(lab: Lab, timeoutMs = wait.timeoutMs): Promise<Task> {
   return await until(
     lab,
-    (row) => row.status === "completed" || row.status === "errored",
+    (row) => row.status === "done" || row.status === "failed",
     timeoutMs,
   );
 }
@@ -504,7 +504,7 @@ await runGoal(async (failures) => {
       // be reclaimed — that is BR-14, and asserting "one row, one run" over one
       // would be asserting that a retry is a defect. The claim is about a row
       // the board has finished with.
-      if (row.status === "completed") {
+      if (row.status === "done") {
         if (runs.length !== 1) {
           note(`the harness was reached ${runs.length} time(s) for one settled row, wanted 1`);
         }
@@ -593,7 +593,7 @@ await runGoal(async (failures) => {
       // own. The phase's done-condition is handed the run's stop report now and
       // refuses a budget stop, so that control goes red through this assertion
       // rather than through a special case describing why it could not.
-      if (row?.status !== "completed") {
+      if (row?.status !== "done") {
         note(
           `the row settled "${row?.status}" after a run that finished cleanly; wanted ` +
             `"completed"${row?.feedback === undefined ? "" : ` — ${row.feedback}`}`,
@@ -679,7 +679,7 @@ await runGoal(async (failures) => {
       if (stub.runs[1] !== undefined && !stub.runs[1].prompt.includes("not done")) {
         note(`the retry's prompt carries no reason the last attempt was not done`);
       }
-      if (second.status !== "errored") {
+      if (second.status !== "failed") {
         note(`the row settled "${second.status}" with its retry budget spent, wanted "errored"`);
       }
       if (second.attempts !== 2) {

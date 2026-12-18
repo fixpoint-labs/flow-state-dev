@@ -180,7 +180,7 @@ describe("a dispatched worker can run its own dispatched board", () => {
     expect(parent.error).toBeUndefined();
     expect(dispatched).toHaveLength(1);
     expect(await durableRow(stores, "outer-ledger", "o1")).toMatchObject({
-      status: "in_progress",
+      status: "running",
     });
 
     // 2. The outer child session runs the real worker, which drains the INNER
@@ -222,7 +222,7 @@ describe("a dispatched worker can run its own dispatched board", () => {
     expect(innerChild.error).toBeUndefined();
     expect(ran).toContain("inner:i1");
     expect(await durableRow(stores, "inner-ledger", "i1")).toMatchObject({
-      status: "completed",
+      status: "done",
     });
   });
 });

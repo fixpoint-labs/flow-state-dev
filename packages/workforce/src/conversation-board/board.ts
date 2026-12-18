@@ -98,6 +98,7 @@ import {
   assertFollowUpHasRun,
   assertIdsFree,
   assertUniqueIds,
+  boardHoldOf,
   hasStarted,
   nextHoldDue,
   NOTICE_DUE_MS,
@@ -585,7 +586,7 @@ function sessionKeyOf(task: Pick<Task, "id" | "assignee" | "followUpOf" | "sessi
  * user's retry reopened waits like a new one until it is claimed.
  */
 function holdsSession(task: Task): boolean {
-  return !isTerminalStatus(task.status) && task.status !== "held" && task.retryPending !== true && hasStarted(task);
+  return !isTerminalStatus(task.status) && boardHoldOf(task, "release") === undefined && task.retryPending !== true && hasStarted(task);
 }
 
 // FIX-1875 S6, FIX-2080.
@@ -617,7 +618,7 @@ function isStartable(task: Task, rows: readonly Task[]): boolean {
 export function owesStartAfterRelease(tasks: readonly Task[], now = Date.now()): boolean {
   const lookup = (id: string): Task | undefined => tasks.find((task) => task.id === id);
   return tasks.some((task) => {
-    if (task.status !== "pending" || !isClaimable(task, lookup, now) || !isStartable(task, tasks)) return false;
+    if (task.status !== "queued" || !isClaimable(task, lookup, now) || !isStartable(task, tasks)) return false;
     const key = sessionKeyOf(task);
     if (key === undefined) return false;
     return tasks.some((other) => other.id !== task.id && isTerminalStatus(other.status) && sessionKeyOf(other) === key);
@@ -663,7 +664,7 @@ async function takeTargetSessions(ctx: BlockContext, collection: TaskCollectionR
   const first = new Map<string, Task>();
   for (const task of rows) {
     const target = task.targetSessionId;
-    if (target === undefined || (task.status !== "pending" && task.status !== "in_progress")) continue;
+    if (target === undefined || (task.status !== "queued" && task.status !== "running")) continue;
     if (!isStartable(task, rows) || !isClaimable(task, lookup, now)) continue;
     const seen = first.get(target);
     if (seen === undefined || task.createdAt < seen.createdAt) first.set(target, task);
@@ -744,7 +745,7 @@ function hasStartable(collection: TaskCollectionRef, id?: string, heldToo = fals
   const held = heldToo ? undefined : heldElsewhere.get(heldKeyOf(collection));
   return rows.some(
     (task) =>
-      (task.status === "pending" || task.status === "in_progress") &&
+      (task.status === "queued" || task.status === "running") &&
       (id === undefined || task.id === id) &&
       isStartable(task, rows) &&
       !heldByAnotherBoard(task, held) &&
@@ -1444,7 +1445,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       if (owner !== undefined && (await cancelIfParentEnded(ctx, owner, ref, added.id, conversationLedgerAt))) {
         return ref.get(added.id) ?? added;
       }
-      if (added.status !== "held" && isStartable(added, ref.list())) await triggerPass(ctx);
+      if (added.status !== "waiting" && isStartable(added, ref.list())) await triggerPass(ctx);
       return added;
     };
     const createTask: TaskCollectionRef["createTask"] = async (asFiled) => {
@@ -1544,7 +1545,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
             async steer(id: string, steer: Parameters<NonNullable<TaskCollectionRef["steer"]>>[1]) {
               const outcome = await ref.steer!(id, steer);
               const after = ref.get(id);
-              if (outcome.outcome === "recorded" && (after?.keptOpenBy === "steer" || after?.turnOwed === true) && after.assignee !== undefined) {
+              if (outcome.outcome === "recorded" && after?.turnOwed === true && after.assignee !== undefined) {
                 // Kept, but no turn runs it: say so, so the sender isn't told it is under way. Only this path has a
                 // sender to tell: an answer's turn (`goOnAfterAnswer`) has none, and a line in the task's own session
                 // (`./steer`) is in the session the turn starts in.
@@ -1894,7 +1895,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
             id
           );
         }
-        if (board.steer === undefined) return { outcome: "declined", reason: "disallowed", status: board.get(id)?.status ?? "pending" };
+        if (board.steer === undefined) return { outcome: "declined", reason: "disallowed", status: board.get(id)?.status ?? "queued" };
         return board.steer(id, steer);
       },
       setPriority: byRow("setPriority") as TaskCollectionRef["setPriority"],

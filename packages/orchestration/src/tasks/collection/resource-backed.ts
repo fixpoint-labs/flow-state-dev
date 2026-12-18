@@ -5,7 +5,7 @@
  *
  * Claim: list candidates, sort and filter, then `updateState` the first, re-checking eligibility
  * inside the updater on the freshest state. A version conflict re-runs the mutator, so the loser
- * sees the winner's `in_progress` row and skips it: a lost race is no task, never an error or a
+ * sees the winner's `running` row and skips it: a lost race is no task, never an error or a
  * second holder. That holds within one process (the filesystem store locks per key in-process);
  * use SQLite or Postgres when two processes share a board.
  *
@@ -79,7 +79,7 @@ export interface ResourceBackedOptions {
   /** The user stamped onto every task added (`task.createdBy`). */
   createdBy?: string;
   /**
-   * Refuse `setAssignee` on an `in_progress` task: set by a board with dispatcher assignees, whose
+   * Refuse `setAssignee` on a `running` task: set by a board with dispatcher assignees, whose
    * routing key derives from the assignee. Only this backing carries it, since a dispatched board
    * must be durable.
    */
@@ -251,7 +251,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
    * Decided before the write without reading status, so it errs toward owing (a spare wake is cheap).
    */
   function mayEnd(target: TaskStatus): boolean {
-    return target === "completed" || target === "errored" || target === "cancelled" || target === "pending";
+    return target === "done" || target === "failed" || target === "cancelled" || target === "queued";
   }
 
   /**

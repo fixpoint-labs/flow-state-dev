@@ -472,7 +472,7 @@ describe("a routed task (BR-24 to BR-27, V5)", () => {
     await h.settled();
     expect(h.heard.map((heard) => heard.sessionId)).toEqual([opened.workstream.sessionId]);
     const listed = (await h.ok("alice", COORDINATOR_FLOW, id, "listTasks_tasks", {})) as { tasks: Array<{ id: string; status: string }> };
-    expect(listed.tasks).toEqual([expect.objectContaining({ status: "in_progress" })]);
+    expect(listed.tasks).toEqual([expect.objectContaining({ status: "waiting" })]);
     const told = (await h.items(id)).messages.filter((message) => message.agentName === "alice-lead" && message.text.includes("asks:"));
     expect(told).toHaveLength(1);
     expect(told[0]!.text).toContain(`(${listed.tasks[0]!.id}) asks: \\"Which payment provider?\\"`);
@@ -506,7 +506,7 @@ describe("a routed task (BR-24 to BR-27, V5)", () => {
     expect((await h.act("alice", COORDINATOR_FLOW, id, "respond", { message: "Please add guest checkout." })).settled).toBe("completed");
     await h.settled();
     const listed = (await h.ok("alice", COORDINATOR_FLOW, id, "listTasks_tasks", {})) as { tasks: Array<{ id: string; status: string }> };
-    expect(listed.tasks).toEqual([expect.objectContaining({ status: "completed" })]);
+    expect(listed.tasks).toEqual([expect.objectContaining({ status: "done" })]);
     const followUp = await h.act("alice", COORDINATOR_FLOW, id, "createTask_tasks", { goal: "Now a shorter version", followUpOf: listed.tasks[0]!.id });
     expect(followUp.output, JSON.stringify(followUp.output)).toMatchObject({ ok: true });
     await h.settled();
@@ -542,7 +542,7 @@ describe("a routed task (BR-24 to BR-27, V5)", () => {
     expect(JSON.stringify(woken[0]!.input)).toContain("failed for good");
     // It never runs anywhere else: the hand-over fails it, naming the missing session.
     const row = (await h.ok("alice", COORDINATOR_FLOW, id, "getTask_tasks", { id: filed.taskId })) as { task: { status: string; error?: string } };
-    expect(row.task).toMatchObject({ status: "errored", error: expect.stringContaining("session-not-found") });
+    expect(row.task).toMatchObject({ status: "failed", error: expect.stringContaining("session-not-found") });
     expect(h.heard).toHaveLength(1);
     // The conversation hears it, once.
     const { messages } = await h.items(id);

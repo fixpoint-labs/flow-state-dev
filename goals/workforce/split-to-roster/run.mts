@@ -430,7 +430,7 @@ await runGoal(async (failures) => {
         );
       }
       const answer = answerText(top?.output);
-      if (top?.status !== "completed" || answer === undefined || !answer.includes(seen.codename) || toB.some((p) => p.status !== "completed")) {
+      if (top?.status !== "done" || answer === undefined || !answer.includes(seen.codename) || toB.some((p) => p.status !== "done")) {
         failures.push(`1:report-is-output — wanted A's task completed with its woken turn's report as its output, holding ${seen.codename}, after ${B}'s piece completed; it is ${top?.status ?? "missing"}, output ${show(top?.output)}`);
       }
       notes.push(`leg 1: ${taskId} ${top?.status}; pieces ${show(pieces.map((p) => `${p.assignee}:${p.status}`))}; during B ${show(during)}; answer ${show(answer)}`);
@@ -444,7 +444,7 @@ await runGoal(async (failures) => {
       const rows = await store.rows();
       const top = rows.find((r) => r.id === taskId);
       const pieces = rows.filter((r) => pieceOf(r) === taskId);
-      const failed = pieces.filter((r) => r.assignee === BROKEN && r.status === "errored");
+      const failed = pieces.filter((r) => r.assignee === BROKEN && r.status === "failed");
       const own = sessionOf(top);
       // The turns a piece's failure for good woke in A's task session.
       const woken =
@@ -454,7 +454,7 @@ await runGoal(async (failures) => {
       // Filed again in a turn after the failure: more pieces than the first.
       const refiled = pieces.length > 1;
       // The woken turn decides (D3): the task completes with its answer, or fails when that turn throws.
-      const ended = top !== undefined && (top.status === "errored" || top.status === "completed");
+      const ended = top !== undefined && (top.status === "failed" || top.status === "done");
       if (failed.length === 0 || woken.length === 0 || !ended) {
         failures.push(
           `2:reads-the-failure — wanted ${BROKEN}'s piece to fail for good, A's woken turn to read it, and A's task to end through that turn; pieces ${show(pieces.map((p) => [p.assignee, p.status]))}, woken turns ${woken.length}, A's task ${top?.status ?? "missing"} ${show(top?.error ?? top?.output)}`
@@ -482,7 +482,7 @@ await runGoal(async (failures) => {
           const rows = await store.rows();
           const piece = rows.find((r) => r.assignee === B && pieceOf(r) === taskId);
           const top = rows.find((r) => r.id === taskId);
-          if (piece?.status === "completed" || (top !== undefined && ["completed", "errored", "cancelled"].includes(top.status))) {
+          if (piece?.status === "done" || (top !== undefined && ["done", "errored", "cancelled"].includes(top.status))) {
             const own = sessionOf(top);
             const notices = own === undefined ? undefined : (await store.requests(own)).filter((r) => r.actionName === "onTaskSettled");
             const noticesEnded = notices === undefined ? -1 : notices.filter((r) => r.status !== "pending" && r.status !== "in_progress").length;
@@ -510,7 +510,7 @@ await runGoal(async (failures) => {
       const deskState = (await store.session(conv))?.state as { taskNotices?: string[] } | undefined;
       const heard = (deskState?.taskNotices ?? []).filter((k) => k.startsWith(`${taskId}:`) && k.endsWith(":completed"));
       const told = seen.deskTurns.filter((t) => t.message.includes(`(${taskId}) completed`));
-      if (atStop.top !== "in_progress" || atStop.piece !== "completed" || atStop.noticesEnded !== 0 || atStop.wokenTurns !== 0 || top?.status !== "completed" || heard.length !== 1 || told.length !== 1) {
+      if (atStop.top !== "in_progress" || atStop.piece !== "done" || atStop.noticesEnded !== 0 || atStop.wokenTurns !== 0 || top?.status !== "done" || heard.length !== 1 || told.length !== 1) {
         failures.push(
           `3:settles-once — wanted the host stopped after B's piece ended and before A's task session acted on its notice, and after the start the task completed and the desk heard it once; at the stop ${show(atStop)}, now ${top?.status ?? "missing"}, heard ${show(heard)}, desk turns on it ${told.length}`
         );

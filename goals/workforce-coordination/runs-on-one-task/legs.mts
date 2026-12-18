@@ -15,7 +15,7 @@ import { sleep } from "../../lib/time.mts";
 
 /** The wait after things go quiet, before the store is read. */
 export const GRACE_MS = 6_000;
-const TERMINAL = new Set(["completed", "errored", "cancelled"]);
+const TERMINAL = new Set(["done", "failed", "cancelled"]);
 
 /** Every row on a session's plan ledger (`plan/<id>` in session scope), with the session whose board holds it. */
 export function planRows(file: string): Array<StoredTask & { session?: string; filedByTask?: string }> {

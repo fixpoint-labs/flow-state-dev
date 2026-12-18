@@ -23,7 +23,6 @@ import type { TaskFilter, TaskInit } from "../schema/task-init";
 import { assertTransitionAllowed, isTerminalStatus } from "../schema/task-status";
 import type { TaskCollectionRef, TaskTransitionOptions, TaskWriteDeclineReason, TaskWriteOutcome } from "./types";
 import {
-  ATTEMPT_OWNED_STATUSES,
   applyAbandonmentSettlement,
   applyClaimToTask,
   applyTransition,
@@ -60,12 +59,12 @@ import {
   settingsWrite,
   sumGrantedRetries,
   transitionDeclineReason,
-  waitingOnPatch,
+  parkTurnPatch,
   type EndingRecording,
   type FilingStamp,
   type TaskSettingsPatch,
 } from "./internal";
-import { assertAskable, externalWaitProblem, hasOpenHold, holdWrite, holdsDue, newExternalHold, newOwnHolds, type HoldChange } from "./holds";
+import { assertAskable, attemptOpen, externalWaitProblem, hasOpenHold, holdWrite, holdsDue, newExternalHold, newOwnHolds, type HoldChange } from "./holds";
 import { stampWrite } from "../write-provenance";
 import { spendAfterWrite } from "../spend";
 import { ticketNamesIncarnation } from "../claim-ticket";
@@ -389,7 +388,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     if (row === undefined || isTerminalStatus(row.status)) return false;
     for (const depId of row.deps ?? []) {
       const dep = lookup(depId);
-      if (dep !== undefined && (dep.status === "errored" || dep.status === "cancelled")) {
+      if (dep !== undefined && (dep.status === "failed" || dep.status === "cancelled")) {
         await cascadeWrites.cancelDependent(id, dep);
         return true;
       }
@@ -401,8 +400,8 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
     return patch(
       id,
-      (prev, next) => settingsChangeKind(prev.status, next.status),
-      (task, view) => decided(settingsWrite(task, settings, view.row)),
+      (prev, next) => settingsChangeKind(prev, next),
+      (task, view) => decided(settingsWrite(task, settings, view.row, now())),
       { declineOnTerminal: true }
     );
   }
@@ -524,7 +523,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
           ...(delivery !== undefined ? { before: (row: Task) => delivery.beforeClaim(row, leaseDurationMs) } : {}),
           committed: async (written) => {
             // A settlement owes its `task-change` too, or a streamed UI keeps
-            // showing `in_progress` on a row storage has ended.
+            // showing `running` on a row storage has ended.
             emit(written.kind, written.task, written.prevStatus);
             if (written.kind === "claimed") {
               claimed = written.task;
@@ -544,10 +543,11 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // Same-status, so it rides the transition path and takes every decline
       // arm, the lease fence among them. `updatedAt` moves with `leaseUntil`,
       // keeping the committed span. A held row renews no lease.
-      return transitionTo(id, "in_progress", null, () => ({ leaseUntil }), {
+      return transitionTo(id, "running", null, () => ({ leaseUntil }), {
         ...renewOptions,
         ifAllowed: true,
         refuseWithOpenHold: "any",
+        whileRunning: true,
       });
     },
 
@@ -564,21 +564,28 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async linkRun(id, run, linkOptions) {
       // The run naming itself on its task: renewal's guards, and a `run_linked` change.
-      return transitionTo(id, "in_progress", "run_linked", () => runLinkPatch(run), linkRunGuards(linkOptions));
+      // The row keeps its status: a resumed run links itself before its admission takes the turn up.
+      return transition(id, ["running"], (task) => ({ targetStatus: task.status, kind: "run_linked", patch: () => runLinkPatch(run) }), linkRunGuards(linkOptions));
     },
 
-    async setKeptOpenBy(id, keptOpenBy, waitOptions) {
+    async parkTurn(id, on, parkOptions) {
       requireClaimTicket(
-        waitOptions?.claim,
-        "setKeptOpenBy",
-        "of the attempt that waits. Only the request holding a task's claim records what it waits on."
+        parkOptions?.claim,
+        "parkTurn",
+        "of the attempt that parks. Only the request holding a task's claim parks its turn or takes one up."
       );
       // Fenced like a run link; no `task-change`, as a renewal publishes none.
       // A mirror of a run's stop is refused on a row a question holds.
-      return transitionTo(id, "in_progress", null, (task) => waitingOnPatch(task, keptOpenBy, waitOptions), {
-        ...linkRunGuards({ claim: waitOptions.claim }),
-        ...(waitOptions.hold !== undefined ? { refuseWithOpenHold: "task" as const } : {}),
-      });
+      const target = (task: Task): TaskStatus => parkTurnPatch(task, on, parkOptions).status ?? task.status;
+      return transition(
+        id,
+        [on === null ? "running" : on === "steer" ? "queued" : "waiting"],
+        (task) => ({ targetStatus: target(task), kind: null, patch: (current) => parkTurnPatch(current, on, parkOptions) }),
+        {
+          ...linkRunGuards({ claim: parkOptions.claim }),
+          ...(parkOptions.hold !== undefined ? { refuseWithOpenHold: "task" as const } : {}),
+        }
+      );
     },
 
     async ask(id, asks, askOptions) {
@@ -591,7 +598,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
         midway: true,
       });
       const outcome = await confirmed(id, () =>
-        writeHolds(id, "asked", { op: "ask", holds }, (task) => transitionDeclineReason(task, "in_progress", guards, collectionId, now()))
+        writeHolds(id, "asked", { op: "ask", holds }, (task) => transitionDeclineReason(task, "waiting", guards, collectionId, now()))
       );
       return outcome.outcome === "recorded" ? { ...outcome, questions: holds.map((hold) => hold.id) } : outcome;
     },
@@ -604,7 +611,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // Minted once, outside the write, so a retried write opens the same hold. One `ask` write opens every own hold.
       const hold = newExternalHold(wait, now());
       const outcome = await confirmed(id, () =>
-        writeHolds(id, "asked", { op: "ask", holds: [hold] }, (task) => transitionDeclineReason(task, "in_progress", guards, collectionId, now()))
+        writeHolds(id, "asked", { op: "ask", holds: [hold] }, (task) => transitionDeclineReason(task, "waiting", guards, collectionId, now()))
       );
       return outcome.outcome === "recorded" ? { ...outcome, questions: [hold.id] } : outcome;
     },
@@ -630,7 +637,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async complete(id, output, completeOptions) {
       // A checkpoint the worker reported stays the output.
-      return transitionTo(id, "completed", "completed", (task) => completionPatch(task, output, now()), completeOptions);
+      return transitionTo(id, "done", "completed", (task) => completionPatch(task, output, now()), completeOptions);
     },
 
     async reportProgress(id, progress, progressOptions) {
@@ -641,7 +648,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       );
       if (!reportsProgress(progress)) return { outcome: "unchanged" };
       // Fenced like a run link: a finished, recreated or reclaimed row declines.
-      return transitionTo(id, "in_progress", "progress_reported", () => progressPatch(progress), linkRunGuards(progressOptions));
+      return transitionTo(id, "running", "progress_reported", () => progressPatch(progress), { ...linkRunGuards(progressOptions), whileRunning: true });
     },
 
     async fail(id, error, failOptions) {
@@ -650,7 +657,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // never denies.
       return transition(
         id,
-        ["pending", "errored"],
+        ["queued", "failed"],
         (task, view) => {
           // `noRetry`: a failure no retry can change ends the task here.
           const routing =
@@ -659,7 +666,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
               : routeFailure(task, () => sumGrantedRetries(view.rows() as Task[]), retryBudget);
           if (routing.action === "retry") {
             return {
-              targetStatus: "pending",
+              targetStatus: "queued",
               kind: "retried",
               patch: (current) => ({
                 feedback: error,
@@ -671,7 +678,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
             };
           }
           return {
-            targetStatus: "errored",
+            targetStatus: "failed",
             kind: "errored",
             patch: (current) => ({
               error: routing.deniedByBudget ? retryBudgetExhaustedError(error, routing.limit, collectionId) : error,
@@ -745,7 +752,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       let taken: string[] = [];
       const outcome = await patch(id, null, (task) => {
         // Fenced like a run link: a finished, recreated or reclaimed row declines.
-        const declined = transitionDeclineReason(task, "in_progress", guards, collectionId, now());
+        const declined = transitionDeclineReason(task, "running", { ...guards, whileRunning: true }, collectionId, now());
         if (declined !== undefined) return { decline: declined };
         taken = untakenSteers(task).map((steer) => steer.id);
         const taking = takeSteersPatch(task, takeOptions.takenIn, takeOptions.requestId);
@@ -766,9 +773,9 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async reclaim(nowOverride) {
       const at = nowOverride ?? now();
-      // A held row is never taken back: it holds no lease.
+      // A waiting row is never taken back: it holds no lease.
       const lapsed = (task: Task): boolean =>
-        task.status === "in_progress" && task.leaseUntil !== undefined && task.leaseUntil < at && !hasOpenHold(task);
+        task.status === "running" && task.leaseUntil !== undefined && task.leaseUntil < at && !hasOpenHold(task);
       let reclaimed = 0;
       await storage.writeEach<Task>(
         (view) => view.rows().filter(lapsed),
@@ -776,14 +783,14 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
           if (!lapsed(task)) return undefined;
           // `assignee` stays: it is the worker-registry routing key, not the
           // runtime worker identity, and re-dispatch needs it.
-          const reset = stampWrite(task, { ...task, status: "pending", leaseUntil: undefined, claimedBy: undefined, updatedAt: at });
+          const reset = stampWrite(task, { ...task, status: "queued", leaseUntil: undefined, claimedBy: undefined, updatedAt: at });
           return { row: reset, result: reset };
         },
         {
           committed: async (reset) => {
             reclaimed++;
-            // `resumed` is the one "back to pending" change a lifecycle UI reads.
-            emit("resumed", reset, "in_progress");
+            // `resumed` is the one "back to queued" change a lifecycle UI reads.
+            emit("resumed", reset, "running");
           },
         }
       );
@@ -800,7 +807,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
             id,
             "assignee_changed",
             (task) => {
-              if (options.immutableAssignee === true && ATTEMPT_OWNED_STATUSES.has(task.status)) return { decline: "immutable-assignee" };
+              if (options.immutableAssignee === true && attemptOpen(task)) return { decline: "immutable-assignee" };
               const refused = assigneeChangeDecline(task, assignee);
               if (refused !== undefined) return { decline: refused };
               return task.assignee === assignee ? undefined : { patch: { assignee } };

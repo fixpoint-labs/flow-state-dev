@@ -92,10 +92,10 @@ describe.each([
   }
 
   describe("before the start", () => {
-    it("holds the task pending on its questions: nothing starts it, and each is the user's with no deadline", async () => {
+    it("holds the task waiting on its questions: nothing starts it, and each is the user's with no deadline", async () => {
       const { board } = await filed();
       const row = board.get("t1")!;
-      expect(row).toMatchObject({ status: "pending", attempts: 0 });
+      expect(row).toMatchObject({ status: "waiting", attempts: 0 });
       expect(openHolds(row).map((hold) => [hold.actor, hold.ask, hold.source, hold.due])).toEqual([
         ["user", { kind: "question", prompt: CSV }, { kind: "task", closedBy: [{ by: "answer" }] }, undefined],
         ["user", { kind: "question", prompt: COLUMN }, { kind: "task", closedBy: [{ by: "answer" }] }, undefined],
@@ -115,7 +115,7 @@ describe.each([
       expect(await board.answer!("t1", user(column, "signup_date"))).toEqual({ outcome: "recorded" });
       expect(holdIds(board.get("t1"))).toEqual([]);
       const claimed = await board.claim("w");
-      expect(claimed).toMatchObject({ id: "t1", status: "in_progress", attempts: 1, turn: 1 });
+      expect(claimed).toMatchObject({ id: "t1", status: "running", attempts: 1, turn: 1 });
       expect(claimed?.turnOwed).toBeUndefined();
       const brief = await packWorkerInput(claimed!, board);
       expect(brief.steers).toEqual([
@@ -165,7 +165,7 @@ describe.each([
       const hold = row.holds![0]!.id;
       await board.answer!("t12", user(hold, "Yes, go ahead."));
       expect(await board.cancel("t12", 'No to "Drop it?"', { whileHoldOpen: hold })).toMatchObject({ outcome: "declined", reason: "answered" });
-      expect(board.get("t12")!.status).toBe("pending");
+      expect(board.get("t12")!.status).toBe("queued");
       expect(await board.cancel("t12", "x", { whileHoldOpen: "hold_none" })).toMatchObject({ outcome: "declined", reason: "no-such-question" });
     });
 
@@ -260,7 +260,7 @@ describe.each([
       const { board, clock, ticket } = await askedMidway();
       const row = board.get("t4")!;
       // The turn that asked is marked on the row, by its generation: it may not stop for the user or settle.
-      expect(row).toMatchObject({ status: "in_progress", attempts: 1, askedInTurn: ticket.turn });
+      expect(row).toMatchObject({ status: "waiting", attempts: 1, askedInTurn: ticket.turn });
       expect(row.leaseUntil).toBeUndefined();
       expect(await board.renewLease("t4", clock.at + 10_000, { claim: ticket })).toMatchObject({ outcome: "declined", reason: "open-question" });
       clock.at += 60_000;
@@ -268,13 +268,13 @@ describe.each([
       expect(await board.claim("w")).toBeNull();
       expect(await board.complete("t4", "done", { claim: ticket, ifAllowed: true })).toMatchObject({ outcome: "declined", reason: "open-question" });
       expect(await board.fail("t4", "boom", { claim: ticket, ifAllowed: true })).toMatchObject({ outcome: "declined", reason: "open-question" });
-      expect(board.get("t4")).toMatchObject({ status: "in_progress", attempts: 1 });
+      expect(board.get("t4")).toMatchObject({ status: "waiting", attempts: 1 });
     });
 
     it("the last answer owes one more turn on the same attempt, which the claim takes uncharged; the asking turn's late write is refused", async () => {
       const { board, ticket, hold } = await askedMidway();
       await board.answer!("t4", user(hold, "signup_date"));
-      expect(board.get("t4")).toMatchObject({ status: "in_progress", attempts: 1, turnOwed: true });
+      expect(board.get("t4")).toMatchObject({ status: "queued", attempts: 1, turnOwed: true });
       const taken = (await board.claim("w", { leaseDurationMs: 10_000 }))!;
       expect(taken).toMatchObject({ attempts: 1, turn: 2 });
       expect(taken.turnOwed).toBeUndefined();
@@ -284,7 +284,7 @@ describe.each([
       expect(await board.complete("t4", "late", { claim: ticket, ifAllowed: true })).toMatchObject({ outcome: "declined", reason: "lost-claim" });
       // The successor's own settle lands.
       expect(await board.complete("t4", "done", { claim: ticketForClaim("tasks", taken), ifAllowed: true })).toEqual({ outcome: "recorded" });
-      expect(board.get("t4")).toMatchObject({ status: "completed", attempts: 1, output: "done" });
+      expect(board.get("t4")).toMatchObject({ status: "done", attempts: 1, output: "done" });
     });
 
     it("the asking turn settles nothing even once its question is answered and before the next turn's claim", async () => {
@@ -292,11 +292,11 @@ describe.each([
       // The answer has closed the hold by then, so the open-hold refusal alone would let it through.
       const { board, ticket, hold } = await askedMidway();
       await board.answer!("t4", user(hold, "signup_date"));
-      expect(board.get("t4")).toMatchObject({ status: "in_progress", attempts: 1, turnOwed: true });
+      expect(board.get("t4")).toMatchObject({ status: "queued", attempts: 1, turnOwed: true });
       expect(await board.complete("t4", "done", { claim: ticket, ifAllowed: true })).toMatchObject({ outcome: "declined", reason: "open-question" });
       expect(await board.fail("t4", "boom", { claim: ticket, ifAllowed: true })).toMatchObject({ outcome: "declined", reason: "open-question" });
       // The owed turn is still there for the next claim, on the same attempt.
-      expect(board.get("t4")).toMatchObject({ status: "in_progress", attempts: 1, turnOwed: true });
+      expect(board.get("t4")).toMatchObject({ status: "queued", attempts: 1, turnOwed: true });
       expect(await board.claim("w", { leaseDurationMs: 10_000 })).toMatchObject({ attempts: 1, turn: 2 });
     });
 
@@ -318,7 +318,7 @@ describe.each([
     it("an admission that takes the owed turn is that turn's claim: the generation moves and the claim's mark clears", async () => {
       const { board, clock, ticket, hold } = await askedMidway();
       await board.answer!("t4", user(hold, "signup_date"));
-      const admitted = await board.setKeptOpenBy!("t4", null, { claim: ticket, leaseUntil: clock.at + 10_000 });
+      const admitted = await board.parkTurn!("t4", null, { claim: ticket, leaseUntil: clock.at + 10_000 });
       expect(admitted).toEqual({ outcome: "recorded" });
       expect(board.get("t4")).toMatchObject({ turn: 2, attempts: 1 });
       expect(board.get("t4")!.turnOwed).toBeUndefined();
@@ -338,7 +338,7 @@ describe.each([
         source: { kind: "suspension", requestId: "r1", suspensionId: "sp1" },
         ask: { kind: "approval", prompt: "Ship it?" },
       };
-      await board.setKeptOpenBy!("t9", "suspended", { claim: ticket, hold: stop });
+      await board.parkTurn!("t9", "suspended", { claim: ticket, hold: stop });
       expect(await board.ask!("t9", [ask(COLUMN)], { claim: ticket })).toMatchObject({ outcome: "declined", reason: "open-question" });
     });
   });

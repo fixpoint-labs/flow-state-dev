@@ -468,7 +468,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     for (const { messageRequestId, round, begun, opening } of open) {
       const rows = byRound.get(JSON.stringify([messageRequestId, round])) ?? [];
       const replied = rows.flatMap((row) => {
-        const brief = row.status === "completed" && answerTextOf(row.output) !== undefined ? routedBriefOf(row) : undefined;
+        const brief = row.status === "done" && answerTextOf(row.output) !== undefined ? routedBriefOf(row) : undefined;
         return brief === undefined ? [] : [brief.delegate];
       });
       read.set(JSON.stringify([messageRequestId, round]), {

@@ -1,8 +1,9 @@
 /**
  * What holds a task: one list of holds, `Task.holds`, whatever the task's
- * status.
+ * status. A `waiting` task has at least one open hold, and its holds say on
+ * what; the status says whether it moves, the holds say why not.
  *
- * Two sources, discriminated on `source.kind`:
+ * Three sources, discriminated on `source.kind`:
  *
  * - **`"suspension"`**: the mirror of a task run's parked `suspendForUser` stop.
  *   The claim gate's stop arm opens it in the write that drops the lease, and
@@ -20,6 +21,14 @@
  *   released the same way, by any steer that answers it (a person's line, a
  *   delivered message), and never by the Inbox, which lists only `"user"`
  *   holds.
+ *
+ * - **`"board"`**: a hold the board keeps for itself, `actor: "system"`,
+ *   nothing for a person to answer, released by the board's own write that
+ *   takes it off the row: `release` (filed held, until its filer releases it),
+ *   `children` (work the task filed is still open; released by the last open
+ *   child's ending, or by the task's next turn), and `suspended` (its own
+ *   request is parked on a stop that isn't for a person; released when that
+ *   request resumes).
  *
  * A suspension hold may name events that end it too (`source.closedBy`): a
  * delivery of one ends the parked stop unanswered, and the run reads what
@@ -112,11 +121,24 @@ export const ownHoldSchema = z.object({
   midway: z.literal(true).optional(),
 });
 
+/** What a board hold waits on: its filer's release, open children, or its own parked request. */
+export const boardHoldKindSchema = z.enum(["release", "children", "suspended"]);
+
+/** A hold the board keeps for itself: open while it is on the row, taken off by the write that releases it. */
+export const boardHoldSchema = z.object({
+  ...holdBase,
+  /** `requestId`: on a `suspended` hold, the request whose stop it is. */
+  source: z.object({ kind: z.literal("board"), requestId: z.string().optional() }),
+  ask: z.object({ kind: boardHoldKindSchema, prompt: z.string() }),
+});
+
 /** One hold on a task. */
-export const taskHoldSchema = z.union([suspensionHoldSchema, ownHoldSchema]);
+export const taskHoldSchema = z.union([suspensionHoldSchema, ownHoldSchema, boardHoldSchema]);
 
 export type SuspensionHold = z.infer<typeof suspensionHoldSchema>;
 export type OwnHold = z.infer<typeof ownHoldSchema>;
+export type BoardHold = z.infer<typeof boardHoldSchema>;
+export type BoardHoldKind = z.infer<typeof boardHoldKindSchema>;
 export type TaskHold = z.infer<typeof taskHoldSchema>;
 
 /** One thing an external wait waits on: what kind of event (`"pull-request"`), and which one (`key`). */

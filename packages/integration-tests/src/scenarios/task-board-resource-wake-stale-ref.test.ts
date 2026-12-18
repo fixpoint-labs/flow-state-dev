@@ -73,7 +73,7 @@ function buildFlow(backing: "resource" | "request") {
     // `complete-or-blocked` would see `inFlightCount === 0` and exit
     // `drained` immediately, before the sibling ever adds anything.
     onIdle: "wait",
-    shouldExit: (c) => c.count({ status: ["completed"] }) > 0,
+    shouldExit: (c) => c.count({ status: ["done"] }) > 0,
     idlePollMs: IDLE_POLL_MS,
     maxIterations: 20,
   });

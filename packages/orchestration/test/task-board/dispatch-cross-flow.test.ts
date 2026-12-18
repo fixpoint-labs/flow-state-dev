@@ -176,7 +176,7 @@ describe("a cross-flow task-board dispatch", () => {
       // no task entry "work". In-process dispatch may finish the child
       // before this assertion, so "already completed" is success; errored
       // is the hole this test exists to close.
-      if (afterParent?.status === "errored") {
+      if (afterParent?.status === "failed") {
         throw new Error(
           `dispatch failed the originating row before a child ran: ${afterParent.error ?? "(no error)"}`
         );
@@ -184,12 +184,12 @@ describe("a cross-flow task-board dispatch", () => {
 
       await until(async () => {
         const row = await durableRow(runtime.stores, "t1");
-        return row?.status === "completed";
+        return row?.status === "done";
       }, "the recipient worker to settle the originating row");
 
       expect(ran).toEqual(["t1"]);
       const afterChild = await durableRow(runtime.stores, "t1");
-      expect(afterChild?.status).toBe("completed");
+      expect(afterChild?.status).toBe("done");
 
       const children = await runtime.stores.session.list({
         userId: USER_ID,
@@ -459,10 +459,10 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       // E1's wake: the drain reaches its exit rather than polling on a row it
       // can never claim.
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "done", "a1");
 
       // U1: conv_b's task was not taken. It waits, pending, for its own conversation.
-      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("queued");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       // E1's read: each conversation lists its own row only.
       expect(await h.ids(ALICE, "conv_a")).toEqual(["a1"]);
@@ -474,7 +474,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       expect(JSON.stringify(listed.output)).not.toContain('"b1"');
       // A cancel naming conv_b's task from conv_a reaches nothing.
       await h.act(ALICE, "conv_a", "updateTask_conversation-tasks", { id: "b1", status: "cancelled" });
-      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("queued");
 
       // The task session ran on the agent flow, as alice, a child of conv_a,
       // and its board's mixin named the task and the session holding it.
@@ -489,7 +489,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
 
       // conv_b's own drain runs conv_b's task, in a child of conv_b.
       expect((await h.drained(ALICE, "conv_b"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_b", "b1"))?.status === "completed", "b1");
+      await until(async () => (await h.row(ALICE, "conv_b", "b1"))?.status === "done", "b1");
       const b1 = agentRuns.find((run) => run.taskId === "b1")!;
       expect((await h.stores.session.get(b1.sessionId))?.parentSessionId).toBe("conv_b");
     } finally {
@@ -505,7 +505,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
     try {
       expect((await h.act(ALICE, "conv_a", "file", { id: "a1" })).error).toBeUndefined();
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "done", "a1");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       expect(await h.ids(ALICE, "conv_a")).toEqual(["a1"]);
     } finally {
@@ -519,8 +519,8 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       await h.act(ALICE, "conv_a", "file", { id: "a1" });
       await h.act(ALICE, "conv_b", "file", { id: "b1" });
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
-      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "done", "a1");
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("queued");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       expect((await h.stores.session.get(agentRuns[0]!.sessionId))).toMatchObject({
         flowKind: COORD,
@@ -538,8 +538,8 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       await h.act(ALICE, "conv_a", "file", { id: "same" });
       await h.act(ALICE, "conv_b", "file", { id: "same" });
       await h.drained(ALICE, "conv_a");
-      await until(async () => (await h.row(ALICE, "conv_a", "same"))?.status === "completed", "conv_a's row");
-      expect((await h.row(ALICE, "conv_b", "same"))?.status).toBe("pending");
+      await until(async () => (await h.row(ALICE, "conv_a", "same"))?.status === "done", "conv_a's row");
+      expect((await h.row(ALICE, "conv_b", "same"))?.status).toBe("queued");
     } finally {
       await h.state.dispose();
     }
@@ -553,8 +553,8 @@ describe("a ledger kept per conversation, handed to a task session", () => {
 
       expect(await h.ids(BOB, "conv_bob")).toEqual(["x1"]);
       await h.drained(BOB, "conv_bob");
-      await until(async () => (await h.row(BOB, "conv_bob", "x1"))?.status === "completed", "x1");
-      expect((await h.row(ALICE, "conv_a", "a1"))?.status).toBe("pending");
+      await until(async () => (await h.row(BOB, "conv_bob", "x1"))?.status === "done", "x1");
+      expect((await h.row(ALICE, "conv_a", "a1"))?.status).toBe("queued");
       expect(agentRuns.map((run) => run.userId)).toEqual([BOB]);
     } finally {
       await h.state.dispose();
@@ -584,9 +584,9 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       // Past the first lease: only the task session's renewal keeps it ahead.
       await sleep(MIN_LEASE_DURATION_MS * 1.2);
       const renewed = await h.row(ALICE, "conv_a", "slow");
-      expect(renewed?.status).toBe("in_progress");
+      expect(renewed?.status).toBe("running");
       expect(renewed!.leaseUntil!).toBeGreaterThan(first);
-      await until(async () => (await h.row(ALICE, "conv_a", "slow"))?.status === "completed", "slow");
+      await until(async () => (await h.row(ALICE, "conv_a", "slow"))?.status === "done", "slow");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["slow"]);
     } finally {
       await h.state.dispose();
@@ -601,7 +601,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       await h.drained(ALICE, "conv_a");
       const held = async () => {
         const row = await h.row(ALICE, "conv_a", "ask");
-        return row !== undefined && row.status === "in_progress" && openOwnHolds(row).length === 1;
+        return row !== undefined && row.status === "waiting" && openOwnHolds(row).length === 1;
       };
       await until(held, "the question");
       // The request's end leaves a held row held: nothing settles it.
@@ -657,11 +657,11 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       // Another conversation's drain never reaches the row.
       await h.drained(ALICE, "conv_b");
       expect(agentRuns).toHaveLength(1);
-      expect((await h.row(ALICE, "conv_a", "t"))?.status).toBe("in_progress");
+      expect((await h.row(ALICE, "conv_a", "t"))?.status).toBe("running");
 
       // Its own board takes it back and runs it once more.
       await h.act(ALICE, "conv_a", "drain");
-      await until(async () => (await h.row(ALICE, "conv_a", "t"))?.status === "completed", "the reclaim");
+      await until(async () => (await h.row(ALICE, "conv_a", "t"))?.status === "done", "the reclaim");
       expect(agentRuns.map((run) => run.attempt)).toEqual([1, 2]);
       const settled = (await h.row(ALICE, "conv_a", "t"))!;
       expect(settled.attempts).toBe(2);

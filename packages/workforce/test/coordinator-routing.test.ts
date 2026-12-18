@@ -517,7 +517,7 @@ describe("delivery and answers (V4)", () => {
     await post(host, id, "fix it [route:eng.coder]");
     const [row] = await host.routedRows("alice");
     expect(row).toMatchObject({
-      status: "completed",
+      status: "done",
       assignee: "eng.coder",
       maxAttempts: 1,
       sealed: { messageRequestId: expect.any(String), round: 0, delegate: { worker: "eng.coder" } }
@@ -561,7 +561,7 @@ describe("delivery and answers (V4)", () => {
     await host.settled();
     expect(host.heard).toEqual([]);
     const [row] = await host.routedRows("alice");
-    expect(row).toMatchObject({ status: "errored", assignee: "temp" });
+    expect(row).toMatchObject({ status: "failed", assignee: "temp" });
     expect(row.error).toMatch(/No worker "temp"/);
     // Nothing answered Alice's post, so she is told, once (FIX-1872 BR-9 as amended).
     expect((await host.items(id)).messages.filter((m) => m.agentName !== undefined)).toEqual([

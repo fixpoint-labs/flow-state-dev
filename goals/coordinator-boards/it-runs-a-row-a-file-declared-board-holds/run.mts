@@ -199,7 +199,7 @@ await runGoal(async (failures) => {
     if (rows.length !== 1) failures.push(`e: expected exactly one task in ${USER_ID}'s store, found ${rows.length}`);
     const only = rows[0];
     if (only !== undefined) {
-      if (only.row.status !== "completed") failures.push(`e: the task is ${only.row.status}, not completed`);
+      if (only.row.status !== "done") failures.push(`e: the task is ${only.row.status}, not completed`);
       if (only.row.goal !== goal) failures.push(`e: the task's goal is ${JSON.stringify(only.row.goal)}`);
       if (only.row.assignee !== delegate.id) failures.push(`e: the task names ${only.row.assignee}, not ${delegate.id}`);
       if (only.board !== conversation) {

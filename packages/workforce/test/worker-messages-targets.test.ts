@@ -104,7 +104,7 @@ describe("a message to a task", () => {
       await fileTask(h, "alice", "chief", "Write the report", "otto");
       await h.settled();
       const [task] = await h.rows("alice");
-      expect(task!.status).toBe("completed");
+      expect(task!.status).toBe("done");
       ids.task = task!.id;
       const taskSession = task!.run!.sessionId;
 
@@ -242,7 +242,7 @@ describe("a message to a task", () => {
       release();
       await h.settled();
       const task = (await h.rows("alice"))[0]!;
-      expect(task.status).toBe("completed");
+      expect(task.status).toBe("done");
       await h.post("alice", curious.id, "respond", { message: "Please ask once it ended" }, "agent");
       await h.settled();
       expect(await logRows(h, "alice")).toEqual([expect.objectContaining({ to: "eng.tasker", addressedBy: "task", toSession: task.run!.sessionId, status: "delivered" })]);

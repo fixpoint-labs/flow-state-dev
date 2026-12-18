@@ -157,7 +157,7 @@ const readOnlySource = handler({
     for (const seen of ref.list()) {
       if (said.has(seen.id)) continue;
       const row = await readCommittedTask(ref, seen.id);
-      if (row === undefined || row.status !== "completed") continue;
+      if (row === undefined || row.status !== "done") continue;
       const line = noticeText({ boardId: "tasks", taskId: row.id, attempt: row.attempts, ending: "completed", output: row.output }, row);
       ctx.emit.message(line, row.assignee !== undefined ? { agentName: row.assignee } : {});
       lines.push(line);

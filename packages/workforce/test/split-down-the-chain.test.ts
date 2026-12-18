@@ -14,7 +14,7 @@
  * the task tools do, and reads what it asserts back from the store.
  */
 import { describe, expect, it } from "vitest";
-import { NOTICE_DUE_MS } from "@flow-state-dev/orchestration/internal";
+import { NOTICE_DUE_MS, parkedOn } from "@flow-state-dev/orchestration/internal";
 import { chainEntryKey, DEFAULT_TASK_CHAIN_LIMIT } from "../src/conversation-board/chain";
 import { bootSplitHost, type SplitHost } from "./split-harness";
 
@@ -35,10 +35,10 @@ async function linesAbout(h: SplitHost, sessionId: string, goal: string) {
   return (await h.messages(sessionId)).filter((message) => message.text.includes(`Task "${goal}"`)).map((message) => message.text);
 }
 
-/** Whether the row filed with `goal` is running and waiting on the work it filed. */
+/** Whether the row filed with `goal` is waiting on the work it filed. */
 async function waitingOnItsPieces(h: SplitHost, goal: string) {
   const row = (await h.rowsNamed("alice", goal))[0];
-  return row?.status === "in_progress" && row.keptOpenBy === "filed";
+  return row !== undefined && parkedOn(row) === "children";
 }
 
 /** The turns a task session ran on its pieces' notices. */
@@ -63,10 +63,9 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
       await h.settled();
 
       const top = await one(h, "Plan the launch");
-      expect(top).toMatchObject({ status: "completed", assignee: "s1", attempts: 1 });
-      expect(top.keptOpenBy).toBeUndefined();
+      expect(top).toMatchObject({ status: "done", assignee: "s1", attempts: 1 });
       const pieces = [await one(h, "Book the venue [slow:300]"), await one(h, "Print the flyers [slow:300]")];
-      expect(pieces.map((row) => row.status)).toEqual(["completed", "completed"]);
+      expect(pieces.map((row) => row.status)).toEqual(["done", "done"]);
       // The pieces are on the task session's own board, not the top's.
       expect(pieces[0]!.partition).toBe(pieces[1]!.partition);
       expect(pieces[0]!.partition).not.toBe(top.partition);
@@ -95,7 +94,7 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
       await h.turn("alice", planner);
       await h.settled();
       const top = await one(h, "Plan the launch");
-      expect(top.status).toBe("completed");
+      expect(top.status).toBe("done");
       const t1 = await h.taskSessionOf("alice", top.id);
 
       // The follow-up files nothing of its own: it is answered by its turn.
@@ -104,7 +103,7 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
       expect(followUp.ok).toBe(true);
       await h.settled();
       const row = await one(h, "Add a second venue");
-      expect(row.status).toBe("completed");
+      expect(row.status).toBe("done");
       expect(row.output).toBe("s1 heard: Add a second venue");
       expect(h.controls.turns.filter((turn) => turn.sessionId === t1 && turn.message === "Add a second venue")).toHaveLength(1);
       expect(await h.rowsNamed("alice", "Book the venue")).toHaveLength(1);
@@ -125,9 +124,9 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
       await h.turn("alice", planner);
       await h.settled();
 
-      expect((await one(h, "Print the flyers [fail]")).status).toBe("errored");
+      expect((await one(h, "Print the flyers [fail]")).status).toBe("failed");
       const top = await one(h, "Plan the launch");
-      expect(top).toMatchObject({ status: "completed", attempts: 1 });
+      expect(top).toMatchObject({ status: "done", attempts: 1 });
       const t1 = await h.taskSessionOf("alice", top.id);
       // The failure reached the worker's turn, which read it and answered.
       const failure = wokenTurns(h, t1).find((turn) => turn.message.includes("failed for good"));
@@ -152,15 +151,15 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
 
       const failed = await one(h, "Print the flyers [fail]");
       const again = await one(h, "Print the flyers again");
-      expect(failed.status).toBe("errored");
-      expect(again.status).toBe("completed");
+      expect(failed.status).toBe("failed");
+      expect(again.status).toBe("done");
       // No retry marker: the turn decided, and its pieces are plain pieces of the task.
       expect(again.metadata?.retryOf).toBeUndefined();
       expect(again.filedByTask).toBe((await one(h, "Plan the launch")).id);
       const top = await one(h, "Plan the launch");
       // The task waited for the piece filed again before it settled.
       expect(top.updatedAt).toBeGreaterThanOrEqual(again.updatedAt);
-      expect(top.status).toBe("completed");
+      expect(top.status).toBe("done");
       expect(top.output).toMatch(/^s1 heard: Task "Print the flyers again"/);
       expect(await heard(h, planner)).toEqual([`${top.id}:completed`]);
     } finally {
@@ -179,7 +178,7 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
       await h.settled();
 
       const top = await one(h, "Plan the launch");
-      expect(top.status).toBe("errored");
+      expect(top.status).toBe("failed");
       expect(top.attempts).toBe(2);
       expect(top.error).toContain("s1's turn failed on the notice");
       expect(await heard(h, planner)).toEqual([`${top.id}:errored`]);
@@ -202,12 +201,12 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
       await h.settled();
       expect(lost.lost()).toBeGreaterThan(0);
       lost.restore();
-      expect((await one(h, "Book the venue [slow:150]")).status).toBe("completed");
+      expect((await one(h, "Book the venue [slow:150]")).status).toBe("done");
       expect(await waitingOnItsPieces(h, "Plan the launch")).toBe(true);
-      expect(await h.until(async () => (await one(h, "Plan the launch")).status === "completed", 8_000)).toBe(true);
+      expect(await h.until(async () => (await one(h, "Plan the launch")).status === "done", 8_000)).toBe(true);
       await h.settled();
       const top = await one(h, "Plan the launch");
-      expect(top.status).toBe("completed");
+      expect(top.status).toBe("done");
       expect(await heard(h, planner)).toEqual([`${top.id}:completed`]);
       const t1 = await h.taskSessionOf("alice", top.id);
       expect(wokenTurns(h, t1)).toHaveLength(1);
@@ -227,7 +226,7 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
       await h.settled();
       const middle = await one(h, "Run the event");
       const top = await one(h, "Plan the launch");
-      expect([middle.status, top.status]).toEqual(["completed", "completed"]);
+      expect([middle.status, top.status]).toEqual(["done", "done"]);
       expect(await heard(h, planner)).toEqual([`${top.id}:completed`]);
       expect(await heard(h, await h.taskSessionOf("alice", top.id))).toEqual([`${middle.id}:completed`]);
     } finally {
@@ -247,7 +246,7 @@ describe("a split task's result is its worker's answer (FIX-2077 D3)", () => {
       await h.settled();
 
       const top = await one(h, "Plan the launch");
-      expect(top.status).toBe("completed");
+      expect(top.status).toBe("done");
       // What the worker concluded from the piece is what the filer asked for.
       const t1 = await h.taskSessionOf("alice", top.id);
       const woken = wokenTurns(h, t1);
@@ -273,7 +272,7 @@ describe("a split task's result is its worker's answer (FIX-2077 D3)", () => {
 
       const snacks = await one(h, "Order the snacks");
       const top = await one(h, "Plan the launch");
-      expect(top.status).toBe("completed");
+      expect(top.status).toBe("done");
       expect(top.updatedAt).toBeGreaterThanOrEqual(snacks.updatedAt);
       // Not the turn that filed the snacks: the one their ending woke.
       expect(top.output).toMatch(/^s1 heard: Task "Order the snacks"/);
@@ -293,7 +292,7 @@ describe("a split task's result is its worker's answer (FIX-2077 D3)", () => {
         await h.turn("alice", planner);
         await h.settled();
         const top = await one(h, "Plan the launch");
-        expect(top.status).toBe("completed");
+        expect(top.status).toBe("done");
         expect(top.output).toBe(answer);
       } finally {
         await h.dispose();
@@ -316,8 +315,8 @@ describe("a split task's result is its worker's answer (FIX-2077 D3)", () => {
       const lost = await h.loseDispatches("onTaskSettled");
       await h.settled();
       lost.restore();
-      expect((await one(h, "Book the venue [slow:150]")).status).toBe("completed");
-      expect((await one(h, "Print the flyers [slow:150]")).status).toBe("completed");
+      expect((await one(h, "Book the venue [slow:150]")).status).toBe("done");
+      expect((await one(h, "Print the flyers [slow:150]")).status).toBe("done");
       // The pieces' notices are still owed, so the task still waits on them.
       expect(await waitingOnItsPieces(h, "Plan the launch")).toBe(true);
       const t1 = await h.taskSessionOf("alice", (await one(h, "Plan the launch")).id);
@@ -329,7 +328,7 @@ describe("a split task's result is its worker's answer (FIX-2077 D3)", () => {
       const woken = wokenTurns(h, t1);
       expect(woken).toHaveLength(2);
       const top = await one(h, "Plan the launch");
-      expect(top.status).toBe("completed");
+      expect(top.status).toBe("done");
       expect(top.output).toBe(`s1 heard: ${woken[1]!.message}`);
       expect(await heard(h, planner)).toEqual([`${top.id}:completed`]);
     } finally {
@@ -371,8 +370,8 @@ describe("a task session's pieces go only to its delegates (FIX-2081)", () => {
       expect(await h.rowsNamed("alice", "Ask d1 later")).toEqual([]);
       expect(await h.rowsNamed("alice", "Ask nobody")).toEqual([]);
       expect(await h.rowsNamed("alice", "Ask myself")).toEqual([]);
-      expect((await one(h, "Ask the tasker")).status).toBe("completed");
-      expect((await one(h, "Plan the launch")).status).toBe("completed");
+      expect((await one(h, "Ask the tasker")).status).toBe("done");
+      expect((await one(h, "Plan the launch")).status).toBe("done");
     } finally {
       await h.dispose();
     }
@@ -451,7 +450,7 @@ describe("how deep a chain goes (BR-20, BR-6)", () => {
       }
       expect(await h.rowsNamed("alice", "Too deep")).toEqual([]);
       // Every board above settled from the one below.
-      expect((await one(h, "Go deep")).status).toBe("completed");
+      expect((await one(h, "Go deep")).status).toBe("done");
     } finally {
       await h.dispose();
     }
@@ -504,8 +503,8 @@ describe("how many tasks one top task has under it (BR-21, BR-21a, BR-22, BR-22a
     try {
       const { t1, t2 } = await openChain(h);
       // Four under the top: two finished, one parked on its own, one waiting.
-      expect((await one(h, "Book the venue")).status).toBe("completed");
-      expect((await one(h, "Hire the band")).status).toBe("completed");
+      expect((await one(h, "Book the venue")).status).toBe("done");
+      expect((await one(h, "Hire the band")).status).toBe("done");
       expect(Object.keys(await entriesOf(h))).toHaveLength(4);
       // The count reads this record, so the fillers are written here.
       const [key, record] = Object.entries(await h.chains("alice"))[0]!;

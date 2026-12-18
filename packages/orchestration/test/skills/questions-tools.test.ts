@@ -42,12 +42,12 @@ async function board() {
 }
 
 describe("createTask's questions", () => {
-  it("files a task held on its questions: pending, with one open hold each, shown by getTask and listTasks", async () => {
+  it("files a task held on its questions: waiting, with one open hold each, shown by getTask and listTasks", async () => {
     const b = await board();
     const filed = await b.call("createTask", { goal: "Write the adoption script", askUser: [{ kind: "question", prompt: CSV }, { kind: "question", prompt: "Run it against prod?" }] });
     expect(filed).toMatchObject({ ok: true });
     const row = b.get(filed.taskId)!;
-    expect(row).toMatchObject({ status: "pending", attempts: 0 });
+    expect(row).toMatchObject({ status: "waiting", attempts: 0 });
     expect(openHolds(row).map((hold) => hold.ask)).toEqual([
       { kind: "question", prompt: CSV },
       { kind: "question", prompt: "Run it against prod?" },
@@ -176,7 +176,7 @@ describe("updateTask's answers", () => {
     const hold = openHolds(b.get(filed.taskId)!)[0]!.id;
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold, done: true })).toEqual({ ok: true });
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold, done: false })).toMatchObject({ ok: false, error: expect.stringMatching(/^question_answered:/) });
-    expect(b.get(filed.taskId)).toMatchObject({ status: "pending" });
+    expect(b.get(filed.taskId)).toMatchObject({ status: "queued" });
   });
 
   it("an approval filed with onReject: continue goes on after a No, with the No in its brief", async () => {
@@ -186,7 +186,7 @@ describe("updateTask's answers", () => {
     expect(hold.ask).toEqual({ kind: "approval", prompt: "Ship once it builds?", onReject: "continue" });
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold.id, done: false })).toEqual({ ok: true });
     expect(b.get(filed.taskId)!.steers).toEqual([expect.objectContaining({ message: "No.", answers: hold.id })]);
-    expect(await b.ref.claim("w")).toMatchObject({ id: filed.taskId, status: "in_progress", attempts: 1 });
+    expect(await b.ref.claim("w")).toMatchObject({ id: filed.taskId, status: "running", attempts: 1 });
   });
 
   it("a No on an approval asked midway cancels the task it holds, through the same cancel", async () => {

@@ -118,7 +118,7 @@ describe("a durable board's completed-task output", () => {
       collection: serializingCollection(rows),
     });
 
-    expect(resumed.get("t1")?.status).toBe("completed");
+    expect(resumed.get("t1")?.status).toBe("done");
     expect(resumed.get("t1")?.output).toEqual({ ticker: "NVDA", sizePct: 4 });
   });
 });

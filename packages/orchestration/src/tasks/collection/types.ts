@@ -34,8 +34,12 @@ export type CancelOptions = TaskTransitionOptions & {
   readonly whileHoldOpen?: string;
 };
 
-/** What a running task waits on (`Task.keptOpenBy`). */
-export type TaskKeptOpenBy = NonNullable<Task["keptOpenBy"]>;
+/**
+ * What a turn parks its task on at its request's end, with no lease: its own request's stop
+ * (`suspended`, waiting on the stop's hold), work it filed (`children`, waiting on the children
+ * hold), or a steer's turn on its way (`steer`, queued for the turn it owes).
+ */
+export type TaskTurnPark = "suspended" | "children" | "steer";
 
 /** What a running task's worker reports (`reportProgress`). */
 export interface TaskProgress {
@@ -52,13 +56,13 @@ import type { TaskSpendWrite } from "../spend";
  * `terminal` → `not-my-task` → `disallowed` → `lost-claim` — so a decline where two hold
  * always reports the same one.
  *
- * - `immutable-assignee`: on a dispatching board, an `in_progress` task's dispatch is keyed by
+ * - `immutable-assignee`: on a dispatching board, a `running` task's dispatch is keyed by
  *   its assignee. A pending or held task can change hands.
- * - `terminal`: the task is already `completed` / `errored` / `cancelled`.
+ * - `terminal`: the task is already `done` / `failed` / `cancelled`.
  * - `not-my-task`: the `claim` names another board, task, or a task since recreated under the id.
  * - `disallowed`: the state machine rejects the move from a non-terminal status.
  * - `lost-claim`: the `claim` names this task but no longer owns it (reclaimed, re-queued, or
- *   its lease ran out while `in_progress`).
+ *   its lease ran out while `running`).
  *
  * `not-my-task` sits above `disallowed` because a decline aborts the atomic write before it is
  * attempted, so the arms read whatever basis the caller resolved. `not-my-task` reads no mutable
@@ -75,7 +79,7 @@ export type TaskWriteDeclineReason =
   | "follow-up"
   /**
    * An edit of a filing's start or attempts settings on a task that has started (a retry's return
-   * to `pending` does not reopen them). A started task takes a cancel.
+   * to `queued` does not reopen them). A started task takes a cancel.
    */
   | "started"
   /** The stored status is not one the board knows; the row is left as stored. */
@@ -148,12 +152,12 @@ export interface ClaimOptions {
   /**
    * Narrows the substrate's claimable candidates; it does not replace them. Default: no narrowing.
    *
-   * Candidates include an `in_progress` row whose lease ran out (a dead worker), so never assert
+   * Candidates include a `running` row whose lease ran out (a dead worker), so never assert
    * on status here:
    *
    * ```ts
    * // WRONG: silently opts out of abandoned-job recovery.
-   * eligibility: (t) => t.status === "pending" && t.assignee === "researcher"
+   * eligibility: (t) => t.status === "queued" && t.assignee === "researcher"
    * // Right:
    * eligibility: (t) => t.assignee === "researcher"
    * ```
@@ -192,8 +196,8 @@ export interface TaskTransitionOptions {
    * task, attempt and `createdAt`:
    *
    * - declines `not-my-task` for another board, task, or a recreated task;
-   * - declines `lost-claim` unless `attempts` matches *and* the task is still `in_progress`.
-   *   `reclaim()` returns a task to `pending` without advancing `attempts`, so the status half
+   * - declines `lost-claim` unless `attempts` matches *and* the task is still `running`.
+   *   `reclaim()` returns a task to `queued` without advancing `attempts`, so the status half
    *   is what stops a displaced worker settling work a coordinator held.
    *
    * Omit it for a coordinator writing to a board it never claimed from.
@@ -206,7 +210,7 @@ export interface TaskTransitionOptions {
   refuseUntakenSteers?: boolean;
   /**
    * Let a renewal take back a row whose lease lapsed while the claim it names stayed intact (same
-   * `attempts`, `createdAt`, still `in_progress`): a child session that waited in the host's queue
+   * `attempts`, `createdAt`, still `running`): a child session that waited in the host's queue
    * past the lease. Every other guard still runs in the write, so winning it is the takeover.
    *
    * Opt-in because the substrate cannot tell this claimant from a stalled worker whose timer
@@ -233,12 +237,18 @@ export interface TaskTransitionOptions {
    * open `"task"` hold (the claim gate's mirror of its run's stop). Set by the backings' own verbs.
    */
   refuseWithOpenHold?: "any" | "task";
+  /**
+   * @internal Refuse the write `lost-claim` unless the row is `running`: a write only the turn
+   * holding the lease makes (a renewal, a run link, a progress report, a midway ask), which must
+   * never take a waiting or queued row back to running. Set by the backings' own verbs.
+   */
+  whileRunning?: boolean;
 }
 
 /** `fail`'s options: the transition guards, plus whether the failure may be retried. */
 export interface FailOptions extends TaskTransitionOptions {
   /**
-   * Settle `errored` despite attempts left: a failure no retry can change (a run refused before it
+   * Settle `failed` despite attempts left: a failure no retry can change (a run refused before it
    * started). Every guard still runs, so a stale holder's `noRetry` is declined like any other.
    */
   noRetry?: boolean;
@@ -311,9 +321,9 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
   /**
    * Mark the task failed. Throws on an illegal transition unless `options` make it advisory.
    *
-   * - With `maxAttempts` budget left: soft fail. Back to `pending`, error on `feedback`, the next
+   * - With `maxAttempts` budget left: soft fail. Back to `queued`, error on `feedback`, the next
    *   claim starts a fresh attempt; emits `kind: "retried"`.
-   * - Otherwise (or with `options.noRetry`): terminal `errored`, error on `task.error`.
+   * - Otherwise (or with `options.noRetry`): terminal `failed`, error on `task.error`.
    */
   fail(
     id: string,
@@ -337,7 +347,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    */
   patchSettings(id: string, patch: TaskSettingsPatch): Promise<TaskWriteOutcome>;
   /**
-   * Retry an `errored` or `cancelled` task back to `pending`, keeping its id, steers, output, items
+   * Retry a `failed` or `cancelled` task back to `queued`, keeping its id, steers, output, items
    * window and spend; a failure's `error` becomes `feedback`. Counted in `retryLedger`; not an
    * ending. Declines `disallowed` (not ended, or completed), `settling`, `dependency-ended`,
    * `retry-budget`. Optional; a board without it refuses retries.
@@ -345,7 +355,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
   retry?(id: string): Promise<TaskWriteOutcome>;
   /**
    * Keep `steer` on the row (`Task.steers`) for every later attempt; changes nothing else. A row
-   * waiting on work it filed (`keptOpenBy: "filed"`) waits on the steer instead, owing a turn.
+   * waiting on work it filed (its `children` hold) is queued for the steer instead, owing a turn.
    * Declines `terminal` and `steer-limit`; `unchanged` for a `key` already kept. Optional.
    */
   steer?(id: string, steer: SteerInput): Promise<TaskWriteOutcome>;
@@ -417,19 +427,21 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
     options: TaskTransitionOptions & { claim: TaskClaimTicket }
   ): Promise<TaskWriteOutcome>;
   /**
-   * Record what a running task waits on, or that it waits on nothing again (the claim gate, at a
-   * request's end and the next admission).
+   * Park a claimed task's turn on what keeps it open, or take a turn up again (the claim gate, at
+   * a request's end and the next admission).
    *
-   * - `keptOpenBy` set: the row keeps its claim and drops its lease unless `options.leaseUntil` is
-   *   given; `options.answer` is kept as the output unless a checkpoint was reported.
-   * - `null`: clears, and the lease is set to `options.leaseUntil` (required).
+   * - `on` set: the row keeps its claim and drops its lease; `suspended` and `children` leave it
+   *   `waiting` on that hold (a stop for a person on its mirror), `steer` leaves it `queued` for
+   *   the turn it owes. `options.answer` is kept as the output unless a checkpoint was reported.
+   * - `null`: the row runs again (`running`), with its lease set to `options.leaseUntil`
+   *   (required); the board holds a turn takes up come off.
    *
    * Fenced like {@link linkRun}. Two requests never clear one row at once because a task session
    * runs its notices one at a time, not because of this write. No `task-change`. Optional.
    */
-  setKeptOpenBy?(
+  parkTurn?(
     id: string,
-    keptOpenBy: TaskKeptOpenBy | null,
+    on: TaskTurnPark | null,
     options: {
       claim: TaskClaimTicket;
       leaseUntil?: number;
@@ -448,12 +460,14 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
       owesTurn?: boolean;
       /** A stopped request: untake the steers it took on this attempt, for the next turn. */
       untakeSteersOf?: string;
+      /** With `"suspended"` and no `hold`: the request whose stop it is, kept on the board's hold. */
+      requestId?: string;
     }
   ): Promise<TaskWriteOutcome>;
   /**
    * Ask questions midway: open own holds, drop the lease and end the turn unsettled, in one write.
-   * The row stays `in_progress` until every question is answered (or a host deadline passes),
-   * then owes a turn on the same attempt (`turnOwed`). Fenced like {@link linkRun}; declines
+   * The row is `waiting` until every question is answered (or a host deadline passes), then
+   * `queued` for a turn on the same attempt (`turnOwed`). Fenced like {@link linkRun}; declines
    * `held` while a stop for a person holds the row, and `steer-limit`. Publishes `asked`. Optional.
    */
   ask?(
@@ -484,7 +498,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    */
   payHoldDeadlines?(): Promise<string[]>;
   /**
-   * Reset stale leases back to `pending`; returns the count and emits `resumed` per reset. Not the
+   * Reset stale leases back to `queued`; returns the count and emits `resumed` per reset. Not the
    * recovery path (`claim` recovers abandoned rows itself). Deliberately unbounded: it does not
    * count against `DEFAULT_MAX_ABANDONMENTS`, because a caller invoking it by hand is present to
    * make that judgment. A sweeper built on it opts out of bounded recovery.
@@ -495,7 +509,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
   // other four write to terminal tasks too (labelling a finished task is a real use).
   /**
    * Set the task's assignee. Declines on a terminal task, and on a dispatching board on an
-   * `in_progress` one (`immutable-assignee`): the running attempt's child session is keyed by the
+   * `running` one (`immutable-assignee`): the running attempt's child session is keyed by the
    * old assignee, so a change would address a session nothing wakes.
    */
   setAssignee(id: string, assignee: string): Promise<TaskWriteOutcome>;

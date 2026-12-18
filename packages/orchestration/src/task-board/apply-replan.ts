@@ -217,7 +217,7 @@ function skipWithDependents(batch: TaskInit[], id: string, stored: (id: string) 
   if (!batch.some((row) => row.id !== undefined && skip.has(row.id) && row.status !== "cancelled")) return batch;
   const causeOf = (row: TaskInit): Pick<Task, "id" | "status"> | undefined => {
     const deps = row.deps ?? [];
-    const ended = deps.map(stored).find((dep) => dep?.status === "errored" || dep?.status === "cancelled");
+    const ended = deps.map(stored).find((dep) => dep?.status === "failed" || dep?.status === "cancelled");
     if (ended !== undefined) return ended;
     const skippedDep = deps.find((dep) => dep !== row.id && skip.has(dep));
     return skippedDep === undefined ? undefined : { id: skippedDep, status: "cancelled" };

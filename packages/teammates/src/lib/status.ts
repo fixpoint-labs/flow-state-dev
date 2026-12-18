@@ -93,7 +93,7 @@ export function freshEndings(tasks: readonly CodingBoardTask[], now: number, isC
   return tasks
     .flatMap((task) => {
       const at = endedAt(task);
-      return (task.status === "completed" || task.status === "errored") && isCoding(workerOf(task)) && at !== undefined && now - at < ENDING_SHOWN_MS ? [{ task, at }] : [];
+      return (task.status === "done" || task.status === "failed") && isCoding(workerOf(task)) && at !== undefined && now - at < ENDING_SHOWN_MS ? [{ task, at }] : [];
     })
     .sort((a, b) => b.at - a.at)
     .map(({ task }) => task);
@@ -131,7 +131,7 @@ export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: stri
   if (ended) {
     const state = taskPresentation(ended);
     // A failed task leaves the bot idle (no done smile); the words and their red tone say it failed.
-    return { text: `Coding task ${ended.status === "errored" ? state.word : "finished"}: ${ended.title}`, tone: state.tone, needsYou: false, state: ended.status === "errored" ? "idle" : "done" };
+    return { text: `Coding task ${ended.status === "failed" ? state.word : "finished"}: ${ended.title}`, tone: state.tone, needsYou: false, state: ended.status === "failed" ? "idle" : "done" };
   }
   if (activity === undefined) return plain("", "idle");
   return plain(activity.lastActiveAt > 0 ? `Idle · ${age(activity.lastActiveAt, now)}` : "Idle", "idle");

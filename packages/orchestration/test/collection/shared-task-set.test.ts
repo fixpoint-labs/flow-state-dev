@@ -92,8 +92,8 @@ describe("resource-backed task set: two resolutions in one request", () => {
     await refA.createTask({ id: "t1", goal: "g1" });
     await refB.claim("w1");
 
-    expect(refA.get("t1")?.status).toBe("in_progress");
-    expect(refA.count({ status: ["in_progress"] })).toBe(1);
+    expect(refA.get("t1")?.status).toBe("running");
+    expect(refA.count({ status: ["running"] })).toBe(1);
   });
 
   it("isolates two separate collection instances that share a collectionId", async () => {

@@ -54,7 +54,7 @@ describe("the claim a drain keeps with its request", () => {
     const run = (ctx: BlockContext) => asRuntime(block).run(undefined, ctx) as Promise<{ claimed: boolean; task?: Task }>;
 
     const first = await run(ctxWith(memo));
-    expect(first).toMatchObject({ claimed: true, task: { id: filed.id, status: "in_progress", attempts: 1 } });
+    expect(first).toMatchObject({ claimed: true, task: { id: filed.id, status: "running", attempts: 1 } });
     const [kept] = [...memo.values()];
     expect(kept).toEqual({ claimedId: filed.id, attempts: 1 });
 
@@ -62,7 +62,7 @@ describe("the claim a drain keeps with its request", () => {
     await board.complete(filed.id, "done");
     const replay = await run(ctxWith(memo));
     expect(claims).toBe(1);
-    expect(replay).toMatchObject({ claimed: true, task: { id: filed.id, status: "in_progress", attempts: 1, goal: "outline" } });
+    expect(replay).toMatchObject({ claimed: true, task: { id: filed.id, status: "running", attempts: 1, goal: "outline" } });
   });
 
   it("keeps a claim that found nothing as none, and a replay claims nothing either", async () => {

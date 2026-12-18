@@ -17,7 +17,7 @@ import { defineResourceCollection } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { isTerminalStatus, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
-import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
+import { boardHoldOf, readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { collectionAt } from "../declared-collection";
 import { conversationLedgerAt } from "./ledger";
@@ -69,7 +69,7 @@ const keyOf = (sessionId: string): string => encodeURIComponent(sessionId);
 async function holds(ctx: BlockContext, holder: RoutedSessionHolder, sessionId: string): Promise<boolean> {
   const ledger = await conversationLedgerAt(ctx, holder.session);
   const row = ledger === undefined ? undefined : await readCommittedTask(ledger, holder.taskId);
-  return row !== undefined && row.targetSessionId === sessionId && !isTerminalStatus(row.status) && row.status !== "held";
+  return row !== undefined && row.targetSessionId === sessionId && !isTerminalStatus(row.status) && boardHoldOf(row, "release") === undefined;
 }
 
 /**

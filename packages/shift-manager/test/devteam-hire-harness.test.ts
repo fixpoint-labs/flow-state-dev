@@ -146,7 +146,7 @@ async function conversation(lab: Lab): Promise<string> {
 async function settled(lab: Lab, sessionId: string): Promise<Record<string, any>> {
   const listed = await eventually(async () => {
     const tasks = ((await act(lab, sessionId, LIST_TASKS_ACTION, {})).output?.tasks ?? []) as Array<Record<string, any>>;
-    return ["completed", "errored", "cancelled", "failed"].includes(tasks[0]?.status) ? tasks[0] : undefined;
+    return ["done", "failed", "cancelled"].includes(tasks[0]?.status) ? tasks[0] : undefined;
   }, "the task to settle", 30_000);
   return (Object.values(await lab.stored("sessions", "tasks/")) as Array<Record<string, any>>).find((row) => row.id === listed.id)!;
 }
@@ -194,7 +194,7 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
       expect((await act(lab, id, "respond", { message: `Hire ${name}, a new engineer that runs on the ${name} harness` })).error).toBeUndefined();
       expect((await act(lab, id, "respond", { message: `have ${worker} find the cart badge` })).error).toBeUndefined();
       const task = await settled(lab, id);
-      expect(task.status, JSON.stringify(task.lastError ?? task.error ?? outputs.at(-1) ?? null)).toBe("completed");
+      expect(task.status, JSON.stringify(task.lastError ?? task.error ?? outputs.at(-1) ?? null)).toBe("done");
       expect(task.assignee).toBe(worker);
       expect(task.output?.answer).toBe(`ran on ${name}`);
       expect(stubs[name]!.runs).toHaveLength(1);
@@ -211,7 +211,7 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
     const id = await conversation(lab);
     expect((await act(lab, id, "respond", { message: "have the coder find the cart badge" })).error).toBeUndefined();
     const task = await settled(lab, id);
-    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("done");
     expect(task.output?.answer).toBe(`ran on ${DEFAULT}`);
     for (const other of NAMED) expect(stubs[other]!.runs, other).toHaveLength(0);
   }, 120_000);
@@ -249,7 +249,7 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
     const { lab, id, stubs, outputs, worker, settings } = await editedToCodex("codex");
     expect(settings).toMatchObject({ harness: "codex", lock: { harness: "codex" } });
     const task = await settled(lab, id);
-    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? outputs.at(-1) ?? null)).toBe("completed");
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? outputs.at(-1) ?? null)).toBe("done");
     expect(task.assignee).toBe(worker);
     expect(task.output?.answer).toBe("ran on codex");
     for (const other of [DEFAULT, "claude-code", "cursor"]) expect(stubs[other]!.runs, other).toHaveLength(0);
@@ -274,7 +274,7 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
     const id = await conversation(lab);
     expect((await act(lab, id, "respond", { message: "have the coder find the cart badge" })).error).toBeUndefined();
     const task = await settled(lab, id);
-    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("done");
     expect(task.output?.answer).toBe(`ran on ${DEFAULT}`);
   }, 120_000);
 
@@ -300,7 +300,7 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
       await workforce.hire({ id: "cursor-engineer", flow: "coder", description: "An engineer on cursor.", settings: { ...BRIEF, harness: "cursor" } });
       return "cursor-engineer";
     });
-    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("done");
     expect(task.assignee).toBe(worker);
     expect(task.output?.answer).toBe("ran on cursor");
     for (const other of [DEFAULT, "claude-code", "codex"]) expect(stubs[other]!.runs, other).toHaveLength(0);
@@ -311,7 +311,7 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
       await workforce.hire({ id: "cursor-engineer", flow: "coder", description: "An engineer on cursor.", settings: { ...BRIEF, harness: "cursor" } });
       return "cursor-engineer";
     }, "codex");
-    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("done");
     expect(task.output?.answer).toBe("ran on cursor");
     for (const other of [DEFAULT, "claude-code", "codex"]) expect(stubs[other]!.runs, other).toHaveLength(0);
   }, 120_000);
@@ -321,7 +321,7 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
       await workforce.hire({ id: "plain-engineer", flow: "coder", description: "An engineer.", settings: BRIEF });
       return "plain-engineer";
     });
-    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("done");
     expect(task.output?.answer).toBe(`ran on ${DEFAULT}`);
     for (const other of NAMED) expect(stubs[other]!.runs, other).toHaveLength(0);
   }, 120_000);

@@ -159,8 +159,8 @@ export const ENTRIES = [
   {
     term: "State",
     means:
-      "Scope state or resource state, and one other sense: a task's display state, what the user sees it as (orchestration's `TaskView.state`, `TaskViewStatus`, and harness-manager's coding board row's `state`, the same value). Nothing else.",
-    decision: "Owner, 2026-11-06; FIX-2766 D1 (the task's display state, kept under the name `TaskView` already gave it)",
+      "Scope state or resource state. Nothing else: a task has one stored status, in the words apps show, and no display state beside it.",
+    decision: "Owner, 2026-11-06; FIX-2766 D1; FIX-3301 (the task's display state went: the view reads the stored status)",
     retires: [],
   },
   {
@@ -471,9 +471,17 @@ export const ENTRIES = [
   // Tasks and holds ---------------------------------------------------------------------------
   {
     term: "Hold",
-    means: "What keeps a task open for a person; a question is one kind of hold (`holds`, `askUser`, `ctx.suspendForUser`).",
-    decision: "FIX-2183; FIX-2317",
+    means:
+      "What a task that isn't moving waits on. Its status is `waiting`, and its holds say on what: a person (a question, `askUser`, `ctx.suspendForUser`), an outside event, or the board itself (its release, the work its turn filed, its request's stop). A task about to run is `queued`, not waiting.",
+    decision: "FIX-2183; FIX-2317; FIX-3301 (one waiting status beside the holds that say why)",
     retires: [
+      {
+        id: "not-moving-marks",
+        check: "sweep",
+        files: CODE,
+        // FIX-3301: "not moving" is the `waiting` status and its holds; the mark beside it and the view's own status word went.
+        pattern: /\b(keptOpenBy|setKeptOpenBy|taskKeptOpenBySchema|TaskKeptOpenBy|TaskViewStatus)\b/,
+      },
       {
         id: "hold-names",
         check: "sweep",

@@ -502,7 +502,7 @@ await runGoal(async (failures, tell) => {
       // conversation files a task its delegate settles.
       const readsBefore = views.map((v) => v.reads());
       const otherTask = `other-${RUN_STAMP}`;
-      store.watch("other:completed", otherTask, (row) => row.status === "completed");
+      store.watch("other:completed", otherTask, (row) => row.status === "done");
       await sleep(1_000);
       await script(person, conversation, { op: "chat", ms: 3_000 });
       await script(person, other, { op: "file", tasks: [{ id: otherTask, goal: "in the other conversation", assignee: "eng.doer" }] });
@@ -518,7 +518,7 @@ await runGoal(async (failures, tell) => {
       // A task settled in its own task session, with its run's link.
       const task = `task-${RUN_STAMP}`;
       store.watch("task:linked", task, (row) => row.run?.sessionId !== undefined);
-      store.watch("task:completed", task, (row) => row.status === "completed");
+      store.watch("task:completed", task, (row) => row.status === "done");
       await script(person, conversation, { op: "file", tasks: [{ id: task, goal: "settles in its own session", assignee: "eng.doer" }] });
       const linkedAt = await store.at("task:linked", 10_000);
       const completedAt = await store.at("task:completed", 10_000);
@@ -526,7 +526,7 @@ await runGoal(async (failures, tell) => {
       const latencies: string[] = [];
       for (const view of views) {
         if (completedAt !== undefined) {
-          const shown = await shownAt(view, task, (row) => row.status === "completed", 4_000);
+          const shown = await shownAt(view, task, (row) => row.status === "done", 4_000);
           if (shown === undefined || shown - completedAt >= 1_000) failures.push(`a:within-1s: ${view.name} showed the task completed ${shown === undefined ? "never (4 s)" : `${shown - completedAt} ms`} after the store (bound 1000)`);
           else latencies.push(`${view.name} ${shown - completedAt} ms`);
         }
@@ -541,14 +541,14 @@ await runGoal(async (failures, tell) => {
 
       // A plan step the conversation's worker files for itself.
       const step = `step-${RUN_STAMP}`;
-      store.watch("step:completed", step, (row) => row.status === "completed");
+      store.watch("step:completed", step, (row) => row.status === "done");
       await sleep(1_000);
       await script(person, conversation, { op: "step", id: step, goal: "a step for itself" });
       const stepAt = await store.at("step:completed", 15_000);
       tell.over("a:plan-step · the step's ending in the store", stepAt === undefined ? [] : [stepAt]);
       const merged = views.find((v) => v.name === "merged-view")!;
       if (stepAt !== undefined) {
-        const shown = await shownAt(merged, step, (row) => row.status === "completed", 4_000);
+        const shown = await shownAt(merged, step, (row) => row.status === "done", 4_000);
         if (shown === undefined || shown - stepAt >= 1_000) failures.push(`a:plan-step: ${merged.name} showed the step completed ${shown === undefined ? "never (4 s)" : `${shown - stepAt} ms`} after the store (bound 1000)`);
         else evidence.push(`a: plan step shown ${shown - stepAt} ms after the store`);
       }
@@ -587,9 +587,9 @@ await runGoal(async (failures, tell) => {
 
       // Released on process 2: its pass hands the row out, its doer runs it.
       store.watch("b:linked", task, (row) => row.run?.sessionId !== undefined);
-      store.watch("b:completed", task, (row) => row.status === "completed");
+      store.watch("b:completed", task, (row) => row.status === "done");
       const ran = ranOn.length;
-      await personOn(p2.state).act("desk", conversation, "updateTask_tasks", { id: task, status: "pending" });
+      await personOn(p2.state).act("desk", conversation, "updateTask_tasks", { id: task, status: "queued" });
       const linkedAt = await store.at("b:linked", 15_000);
       const completedAt = await store.at("b:completed", 15_000);
       const where = tell.over("b:within-1s · the hosts the doer ran on", ranOn.slice(ran));
@@ -598,7 +598,7 @@ await runGoal(async (failures, tell) => {
       const latencies: string[] = [];
       for (const view of views) {
         if (completedAt === undefined) continue;
-        const shown = await shownAt(view, task, (row) => row.status === "completed", 4_000);
+        const shown = await shownAt(view, task, (row) => row.status === "done", 4_000);
         if (shown === undefined || shown - completedAt >= 1_000) failures.push(`b:within-1s: ${view.name} showed the task completed ${shown === undefined ? "never (4 s)" : `${shown - completedAt} ms`} after the store (bound 1000)`);
         else latencies.push(`${view.name} ${shown - completedAt} ms`);
       }
@@ -622,7 +622,7 @@ await runGoal(async (failures, tell) => {
       const views = viewsOn(on, conversation, task);
       closers.push(() => views.forEach((v) => v.close()));
       await sleep(500);
-      store.watch("c:completed", task, (row) => row.status === "completed");
+      store.watch("c:completed", task, (row) => row.status === "done");
       await script(person, conversation, { op: "file", tasks: [{ id: task, goal: "settles with no push", assignee: "eng.doer" }] });
       const completedAt = await store.at("c:completed", 15_000);
       tell.over("c:within-a-poll · the task's ending in the store", completedAt === undefined ? [] : [completedAt]);
@@ -630,7 +630,7 @@ await runGoal(async (failures, tell) => {
       for (const view of views) {
         if (completedAt === undefined) continue;
         const bound = PACE[view.name] + 1_000;
-        const shown = await shownAt(view, task, (row) => row.status === "completed", bound + 3_000);
+        const shown = await shownAt(view, task, (row) => row.status === "done", bound + 3_000);
         if (shown === undefined || shown - completedAt >= bound) failures.push(`c:within-a-poll: ${view.name} showed the task completed ${shown === undefined ? "never" : `${shown - completedAt} ms`} after the store (bound ${bound})`);
         else latencies.push(`${view.name} ${shown - completedAt} ms (bound ${bound})`);
       }

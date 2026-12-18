@@ -13,6 +13,7 @@ import { filingProjectOf } from "./filing-session";
 import { conversationLedgerAt } from "./ledger";
 import { PLAN_LEDGER_ID, planLedgerAt } from "./plan";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
+import { attemptOpen } from "@flow-state-dev/orchestration/internal";
 
 // FIX-2077; FIX-2083.
 /**
@@ -31,7 +32,8 @@ export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollect
   const ref = await conversationLedgerAt(ctx, session);
   const claimed = currentWorkerClaim(ctx);
   const row = ref
-    ?.list({ status: "in_progress" })
+    ?.list({ status: ["queued", "running", "waiting"] })
+    .filter(attemptOpen)
     .find((task) => task.run?.requestId === requestId || (claimed?.collectionId === ref.collectionId && claimed.taskId === task.id));
   return ref === undefined || row === undefined ? undefined : { ref, row, session };
 }

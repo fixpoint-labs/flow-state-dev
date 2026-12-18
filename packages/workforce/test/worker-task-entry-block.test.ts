@@ -95,7 +95,7 @@ describe("workerTaskEntry with a block", () => {
         }
       ]);
       expect(await host.row("alice", filing, taskId)).toMatchObject({
-        status: "completed",
+        status: "done",
         output: { answer: "did: look at the repo" }
       });
       const lines = (await host.messages(conv)).map((message) => message.text);
@@ -139,7 +139,7 @@ describe("workerTaskEntry with a block", () => {
       const taskId = await file(host, conv, { goal: "break it [fail]", assignee: "eng.blocker" });
       await host.settled();
 
-      expect(await host.row("alice", filing, taskId)).toMatchObject({ status: "errored" });
+      expect(await host.row("alice", filing, taskId)).toMatchObject({ status: "failed" });
       const lines = (await host.messages(conv)).map((message) => message.text);
       expect(lines.filter((line) => line.includes("break it") && line.includes("the block could not do it"))).toHaveLength(1);
     } finally {

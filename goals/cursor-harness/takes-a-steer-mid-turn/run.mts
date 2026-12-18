@@ -264,7 +264,7 @@ await runGoal(async (failures) => {
       await until(async () => ["completed", "failed", "cancelled"].includes((await row())?.status ?? ""), "h: the task to end");
       const done = await row();
       if (runs !== 1) failures.push(`h: ${runs} Cursor runs, not one: the steer took a step of its own`);
-      if (done?.status !== "completed") failures.push(`h: the task ended ${done?.status}`);
+      if (done?.status !== "done") failures.push(`h: the task ended ${done?.status}`);
       if (done?.attempts !== 1) failures.push(`h: attempt ${done?.attempts}, not 1`);
       const steers = done?.steers ?? [];
       if (steers.length !== 1 || steers[0]?.takenBy !== 1 || !steers[0]?.takenIn?.startsWith("live:")) {

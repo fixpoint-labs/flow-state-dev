@@ -361,7 +361,7 @@ function host(options: {
   /** The engine's record of the open review: the stop's data, as a screen reads it from the run's session. */
   const stop = async (hold: SuspensionHold) =>
     (await runtime()).stores.suspensions.get(hold.source.requestId, hold.source.suspensionId) as Promise<{ data?: unknown } | null>;
-  const waiting = (task: Task) => task.status === "in_progress" && review(task) !== undefined;
+  const waiting = (task: Task) => task.status === "waiting" && review(task) !== undefined;
   /** Answer the open review through the engine's answer route, as a screen does. */
   const answer = async (data: unknown): Promise<Response> => {
     const hold = review(await row())!;
@@ -403,7 +403,7 @@ function host(options: {
   };
   /** Wait for a failed try to go back on the board, and hand out the next one. */
   const retry = async () => {
-    await until((t) => t.status === "pending", "the failed try back on the board");
+    await until((t) => t.status === "queued", "the failed try back on the board");
     await act("drain");
   };
   /** The run session's pull request record (FIX-2268), as a reader of the session reads it. */
@@ -534,7 +534,7 @@ describe("a coding run that made changes waits for a person's review", () => {
       });
       // The output keeps the same cut answer, the one the Inbox reads.
       await h.answer({ verdict: "accepted" });
-      const done = await h.until((t) => t.status === "completed", "the accept to complete it");
+      const done = await h.until((t) => t.status === "done", "the accept to complete it");
       expect((done.output as { answer: string }).answer).toBe(data!.answer);
     } finally {
       await h.dispose();
@@ -625,7 +625,7 @@ describe("a coding run that made changes waits for a person's review", () => {
       await h.start();
       await h.until(h.waiting, "the review");
       expect((await h.answer({ verdict: "accepted" })).status).toBe(202);
-      const done = await h.until((t) => t.status === "completed", "the accept to complete it");
+      const done = await h.until((t) => t.status === "done", "the accept to complete it");
       expect(done.output).toMatchObject({ commits: 1, review: "accepted" });
       expect(done.attempts).toBe(1);
       expect(h.seen).toHaveLength(1);
@@ -654,7 +654,7 @@ describe("a coding run that made changes waits for a person's review", () => {
       expect(again.attempts).toBe(1);
 
       await h.answer({ verdict: "accepted" });
-      const done = await h.until((t) => t.status === "completed", "the second accept");
+      const done = await h.until((t) => t.status === "done", "the second accept");
       expect(done).toMatchObject({ attempts: 1, output: expect.objectContaining({ review: "accepted", commits: 2 }) });
       expect(h.seen).toHaveLength(2);
       expect(done.steers).toEqual([expect.objectContaining({ message: "Keep the old flag name.", from: "user", takenBy: 1 })]);
@@ -692,7 +692,7 @@ describe("a coding run that made changes waits for a person's review", () => {
       // The branch still has the first try's commit, so the second try is reviewed too.
       const again = await h.until((t) => t.attempts === 2 && h.waiting(t), "the second try's review");
       await h.answer({ verdict: "accepted" });
-      const done = await h.until((t) => t.status === "completed", "the second try to complete");
+      const done = await h.until((t) => t.status === "done", "the second try to complete");
       expect(again.steers).toEqual([expect.objectContaining({ message: "Rename the flag.", takenBy: 2 })]);
       expect(done.attempts).toBe(2);
       expect(h.seen).toHaveLength(2);
@@ -743,7 +743,7 @@ describe("a coding run that made changes waits for a person's review", () => {
     const h = host({ script: ["no-commit"] });
     try {
       await h.start();
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(done.output).toMatchObject({ commits: 0, review: null });
       expect(h.review(done)).toBeUndefined();
     } finally {
@@ -756,7 +756,7 @@ describe("a coding run that made changes waits for a person's review", () => {
     try {
       await h.start();
       await h.retry();
-      const done = await h.until((t) => t.status === "completed", "the retry to complete");
+      const done = await h.until((t) => t.status === "done", "the retry to complete");
       expect(done.attempts).toBe(2);
       expect(done.holds ?? []).toEqual([]);
     } finally {
@@ -769,7 +769,7 @@ describe("a coding run that made changes waits for a person's review", () => {
     try {
       await h.start();
       await h.until(h.waiting, "the review");
-      const done = await h.until((t) => t.status === "completed", "the deadline to complete it", 20_000);
+      const done = await h.until((t) => t.status === "done", "the deadline to complete it", 20_000);
       expect(done.output).toMatchObject({ commits: 1, review: "deadline" });
       expect(done.attempts).toBe(1);
       expect(h.seen).toHaveLength(1);
@@ -799,7 +799,7 @@ describe("a coding run that made changes waits for a person's review", () => {
     const h = host({ script: ["commits"], reviewChanges: false });
     try {
       await h.start();
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(done.output).toMatchObject({ commits: 1, review: null });
     } finally {
       await h.dispose();
@@ -810,7 +810,7 @@ describe("a coding run that made changes waits for a person's review", () => {
     const h = host({ script: ["commits"], durable: false });
     try {
       await h.start();
-      const done = await h.until((t) => t.status !== "pending" && t.status !== "in_progress", "the refusal");
+      const done = await h.until((t) => t.status !== "queued" && t.status !== "running" && t.status !== "waiting", "the refusal");
       expect(done.status).toBe("cancelled");
       expect(JSON.stringify(done.error ?? done.feedback ?? null)).toContain("durable execution");
       expect(h.seen).toHaveLength(0);
@@ -908,9 +908,9 @@ describe("a run on a board read from the claim, with review on", () => {
   // FIX-2847. The cases below force what lands between the check's read of the row and its write
   // that mirrors the run's stop: the write is refused, and no mirror holds the stop.
   /** A host whose claim gate runs `meanwhile` once, just before its write that mirrors the review stop. */
-  type SetKeptOpenBy = NonNullable<TaskCollectionRef["setKeptOpenBy"]>;
+  type ParkTurn = NonNullable<TaskCollectionRef["parkTurn"]>;
   const hostWithGap = (
-    meanwhile: (ref: TaskCollectionRef, id: string, claim: Parameters<SetKeptOpenBy>[2]["claim"]) => Promise<void>,
+    meanwhile: (ref: TaskCollectionRef, id: string, claim: Parameters<ParkTurn>[2]["claim"]) => Promise<void>,
     ran: { done: boolean },
     /** Stand in for another of the gate ledger's verbs, once the gap has run. */
     after?: (target: TaskCollectionRef, key: string | symbol) => unknown,
@@ -925,13 +925,13 @@ describe("a run on a board read from the claim, with review on", () => {
           get(target, key, receiver) {
             const stand = ran.done ? after?.(target, key) : undefined;
             if (stand !== undefined) return stand;
-            if (key !== "setKeptOpenBy") return Reflect.get(target, key, receiver);
-            return async (...args: Parameters<SetKeptOpenBy>) => {
+            if (key !== "parkTurn") return Reflect.get(target, key, receiver);
+            return async (...args: Parameters<ParkTurn>) => {
               const [id, , options] = args;
-              if (options?.hold === undefined || ran.done) return target.setKeptOpenBy!(...args);
+              if (options?.hold === undefined || ran.done) return target.parkTurn!(...args);
               ran.done = true;
               await meanwhile(target, id, options.claim);
-              return target.setKeptOpenBy!(...args);
+              return target.parkTurn!(...args);
             };
           },
         }),
@@ -969,11 +969,11 @@ describe("a run on a board read from the claim, with review on", () => {
     }, ran);
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-    expect(taken).toMatchObject({ status: "in_progress", attempts: 2 });
+    expect(taken).toMatchObject({ status: "running", attempts: 2 });
     await firstAttemptEnds(lab);
     // The second attempt's row, as its claim left it: not cancelled, no mirror, its lease its own.
     const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(task).toMatchObject({ status: "in_progress", attempts: 2, leaseUntil: taken!.leaseUntil });
+    expect(task).toMatchObject({ status: "running", attempts: 2, leaseUntil: taken!.leaseUntil });
     expect(task.holds?.some((h) => h.source.kind === "suspension") ?? false).toBe(false);
   }, 60_000);
 
@@ -991,13 +991,13 @@ describe("a run on a board read from the claim, with review on", () => {
     expect(ran.done).toBe(true);
     // The review waits for its person, on the row, as it does with no lapse: no lease, nothing settled.
     const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(task).toMatchObject({ status: "in_progress", attempts: 1, keptOpenBy: "suspended" });
+    expect(task).toMatchObject({ status: "waiting", attempts: 1 });
     expect(task.leaseUntil).toBeUndefined();
     expect(task.holds?.find((h) => h.source.kind === "suspension")?.ask).toMatchObject({ kind: "review" });
   }, 60_000);
 
   /** The claim's lease ends in the past: the hold write that follows finds it lapsed. */
-  const lapse = async (ref: TaskCollectionRef, id: string, claim: Parameters<SetKeptOpenBy>[2]["claim"]) => {
+  const lapse = async (ref: TaskCollectionRef, id: string, claim: Parameters<ParkTurn>[2]["claim"]) => {
     expect((await ref.renewLease(id, Date.now() - 1, { claim })).outcome).toBe("recorded");
   };
 
@@ -1011,7 +1011,7 @@ describe("a run on a board read from the claim, with review on", () => {
     const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
     expect(task.holds?.some((h) => h.source.kind === "suspension") ?? false).toBe(false);
     // Not cancelled, nothing settled: the row is left on its lapsed lease for the sweep to reclaim.
-    expect(task).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(task).toMatchObject({ status: "running", attempts: 1 });
     expect(task.leaseUntil).toBeLessThan(Date.now());
   }, 60_000);
 
@@ -1038,7 +1038,7 @@ describe("a run on a board read from the claim, with review on", () => {
     const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
     expect(task.holds?.some((h) => h.source.kind === "suspension") ?? false).toBe(false);
     // Not cancelled, nothing settled: the row is left on its lapsed lease for the sweep to reclaim.
-    expect(task).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(task).toMatchObject({ status: "running", attempts: 1 });
     expect(task.leaseUntil).toBeLessThan(Date.now());
   }, 60_000);
 
@@ -1065,7 +1065,7 @@ describe("a run on a board read from the claim, with review on", () => {
       const store = (await (lab.stores as StoreAdapter).resolve(["primary"])).request!;
       const statuses = (await store.list({ sessionId: "s_task_tasks_conv-a_t1" })).map((r) => r.status);
       expect(statuses).toContain("suspended");
-      expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("in_progress");
+      expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("running");
       expect(warned.some((line) => line.includes("the store is down"))).toBe(true);
     } finally {
       spy.mockRestore();
@@ -1124,7 +1124,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       const held = await h.until(h.waiting, "the review");
       expect(reviewDetail((await h.stop(h.review(held)!))?.data)).toMatchObject({ lands: [], landFailed: null });
       expect((await h.answer({ verdict: "accepted" })).status).toBe(202);
-      const done = await h.until((t) => t.status === "completed", "the plain accept to complete it");
+      const done = await h.until((t) => t.status === "done", "the plain accept to complete it");
       expect(done.output).toMatchObject({ landed: null });
       // Nothing was pushed or opened (the run's own pull-request lookup may still ask GitHub).
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr "))).toEqual([]);
@@ -1151,7 +1151,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       const held = await h.until(h.waiting, "the review");
       const branch = reviewDetail((await h.stop(h.review(held)!))?.data)!.branch!;
       expect((await h.answer({ verdict: "accepted", land: "pull-request" })).status).toBe(202);
-      const done = await h.until((t) => t.status === "completed", "the accept to land and complete it");
+      const done = await h.until((t) => t.status === "done", "the accept to land and complete it");
 
       // pushed: the run's commit is on the remote's copy of its branch.
       expect(git(h.remote, "rev-parse", `refs/heads/${branch}`)).toBe(git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
@@ -1197,7 +1197,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.until(h.waiting, "the review");
       const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
       expect((await h.answer({ verdict: "accepted", land: "merge" })).status).toBe(202);
-      const done = await h.until((t) => t.status === "completed", "the accept to merge and complete it");
+      const done = await h.until((t) => t.status === "done", "the accept to merge and complete it");
 
       expect(isAncestor(h.sourceRepo, commit, "refs/heads/main")).toBe(true);
       expect(done.output).toMatchObject({
@@ -1225,7 +1225,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.answer({ verdict: "accepted", land: "merge" });
       const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== h.review(first)!.id, "the review asked again");
 
-      expect(again.status).toBe("in_progress");
+      expect(again.status).toBe("waiting");
       expect(h.review(again)!.ask.prompt).toContain("Merging locally failed");
       expect(h.review(again)!.ask.prompt).toContain("change-1.txt");
       expect(reviewDetail((await h.stop(h.review(again)!))?.data)?.landFailed).toMatchObject({ land: "merge" });
@@ -1235,7 +1235,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       expect(git(h.seen[0]!.cwd, "rev-parse", "HEAD")).toBe(commit);
 
       await h.answer({ verdict: "accepted", land: "pull-request" });
-      const done = await h.until((t) => t.status === "completed", "the pull request after the conflict");
+      const done = await h.until((t) => t.status === "done", "the pull request after the conflict");
       expect(done.output).toMatchObject({ landed: { kind: "pull-request", url: PR_URL } });
       expect(h.seen).toHaveLength(1);
     } finally {
@@ -1259,7 +1259,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       execFileSync("git", ["init", "-q", "--bare", h.remote]);
       git(h.seen[0]!.cwd, "push", "-q", h.remote, "HEAD~1:refs/heads/main");
       await h.answer({ verdict: "accepted", land: "pull-request" });
-      const done = await h.until((t) => t.status === "completed", "the retry to land");
+      const done = await h.until((t) => t.status === "done", "the retry to land");
       expect(done.output).toMatchObject({ landed: { kind: "pull-request", url: PR_URL } });
       expect(git(h.remote, "rev-parse", `refs/heads/${(done.output as { branch: string }).branch}`)).toBe(git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
     } finally {
@@ -1287,7 +1287,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.until(h.waiting, "the review");
       refusePushes(h.remote, 1);
       await h.answer({ verdict: "accepted", land: "pull-request", words: "Keep trying until the PR is pushed." });
-      const done = await h.until((t) => t.status === "completed", "the landing to recover on its own");
+      const done = await h.until((t) => t.status === "done", "the landing to recover on its own");
 
       // One more step of the same session, told the exact error and the person's words.
       expect(h.seen).toHaveLength(2);
@@ -1307,7 +1307,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.start();
       await h.until(h.waiting, "the review");
       await h.answer({ verdict: "accepted", land: "pull-request" });
-      const done = await h.until((t) => t.status === "completed", "the landing from the moved branch");
+      const done = await h.until((t) => t.status === "done", "the landing from the moved branch");
 
       expect(done.output).toMatchObject({ landed: { kind: "pull-request", branch: "teammates/tidy-task-list", url: PR_URL } });
       expect(git(h.remote, "rev-parse", "refs/heads/teammates/tidy-task-list")).toBe(git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
@@ -1380,7 +1380,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
       const before = ghCalls().length;
       expect((await h.answer({ verdict: "accepted", ...way })).status).toBe(202);
-      const done = await h.until((t) => t.status === "completed", "the review to settle on the landed work", 20_000);
+      const done = await h.until((t) => t.status === "done", "the review to settle on the landed work", 20_000);
       expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
       expect(await h.statuses()).toContain("The run's commits are already on main, so the accept lands nothing more: the work landed there.");
       // Nothing was merged into the user's checkout, no pull request was opened, and no run started.
@@ -1405,7 +1405,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       git(h.seen[0]!.cwd, "checkout", "-q", "--detach", "HEAD~1");
       expect((await h.answer({ verdict: "accepted", land: "merge" })).status).toBe(202);
       const after = await h.until(
-        (t) => t.status === "completed" || (h.waiting(t) && h.review(t)!.id !== first.id),
+        (t) => t.status === "done" || (h.waiting(t) && h.review(t)!.id !== first.id),
         "the accept to go through the landing",
         20_000,
       );
@@ -1424,7 +1424,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.start();
       await h.until(h.waiting, "the review");
       expect((await h.answer({ verdict: "accepted" })).status).toBe(202);
-      const done = await h.until((t) => t.status === "completed", "the review answered");
+      const done = await h.until((t) => t.status === "done", "the review answered");
       expect(done.output).toMatchObject({ review: "accepted", landed: null });
     } finally {
       await h.dispose();
@@ -1638,7 +1638,7 @@ process.stdout.write(out);
       // The person accepts; that push is refused too, so it is handed to the coding session as any
       // accept's is, and when the session stops it lands on #42: the person's accept is the review.
       await h.answer({ verdict: "accepted", land: "pull-request" });
-      const done = await h.until((t) => t.status === "completed", "the landing after the person's accept", 45_000);
+      const done = await h.until((t) => t.status === "done", "the landing after the person's accept", 45_000);
       expect(h.seen).toHaveLength(2);
       expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "pull-request", number: 42, existing: true } });
       expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
@@ -1697,14 +1697,14 @@ process.stdout.write(out);
         if (close) expect((await h.answer({ verdict: "accepted", land: "pull-request", close: true })).status).toBe(400);
         await h.answer(close ? { verdict: "accepted", close: true } : { verdict: "accepted" });
         const settled = await h.until(
-          (t) => t.status === "completed" || openHolds(t).some((hold) => hold.ask.kind === "external"),
+          (t) => t.status === "done" || openHolds(t).some((hold) => hold.ask.kind === "external"),
           "the task completed, or waiting on its pull request",
         );
         if (close) {
-          expect(settled.status).toBe("completed");
+          expect(settled.status).toBe("done");
           expect(settled.output).toMatchObject({ review: "accepted", landed: null });
         } else {
-          expect(settled.status).not.toBe("completed");
+          expect(settled.status).not.toBe("done");
           expect(openHolds(settled).filter((hold) => hold.ask.kind === "external").map((hold) => hold.ask.prompt).join(" ")).toContain("#42");
         }
       } finally {
@@ -1723,10 +1723,10 @@ process.stdout.write(out);
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
       await h.answer({ verdict: "accepted", close: true });
       const settled = await h.until(
-        (t) => t.status === "completed" || openHolds(t).some((hold) => hold.ask.kind === "external"),
+        (t) => t.status === "done" || openHolds(t).some((hold) => hold.ask.kind === "external"),
         "the task completed, or waiting on its pull request",
       );
-      expect(settled.status).toBe("completed");
+      expect(settled.status).toBe("done");
       expect(settled.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
     } finally {
       await h.dispose();
@@ -1740,7 +1740,7 @@ process.stdout.write(out);
     try {
       await acceptedOnto42(h);
       await h.start();
-      const done = await h.until((t) => t.status === "completed", "the landing onto #42");
+      const done = await h.until((t) => t.status === "done", "the landing onto #42");
       expect(done.output).toMatchObject({ landed: { kind: "pull-request", number: 42, branch: "teammates/tidy-task-list", existing: true } });
       const cwd = h.seen[0]!.cwd;
       expect(git(h.remote, "rev-parse", "refs/heads/teammates/tidy-task-list")).toBe(git(cwd, "rev-parse", "HEAD"));
@@ -1817,7 +1817,7 @@ process.stdout.write(out);
       const branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
       const pushed = git(h.remote, "rev-parse", `refs/heads/${branch}`);
       await h.answer({ verdict: "accepted" });
-      const done = await h.until((t) => t.status === "completed", "the task settled without landing");
+      const done = await h.until((t) => t.status === "done", "the task settled without landing");
       expect(done.output).toMatchObject({ review: "accepted" });
       expect(git(h.remote, "rev-parse", `refs/heads/${branch}`)).toBe(pushed);
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
@@ -1854,7 +1854,7 @@ process.stdout.write(out);
         writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
         writeFileSync(pr42, "merged");
         expect((await h.act("release", PULL_REQUEST)).output).toBe("released");
-        const done = await h.until((t) => t.status === "completed", "the task settled on the merge");
+        const done = await h.until((t) => t.status === "done", "the task settled on the merge");
         expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 42, state: "merged" } });
         expect(await h.statuses()).toContain("Pull request #42 was merged, so the review is closed: the work landed there.");
         // Nothing was pushed or opened for it: the merge is where the work landed.
@@ -1906,7 +1906,7 @@ process.stdout.write(out);
         expect((await h.act("release", { event: "pull-request", key: "github.com/acme/widgets/43" })).output).toBe("none");
         const still = await h.row();
         expect(h.review(still)!.id).toBe(held.id);
-        expect(still.status).toBe("in_progress");
+        expect(still.status).toBe("waiting");
       } finally {
         await h.dispose();
       }
@@ -1929,7 +1929,7 @@ process.stdout.write(out);
       writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
       writeFileSync(pr42, "merged");
       expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
-      const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
+      const done = await h.until((t) => t.status === "done", "the review to settle on the merge", 20_000);
       // The task shows how its work landed: merged in #42, into the run's base.
       expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 42, url: PR_URL, base: "main", state: "merged" } });
       expect(h.review(done)).toBeUndefined();
@@ -1953,7 +1953,7 @@ process.stdout.write(out);
       writeFileSync(compareStatus, "behind");
       writeFileSync(pr42, "merged");
       expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
-      const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
+      const done = await h.until((t) => t.status === "done", "the review to settle on the merge", 20_000);
       expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 42, state: "merged" } });
       expect(ghCalls().some((call) => call.includes(`compare/${"e".repeat(40)}...`))).toBe(true);
     } finally {
@@ -1973,7 +1973,7 @@ process.stdout.write(out);
       rmSync(h.seen[0]!.cwd, { recursive: true, force: true });
       writeFileSync(pr42, "merged");
       expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
-      const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
+      const done = await h.until((t) => t.status === "done", "the review to settle on the merge", 20_000);
       expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 42, state: "merged" } });
     } finally {
       await h.dispose();
@@ -1993,7 +1993,7 @@ process.stdout.write(out);
       const first = h.review(held)!;
       expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
       const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked again");
-      expect(again.status).toBe("in_progress");
+      expect(again.status).toBe("waiting");
     } finally {
       await h.dispose();
     }
@@ -2010,7 +2010,7 @@ process.stdout.write(out);
       writeFileSync(pr42, "merged");
       expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
       const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked again");
-      expect(again.status).toBe("in_progress");
+      expect(again.status).toBe("waiting");
     } finally {
       await h.dispose();
     }
@@ -2027,7 +2027,7 @@ process.stdout.write(out);
       expect(detail?.openPullRequestTip).toBe("ahead");
 
       await h.answer({ verdict: "accepted", land: "pull-request" });
-      await h.until((t) => t.status === "completed", "the push onto #42");
+      await h.until((t) => t.status === "done", "the push onto #42");
       const cwd = h.seen[0]!.cwd;
       const branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
       expect(git(h.remote, "rev-parse", `refs/heads/${branch}`)).toBe(git(cwd, "rev-parse", "HEAD"));
@@ -2299,7 +2299,7 @@ process.stdout.write(out);
 
       // The person accepts: nothing is pushed, no second pull request is opened.
       await h.answer({ verdict: "accepted" });
-      await h.until((t) => t.status === "completed" || openHolds(t).some((hold) => hold.ask.kind === "external"), "the accept");
+      await h.until((t) => t.status === "done" || openHolds(t).some((hold) => hold.ask.kind === "external"), "the accept");
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
     } finally {
       await h.dispose();
@@ -2318,7 +2318,7 @@ process.stdout.write(out);
       const key = h.review(held)!.source.closedBy!.find((releaser) => releaser.event === "pull-request")!.key!;
       expect(key).toBe("github.com/acme/widgets/44");
       expect((await h.act("release", { event: "pull-request", key })).output).toBe("released");
-      const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
+      const done = await h.until((t) => t.status === "done", "the review to settle on the merge", 20_000);
       expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 44, url: PR_URL, state: "merged" } });
       expect(await h.statuses()).toContain("Pull request #44 was merged, so the review is closed: the work landed there.");
     } finally {

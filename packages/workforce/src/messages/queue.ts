@@ -121,7 +121,7 @@ export async function closesEndedTask(ctx: BlockContext, message: Pick<WorkerMes
   if (ledger === undefined) return false;
   // A chain's earlier tasks don't count: a completed root under a failed follow-up still wakes nothing.
   const latest = tasksInSession(ledger, ctx.session.identity.id).reduce<Task | undefined>((newest, task) => (newest === undefined || task.createdAt > newest.createdAt ? task : newest), undefined);
-  return latest?.status === "errored" || latest?.status === "cancelled";
+  return latest?.status === "failed" || latest?.status === "cancelled";
 }
 
 /**
