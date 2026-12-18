@@ -321,19 +321,31 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
     const { start, rows } = await ringRows();
     const sent = rows.filter((m) => m.status !== "refused").sort((a, b) => a.hop - b.hop);
     walked.ringIds = sent.map((m) => m.id);
+    // The seventh is refused by a loop guard: the budget, or the loop check's no-progress pause.
+    const guarded = (c: Call) => /^(budget|paused)\b/.test(errorOf(c)) && String(c.args.text ?? "").includes(ringWord);
     let refusal: Call | undefined;
     for (const id of [RING_ONE, RING_TWO]) {
       // The ring's own text, so a refusal in another exchange (the herald's fan reaches the ring too) can't stand in.
-      refusal ??= (await callsIn(alice, world.conversation[id]!.id).catch((): Call[] => [])).find((c) => errorOf(c).startsWith("budget") && String(c.args.text ?? "").includes(ringWord));
+      refusal ??= (await callsIn(alice, world.conversation[id]!.id).catch((): Call[] => [])).find(guarded);
+    }
+    // On a board the seventh is sent from the sixth's recipient's session there, which lists no session
+    // of Alice's. That session also sent the ring's earlier hops: leave out the calls that sent a row.
+    const sixth = sent.at(-1);
+    if (sixth?.toSession !== undefined) {
+      const sentIds = new Set(rows.map((m) => m.id));
+      const after = (await callsIn(alice, sixth.toSession).catch((): Call[] => [])).filter((c) => !sentIds.has(String(c.output?.sent)));
+      refusal ??= after.find(guarded);
+      r.notes.push(`d: after the sixth, its recipient session ${sixth.toSession} made ${after.length} other tell call(s): ${show(after.map((c) => c.output))}`.slice(0, 600));
     }
     if (refusal === undefined) {
       // The seventh may be sent from a session other than a ring worker's own conversation.
-      for (const s of await alice.routes.sessions()) refusal ??= (await callsIn(alice, s.id).catch((): Call[] => [])).find((c) => errorOf(c).startsWith("budget") && String(c.args.text ?? "").includes(ringWord));
+      for (const s of await alice.routes.sessions()) refusal ??= (await callsIn(alice, s.id).catch((): Call[] => [])).find(guarded);
     }
+    const guard = refusal === undefined ? undefined : errorOf(refusal).split(":")[0];
     if (refusal !== undefined) walked.ringRefusal = { sessionId: refusal.sessionId, error: errorOf(refusal) };
-    r.notes.push(`d: ring ${sent.map((m) => `${m.from}>${m.to}@${m.hop}`).join(", ")}; the seventh ${refusal === undefined ? "was never refused" : `refused in ${refusal.sessionId}: ${errorOf(refusal).slice(0, 120)}`}`);
+    r.notes.push(`d: ring ${sent.map((m) => `${m.from}>${m.to}@${m.hop}`).join(", ")}; the seventh ${refusal === undefined ? "was never refused" : `refused \`${guard}\` in ${refusal.sessionId}: ${errorOf(refusal).slice(0, 120)}`}`);
     if (sent.length !== 6 || refusal === undefined) {
-      r.failures.push(`d:seventh-refused — the ring's exchange holds ${sent.length} message(s)${sent.length === 6 ? "" : ", not 6"}${refusal === undefined ? ", and no seventh send was refused `budget`" : ""}`);
+      r.failures.push(`d:seventh-refused — the ring's exchange holds ${sent.length} message(s)${sent.length === 6 ? "" : ", not 6"}${refusal === undefined ? ", and no seventh send was refused by a loop guard (`budget` or `paused`)" : ""}`);
     }
   }
 

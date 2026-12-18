@@ -19,14 +19,15 @@
  * board.
  */
 import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
+import { canHoldWait } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { WorkerInstallation } from "../workers/installation";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
-import { messageTurnStateSchema } from "./hop";
+import { messageTurnStateSchema, RECEIVED_MESSAGE_ID_STATE } from "./hop";
 import { SENDS_MESSAGES_MARK, TELL_TOOL } from "./keys";
 import { writeSentLine } from "./line-values";
-import { MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
+import { MAX_MESSAGE_CHARS, messageLogOf, workerMessagesResources } from "./message-log";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import { sendMessage, type ChainPause } from "./send-message";
 import { defineLoopCheck, loopCheckDue } from "./loop-check";
@@ -128,14 +129,22 @@ async function recipientsList(ctx: BlockContext, installation: WorkerInstallatio
   return listed.length === 0 ? undefined : listed.join("\n");
 }
 
+/** Whether the running turn is on a message board, answering a message its sender waits on. */
+async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean> {
+  const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
+  if (!onMessageBoard(ctx) || typeof heard !== "string") return false;
+  return (await messageLogOf(ctx).getOptional(heard))?.state.deadlineAt !== undefined;
+}
+
 /**
  * The mixin: `tell` on every turn of a session that runs a
- * worker, and `askSession` beside it on every turn but one on a message
- * board. `controlTools`, so a worker's `tools:` line doesn't fence it out.
+ * worker but one answering a question its sender waits on, and `askSession`
+ * beside it on every turn but one on a message board, where the host can hold
+ * a wait. `controlTools`, so a worker's `tools:` line doesn't fence it out.
  *
  * @param flowKind The flow the sessions run on: where an answer comes back.
  * @param refuses Why the running turn sends nothing, or `undefined` when it may:
- *   read server-side on every send, before anything is written.
+ *   read server-side on every send and every `askSession`, before anything is written.
  */
 export function defineTellMixin(installation: WorkerInstallation, flowKind: string, refuses?: (ctx: BlockContext) => string | undefined) {
   // FIX-3159.
@@ -192,6 +201,9 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
         controlTools: async (ctx: BlockContext) => {
           const self = ctx.session.state?.[WORKER_ID_STATE_KEY];
           if (typeof self !== "string") return [];
+          // A turn answering a question its sender waits on has one output, its final text: a tell
+          // besides it would start another exchange (FIX-3300).
+          if (await answersWaitedQuestion(ctx)) return [];
           const list = await recipientsList(ctx, installation, self);
           const description = BASE_DESCRIPTION + (list === undefined ? "\n\nNo other worker on your roster can be told anything now." : `\n\nWorkers you can tell:\n${list}`);
           let tool = built.get(description);
@@ -200,15 +212,18 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
             tool = toolWith(description);
             built.set(description, tool);
           }
-          // A turn on a message board answers; it puts no question to anyone (FIX-3300).
-          if (list === undefined || onMessageBoard(ctx)) return [tool];
+          // A turn on a message board answers; it puts no question to anyone. A host that can't hold a
+          // wait would refuse every question `wait_unavailable`, so it isn't offered there (FIX-3300).
+          if (list === undefined || onMessageBoard(ctx) || !canHoldWait(ctx)) return [tool];
           const questionText = `${SESSION_QUESTION_DESCRIPTION}\n\nWorkers you can put a question to:\n${list}`;
           let question = questions.get(questionText);
           if (question === undefined) {
             if (questions.size > 64) questions.clear();
-            question = defineSessionQuestionTool(installation, flowKind, questionText);
+            question = defineSessionQuestionTool(installation, flowKind, questionText, refuses);
             questions.set(questionText, question);
           }
+          // No loop check, unlike tell: one question per turn, a time limit, and an answering turn that
+          // can put no question on, so questions can't run a loop; each still pays its place in the chain.
           return [tool, question];
         }
       },

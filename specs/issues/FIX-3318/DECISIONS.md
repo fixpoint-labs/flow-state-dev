@@ -126,8 +126,11 @@ What the build found that the spec didn't say, recorded so none of it is off-spe
   `to: { task }` keeps today's landing. Every other message to a worker by id goes on the pair's board.
 - **The answering turn's final text is a row that wakes no one.** It goes on the board from the
   turn's worker to the heard message's sender, `inReplyTo` the heard message, landed where it is
-  written (`delivered`) and costing no budget; its id is the heard message's with `_answer`, so a
-  reply step run again writes it once. Waking the sender with it would turn every exchange into a
+  written (`delivered`); its id is the heard message's with `_answer`, so a reply step run again
+  writes it once. It pays its place as a `tell` does: one hop past the heard message, in its chain,
+  and left off the board when the budget is spent. The first build copied the heard message's hop and
+  paid nothing, so a ring of board answers never met the budget (the ring in Shift Manager's
+  `workers-talk-together` held 7). Waking the sender with it would turn every exchange into a
   ping-pong to the budget. **One turn, one message on the board:** a turn that already posted on the
   board with `tell` (a message from its session, on that board, since the heard one) leaves its final
   text off it. The first build put both there, and the goal's transcripts showed a `tell` and a
