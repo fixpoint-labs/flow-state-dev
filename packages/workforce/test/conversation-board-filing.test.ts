@@ -370,18 +370,20 @@ describe("each conversation's board is its own", () => {
     try {
       const one = await host.conversation("alice", "desk");
       const two = await host.conversation("alice", "desk");
-      await file(host, "alice", one, { goal: "in one", assignee: "eng.tasker" });
+      const theirs = await file(host, "alice", one, { goal: "in one", assignee: "eng.tasker" });
+      const own = await file(host, "alice", two, { goal: "in two", assignee: "eng.tasker", held: true });
       await host.settled();
       await list(host, "alice", two);
       expect((await host.act("alice", two, "respond", { message: "anything new?" })).error).toBeUndefined();
       await host.settled();
-      // Its own board is its session's: every load of it is a session-scoped read, never another scope's.
+      // Its own board is its session's: every load of it is a session-scoped read of its own rows,
+      // by the index it keeps, never another conversation's row.
       const loads = (await host.requestsOf(two))
         .flatMap((request) => (request as unknown as { items?: Array<{ resourceLoads?: unknown[] }> }).items ?? [])
         .flatMap((item) => (item.resourceLoads ?? []) as Array<{ storageKey: string; scope: string }>)
         .filter((load) => load.storageKey.startsWith("tasks"));
-      expect(loads.length).toBeGreaterThan(0);
-      expect(loads.filter((load) => load.scope !== "session" || load.storageKey !== "tasks/")).toEqual([]);
+      expect(loads.some((load) => load.storageKey === `tasks/${own.taskId}`)).toBe(true);
+      expect(loads.filter((load) => load.scope !== "session" || load.storageKey.includes(theirs.taskId!))).toEqual([]);
     } finally {
       await host.dispose();
     }

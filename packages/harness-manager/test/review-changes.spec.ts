@@ -295,7 +295,8 @@ function host(options: {
         collectionId: BOARD_ID,
         collection: resolveResourceCollection(ctx as never, BOARD_ID)!,
       });
-      return releaseUserStop(ctx as never, tasks.get(TASK_ID)!, input);
+      // As stored: a durable board reads a finished task by id.
+      return releaseUserStop(ctx as never, (await tasks.getCommitted!(TASK_ID))!, input);
     },
   });
   // What the run changed, read from its session as a review screen reads it (FIX-2384).

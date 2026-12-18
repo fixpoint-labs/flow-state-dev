@@ -370,6 +370,11 @@ function routedTaskId(messageRequestId: string, round: number, delegate: Delegat
   return `routed:${routedIdParts(messageRequestId, round, delegate)}`;
 }
 
+/** The prefix every routed task of one round's id starts with: a round's rows, read by it. */
+function routedRoundPrefix(messageRequestId: string, round: number): string {
+  return `routed:${[messageRequestId, String(round)].map(encodeURIComponent).join(":")}:`;
+}
+
 function routedIdParts(messageRequestId: string, round: number, delegate: DelegateRef): string {
   const parts = [messageRequestId, String(round), delegate.worker, ...(delegate.target === undefined ? [] : [delegate.target])];
   return parts.map(encodeURIComponent).join(":");
@@ -457,6 +462,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   const roundTasksOf = async (ctx: RoutingContext): Promise<RoundTasks> => {
     const open = ctx.session.state[ROUNDS_STATE];
     const ref = open.length === 0 ? undefined : await conversationLedgerAt(ctx);
+    // A durable board holds the tasks in play: each open round's rows, finished ones too, are read by their ids' prefix.
+    for (const { messageRequestId, round } of open) await ref?.loadIdsStartingWith?.(routedRoundPrefix(messageRequestId, round));
     const byRound = new Map<string, Task[]>();
     for (const row of ref?.list() ?? []) {
       const brief = routedBriefOf(row);
@@ -601,8 +608,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       });
       if (filed === "exists") {
         // The same tool call replayed after a crash: its own task, filed the first time.
-        const same = brief.call !== undefined
-          && routedBriefOf((await conversationLedgerAt(ctx, sessionIdOfFiling(request.filingSessionId)))?.get(id))?.call === brief.call;
+        const ledger = await conversationLedgerAt(ctx, sessionIdOfFiling(request.filingSessionId));
+        await ledger?.load?.([id]);
+        const same = brief.call !== undefined && routedBriefOf(ledger?.get(id))?.call === brief.call;
         return same ? { routed: { ...named, outcome: "delivered" }, taskId: id } : { ...handedBefore, taskId: id };
       }
       return { routed: { ...named, outcome: "delivered" }, taskId: id };
@@ -834,7 +842,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const again = filed.routed.outcome === "delivered" && current.dispatches.some((entry) => entry.outcome === "delivered" && sameDelegate(entry, filed.routed));
       return again ? current : { ...current, dispatches: [...current.dispatches, filed.routed] };
     });
-    const row = filed.taskId === undefined ? undefined : (await conversationLedgerAt(ctx, sessionIdOfFiling(post.filingSessionId)))?.get(filed.taskId);
+    const ledger = filed.taskId === undefined ? undefined : await conversationLedgerAt(ctx, sessionIdOfFiling(post.filingSessionId));
+    await ledger?.load?.([filed.taskId!]);
+    const row = filed.taskId === undefined ? undefined : ledger?.get(filed.taskId);
     if (filed.routed.outcome === "delivered" && row !== undefined) return row;
     // A refusal's reason is a sentence of its own, often with its period.
     throw new TaskWriteRefusedError(

@@ -1763,6 +1763,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const segment = payload?.phase ?? mode.name;
       // **A follow-up continues its root's run**: same checkout, branch, record
       // and coding session.
+      // A durable board reads a finished root by id.
+      const followed = board.get(input.taskId)?.followUpOf;
+      if (followed !== undefined) await board.load?.([followed]);
       const rootOf = (id: string) => followUpRootId({ id, followUpOf: board.get(id)?.followUpOf }, (other) => board.get(other));
       const rootId = rootOf(input.taskId);
       // **One task of a chain runs at a time.** The claim order normally keeps

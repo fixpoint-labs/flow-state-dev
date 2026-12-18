@@ -17,6 +17,7 @@ import type { SequencerDefinition } from "@flow-state-dev/core";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z, type ZodTypeAny } from "zod";
 import { taskBoard, goalSeekLoop, type Verdict } from "@flow-state-dev/orchestration/task-board";
+import { readEveryTask } from "@flow-state-dev/orchestration/internal";
 import { createSeedTasksFromPlan } from "../shared/planning-entry";
 import { pickTaskCapOverrides } from "../shared/task-caps";
 import { parallelTasksInputSchema, type SubTaskErrorStrategy } from "./schemas";
@@ -161,10 +162,10 @@ export function parallelTasks<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     outputSchema: z.array(z.unknown()),
     uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const completed = await ctx.fns[board.mixin.name].listTasks({
-        status: "done",
-      });
-      return completed
+      // Every result is combined: a whole-board read (a durable board otherwise reads its open work).
+      const every = await readEveryTask(await ctx.fns[board.mixin.name].tasks());
+      return every
+        .filter((t) => t.status === "done")
         .map((t) => t.output)
         .filter((o): o is unknown => o !== undefined);
     }
