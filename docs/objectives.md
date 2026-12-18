@@ -34,6 +34,8 @@ plugins work, as a 0.x release that someone outside the project can install, run
 - **The release is 0.x**, not 1.0.
 - **Outside the release gate:** the macOS desktop app (FIX-3156) ships with it only if it is
   ready, and the Plugin Builder (FIX-3167) comes after.
+- **In the release (2026-12-17):** a Plugins page with each plugin's settings (FIX-3265), and a
+  plugin that adds a remote MCP server (FIX-3266), from the owner's use of the desktop app.
 - **This release replaces the old Public Launch cut** (Linear project "Public Launch").
 - **Hold on new general-purpose framework concepts** until the release ships, unless a concrete
   product requirement shows one is needed. See [Rules for the release](#rules-for-the-release).
@@ -78,6 +80,8 @@ page that a user can read before they add a plugin.
 6. The docs have three onboarding paths, one each for users, extension developers and framework
    contributors, and the README, docs and landing page tell one story.
 7. The landing page shows a real Teammates workflow, and the release is announced.
+8. A user manages plugins on a Plugins page of their own and sets each plugin's settings there
+   (FIX-3265), and a plugin can add a remote MCP server set up from those settings (FIX-3266).
 
 ## Ranked priorities
 
@@ -91,11 +95,12 @@ When two pieces of work compete for the same time, the higher one goes first.
 5. **Cut setup and concept load** — streamline what a user must set up and hold in mind to use
    the product; applies to every UX change, and wins ties against adding a feature
 6. **Publish** — the packages and the app on npm (FIX-1187, FIX-1192)
-7. **Onboarding paths and docs** — item 6 above
-8. **Landing page with a real Teammates workflow** — item 7 above
-9. **Tidy status** — close what is done (FIX-3165), sort the backlog against this list
-10. **macOS desktop app** — only if ready; never holds the release
-11. **Launch** — the announcement
+7. **Plugins page and MCP through a plugin** — item 8 above
+8. **Onboarding paths and docs** — item 6 above
+9. **Landing page with a real Teammates workflow** — item 7 above
+10. **Tidy status** — close what is done (FIX-3165), sort the backlog against this list
+11. **macOS desktop app** — only if ready; never holds the release
+12. **Launch** — the announcement
 
 ## Rename map
 
