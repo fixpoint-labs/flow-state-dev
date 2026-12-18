@@ -194,6 +194,7 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
   const heard = (await log.getOptional(heardId))?.state;
   if (heard?.messageBoardId !== boardId) return;
   // A question its sender waits on (FIX-3300) is answered by this text unless a tell already answered it.
+  // Not `waits` (wait still open): a question whose wait ended unanswered still gets its answer, claimed late.
   const waited = heard.deadlineAt !== undefined && heard.answeredBy === undefined;
   if (!waited && (await postedOnBoardSince(ctx, log, boardId, ctx.session.identity.id, heard.at))) return;
   // One answer per heard message, so a reply step run again after a crash writes it once, and pays once.

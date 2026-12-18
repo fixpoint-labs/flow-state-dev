@@ -61,7 +61,10 @@ export const SESSION_QUESTION_DESCRIPTION =
   "and a later answer waits on your board with that worker. One question at a time per turn. A question only the user " +
   "can answer goes to askUser.";
 
-/** The line a call's outcome writes: its answer, or why it has none. */
+/**
+ * The line a call's outcome writes: its answer, or why it has none. A deadline with no answer is
+ * `running` on the line, drawn as a waited message's always was, and `no_answer` in the tool's result.
+ */
 function lineWait(outcome: Exclude<WaitOutcome, { ok: false }>): NonNullable<SentMessageValue["wait"]> {
   if (outcome.status === "answered") return { status: "answered", reply: outcome.reply };
   if (outcome.status === "failed") return { status: "failed", error: outcome.error };
@@ -74,8 +77,15 @@ function lineWait(outcome: Exclude<WaitOutcome, { ok: false }>): NonNullable<Sen
  *
  * @param flowKind The flow the asking session runs on.
  * @param description The tool's text: {@link SESSION_QUESTION_DESCRIPTION}, and the mixin adds who it can reach.
+ * @param refuses `tell`'s: why the running turn sends nothing, or `undefined` when it may. A question
+ *   carries what it asks to another worker as a message does, so the same turns send none.
  */
-export function defineSessionQuestionTool(installation: WorkerInstallation, flowKind: string, description = SESSION_QUESTION_DESCRIPTION) {
+export function defineSessionQuestionTool(
+  installation: WorkerInstallation,
+  flowKind: string,
+  description = SESSION_QUESTION_DESCRIPTION,
+  refuses?: (ctx: BlockContext) => string | undefined
+) {
   return handler({
     name: SESSION_QUESTION_TOOL,
     description,
@@ -96,6 +106,8 @@ export function defineSessionQuestionTool(installation: WorkerInstallation, flow
             "Answer from what you know, or say you don't know. Nothing was sent."
         );
       }
+      const refused = refuses?.(ctx);
+      if (refused !== undefined) return refuse(refused);
       let to: MessageTarget = input.to;
       if (input.into !== undefined) {
         const checked = await checkTargetSession(ctx, installation, input.into, { session: true });

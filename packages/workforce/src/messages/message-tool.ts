@@ -136,7 +136,7 @@ async function recipientsList(ctx: BlockContext, installation: WorkerInstallatio
  *
  * @param flowKind The flow the sessions run on: where an answer comes back.
  * @param refuses Why the running turn sends nothing, or `undefined` when it may:
- *   read server-side on every send, before anything is written.
+ *   read server-side on every send and every `askSession`, before anything is written.
  */
 export function defineTellMixin(installation: WorkerInstallation, flowKind: string, refuses?: (ctx: BlockContext) => string | undefined) {
   // FIX-3159.
@@ -208,9 +208,11 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
           let question = questions.get(questionText);
           if (question === undefined) {
             if (questions.size > 64) questions.clear();
-            question = defineSessionQuestionTool(installation, flowKind, questionText);
+            question = defineSessionQuestionTool(installation, flowKind, questionText, refuses);
             questions.set(questionText, question);
           }
+          // No loop check, unlike tell: one question per turn, a time limit, and an answering turn that
+          // can put no question on, so questions can't run a loop; each still pays its place in the chain.
           return [tool, question];
         }
       },
