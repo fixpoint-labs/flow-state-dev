@@ -419,7 +419,7 @@ function rosterOf(delegates: TaskDelegates): AssigneeRoster {
 // FIX-2076 D1.
 // FIX-3302 D2.
 /** The assignee word a worker's own turn files a task for itself with; stored as its worker id. */
-export const SELF_ASSIGNEE = "self";
+const SELF_ASSIGNEE = "self";
 
 /**
  * `roster`, with the worker itself: `"self"`, or its own id, files a task its
@@ -463,7 +463,7 @@ const filedApart = (taskId: string) =>
 const WOKEN_BY_STEPS_STATE = "wokenBySteps";
 
 /** Whether the running turn was woken by its own steps' ending. */
-export function wokenBySteps(ctx: BlockContext): boolean {
+function wokenBySteps(ctx: BlockContext): boolean {
   return (ctx.request?.state as Record<string, unknown> | undefined)?.[WOKEN_BY_STEPS_STATE] === true;
 }
 

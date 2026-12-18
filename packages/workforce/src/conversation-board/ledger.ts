@@ -69,7 +69,7 @@ export const CONVERSATION_LEDGER_ID = "tasks";
  * thing that says what waits on the user. `spend` is what its runs spent, so
  * a task's tokens and cost read from the row.
  */
-export const CONVERSATION_BOARD_CLIENT_FIELDS = [
+const CONVERSATION_BOARD_CLIENT_FIELDS = [
   "id",
   "title",
   "goal",
@@ -141,32 +141,24 @@ export const conversationLedger = Object.assign(
 export const conversationLedgerResources = taskLedgerResources(conversationLedger);
 
 /**
- * Ledger `ledgerId`'s board in session `session`, the running session's own
- * when omitted, or `undefined` when the running flow doesn't declare it.
+ * Session `session`'s conversation board, the running session's own when
+ * omitted, or `undefined` when the running flow doesn't declare the ledger.
  * Another session's board is reached through `ctx.resources.at`, which admits
  * only the running owner's sessions.
  */
-export async function ledgerIn(ctx: BlockContext, ledgerId: string, session?: string): Promise<TaskCollectionRef | undefined> {
+export async function conversationLedgerAt(ctx: BlockContext, session?: string): Promise<TaskCollectionRef | undefined> {
   const named = session !== undefined && session !== runningSessionOf(ctx)?.id ? session : undefined;
   const resources = named === undefined ? ctx.resources : (ctx.resources.at({ session: named }) as BlockContext["resources"]);
-  const collection = resolveResourceCollection({ resources }, ledgerId);
+  const collection = resolveResourceCollection({ resources }, CONVERSATION_LEDGER_ID);
   if (collection === undefined) return undefined;
   return getOrCreateTaskCollection({
     ctx,
     backing: "resource",
-    collectionId: ledgerId,
+    collectionId: CONVERSATION_LEDGER_ID,
     collection,
     ...(named !== undefined ? { session: named } : {}),
-    ...(ledgerId === CONVERSATION_LEDGER_ID ? { immutableAssignee: hasFrozenLedgerAssignee(conversationLedger) } : {})
+    immutableAssignee: hasFrozenLedgerAssignee(conversationLedger)
   });
-}
-
-/**
- * Session `session`'s conversation board, the running session's own when
- * omitted, or `undefined` when the running flow doesn't declare the ledger.
- */
-export async function conversationLedgerAt(ctx: BlockContext, session?: string): Promise<TaskCollectionRef | undefined> {
-  return ledgerIn(ctx, CONVERSATION_LEDGER_ID, session);
 }
 
 /**
@@ -206,7 +198,7 @@ export async function boardEntriesAcrossSessions(
 
 /**
  * Every row of session `session`'s board of ledger `ledgerId`, as a user view reads one conversation's board.
- * Read across sessions, not through `ledgerIn`: its callers are views, which `ctx.resources.at` refuses, and a
+ * Read across sessions, not through `conversationLedgerAt`: its callers are views, which `ctx.resources.at` refuses, and a
  * view hears this read on the owner's change topic.
  */
 export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session: string): Promise<Task[]> {
@@ -218,7 +210,7 @@ export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session:
  * `parent` index across the owner's sessions. A task's session files its children on its own
  * board, so the task's cascade reaches them here.
  */
-export async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promise<string[]> {
+async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promise<string[]> {
   const entries = await boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId });
   return [...new Set(entries.map((entry) => entry.session))];
 }

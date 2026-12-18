@@ -42,9 +42,6 @@ export const MAX_ANSWERS_AGAIN = 3;
  */
 export const SELF_WAKES_STATE = "selfStepWakes";
 
-/** The session state a worker's own steps keep. */
-export const selfWakesSessionState = z.object({ [SELF_WAKES_STATE]: z.number().optional() });
-
 /** A flow's answer-again step: wrap a turn so it answers again while its source asks. */
 export interface AnswerAgain {
   /**
