@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
 import { pullRequestLinks, useApp, useTaskWork, type CodingBoardTask, type TaskStatus } from "../app";
 import { FINISHED, TASK_STATUS } from "../lib/task-status";
 import { useMissing, useNow } from "../lib/use-watch";
@@ -157,7 +158,7 @@ function TaskSheet({ sessionId, task, onClose }: { sessionId: string; task: Codi
               {PULL_REQUEST_HINT}
             </p>
           ) : null}
-          <TaskActions key={task.id} id={task.id} status={task.status} held={task.holds?.some((hold) => hold.ask.kind === "release") === true} actions={actions} steer />
+          <TaskActions key={task.id} id={task.id} status={task.status} held={waitsForRelease(task)} actions={actions} steer />
         </>
       }
     >
