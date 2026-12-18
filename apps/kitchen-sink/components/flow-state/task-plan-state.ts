@@ -39,11 +39,11 @@ import { collectAttributedItemIds } from "@flow-state-dev/core/items";
  * values that should still render with the fallback config.
  */
 export type TaskStatus =
-  | "pending"
-  | "in_progress"
-  | "held"
-  | "completed"
-  | "errored"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "done"
+  | "failed"
   | "cancelled"
   | (string & {});
 
@@ -95,11 +95,11 @@ export type TaskChangeKind =
 /** Counts payload on `task-board-meta` completion. */
 export type BoardCounts = {
   total: number;
-  pending: number;
-  in_progress: number;
-  held: number;
-  completed: number;
-  errored: number;
+  queued: number;
+  running: number;
+  waiting: number;
+  done: number;
+  failed: number;
   cancelled: number;
 };
 
@@ -149,11 +149,11 @@ export const STATUS_SECTIONS: ReadonlyArray<{
   status: TaskStatus;
   label: string;
 }> = [
-  { status: "pending", label: "Todo" },
-  { status: "in_progress", label: "In progress" },
-  { status: "held", label: "Held" },
-  { status: "completed", label: "Done" },
-  { status: "errored", label: "Failed" },
+  { status: "queued", label: "Todo" },
+  { status: "running", label: "In progress" },
+  { status: "waiting", label: "Waiting" },
+  { status: "done", label: "Done" },
+  { status: "failed", label: "Failed" },
   { status: "cancelled", label: "Cancelled" },
 ];
 

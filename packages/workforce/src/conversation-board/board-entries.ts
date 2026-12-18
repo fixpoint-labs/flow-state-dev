@@ -44,23 +44,6 @@ export const TASK_SETTLED_ENTRY = "onTaskSettled";
  */
 export const SPLIT_MARKER = "splitInto";
 
-// FIX-1802 S4.
-/**
- * The metadata key a piece carries: the task it is a piece of, on the board
- * above. A task session can run more than one task, one at a
- * time (a task and its follow-ups), so a piece names its own. Only the board
- * writes it; a caller's filing or patch never reaches it.
- */
-export const PIECE_OF = "pieceOf";
-
-// FIX-2080.
-/**
- * The metadata key on a task naming the session that filed work for it
- * and that session's flow: where the filed half of its cascade is
- * sent. Server-written by the first piece's filing (`./cascade`).
- */
-export const FILED_MARKER = "filedFrom";
-
 // FIX-2106.
 /**
  * The metadata key on a task holding the worker-message hop count and

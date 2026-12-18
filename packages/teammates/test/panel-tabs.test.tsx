@@ -33,13 +33,13 @@ const NOW = Date.now();
 const MIN = 60_000;
 
 const coding = (id: string, over: Partial<CodingBoardTask>, completedAt?: number): CodingBoardTask =>
-  codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: `Task ${id}`, status: "in_progress", startedAt: NOW - 10 * MIN, ...(completedAt === undefined ? {} : { completedAt }), ...over });
+  codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: `Task ${id}`, status: "running", startedAt: NOW - 10 * MIN, ...(completedAt === undefined ? {} : { completedAt }), ...over });
 
 const TASKS: CodingBoardTask[] = [
   coding("t-open", { run: { sessionId: "run-a", requestId: "q-a", attempt: 1 }, pullRequests: [7] }),
   coding("t-asks", { run: { sessionId: "run-b", requestId: "q-b", attempt: 1 }, asks: [hold("review", "Review the work", { taskId: "t-asks" })] }),
-  coding("t-merged", { status: "completed", run: { sessionId: "run-c", requestId: "q-c", attempt: 1 } }, NOW - 5 * MIN),
-  coding("t-none", { status: "completed" }, NOW - 50 * MIN),
+  coding("t-merged", { status: "done", run: { sessionId: "run-c", requestId: "q-c", attempt: 1 } }, NOW - 5 * MIN),
+  coding("t-none", { status: "done" }, NOW - 50 * MIN),
 ];
 
 const RECORDED: StubData["recorded"] = {
@@ -252,7 +252,7 @@ describe("a teammate's panel tabs", () => {
         s1: [
           ...TASKS,
           coding("t-two", { run: { sessionId: "run-two", requestId: "q", attempt: 1 } }),
-          coding("t-closed", { status: "completed", run: { sessionId: "run-closed", requestId: "q", attempt: 1 } }, NOW - 2 * MIN),
+          coding("t-closed", { status: "done", run: { sessionId: "run-closed", requestId: "q", attempt: 1 } }, NOW - 2 * MIN),
           // An older task whose run recorded #7 too: the newer task owns it, as the PRs tab says.
           coding("t-older", { run: { sessionId: "run-older", requestId: "q", attempt: 1 }, startedAt: NOW - 60 * MIN }),
         ],
@@ -347,10 +347,10 @@ describe("a teammate's panel tabs", () => {
       coding("r1", {}),
       coding("r2", {}),
       coding("i1", { pullRequests: [7] }),
-      coding("d1", { status: "completed" }, NOW - MIN),
-      coding("d2", { status: "completed" }, NOW - 2 * MIN),
+      coding("d1", { status: "done" }, NOW - MIN),
+      coding("d2", { status: "done" }, NOW - 2 * MIN),
       coding("d3", { status: "cancelled" }, NOW - 3 * MIN),
-      coding("f1", { status: "errored" }, NOW - 4 * MIN),
+      coding("f1", { status: "failed" }, NOW - 4 * MIN),
     ];
     renderPanel({ board: { s1: board }, recorded: {}, routines: [] });
     await screen.findByRole("list", { name: "Idle" }, POPUP_READ);

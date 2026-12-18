@@ -381,7 +381,7 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
     const runtime = await lab.state.getRuntime();
     let running: { id: string } | undefined;
     for (const until = Date.now() + 5_000; running === undefined && Date.now() < until; await new Promise((r) => setTimeout(r, 20))) {
-      running = (await runtime.stores.request.list({})).find((r) => r.status === "in_progress" && r.actionName === "work");
+      running = (await runtime.stores.request.list({})).find((r) => r.status === "in_progress" && r.actionName === "onTaskReceived");
     }
     expect(running, "the EM's routed task never started").toBeDefined();
     // The user cancels the routed task from the conversation's board, while the EM's turn still runs.

@@ -97,7 +97,7 @@ export {
   SessionDoorRefused,
   type HarnessSessionDoorOptions,
   type HarnessTalkTurnOptions,
-  type SessionDoorBoard,
+  type SessionDoorTaskBoard,
   type SessionDoorRefusalReason,
 } from "./session-door";
 
@@ -208,10 +208,10 @@ export {
 } from "./run-record";
 /**
  * The board segment of a run's identity: the ledger id, plus its board's session on
- * a board read from the claim. `runTopic(runBoardSegment(ledgerId, session),
+ * a board read from the claim. `runTopic(runTaskBoardSegment(ledgerId, session),
  * issue, mode)` is that run's record key.
  */
-export { runBoardSegment } from "./workspace";
+export { runTaskBoardSegment } from "./workspace";
 /**
  * The issue a task's own id stands in for, on a board that mints its ids.
  */

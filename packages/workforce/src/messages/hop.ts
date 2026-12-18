@@ -70,10 +70,6 @@ export const messageHopStateShape = {
 /** The request-state field saying an `onMessageReceived` request landed its message, so its reply step reads it by construction. */
 export const RECEIVED_LANDED_STATE = "workforceReceivedLanded";
 
-// FIX-2310.
-/** The request-state field naming the reply-requested message an `onMessageReceived` request landed, so its turn's end answers it. */
-export const RECEIVED_REPLY_OWED_STATE = "workforceReplyOwed";
-
 // FIX-2538 D2.
 /**
  * The request-state field carrying the forward mark of the message an
@@ -94,6 +90,14 @@ export const INFERRED_FORWARD_METADATA = "workforceInferredFrom";
 /** The request-state field saying the landed message runs no turn (the flow's `landsOnly` said so): its reply step reads it. */
 export const RECEIVED_TURNLESS_STATE = "workforceReceivedTurnless";
 
+// FIX-3318.
+/**
+ * The request-state field naming the message an `onMessageReceived` request
+ * landed: a turn on a message board reads it as its input, so its history
+ * leaves it out, and its final text goes on the board as the answer to it.
+ */
+export const RECEIVED_MESSAGE_ID_STATE = "workforceReceivedMessageId";
+
 /** The request state the hop and the per-turn count are kept in. */
 export const messageTurnStateSchema = z.object({
   [TURN_HOP_STATE]: z.number().int().nonnegative().optional(),
@@ -101,9 +105,9 @@ export const messageTurnStateSchema = z.object({
   [TURN_SENT_STATE]: z.number().int().nonnegative().optional(),
   [TURN_PAID_STATE]: z.array(z.string()).optional(),
   [RECEIVED_LANDED_STATE]: z.boolean().optional(),
-  [RECEIVED_REPLY_OWED_STATE]: z.string().optional(),
   [RECEIVED_FORWARD_STATE]: z.object({ as: z.enum(["addressed", "inferred"]), url: z.string() }).optional(),
-  [RECEIVED_TURNLESS_STATE]: z.boolean().optional()
+  [RECEIVED_TURNLESS_STATE]: z.boolean().optional(),
+  [RECEIVED_MESSAGE_ID_STATE]: z.string().optional()
 });
 
 /** The forward mark of the message the running request landed, or `undefined` on any other turn. */
@@ -194,8 +198,8 @@ export function freshHopMark(ctx: Pick<BlockContext, "session">): HopMark {
  * questions. Released, such a task starts a fresh chain ({@link freshHopMark});
  * a midway hold carries its budget on.
  */
-export function heldFromFiling(init: { readonly held?: boolean; readonly status?: string; readonly questions?: readonly unknown[] }): boolean {
-  return init.held === true || init.status === "held" || (init.questions?.length ?? 0) > 0;
+export function heldFromFiling(init: { readonly held?: boolean; readonly askUser?: readonly unknown[] }): boolean {
+  return init.held === true || (init.askUser?.length ?? 0) > 0;
 }
 
 const hopMarkSchema = z.object({

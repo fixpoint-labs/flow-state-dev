@@ -160,7 +160,7 @@ export async function journeyDeadlines(serving: Serving, shipped: Shipped, conte
     };
     const approval = await file({ goal: `[approval][deadline:2000] Ship ${c.words.topic} on time.`, assignee: CAST.doer });
     const input = await file({ goal: `[input][deadline:2000] Pick a region for ${c.words.topic}.`, assignee: CAST.doer, maxAttempts: 1 });
-    const held = await file({ goal: `Label the ${c.words.topic} boxes.`, assignee: CAST.doer, questions: ["Which label colour?"] });
+    const held = await file({ goal: `Label the ${c.words.topic} boxes.`, assignee: CAST.doer, askUser: [{ kind: "question", prompt: "Which label colour?" }] });
     const stopped = await file({ goal: `[approval] Ship ${c.words.topic} late.`, assignee: CAST.doer });
 
     const settle = (id: string) => c.alice.until(() => c.alice.row(id), (r) => TERMINAL.has(r?.status), 90_000);

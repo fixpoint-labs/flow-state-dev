@@ -22,6 +22,8 @@ import type {
   ResourceCollectionConfig,
   ResourceCollectionRef,
   DeclaredResourceIndex,
+  ResourceFindPage,
+  ResourceFoundPage,
   ResourceIndexValue,
   ResourceQuery,
   ResourceRef,
@@ -50,9 +52,11 @@ import type {
   ContentScopeType,
   StorageScopeType,
   ContentStore,
+  ResourceIndexPage,
   ResourceStateStore,
   VersionedResourceState
 } from "../stores/types";
+import { pageOfKeys } from "../stores/list-order";
 import type { ResourceCASIntent } from "../stores/resource-cas";
 import { isCollectionConfig } from "../resources/is-collection-config";
 import {
@@ -823,6 +827,10 @@ function fenceOwnerKeys(
       const rows = await handle.findBy(index, value);
       return rows.filter((row) => admits(row.path));
     },
+    async findPage(index, value, page) {
+      const found = await handle.findPage(index, value, page);
+      return { ...found, entries: found.entries.filter((ref) => admits(ref.path)) };
+    },
     async count() {
       const rows = await handle.list();
       return rows.filter((row) => admits(row.path)).length;
@@ -948,7 +956,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     findIndexedKeys?: (
       collection: ResourceCollectionConfig,
       index: DeclaredResourceIndex,
-      value: string
+      value: string,
+      page?: ResourceIndexPage
     ) => Promise<string[] | undefined>;
     // FIX-701.
     /**
@@ -1551,19 +1560,29 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       // collection (`scan`, which reads what `list()` reads) when the store
       // keeps none. Every candidate is then read the way `get` reads it and
       // re-checked against its row, so a stale entry, a row this request
-      // changed and a key it deleted are never returned.
+      // changed and a key it deleted are never returned. With `page`
+      // (`findPage`), the index answers one page of keys and only those rows
+      // are read; a scan pages what it read.
       const findRows = async (
         indexName: string,
         value: ResourceIndexValue,
-        scan: () => Promise<ResourceRef<JsonObject>[]>
-      ): Promise<ResourceRef<JsonObject>[]> => {
+        scan: () => Promise<ResourceRef<JsonObject>[]>,
+        page?: ResourceFindPage
+      ): Promise<ResourceFoundPage<JsonObject>> => {
         const index = declaredIndexes(nsConfig).find((declared) => declared.name === indexName);
         if (index === undefined) {
           throw new Error(`Collection "${nsConfig.pattern}" declares no index "${indexName}"`);
         }
+        if (page !== undefined && !(Number.isInteger(page.limit) && page.limit > 0)) {
+          throw new Error(`Collection "${nsConfig.pattern}": a page's limit must be a positive integer, got ${page.limit}`);
+        }
         const wanted = canonicalIndexValue(value);
-        if (wanted === undefined) return [];
-        const indexed = await options.findIndexedKeys?.(nsConfig, index, wanted);
+        if (wanted === undefined) return { entries: [] };
+        const keyPage: ResourceIndexPage | undefined =
+          page === undefined
+            ? undefined
+            : { limit: page.limit, order: page.order ?? "asc", ...(page.after !== undefined ? { after: page.after } : {}) };
+        const indexed = await options.findIndexedKeys?.(nsConfig, index, wanted, keyPage);
         let candidates: string[];
         if (indexed === undefined) {
           candidates = (await scan()).map((row) => row.path);
@@ -1577,13 +1596,18 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           if (lazyLoad !== undefined) await Promise.all(candidates.map((key) => lazyLoad.getInstance(key)));
         }
         const resources = options.readResources();
-        return candidates
-          .filter((key) => {
-            const state = resources[key];
-            return state !== undefined && canonicalIndexValues(index.value(key, state)).includes(wanted);
-          })
-          .sort()
-          .map((key) => createNamespaceInstanceRef(key, nsConfig, hookCtx(key)));
+        const found = candidates.filter((key) => {
+          const state = resources[key];
+          return state !== undefined && canonicalIndexValues(index.value(key, state)).includes(wanted);
+        });
+        const toRef = (key: string) => createNamespaceInstanceRef(key, nsConfig, hookCtx(key));
+        if (keyPage === undefined) return { entries: [...found].sort().map(toRef) };
+        // The index's page is the page; a scan's hits are paged here.
+        const keys = indexed === undefined ? pageOfKeys(found, keyPage) : pageOfKeys(found, { ...keyPage, after: undefined });
+        // More may remain when the read filled its page, whatever the re-check dropped.
+        const read = indexed ?? keys;
+        const next = read.length >= keyPage.limit ? read[read.length - 1] : undefined;
+        return { entries: keys.map(toRef), ...(next !== undefined ? { next } : {}) };
       };
 
       const nsHandle: ResourceCollectionRef<JsonObject> = {
@@ -1943,7 +1967,11 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         },
 
         async findBy(index: string, value: ResourceIndexValue): Promise<ResourceRef<JsonObject>[]> {
-          return findRows(index, value, () => nsHandle.list());
+          return (await findRows(index, value, () => nsHandle.list())).entries;
+        },
+
+        async findPage(index: string, value: ResourceIndexValue, page: ResourceFindPage): Promise<ResourceFoundPage<JsonObject>> {
+          return findRows(index, value, () => nsHandle.list(), page);
         },
 
         async delete(key: string | Record<string, string>): Promise<void> {
@@ -2059,7 +2087,10 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
             return nsHandle.count();
           },
           async findBy(index: string, value: ResourceIndexValue): Promise<ResourceRef<JsonObject>[]> {
-            return findRows(index, value, () => lazyHandle.list());
+            return (await findRows(index, value, () => lazyHandle.list())).entries;
+          },
+          async findPage(index: string, value: ResourceIndexValue, page: ResourceFindPage): Promise<ResourceFoundPage<JsonObject>> {
+            return findRows(index, value, () => lazyHandle.list(), page);
           },
           async create(
             key: string | Record<string, string>,

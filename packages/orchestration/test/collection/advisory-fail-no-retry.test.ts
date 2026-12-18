@@ -29,5 +29,5 @@ it("a noRetry fail that commits and then throws reaches the caller", async () =>
   await expect(
     advisoryFail(commitsThenThrows, "t", "refused", { ifAllowed: true, claim, noRetry: true }),
   ).rejects.toThrow("onChange rejected after the commit");
-  expect(inner.get("t")?.status).toBe("errored");
+  expect(inner.get("t")?.status).toBe("failed");
 });

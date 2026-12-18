@@ -108,7 +108,7 @@ describe("a schedule that files a task", () => {
 
     const tasks = await aliceTasks(h);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ goal: weekly.input.goal, assignee: "eng.tasker", status: "completed" });
+    expect(tasks[0]).toMatchObject({ goal: weekly.input.goal, assignee: "eng.tasker", status: "done" });
     // Worked by the assignee, as Alice, in a task session the board opened.
     expect(h.runs.map((run) => [run.worker, run.userId])).toEqual([["eng.tasker", ALICE]]);
   });
@@ -184,7 +184,7 @@ describe("a schedule that files a task", () => {
     await saveClock(h, { ...weekly, input: { filer: "lead", goal: weekly.input.goal } });
     expect((await fire(h, weekly.key, { nominalFireTime: MONDAY })).status).toBe(202);
     await h.settled();
-    expect(await aliceTasks(h)).toEqual([expect.objectContaining({ goal: weekly.input.goal, assignee: "eng.tasker", status: "completed" })]);
+    expect(await aliceTasks(h)).toEqual([expect.objectContaining({ goal: weekly.input.goal, assignee: "eng.tasker", status: "done" })]);
   });
 });
 

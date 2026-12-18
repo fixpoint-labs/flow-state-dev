@@ -7,7 +7,7 @@
  *
  * 1. **The start gate.** A cancel or reclaim between claim and dispatch would leave the claimant
  *    running from a stale snapshot, so the gate re-reads the row and aborts unless the claim is
- *    current: `attempts`, `createdAt`, incarnation, `in_progress`, and the same assignee. It
+ *    current: `attempts`, `createdAt`, incarnation, `running`, and the same assignee. It
  *    checks which row as well as which attempt, because a delete-and-recreate resets `attempts`.
  * 2. **The task-scope mark.** `_markTaskScope` walks up to the first sequencer parent, so it runs
  *    in the root sequencer's leading `.tap`, before any child scope exists; otherwise the worker's
@@ -47,6 +47,7 @@ import { createRecordError } from "./blocks/record-result";
 import { taskBoardWorkerBodyStateSchema, type TaskBoardWorkerBodyContext } from "./schemas";
 import { admitClaimedTask, noteTaskAnswer, type TaskEndRules } from "./task-request";
 import { StaleTaskClaimError, adoptLapsedLease } from "./stale-claim";
+import { attemptOpen } from "../tasks/collection/holds";
 import {
   leaseLapsed,
   type Task,
@@ -327,13 +328,13 @@ function buildTaskGate(options: {
           // The task's own run, resumed from its wait for a user without an answer. It holds no claim, so
           // nothing it writes, returns or files is kept; a stop cancels the task here.
           const resumed = userResumeOf(ctx, row);
-          if (resumed === "stopped" && row.status === "in_progress") await cancelForStop(board, row);
+          if (resumed === "stopped" && attemptOpen(row)) await cancelForStop(board, row);
           if (resumed === "stopped" || (resumed === "cancelled" && row.status === "cancelled")) {
             stampCurrentTask({ collectionId: board.collectionId, ...(board.session !== undefined ? { session: board.session } : {}), taskId: row.id }, ctx);
             ctx._markTaskScope?.(row.id);
             return;
           }
-          if (row.status !== "in_progress") {
+          if (!attemptOpen(row)) {
             throw new StaleTaskClaimError(
               dispatch.taskId,
               `the task is "${row.status}", so no claim is outstanding on it`
