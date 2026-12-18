@@ -11,7 +11,7 @@
  * - `TaskDelegates`: a session's delegates as a task sees them.
  *
  * A flow carries them, with the task board they file onto, through
- * `defineSessionBoard`.
+ * `workerFlow`.
  */
 export { ADD_DELEGATE, ALL_DELEGATES, LIST_DELEGATES, MAX_DELEGATES, REMOVE_DELEGATE, SET_FALLBACK } from "./delegate-keys";
 export { delegateRecordSchema, type DelegateRecord } from "./delegate-list";

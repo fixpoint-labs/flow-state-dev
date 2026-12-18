@@ -61,14 +61,15 @@ export { WORKER_ROLES, type WorkerRole } from "./worker-roles";
 export { sharedResource, writeShared, type SharedWriteContext, type WrittenBy } from "./shared-resource";
 export {
   conversationLedgers,
-  filingConversationBoard,
+  filingTaskBoard,
   workerTaskEntry,
   type WorkerTaskBlockInput,
   type WorkerTaskClaim,
   type WorkerTaskEntryOptions
 } from "./conversation-board/task-entry";
 export { sessionIdOfFiling } from "./conversation-board/filing-session";
-// What a worker flow's tasks take (FIX-2894): the declaration its `work` entry
+export { WORKER_TASK_BOARD_ID } from "./task-board-id";
+// What a worker flow's tasks take (FIX-2894): the declaration its `onTaskReceived` entry
 // carries, checked at every filing and again at claim. Its hooks refuse with
 // `TaskWriteRefusedError`, from `@flow-state-dev/orchestration/tasks`.
 export {
@@ -81,10 +82,10 @@ export {
   type TaskInputRecord,
   type TaskInputWorker
 } from "./task-input/declaration";
-// A routed task's recent lines (FIX-2083), for a flow of its own whose `work` turn is a generator.
+// A routed task's recent lines (FIX-2083), for a flow of its own whose `onTaskReceived` turn is a generator.
 export { routedTaskHistory } from "./coordinator/routed-brief";
 // Steering a task a worker runs (FIX-2086): the turn a late steer is owed, on
-// every flow whose `work` entry is a `workerTaskEntry` (declared as the internal
+// every flow whose `onTaskReceived` entry is a `workerTaskEntry` (declared as the internal
 // entry `onTaskSteered`), and how a write starts it.
 export {
   startOwedSteerTurn,
@@ -106,7 +107,7 @@ export {
   delegateAnswerOf,
   type DelegateAnswer
 } from "./conversation-board/delegate-answer";
-export { MAX_ANSWERS_AGAIN } from "./conversation-board/plan";
+export { MAX_ANSWERS_AGAIN } from "./conversation-board/answer-again";
 export {
   createWorkerLookup,
   type WorkerLookup,
@@ -171,8 +172,3 @@ export * from "./schedules";
 export * from "./subscriptions";
 export * from "./service-flows";
 export * from "./routines";
-export {
-  defineSessionBoard,
-  type SessionBoard,
-  type SessionBoardOptions
-} from "./conversation-board/session-board";

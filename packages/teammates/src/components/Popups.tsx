@@ -121,16 +121,15 @@ export function runSummaryLine({ files, commands, durationMs }: RunSummary): str
 }
 
 /** How a sent message stands. */
-export type AnswerStatus = "working" | "replied" | "no answer";
+export type AnswerStatus = "working" | "replied";
 
 /**
  * How a message stands, from the message log: `replied` by a reply message
- * (one a waited send took as its result is in the log too); `no answer` when
- * the reply is the framework's "no answer"; `working` until then.
+ * (one a waited send took as its result is in the log too); `working` until then.
  */
 export const answerIn = (talk: readonly WorkerMessageResourceState[], messageId: string): AnswerStatus => {
   const reply = talk.find((row) => row.inReplyTo === messageId);
-  if (reply !== undefined) return reply.noAnswer === true ? "no answer" : "replied";
+  if (reply !== undefined) return "replied";
   return "working";
 };
 
@@ -339,7 +338,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
           : { label: status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
   // Release, Retry and Re-run; Cancel is the header menu's Abandon task….
-  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} actions={actions} rerun={rerun} cancel={false} />;
+  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} held={task.holds?.some((hold) => hold.ask.kind === "release") === true} actions={actions} rerun={rerun} cancel={false} />;
   const answering =
     task && waiting === "review" ? (
       <ReviewFooter
@@ -504,7 +503,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
 }
 
 /** The board statuses a task can still be steered in. */
-const OPEN = new Set(["pending", "held", "in_progress"]);
+const OPEN = new Set(["queued", "running", "waiting"]);
 
 /** What Abandon task… asks before it cancels: what it stops, what it keeps, and what goes with it. */
 export const ABANDON_CONFIRM =

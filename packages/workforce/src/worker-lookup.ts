@@ -51,7 +51,7 @@ export interface WorkerLookup {
   find(name: string, ctx?: BlockContext): WorkerLookupAnswer;
   /**
    * The per-task target for a list's fallback:
-   * `dispatcher({ action: "work", session: "per-task", flowKind: lookup.flowKind, state: lookup.state })`.
+   * `dispatcher({ action: "onTaskReceived", session: "per-task", flowKind: lookup.flowKind, state: lookup.state })`.
    * A name no worker holds answers nothing, which refuses the hand-over
    * `flow-not-found` naming it; a worker whose flow takes no tasks throws its
    * own sentence. Either way the claim is still held, so the task fails

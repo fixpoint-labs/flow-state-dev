@@ -157,7 +157,7 @@ describe("the user-turn mark fill", () => {
     await run("respond", onDoor);
     expect(onDoor.patches.some((patch) => patch[USER_TURN_STATE] === true)).toBe(true);
     const elsewhere = ctx();
-    await run("work", elsewhere);
+    await run("onTaskReceived", elsewhere);
     expect(elsewhere.patches).toEqual([]);
   });
 

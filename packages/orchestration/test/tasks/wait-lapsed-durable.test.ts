@@ -161,7 +161,7 @@ describe("a lapsed wait slot the pass can't read the request of", () => {
     // The engine's own answer, over a gate store that fails for one record.
     const records: Record<string, unknown> = {
       req_bad: { id: "req_bad", status: "interrupted", sessionId: SESSION, items: [{ type: "suspension", suspensionId: "g-bad" }] },
-      req_ok: { id: "req_ok", status: "completed", sessionId: SESSION }
+      req_ok: { id: "req_ok", status: "done", sessionId: SESSION }
     };
     const waits = createRequestWaits({
       provider: {

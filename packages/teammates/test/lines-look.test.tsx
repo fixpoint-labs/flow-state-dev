@@ -169,12 +169,7 @@ describe("how a sent message stands", () => {
   it("is replied when a message answers it, a waited send's answer included", () => {
     expect(answerIn([out], "msg_1")).toBe("working");
     expect(answerIn([out, reply], "msg_1")).toBe("replied");
-    expect(answerIn([{ ...out, replyRequested: true as const }, reply], "msg_1")).toBe("replied");
-  });
-
-  // The framework's "no answer" is a reply too: it must not read as an answer.
-  it("is no answer when the reply is the framework's no answer", () => {
-    expect(answerIn([out, { ...reply, text: "No answer came back: the turn ended without saying anything.", noAnswer: true as const }], "msg_1")).toBe("no answer");
+    expect(answerIn([{ ...out, deadlineAt: 99 }, reply], "msg_1")).toBe("replied");
   });
 });
 

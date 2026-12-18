@@ -1,15 +1,16 @@
 /**
  * What holds a task: one list of holds, `Task.holds`, whatever the task's
- * status.
+ * status. A `waiting` task has at least one open hold, and its holds say on
+ * what; the status says whether it moves, the holds say why not.
  *
- * Two sources, discriminated on `source.kind`:
+ * Three sources, discriminated on `source.kind`:
  *
  * - **`"suspension"`**: the mirror of a task run's parked `suspendForUser` stop.
  *   The claim gate's stop arm opens it in the write that drops the lease, and
  *   the write that admits the run's resume closes it. After a cancel it stays,
  *   with its address, until the `cancelled` resume it owes (`resumeOwed`) is
  *   paid. Answered through the engine's answer route.
- * - **`"task"`**: the task's own hold, a question or a `confirm`, with
+ * - **`"task"`**: the task's own hold, a question or an `approval`, with
  *   nothing parked. It is open
  *   while no steer carries its id (`TaskSteer.answers`), so "answered" is never
  *   stored twice. Released by its first releaser: in this epic only an answer,
@@ -20,6 +21,14 @@
  *   released the same way, by any steer that answers it (a person's line, a
  *   delivered message), and never by the Inbox, which lists only `"user"`
  *   holds.
+ *
+ * - **`"board"`**: a hold the board keeps for itself, `actor: "system"`,
+ *   nothing for a person to answer, released by the board's own write that
+ *   takes it off the row: `release` (filed held, until its filer releases it),
+ *   `children` (work the task filed is still open; released by the last open
+ *   child's ending, or by the task's next turn), and `suspended` (its own
+ *   request is parked on a stop that isn't for a person; released when that
+ *   request resumes).
  *
  * A suspension hold may name events that end it too (`source.closedBy`): a
  * delivery of one ends the parked stop unanswered, and the run reads what
@@ -41,7 +50,7 @@ export const MAX_QUESTION_PROMPT = 1_000;
 const holdActorSchema = z.enum(["user", "system"]);
 
 /**
- * What releases a task's own hold: an `answer` (a question or a confirm), or an
+ * What releases a task's own hold: an `answer` (a question or an approval), or an
  * `event` naming one thing an `external` wait waits on, by its `key`. Either
  * way the hold closes when a steer carries its id.
  */
@@ -86,23 +95,23 @@ export const suspensionHoldSchema = z.object({
   }),
 });
 
-/** A question, a confirm or an external wait: the task's own hold, with no run parked behind it. */
+/** A question, an approval or an external wait: the task's own hold, with no run parked behind it. */
 export const ownHoldSchema = z.object({
   ...holdBase,
   source: z.object({ kind: z.literal("task"), closedBy: z.array(releaserSchema) }),
   ask: z.object({
-    /** `question` and `confirm` wait on a person; `external` (`actor: "system"`) on something outside the board. */
-    kind: z.enum(["question", "confirm", "external"]),
+    /** `question` and `approval` wait on a person; `external` (`actor: "system"`) on something outside the board. */
+    kind: z.enum(["question", "approval", "external"]),
     prompt: z.string(),
     title: z.string().optional(),
     /**
-     * A confirm's No (owner, 2026-10-25): `"cancel"` cancels the task, the
-     * No and its note kept as the cancel's reason; `"continue"` lets the work
-     * go on with "No." in its brief. Written on every confirm from its first
-     * write, `"cancel"` unless its filer said otherwise. **Absent** on a
-     * question.
+     * What an approval's No does, applied by the answer handler: `"cancel"`
+     * cancels the task, the No and its note kept as the cancel's reason;
+     * `"continue"` lets the work go on with "No." in its brief. Written on
+     * every approval from its first write, `"cancel"` unless its asker said
+     * otherwise. **Absent** on a question.
      */
-    onNo: z.enum(["cancel", "continue"]).optional(),
+    onReject: z.enum(["cancel", "continue"]).optional(),
   }),
   /**
    * Asked midway, by the turn holding the task's claim, rather than at
@@ -112,15 +121,25 @@ export const ownHoldSchema = z.object({
   midway: z.literal(true).optional(),
 });
 
+/** What a board hold waits on: its filer's release, open children, or its own parked request. */
+const boardHoldKindSchema = z.enum(["release", "children", "suspended"]);
+
+/** A hold the board keeps for itself: open while it is on the row, taken off by the write that releases it. */
+const boardHoldSchema = z.object({
+  ...holdBase,
+  /** `requestId`: on a `suspended` hold, the request whose stop it is. */
+  source: z.object({ kind: z.literal("board"), requestId: z.string().optional() }),
+  ask: z.object({ kind: boardHoldKindSchema, prompt: z.string() }),
+});
+
 /** One hold on a task. */
-export const taskHoldSchema = z.union([suspensionHoldSchema, ownHoldSchema]);
+export const taskHoldSchema = z.union([suspensionHoldSchema, ownHoldSchema, boardHoldSchema]);
 
 export type SuspensionHold = z.infer<typeof suspensionHoldSchema>;
 export type OwnHold = z.infer<typeof ownHoldSchema>;
+export type BoardHold = z.infer<typeof boardHoldSchema>;
+export type BoardHoldKind = z.infer<typeof boardHoldKindSchema>;
 export type TaskHold = z.infer<typeof taskHoldSchema>;
-
-/** What a confirm's No does: cancel the task (the default), or let the work go on. */
-export type ConfirmOnNo = NonNullable<OwnHold["ask"]["onNo"]>;
 
 /** One thing an external wait waits on: what kind of event (`"pull-request"`), and which one (`key`). */
 export interface ExternalWaitEvent {
@@ -138,7 +157,7 @@ export interface ExternalWait {
   readonly events: readonly ExternalWaitEvent[];
 }
 
-/** What a filer or a worker asks: a question's words, or a `confirm` with what its No does. */
+/** What a filer or a worker asks: a question's words, or an `approval` with what its No does. */
 export type QuestionInit = Readonly<
   Omit<OwnHold["ask"], "kind"> & {
     kind: Exclude<OwnHold["ask"]["kind"], "external">;
@@ -148,5 +167,10 @@ export type QuestionInit = Readonly<
      * the task without them. Set by server code only; the task tools never pass it.
      */
     untimed?: true;
+    /**
+     * How long this hold waits, in milliseconds from its opening: the asker's
+     * own, in place of the host's `userDeadlineMs`. **Absent** for the host's.
+     */
+    deadline?: number;
   }
 >;

@@ -17,8 +17,8 @@
  *      worker's turn get the filer's four and `listDelegates`,
  *      and none of the removed six nor `dispatchTask`; only a coordinator set
  *      to `editsOwnDelegates` gets `addDelegate`, `removeDelegate`,
- *      `setFallback`; `reportProgress` and `holdTaskForUser` only on a task
- *      turn; an inline plan step that calls `reportProgress({ output })`
+ *      `setFallback`; `reportProgress` and `askUser` only on a task
+ *      turn; a step for itself that calls `reportProgress({ output })`
  *      checkpoints its own row, and the task's result is still the answering
  *      turn's
  *   b  every `updateTask` field in every state (pending, held, pending after a
@@ -152,6 +152,12 @@ function lastUser(messages: unknown): string {
   return "";
 }
 
+/** A request whose last message is a tool result its turn did not call: an ending read standing in for the message. */
+function woken(messages: unknown): boolean {
+  const list = Array.isArray(messages) ? (messages as Array<{ role?: string }>) : [];
+  return list.at(-1)?.role === "tool";
+}
+
 const tagOf = (text: string) => /#([a-z0-9-]+)#/i.exec(text)?.[1]?.toLowerCase();
 
 function decode(text: string, kind: "CALLS" | "STEP"): Array<{ toolName: string; args: unknown }> {
@@ -168,15 +174,17 @@ function scriptedModel(): MockGeneratorInstance {
       const message = lastUser(input);
       const tag = tagOf(message);
       const results = context?.toolResults ?? [];
-      if (results.length === 0) {
+      const wokenTurn = results.length === 0 && woken(input);
+      if (results.length === 0 && !wokenTurn) {
         // Calls are made only on the turn the message was written for: a message
-        // that opens with its tag, or a step's own turn. A notice that quotes a
-        // task's goal makes none.
-        const stepping = message.startsWith("You are working a step");
-        const list = stepping ? decode(message, "STEP") : message.startsWith("#") ? decode(message, "CALLS") : [];
+        // that opens with its tag, a step's own turn among them. A notice that
+        // quotes a task's goal makes none.
+        const list = message.startsWith("#") ? [...decode(message, "CALLS"), ...decode(message, "STEP")] : [];
         if (list.length > 0) return { toolCalls: list.map((call, i) => ({ toolCallId: `call-${i}`, toolName: call.toolName, args: call.args })) };
       }
-      return { text: message.startsWith("The steps you filed for yourself have ended") ? `FINAL ${tag ?? ""}` : `done ${tag ?? ""}` };
+      // A turn an ending woke, as a task's turn resumed once its steps end, reads the
+      // ending as a getTask result and has no message of its own: its answer is its result.
+      return { text: wokenTurn ? `FINAL ${tag ?? ""}` : `done ${tag ?? ""}` };
     },
     reset() {}
   };
@@ -321,9 +329,8 @@ await runGoal(async (failures) => {
       const REMOVED = ["addTask", "assignTask", "completeTask", "failTask", "cancelTask", "readTask", "blockTask", "answerTask", "parkOnQuestion"];
       const FOUR = ["createTask", "getTask", "listTasks", "updateTask"];
       const OWN = ["addDelegate", "removeDelegate", "setFallback"];
-      /** The model requests of `tag`'s own turn: the one its message opens, or a step's. */
-      const toolsAt = (tag: string) =>
-        seen.filter((s) => s.tag === tag && (s.message.startsWith(`#${tag}#`) || s.message.startsWith("You are working a step")));
+      /** The model requests of `tag`'s own turn: the one its message opens, a step's among them. */
+      const toolsAt = (tag: string) => seen.filter((s) => s.tag === tag && s.message.startsWith(`#${tag}#`));
 
       await deskTurn(`#a-desk# what is on the board?`);
       const chief = await alice.open("coordinator", { workerId: "chief" });
@@ -338,12 +345,12 @@ await runGoal(async (failures) => {
         calls([
           {
             toolName: "createTask",
-            args: { goal: `#a-step# do the step ${stepCalls([{ toolName: "reportProgress", args: { statusNote: "Halfway", output: checkpoint } }])}`, title: "the step", assignee: "eng.a" }
+            args: { goal: `#a-step# do the step ${stepCalls([{ toolName: "reportProgress", args: { statusNote: "Halfway", output: checkpoint } }])}`, assignee: "self" }
           }
         ]);
       const filed = await deskAct("createTask_tasks", { goal, assignee: "eng.a" });
       if (filed?.ok !== true) throw new Error(`dispatching eng.a's task was refused: ${show(filed)}`);
-      await until(async () => (await get(filed.taskId))?.status === "completed", 30_000);
+      await until(async () => (await get(filed.taskId))?.status === "done", 30_000);
       await idle();
 
       const check = (tag: string, has: string[], hasNot: string[], what: string) => {
@@ -360,25 +367,30 @@ await runGoal(async (failures) => {
           }
         }
       };
-      check("a-desk", [...FOUR, "listDelegates"], [...REMOVED, ...OWN, "dispatchTask", "reportProgress", "holdTaskForUser"], "coordinator offered the four, not its own delegate tools");
+      check("a-desk", [...FOUR, "listDelegates"], [...REMOVED, ...OWN, "dispatchTask", "reportProgress", "askUser"], "coordinator offered the four, not its own delegate tools");
       check("a-chief", [...FOUR, "listDelegates", ...OWN], [...REMOVED], "a coordinator set to manage its delegates gets addDelegate, removeDelegate, setFallback");
-      check("a-conv", [...FOUR, "listDelegates"], [...REMOVED, ...OWN, "reportProgress", "holdTaskForUser"], "no reportProgress off a task turn");
-      check("a-task", [...FOUR, "listDelegates", "reportProgress", "holdTaskForUser"], [...REMOVED, ...OWN], "a task turn offered reportProgress and holdTaskForUser");
+      check("a-conv", [...FOUR, "listDelegates"], [...REMOVED, ...OWN, "reportProgress", "askUser"], "no reportProgress off a task turn");
+      check("a-task", [...FOUR, "listDelegates", "reportProgress", "askUser"], [...REMOVED, ...OWN], "a task turn offered reportProgress and askUser");
       check("a-step", ["reportProgress"], [...REMOVED, ...OWN], "a step turn offered reportProgress");
 
       // The step's own row holds the checkpoint; the task's result is the answering turn's.
-      const taskSession = await sessionOf(filed.taskId);
-      const steps = taskSession === undefined ? undefined : await alice.act("agent", taskSession, "listTasks_tasks", {});
-      const step = (steps?.tasks ?? []).find((t: { title?: string }) => t.title === "the step");
-      const stepRead = step === undefined ? undefined : (await alice.act("agent", taskSession!, "getTask_tasks", { id: step.id }))?.task;
-      if (stepRead?.output !== checkpoint || stepRead?.checkpoint !== true || stepRead?.statusNote !== "Halfway") {
-        failures.push(`a:the step checkpoints its own row — wanted the step's row to read output ${show(checkpoint)}, checkpoint, note "Halfway"; read ${show(stepRead)}; step turn's calls ${show(results("a-step"))}`);
+      // The step is a task on the board, under the task that filed it.
+      const steps = await deskAct("listTasks_tasks", { under: filed.taskId });
+      const listed = (steps?.tasks ?? []).find((t: { goal?: string }) => t.goal?.startsWith("#a-step#") === true);
+      // Read whole on the board it was filed on, the task's own session's: a listing carries no output.
+      const filerSession = await sessionOf(filed.taskId);
+      const step =
+        listed === undefined || filerSession === undefined
+          ? undefined
+          : ((await alice.act("agent", filerSession, "getTask_tasks", { id: listed.id })) as { task?: Record<string, any> }).task;
+      if (step?.output !== checkpoint || step?.checkpoint !== true || step?.statusNote !== "Halfway") {
+        failures.push(`a:the step checkpoints its own row — wanted the step's row to read output ${show(checkpoint)}, checkpoint, note "Halfway"; read ${show(step)}; step turn's calls ${show(results("a-step"))}`);
       }
       const top = await get(filed.taskId);
-      if (top?.status !== "completed" || !String(show(top?.output)).includes("FINAL") || top?.checkpoint === true) {
+      if (top?.status !== "done" || !String(show(top?.output)).includes("FINAL") || top?.checkpoint === true) {
         failures.push(`a:the task's result is the answering turn's — wanted eng.a's task completed with the answering turn's FINAL answer, no checkpoint; read ${show(top)}`);
       }
-      notes.push(`a: step ${step?.id} read ${show({ output: stepRead?.output, note: stepRead?.statusNote })}; task ${show({ status: top?.status, output: top?.output })}`);
+      notes.push(`a: step ${step?.id} read ${show({ output: step?.output, note: step?.statusNote })}; task ${show({ status: top?.status, output: top?.output })}`);
     });
 
     // ---- leg b: every updateTask field in every state ----------------------------------

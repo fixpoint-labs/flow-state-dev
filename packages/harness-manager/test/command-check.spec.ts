@@ -275,7 +275,7 @@ function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: 
   /** The row's open review, as a screen reads it off `questions`. */
   const review = (task: Task): SuspensionHold | undefined =>
     task.holds?.find((hold): hold is SuspensionHold => hold.source.kind === "suspension" && hold.ask.kind === "review");
-  const waiting = (task: Task) => task.status === "in_progress" && review(task) !== undefined;
+  const waiting = (task: Task) => task.status === "waiting" && review(task) !== undefined;
   /** Answer the open review through the engine's answer route, as a screen does. */
   const answer = async (data: unknown): Promise<Response> => {
     const hold = review(await row())!;
@@ -298,7 +298,7 @@ function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: 
   };
   /** Wait for a failed try to go back on the board, and hand out the next one. */
   const retry = async () => {
-    await until((t) => t.status === "pending", "the failed try back on the board");
+    await until((t) => t.status === "queued", "the failed try back on the board");
     await act("drain");
   };
   /** The run record of this task's run, as the manager wrote it. */
@@ -399,7 +399,7 @@ describe("a run is done only when its checks pass", () => {
         await new Promise((resolve) => setTimeout(resolve, 300));
         expect(await Promise.all(refs.map(h.blob))).toEqual(["PNG:none", "PNG:ok"]);
         expect((await h.answer({ verdict: "accepted" })).status).toBe(202);
-        await h.until((t) => t.status === "completed", "the accepted task to complete");
+        await h.until((t) => t.status === "done", "the accepted task to complete");
         await gone(h, refs);
       } finally {
         await h.dispose();
@@ -453,7 +453,7 @@ describe("a run is done only when its checks pass", () => {
         expect(await Promise.all(refs.map(h.blob))).toEqual(["PNG:none", "PNG:ok"]);
         // ...and the answer that ends it deletes them.
         expect((await h.answer({ verdict: "accepted", land: "merge" })).status).toBe(202);
-        await h.until((t) => t.status === "completed", "the merge after the retry");
+        await h.until((t) => t.status === "done", "the merge after the retry");
         await gone(h, refs);
       } finally {
         await h.dispose();
@@ -466,7 +466,7 @@ describe("a run is done only when its checks pass", () => {
         await h.start();
         const refs = await keptRefs(h, await h.until(h.waiting, "the review"));
         expect(refs).toHaveLength(2);
-        const done = await h.until((t) => t.status === "completed", "the deadline", 30_000);
+        const done = await h.until((t) => t.status === "done", "the deadline", 30_000);
         expect(done.output).toMatchObject({ review: "deadline" });
         await gone(h, refs);
       } finally {
@@ -495,7 +495,7 @@ describe("a run is done only when its checks pass", () => {
       const h = host({ script: ["fixes"], screenshots: true });
       try {
         await h.start();
-        await h.until((t) => t.status === "completed", "the run to complete");
+        await h.until((t) => t.status === "done", "the run to complete");
         // The capture ran at the head, so it kept images...
         expect(filesUnder(h.checkouts, ".shot")).toHaveLength(1);
         // ...and none of them is left once the step that would have shown them ended.
@@ -512,7 +512,7 @@ describe("a run is done only when its checks pass", () => {
     const h = host({ script: ["breaks", "breaks"] });
     try {
       await h.start();
-      await h.until((t) => t.status === "pending" && t.attempts === 1, "the first try back on the board");
+      await h.until((t) => t.status === "queued" && t.attempts === 1, "the first try back on the board");
       const record = await h.runRow();
       expect(record.checks).toEqual([expect.objectContaining({ command: "node check.mjs", exitCode: 3 })]);
       expect(record.checks[0].tail).toContain("CHECK-MARKER");
@@ -525,7 +525,7 @@ describe("a run is done only when its checks pass", () => {
     const h = host({ script: ["stops-at-limit", "stops-at-limit"] });
     try {
       await h.start();
-      await h.until((t) => t.status === "pending" && t.attempts === 1, "the first try back on the board");
+      await h.until((t) => t.status === "queued" && t.attempts === 1, "the first try back on the board");
       expect((await h.runRow()).checks).toBeNull();
     } finally {
       await h.dispose();
@@ -536,7 +536,7 @@ describe("a run is done only when its checks pass", () => {
     const h = host({ script: ["fixes", "fixes"], checks: ["node hang.mjs", "node check.mjs"], timeoutMs: 1_000 });
     try {
       await h.start();
-      await h.until((t) => t.status === "pending" && t.attempts === 1, "the first try back on the board");
+      await h.until((t) => t.status === "queued" && t.attempts === 1, "the first try back on the board");
       const record = await h.runRow();
       expect(record.checks).toEqual([
         expect.objectContaining({ command: "node hang.mjs", timedOut: true }),
@@ -553,7 +553,7 @@ describe("a run is done only when its checks pass", () => {
     const h = host({ script: ["fixes"], checks: ["node lock.mjs"] });
     try {
       await h.start();
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(done.attempts).toBe(1);
       expect((await h.runRow()).checks).toEqual([expect.objectContaining({ command: "node lock.mjs", exitCode: 0 })]);
       expect(lockFilesUnder(h.checkouts)).toEqual([]);
@@ -569,7 +569,7 @@ describe("a run is done only when its checks pass", () => {
     const h = host({ script: ["fixes", "fixes"], checks: ["node mark.mjs"], timeoutMs: 300, slowBase: { delayMs: 1_500, doneTimeoutMs: 300 } });
     try {
       await h.start();
-      const after = await h.until((t) => t.status === "pending" && typeof t.feedback === "string", "the first attempt to fail on time");
+      const after = await h.until((t) => t.status === "queued" && typeof t.feedback === "string", "the first attempt to fail on time");
       expect(after.feedback).toMatch(/did not answer within/);
       // Long enough for the late check to have started its command, had it.
       await new Promise((resolve) => setTimeout(resolve, 2_500));
@@ -654,7 +654,7 @@ describe("a run is done only when its checks pass", () => {
     const h = host({ script: ["fixes"] });
     try {
       await h.start();
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(done.attempts).toBe(1);
       expect((await h.runRow()).checks).toEqual([expect.objectContaining({ exitCode: 0 })]);
     } finally {
@@ -668,7 +668,7 @@ describe("a run is done only when its checks pass", () => {
     const h = host({ script: ["fixes"], onDone: (run) => seenBases.push(run.baseCommit) });
     try {
       await h.start();
-      await h.until((t) => t.status === "completed", "the run to complete");
+      await h.until((t) => t.status === "done", "the run to complete");
       const recorded = (await h.runRow()).baseCommit as string;
       expect(recorded).toMatch(/^[0-9a-f]{40}$/);
       expect(seenBases).toEqual([recorded]);

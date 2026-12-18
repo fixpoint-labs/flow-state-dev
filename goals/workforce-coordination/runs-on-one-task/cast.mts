@@ -4,8 +4,8 @@
  *
  * - `desk.launch`: the built-in coordinator, routing everyone, its one delegate `desk.writer`.
  * - `desk.writer`: the built-in `agent` worker, delegate `desk.researcher`. It never knows the
- *   fact: it asks researcher, then fact-checks the fact in a step of its own run in a session of
- *   its own (`session: "new"`), then writes the draft.
+ *   fact: it asks researcher, then fact-checks the fact in a step of its own (a task for
+ *   `"self"`, run in a session of its own), then writes the draft.
  * - `desk.researcher`: the built-in `agent` worker, no delegates. Only its file holds the fact.
  * - `desk.chief` and `desk.editor`, for the team that hands out work (journey j1): a coordinator
  *   routing everyone to `desk.editor`, which files for researcher and waits on it with
@@ -98,7 +98,7 @@ If what you are given starts with "Fact-check", it is a step you filed for yours
 
 When you are asked to draft a launch post:
 ${FIRST_STEP[variant]}
-2. When desk.researcher's task comes back with the fact, file exactly one step for yourself with createTask: assignee "desk.writer", session "new", goal "Fact-check: " followed by the fact as researcher stated it. Then end your turn with one short line. Don't write the draft yet.
+2. When desk.researcher's task comes back with the fact, file exactly one step for yourself with createTask: assignee "self", goal "Fact-check: " followed by the fact as researcher stated it. Then end your turn with one short line. Don't write the draft yet.
 3. When you are told your steps have ended, answer with the finished post: three sentences at most, using the fact exactly as researcher stated it and every word the person asked for, including any word they added while you worked.
 
 If research fails, answer with one line saying the post can't be written without the fact.

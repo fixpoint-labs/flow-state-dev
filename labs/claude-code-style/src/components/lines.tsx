@@ -112,7 +112,7 @@ function StatusDot({ status, className }: { status: TaskStatus; className?: stri
     <span
       data-task-dot
       aria-label={shown.label}
-      className={cn("size-1.5 shrink-0 rounded-full", shown.dot, status === "in_progress" && "animate-pulse", className)}
+      className={cn("size-1.5 shrink-0 rounded-full", shown.dot, status === "running" && "animate-pulse", className)}
     />
   );
 }
@@ -158,7 +158,7 @@ function StartLine({ item }: { item: DataItem }) {
 function ResultLine({ item }: { item: DataItem }) {
   const [open, setOpen] = useState(false);
   const value = item.value as Partial<TaskResultValue>;
-  const reported: TaskStatus = value.ending ?? "completed";
+  const reported: TaskStatus = value.ending === "errored" ? "failed" : value.ending === "cancelled" ? "cancelled" : "done";
   const task = useBoardTask(value.taskId);
   const now = task !== undefined && task.status !== reported ? (task.status as TaskStatus) : undefined;
   const status = TASK_STATUS[reported];

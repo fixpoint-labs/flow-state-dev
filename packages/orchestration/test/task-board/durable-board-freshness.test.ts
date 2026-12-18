@@ -23,7 +23,7 @@
  * in for them.
  */
 import { describe, expect, it } from "vitest";
-import { defineResourceCollection, handler, sequencer } from "@flow-state-dev/core";
+import { handler, sequencer } from "@flow-state-dev/core";
 import type { JsonObject } from "@flow-state-dev/core";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { testBlock } from "@flow-state-dev/testing";
@@ -232,13 +232,11 @@ describe("taskBoard - durable collection resolutions inside one request", () => 
     // declared the usual way can never evict. Where it can happen, eviction
     // removes the instance through the same per-key delete an explicit
     // `delete()` uses, so one reconciliation covers both.
-    const evicting = defineResourceCollection({
-      scope: "session",
-      pattern: "evicting/**",
-      stateSchema: z.record(z.unknown()),
-      maxInstances: 2,
-      eviction: "oldest",
-    });
+    // A task ledger, with the eviction policy no declaration exposes laid over it.
+    const evicting = {
+      ...defineTaskCollection({ id: "evicting", scope: "session", maxInstances: 2 }),
+      eviction: "oldest" as const,
+    };
 
     const probe = handler({
       name: "evicting-probe",

@@ -127,7 +127,7 @@ describe("goalSeekLoop: a later run after the person answers", () => {
     const later = await run("plan", {});
     expect(later.error).toBeUndefined();
     expect(seen.turns).toBe(2);
-    expect(seen.judgedOn).toEqual([{ status: "completed", attempts: 1 }]);
+    expect(seen.judgedOn).toEqual([{ status: "done", attempts: 1 }]);
     expect(readTermination(later.items)).toMatchObject({ reason: "converged", iterations: 1 });
   });
 });

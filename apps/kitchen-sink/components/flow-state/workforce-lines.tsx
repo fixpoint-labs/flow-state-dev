@@ -96,14 +96,13 @@ export function ReceivedLine({ item }: { item: DataItem }) {
   const { name, avatar } = useWorker();
   const value = item.value as Partial<ReceivedMessageValue>;
   const from = value.from ?? "";
-  const notes = [value.noAnswer ? "no answer" : value.inReplyTo !== undefined ? "reply" : null, value.replyRequested ? "asks for a reply" : null].filter((n) => n !== null);
+  const notes = value.inReplyTo !== undefined ? ["reply"] : [];
   return (
     <section
       aria-label={`From ${name(from)}`}
       data-line="received"
       data-from={from}
       data-message-id={value.id ?? ""}
-      data-reply-requested={String(value.replyRequested === true)}
       className="max-w-[85%] rounded-md border border-dashed border-info/60 bg-info/5 px-3 py-2"
     >
       <div className="flex items-center gap-1.5 font-mono text-xs tracking-widest text-info uppercase" data-part="label">
@@ -117,7 +116,7 @@ export function ReceivedLine({ item }: { item: DataItem }) {
 
 /** What a waited send's answer says under its line, or nothing while it waits. */
 function waitAnswer(wait: SentMessageValue["wait"]): string | null {
-  if (wait?.status === "answered") return wait.noAnswer === true ? "No answer came." : (wait.reply ?? "");
+  if (wait?.status === "answered") return wait.reply ?? "";
   if (wait?.status === "running") {
     return wait.recipient === "waiting_on_person"
       ? "No answer by the deadline: it waits on the user. The answer comes as a message."

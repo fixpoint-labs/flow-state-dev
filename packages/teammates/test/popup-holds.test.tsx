@@ -71,7 +71,7 @@ function playRun({ asks = false, review = true, lands = false, says = 'The typo 
   };
   const current = (): CodingBoardTask => server.board[BOARD]![0]!;
   const set = (fields: Partial<CodingBoardTask>) => (server.board[BOARD]![0] = { ...current(), ...fields });
-  const complete = (fields: Partial<CodingBoardTask> = {}) => set({ status: "completed", asks: [], completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false }, ...fields });
+  const complete = (fields: Partial<CodingBoardTask> = {}) => set({ status: "done", asks: [], completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false }, ...fields });
   /** The run commits once more and stops for review, with `landFailed` when a landing just failed. */
   const stopForReview = (landFailed: { land: string; message: string } | null = null) => {
     commits += landFailed === null ? 1 : 0;
@@ -83,7 +83,7 @@ function playRun({ asks = false, review = true, lands = false, says = 'The typo 
   /** The run goes on past its question, or past nothing: it edits, then waits for review or completes, once the popup follows its session. */
   const carryOn = (): void => void setTimeout(() => (!server.streaming("run-1") ? carryOn() : review ? stopForReview() : complete()), 50);
   const server = stubServer({
-    board: { [BOARD]: [codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo in the README's first line", status: "in_progress", run: { sessionId: "run-1", requestId: "q1", attempt: 1 }, ...(asks ? { asks: [hold("question", QUESTION)] } : {}) })] },
+    board: { [BOARD]: [codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo in the README's first line", status: "running", run: { sessionId: "run-1", requestId: "q1", attempt: 1 }, ...(asks ? { asks: [hold("question", QUESTION)] } : {}) })] },
     items: { "run-1": [said("s1", says)] },
     answer: (posted) => {
       // A question's answer: the board's updateTask on the conversation, naming the hold.
@@ -351,7 +351,7 @@ describe("accepting a coding task's review says where its work goes", () => {
   }, 20_000);
 
   it("names where an accepted task's work landed on its line in the thread", () => {
-    const landed = codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo", status: "completed", landed: { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: BRANCH, base: "main" } });
+    const landed = codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo", status: "done", landed: { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: BRANCH, base: "main" } });
     const { container } = render(<TaskCard task={landed} coding nameOf={(id) => id} onOpen={() => {}} />);
     expect(container.querySelector("[data-task-landed]")?.textContent).toBe("PR #7");
   });

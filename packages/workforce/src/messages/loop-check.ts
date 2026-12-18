@@ -7,7 +7,7 @@
  * user's line starts a new chain (`payPlace`). A check that fails lets the
  * send go: `budget` still stops the chain.
  *
- * It runs on the `sendMessage` tool, before the send (`./message-tool`), so
+ * It runs on the `tell` tool, before the send (`./message-tool`), so
  * plain and waited sends both pass it. A publish never runs it, but a window
  * a publish completed is judged by the next tool send. One verdict per
  * window, kept on the chain's record with its one-line reason, and logged.

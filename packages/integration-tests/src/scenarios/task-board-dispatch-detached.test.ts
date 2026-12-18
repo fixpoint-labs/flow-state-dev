@@ -340,7 +340,7 @@ describe("a dispatching board's launching request returns while the work is outs
     expect(dispatched).toHaveLength(1);
     expect(ran).toEqual([]);
     const afterParent = await durableRow(stores, "dispatch-detached", "t1");
-    expect(afterParent?.status).toBe("in_progress");
+    expect(afterParent?.status).toBe("running");
 
     // Pins WHY the drain cannot recognise a dispatch from `claimedBy`, because
     // that is the reading the field's name invites and it does not work.
@@ -367,8 +367,8 @@ describe("a dispatching board's launching request returns while the work is outs
     expect(parentMeta?.terminationReason).toBe("dispatched");
     // Not `all-completed` either: a consumer reads that as "nothing left to do"
     // and stops watching while a child is still working.
-    expect(parentMeta?.counts.in_progress).toBe(1);
-    expect(parentMeta?.counts.completed).toBe(0);
+    expect(parentMeta?.counts.running).toBe(1);
+    expect(parentMeta?.counts.done).toBe(0);
 
     // The dispatch left runnable work behind. Replaying the captured envelope
     // through the `task` source is what the real host would have done.
@@ -387,7 +387,7 @@ describe("a dispatching board's launching request returns while the work is outs
     expect(child.error).toBeUndefined();
     expect(ran).toEqual(["t1"]);
     const afterChild = await durableRow(stores, "dispatch-detached", "t1");
-    expect(afterChild?.status).toBe("completed");
+    expect(afterChild?.status).toBe("done");
   });
 
   it("refuses a stale child whose row was recreated inside the same millisecond", async () => {
@@ -463,7 +463,7 @@ describe("a dispatching board's launching request returns while the work is outs
     expect(child.error).toBeUndefined();
     expect(ran).toEqual([]);
     const afterChild = await durableRow(stores, "dispatch-aba", "t1");
-    expect(afterChild?.status).toBe("in_progress");
+    expect(afterChild?.status).toBe("running");
     expect(afterChild?.output).toBeUndefined();
   });
 
@@ -544,7 +544,7 @@ describe("a dispatching board's launching request returns while the work is outs
     // on the lease, so a recorded completion is only reachable through a row
     // this child holds — running the worker without taking the row back would
     // leave exactly the row this case started from, side effects already spent.
-    expect(afterChild?.status).toBe("completed");
+    expect(afterChild?.status).toBe("done");
     expect(afterChild?.output).toEqual({ handled: "t1" });
     // On the SAME attempt. Recovery by re-claim gets the work done too, and
     // spends an attempt and a second dispatch to do it — which is how a queue
@@ -623,7 +623,7 @@ describe("a dispatching board's launching request returns while the work is outs
     expect(child.error).toBeUndefined();
     expect(ran).toEqual(["t1"]);
     const afterChild = await durableRow(stores, "dispatch-patched", "t1");
-    expect(afterChild?.status).toBe("completed");
+    expect(afterChild?.status).toBe("done");
     expect(afterChild?.attempts).toBe(1);
   });
 
@@ -700,7 +700,7 @@ describe("a dispatching board's launching request returns while the work is outs
     expect(stale.error).toBeUndefined();
     expect(ran).toEqual([]);
     const afterStale = await durableRow(stores, "dispatch-reclaimed", "t1");
-    expect(afterStale?.status).toBe("in_progress");
+    expect(afterStale?.status).toBe("running");
     expect(afterStale?.output).toBeUndefined();
     expect(afterStale?.attempts).toBe(2);
     // Nothing installed on the way past, either: a refusal that had extended
@@ -721,7 +721,7 @@ describe("a dispatching board's launching request returns while the work is outs
     });
     expect(successor.error).toBeUndefined();
     expect(ran).toEqual(["t1"]);
-    expect((await durableRow(stores, "dispatch-reclaimed", "t1"))?.status).toBe("completed");
+    expect((await durableRow(stores, "dispatch-reclaimed", "t1"))?.status).toBe("done");
   });
 
   it("still holds the request open for an inline worker on the same board shape", async () => {
@@ -746,7 +746,7 @@ describe("a dispatching board's launching request returns while the work is outs
     expect(parent.error).toBeUndefined();
     expect(ran).toEqual(["t1"]);
     const row = await durableRow(stores, "dispatch-inline", "t1");
-    expect(row?.status).toBe("completed");
+    expect(row?.status).toBe("done");
   });
 });
 

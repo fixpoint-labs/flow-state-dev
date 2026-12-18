@@ -134,7 +134,7 @@ function TaskSheet({ sessionId, task, onClose }: { sessionId: string; task: Codi
       label={`Work: ${task.title}`}
       title={
         <span className="flex items-center gap-2">
-          <span className={cn("size-2 shrink-0 rounded-full", status.dot, task.status === "in_progress" && "animate-pulse")} />
+          <span className={cn("size-2 shrink-0 rounded-full", status.dot, task.status === "running" && "animate-pulse")} />
           {task.title}
           <span className={cn("text-xs font-normal", status.tone)}>
             {status.label}
@@ -157,11 +157,11 @@ function TaskSheet({ sessionId, task, onClose }: { sessionId: string; task: Codi
               {PULL_REQUEST_HINT}
             </p>
           ) : null}
-          <TaskActions key={task.id} id={task.id} status={task.status} actions={actions} steer />
+          <TaskActions key={task.id} id={task.id} status={task.status} held={task.holds?.some((hold) => hold.ask.kind === "release") === true} actions={actions} steer />
         </>
       }
     >
-      {task.status === "errored" && task.error != null ? (
+      {task.status === "failed" && task.error != null ? (
         <div role="alert" className="mb-3 flex flex-col gap-1 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive [overflow-wrap:anywhere]">
           <ErrorBody message={task.error} />
         </div>
@@ -171,7 +171,7 @@ function TaskSheet({ sessionId, task, onClose }: { sessionId: string; task: Codi
       <LoadEarlier load={work?.loadEarlier} />
       <WorkLines lines={lines} />
       {/* The live line: what it is doing now, else "Working...", and for how long. A task waiting on you isn't working. */}
-      {task.status === "in_progress" && task.asks.length === 0 && !waitsOnPullRequest(task) ? (
+      {task.status === "running" && task.asks.length === 0 && !waitsOnPullRequest(task) ? (
         <StreamingIndicator message={workingStatus({ ...work?.working, note: task.statusNote })} since={task.startedAt} />
       ) : null}
     </SessionOverlay>

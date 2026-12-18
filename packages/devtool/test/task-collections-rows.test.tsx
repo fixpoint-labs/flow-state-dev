@@ -57,7 +57,7 @@ const full: Task = {
   id: "task-full",
   goal: "Answer the customer about their refund, with the whole policy quoted",
   title: "Refund question",
-  status: "in_progress",
+  status: "running",
   attempts: 1,
   maxAttempts: 3,
   assignee: "support.accounts",
@@ -100,7 +100,7 @@ describe("a collapsed row", () => {
     // The substrate's plan-UI contract: `title ?? goal`, so a list of verbose
     // self-contained goals stays scannable. The goal is in the open row.
     render(
-      view([taskItem(full, 0), taskItem({ id: "task-untitled", goal: "just a goal", status: "pending" }, 1)])
+      view([taskItem(full, 0), taskItem({ id: "task-untitled", goal: "just a goal", status: "queued" }, 1)])
     );
     const slot = (taskId: string) => rowOf(taskId).querySelector<HTMLElement>('[data-slot="goal"]')!;
     expect(slot("task-full").textContent).toBe(full.title);
@@ -227,7 +227,7 @@ describe("opening a row", () => {
   it("BR-4 · shows a carried empty list as empty, apart from an absent one", async () => {
     // `labels: []` is a field the task carries; hiding it reads the same as a
     // task that has no labels field at all.
-    render(view([taskItem({ id: "task-empty", goal: "empty", status: "pending", labels: [], deps: [] })]));
+    render(view([taskItem({ id: "task-empty", goal: "empty", status: "queued", labels: [], deps: [] })]));
     await userEvent.click(toggleOf("task-empty"));
 
     const body = within(rowOf("task-empty"));
@@ -238,7 +238,7 @@ describe("opening a row", () => {
   });
 
   it("BR-4 · omits a field the task does not carry, rather than faking it", async () => {
-    render(view([taskItem({ id: "task-bare", goal: "bare", status: "pending" })]));
+    render(view([taskItem({ id: "task-bare", goal: "bare", status: "queued" })]));
     await userEvent.click(toggleOf("task-bare"));
 
     const body = within(rowOf("task-bare"));
@@ -266,7 +266,7 @@ describe("opening a row", () => {
     const { rerender } = render(view([taskItem(full)]));
     await userEvent.click(toggleOf("task-full"));
 
-    rerender(view([taskItem(full), taskItem({ ...full, status: "pending", feedback: "answered" }, 1, "resumed")]));
+    rerender(view([taskItem(full), taskItem({ ...full, status: "queued", feedback: "answered" }, 1, "resumed")]));
 
     expect(toggleOf("task-full").getAttribute("aria-expanded")).toBe("true");
     const reasonField = within(rowOf("task-full")).getByText("Reason", { selector: "dt" })
@@ -277,9 +277,9 @@ describe("opening a row", () => {
   it("BR-6 · keeps two rows open at once, and a same-id task on another board separate", async () => {
     render(
       view([
-        taskItem({ id: "a", goal: "first", status: "pending" }, 0),
-        taskItem({ id: "b", goal: "second", status: "pending" }, 1),
-        taskItem({ id: "a", goal: "elsewhere", status: "pending" }, 2, "added", "other"),
+        taskItem({ id: "a", goal: "first", status: "queued" }, 0),
+        taskItem({ id: "b", goal: "second", status: "queued" }, 1),
+        taskItem({ id: "a", goal: "elsewhere", status: "queued" }, 2, "added", "other"),
       ])
     );
     await userEvent.click(toggleOf("a"));
@@ -293,7 +293,7 @@ describe("opening a row", () => {
 
   it("BR-7 · contains a huge, marked-up or unbroken value inside the row", async () => {
     const token = "x".repeat(4000);
-    render(view([taskItem({ id: "task-long", goal: `<b>${token}</b>`, status: "pending", input: token })]));
+    render(view([taskItem({ id: "task-long", goal: `<b>${token}</b>`, status: "queued", input: token })]));
     await userEvent.click(toggleOf("task-long"));
 
     const goalField = within(rowOf("task-long")).getByText("Goal", { selector: "dt" })
@@ -317,8 +317,8 @@ describe("a row that cannot render", () => {
     try {
       render(
         view([
-          taskItem({ id: "bad", goal: { not: "text" } as never, status: "pending" }, 0),
-          taskItem({ id: "good", goal: "still readable", status: "pending" }, 1),
+          taskItem({ id: "bad", goal: { not: "text" } as never, status: "queued" }, 0),
+          taskItem({ id: "good", goal: "still readable", status: "queued" }, 1),
         ])
       );
     } finally {

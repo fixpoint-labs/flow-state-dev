@@ -1,8 +1,8 @@
 // FIX-2894; epic FIX-2876 ER-9.
 /**
- * What a worker flow's tasks take: the declaration a flow's `work` entry
+ * What a worker flow's tasks take: the declaration a flow's `onTaskReceived` entry
  * carries (`workerTaskEntry({ inputSchema: taskInputSchema(schema, { ... }) })`), read by
- * the board at every write that puts input on a task, by the `work` entry at
+ * the board at every write that puts input on a task, by the `onTaskReceived` entry at
  * the claim, and by `listDelegates`.
  *
  * - **The schema** is what the worker block is handed, parsed. It must parse
@@ -119,7 +119,7 @@ export interface TaskInputSchema<T extends TaskInputRecord = TaskInputRecord> {
   readonly notObject?: string;
 }
 
-/** The declaration a worker flow's `work` entry carries, or `undefined` for a flow that declares none. */
+/** The declaration a worker flow's `onTaskReceived` entry carries, or `undefined` for a flow that declares none. */
 export function declarationOfFlow(flow: unknown): TaskInputSchema | undefined {
   const declared = taskInputOf(flow);
   return isTaskInputSchema(declared) ? declared : undefined;
@@ -131,7 +131,7 @@ export function isTaskInputSchema(value: unknown): value is TaskInputSchema {
 }
 
 /**
- * Declare what a worker flow's tasks take, for its `work` entry:
+ * Declare what a worker flow's tasks take, for its `onTaskReceived` entry:
  * `workerTaskEntry({ name, turn, inputSchema: taskInputSchema(schema, { ... }) })`.
  *
  * @param schema An object schema whose parse survives a JSON round trip. One

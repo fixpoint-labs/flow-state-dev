@@ -31,7 +31,7 @@ import type { Worker } from "../lib/workers";
 import { RouteLink } from "./RouteLink";
 import { STATE_OF_COLUMN, StateSquare } from "./ui";
 
-const isErrored = (task: ConversationTask) => task.status === "errored";
+const isErrored = (task: ConversationTask) => task.status === "failed";
 
 export function TasksPanel({
   worker,
@@ -89,7 +89,7 @@ export function TasksPanel({
         <TaskList tasks={active} boardRef={boardRef} />
       )}
       <TaskGroup tasks={done} name="done" boardRef={boardRef} />
-      <TaskGroup tasks={errored} name="errored" boardRef={boardRef} />
+      <TaskGroup tasks={errored} name="failed" boardRef={boardRef} />
     </div>
   );
 }
@@ -99,7 +99,7 @@ function TaskGroup({ tasks, name, boardRef }: { tasks: readonly ConversationTask
   return (
     <Collapsible className="group/tasks px-1" data-testid="shift-coordinator-task-group" data-group={name}>
       <CollapsibleTrigger className="inline-flex items-center gap-1 text-left text-xs text-muted-foreground hover:text-foreground">
-        <span className={name === "errored" ? "text-destructive" : undefined}>
+        <span className={name === "failed" ? "text-destructive" : undefined}>
           {tasks.length} {name}
         </span>
         <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[state=open]/tasks:rotate-90" />
