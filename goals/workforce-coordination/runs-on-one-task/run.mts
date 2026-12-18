@@ -16,7 +16,7 @@ import { allTaskRows, items, requests, textOf, type StoredTask } from "../../coo
 import { KILL_AFTER_ENDING, PATCHES as ENDING_CONTROLS } from "../../task-board/every-ending-reaches-its-filer/controls.mts";
 import { PATCHES as FILING_CONTROLS } from "../../task-board/runs-by-its-filing-settings/controls.mts";
 import { CAST, pickCast, writeCast, type Cast } from "./cast.mts";
-import { journeyCoordinator, journeyHandsOut, planRows, walkA, walkFails, walkUntilKilled, type WalkA } from "./legs.mts";
+import { journeyCoordinator, journeyHandsOut, walkA, walkFails, walkUntilKilled, type WalkA } from "./legs.mts";
 import { RAN, runChildren } from "./children.mts";
 import { printGaps } from "./gaps.mts";
 
@@ -149,7 +149,7 @@ async function serve(label: string, store: string, tree: string, patches: Module
 
 const lines = (store: string, sessionId: string) => items(store, sessionId, "message").filter((m) => m.role === "assistant");
 const linesBy = (store: string, sessionId: string, agent: string) => lines(store, sessionId).filter((m) => m.agentName === agent);
-const filedBy = (store: string, taskId: string) => allTaskRows(store).filter((r) => (r as { filedByTask?: string }).filedByTask === taskId);
+const filedBy = (store: string, taskId: string) => allTaskRows(store).filter((r) => (r as { parent?: string }).parent === taskId);
 const settledRequests = (store: string, sessionId: string | undefined) => requests(store).filter((r) => r.sessionId === sessionId && r.actionName === "onTaskSettled");
 /**
  * The `onTaskSettled` requests that admitted a notice (`owed: true`), so ran the filer's turn or
@@ -185,7 +185,8 @@ function gradeA(store: string, w: WalkA, cast: Cast, tell: Tell): string[] {
   if (research.length > 0 && admitted.length !== research.length) {
     f.push(`a:one-settled — ${admitted.length} onTaskSettled request(s) admitted a notice in writer's task session for ${research.length} research ending(s) (${settled.length} in all, outputs ${show(settled.map((r) => r.output), 200)})`);
   }
-  const steps = planRows(store).filter((r) => r.board === writerSession && (r as { session?: string }).session === "new");
+  // A step for itself is a task on the board under writer's id, a child of its task.
+  const steps = filedBy(store, R.id).filter((r) => r.assignee === CAST.writer);
   const step = steps[0];
   if (step === undefined) f.push(`a:step-dispatched — writer filed no step for itself in a session of its own`);
   else {

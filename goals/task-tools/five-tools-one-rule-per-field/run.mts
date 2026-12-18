@@ -18,7 +18,7 @@
  *      and none of the removed six nor `dispatchTask`; only a coordinator set
  *      to `editsOwnDelegates` gets `addDelegate`, `removeDelegate`,
  *      `setFallback`; `reportProgress` and `askUser` only on a task
- *      turn; an inline plan step that calls `reportProgress({ output })`
+ *      turn; a step for itself that calls `reportProgress({ output })`
  *      checkpoints its own row, and the task's result is still the answering
  *      turn's
  *   b  every `updateTask` field in every state (pending, held, pending after a
@@ -170,13 +170,13 @@ function scriptedModel(): MockGeneratorInstance {
       const results = context?.toolResults ?? [];
       if (results.length === 0) {
         // Calls are made only on the turn the message was written for: a message
-        // that opens with its tag, or a step's own turn. A notice that quotes a
-        // task's goal makes none.
-        const stepping = message.startsWith("You are working a step");
-        const list = stepping ? decode(message, "STEP") : message.startsWith("#") ? decode(message, "CALLS") : [];
+        // that opens with its tag, a step's own turn among them. A notice that
+        // quotes a task's goal makes none.
+        const list = message.startsWith("#") ? [...decode(message, "CALLS"), ...decode(message, "STEP")] : [];
         if (list.length > 0) return { toolCalls: list.map((call, i) => ({ toolCallId: `call-${i}`, toolName: call.toolName, args: call.args })) };
       }
-      return { text: message.startsWith("The steps you filed for yourself have ended") ? `FINAL ${tag ?? ""}` : `done ${tag ?? ""}` };
+      // A turn an ending woke, as a task's turn resumed once its steps end: the answer that is its result.
+      return { text: message.startsWith('Task "') ? `FINAL ${tag ?? ""}` : `done ${tag ?? ""}` };
     },
     reset() {}
   };
@@ -321,9 +321,8 @@ await runGoal(async (failures) => {
       const REMOVED = ["addTask", "assignTask", "completeTask", "failTask", "cancelTask", "readTask", "blockTask", "answerTask", "parkOnQuestion"];
       const FOUR = ["createTask", "getTask", "listTasks", "updateTask"];
       const OWN = ["addDelegate", "removeDelegate", "setFallback"];
-      /** The model requests of `tag`'s own turn: the one its message opens, or a step's. */
-      const toolsAt = (tag: string) =>
-        seen.filter((s) => s.tag === tag && (s.message.startsWith(`#${tag}#`) || s.message.startsWith("You are working a step")));
+      /** The model requests of `tag`'s own turn: the one its message opens, a step's among them. */
+      const toolsAt = (tag: string) => seen.filter((s) => s.tag === tag && s.message.startsWith(`#${tag}#`));
 
       await deskTurn(`#a-desk# what is on the board?`);
       const chief = await alice.open("coordinator", { workerId: "chief" });
@@ -338,7 +337,7 @@ await runGoal(async (failures) => {
         calls([
           {
             toolName: "createTask",
-            args: { goal: `#a-step# do the step ${stepCalls([{ toolName: "reportProgress", args: { statusNote: "Halfway", output: checkpoint } }])}`, title: "the step", assignee: "eng.a" }
+            args: { goal: `#a-step# do the step ${stepCalls([{ toolName: "reportProgress", args: { statusNote: "Halfway", output: checkpoint } }])}`, title: "the step", assignee: "self" }
           }
         ]);
       const filed = await deskAct("createTask_tasks", { goal, assignee: "eng.a" });
@@ -367,10 +366,10 @@ await runGoal(async (failures) => {
       check("a-step", ["reportProgress"], [...REMOVED, ...OWN], "a step turn offered reportProgress");
 
       // The step's own row holds the checkpoint; the task's result is the answering turn's.
-      const taskSession = await sessionOf(filed.taskId);
-      const steps = taskSession === undefined ? undefined : await alice.act("agent", taskSession, "listTasks_tasks", {});
+      // The step is a task on the board, under the task that filed it.
+      const steps = await deskAct("listTasks_tasks", { under: filed.taskId });
       const step = (steps?.tasks ?? []).find((t: { title?: string }) => t.title === "the step");
-      const stepRead = step === undefined ? undefined : (await alice.act("agent", taskSession!, "getTask_tasks", { id: step.id }))?.task;
+      const stepRead = step === undefined ? undefined : await get(step.id);
       if (stepRead?.output !== checkpoint || stepRead?.checkpoint !== true || stepRead?.statusNote !== "Halfway") {
         failures.push(`a:the step checkpoints its own row — wanted the step's row to read output ${show(checkpoint)}, checkpoint, note "Halfway"; read ${show(stepRead)}; step turn's calls ${show(results("a-step"))}`);
       }

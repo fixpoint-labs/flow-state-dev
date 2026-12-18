@@ -1,33 +1,36 @@
-# task-board › it lets a worker plan its own steps
+# task-board › a worker's own steps are tasks for itself
 
-**Issue:** FIX-2076 (epic FIX-2056), leg a. Its spec's goal: `specs/issues/FIX-2076/SPEC.md` → "The goal, and how we'll know it's met".
+**Issue:** FIX-3302 (epic FIX-3298), D2; first written for FIX-2076, whose plan ledger this replaces. Its spec's goal: `specs/issues/FIX-3302/SPEC.md` → "The goal, and how we'll know it's met".
 
-**Outcome:** a worker handed a job in steps files each step for itself, and the request that works its task works the steps, in order, in the same session, each seeing what the one before produced. No session is opened per step and nothing is handed to another worker. Then the worker answers once, having seen every step end, and that answer is the task's result.
+**Outcome:** a worker files its own steps as tasks for `"self"` on the board it files on. Each is stored under the worker's id, started by the board once its deps end (a delegate's task among them), and run in a session of its own. Filed from a task's turn, the steps are the task's children: the task waits on them and ends after the last, and `listTasks({ under })` reads the whole tree. Filed from a conversation's turn, with no task above them, the last step's ending wakes the conversation to answer.
 
-**Input:**
+**Input:** one in-process host on the real engine and a SQLite store, acted on over its HTTP router as one verified person (`goals/lib/client-actions`). Three workers on one goal-local `scripted` flow (turns run no model; each files what the run's script says, once, and answers a turn an ending woke with `FINAL`): `crew.desk` (delegates `crew.writer`, `crew.researcher`), `crew.writer` (delegate `crew.researcher`), `crew.researcher` (takes 1.5 s, answers a fact).
 
-- One in-process host on the real engine and a SQLite store, acted on over its HTTP router as one verified person (`goals/lib/client-actions`). The tree in `fixtures/workforce/`: `crew.desk` on a goal-local `desk` flow (the person's conversation; its turn runs no model), delegate `crew.writer`; `crew.writer` on the built-in `agent` flow and a real model, with no delegates. Its instructions say to file numbered steps for itself and to do one step when it comes.
-- The person files one task for the writer from the desk with `createTask_tasks`: a product announcement in three steps (leg a1: outline, draft, tighten) or two (leg a2: outline, write). The first step invents a two-word codename.
-- Held out, made at run time: the product, picked from `fixtures/briefs.json`, and the codename, which only the first step's turn invents.
+- **a**, from a task turn: the desk files a task for the writer; its turn files a research task for the researcher and two steps for itself, the second depending on the first and on the research; the first step's own turn files a step of its own (a third level).
+- **b**, from a conversation turn: the writer's conversation files the same plan, with no task above it.
+- **c**, a different shape from a conversation turn: one step, a research task, a step depending on the research, and a last step depending on both steps.
+
+Held out: every filing's goal is stamped per run.
 
 **Signal:** each failure is tagged `<leg>:<assertion>`.
 
-- `steps-in-task-session` the writer filed as many steps as the brief has, all for itself, all `completed`, all on the plan ledger of the task's own session.
-- `in-order` each step started after the one before it ended.
-- `carries-forward` the codename the first step's output states is in every later step's output.
-- `no-child-session` the conversation ledger holds no row but the person's task: nothing was handed to a session, the writer's own included. Scoped to steps filed with no `session`, as this leg's are: since FIX-2082 a step filed `session: "new"` runs in a new session of the writer, by design (`goals/task-board/waits-on-a-task-it-filed/`, leg d).
-- `listed` what the person's app reads for the task session, over the router: its `listTasks_tasks` answers `{ ok: false, error: "no_delegation_board" }` (the writer has no delegate, so it has no delegation board), and its `plan` ledger lists exactly the steps this leg filed, each assigned to the writer.
-- `result-is-the-answer` the task is `completed` with one answer (a string, not `{ answer, pieces }`) that names the codename.
+- `a:tree` `listTasks_tasks({ under })` on the task reads its four rows: three levels with the task.
+- `a:dep-after-delegate`, `b:…`, `c:…` the dependent step starts after the delegate's task ended.
+- `a:claimed-once`, `b:…`, `c:…` every step is stored under the writer's id, on attempt 1, each in a session of its own (never the filer's).
+- `a:parent-ends-last` the task reads `waiting` while its children are open, and ends after the last of them.
+- `a:answers` the task's result is the turn its children's ending woke.
+- `b:woken`, `c:woken` the conversation is woken once by its last step's ending; another step's ending is a line. A delegate's task's ending wakes it or not by the conversation's own policy, as it always has.
+- `b:no-parent`, `c:no-parent` a step filed from a conversation turn has no parent.
 
-**Anti-game:** every grade reads the store (the plan ledger, the conversation ledger, the task row), a public task action's answer, or a collection read over the router, never the model's tool arguments or its prose about what it did. The codename is invented at run time by the first step's turn, so a later step or the result that holds it got it through the steps. A step filed as a task for a session of the writer lands on the conversation ledger, which `no-child-session` reads.
+**Anti-game:** every board read is the person's `listTasks_tasks` (and one `getTask_tasks` for the task's result), over the router; no key's spelling or private field is read. Times are the rows' own `startedAt` and `completedAt`. The turns' own record only says which endings woke a turn.
 
-**Model:** real for the writer: the goals library's default model through the gateway (`gatewayModel(goalModel())`; `GOAL_MODEL` overrides). Gated on a key that serves it (`keysServing`); without one the run is blocked, not failed.
+**Model:** n/a (scripted turns).
 
-**Run:** `pnpm tsx goals/task-board/a-worker-plans-its-own-steps/run.mts`. `GOAL_LEGS=a1,a2` runs some legs. On demand only, never a CI gate.
+**Run:** `pnpm tsx goals/task-board/a-worker-plans-its-own-steps/run.mts`. `GOAL_LEGS=a,c` runs some legs. On demand only, never a CI gate.
 
-**Controls:** `GOAL_CONTROL=no-plan` is today's `main` as a scratch patch applied as the process loads (`goals/lib/module-patch.mts`): the agent's turn runs without its plan, and a filing naming the worker is a task handed to a session of its own. Leg a1 must fail **`a1:steps-in-task-session`**. `a1:no-child-session` goes red with it when the planless model files steps for itself, as it did on 2026-10-21; on 2026-10-24 it answered in one turn instead (4 of 4 runs), so it isn't required.
+**Controls:** `GOAL_CONTROL=deps-across` is the plan ledger's refusal as a scratch patch applied as the process loads (`goals/lib/module-patch.mts`): a step that depends on a delegate's task is refused `deps_across_ledgers`. Must FAIL **`a:dep-after-delegate`** and **`b:dep-after-delegate`**.
 
-A step that fails, and the answer naming it, is proven in CI by `packages/workforce/test/worker-plans-its-steps.test.ts`: a real model won't fail a step on cue. FIX-2080 had not landed when this did, so a failed attempt's open steps stay open for the next attempt rather than ending `cancelled`; that assertion joins this leg with FIX-2080.
+The legs before FIX-3302 (a real model planning three steps on the plan ledger, `steps-in-task-session` and the rest) are in the log below; that ledger is gone.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

@@ -26,16 +26,11 @@
  *      as onTaskSettled; killed mid-wait, the deadline still resumes it; the
  *      task whose request waits is cancelled, and that request ends with no
  *      further model call and no recorded return
- *   d  a step filed `session: "new"` is waited on through two deadlines, and the
- *      next step sees a value only it produced; filed as the plan's last step,
- *      the worker still answers once after it, told that value
  *   e  `dispatcher({ wait: true })` outputs the child's output
  *
  * Controls (a scratch patch to the code under test as it loads):
  *   GOAL_CONTROL=deadline-cancels  the deadline cancels the task again. Must
  *     FAIL leg c on "in_progress on attempt 1" and "a second wait gets it".
- *   GOAL_CONTROL=drain-moves-on    a drain takes its deadline as an ending.
- *     Must FAIL leg d.
  *
  * Run: pnpm tsx goals/task-board/waits-on-a-task-it-filed/run.mts   (GOAL_LEGS=a,c to run some)
  */
@@ -77,7 +72,7 @@ const ORG = "org_waits";
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const PHASE = process.env.GOAL_PHASE ?? "main";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("waits-on-a-task-it-filed");
-const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,d,e").split(",").map((leg) => leg.trim()));
+const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,e").split(",").map((leg) => leg.trim()));
 /** The kill leg's store, and what its second process left there. */
 const KILL_DB = join(SCRATCH, "kill.sqlite");
 const KILL_PLAN = join(SCRATCH, "kill-plan.json");
@@ -92,14 +87,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
       module: WAIT_ON_TASK,
       from: String.raw`    const lapsed = await collection\.lapseWait!\(taskId, planned\.gateId, requestId\);`,
       to: '    await collection.cancel(taskId, "The wait timed out."); const lapsed = await collection.lapseWait!(taskId, planned.gateId, requestId);'
-    }
-  ],
-  // A drain that takes its deadline as an ending: it stops waiting on the row.
-  "drain-moves-on": [
-    {
-      module: "packages/orchestration/src/task-board/blocks/dispatch-task.ts",
-      from: String.raw`      waitAgain: true,`,
-      to: "      waitAgain: false,"
     }
   ]
 };
@@ -148,8 +135,6 @@ function gate(name: string) {
 }
 /** Each labelled answer's token: a value only that turn produced. */
 const PRODUCED = new Map<string, string>();
-/** How a plan's answering turn is told its steps ended (`plan.ts`). */
-const ANSWERING = "The steps you filed for yourself have ended";
 /** Every model call, by the label its script answers with: when it ran. */
 const CALLS: Array<{ label: string; at: number; last: string }> = [];
 
@@ -346,7 +331,6 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
     /** Every stored row of the user's conversation ledgers. */
     const rows = async (prefix = "tasks/"): Promise<Task[]> =>
       Object.values(await runtime.stores.resourceState.getByPrefix("user", `${USER}:~org:${ORG}`, prefix)).map((value) => value.state as Task);
-    const steps = () => rows("plan/");
     const byGoal = async (words: string) => (await rows()).filter((row) => row.goal.startsWith(words));
     const byId = async (id: string) => (await rows()).find((row) => row.id === id);
     /** Send an action and wait until it stops running: `suspended` is stopped too. Its request id. */
@@ -378,7 +362,7 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
       return check();
     };
     const parked = async () => (await runtime.stores.suspensions.list({ status: "pending" } as never)) as Array<{ requestId: string; reason: string; data?: any }>;
-    return { runtime, http, rows, steps, byGoal, byId, send, record, status, requestsOf, answerOf, toolOutputs, until, parked, idle: () => untilIdle(runtime.stores) };
+    return { runtime, http, rows, byGoal, byId, send, record, status, requestsOf, answerOf, toolOutputs, until, parked, idle: () => untilIdle(runtime.stores) };
   };
   return { state, connect };
 }
@@ -595,7 +579,7 @@ await runGoal(async (failures, tell) => {
       gate("b-late").open();
       await h.idle();
 
-      // The 101st filing under a top task, a plan row, is refused.
+      // The 101st filing under a top task, a step for itself, is refused.
       const plans = await h.http.open("desk", { workerId: "lead" });
       const steps = scripted(word("b-steps"), [
         { repeat: 101, op: { tool: "createTask", args: { goal: scripted(`b-step {i} ${RUN_STAMP}`, [{ answer: "b-step" }]), assignee: "doer.a" } } },
@@ -606,14 +590,14 @@ await runGoal(async (failures, tell) => {
       });
       await h.until(async () => (await h.byGoal(word("b-steps")))[0]?.status === "done", 60_000);
       await h.idle();
-      const filedSteps = (await h.steps()).filter((row) => row.goal.startsWith("b-step ") && row.goal.includes(RUN_STAMP));
+      const filedSteps = (await h.rows()).filter((row) => row.goal.startsWith("b-step ") && row.goal.includes(RUN_STAMP));
       const stepsTask = (await h.byGoal(word("b-steps")))[0];
       const filings = stepsTask?.run?.requestId === undefined ? [] : await h.toolOutputs(stepsTask.run.requestId, "createTask");
       const refusedFiling = filings.filter((said) => said.includes('"ok":false'));
       if (filedSteps.length !== 100 || filings.length !== 101 || refusedFiling.length !== 1 || !/cap|limit/i.test(refusedFiling[0] ?? "")) {
-        failures.push(`b:the 101st filing under a top task, a plan row, is refused — ${filedSteps.length} steps filed of ${filings.length} filings; refused: ${(refusedFiling[0] ?? "none").slice(0, 300)}`);
+        failures.push(`b:the 101st filing under a top task, a step for itself, is refused — ${filedSteps.length} steps filed of ${filings.length} filings; refused: ${(refusedFiling[0] ?? "none").slice(0, 300)}`);
       }
-      notes.push(`b: the top request read ${PRODUCED.get("b-probe")}; the sixth answered wait_too_deep, 1 probe request; a late wait on five below: wait_too_deep; ${filedSteps.length} plan rows under one top task`);
+      notes.push(`b: the top request read ${PRODUCED.get("b-probe")}; the sixth answered wait_too_deep, 1 probe request; a late wait on five below: wait_too_deep; ${filedSteps.length} steps under one top task`);
     });
 
     // ---- c. the deadline ------------------------------------------------------------
@@ -783,82 +767,6 @@ await runGoal(async (failures, tell) => {
         failures.push(`e:dispatcher({ wait: true }) outputs the child's output — it output ${JSON.stringify(output)?.slice(0, 300)}`);
       }
       notes.push(`e: the dispatcher output ${output?.status} with ${PRODUCED.get("e-probe")}`);
-    });
-
-    // ---- d. a step in a session of its own -------------------------------------------
-    await leg("d", async () => {
-      // Its own host: the drain waits at the host's default deadline, made short here.
-      const short = open(join(SCRATCH, "steps.sqlite"), { defaultMs: 1_000, minMs: 1_000 });
-      const s = await short.connect();
-      const conversation = await s.http.open("desk", { workerId: "lead" });
-      const plan = scripted(word("d-plan"), [
-        { tool: "createTask", args: { goal: scripted(word("d-step-1"), [{ answer: "d-1" }]), assignee: "doer.a" } },
-        {
-          tool: "createTask",
-          args: { goal: scripted(word("d-step-2"), [{ hold: "d" }, { answer: "d-2" }]), assignee: "doer.a", session: "new", deps: ["$0"] }
-        },
-        { tool: "createTask", args: { goal: scripted(word("d-step-3"), [{ answer: "d-3" }]), assignee: "doer.a", deps: ["$1"] } },
-        { answer: "d-plan" }
-      ]);
-      await s.send("desk", conversation, "respond", {
-        message: scripted("d-file", [{ tool: "createTask", args: { goal: plan, assignee: "doer.a" } }, { answer: "d-file" }])
-      });
-      const step = (n: number) => s.steps().then((rows) => rows.find((row) => row.goal.startsWith(word(`d-step-${n}`))));
-      await s.until(async () => (await step(2))?.status === "running", 15_000);
-      // Two deadlines pass while the step runs in its own session.
-      await sleep(2_800);
-      const [task] = await s.byGoal(word("d-plan"));
-      const drain = task?.run?.requestId;
-      const parks = drain === undefined ? 0 : (((await s.record(drain))?.items ?? []) as Array<{ type: string }>).filter((item) => item.type === "suspension").length;
-      const third = await step(3);
-      if (parks < 3 || third?.status !== "queued") {
-        failures.push(`d:the drain waits on the running step through two deadlines — it parked ${parks} time(s); the next step is ${third?.status}`);
-      }
-      gate("d").open();
-      await s.until(async () => (await s.byGoal(word("d-plan")))[0]?.status === "done", 20_000);
-      await s.idle();
-      const second = await step(2);
-      const ran = String((await step(3))?.output ?? "");
-      const own = PRODUCED.get("d-2") ?? "<none>";
-      if (second?.status !== "done" || !String(second.output ?? "").includes(own) || !ran.includes(own)) {
-        failures.push(`d:the next step sees a value only the step in its own session produced — step 2 ${second?.status}, its token ${own}; step 3 read ${ran.slice(0, 300)}`);
-      }
-      const ownSession = (await s.runtime.stores.request.list({})).find(
-        (r: { actionName: string; input?: unknown }) => r.actionName === "work" && JSON.stringify(r.input ?? "").includes(`"goal":"${word("d-step-2")}`)
-      ) as { sessionId?: string } | undefined;
-      if (ownSession?.sessionId === undefined || ownSession.sessionId === task?.run?.sessionId) {
-        failures.push(`d:the step ran in a session of its own — it ran in ${ownSession?.sessionId}, its task in ${task?.run?.sessionId}`);
-      }
-      notes.push(`d: the drain parked ${parks} times while step 2 ran in ${ownSession?.sessionId}; step 3 read ${own}`);
-
-      // The step in its own session is the plan's last: when it ends nothing is left open, and
-      // the request that waited on it still owes the worker's answering turn, once (FIX-2110).
-      const lastPlan = scripted(word("d-last-plan"), [
-        { tool: "createTask", args: { goal: scripted(word("d-last-1"), [{ answer: "d-last-1" }]), assignee: "doer.a" } },
-        {
-          tool: "createTask",
-          args: { goal: scripted(word("d-last-2"), [{ hold: "d-last" }, { answer: "d-last-2" }]), assignee: "doer.a", session: "new", deps: ["$0"] }
-        },
-        { answer: "d-last-plan" }
-      ]);
-      await s.send("desk", conversation, "respond", {
-        message: scripted("d-last-file", [{ tool: "createTask", args: { goal: lastPlan, assignee: "doer.a" } }, { answer: "d-last-file" }])
-      });
-      const lastStep = () => s.steps().then((rows) => rows.find((row) => row.goal.startsWith(word("d-last-2"))));
-      await s.until(async () => (await lastStep())?.status === "running", 15_000);
-      const answeredBefore = CALLS.filter((call) => call.last.startsWith(ANSWERING)).length;
-      gate("d-last").open();
-      await s.until(async () => (await s.byGoal(word("d-last-plan")))[0]?.status === "done", 20_000);
-      await s.idle();
-      const lastOwn = PRODUCED.get("d-last-2") ?? "<none>";
-      const landed = String((await s.byGoal(word("d-last-plan")))[0]?.output ?? "");
-      const answered = CALLS.filter((call) => call.last.startsWith(ANSWERING)).length - answeredBefore;
-      if ((await lastStep())?.status !== "done" || !landed.includes(`read=${ANSWERING}`) || !landed.includes(lastOwn) || answered !== 1) {
-        failures.push(
-          `d:with the step in its own session last, the worker answers once after it, told its result — step ${(await lastStep())?.status}; ${answered} answering turn(s); its task landed ${landed.slice(0, 300)}`
-        );
-      }
-      notes.push(`d: with that step last, ${answered} answering turn, its task landed the answer told ${lastOwn}`);
     });
   } finally {
     for (const host of hosts) await host.state.dispose().catch(() => undefined);

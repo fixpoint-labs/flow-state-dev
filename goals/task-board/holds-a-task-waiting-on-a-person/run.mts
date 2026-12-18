@@ -591,7 +591,7 @@ async function legA(run: Run): Promise<void> {
     run.failures.push(`a:kept — wanted try 1, no lease and the work run once past three leases; attempts ${row?.attempts}, lease ${row?.leaseUntil}, work ${proofsOf(id, "work").length}`);
   }
   // The piece the request filed before it stopped ended during the stop, and its notice's turn ran then.
-  const piece = (await run.h.rows()).find((r) => r.filedByTask === id);
+  const piece = (await run.h.rows()).find((r) => r.parent === id);
   const woken = proofsOf(id, "woken");
   if (piece?.status !== "done" || woken.length === 0) {
     run.failures.push(`a:notice-during-stop — wanted the filed piece to end and its notice's turn to run while the task waited; piece ${piece?.status}, woken turns ${woken.length}`);
@@ -690,7 +690,7 @@ async function legC(run: Run): Promise<void> {
     run.failures.push(`c:writes-refused — wanted its progress write and its filing refused; report ${report}, filing ${filed}`);
   }
   const row = await run.h.byId(id);
-  const open = (await run.h.rows()).filter((r) => r.filedByTask === id && r.status !== "cancelled" && r.status !== "done" && r.status !== "failed");
+  const open = (await run.h.rows()).filter((r) => r.parent === id && r.status !== "cancelled" && r.status !== "done" && r.status !== "failed");
   if (row?.status !== "cancelled" || row.output !== undefined || row.checkpointed === true || open.length !== 0) {
     run.failures.push(`c:stays-cancelled — wanted it cancelled with no output and no open child; it is ${row?.status}, output ${show(row?.output)}, open children ${open.length}`);
   }
@@ -725,7 +725,7 @@ async function legCPrime(run: Run, dbFile: string): Promise<void> {
   const { sessionId } = await runOf(run, id);
   // The latch: right after a piece of this task is added, hold the filing until the claimer has tried.
   (globalThis as { __goalAfterAdd?: (row: Task) => Promise<void> }).__goalAfterAdd = async (row) => {
-    if (row.metadata?.["fsd.pieceOf"] === undefined && !row.goal.includes("piece after")) return;
+    if (row.parent === undefined && !row.goal.includes("piece after")) return;
     writeFileSync(added, row.id);
     for (let i = 0; i < 400 && !existsSync(released); i += 1) await sleep(50);
   };
@@ -739,7 +739,7 @@ async function legCPrime(run: Run, dbFile: string): Promise<void> {
   delete (globalThis as { __goalAfterAdd?: unknown }).__goalAfterAdd;
   await run.h.idle();
   const claimed = existsSync(claimerDone) ? (JSON.parse(readFileSync(claimerDone, "utf8")) as { claimed: string[]; latched: boolean }) : undefined;
-  const pieces = (await run.h.rows()).filter((r) => r.filedByTask === id);
+  const pieces = (await run.h.rows()).filter((r) => r.parent === id);
   const ran = readProofs().filter((p) => p.kind === "piece" && pieces.some((r) => r.id === p.taskId));
   if (claimed === undefined) run.failures.push("cprime:claimer — the claimer process reported nothing");
   if ((claimed?.claimed.length ?? 0) > 0 || ran.length > 0 || pieces.some((r) => (r.attempts ?? 0) > 0)) {

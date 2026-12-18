@@ -13,10 +13,10 @@
  * view made.
  *
  *   a  — on a bus that crosses (FIX-2426's crossing double): a conversation
- *        files a task its delegate runs in a task session, and a plan step for
- *        itself; each settles. Each view shows the task completed (and, for
- *        Teammates, its run's link) within 1 s of the store; the merged view
- *        shows the step completed within 1 s. Over a 10 s window with a task
+ *        files a task its delegate runs in a task session, and a step for
+ *        itself (a task for `"self"`); each settles. Each view shows the task
+ *        completed (and, for Teammates, its run's link) within 1 s of the
+ *        store; the merged view shows the step completed within 1 s. Over a 10 s window with a task
  *        open, a reply streaming in the conversation, and a task filed and
  *        settled in a second conversation of the same user, each view makes
  *        0 board reads.
@@ -29,7 +29,6 @@
  * Controls (each runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=whole-topic      the lab views hear the whole session topic (no `hears`): a's 0-reads must FAIL,
  *                                 on Teammates' card read and its popup's `taskId` read as on the merged view.
- *   GOAL_CONTROL=tasks-only       the lab views hear `tasks` alone (no plan topics): a's plan-step signal must FAIL.
  */
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,7 +82,7 @@ const ORG = "acme";
 const IDLE_WINDOW_MS = 10_000;
 /** How long a delegate's run takes, so its link and its ending are two writes apart. */
 const DOER_MS = 1_500;
-/** How long a plan step's turn takes. */
+/** How long a step's turn takes. */
 const STEP_MS = 1_500;
 /** Each view's pace where push can miss a change: today's. */
 const PACE = { teammates: 1_500, "teammates-popup": 1_500, "merged-view": 2_000, "board-list": 3_000 } as const;
@@ -101,15 +100,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
       to: "return { value: keepUnchangedEntries(entry, result), topics: result.topics };"
     },
     { module: MERGED_VIEW, from: String.raw`, \.\.\.\(answer\.hears === undefined \? \{\} : \{ hears: answer\.hears \}\) \};`, to: " };" }
-  ],
-  // The merged read's views hear `tasks` alone: the plan's topics and hearings are dropped. (Only the
-  // merged view is graded on the plan step: Teammates' coding board shows the tasks board.)
-  "tasks-only": [
-    {
-      module: MERGED_VIEW,
-      from: String.raw`topics: answer\.topics, \.\.\.\(answer\.hears === undefined \? \{\} : \{ hears: answer\.hears \}\) \};`,
-      to: 'topics: answer.topics.filter((t) => t.resource !== "plan"), ...(answer.hears === undefined ? {} : { hears: answer.hears.filter((h) => h.topic.resource !== "plan") }) };'
-    }
   ]
 };
 
@@ -161,8 +151,8 @@ const worker = (id: string, declared: Record<string, unknown>): WorkerManifest =
 const WORKERS: WorkerManifest[] = [worker("lead", { flow: "desk", delegates: ["eng.doer"] }), worker("eng.doer", { flow: "doer", delegates: [] })];
 /** The workers as the app's `workforce/` folder, which the kit reads. */
 const TREE = workforceTree(WORKERS);
-const STEP = "You are working a step you filed for yourself";
-const ANSWER = "The steps you filed for yourself have ended";
+/** The goal of the step the worker files for itself: its own turn runs it, in a session of its own. */
+const STEP = "a step for itself";
 
 type Script = { op: "file"; tasks: TaskInit[] } | { op: "step"; id: string; goal: string } | { op: "chat"; ms: number };
 
@@ -187,11 +177,10 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
       resources: { ...installation.resources, ...deskBoard.resources },
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
-        if (input.message.startsWith(STEP)) {
+        if (!input.message.startsWith("{") && input.message.includes(STEP)) {
           await sleep(STEP_MS);
           return "step done";
         }
-        if (input.message.startsWith(ANSWER)) return "answered";
         if (input.message.startsWith('Task "')) return "heard";
         const script = JSON.parse(input.message) as Script;
         if (script.op === "chat") {
@@ -204,7 +193,7 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
         }
         if (script.op === "step") {
           const ref = await deskBoard.board.turnResolver(ctx as never);
-          await ref!.createTask({ id: script.id, goal: script.goal, assignee: "lead" });
+          await ref!.createTask({ id: script.id, goal: script.goal, assignee: "self" });
           return "planned";
         }
         const ref = await deskBoard.board.resolver(ctx as never);
@@ -539,18 +528,18 @@ await runGoal(async (failures, tell) => {
       }
       if (latencies.length > 0) evidence.push(`a: task shown ${latencies.join(", ")}`);
 
-      // A plan step the conversation's worker files for itself.
+      // A step the conversation's worker files for itself.
       const step = `step-${RUN_STAMP}`;
       store.watch("step:completed", step, (row) => row.status === "done");
       await sleep(1_000);
-      await script(person, conversation, { op: "step", id: step, goal: "a step for itself" });
+      await script(person, conversation, { op: "step", id: step, goal: STEP });
       const stepAt = await store.at("step:completed", 15_000);
-      tell.over("a:plan-step · the step's ending in the store", stepAt === undefined ? [] : [stepAt]);
+      tell.over("a:self-step · the step's ending in the store", stepAt === undefined ? [] : [stepAt]);
       const merged = views.find((v) => v.name === "merged-view")!;
       if (stepAt !== undefined) {
         const shown = await shownAt(merged, step, (row) => row.status === "done", 4_000);
-        if (shown === undefined || shown - stepAt >= 1_000) failures.push(`a:plan-step: ${merged.name} showed the step completed ${shown === undefined ? "never (4 s)" : `${shown - stepAt} ms`} after the store (bound 1000)`);
-        else evidence.push(`a: plan step shown ${shown - stepAt} ms after the store`);
+        if (shown === undefined || shown - stepAt >= 1_000) failures.push(`a:self-step: ${merged.name} showed the step completed ${shown === undefined ? "never (4 s)" : `${shown - stepAt} ms`} after the store (bound 1000)`);
+        else evidence.push(`a: self step shown ${shown - stepAt} ms after the store`);
       }
       views.forEach((v) => v.close());
     }
