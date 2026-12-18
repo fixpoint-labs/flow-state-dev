@@ -21,7 +21,7 @@ card in its own conversation.**
 |---|---|
 | **The real need** | Jake: "It should have a task board and assign itself with work for building tasks in the background. Right now it handles everything through messages and tries to build everything using its main session. It should use task sessions for the actual build and keep the main session open to handle receiving requests and coordinate across tasks." |
 | **Smaller, and rejected** | A step Plugin Builder files for itself, `session: "new"`. Workforce runs it in a new session, but inside the same request, so the conversation stays busy until it ends ([D1](DECISIONS.md#d1)) |
-| **Bigger, and not this issue's** | Letting any worker file background tasks for itself, a Workforce rule change for every worker (the card's other option). Builds that wait on the operator mid-way, and a builds list of its own: the task cards and the right panel's Tasks tab already list them |
+| **Bigger, and not this issue's** | Self-tasks for every worker, which FIX-3302 D2 (approved in #6619) brings; Jake chose not to wait for it, and Plugin Writer folds back into Plugin Builder once it lands ([D1](DECISIONS.md#d1)). Builds that wait on the operator mid-way, and a builds list of its own: the task cards and the right panel's Tasks tab already list them |
 | **Not done if** | Plugin Builder writes a draft file in its own session · its turn waits for a build · a second message to it waits behind a build · the card doesn't reach the conversation · two tasks write the same draft at once |
 
 ```mermaid
