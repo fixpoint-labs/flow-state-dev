@@ -44,13 +44,13 @@ import {
 
 /** The mixin's name, as a worker file picks it: `mixins: { pluginBuilder: [plan] }`. */
 export const PLUGIN_BUILDER_MIXIN = "pluginBuilder";
+/** Plugin Writer's worker id: the built-in worker Plugin Builder files each build to, as a task. */
+export const PLUGIN_WRITER_WORKER = "teammates.plugin-writer";
 /**
  * The mixin's presets, as a worker file picks one: `plan` for Plugin Builder (read, offer the
  * card), `build` for Plugin Writer (read, start, write and delete a draft's files).
  */
-/** Plugin Writer's worker id: the built-in worker Plugin Builder files each build to, as a task. */
-export const PLUGIN_WRITER_WORKER = "teammates.plugin-writer";
-export const PLUGIN_BUILDER_PRESETS = { plan: "plan", build: "build" } as const;
+const PLUGIN_BUILDER_PRESETS = { plan: "plan", build: "build" } as const;
 /** The worker flow Plugin Builder and Plugin Writer run on, as their files name it: `flow: plugin-builder`. */
 export const PLUGIN_BUILDER_FLOW = "plugin-builder";
 
