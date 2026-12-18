@@ -577,15 +577,15 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // Fenced like a run link. A park or take-up that moves the status publishes `parked`, so a
       // screen drawn from `task-change` items sees the wait; one that keeps it publishes nothing, as
       // a renewal. A mirror of a run's stop is refused on a row a question holds.
-      const target = (task: Task): TaskStatus => parkTurnPatch(task, on, parkOptions).status ?? task.status;
       return transition(
         id,
         [on === null ? "running" : on === "steer" ? "queued" : "waiting"],
-        (task) => ({
-          targetStatus: target(task),
-          kind: target(task) !== task.status ? "parked" : null,
-          patch: (current) => parkTurnPatch(current, on, parkOptions),
-        }),
+        (task) => {
+          // Built once per read: `transition` applies it to the same row it derived from.
+          const parked = parkTurnPatch(task, on, parkOptions);
+          const targetStatus: TaskStatus = parked.status ?? task.status;
+          return { targetStatus, kind: targetStatus !== task.status ? "parked" : null, patch: () => parked };
+        },
         {
           ...linkRunGuards({ claim: parkOptions.claim }),
           ...(parkOptions.hold !== undefined ? { refuseWithOpenHold: "task" as const } : {}),
