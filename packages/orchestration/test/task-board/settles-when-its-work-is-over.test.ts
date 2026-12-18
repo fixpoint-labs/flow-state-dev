@@ -1481,6 +1481,35 @@ describe("a later request parks the task on its own request only while that requ
     expect(await h.row()).toMatchObject({ status: "done", attempts: 1, output: { reviewed: "fine" } });
   });
 
+  // A steer's turn stopped on a wait of its own (not a person's) leaves only the board's hold naming
+  // it: a notice admitted meanwhile must hand that hold back, or the row runs with nobody on it and
+  // the steer's resume is refused.
+  it("a steer's turn stopped on its own wait is still waited on after a notice: the notice re-parks on it, and its resume settles the task", async () => {
+    const h = await harness({ hostWaits: true });
+    h.setBehaviour(async (ctx, ledger) => {
+      await askMidway(ctx, ledger, [{ prompt: "Which date column?" }]);
+      return "a partial answer";
+    });
+    await h.run();
+    await (await h.ledger()).answer!("t1", { questionId: openHolds((await h.row())!)[0]!.id, message: "signup_date", from: "user", by: "u1" });
+    h.setSteerTurn(async (_steers, ctx) => {
+      const answer = await ctx.suspend!({ reason: "external_event", message: "waiting on a step" });
+      return { stepped: answer };
+    });
+    const steer = await h.runLater("steerTurn");
+    const stopped = (await h.row())!;
+    expect(stopped.status).toBe("waiting");
+    expect(openHolds(stopped).map((open) => open.source)).toEqual([{ kind: "board", requestId: steer.requestId }]);
+    await h.runLater("notice");
+    const after = (await h.row())!;
+    expect(after.status).toBe("waiting");
+    expect(after.leaseUntil).toBeUndefined();
+    expect(openHolds(after).map((open) => open.source)).toEqual([{ kind: "board", requestId: steer.requestId }]);
+    const resumed = await h.resume(steer.requestId!, "step done");
+    expect(resumed.error).toBeUndefined();
+    expect(await h.row()).toMatchObject({ status: "done", attempts: 1, output: { stepped: "step done" } });
+  });
+
   it("a stopped later request that ends while the resumed own request runs writes no wait over it either", async () => {
     const { h, resumeOwn, finishOwn } = await parkedOwnRequest("external_event");
     h.setLaterTurn(async (ctx) => {

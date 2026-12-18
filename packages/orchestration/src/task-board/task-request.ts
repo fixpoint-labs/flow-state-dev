@@ -83,6 +83,12 @@ interface Admitted {
   readonly answerCounts: boolean;
   /** What the row waited on when this request was admitted. */
   readonly prior: TaskTurnPark | undefined;
+  /**
+   * The request the board's suspended hold named at admission, when this later request took it up
+   * (a steer's turn stopped on a wait of its own): the request the task still waits on, which its
+   * end parks the task on again.
+   */
+  readonly parkedRequest?: string;
   readonly rules: TaskEndRules;
   /** The answer this request gave, once it gave one that counts. */
   answer?: { output: unknown };
@@ -200,8 +206,10 @@ export async function admitClaimedTask(
   // A later request resuming the stop the board kept for it (a steer's turn that waited on its
   // own step) resumes a turn that answered before, as the steer's turn it is.
   const parked = parkedOn(row);
-  const prior =
-    !options.own && parked === "suspended" && boardHoldOf(row, "suspended")?.source.requestId === ctx.request.identity.id ? "steer" : parked;
+  const stoppedRequest = boardHoldOf(row, "suspended")?.source.requestId;
+  const prior = !options.own && parked === "suspended" && stoppedRequest === ctx.request.identity.id ? "steer" : parked;
+  // Any other later request takes the hold up for its turn: it keeps the request the hold named.
+  const parkedRequest = !options.own && prior === "suspended" ? stoppedRequest : undefined;
   const owedTurn = row.turnOwed === true;
   // The task's own request resuming a turn that asked: that turn is over, so it takes no lease or turn.
   const askedTurn = options.own && row.askedInTurn === ticket.turn;
@@ -243,6 +251,7 @@ export async function admitClaimedTask(
     renewal,
     answerCounts: options.answerCounts,
     prior,
+    ...(parkedRequest !== undefined ? { parkedRequest } : {}),
     ...(askedTurn ? { askedQuestions: true } : {}),
     rules: options.rules ?? {},
     inline: false,
@@ -546,8 +555,9 @@ function tookSteers(task: Task, requestId: string): boolean {
  * request checks the task itself. Unknown state reads as parked.
  */
 async function ownRequestParked(record: Admitted, task: Task): Promise<boolean> {
-  // A stop for a person names its request; a stopped steer's turn is not the run link's request.
-  const requestId = suspensionHoldOf(task)?.source.requestId ?? task.run?.requestId;
+  // A stop for a person names its request, and a steer's turn stopped on its own wait was named by
+  // the board's hold at admission: neither is the run link's request.
+  const requestId = suspensionHoldOf(task)?.source.requestId ?? record.parkedRequest ?? task.run?.requestId;
   if (requestId === undefined) return true;
   const standing = (await requestStates(record.ctx, [requestId]))?.[requestId];
   return standing !== "running" && standing !== "ended";
@@ -746,7 +756,8 @@ async function waitOn(
     ...(hold !== undefined ? { hold: hold } : {}),
     ...(owesTurn === true ? { owesTurn: true } : {}),
     ...(record.stoppedBy !== undefined ? { untakeSteersOf: record.stoppedBy } : {}),
-    ...(on === "suspended" ? { requestId: record.ctx.request.identity.id } : {}),
+    // Parked again on the request the task waited on at admission, else on this one's own stop.
+    ...(on === "suspended" ? { requestId: record.parkedRequest ?? record.ctx.request.identity.id } : {}),
   });
 }
 
