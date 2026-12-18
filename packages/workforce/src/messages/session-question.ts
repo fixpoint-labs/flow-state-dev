@@ -1,11 +1,11 @@
-// FIX-3300.
+// FIX-3300; FIX-3318; into is checked on the named session's own record (BP-031).
 /**
  * `askSession`: the tool a worker's model puts a quick question to another
  * worker with, and waits for the answer in the same turn.
  *
- * The question goes on the pair's message board (FIX-3318), or on the board
- * a session named by `into` carries, checked on that session's own record
- * (BP-031). Its sender waits on the wait gate (`./wait-for-reply`), never on
+ * The question goes on the pair's message board, or on the board
+ * a session named by `into` carries, checked on that session's own record,
+ * not on the caller's word. Its sender waits on the wait gate (`./wait-for-reply`), never on
  * a stop for the user, so the Inbox never lists it. The answering turn runs in
  * the recipient's session on the board, which offers no tool that files,
  * delegates or puts a question to anyone; its final text is the answer
