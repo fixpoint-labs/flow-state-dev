@@ -16,3 +16,6 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-18 | b28460e (origin/main, the control) | n/a | FAIL (expected) | 24 failures, (a), (b) and (c) on every store and board: dispatch read 10,020 rows on the long board (10,000 finished) and 2,100 on the wide one; no history page read; a finished task by id read 10,001 and 101 finished rows |
+| 2026-12-18 | af8fb0e (fix-3306-open-tasks) | n/a | PASS | memory, SQLite, Postgres: dispatch read 20 rows (0 finished) on the long board, 2,000 (0 finished) on the wide one; history page 50 newest finished + cursor, 50 finished read, the cursor's page the next 50; by id 1 finished row read |
+| 2026-12-18 | af8fb0e (fix-3306-open-tasks) | n/a | PASS · `alternate.json` | 3,333 finished + 7 open: dispatch read 7; 500 + 500: dispatch read 500; pages of 25 with cursor, 25 finished read; by id 1 finished row, on all three stores |
