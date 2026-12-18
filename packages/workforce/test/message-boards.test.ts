@@ -199,6 +199,37 @@ describe("a pair's message board", () => {
     }
   });
 
+  it("counts a board turn's final text as the next hop, against the same budget as a tell", async () => {
+    const script = () =>
+      mockGenerator({
+        script: [
+          ...tellOnce("Tell helper-a the date", { to: "helper-a", text: "The launch moved to the 9th." }),
+          // helper-a's turn on the board answers in plain text, with no tell.
+          { when: (input) => textOf(input).includes("The launch moved to the 9th."), then: { text: "Noted: the 9th." } },
+          fallback
+        ]
+      });
+    const run = async (budget: number | undefined) => {
+      const h = bootBoardHost({ standard: workers(), agentAnswer: script(), ...(budget === undefined ? {} : { hire: { messages: { budget } } }) });
+      try {
+        const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
+        await h.post("alice", otto.id, "respond", { message: "Tell helper-a the date" }, "agent");
+        await h.settled();
+        return (await logMessages(h)).map((message) => [message.from, message.text, message.hop]);
+      } finally {
+        await h.dispose();
+      }
+    };
+    // Room for it: the answer is one hop past the message it answers.
+    expect(await run(undefined)).toEqual([
+      ["otto", "The launch moved to the 9th.", 1],
+      ["helper-a", "Noted: the 9th.", 2]
+    ]);
+    // A budget of one: the tell spent it, so the answer would be message 2 and stays off the board,
+    // as a tell would be refused. A ring of board answers otherwise never meets the budget.
+    expect(await run(1)).toEqual([["otto", "The launch moved to the 9th.", 1]]);
+  });
+
   it("keeps only the latest messages the host's window allows, while the log keeps every row", async () => {
     const h = bootBoardHost({
       standard: workers(),
