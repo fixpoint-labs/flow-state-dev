@@ -32,4 +32,5 @@
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
 | 2026-12-18 | fix-3303-taskboard-names on `33b3568c9`, uncommitted | n/a | PASS | a: `flows.mts` compiles against the public exports; b: two workers on one flow, 1 filed, taken on `onTaskReceived` by `crew.mate`, heard on `onTaskSettled`; a lead and two hands, 2 filed, each taken by its own hand, both heard; c: `desk.lead` refused at registration, naming `desk.ear` and `onTaskReceived` |
+| 2026-12-18 | fix-3303-taskboard-names at `9357909a2` (merged with `fix-3302-parent` at `548fef1a6`) | n/a | PASS | a: compiles; b: two team shapes, 1 and 2 filed, taken on `onTaskReceived`, heard on `onTaskSettled`; c: `desk.lead` refused at registration |
 | 2026-12-18 | `b28460e0f` (`GOAL_COMMIT=origin/main`) | n/a | FAIL (control, expected) | `a:compiles`: `Module '"@flow-state-dev/workforce"' has no exported member 'WorkerTaskBoard'`, and `workerFlow`'s build takes `(installation) => unknown`, so the builder that declares its entry points is refused by the compiler |
