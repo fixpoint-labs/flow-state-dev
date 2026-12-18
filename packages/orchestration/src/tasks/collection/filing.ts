@@ -184,6 +184,34 @@ function reaches(from: readonly string[], target: string, depsOf: DepsOf): boole
 }
 
 /**
+ * Read, on a durable board, every row a filing's checks look up by id: the ids it names, its
+ * dependencies, its parent, the task it follows up and that one's root. A board that holds every
+ * row (in memory) has no `load`, and this does nothing. A wrapped board runs it before the checks
+ * it re-runs ({@link assertIdsFree}, {@link assertFollowUpHasRun}), which read the board synchronously.
+ */
+export async function loadFilingRows(
+  board: { load?(ids: readonly string[]): Promise<void>; get(id: string): Pick<Task, "followUpOf"> | undefined },
+  inits: readonly TaskInit[]
+): Promise<void> {
+  if (board.load === undefined) return;
+  await board.load([
+    ...new Set(
+      inits.flatMap((init) => [
+        ...(init.id !== undefined ? [init.id] : []),
+        ...(init.deps ?? []),
+        ...(init.parent !== undefined ? [init.parent] : []),
+        ...(init.followUpOf !== undefined ? [init.followUpOf] : []),
+      ])
+    ),
+  ]);
+  const roots = inits.flatMap((init) => {
+    const root = init.followUpOf === undefined ? undefined : board.get(init.followUpOf)?.followUpOf;
+    return root !== undefined ? [root] : [];
+  });
+  if (roots.length > 0) await board.load([...new Set(roots)]);
+}
+
+/**
  * Refuse a follow-up whose root task never ran with a worker. A
  * follow-up runs in the session its root ran in, with that worker; a root
  * that is held, or still waiting to start, has no session yet, and a

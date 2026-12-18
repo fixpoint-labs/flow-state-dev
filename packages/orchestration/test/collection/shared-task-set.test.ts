@@ -23,10 +23,36 @@
  * record must disappear from it, while a task added *while* a sibling
  * resolution is reading the store must survive. Merge-only fails the first;
  * replace-wholesale fails the second.
+ *
+ * The store is read once a request, by its first resolution (as a prefetched
+ * board was): a later one answers from the record, so the read races only
+ * resolutions taken together.
  */
 import { describe, expect, it } from "vitest";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createFakeResourceCollection } from "../helpers";
+
+/**
+ * Hold the next read of the store's tasks in play (the board's one read a request) after it has
+ * taken its snapshot, until `release`. Later reads pass straight through.
+ */
+function holdNextRead(backing: ReturnType<typeof createFakeResourceCollection>): () => void {
+  const realFindBy = backing.findBy.bind(backing);
+  let release = (): void => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first = true;
+  backing.findBy = async (index, value) => {
+    const snapshot = await realFindBy(index, value);
+    if (first) {
+      first = false;
+      await held;
+    }
+    return snapshot;
+  };
+  return release;
+}
 
 describe("resource-backed task set: two resolutions in one request", () => {
   it("makes a task added through one resolution visible to a resolution taken earlier", async () => {
@@ -152,41 +178,31 @@ describe("resource-backed task set: two resolutions in one request", () => {
   });
 
   it("keeps a task added while a concurrent resolution was reading the store", async () => {
-    // The opposing direction to the case above, and why reconciliation cannot
-    // just replace the record: the add lands after `collection.list()` took its
-    // snapshot but before the hydration loop runs, so it is legitimately absent
-    // from that snapshot. Treating "absent" as "removed" would delete exactly
-    // the mid-flight add the shared record exists to keep.
+    // Why reconciliation cannot just replace the record: the add lands after
+    // the first resolution's read took its snapshot but before it hydrates, so
+    // it is legitimately absent from that snapshot. Treating "absent" as
+    // "removed" would delete exactly the mid-flight add the shared record
+    // exists to keep. The store is read once a request, so the race is between
+    // two resolutions taken together, the first of them still reading.
     const backing = createFakeResourceCollection();
-    const refA = await createResourceBackedTaskCollection({
-      collectionId: "tasks",
-      collection: backing,
-      now: () => 1000,
-    });
-    await refA.createTask({ id: "early", goal: "early" });
+    await backing.create("early", { id: "early", goal: "early", status: "queued", attempts: 0, createdAt: 1, updatedAt: 1, revision: 1 });
 
-    // Gate `list` on `backing` ITSELF rather than on a wrapper object: the
+    // Gate the read on `backing` ITSELF rather than on a wrapper object: the
     // record is keyed on the collection instance, so a wrapper would get its
     // own record and the two resolutions would never contend for one.
-    const realList = backing.list.bind(backing);
-    let release = (): void => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    backing.list = async (prefix?: string) => {
-      const snapshot = await realList(prefix);
-      await held; // snapshot taken; now the add below lands "during" the read
-      return snapshot;
-    };
-
+    const release = holdNextRead(backing);
     const pendingRefB = createResourceBackedTaskCollection({
       collectionId: "tasks",
       collection: backing,
       now: () => 1000,
     });
-    // Let the gated list() take its snapshot and park on the barrier.
+    // Let the gated read take its snapshot and park on the barrier.
     await Promise.resolve();
-    backing.list = realList; // the add's own reads must not block
+    const refA = await createResourceBackedTaskCollection({
+      collectionId: "tasks",
+      collection: backing,
+      now: () => 1000,
+    });
     await refA.createTask({ id: "during", goal: "during" });
     release();
     const refB = await pendingRefB;
@@ -199,13 +215,11 @@ describe("resource-backed task set: two resolutions in one request", () => {
     expect(refB.count()).toBe(2);
   });
 
-  it("keeps a same-id task recreated while a concurrent resolution was reading the store", async () => {
-    // The third direction, and the one that catches a key-based cleanup. A task
-    // is removed and then recreated under the SAME id while a resolution's
-    // `list()` snapshot is outstanding. The id is in the pre-read set and absent
-    // from the snapshot, so a cleanup that asks "is this key still known?" would
-    // delete the replacement the store actually holds. The question that has to
-    // be asked is "is this still the exact ref I decided to retire?".
+  it("keeps a same-id task recreated under the record, through a later resolution", async () => {
+    // The one that catches a key-based cleanup. A task is removed and then
+    // recreated under the SAME id. A cleanup that asks "is this key still
+    // known?" could drop the replacement the store holds. The question that
+    // has to be asked is "is this still the exact ref I decided to retire?".
     const backing = createFakeResourceCollection();
     const refA = await createResourceBackedTaskCollection({
       collectionId: "tasks",
@@ -213,33 +227,15 @@ describe("resource-backed task set: two resolutions in one request", () => {
       now: () => 1000,
     });
     await refA.createTask({ id: "recycled", goal: "first" });
-
-    // Removed underneath the record: the store drops it, the record still
-    // holds the ref from before.
+    // Removed underneath the record, then recreated under the same id.
     await backing.delete("recycled");
+    await refA.createTask({ id: "recycled", goal: "second" });
 
-    const realList = backing.list.bind(backing);
-    let release = (): void => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    backing.list = async (prefix?: string) => {
-      const snapshot = await realList(prefix); // taken WITHOUT "recycled"
-      await held;
-      return snapshot;
-    };
-
-    const pendingRefB = createResourceBackedTaskCollection({
+    const refB = await createResourceBackedTaskCollection({
       collectionId: "tasks",
       collection: backing,
       now: () => 1000,
     });
-    await Promise.resolve();
-    backing.list = realList;
-    // Recreated under the same id while that snapshot is outstanding.
-    await refA.createTask({ id: "recycled", goal: "second" });
-    release();
-    const refB = await pendingRefB;
 
     expect(refA.get("recycled")?.goal).toBe("second");
     expect(refB.get("recycled")?.goal).toBe("second");
@@ -247,13 +243,46 @@ describe("resource-backed task set: two resolutions in one request", () => {
   });
 
   it("does not adopt a ref whose instance vanished after the store was read", async () => {
-    // The adopt side of the same window. `collection.list()` hands back refs, and
-    // an instance can be deleted or evicted after that array exists but before
+    // The adopt side of the read window. The read hands back refs, and an
+    // instance can be deleted or evicted after that array exists but before
     // the continuation walks it. Such a ref's live `state` getter falls back to
     // the schema's defaults, and a task envelope cannot be defaulted (`id` and
     // `goal` are required), so it reads as `{}` with no id. Adopting it would key
     // the record on `undefined`: an entry no `get` can address, that `list()`
     // renders as a malformed task and unfiltered `count()` still counts.
+    const backing = createFakeResourceCollection();
+    const row = (id: string) => ({ id, goal: id, status: "queued", attempts: 0, createdAt: 1, updatedAt: 1, revision: 1 });
+    await backing.create("safe", row("safe"));
+    await backing.create("doomed", row("doomed"));
+
+    const release = holdNextRead(backing); // its snapshot holds refs for BOTH tasks
+    const pendingRefB = createResourceBackedTaskCollection({
+      collectionId: "tasks",
+      collection: backing,
+      now: () => 1000,
+    });
+    await Promise.resolve();
+    // Removed after the ref array exists, before the continuation reads it.
+    await backing.delete("doomed");
+    release();
+    const refB = await pendingRefB;
+    const refA = await createResourceBackedTaskCollection({
+      collectionId: "tasks",
+      collection: backing,
+      now: () => 1000,
+    });
+
+    expect(refB.list().map((t) => t.id)).toEqual(["safe"]);
+    expect(refB.count()).toBe(1);
+    expect(refA.count()).toBe(1);
+    // No phantom under a malformed key, through either handle.
+    expect(refB.list().every((t) => typeof t.id === "string")).toBe(true);
+    expect(refA.list().every((t) => typeof t.id === "string")).toBe(true);
+  });
+
+  it("drops a task removed under the record after the request read it", async () => {
+    // The store is read once a request: a later resolution doesn't read it
+    // again, so a row removed since reads no id, and the board answers it as gone.
     const backing = createFakeResourceCollection();
     const refA = await createResourceBackedTaskCollection({
       collectionId: "tasks",
@@ -262,36 +291,16 @@ describe("resource-backed task set: two resolutions in one request", () => {
     });
     await refA.createTask({ id: "safe", goal: "safe" });
     await refA.createTask({ id: "doomed", goal: "doomed" });
-
-    const realList = backing.list.bind(backing);
-    let release = (): void => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    backing.list = async (prefix?: string) => {
-      const snapshot = await realList(prefix); // holds refs for BOTH tasks
-      await held;
-      return snapshot;
-    };
-
-    const pendingRefB = createResourceBackedTaskCollection({
+    const refB = await createResourceBackedTaskCollection({
       collectionId: "tasks",
       collection: backing,
       now: () => 1000,
     });
-    await Promise.resolve();
-    backing.list = realList;
-    // Removed after the ref array exists, before the continuation reads it.
     await backing.delete("doomed");
-    release();
-    const refB = await pendingRefB;
 
     expect(refB.list().map((t) => t.id)).toEqual(["safe"]);
-    expect(refB.count()).toBe(1);
-    expect(refA.count()).toBe(1);
-    // No phantom under a malformed key, through either handle.
-    expect(refB.list().every((t) => typeof t.id === "string")).toBe(true);
-    expect(refA.list().every((t) => typeof t.id === "string")).toBe(true);
+    expect(refB.get("doomed")).toBeUndefined();
+    expect(refA.get("doomed")).toBeUndefined();
   });
 
   it("ignores a stored instance that carries no task id", async () => {

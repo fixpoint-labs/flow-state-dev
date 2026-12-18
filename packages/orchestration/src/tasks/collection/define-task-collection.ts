@@ -44,6 +44,12 @@ export const TASK_PHASE_INDEX = "phase";
  */
 export const TASK_CAUSE_INDEX = "causedBy";
 
+/**
+ * The declared index every task ledger keeps on the session a task ran in (`Task.run.sessionId`):
+ * the rows of one session, finished ones included, read without reading the board.
+ */
+export const TASK_RUN_SESSION_INDEX = "runSession";
+
 /** A string field of a row, as an index value: absent when the row has none. */
 const stringField = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
@@ -58,6 +64,7 @@ export const TASK_LEDGER_INDEXES = {
   [TASK_PARENT_INDEX]: (_key: string, state: { parent?: unknown }) => stringField(state.parent),
   [TASK_PHASE_INDEX]: (_key: string, state: Task) => taskPhases(state),
   [TASK_CAUSE_INDEX]: (_key: string, state: { causedBy?: unknown }) => stringField(state.causedBy),
+  [TASK_RUN_SESSION_INDEX]: (_key: string, state: { run?: { sessionId?: unknown } | null }) => stringField(state.run?.sessionId),
 };
 
 /**

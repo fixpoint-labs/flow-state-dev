@@ -2,8 +2,8 @@
  * `findBy` on a resource collection, and the index writer every resource write
  * passes, through `createFlowState` on the in-memory store.
  *
- * The memory store keeps no index entries, so `findBy` here scans the
- * collection: what these cases pin is the answer every store must give (the
+ * The memory store keeps index entries beside its rows, as the SQL stores keep
+ * index tables: what these cases pin is the answer every store must give (the
  * same rows, in key order, re-checked against each row, behind the same fence
  * as `list`), and that the runtime's stores hand every write its entries,
  * computed from every registered declaration, whoever writes. The SQL stores

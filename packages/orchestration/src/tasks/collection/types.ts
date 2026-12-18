@@ -618,6 +618,17 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * answers them for the notice that names them. Absent on a board in memory.
    */
   loadCancelledBy?(id: string): Promise<void>;
+  /**
+   * Read the rows that ran in session `sessionId`, finished ones included, so {@link get} and
+   * {@link list} answer them. Absent on a board in memory.
+   */
+  loadRanIn?(sessionId: string): Promise<void>;
+  /**
+   * Read the rows whose ids start with `prefix`, finished ones included: for a caller that mints
+   * the ids of a group of tasks under one prefix. One prefix read, never the whole board. Absent
+   * on a board in memory.
+   */
+  loadIdsStartingWith?(prefix: string): Promise<void>;
 
   // query
   /** A row this board has read (on a durable board: in play, or read by id or page). */

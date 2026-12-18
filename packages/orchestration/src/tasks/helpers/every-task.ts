@@ -1,7 +1,8 @@
 /**
  * Every task on a board, history included: the tasks a request reads, then every page of its
  * finished ones, in filing order. A whole-board read, for the one caller that needs every result
- * (a goal-seek loop's judge); a request reads a durable board's open work and a page of history.
+ * (a goal-seek loop's judge, a pattern combining every result); a request reads a durable board's
+ * open work and a page of history.
  */
 import { MAX_TASK_PAGE, type TaskCollectionRef, type TaskHandle } from "../collection/types";
 

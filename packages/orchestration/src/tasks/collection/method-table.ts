@@ -155,6 +155,11 @@ export interface TaskStorage {
   readRows?(ids: readonly string[]): Promise<void>;
   /** Read the rows `id`'s ending cancelled, at every level. Absent where the board is the store. */
   readCancelledBy?(id: string): Promise<void>;
+  /** Read the rows that ran in session `sessionId`. Absent where the board is the store. */
+  readRanIn?(sessionId: string): Promise<void>;
+  /** Read the rows whose ids start with `prefix`. Absent where the board is the store. */
+  readIdsStartingWith?(prefix: string): Promise<void>;
+  readRanIn?(sessionId: string): Promise<void>;
   /**
    * One page of the board's finished rows, newest first, past `cursor`. Absent where the board
    * is in memory and `rows()` already holds every row.
@@ -945,6 +950,8 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     ...(storage.readRows !== undefined ? { load: async (ids: readonly string[]) => storage.readRows!(ids) } : {}),
     ...(storage.readCancelledBy !== undefined ? { loadCancelledBy: async (id: string) => storage.readCancelledBy!(id) } : {}),
+    ...(storage.readRanIn !== undefined ? { loadRanIn: async (sessionId: string) => storage.readRanIn!(sessionId) } : {}),
+    ...(storage.readIdsStartingWith !== undefined ? { loadIdsStartingWith: async (prefix: string) => storage.readIdsStartingWith!(prefix) } : {}),
 
     async payOwedCascades() {
       // Another process may have filed rows whose dependency has since ended:

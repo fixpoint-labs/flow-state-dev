@@ -69,10 +69,10 @@ async function resourceBacking(): Promise<Backing> {
   const events: TaskChangeEvent[] = [];
   const clock: Clock = { at: 1_000 };
   const collection: ResourceCollectionRef<JsonObject> = createFakeResourceCollection();
-  const make = () =>
+  const make = (handle: ResourceCollectionRef<JsonObject> = collection) =>
     createResourceBackedTaskCollection({
       collectionId: "tasks",
-      collection,
+      collection: handle,
       onChange: (event) => events.push(event),
       now: () => clock.at,
     });
@@ -82,7 +82,8 @@ async function resourceBacking(): Promise<Backing> {
     clock,
     seed: async (row) => {
       await collection.create(row.id, row as unknown as JsonObject);
-      return make();
+      // Read by a later request: its own handle on the store, which reads it afresh.
+      return make(Object.create(collection) as ResourceCollectionRef<JsonObject>);
     },
   };
 }

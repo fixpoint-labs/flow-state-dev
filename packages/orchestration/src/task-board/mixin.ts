@@ -207,9 +207,9 @@ export type TaskBoardAccessor<TInput = unknown, TOutput = unknown, TReach extend
   : TaskBoardMixinAccessor<TInput, TOutput>;
 
 /**
- * Build the accessor over a per-call `resolve`, not memoized, so reads are fresh. On a resource
- * board each call re-hydrates the read-mirror (one `collection.list()`); for many reads in a row,
- * call `tasks()` once and reuse the ref.
+ * Build the accessor over a per-call `resolve`, not memoized. On a resource board the request's
+ * first call reads its tasks in play (one index read); a later call answers from that read and
+ * what the request has written since. For many reads in a row, call `tasks()` once and reuse it.
  */
 function buildTaskBoardAccessor<TInput, TOutput>(
   resolve: () => Promise<TaskCollectionRef<TInput, TOutput>>
