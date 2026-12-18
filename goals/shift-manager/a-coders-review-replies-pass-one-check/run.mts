@@ -321,7 +321,7 @@ async function oneTurn(options: { shape: string; as: string; github: Awaited<Ret
     for (const end = Date.now() + SETTLE_MS; Date.now() < end; await sleep(250)) {
       task = (await act("getTask_tasks", { id })).output?.task;
       const waiting = (task?.holds ?? []).some((h: any) => h.ask?.kind === "external");
-      if (waiting || ["completed", "errored", "cancelled", "failed"].includes(task?.status)) break;
+      if (waiting || ["done", "failed", "cancelled"].includes(task?.status)) break;
     }
     await sleep(500);
     const requests = (await runtime.stores.request.list({ sessionId: task?.run?.sessionId, withItems: true })) as Array<{ items?: Array<Record<string, any>> }>;

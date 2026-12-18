@@ -265,7 +265,7 @@ await runGoal(async (failures) => {
     await untilIdle(runtime.stores);
     const { rows } = await call<{ rows: Array<{ status: string; output: unknown }> }>("status", { issue: fixture.issue });
     const row = rows[0];
-    if (row?.status !== "completed") {
+    if (row?.status !== "done") {
       failures.push(`b:completed — the task is ${row?.status ?? "missing"}: ${JSON.stringify(row)}`);
     } else {
       const place = workPlace(row.output);

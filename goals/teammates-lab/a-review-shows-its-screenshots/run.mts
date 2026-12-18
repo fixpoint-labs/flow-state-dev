@@ -208,7 +208,7 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
     let task: Awaited<ReturnType<typeof rows>>[number] | undefined;
     for (const end = Date.now() + 180_000; Date.now() < end; await sleep(1_000)) {
       task = (await rows())[0];
-      if (task?.holds?.some((hold) => hold.ask.kind === "review") || ["completed", "errored", "cancelled"].includes(task?.status ?? "")) break;
+      if (task?.holds?.some((hold) => hold.ask.kind === "review") || ["done", "failed", "cancelled"].includes(task?.status ?? "")) break;
     }
     if (!task?.holds?.some((hold) => hold.ask.kind === "review")) throw new Error(`setup (${name}): the task never waited for its review: ${JSON.stringify(task)}`);
     const stops = (await itemsOf(fsd, task.run!.sessionId)).filter((item) => item.type === "suspension" && (item as { kind?: string }).kind === "review");
@@ -245,7 +245,7 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
       if (hold === undefined) throw new Error(`setup (${name}): the Inbox reads no review on the task`);
       await createInboxClient(fsd).answerOne(hold, { value: { verdict: "accepted" } });
       let status = task.status;
-      for (const end = Date.now() + 60_000; Date.now() < end && !["completed", "errored", "cancelled"].includes(status); await sleep(500)) {
+      for (const end = Date.now() + 60_000; Date.now() < end && !["done", "failed", "cancelled"].includes(status); await sleep(500)) {
         status = (await rows())[0]?.status ?? status;
       }
       dropped = { status, waiting, reads: await reread() };

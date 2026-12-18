@@ -1090,7 +1090,7 @@ await runGoal(async (failures) => {
       runOutcome: string | null;
       transcriptLines: number | null;
     };
-    if (seen.rowStatus !== "completed") {
+    if (seen.rowStatus !== "done") {
       failures.push(`a fresh process read the row as "${seen.rowStatus}"; wanted "completed"`);
     }
     // Both halves: that a record survived, and that it carries what the run
