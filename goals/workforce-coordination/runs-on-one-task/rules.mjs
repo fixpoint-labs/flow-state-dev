@@ -313,8 +313,6 @@ export const RECORDERS = {
  */
 export const FORWARDERS = {
   "workforce:guarded": "the conversation board's ref: complete and fail bound through, deleting a finished top task's chain count",
-  "workforce:byRow": "the plan board: a write sent to the ledger holding the row (the plan's, or the board's)",
-  "workforce:notOnAStep": "the plan board: complete and fail refused on a step, else sent to the board",
 };
 
 /**

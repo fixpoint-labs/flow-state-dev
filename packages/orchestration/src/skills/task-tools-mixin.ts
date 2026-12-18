@@ -983,7 +983,7 @@ export function taskListEntriesOfBoard(board: readonly Task[]): z.infer<typeof t
 
 /**
  * One board's rows as its task-list view answers them, keyed by task id. A board notice on an
- * unfiltered list answers just the rows it touches (`view.partial`). Never a model's tool.
+ * unfiltered list, not one under a task, answers just the rows it touches (`view.partial`). Never a model's tool.
  */
 export function taskListEntriesFor(
   collectionId: string,
@@ -998,7 +998,8 @@ export function taskListEntriesFor(
   const board = collection.list();
   const filter = taskListFilter(input);
   const changed = view?.changed;
-  if (changed?.kind === "board" && changed.topic.resource === collectionId && filter === undefined) {
+  // Only an unfiltered list: a filter or a tree is a set a touched row may not belong to.
+  if (changed?.kind === "board" && changed.topic.resource === collectionId && filter === undefined && input.under === undefined) {
     const touched = tasksShowing(board, changed.ids);
     if (touched !== undefined) return view!.partial(listedTaskEntries(touched, board, true));
   }

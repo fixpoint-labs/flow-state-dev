@@ -19,6 +19,7 @@ import { MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../s
 import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { claimedTask } from "../src/conversation-board/held-task";
+import { REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 
@@ -35,6 +36,8 @@ type Controls = {
   /** The code of each refused write. */
   rules: string[];
   turns: Array<{ worker: string; sessionId: string; kind: "turn" | "task" | "woken"; message: string; held?: string }>;
+  /** What a conversation turn waits on after it files, before it answers. */
+  pause?: Promise<void>;
 };
 
 const doorInput = z.object({ message: z.string() });
@@ -83,6 +86,7 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
         return `answered: ${input.message}`;
       }
       for (const filing of controls.plans[worker] ?? []) await refused(() => ref!.createTask(asInit(filing)));
+      await controls.pause;
       return `${worker} planned`;
     }
   });
@@ -101,7 +105,8 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
     resources: { ...installation.resources, ...board.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
-      respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (input: { message: string }) => input.message },
+      // A reply holds the conversation: an ending's notice waits for it, as in the shipped flows.
+      respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (input: { message: string }) => input.message, concurrency: REPLY_CONCURRENCY },
       ...board.actions
     },
     views: board.views,
@@ -176,6 +181,33 @@ describe("a worker files steps for itself on its board", () => {
     }
   }, 30_000);
 
+  // Both end while the reply that filed them still runs, so both notices wait for it and are
+  // handled one after the other with both steps already ended: one filing round, one wake.
+  it("two steps that end together wake the filer once", async () => {
+    const h = host();
+    let resume!: () => void;
+    h.controls.pause = new Promise<void>((resolve) => (resume = resolve));
+    h.controls.plans.editor = [
+      { id: "s-one", goal: "First half" },
+      { id: "s-two", goal: "Second half" }
+    ];
+    try {
+      const talk = await h.open("alice", "editor");
+      const said = h.say(talk, "split it");
+      const ended = async () => (await h.byId("s-one"))?.status === "done" && (await h.byId("s-two"))?.status === "done";
+      for (let i = 0; i < 300 && !(await ended()); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(await ended()).toBe(true);
+      resume();
+      await said;
+      await h.settled();
+      const woken = h.controls.turns.filter((turn) => turn.kind === "woken" && turn.sessionId === talk);
+      expect(woken).toHaveLength(1);
+    } finally {
+      resume();
+      await h.dispose();
+    }
+  }, 30_000);
+
   it("a task turn's steps are its children: the task waits on them, ends after the last, and `under` reads the tree", async () => {
     const h = host();
     h.controls.plans.editor = [{ id: "t-post", goal: "Write the post", assignee: "writer" }];
@@ -239,6 +271,23 @@ describe("what files a step for itself, and how often", () => {
       await h.settled();
       expect(h.controls.rules).toEqual(["step_session_ongoing"]);
       expect(await h.rows("alice")).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  // A task waits only on what its own turns file, on its own session's board: a child filed
+  // under it on the board it sits on would end where it never looks, and leave it running.
+  it("a filing can't name a task on its own board as its parent", async () => {
+    const h = host();
+    try {
+      const talk = await h.open("alice", "editor");
+      const file = async (input: Record<string, unknown>) => (await h.act("alice", talk, "createTask_tasks", { assignee: "eng.tasker", held: true, ...input }, "stepper")).output as { ok: boolean; taskId?: string; error?: string };
+      const parent = await file({ goal: "The parent" });
+      expect(parent).toMatchObject({ ok: true });
+      const child = await file({ goal: "A piece of it", parent: parent.taskId });
+      expect(child).toMatchObject({ ok: false, error: expect.stringMatching(/^parent_files_its_own/) });
+      expect((await h.rows("alice")).map((row) => row.id)).toEqual([parent.taskId]);
     } finally {
       await h.dispose();
     }
