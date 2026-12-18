@@ -10,6 +10,7 @@ import type { JsonObject, ResourceCollectionRef, ResourceRef } from "@flow-state
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
 import { buildTaskTools, taskListEntriesFor } from "../../src/skills/task-tools-mixin";
+import { ticketForClaim } from "../../src/tasks";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createFakeResourceCollection } from "../helpers";
 import { buildDelegationCtx } from "../skills/delegation-ctx";
@@ -133,5 +134,21 @@ describe("a durable board with a long history", () => {
     const tasks = await oldTree();
     const listed = await taskListEntriesFor("tasks", tasks, { under: "a-root" }, undefined);
     expect(listed.map((t) => [t.id, t.status]).sort()).toEqual(tree);
+  });
+});
+
+describe("a durable board's later requests", () => {
+  it("add a dependency on a finished task the request hasn't read", async () => {
+    const backing = createFakeResourceCollection();
+    const first = await createResourceBackedTaskCollection({ collectionId: "tasks", collection: backing, now: () => 1 });
+    await first.createTask({ id: "earlier", goal: "earlier" });
+    const claimed = (await first.claim("w"))!;
+    await first.complete(claimed.id, "done", { claim: ticketForClaim("tasks", claimed) });
+    await first.createTask({ id: "later", goal: "later", held: true });
+    // A later request: the board reads the tasks in play, so `earlier` is not among them.
+    const tasks = await createResourceBackedTaskCollection({ collectionId: "tasks", collection: Object.create(backing) as ResourceCollectionRef<JsonObject>, now: () => 2 });
+    expect(tasks.get("earlier")).toBeUndefined();
+    expect((await tasks.patchSettings!("later", { deps: ["earlier"] })).outcome).toBe("recorded");
+    expect(tasks.get("later")?.deps).toEqual(["earlier"]);
   });
 });

@@ -159,7 +159,6 @@ export interface TaskStorage {
   readRanIn?(sessionId: string): Promise<void>;
   /** Read the rows whose ids start with `prefix`. Absent where the board is the store. */
   readIdsStartingWith?(prefix: string): Promise<void>;
-  readRanIn?(sessionId: string): Promise<void>;
   /**
    * One page of the board's finished rows, newest first, past `cursor`. Absent where the board
    * is in memory and `rows()` already holds every row.
@@ -439,7 +438,10 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   }
 
   /** The guarded settings write: `patchSettings`, and `hold` and `release` under their own names. */
-  function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
+  async function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
+    // New dependencies are checked against the board: one a durable board hasn't read (a finished
+    // task) is read first, as a filing reads its own.
+    if (settings.deps !== undefined) await refreshDeps([{ id, deps: settings.deps }]);
     return patch(
       id,
       (prev, next) => settingsChangeKind(prev, next),
