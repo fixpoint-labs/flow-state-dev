@@ -29,7 +29,7 @@ that line, and can say which plugin said it.**
 flowchart LR
   F["packed Teammates · fixture plugin adds worker 'notary' and fills chief-of-staff/workers"] --> A["the person asks for a notarised summary"]
   A --> T["the task Chief of Staff files"]
-  T -->|"on teammates.notary · title follows the fill's rule"| P["PASS"]
+  T -->|"on notary · title follows the fill's rule"| P["PASS"]
   A --> Q["the person asks: which plugin told you about notary?"]
   Q -->|"names the fixture plugin"| P
   C["control · the plugin without slots/workers.md"] -.-> A
@@ -43,6 +43,7 @@ Staff that read the fill can follow it.
 |---|---|
 | **Goal check** | `goals/teammates-lab/a-plugin-briefs-chief-of-staff/` · a real model · run at completion · verdict in the build PR |
 | **Signal** | The filed task is on the plugin's worker and its title carries the fill's prefix; the answer to "which plugin" names the plugin |
+| **Input** | The fixture plugin `notary` (an org worker, id `notary`, plus `slots/workers.md`) with a prefix drawn per run. A second plugin that fills the same slot with an unrelated line must not change where the notary task goes |
 | **Anti-game** | Assert on the filed task row and the reply text, never on the prompt |
 | **Control that must fail** | `GOAL_CONTROL=no-fill`: the same plugin without `slots/workers.md`. The title-prefix signal FAILS |
 | **Unit level** | No fill → prompt identical to today's · a 251-character fill refused by name · a file fill labelled with its plugin, a code fill with its kit · a fill naming an undeclared slot refused |

@@ -75,6 +75,29 @@ the plugin is loaded with its fill dropped and a visible warning, never cut.
   asked") is drawn by Workforce under a slot's heading, and only when that slot has a fill. With
   no fill, the prompt is today's, byte for byte (Codex on #6649).
 
+## Considered and dropped
+
+- **Fills in the worker's description, read by `listDelegates`.** A delegate's description is
+  for picking a worker; it cannot carry how another worker should file its tasks, and it has no
+  author line.
+- **A count cap beside the size cap.** Nothing installs enough fills to need one yet; it is the
+  next step if the debt's *If wrong* shows up.
+
+## Analysis
+
+**Right approach.** Reuse: the slot merge and workforce's file slots carry it; package
+instructions were weighed and not reused (no author, opt-in by the worker). Nothing changed in
+the tree.
+
+## How it got here
+
+Jake's ask set the cap and the author line. D1 started as a Teammates-only slot and moved to
+Workforce once the prompt assembly was read (`agent-worker-flow.ts`). Round 1 of bot review moved
+the how-to-read line out of Chief of Staff's body, to keep the no-fill prompt unchanged.
+
 ## Notes from review
 
 - Codex, round 1: a line in Chief of Staff's body about the slot would change the prompt with no fill installed. Folded above: the line is drawn only with a fill.
+- Greptile, round 1: the fixture's worker id (an org worker is `notary`, not `teammates.notary`), a missing **Input** row, and the missing history sections. All folded.
+
+**Open: none.**
