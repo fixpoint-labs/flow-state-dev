@@ -43,7 +43,7 @@ const messageBoardStateSchema = z.object({
   window: z.array(z.string().min(1)).default([])
 });
 
-export type MessageBoardState = z.infer<typeof messageBoardStateSchema>;
+type MessageBoardState = z.infer<typeof messageBoardStateSchema>;
 
 /** The boards, at `workforce/message-boards/*` in the user's scope: a board runs across whatever flows its workers run on. Server-only. */
 export const messageBoardsCollection = defineResourceCollection({
@@ -55,7 +55,7 @@ export const messageBoardsCollection = defineResourceCollection({
 });
 
 /** The boards, as the running block declared them. */
-export function messageBoardsOf(ctx: BlockContext): ResourceCollectionRef<MessageBoardState> {
+function messageBoardsOf(ctx: BlockContext): ResourceCollectionRef<MessageBoardState> {
   return collectionAt<MessageBoardState>(
     ctx,
     MESSAGE_BOARDS_RESOURCE,
