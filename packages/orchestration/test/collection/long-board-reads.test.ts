@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonObject, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskTools } from "../../src/skills/task-tools-mixin";
+import { buildTaskTools, taskListEntriesFor } from "../../src/skills/task-tools-mixin";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createFakeResourceCollection } from "../helpers";
 import { buildDelegationCtx } from "../skills/delegation-ctx";
@@ -101,22 +101,37 @@ describe("a durable board with a long history", () => {
     expect(tasks.get(id(7))?.status).toBe("done");
   });
 
-  it("lists a task's whole tree, a finished child older than the newest history page included", async () => {
+  /** A root whose finished child, and that child's finished child, are older than 60 newer finished tasks. */
+  async function oldTree() {
     const backing = createFakeResourceCollection();
     const base = { attempts: 1, revision: 1 };
     await backing.create("a-root", { ...base, id: "a-root", goal: "root", status: "running", createdAt: 1, updatedAt: 1 });
     await backing.create("a-child", { ...base, id: "a-child", goal: "child", parent: "a-root", status: "done", output: 1, createdAt: 2, updatedAt: 2, completedAt: 2 });
-    // More finished work since than one history page holds, every key newer than the child's.
+    await backing.create("a-grandchild", { ...base, id: "a-grandchild", goal: "grandchild", parent: "a-child", status: "done", output: 1, createdAt: 3, updatedAt: 3, completedAt: 3 });
+    // More finished work since than one history page holds, every key newer than the tree's.
     for (let n = 1; n <= 60; n += 1) {
       const id = `t-${String(n).padStart(4, "0")}`;
       await backing.create(id, { ...base, id, goal: id, status: "done", output: n, createdAt: 10 + n, updatedAt: 10 + n, completedAt: 10 + n });
     }
     const handle = Object.create(backing) as ResourceCollectionRef<JsonObject>;
-    const tasks = await createResourceBackedTaskCollection({ collectionId: "tasks", collection: handle, now: () => 10_000 });
+    return createResourceBackedTaskCollection({ collectionId: "tasks", collection: handle, now: () => 10_000 });
+  }
+  const tree = [["a-child", "done"], ["a-grandchild", "done"]];
+
+  it("lists a task's whole tree through the tool, finished tasks older than the history page included, and no cursor", async () => {
+    const tasks = await oldTree();
     const listTasks = buildTaskTools(async () => tasks).find((t) => (t as { config?: { name?: string } }).config?.name === "listTasks") as GeneratorTool;
     const { ctx } = buildDelegationCtx({ self: false });
-    const result = (await runForTest(listTasks, { under: "a-root" }, ctx)) as { ok: true; tasks: Array<{ id: string; status: string }> };
-    // The child is the root's only work: a tree read that drops it tells a reader nothing was done under it.
-    expect(result.tasks.map((t) => [t.id, t.status])).toEqual([["a-child", "done"]]);
+    const result = (await runForTest(listTasks, { under: "a-root" }, ctx)) as { ok: true; tasks: Array<{ id: string; status: string }>; next?: string };
+    // The tree is the root's only work: a read that drops it tells a reader nothing was done under it.
+    expect(result.tasks.map((t) => [t.id, t.status]).sort()).toEqual(tree);
+    // The tree comes whole. A cursor here would lead to the board's history, which is not under the root.
+    expect(result.next).toBeUndefined();
+  });
+
+  it("lists the same tree through the task-list view", async () => {
+    const tasks = await oldTree();
+    const listed = await taskListEntriesFor("tasks", tasks, { under: "a-root" }, undefined);
+    expect(listed.map((t) => [t.id, t.status]).sort()).toEqual(tree);
   });
 });

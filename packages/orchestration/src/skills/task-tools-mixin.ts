@@ -920,7 +920,7 @@ export const listTasksInputSchema = z.object({
     .enum(["queued", "running", "waiting", "done", "failed", "cancelled"])
     .optional(),
   assignee: z.string().optional(),
-  under: z.string().optional().describe("Only the tasks under this task, at every level: its tree, without the task itself."),
+  under: z.string().optional().describe("Only the tasks under this task, at every level: its tree, without the task itself. The tree comes whole, with no next."),
   cursor: z.string().optional().describe("A previous answer's next: the next page of older finished tasks."),
 });
 
@@ -1019,18 +1019,21 @@ export async function taskListEntriesFor(
     throw new FlowError(`The task list can't be read here: ${noBoardError.error}`, { code: noBoardError.error, retryable: false });
   }
   const filter = taskListFilter(input);
+  if (input.under !== undefined) {
+    const { tasks, board } = await listedUnder(collection, input.under, filter);
+    return listedTaskEntries(tasks, board, true);
+  }
   // The tasks in play and the newest page of finished ones, or the page past `cursor`.
   const page = await readHistoryPage(collection, filter, input.cursor);
   if (input.cursor !== undefined && page !== undefined) return listedTaskEntries(page.tasks, collection.list(), true);
   const board = collection.list();
   const changed = view?.changed;
-  // Only an unfiltered list: a filter or a tree is a set a touched row may not belong to.
-  if (changed?.kind === "board" && changed.topic.resource === collectionId && filter === undefined && input.under === undefined) {
+  // Only an unfiltered list: a filter is a set a touched row may not belong to.
+  if (changed?.kind === "board" && changed.topic.resource === collectionId && filter === undefined) {
     const touched = tasksShowing(board, changed.ids);
     if (touched !== undefined) return view!.partial(listedTaskEntries(touched, board, true));
   }
-  const listed = collection.list(filter);
-  return listedTaskEntries(input.under === undefined ? listed : withinTree(listed, tasksUnderOnBoard(board, input.under)), board, true);
+  return listedTaskEntries(collection.list(filter), board, true);
 }
 
 /**
@@ -1045,6 +1048,25 @@ async function tasksUnder(collection: TaskCollectionRef, id: string): Promise<Ta
 function withinTree(listed: readonly Task[], tree: readonly Task[]): Task[] {
   const ids = new Set(tree.map((t) => t.id));
   return listed.filter((t) => ids.has(t.id));
+}
+
+/**
+ * The tasks under `id` matching `filter`, at every level, and the board they are listed against:
+ * the one read behind `listTasks({ under })` and the task-list view's. The tree read loads its
+ * finished tasks, however old, so the listing is taken after it. It can reach other boards: their
+ * tasks are listed as read, the filter applied to them too. A tree is answered whole, so it
+ * carries no history cursor.
+ */
+async function listedUnder(
+  collection: TaskCollectionRef,
+  id: string,
+  filter: TaskFilter | undefined
+): Promise<{ tasks: Task[]; board: Task[] }> {
+  const tree = await tasksUnder(collection, id);
+  const board = collection.list();
+  const local = new Set(board.map((t) => t.id));
+  const elsewhere = tree.filter((t) => !local.has(t.id) && matchesFilter(t, filter));
+  return { tasks: [...withinTree(collection.list(filter), tree), ...elsewhere], board: [...board, ...elsewhere] };
 }
 
 /**
@@ -1833,22 +1855,17 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     execute: async (input, ctx) => {
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
+      if (input.under !== undefined) {
+        const { tasks, board } = await listedUnder(collection, input.under, taskListFilter(input));
+        return { ok: true as const, tasks: listedTaskEntries(tasks, board, claimless) };
+      }
       // The tasks in play and the newest page of finished ones, or the page past `cursor`.
       const page = await readHistoryPage(collection, taskListFilter(input), input.cursor);
       const next = page?.next !== undefined ? { next: page.next } : {};
       if (input.cursor !== undefined && page !== undefined) {
         return { ok: true as const, tasks: listedTaskEntries(page.tasks, collection.list(), claimless), ...next };
       }
-      if (input.under === undefined) {
-        return { ok: true as const, tasks: listedTaskEntries(collection.list(taskListFilter(input)), collection.list(), claimless), ...next };
-      }
-      // A tree read can reach other boards: their rows are listed as read, the filter applied to them too.
-      // It loads the tree's finished tasks past the history page, so the listing is taken after it.
-      const tree = await tasksUnder(collection, input.under);
-      const listed = collection.list(taskListFilter(input));
-      const local = new Set(collection.list().map((t) => t.id));
-      const elsewhere = tree.filter((t) => !local.has(t.id) && matchesFilter(t, taskListFilter(input)));
-      return { ok: true as const, tasks: listedTaskEntries([...withinTree(listed, tree), ...elsewhere], [...collection.list(), ...elsewhere], claimless), ...next };
+      return { ok: true as const, tasks: listedTaskEntries(collection.list(taskListFilter(input)), collection.list(), claimless), ...next };
     },
   });
 
