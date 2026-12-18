@@ -37,6 +37,7 @@ import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema } from "@flow-state-dev/workforce/browser";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { goalModel } from "../../lib/model.mts";
 import { REPO_ROOT, RUN_STAMP, actingAs, goalTmpDir, installWorkers, keysServing, loadFixture, runGoal, silentLogger, untilIdle, workforceFolders, workforceTree } from "../../lib/index.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
 
@@ -256,7 +257,7 @@ await runGoal(async (failures, tell) => {
 
   // ---- e. on a real model: askUser with no task and on a task, askSession ----------
   if (LEGS.has("e")) {
-    const keys = keysServing(process.env.GOAL_MODEL ?? "openai/gpt-5.4-mini");
+    const keys = keysServing(goalModel());
     if (!keys.some((key) => (process.env[key] ?? "") !== "")) throw new Error(`leg e needs a real model: set one of ${keys.join(", ")}`);
     const asks = fixture.asks;
     const colour = asks.colours[randomInt(0, asks.colours.length)]!;

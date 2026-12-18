@@ -23,9 +23,10 @@
 import { generator, handler } from "@flow-state-dev/core";
 import { workerConfigSchema, workerFlow, type WorkerInstallation, type WorkerTaskBoard } from "@flow-state-dev/workforce";
 import { z } from "zod";
+import { goalModel } from "../../lib/model.mts";
 
 /** The model `asker`'s turns run on: `GOAL_MODEL`, else a small one the host resolves. */
-export const ASKER_MODEL = process.env.GOAL_MODEL ?? "openai/gpt-5.4-mini";
+export const ASKER_MODEL = goalModel();
 
 /** One thing a turn did: the entry it ran on, the worker it ran as, and the message it was handed. */
 export type Heard = { entry: "onMessageReceived" | "onTaskReceived" | "onTaskSettled"; worker: string; message: string; filed?: string };
