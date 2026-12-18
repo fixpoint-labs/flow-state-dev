@@ -54,6 +54,48 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
   are rejected). Public exports only, written before the children land, compiled once they have.
 - **FIX-3306 deferred** leaves journey 4's 10,000-task step out, with the deferral quoted.
 
+## Decided while building
+
+- **One commit, but the top of the stack, not `main`.** No child has merged: the stack is in
+  review and merging is the owner's. So every check ran on one commit, this branch's head, which
+  holds every child (it stacks on FIX-3306's branch, the top). The control is today's `main`,
+  `b28460e0f`. **The verdict must be re-run on `main` once the stack merges**; it is not the
+  epic's wrap verdict until then.
+- **Packed, with the current build.** Turbo can't run in a git worktree, so `pnpm release:build`
+  can't either; the packages were built in dependency order and packed as built (`GOAL_PREBUILT=1`).
+  The packing, the npm install outside the workspace and the not-linked check are the same; the
+  release build's own steps were not exercised.
+- **The working folder is a git repository.** The project tools list a repository's files, so the
+  first run of the sealed pool found no notes for two quick facts. The goal's setup now commits
+  `notes/`; no prompt or request changed for it.
+- **The first sealed pool is spent, and a second one ran.** Its second run failed three of sixteen
+  (F5 below). Fixing that is a prompt change, and D1 says tuning after a run needs a fresh pool:
+  `closure-2-pool.json` was written after the change, and is the pool the verdict stands on. The
+  first stays in the goal, marked spent.
+- **Leg e runs on a real model, on a durable host with the worker inventory open.** `askUser` and
+  `askSession` are model tools, so a handler can't call them; the fixture's `asker` flow is one
+  generator turn. The Inbox lists a worker's asks only once the host opens the inventory, as
+  Teammates does (F4).
+- **Journey 4 is walked on the read surfaces an app uses, not the kitchen-sink's page.** The
+  kitchen-sink's task view (`TaskPlan`) is one collection's progress list: it shows the stored
+  status, but no holds, no "on you" and no tree, and adding them is a feature, not a closure fix
+  (kitchen-sink is glue). The journey runs as a script, `qa/journey-4.mts`: the Inbox view, a
+  task's view and `listTasks({ under })`, on a three-level tree. Its control removes the `parent`
+  write and must fail.
+- **FIX-3306 was not deferred**, so journey 4's 10,000-task step runs: FIX-3306's own check, re-run.
+- **FIX-3309, FIX-3259 (#6556), FIX-2947 and FIX-3282 have not landed.** The seams they share
+  were exercised from this side only; whichever merges second follows the seam's rule.
+
+### Findings
+
+| # | Finding | Child | What happened |
+|---|---|---|---|
+| F1 | `TaskInit` still took `questions`, though the tool and the changeset say `askUser` | FIX-3300 (left to the closure in its DECISIONS) | **Fixed.** `TaskInit.askUser`; a filing that names `questions` is refused by name, `questions_renamed`, with a test that fails without the refusal |
+| F2 | `heldFromFiling` read `status === "held"`, a status that no longer exists | FIX-3301 | **Fixed.** The dead branch is gone |
+| F3 | Docs still said `pending → held`, a `confirm` hold, and a held task "stays queued" | FIX-3301, FIX-3300 | **Fixed** in `types.ts` and `task-init.ts` |
+| F4 | A bare kit host's Inbox lists a worker's asks only once the host opens the worker inventory | none (an app contract that predates the epic) | **Closed:** not the epic's API. Teammates opens it; leg e's host does the same |
+| F5 | On the first sealed pool, the chief of staff answered a fact from an earlier result that had left it out ("the notes don't include prices"), filed a correction against that, and filed a research task before a copy task | FIX-3299 (its prompt) | **Fixed** in the chief of staff's file: a result is a summary, answer from it only what it states, else file a task; writer reads the files itself, so copy is one task. Re-proved on the fresh pool |
+
 ## Considered and dropped
 
 | Alternative | Why not |
