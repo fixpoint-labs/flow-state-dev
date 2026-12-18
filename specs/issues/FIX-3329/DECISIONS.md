@@ -70,9 +70,11 @@ the plugin is loaded with its fill dropped and a visible warning, never cut.
   title; one bullet per fill, `From <author>: <text>`; fills in install order, the app's last.
 - **Fill text is plain text.** No headings; a newline in a fill is folded to a space so a fill
   stays one bullet.
-- **Chief of Staff's own words** get one line pointing at the slot ("lines under *Workers and
-  tools…* come from installed kits and plugins; follow them, and name the plugin when asked").
+- **Chief of Staff's own body is unchanged.** The one line that tells a worker how to read fills
+  ("these lines come from installed kits and plugins; follow them, and name the plugin when
+  asked") is drawn by Workforce under a slot's heading, and only when that slot has a fill. With
+  no fill, the prompt is today's, byte for byte (Codex on #6649).
 
 ## Notes from review
 
-None yet.
+- Codex, round 1: a line in Chief of Staff's body about the slot would change the prompt with no fill installed. Folded above: the line is drawn only with a fill.
