@@ -46,7 +46,7 @@ afterEach(async () => {
 const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`;
 const brief = (text: string) => (_run: PromptRunContext) => text;
 const finished = (run: CompletionRunContext) => run.stopReport === "finished";
-const FINISHED = ["completed", "errored", "failed", "cancelled"];
+const FINISHED = ["done", "failed", "cancelled"];
 type Stored = { id: string; status: string; error?: string; input?: Record<string, unknown>; metadata?: Record<string, unknown>; run?: { sessionId?: string } };
 
 /**
@@ -158,7 +158,7 @@ async function boot(
     const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === taskId)!;
     const state = entry.state as Stored;
-    await stores.resourceState.set("session", conversation, key, { ...state, status: "pending", input: input(state.input ?? {}) } as never, "any");
+    await stores.resourceState.set("session", conversation, key, { ...state, status: "queued", holds: (state as { holds?: Array<{ ask: { kind: string } }> }).holds?.filter((hold) => hold.ask.kind !== "release"), input: input(state.input ?? {}) } as never, "any");
   };
   /** Wait for a task to end. */
   const ended = async (taskId: string) => {
@@ -185,7 +185,7 @@ describe("a coding task's run settings", () => {
   it("run a no-pick filing on the filled default harness, not its worker's own, and freeze them on the run record", async () => {
     const app = await boot();
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.status, JSON.stringify(done)).toBe("done");
     expect(app.codex.runs).toHaveLength(1);
     expect(app.cursor.runs).toHaveLength(0);
     const [[, record]] = await app.records(done.id);
@@ -197,7 +197,7 @@ describe("a coding task's run settings", () => {
   it("freeze the default harness's default model on a no-pick filing, and feed it to the run", async () => {
     const app = await boot({}, { codex: { defaultModel: "gpt-6-luna" } });
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.status, JSON.stringify(done)).toBe("done");
     expect(done.input).toMatchObject({ harness: "codex", model: "gpt-6-luna" });
     expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna"]);
     const [[, record]] = await app.records(done.id);
@@ -220,32 +220,32 @@ describe("a coding task's run settings", () => {
     });
     const before = await boot({}, { codex: listing("gpt-6-luna") });
     const done = await before.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.status, JSON.stringify(done)).toBe("done");
     expect(before.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna"]);
     const [[, record]] = await before.records(done.id);
     expect(record!.state).toMatchObject({ frozenModel: "gpt-6-luna", frozenModelRefusal: null });
     const entries = await before.stores.resourceState.getByPrefix("session", before.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await before.stores.resourceState.set("session", before.conversation, key, { ...rest, status: "pending" } as never, "any");
+    await before.stores.resourceState.set("session", before.conversation, key, { ...rest, status: "queued" } as never, "any");
     // The vendor's default moves on.
     await before.state.dispose();
     const app = await boot({}, { codex: listing("gpt-7") }, before.again);
     await app.fileAndSettle("Which rows does the nightly export read?");
-    expect((await app.ended(done.id)).status).toBe("completed");
+    expect((await app.ended(done.id)).status).toBe("done");
     expect(app.codex.runs.map((run) => run.model).sort()).toEqual(["gpt-6-luna", "gpt-7"]);
   });
 
   it("keep a task claimed again on the model its first claim froze, though the harness's default changed and the task's model went", async () => {
     const before = await boot({}, { codex: { defaultModel: "gpt-6-luna" } });
     const done = await before.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.status, JSON.stringify(done)).toBe("done");
     // The task is to run again, and its stored model is gone: only the freeze holds it.
     const entries = await before.stores.resourceState.getByPrefix("session", before.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
     const { model: _model, ...input } = (rest.input ?? {}) as Record<string, unknown>;
-    await before.stores.resourceState.set("session", before.conversation, key, { ...rest, input, status: "pending" } as never, "any");
+    await before.stores.resourceState.set("session", before.conversation, key, { ...rest, input, status: "queued" } as never, "any");
     // The app is redeployed with another default model.
     await before.state.dispose();
     const app = await boot({}, { codex: { defaultModel: "gpt-7" } }, before.again);
@@ -256,7 +256,7 @@ describe("a coding task's run settings", () => {
       await new Promise((r) => setTimeout(r, 20));
       again = await app.task(done.id);
     }
-    expect(again.status, JSON.stringify(again)).toBe("completed");
+    expect(again.status, JSON.stringify(again)).toBe("done");
     // The task runs again on its frozen model; the one filed after the change runs the new default.
     expect(app.codex.runs.map((run) => run.model).sort()).toEqual(["gpt-6-luna", "gpt-7"]);
   });
@@ -275,7 +275,7 @@ describe("a coding task's run settings", () => {
       await app.releaseWith(held, (input) => ({ ...input, model: "gpt-gone" }));
       await app.fileAndSettle("Which rows does the nightly export read?");
       const done = await app.ended(held);
-      expect(done.status, JSON.stringify(done)).toBe("completed");
+      expect(done.status, JSON.stringify(done)).toBe("done");
       expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna", "gpt-6-luna"]);
       const [[, record]] = await app.records(held);
       expect(record!.state).toMatchObject({ frozenModel: "gpt-6-luna" });
@@ -289,7 +289,7 @@ describe("a coding task's run settings", () => {
       const held = await app.fileHeld("Skip archived rows");
       await app.releaseWith(held, (input) => ({ ...input, model: "gpt-7" }));
       await app.fileAndSettle("Which rows does the nightly export read?");
-      expect((await app.ended(held)).status).toBe("completed");
+      expect((await app.ended(held)).status).toBe("done");
       expect(app.codex.runs.map((run) => run.model).sort()).toEqual(["gpt-6-luna", "gpt-7"]);
       const [[, record]] = await app.records(held);
       expect(record!.state).toMatchObject({ frozenModel: "gpt-7", frozenModelRefusal: null });
@@ -300,7 +300,7 @@ describe("a coding task's run settings", () => {
       const held = await app.fileHeld("Skip archived rows");
       await app.releaseWith(held, (input) => ({ ...input, model: "gpt-7" }));
       await app.fileAndSettle("Which rows does the nightly export read?");
-      expect((await app.ended(held)).status).toBe("completed");
+      expect((await app.ended(held)).status).toBe("done");
       expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna", "gpt-6-luna"]);
       const [[, record]] = await app.records(held);
       expect((record!.state as { frozenModelRefusal?: string }).frozenModelRefusal).toMatch(/gpt-7.*no answer in time/);
@@ -341,7 +341,7 @@ describe("a coding task's run settings", () => {
         duringRun: async () => {
           if (!first()) return;
           const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
-          const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).status === "in_progress")!;
+          const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).status === "running")!;
           const state = entry.state as Stored;
           await app.stores.resourceState.set("session", app.conversation, key, { ...state, input: { ...state.input, harness: "cursor" } } as never, "any");
         },
@@ -395,14 +395,14 @@ describe("a coding task's run settings", () => {
   it("never take a run record another incarnation of the task's id froze: a task filed again under it freezes its own and starts fresh", async () => {
     const app = await boot();
     const gone = await app.fileAndSettle();
-    expect(gone.status, JSON.stringify(gone)).toBe("completed");
+    expect(gone.status, JSON.stringify(gone)).toBe("done");
     // Its record names its own incarnation and session; make its settings tell, should they be taken.
     await app.rewriteRecord(gone.id, (record) => ({ ...record, frozenHarness: "cursor" }));
     // The task is deleted, and another filed under the same id: a new incarnation, never claimed.
     const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === gone.id)!;
     const { run: _run, output: _output, completedAt: _completedAt, startedAt: _startedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "queued", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
     // Another filing runs the board's pass, which starts the task filed again too.
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(gone.id);
@@ -410,7 +410,7 @@ describe("a coding task's run settings", () => {
       await new Promise((r) => setTimeout(r, 20));
       again = await app.task(gone.id);
     }
-    expect(again.status, JSON.stringify(again)).toBe("completed");
+    expect(again.status, JSON.stringify(again)).toBe("done");
     expect(app.cursor.runs).toHaveLength(0);
     const ranAgain = app.codex.runs.slice(1);
     expect(ranAgain.length).toBeGreaterThan(0);
@@ -421,21 +421,21 @@ describe("a coding task's run settings", () => {
   it("never take a run record frozen before incarnations were recorded for a task filed again under its id with one", async () => {
     const app = await boot();
     const gone = await app.fileAndSettle();
-    expect(gone.status, JSON.stringify(gone)).toBe("completed");
+    expect(gone.status, JSON.stringify(gone)).toBe("done");
     // A task stored before incarnation ids: its first claim froze settings on a record naming no incarnation.
     await app.rewriteRecord(gone.id, (record) => ({ ...record, incarnationId: null, frozenHarness: "cursor" }));
     // The task is deleted, and another filed under the same id, which does carry an incarnation.
     const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === gone.id)!;
     const { run: _run, output: _output, completedAt: _completedAt, startedAt: _startedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "queued", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(gone.id);
     for (let n = 0; n < 500 && !FINISHED.includes(again.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
       again = await app.task(gone.id);
     }
-    expect(again.status, JSON.stringify(again)).toBe("completed");
+    expect(again.status, JSON.stringify(again)).toBe("done");
     expect(app.cursor.runs).toHaveLength(0);
     const ranAgain = app.codex.runs.slice(1);
     expect(ranAgain.length).toBeGreaterThan(0);
@@ -469,7 +469,7 @@ describe("a plan run", () => {
   it("is what a read-only harness runs: its plan setting frozen true, and every run fed read-only", async () => {
     const app = await boot({}, { codex: { access: "read-only" } });
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.status, JSON.stringify(done)).toBe("done");
     expect(done.input).toMatchObject({ harness: "codex", plan: true });
     expect(app.codex.runs.map((run) => run.access)).toEqual(["read-only"]);
     const [[, record]] = await app.records(done.id);
@@ -481,7 +481,7 @@ describe("a plan run", () => {
   it("leaves its frozen run settings on its own session, for a hand-over below it to carry", async () => {
     const app = await boot({}, { codex: { access: "read-only" } });
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.status, JSON.stringify(done)).toBe("done");
     const sessions = (await app.stores.session.list({ parentage: "all" } as never)) as { state?: Record<string, unknown> }[];
     const own = sessions.find((session) => session.state?.taskId === done.id);
     expect(own?.state?.codingRun).toEqual({ harness: "codex", plan: true });
@@ -492,7 +492,7 @@ describe("a plan run", () => {
     const held = await app.fileHeld("Skip archived rows");
     await app.releaseWith(held, (input) => ({ ...input, plan: false }));
     await app.fileAndSettle("Which rows does the nightly export read?");
-    expect((await app.ended(held)).status).toBe("completed");
+    expect((await app.ended(held)).status).toBe("done");
     const [[, record]] = await app.records(held);
     expect(record!.state).toMatchObject({ frozenPlan: true });
   });
@@ -503,7 +503,7 @@ describe("a plan run", () => {
     await app.releaseWith(held, (input) => ({ ...input, plan: true }));
     await app.fileAndSettle("Which rows does the nightly export read?");
     const refused = await app.ended(held);
-    expect(refused.status).not.toBe("completed");
+    expect(refused.status).not.toBe("done");
     expect(refused.error).toMatch(/plan_unsupported: this task runs as a plan run, and harness "codex" isn't a plan harness/);
     // Only the other task ran.
     expect(app.codex.runs).toHaveLength(1);
@@ -512,7 +512,7 @@ describe("a plan run", () => {
   it("fails when it wrote a file in its worktree, naming the file", async () => {
     const app = await boot(...leaky((run) => writeFileSync(join(run.cwd, "notes.md"), "a plan\n")));
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.status, JSON.stringify(done)).not.toBe("done");
     expect(done.error).toMatch(/plan run wrote .*notes\.md/);
   });
 
@@ -525,7 +525,7 @@ describe("a plan run", () => {
       }),
     );
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.status, JSON.stringify(done)).not.toBe("done");
     expect(done.error).toMatch(/plan run wrote .*notes\.md/);
     expect(done.error).toMatch(/the vendor's process crashed/);
   });
@@ -536,7 +536,7 @@ describe("a plan run", () => {
       codex: { access: "read-only", leaks: true },
     });
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.status, JSON.stringify(done)).not.toBe("done");
     expect(done.error).toMatch(/plan run wrote .*notes\.md/);
     expect(done.error).toMatch(/the vendor gave up/);
   });
@@ -550,21 +550,21 @@ describe("a plan run", () => {
       }),
     );
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.status, JSON.stringify(done)).not.toBe("done");
     expect(done.error).toMatch(/plan run staged changes in its index/);
   });
 
   it("fails when it moved its branch, naming the ref", async () => {
     const app = await boot(...leaky((run) => void git(run.cwd, "-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "--allow-empty", "-m", "a plan")));
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.status, JSON.stringify(done)).not.toBe("done");
     expect(done.error).toMatch(/plan run moved refs\/heads\//);
   });
 
   it("fails when it made a branch of its own and switched to it, naming the branch", async () => {
     const app = await boot(...leaky((run) => void git(run.cwd, "checkout", "-q", "-B", "my-plan")));
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.status, JSON.stringify(done)).not.toBe("done");
     expect(done.error).toMatch(/plan run switched its checkout to refs\/heads\/my-plan/);
   });
 
@@ -581,7 +581,7 @@ describe("a plan run", () => {
       }),
     );
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("errored");
+    expect(done.status, JSON.stringify(done)).toBe("failed");
     expect(done.error).toMatch(/plan run wrote .*notes\.md/);
   });
 
@@ -601,6 +601,6 @@ describe("a plan run", () => {
       }),
     );
     const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.status, JSON.stringify(done)).toBe("done");
   });
 });

@@ -18,7 +18,7 @@
  */
 import { interruptChordLabel, useInterruptKeys } from "@flow-state-dev/react";
 import { EmptyState, ScreenTitle, SectionFailure, StateSquare, Tabs } from "../components/ui";
-import { columnFor } from "../lib/columns";
+import { columnFor, isHeld } from "../lib/columns";
 import { doorOf, workerFor, workerLabel, waited } from "../lib/shift";
 import { taskAsks, useInbox } from "../lib/inbox";
 import { useWorkers } from "../lib/directory";
@@ -86,9 +86,9 @@ export function TaskFrame({ tab, gaps }: { tab: TaskTab; gaps: Gaps }) {
         </p>
         <ScreenTitle testId="task-title">{row?.title ?? taskId}</ScreenTitle>
         <p className={cn("text-xs text-muted-foreground", stale && STALE_CLASS)} data-testid="task-status">
-          {row === undefined ? "Not on this board yet." : `${row.status} · ${columnFor(row.status)}`}
+          {row === undefined ? "Not on this board yet." : `${row.status} · ${columnFor(row.status, row.holds)}`}
           {worker === null ? "" : ` · ${worker}`}
-          {row !== undefined && row.status === "in_progress" && row.startedAt !== null ? <Elapsed since={row.startedAt} running={!stale} /> : null}
+          {row !== undefined && row.status === "running" && row.startedAt !== null ? <Elapsed since={row.startedAt} running={!stale} /> : null}
           {row?.run == null ? "" : ` · attempt ${row.run.attempt}`}
         </p>
         {task.rowFailure === undefined ? null : (
@@ -96,7 +96,7 @@ export function TaskFrame({ tab, gaps }: { tab: TaskTab; gaps: Gaps }) {
             <SectionFailure what="This task's board" failure={task.rowFailure} onRetry={task.retryRow} testId="task-board-failure" />
           </div>
         )}
-        {row?.status === "errored" && row.error !== null ? (
+        {row?.status === "failed" && row.error !== null ? (
           <div role="alert" className="mt-2 flex flex-col gap-1 border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" data-testid="task-error">
             <ErrorBody message={row.error} />
           </div>
@@ -220,6 +220,7 @@ function Actions({ gaps }: { gaps: Gaps }) {
         <TaskActions
           id={task.taskId}
           status={task.row.status}
+          held={isHeld(task.row)}
           actions={board}
           onSettled={() => {
             task.retryRow();

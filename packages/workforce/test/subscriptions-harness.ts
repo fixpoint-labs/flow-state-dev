@@ -242,7 +242,7 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
         })
       }
     },
-    task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
   });
 }
 

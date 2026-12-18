@@ -1,0 +1,13 @@
+---
+"@flow-state-dev/workforce": minor
+---
+
+Message boards (FIX-3318): two workers that tell each other things share one board, and each reads it from its own side.
+
+- **A `tell` to a worker by id goes on the pair's message board**, `pair:<a>:<b>` with the two ids sorted, created on first use. It lands in the recipient's own session on the board (a worker session whose readonly `messageBoardId` names it, at a derived id, opened by the message), never in either worker's long session. An answer to a message on a board goes on that board. `to: { task }`, a `{ session }` on no board, and a task session's message to the worker that filed it land where they did. A `{ session }` that is on a board takes the message onto that board, from a worker on it only (`not_a_member` otherwise).
+- **Its messages are the message log's rows.** Each row gains `messageBoardId`. A small user-scoped record, `workforce/message-boards/*` (accessor `workforceMessageBoards`, in `workerMessagesResources`), keeps a board's workers (`members`) and a window of its latest row ids. `hireWorkforce`'s `messages.boardWindow` sets the window; 20 by default.
+- **A turn on the board reads the window from its side**: its own messages as the assistant's, everyone else's as the user's, named `From <worker>:`; the message it was woken by is its input. Its final text goes on the board as its answer, a row that wakes no one. The session keeps its tool calls to itself. The turn keeps `tell` and its flow's `uses`, and gets no task tools, delegate tools, `holdTaskForUser` or `suspendForUser`. `MessageReceived` gains `board`, and `receivedMessagePrompt` says the reply goes on the board.
+- **The sender is the server's.** `tell` refuses `from`, `sender` and `fromSession` by name (`sender_is_the_server`), and nothing is sent.
+- **`WorkerSessionCriteria` gains `messageBoardId`.** A session on a board is one of its worker's sessions but not one of the user's conversations: `workerConversations` and the worker sessions view leave it out. A create naming `messageBoardId` is refused; only a message's dispatch opens one.
+
+Docs: the Workforce messaging page says a tell between workers goes on their message board and how each reads it, adds `sender_is_the_server` and `not_a_member` to the refusals and `messages.boardWindow` to the limits; the glossary page adds *Message board*, *A session's message board* and *Board* (task board or message board, always qualified).

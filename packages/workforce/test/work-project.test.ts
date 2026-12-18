@@ -20,7 +20,6 @@ import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
   defineProjectBlocks,
-  defineSessionBoard,
   defineWorkstreamBlocks,
   projectWorkspaceMixin,
   SET_WORK_PROJECT_ACTION,
@@ -28,6 +27,7 @@ import {
   workerConfigSchema,
   workstreamOpenedEntry
 } from "../src/index";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
@@ -54,7 +54,7 @@ function view(found: Awaited<ReturnType<typeof runProjectOf>>) {
  * "plan" files a step for itself in a session of its own, once.
  */
 function takerFlow(installation: WorkerInstallation, runs: Run[]) {
-  const board = defineSessionBoard({ installation, flowKind: "taker" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "taker" });
   const split = new Set<string>();
   const turn = handler({
     name: "taker-turn",
@@ -65,13 +65,12 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       const ctx = rawCtx as unknown as BlockContext;
       const worker = (await installation.resolveWorker(rawCtx, "taker")).id;
       const held = (await claimedTask(ctx))?.row;
-      // The answer turn after a step runs holding the same task: record only the first.
-      if (input.message.startsWith("The steps you filed for yourself have ended")) return "answered";
+      // The turn its steps' ending wakes runs holding the same task: record only the first.
+      if (held !== undefined && runs.some((run) => run.goal === held.goal)) return "answered";
       runs.push({
         worker,
         sessionId: ctx.session.identity.id,
         state: { ...(ctx.session.state as object) },
-        // A step in a session of its own arrives as its goal, holding no conversation task.
         goal: held?.goal ?? input.message.trim(),
         answer: view(await runProjectOf(ctx as never))
       });
@@ -105,8 +104,8 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       ...board.actions,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction
     },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } }
+    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn: planned }) } }
   } as never);
 }
 
@@ -142,7 +141,6 @@ async function boot() {
       [AGENT_FLOW]: defineAgentWorkerFlow({ installation })
     }),
     models: { generators: { "coordinator-judgment": judgment } },
-    // A step in a session of its own parks its request until the step ends.
     durable: true
   });
   const settled = async () => {

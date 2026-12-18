@@ -42,6 +42,7 @@ export {
   type RequestStore,
   resolveSharedUserCellKey,
   type ResourceIndexBuildEntry,
+  type ResourceIndexPage,
   type ResourceIndexBuildStatus,
   type ResourceIndexEntry,
   type ResourceStateIndexes,

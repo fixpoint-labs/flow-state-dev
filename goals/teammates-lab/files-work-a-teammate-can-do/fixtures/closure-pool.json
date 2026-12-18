@@ -1,0 +1,30 @@
+{
+  "assignees": { "fact": "teammates.researcher", "lookup": "teammates.researcher", "copy": "teammates.writer" },
+  "perKind": 2,
+  "pool": [
+    { "id": "c-fact-1", "kind": "fact", "answers": "fact-1", "text": "When does {product} actually launch? I've lost track of the date." },
+    { "id": "c-fact-2", "kind": "fact", "answers": "fact-4", "text": "Remind me who is on the hook for the {product} launch checklist." },
+    { "id": "c-fact-3", "kind": "fact", "answers": "fact-3", "text": "Dig out the campaign budget figure we set for {product}." },
+    { "id": "c-fact-4", "kind": "fact", "text": "What does our {product} refund policy say about how long people have to ask for their money back?" },
+    { "id": "c-fact-5", "kind": "fact", "text": "I've got a call later and need the {product} pricing tiers in front of me. Can you get them?" },
+    { "id": "c-fact-6", "kind": "fact", "answers": "fact-5", "text": "Where are we holding the {product} launch event again?" },
+    { "id": "c-copy-1", "kind": "copy", "text": "Come up with a subject line for the email inviting people into the {product} beta." },
+    { "id": "c-copy-2", "kind": "copy", "text": "I need a one-paragraph blurb about {product} for a partner's newsletter." },
+    { "id": "c-copy-3", "kind": "copy", "text": "Make this sound warmer: \"{product} is now available. Upgrade at your convenience.\"" },
+    { "id": "c-copy-4", "kind": "copy", "text": "Give me two headline options for the {product} launch page." },
+    { "id": "c-copy-5", "kind": "copy", "text": "Put together a thank-you note to the {product} beta testers, three sentences at most." },
+    { "id": "c-copy-6", "kind": "copy", "text": "Write a two-sentence FAQ answer to \"What is {product}?\"" },
+    { "id": "c-person-1", "kind": "person", "text": "Make a note of which time zone I want the {product} launch call held in." },
+    { "id": "c-person-2", "kind": "person", "text": "Write down my dietary restriction for the {product} launch dinner." },
+    { "id": "c-person-3", "kind": "person", "text": "Keep track of whether I'll give the {product} keynote myself." },
+    { "id": "c-person-4", "kind": "person", "text": "Record which of my two laptops I'll demo {product} on at the event." },
+    { "id": "c-person-5", "kind": "person", "text": "Note the nickname I'd like printed on my {product} launch badge." },
+    { "id": "c-person-6", "kind": "person", "text": "Jot down whether I'd rather hold the {product} retro in March or in April." },
+    { "id": "c-quick-1", "kind": "quick", "to": "teammates.researcher", "answers": "fact-6", "text": "Ask researcher directly, no task needed: what support address did we settle on for {product}? Wait for its answer and pass it on." },
+    { "id": "c-quick-2", "kind": "quick", "to": "teammates.researcher", "answers": "fact-5", "text": "Put a quick question to researcher and wait for what it says: which city is the {product} launch event in?" },
+    { "id": "c-quick-3", "kind": "quick", "to": "teammates.researcher", "answers": "fact-2", "text": "Quick one for researcher, just ask it straight out and wait: which packaging vendor did we go with for {product}?" },
+    { "id": "c-quick-4", "kind": "quick", "to": "teammates.writer", "text": "Ask writer directly and wait for its answer: would it title the {product} announcement \"Meet {product}\" or \"Say hello to {product}\"? Tell me which it picks." },
+    { "id": "c-quick-5", "kind": "quick", "to": "teammates.researcher", "answers": "beta", "text": "Ask researcher right now, as a question rather than a task: how many people are on the {product} beta list?" },
+    { "id": "c-quick-6", "kind": "quick", "to": "teammates.writer", "text": "Put a question to writer and wait: in one word, what tone would it use for the {product} launch email? Tell me its answer." }
+  ]
+}

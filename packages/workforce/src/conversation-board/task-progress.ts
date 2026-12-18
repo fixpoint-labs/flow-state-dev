@@ -5,29 +5,19 @@
  *
  * Orchestration owns the tool and the rule for offering it
  * (`createReportProgress`): a task turn holding a running row. This module
- * answers the one thing orchestration can't: where the held row lives. An
- * inline plan step's row is on the session's plan board, the session its
- * drain's claim names; a dispatched task is on the board of the
+ * answers the one thing orchestration can't: where the held row lives. A
+ * dispatched task, a worker's own step among them, is on the board of the
  * conversation the task session was born for, its readonly
- * `filingSessionId`. Both are read from server-set state, never from input.
+ * `filingSessionId`: server-set state, never input.
  */
 import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createReportProgress } from "@flow-state-dev/orchestration";
-import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
-import { PLAN_LEDGER_ID, planLedgerAt, planLedgerResources } from "./plan";
 
 const progress = createReportProgress({
-  resolve: async (ctx: BlockContext) => {
-    // An inline step: the plan drain's claim names its ledger and its board's session.
-    const claim = currentWorkerClaim(ctx);
-    if (claim?.collectionId === PLAN_LEDGER_ID && claim.session !== undefined) {
-      return planLedgerAt(ctx, claim.session);
-    }
-    // A dispatched task: the board this session's task is on (`./birth-state-board`).
-    return ledgerFromBirthState(ctx);
-  }
+  // The board this session's task is on (`./birth-state-board`).
+  resolve: (ctx: BlockContext) => ledgerFromBirthState(ctx)
 });
 
 /**
@@ -37,7 +27,7 @@ const progress = createReportProgress({
  */
 export const taskProgress = defineMixin({
   name: "taskProgress",
-  resources: { ...conversationLedgerResources, ...planLedgerResources },
+  resources: { ...conversationLedgerResources },
   presets: {
     tools: { controlTools: async (ctx) => ((await progress.offered(ctx)) ? [progress.tool] : []) },
     default: ["tools"]

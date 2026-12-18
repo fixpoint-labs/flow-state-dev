@@ -39,6 +39,12 @@ const ORG = "acme";
 const rowSchema = z.object({ id: z.string(), owner: z.string().default("") });
 const fileInput = z.object({ rows: z.array(z.object({ key: z.string(), id: z.string() })) });
 const findInput = z.object({ value: z.string() });
+const pageInput = z.object({
+  value: z.string(),
+  limit: z.number(),
+  order: z.enum(["asc", "desc"]),
+  after: z.string().optional(),
+});
 
 /**
  * The collection under test, at `version` with index function `value`. Lazy,
@@ -76,9 +82,23 @@ function ledgerFlow(work: ReturnType<typeof ledger>) {
     execute: async (input, ctx) =>
       (await ctx.resources.work.findBy("byTaskId", input.value)).map((row) => row.path),
   });
+  const page = handler({
+    name: "page",
+    inputSchema: pageInput,
+    outputSchema: z.object({ rows: z.array(z.string()), next: z.string().optional() }),
+    resources: { work },
+    execute: async (input, ctx) => {
+      const found = await ctx.resources.work.findPage("byTaskId", input.value, {
+        limit: input.limit,
+        order: input.order,
+        ...(input.after !== undefined ? { after: input.after } : {}),
+      });
+      return { rows: found.entries.map((ref) => ref.path), ...(found.next !== undefined ? { next: found.next } : {}) };
+    },
+  });
   return defineFlow({
     kind: "find-by-ledger",
-    actions: { file, find },
+    actions: { file, find, page },
   })();
 }
 
@@ -106,7 +126,7 @@ async function boot(raw: StoreRegistry, flow: FlowInstance) {
     stores: { default: { primary: { capabilities: ["primary"], resolve: () => Promise.resolve(raw) } } },
   });
   const runtime = await state.getRuntime();
-  const act = async (actionName: "file" | "find", input: unknown, userId = "alice") => {
+  const act = async (actionName: "file" | "find" | "page", input: unknown, userId = "alice") => {
     const result = await runAction({
       sessionId: oneOffSessionId(),
       flow,
@@ -124,6 +144,8 @@ async function boot(raw: StoreRegistry, flow: FlowInstance) {
     runtime,
     file: (rows: Array<{ key: string; id: string }>) => act("file", { rows }),
     find: async (value: string) => (await act("find", { value })) as string[],
+    page: async (value: string, limit: number, order: "asc" | "desc", after?: string) =>
+      (await act("page", { value, limit, order, ...(after !== undefined ? { after } : {}) })) as { rows: string[]; next?: string },
   };
 }
 
@@ -181,6 +203,31 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
         await raw.resourceState.set("org", ORG, "work/p1/x", { id: "moved" }, "any");
         expect(await app.find("t1")).toEqual(["work/p9/late"]);
         expect(await app.find("moved")).toEqual(["work/p1/x"]);
+      });
+    });
+
+    it("reads a value's rows a page at a time, in either key order, to the end", async () => {
+      await withStores(async (raw) => {
+        await raw.resourceState.set("org", ORG, "work/p1/a", { id: "t1" }, "any");
+        const app = await boot(raw, ledgerFlow(byId));
+        await app.file([
+          { key: "p1/c", id: "t1" },
+          { key: "p1/b", id: "t1" },
+          { key: "p1/e", id: "t1" },
+          { key: "p1/d", id: "other" },
+        ]);
+        const walk = async (order: "asc" | "desc") => {
+          const pages: string[][] = [];
+          let after: string | undefined;
+          do {
+            const found = await app.page("t1", 2, order, after);
+            pages.push(found.rows);
+            after = found.next;
+          } while (after !== undefined);
+          return pages.filter((rows) => rows.length > 0);
+        };
+        expect(await walk("asc")).toEqual([["work/p1/a", "work/p1/b"], ["work/p1/c", "work/p1/e"]]);
+        expect(await walk("desc")).toEqual([["work/p1/e", "work/p1/c"], ["work/p1/b", "work/p1/a"]]);
       });
     });
 
@@ -295,6 +342,56 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
           { key: "public/x", id: "t1" },
         ]);
         expect(await app.find("t1")).toEqual(["docs/drafts/x", "docs/public/x"]);
+      });
+    });
+
+    it("fills a page past keys another cell answers, when a narrower collection keeps them elsewhere", async () => {
+      await withStores(async (raw) => {
+        // The shared cell holds draft keys another flow filed there, sorting
+        // ahead of this flow's public key. This flow keeps docs/drafts/* in
+        // its own cell, so those keys are not its rows: a page of them must
+        // not end the walk while a public match remains.
+        const docs = defineResourceCollection({
+          pattern: "docs/**",
+          scope: "org",
+          flowIsolation: false,
+          stateSchema: rowSchema,
+          indexes: { byTaskId: (_key, state) => state.id },
+        });
+        const drafts = defineResourceCollection({
+          pattern: "docs/drafts/*",
+          scope: "org",
+          flowIsolation: true,
+          stateSchema: rowSchema,
+        });
+        for (const key of ["a", "b", "c"]) await raw.resourceState.set("org", ORG, `docs/drafts/${key}`, { id: "t1" }, "any");
+        const file = handler({
+          name: "file",
+          inputSchema: fileInput,
+          outputSchema: z.object({}),
+          resources: { docs, drafts },
+          execute: async (input, ctx) => {
+            for (const row of input.rows) await ctx.resources.docs.upsert(row.key, { id: row.id });
+            return {};
+          },
+        });
+        const page = handler({
+          name: "page",
+          inputSchema: pageInput,
+          outputSchema: z.object({ rows: z.array(z.string()), next: z.string().optional() }),
+          resources: { docs, drafts },
+          execute: async (input, ctx) => {
+            const found = await ctx.resources.docs.findPage("byTaskId", input.value, {
+              limit: input.limit,
+              order: input.order,
+              ...(input.after !== undefined ? { after: input.after } : {}),
+            });
+            return { rows: found.entries.map((ref) => ref.path), ...(found.next !== undefined ? { next: found.next } : {}) };
+          },
+        });
+        const app = await boot(raw, defineFlow({ kind: "find-by-cell-pages", actions: { file, page } })());
+        await app.file([{ key: "public/x", id: "t1" }]);
+        expect((await app.page("t1", 2, "asc")).rows).toEqual(["docs/public/x"]);
       });
     });
 
@@ -452,6 +549,27 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
           expect(await app.find("t1")).toEqual(["work/p1/a", "work/p2/b"]);
           expect(await app.find("t1")).toEqual(["work/p1/a", "work/p2/b"]);
           expect(counter.scans).toBe(0);
+        });
+      });
+
+      it("reads only a page's own rows on a built index", async () => {
+        await withStores(async (raw) => {
+          const app = await boot(raw, ledgerFlow(byId));
+          await app.file(Array.from({ length: 12 }, (_, i) => ({ key: `p1/${String(i).padStart(2, "0")}`, id: "t1" })));
+          expect(await app.find("t1")).toHaveLength(12);
+          const counter = countScans(raw);
+          let rowReads = 0;
+          const store = raw.resourceState;
+          const get = store.get.bind(store);
+          store.get = async (...args) => {
+            rowReads++;
+            return get(...args);
+          };
+          const first = await app.page("t1", 3, "desc");
+          expect(first.rows).toEqual(["work/p1/11", "work/p1/10", "work/p1/09"]);
+          expect(first.next).toBe("work/p1/09");
+          expect(counter.scans).toBe(0);
+          expect(rowReads).toBe(3);
         });
       });
 

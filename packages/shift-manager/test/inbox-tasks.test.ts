@@ -111,16 +111,20 @@ function viewOf(tasks: BoardTaskView[], asks: Array<Pick<InboxAsk, "suspensionId
 
 describe("Tasks (BR-14, K1, K4, K8)", () => {
   it("TIME is elapsed from the row's start in v2's form, and a row that never started has none", () => {
-    expect(elapsed(row("A", "in_progress", { startedAt: 10_000 }), 10_000 + 400_000)).toBe("6m 40s");
-    expect(elapsed(row("A", "in_progress", { startedAt: 0 }), 5_000)).toBe("0m 05s");
-    expect(elapsed(row("A", "in_progress", { startedAt: 0 }), 12 * 60_000 + 30_000)).toBe("12m");
-    expect(elapsed(row("A", "in_progress", { startedAt: null }), 5_000)).toBeNull();
+    expect(elapsed(row("A", "running", { startedAt: 10_000 }), 10_000 + 400_000)).toBe("6m 40s");
+    expect(elapsed(row("A", "running", { startedAt: 0 }), 5_000)).toBe("0m 05s");
+    expect(elapsed(row("A", "running", { startedAt: 0 }), 12 * 60_000 + 30_000)).toBe("12m");
+    expect(elapsed(row("A", "running", { startedAt: null }), 5_000)).toBeNull();
     // Only a running row's clock runs: a queued row shows no TIME.
-    expect(elapsed(row("A", "pending", { startedAt: 0 }), 5_000)).toBeNull();
+    expect(elapsed(row("A", "queued", { startedAt: 0 }), 5_000)).toBeNull();
   });
 
   it("queued is every row in the QUEUED column, blocked ones included", () => {
-    expect(["pending", "held", "mystery", "in_progress", "errored"].filter((s) => isQueued(row("x", s)))).toEqual(["pending", "held", "mystery"]);
+    const release = { id: "board:release", actor: "system", openedAt: 1, source: { kind: "board" }, ask: { kind: "release" } };
+    const held = { holds: [release] } as never;
+    expect(["queued", "waiting", "mystery", "running", "failed"].filter((s) => isQueued(row("x", s, held)))).toEqual(["queued", "waiting", "mystery"]);
+    // Waiting on anything but its release, a task has started: it is not queued.
+    expect(isQueued(row("x", "waiting"))).toBe(false);
   });
 
   it("the summary counts what is in flight (not queued, not done), the asks, the shift and the streams in flight", () => {
@@ -130,21 +134,21 @@ describe("Tasks (BR-14, K1, K4, K8)", () => {
       { id: "eng.idle", workerId: "eng.idle", name: "idle", team: "eng", kind: null },
     ] as unknown as Worker[];
     const tasks = [
-      row("A", "in_progress", { assignee: "eng.coder" }),
+      row("A", "running", { assignee: "eng.coder" }),
       // Held on a question for you: running, and one Inbox item of its own (FIX-2131).
-      row("B", "in_progress", {
+      row("B", "running", {
         ownerSessionId: "s_desk",
         holds: [{ id: "q-B", actor: "user", openedAt: 1, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind: "question", prompt: "Which one?" } }],
       }),
-      row("C", "pending"),
-      row("D", "completed", { ownerSessionId: "s_other" }),
+      row("C", "queued"),
+      row("D", "done", { ownerSessionId: "s_other" }),
     ];
     // Who is on shift is the view's too (FIX-2775): the tasks, the Inbox and the on-shift count are one answer.
     expect(summaryLine({ ok: true, value: viewOf(tasks, [{ suspensionId: "a1", workerId: "eng.em" }]) }, workers)).toBe("2 in flight · 2 need you · 2 on shift · 2 streams");
   });
 
   it("an Inbox link written with a stop's hold id opens the task's item that holds it, and a bare suspension id opens nothing", () => {
-    const held = row("T", "in_progress", {
+    const held = row("T", "waiting", {
       run: { sessionId: "s_run", requestId: "req_1", attempt: 1 },
       holds: [
         {
@@ -168,7 +172,7 @@ describe("Tasks (BR-14, K1, K4, K8)", () => {
   // A report's link is written before its ask exists, so it names the session the ask will wait in.
   it("an Inbox link written with a session opens the lone ask waiting in it, found only among the user's own asks", () => {
     const report = "error-report~fp-0123456789abcdef";
-    const held = row("T", "in_progress", { run: { sessionId: "s_run", requestId: "req_sp_task", attempt: 1 } });
+    const held = row("T", "running", { run: { sessionId: "s_run", requestId: "req_sp_task", attempt: 1 } });
     const { items } = viewOf([held], [
       { suspensionId: "sp_report", workerId: "error-reporter", sessionId: report },
       { suspensionId: "sp_task", workerId: "eng.coder", sessionId: "s_run" },
@@ -188,20 +192,20 @@ describe("Tasks (BR-14, K1, K4, K8)", () => {
   });
 
   it("the empty Inbox names the runs still going (BR-19, I8)", () => {
-    expect(nothingWaitingSentence(viewOf([row("A", "in_progress", { assignee: "eng.coder" }), row("B", "in_progress")]))).toBe(
+    expect(nothingWaitingSentence(viewOf([row("A", "running", { assignee: "eng.coder" }), row("B", "running")]))).toBe(
       "Nothing needs you. 2 sessions are still running.",
     );
-    expect(nothingWaitingSentence(viewOf([row("A", "completed", { assignee: "eng.coder" }), row("B", "in_progress")]))).toBe(
+    expect(nothingWaitingSentence(viewOf([row("A", "done", { assignee: "eng.coder" }), row("B", "running")]))).toBe(
       "Nothing needs you. 1 session is still running.",
     );
   });
 
   it("counts sessions, not rows: two running rows in one run session are one session, and an unlinked row is its own", () => {
-    const inOne = (id: string, attempt: number) => row(id, "in_progress", { run: { sessionId: "s_coder", requestId: `req_${id}`, attempt } });
+    const inOne = (id: string, attempt: number) => row(id, "running", { run: { sessionId: "s_coder", requestId: `req_${id}`, attempt } });
     expect(nothingWaitingSentence(viewOf([inOne("A", 1), inOne("B", 1)]))).toBe(
       "Nothing needs you. 1 session is still running.",
     );
-    expect(nothingWaitingSentence(viewOf([inOne("A", 1), inOne("B", 1), row("C", "in_progress")]))).toBe(
+    expect(nothingWaitingSentence(viewOf([inOne("A", 1), inOne("B", 1), row("C", "running")]))).toBe(
       "Nothing needs you. 2 sessions are still running.",
     );
   });
