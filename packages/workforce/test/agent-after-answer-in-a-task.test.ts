@@ -60,7 +60,7 @@ describe("the after-answer step in a task (FIX-2088 D1)", () => {
       await h.settled();
 
       const row = await h.row("alice", filing, taskId);
-      expect(row).toMatchObject({ status: "completed", attempts: 2, output: "Otto's answer." });
+      expect(row).toMatchObject({ status: "done", attempts: 2, output: "Otto's answer." });
       // The failed attempt's feedback names the point's side chain and the fill's error; the
       // request's logger names the fill itself.
       expect(row?.feedback).toContain('Background work "answerCompleted" failed: capture timed out');
@@ -79,7 +79,7 @@ describe("the after-answer step in a task (FIX-2088 D1)", () => {
       await h.settled();
 
       const row = await h.row("alice", filing, taskId);
-      expect(row).toMatchObject({ status: "completed", attempts: 1, output: "Otto's answer." });
+      expect(row).toMatchObject({ status: "done", attempts: 1, output: "Otto's answer." });
       expect(row?.feedback).toBeUndefined();
       expect(logged.mock.calls.some((call) => call.join(" ").includes("capture timed out"))).toBe(true);
     } finally {

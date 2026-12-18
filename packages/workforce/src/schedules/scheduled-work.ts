@@ -169,8 +169,8 @@ function scheduledTaskBlock(installation: WorkerInstallation) {
     resources: { ...installation.resources },
     execute: async (input, ctx) => {
       const { filer, ...task } = input;
-      // A filing naming the filer itself is a step on its own plan ledger
-      // (FIX-2076), which only that worker's own request drains.
+      // A task for the filer itself is a step only its own turn files
+      // (FIX-3302 D2): a schedule files for a delegate.
       if (task.assignee === filer) {
         throw new Error(`The scheduled task wasn't filed: its assignee is its filer, "${filer}". Name one of "${filer}"'s delegates.`);
       }

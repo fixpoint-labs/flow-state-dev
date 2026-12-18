@@ -80,7 +80,7 @@ describe("V4 · every control is read through the gate, and only in this app (BR
 
   /** Each control, off and on: what it hands back outside test mode, and in it. */
   const catalog = {};
-  const agentFlow = { kind: "agent", task: { actions: { work: {} } } };
+  const agentFlow = { kind: "agent", task: { actions: { onTaskReceived: {} } } };
   /** The coordinator's file in the folder the app would serve, and whether `line` is in it. */
   const servedSays = async (line: string) => {
     const { workforceFolderUnderControl } = await import("@/lib/coordinator-control");

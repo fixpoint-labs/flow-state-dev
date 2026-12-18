@@ -102,7 +102,7 @@ describe("runPatchReader", () => {
 
   it("reads one file's patch in the run's own session, naming the task", async () => {
     const h = host();
-    const task = codingTask({ id: "t1", title: "Fix it", status: "in_progress", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
+    const task = codingTask({ id: "t1", title: "Fix it", status: "running", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
     const patch = await runPatchReader(h.client, task)!("a.ts");
     expect(patch).toMatchObject({ patch: PATCH, truncated: false, lines: 7 });
     const call = h.calls.find((c) => c.path.endsWith("/views/changes"));
@@ -121,7 +121,7 @@ describe("runPatchReader", () => {
       return new Response(JSON.stringify({ output, topics: [] }), { status: 200, headers: { "content-type": "application/json" } });
     }) as ClientFetch;
     const client = createClient({ userId: "u", baseUrl: "", fetcher });
-    const task = codingTask({ id: "t1", title: "Fix it", status: "in_progress", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
+    const task = codingTask({ id: "t1", title: "Fix it", status: "running", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
     render(<ReviewBody review={review()} loadPatch={runPatchReader(client, task, { timeoutMs: 50 })} />);
     fireEvent.click(screen.getByRole("button", { name: /2 files changed/ }));
     fireEvent.click(screen.getByRole("button", { name: /packages\/teammates\/host\.mts/ }));
@@ -136,9 +136,9 @@ describe("runPatchReader", () => {
 
   it("offers no reader for a task with no run session, or one not run on the coding flow", () => {
     const h = host();
-    const unrun = codingTask({ id: "t1", title: "Fix it", status: "pending", harness: "claude-code", runFlow: CODER_FLOW });
+    const unrun = codingTask({ id: "t1", title: "Fix it", status: "queued", harness: "claude-code", runFlow: CODER_FLOW });
     expect(runPatchReader(h.client, unrun)).toBeUndefined();
-    const other = codingTask({ id: "t2", title: "Ask", status: "in_progress", harness: "claude-code", run: { sessionId: "run2", requestId: "q2", attempt: 1 }, runFlow: "agent" });
+    const other = codingTask({ id: "t2", title: "Ask", status: "running", harness: "claude-code", run: { sessionId: "run2", requestId: "q2", attempt: 1 }, runFlow: "agent" });
     expect(runPatchReader(h.client, other)).toBeUndefined();
   });
 });

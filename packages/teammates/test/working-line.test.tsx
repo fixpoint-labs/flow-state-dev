@@ -33,7 +33,7 @@ const RUNNING: CodingBoardTask = codingTask({
   id: "t-1",
   assignee: "coder.claude-code",
   title: "Fix session log ordering",
-  status: "in_progress",
+  status: "running",
   harness: "claude-code",
   runFlow: CODER_FLOW,
   run: { sessionId: "run-1", requestId: "req-1", attempt: 1, startedAt: STARTED },
@@ -65,7 +65,7 @@ describe("a running task's feed ends in a live working line", () => {
       },
     });
     await waitFor(() => expect(popup.querySelector("[data-plan-checklist]")).not.toBeNull());
-    setTask({ status: "completed", completedAt: STARTED + 120_000, detail: { answer: "Done.", answerCut: false } });
+    setTask({ status: "done", completedAt: STARTED + 120_000, detail: { answer: "Done.", answerCut: false } });
     await waitFor(() => expect(line(popup)).toBeNull());
     await waitFor(() => expect(popup.querySelector("[data-plan-checklist]")).not.toBeNull());
     expect(within(popup).getByText("Fix")).toBeTruthy();
@@ -164,8 +164,8 @@ describe("a running task's feed ends in a live working line", () => {
   });
 
   it.each([
-    ["done", { status: "completed", detail: { answer: "Fixed.", answerCut: false } }],
-    ["failed", { status: "errored", error: "The checks stayed red." }],
+    ["done", { status: "done", detail: { answer: "Fixed.", answerCut: false } }],
+    ["failed", { status: "failed", error: "The checks stayed red." }],
     ["cancelled", { status: "cancelled" }],
   ] as const)("is gone once the task is %s", async (word, ended) => {
     const { popup, setTask } = open();

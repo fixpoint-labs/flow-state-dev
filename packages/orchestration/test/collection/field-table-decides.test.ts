@@ -44,7 +44,7 @@ describe.each(BACKINGS)("the settings write reads the field table (%s)", (_name,
     const claimed = (await tasks.claim("w"))!;
     await tasks.fail("t", "boom", { claim: ticketForClaim("tasks", claimed) });
     // Pending again, and started once.
-    expect(tasks.get("t")).toMatchObject({ status: "pending", attempts: 1 });
+    expect(tasks.get("t")).toMatchObject({ status: "queued", attempts: 1 });
 
     expect(await tasks.patchSettings("t", { priority: 5 })).toEqual({ outcome: "recorded" });
     expect(tasks.get("t")?.priority).toBe(5);

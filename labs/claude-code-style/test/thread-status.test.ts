@@ -19,7 +19,7 @@ const taskRow = (patch: Partial<CodingBoardTask>): CodingBoardTask =>
     id: "t",
     title: "Align task info to flyout popup",
     goal: "g",
-    status: "errored",
+    status: "failed",
     statusNote: LAST_TOOL_CALL,
     ...patch,
   });
@@ -40,18 +40,18 @@ describe("statusLine on a settled task", () => {
   });
 
   it("drops the last tool call from a resolved or cancelled task", () => {
-    expect(statusLine(taskRow({ status: "completed" }))).toBe("Resolved");
+    expect(statusLine(taskRow({ status: "done" }))).toBe("Resolved");
     expect(statusLine(taskRow({ status: "cancelled" }))).toBe("Cancelled");
   });
 
   it("still shows the latest note while the task works", () => {
-    expect(statusLine(taskRow({ status: "in_progress" }))).toBe(`Working · ${LAST_TOOL_CALL}`);
+    expect(statusLine(taskRow({ status: "running" }))).toBe(`Working · ${LAST_TOOL_CALL}`);
   });
   });
 
 describe("rowNote on a settled task", () => {
   it("leaves a resolved row's note empty, never its last tool call", () => {
-    expect(rowNote(taskRow({ status: "completed" }))).toBe("");
+    expect(rowNote(taskRow({ status: "done" }))).toBe("");
   });
 
   it("says why a failed row failed", () => {
@@ -59,6 +59,6 @@ describe("rowNote on a settled task", () => {
   });
 
   it("still shows the latest note while the task works", () => {
-    expect(rowNote(taskRow({ status: "in_progress" }))).toBe(LAST_TOOL_CALL);
+    expect(rowNote(taskRow({ status: "running" }))).toBe(LAST_TOOL_CALL);
   });
   });

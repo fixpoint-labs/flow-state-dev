@@ -268,9 +268,9 @@ describe("taskBoard - basic drain", () => {
       "uniform:gamma",
     ]);
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("completed");
-    expect(final.get("b")).toBe("completed");
-    expect(final.get("c")).toBe("completed");
+    expect(final.get("a")).toBe("done");
+    expect(final.get("b")).toBe("done");
+    expect(final.get("c")).toBe("done");
   });
 
   it("packs title and context onto the worker input (FIX-827)", async () => {
@@ -448,7 +448,7 @@ describe("taskBoard - default claim order (fifo)", () => {
     expect(claim).toHaveBeenCalled();
     expect(ran).toEqual(["u"]);
     const final = lastTaskState(result.items);
-    expect(final.get("u")).toBe("errored");
+    expect(final.get("u")).toBe("failed");
     expect(final.get("d")).toBe("cancelled");
   });
 
@@ -532,8 +532,8 @@ describe("taskBoard - worker registry routing", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("x")).toBe("errored");
-    expect(final.get("y")).toBe("completed");
+    expect(final.get("x")).toBe("failed");
+    expect(final.get("y")).toBe("done");
     expect(trace).toEqual(["only:y"]);
   });
 });
@@ -564,7 +564,7 @@ describe("taskBoard - default worker (the floor)", () => {
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
     // Before FIX-940 this task would error out of the registry router.
-    expect(final.get("u")).toBe("completed");
+    expect(final.get("u")).toBe("done");
     expect(trace).toEqual(["floor:u"]);
   });
 
@@ -583,7 +583,7 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("completed");
+    expect(final.get("a")).toBe("done");
     expect(trace).toEqual(["floor:a"]);
   });
 
@@ -602,7 +602,7 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("d")).toBe("completed");
+    expect(final.get("d")).toBe("done");
     // The declared worker ran; the floor was never invoked.
     expect(trace).toEqual(["only:d"]);
   });
@@ -628,8 +628,8 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("completed");
-    expect(final.get("b")).toBe("completed");
+    expect(final.get("a")).toBe("done");
+    expect(final.get("b")).toBe("done");
     expect(trace.sort()).toEqual(["floor:a", "floor:b"]);
   });
 
@@ -658,7 +658,7 @@ describe("taskBoard - default worker (the floor)", () => {
       const result = await testBlock(board.drain, { input: undefined });
       expect(result.error).toBeNull();
       const final = lastTaskState(result.items);
-      expect(final.get("p")).toBe("completed");
+      expect(final.get("p")).toBe("done");
       expect(trace).toEqual(["floor:p"]);
     },
   );
@@ -684,8 +684,8 @@ describe("taskBoard - default worker (the floor)", () => {
       const result = await testBlock(board.drain, { input: undefined });
       expect(result.error).toBeNull();
       const final = lastTaskState(result.items);
-      expect(final.get("p")).toBe("errored");
-      expect(final.get("y")).toBe("completed");
+      expect(final.get("p")).toBe("failed");
+      expect(final.get("y")).toBe("done");
       expect(trace).toEqual(["only:y"]);
     },
   );
@@ -715,9 +715,9 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("d")).toBe("completed");
-    expect(final.get("u")).toBe("completed");
-    expect(final.get("a")).toBe("completed");
+    expect(final.get("d")).toBe("done");
+    expect(final.get("u")).toBe("done");
+    expect(final.get("a")).toBe("done");
     expect(trace.sort()).toEqual(["generalist:a", "generalist:d", "generalist:u"]);
   });
 
@@ -741,8 +741,8 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("x")).toBe("completed");
-    expect(final.get("y")).toBe("completed");
+    expect(final.get("x")).toBe("done");
+    expect(final.get("y")).toBe("done");
     expect(trace.sort()).toEqual(["shared:x", "shared:y"]);
   });
 
@@ -765,8 +765,8 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("errored");
-    expect(final.get("y")).toBe("completed");
+    expect(final.get("a")).toBe("failed");
+    expect(final.get("y")).toBe("done");
     expect(trace).toEqual(["only:y"]);
   });
 });
@@ -896,9 +896,9 @@ describe("taskBoard - failure handling", () => {
     expect(result.error).toBeNull();
     expect(processed.sort()).toEqual(["good-1", "good-2"]);
     const final = lastTaskState(result.items);
-    expect(final.get("bad")).toBe("errored");
-    expect(final.get("good-1")).toBe("completed");
-    expect(final.get("good-2")).toBe("completed");
+    expect(final.get("bad")).toBe("failed");
+    expect(final.get("good-1")).toBe("done");
+    expect(final.get("good-2")).toBe("done");
   });
 
   it('onError: "fail" propagates the error to the parent', async () => {
@@ -977,7 +977,7 @@ describe("taskBoard - failure handling", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("u")).toBe("errored");
+    expect(final.get("u")).toBe("failed");
     expect(final.get("d")).toBe("cancelled");
   });
 });
@@ -1078,7 +1078,7 @@ describe("taskBoard - onIdle modes", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("u")).toBe("errored");
+    expect(final.get("u")).toBe("failed");
     // `d` is cancelled by the board on `u`'s ending (FIX-2080): nothing is
     // left waiting on work that will never finish, with no step to wire.
     expect(final.get("d")).toBe("cancelled");
@@ -1143,7 +1143,7 @@ describe("taskBoard - onIdle modes", () => {
       idlePollMs: 20,
       shouldExit: (collection) => {
         const total = collection.count();
-        const done = collection.count({ status: "completed" });
+        const done = collection.count({ status: "done" });
         return total >= 2 && done === total;
       },
       maxIterations: 500,
@@ -1466,7 +1466,7 @@ describe("taskBoard - request default + accessor sugar", () => {
         return {
           count: await acc.countTasks(),
           first: t1?.goal,
-          completed: (await acc.listTasks({ status: "completed" })).length,
+          completed: (await acc.listTasks({ status: "done" })).length,
         };
       },
     });
@@ -1524,7 +1524,7 @@ describe("taskBoard - durable (resource-backed) collection", () => {
     expect(result.error).toBeNull();
     expect(processed).toEqual(["uniform:d1"]);
     const final = lastTaskState(result.items);
-    expect(final.get("d1")).toBe("completed");
+    expect(final.get("d1")).toBe("done");
   });
 
   it("drains a durable board whose task id contains a slash", async () => {
@@ -1544,7 +1544,7 @@ describe("taskBoard - durable (resource-backed) collection", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     expect(processed).toEqual(["uniform:pc"]);
-    expect(lastTaskState(result.items).get("parent/child")).toBe("completed");
+    expect(lastTaskState(result.items).get("parent/child")).toBe("done");
   });
 
   it("re-resolves per call so a read after a mid-run add sees fresh state", async () => {
@@ -1651,9 +1651,9 @@ describe("taskBoard - re-entry (request-scoped collection)", () => {
     ]);
 
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("completed");
-    expect(final.get("b")).toBe("completed");
-    expect(final.get("c")).toBe("completed");
+    expect(final.get("a")).toBe("done");
+    expect(final.get("b")).toBe("done");
+    expect(final.get("c")).toBe("done");
   });
 
   it("three sequential drains separated by enqueues sum across rounds", async () => {
@@ -1816,8 +1816,8 @@ describe("taskBoard - board-meta emission", () => {
     // Counts on the final snapshot reflect the final state.
     const final = metaItems[0]?.value?.counts;
     expect(final?.total).toBe(2);
-    expect(final?.completed).toBe(2);
-    expect(final?.errored).toBe(0);
+    expect(final?.done).toBe(2);
+    expect(final?.failed).toBe(0);
 
     // FIX-626: terminationReason on a fully-succeeded drain.
     expect(
@@ -1871,9 +1871,9 @@ describe("taskBoard - board-meta emission", () => {
         i.value?.status === "completed"
     );
     expect(completed?.value?.terminationReason).toBe("blocked-by-failures");
-    expect(completed?.value?.counts?.completed).toBe(0);
-    expect(completed?.value?.counts?.errored).toBe(1);
-    expect(completed?.value?.counts?.pending).toBe(0);
+    expect(completed?.value?.counts?.done).toBe(0);
+    expect(completed?.value?.counts?.failed).toBe(1);
+    expect(completed?.value?.counts?.queued).toBe(0);
     expect(completed?.value?.counts?.cancelled).toBe(1);
   });
 
@@ -1916,8 +1916,8 @@ describe("taskBoard - board-meta emission", () => {
     );
     expect(completed).toBeDefined();
     expect(completed?.value?.counts?.total).toBe(2);
-    expect(completed?.value?.counts?.errored).toBe(2);
-    expect(completed?.value?.counts?.completed).toBe(0);
+    expect(completed?.value?.counts?.failed).toBe(2);
+    expect(completed?.value?.counts?.done).toBe(0);
     expect(
       (completed?.value as { terminationReason?: string } | undefined)
         ?.terminationReason

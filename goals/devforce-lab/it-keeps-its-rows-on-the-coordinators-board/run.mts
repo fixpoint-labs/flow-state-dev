@@ -136,7 +136,7 @@ await runGoal(async (failures) => {
     let rows: Task[] = await rowsAt();
     for (const deadline = Date.now() + SETTLE_BUDGET_MS; Date.now() < deadline && CONTROL === ""; ) {
       if (rows.length > 0 && rows.every((r) => SETTLED.has(r.status))) break;
-      if (rows.some((r) => r.status === "pending")) await alice.act(EM_FLOW, workstream, DRAIN_ENTRY, {});
+      if (rows.some((r) => r.status === "queued")) await alice.act(EM_FLOW, workstream, DRAIN_ENTRY, {});
       await sleep(200);
       rows = await rowsAt();
     }
@@ -148,7 +148,7 @@ await runGoal(async (failures) => {
     } else if (rows.length !== 1) {
       note("a:the-row", `the workstream session's board holds ${rows.length} rows: ${show(rows.map((r) => r.id))}`);
     } else {
-      if (row!.status !== "completed") note("a:completed", `the row is "${row!.status}"`);
+      if (row!.status !== "done") note("a:completed", `the row is "${row!.status}"`);
       if (row!.assignee !== CODER) note("a:assignee", `the row is assigned "${row!.assignee}"`);
       if (stub.runs.length !== 1) note("a:ran-once", `the coder's harness ran ${stub.runs.length} times`);
     }

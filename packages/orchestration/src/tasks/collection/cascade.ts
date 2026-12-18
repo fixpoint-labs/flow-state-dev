@@ -116,7 +116,7 @@ async function payCascade(writes: CascadeWrites, id: string): Promise<boolean> {
   const row = writes.get(id);
   const owed = row?.cascadeOwed;
   if (row === undefined || owed == null) return false;
-  if (row.status === "errored" || row.status === "cancelled") {
+  if (row.status === "failed" || row.status === "cancelled") {
     for (const dependent of openDependentsOf(writes.list(), row.id)) {
       await writes.cancelDependent(dependent.id, row);
     }
@@ -186,10 +186,10 @@ function deadDependencyOf<T extends Pick<Task, "deps" | "status" | "cascadeOwed"
   get: (id: string) => T | undefined,
   now: number
 ): T | undefined {
-  if (row.status !== "pending" && row.status !== "held") return undefined;
+  if (row.status !== "queued" && row.status !== "waiting") return undefined;
   for (const id of row.deps ?? []) {
     const dep = get(id);
-    if (dep === undefined || (dep.status !== "errored" && dep.status !== "cancelled")) continue;
+    if (dep === undefined || (dep.status !== "failed" && dep.status !== "cancelled")) continue;
     if (dep.cascadeOwed != null && dep.cascadeOwed.due > now) continue;
     return dep;
   }

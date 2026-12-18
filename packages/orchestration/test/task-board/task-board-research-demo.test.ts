@@ -176,9 +176,9 @@ describe("taskBoard - research-board demo", () => {
       }
     }
 
-    expect(statusByTask.get("market-1")).toBe("completed");
-    expect(statusByTask.get("financial-1")).toBe("completed");
-    expect(statusByTask.get("synthesis-1")).toBe("completed");
+    expect(statusByTask.get("market-1")).toBe("done");
+    expect(statusByTask.get("financial-1")).toBe("done");
+    expect(statusByTask.get("synthesis-1")).toBe("done");
     expect(synthesisCompletedAfterAnalyses).toBe(true);
 
     // The synthesizer composes its dep outputs by reading

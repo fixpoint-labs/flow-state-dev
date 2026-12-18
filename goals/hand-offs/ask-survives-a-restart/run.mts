@@ -266,7 +266,7 @@ function grade(O: Observed, store: string, userId: string): Graded {
   if (rows.length !== 1) failures.push(`one-row — ${rows.length} rows were filed for ${O.colleague}, not one: ${show(rows.map((t) => [t.id, t.status, t.attempts]))}`);
   const asked = rows.filter((t) => (t as { wait?: unknown }).wait != null);
   if (asked.length !== rows.length) failures.push(`one-row — a row for ${O.colleague} isn't marked asked`);
-  const completedRuns = all.filter((r) => r.actionName === "work" && r.status === "completed" && rows.some((t) => t.run?.sessionId === r.sessionId));
+  const completedRuns = all.filter((r) => r.actionName === "onTaskReceived" && r.status === "completed" && rows.some((t) => t.run?.sessionId === r.sessionId));
   const completedRows = rows.filter((t) => t.status === "completed");
   if (completedRows.length !== 1 || completedRuns.length !== 1) {
     failures.push(`b:once — ${O.colleague} completed ${completedRows.length} rows in ${completedRuns.length} runs, not one`);

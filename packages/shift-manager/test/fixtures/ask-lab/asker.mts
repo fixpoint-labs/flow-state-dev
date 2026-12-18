@@ -180,7 +180,7 @@ export function defineAskerFlow(
     internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: ASKER_FLOW }) } },
     task: {
       actions: {
-        work: { ...workerTaskEntry({ name: "asker-task", turn: onPost }), durable: true },
+        onTaskReceived: { ...workerTaskEntry({ name: "asker-task", turn: onPost }), durable: true },
       },
     },
   } as never);

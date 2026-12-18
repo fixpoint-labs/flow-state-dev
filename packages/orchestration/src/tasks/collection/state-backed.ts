@@ -141,7 +141,7 @@ export function createStateBackedTaskCollection<TInput = unknown, TOutput = unkn
    * Throwing here aborts the mutate, so nothing is written — which is also what
    * makes a batch `createTasks` all-or-nothing.
    *
-   * Only creation is capped. Transitions that move a task back into `pending`
+   * Only creation is capped. Transitions that move a task back into `queued`
    * (retry, unblock, resume, reclaim) never reach this, by design.
    */
   function assertWithinCaps(next: Record<string, Task>): void {
@@ -159,7 +159,7 @@ export function createStateBackedTaskCollection<TInput = unknown, TOutput = unkn
     if (maxEnqueuedTasks !== undefined) {
       let pending = 0;
       for (const task of Object.values(next)) {
-        if (task.status === "pending") pending++;
+        if (task.status === "queued" && task.turnOwed !== true) pending++;
       }
       if (pending > maxEnqueuedTasks) {
         throw new TaskCapExceededError({

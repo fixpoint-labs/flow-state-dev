@@ -41,7 +41,6 @@ import { handler, sequencer } from "@flow-state-dev/core";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import {
   takeOwedNotice,
-  decideNotice,
   owedNotices,
   owesAnyNotice,
   readCommittedTask,
@@ -77,11 +76,11 @@ export type FinishedTask = z.infer<typeof finishedTaskSchema>;
 
 /**
  * Whether the take hands `notice` over: an ending the queued handling would
- * deliver to the turn (`decideNotice`: not a retry's board run, not a wait's
- * resume), for a task whose result goes to the filer.
+ * deliver to the turn (not a retry's board run, not a wait's resume), for a
+ * task whose result goes to the filer.
  */
 export function takesNotice(notice: TaskNotice, resultTo: string | undefined): boolean {
-  return resultTo !== "conversation" && decideNotice(notice, "fixed").act === "line";
+  return resultTo !== "conversation" && notice.ending !== "retried" && notice.waitedOn !== true;
 }
 
 /**

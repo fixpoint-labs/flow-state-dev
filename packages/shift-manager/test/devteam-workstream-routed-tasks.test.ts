@@ -35,6 +35,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
+import { openHolds } from "@flow-state-dev/orchestration/tasks";
 import { runAction } from "./helpers/run-action";
 import type { Client } from "@flow-state-dev/client";
 import { connect } from "../src/lib/connection";
@@ -46,6 +47,10 @@ import { commitAll, createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { EM_TURN } from "../teams/devteam/workforce/flows/workers/em.mts";
 import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
 import { readyHarness } from "../teams/devteam/harness.mts";
+
+/** Whether a stored task waits on the work its own turn filed: `waiting`, on an open children hold. */
+const waitsOnItsChildren = (task: any): boolean =>
+  task?.status === "waiting" && openHolds(task).some((hold) => hold.ask.kind === "children");
 
 const STOREFRONT: ProjectAddress = { visibility: "shared", id: "storefront" };
 const ALICE = LAB_USERS.owner;
@@ -264,7 +269,7 @@ describe("a steer on a routed task in a workstream's session", () => {
     await atFirstCall.wait();
     const routed = await eventually(async () => {
       const row = await host.routedRow();
-      return row?.status === "in_progress" ? row : undefined;
+      return row?.status === "running" ? row : undefined;
     }, "the routed task running", 30_000);
     expect(routed.run?.sessionId).toBe(host.workstream);
 
@@ -272,7 +277,7 @@ describe("a steer on a routed task in a workstream's session", () => {
     firstCall.open();
     const done = await eventually(async () => {
       const row = await host.routedRow();
-      return row?.status === "completed" ? row : undefined;
+      return row?.status === "done" ? row : undefined;
     }, "the routed task completed", 30_000);
     // Not in the call before it; in the next one, in the same turn, with no attempt used.
     expect(calls).toHaveLength(2);
@@ -291,7 +296,7 @@ describe("a steer on a routed task in a workstream's session", () => {
     // The EM filed the coder's task and ended its turn: the routed task, in the workstream's session, waits on that work.
     const routed = await eventually(async () => {
       const [task, coder] = [await host.routedRow(), await host.coderRow()];
-      return coder?.status === "in_progress" && task?.keptOpenBy === "filed" ? task : undefined;
+      return coder?.status === "running" && waitsOnItsChildren(task) ? task : undefined;
     }, "the routed task waits on the coder's task", 60_000);
     expect(routed.run?.sessionId).toBe(host.workstream);
     expect(seen.turns).toHaveLength(1);
@@ -299,17 +304,17 @@ describe("a steer on a routed task in a workstream's session", () => {
     await host.steer(routed.id);
     // The EM's owed turn runs with the steer, while the coder still runs.
     await eventually(async () => (seen.turns.some((turn) => turn.includes(STEER)) ? true : undefined), "the EM's turn with the steer", 30_000);
-    expect((await host.coderRow())?.status).toBe("in_progress");
+    expect((await host.coderRow())?.status).toBe("running");
     expect((await host.routedRow())!.steers).toEqual([expect.objectContaining({ message: STEER, takenIn: expect.stringMatching(/^turn:/) })]);
 
     // The coder's work ends, and the routed task ends after it.
     coderRuns.open();
     const done = await eventually(async () => {
       const task = await host.routedRow();
-      return task?.status === "completed" ? task : undefined;
+      return task?.status === "done" ? task : undefined;
     }, "the routed task completed", 60_000);
     const coder = (await host.coderRow())!;
-    expect(coder.status).toBe("completed");
+    expect(coder.status).toBe("done");
     expect(done.completedAt).toBeGreaterThanOrEqual(coder.completedAt);
 
     // The routed task's turn, the steer's owed turn and the coder's task
@@ -332,7 +337,7 @@ describe("a routed task to a workstream from another conversation's board", () =
     const host = await handOn({ id: EM, em: emModel(seen) }, coderRuns);
     const first = await eventually(async () => {
       const [task, coder] = [await host.routedRow(FIRST_ASK), await host.coderRow()];
-      return coder?.status === "in_progress" && task?.keptOpenBy === "filed" ? task : undefined;
+      return coder?.status === "running" && waitsOnItsChildren(task) ? task : undefined;
     }, "the first routed task waits on the coder's task", 60_000);
 
     // Alice's project coordinator conversation is one per project: deleted and opened again, it is a new
@@ -346,18 +351,18 @@ describe("a routed task to a workstream from another conversation's board", () =
 
     // While the first is open, the second doesn't start, however long it waits.
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect((await host.routedRow(SECOND_ASK))?.status).toBe("pending");
+    expect((await host.routedRow(SECOND_ASK))?.status).toBe("queued");
     expect(seen.turns).toHaveLength(1);
 
     // The coder's work ends; the first task ends; then the second starts there and ends.
     coderRuns.open();
     const firstDone = await eventually(async () => {
       const task = await host.routedRow(FIRST_ASK);
-      return task?.status === "completed" ? task : undefined;
+      return task?.status === "done" ? task : undefined;
     }, "the first routed task completed", 60_000);
     const secondDone = await eventually(async () => {
       const task = await host.routedRow(SECOND_ASK);
-      return task?.status === "completed" ? task : undefined;
+      return task?.status === "done" ? task : undefined;
     }, "the second routed task completed", 60_000);
     expect(first.run?.sessionId).toBe(host.workstream);
     expect(secondDone.run?.sessionId).toBe(host.workstream);
@@ -411,9 +416,9 @@ describe("a routed task to the DevTeam's EM", () => {
     const coderRuns = gate();
     release.push(coderRuns.open);
     const host = await handOn({ id: EM, em: emModel(seen, false) }, coderRuns);
-    await eventually(async () => ((await host.routedRow(FIRST_ASK))?.status === "completed" ? true : undefined), "the first routed task completed", 30_000);
+    await eventually(async () => ((await host.routedRow(FIRST_ASK))?.status === "done" ? true : undefined), "the first routed task completed", 30_000);
     await runAction(host.client, "coordinator", host.pc, "respond", { message: SECOND_ASK });
-    await eventually(async () => ((await host.routedRow(SECOND_ASK))?.status === "completed" ? true : undefined), "the second routed task completed", 30_000);
+    await eventually(async () => ((await host.routedRow(SECOND_ASK))?.status === "done" ? true : undefined), "the second routed task completed", 30_000);
     expect(seen.turns).toHaveLength(2);
     expect(seen.turns[1]).toContain("Recent lines in the conversation with project-coordinator before this message, oldest first:");
     expect(seen.turns[1]).toContain(FIRST_ASK);
