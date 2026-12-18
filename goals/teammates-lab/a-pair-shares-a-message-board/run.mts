@@ -25,7 +25,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createWorkforceClient, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
-import { goalTmpDir, loadFixture, modulePatchEnv, assertPatched, describePatches, REPO_ROOT, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, modulePatchEnv, assertPatched, describePatches, pairBoard, REPO_ROOT, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { itemsOf, serveTeammatesFolder, sleep, teammatesFolder, type Fsd } from "../lab.mts";
 
 const fixture = loadFixture<{
@@ -147,7 +147,7 @@ await runGoal(async (failures, tell) => {
     // ---- 1 and 2: each tells the other a fact -------------------------------------------------
     await say(writerLong, fixture.toResearcher, "1");
     await say(researcherLong, fixture.toWriter, "2");
-    const board = `pair:${[fixture.writer, fixture.researcher].sort().join(":")}`;
+    const board = pairBoard(fixture.writer, fixture.researcher);
     const rows = await logRows(me, writerLong.id);
     const between = rows.filter((row) => [fixture.writer, fixture.researcher].includes(row.from) && [fixture.writer, fixture.researcher].includes(row.to));
     tell.over("messages between writer and researcher", between);
