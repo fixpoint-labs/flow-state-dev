@@ -41,7 +41,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
-import { type BlockContext } from "@flow-state-dev/core/types";
+import { type BlockContext, type BlockDefinition } from "@flow-state-dev/core/types";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -58,8 +58,7 @@ import {
 } from "@flow-state-dev/orchestration/tasks";
 import { NOTICE_DUE_MS } from "@flow-state-dev/orchestration/internal";
 import {
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
@@ -150,16 +149,11 @@ async function work(goal: string, attempt: number): Promise<string> {
 }
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
-    const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
+  const doorInput = z.object({ message: z.string() });
 
+  // Each worker flow declares its entry points; the builder installs its task board. Neither
+  // declares `onTaskSettled`: an ending lands as a line, and wakes no turn.
+  const desk = workerFlow((installation, deskBoard) => {
     const deskTurn = handler({
       name: "every-ending-desk-turn",
       inputSchema: doorInput,
@@ -167,7 +161,7 @@ function buildHost(filename: string) {
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         const script = JSON.parse(input.message) as Script;
-        const ref = await deskBoard.board.resolver(ctx as never);
+        const ref = await deskBoard.tasks(ctx).catch(() => undefined);
         if (ref === undefined) return { ok: false, error: "no_delegation_board" };
         // The wait parks the turn by throwing its park; nothing here may catch it.
         // Release the held task, then wait on it, as `updateTask({ status:
@@ -190,40 +184,44 @@ function buildHost(filename: string) {
         }
       }
     });
+    return flowOf(installation, "desk", deskTurn);
+  });
 
+  const doer = workerFlow((installation, doerBoard) => {
     const doerTurn = handler({
       name: "every-ending-doer-turn",
       inputSchema: doorInput,
       outputSchema: z.unknown(),
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
-        const above = await filingConversationBoard(ctx);
+        const above = await filingTaskBoard(ctx);
         const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "running");
         const attempt = row?.attempts ?? 0;
         const proof: Proof = { ...(row !== undefined ? { taskId: row.id } : {}), attempt, sessionId: ctx.session.identity.id, goal: input.message, at: Date.now() };
         appendFileSync(PROOFS, `${JSON.stringify(proof)}\n`, "utf8");
         const piece = /\[file:([^\]]+)\]/.exec(input.message);
         if (piece !== null) {
-          const ref = await doerBoard.board.resolver(ctx as never);
-          await ref!.createTask({ goal: `${piece[1]} [slow:400]`, assignee: "eng.helper" });
+          const ref = await doerBoard.tasks(ctx);
+          await ref.createTask({ goal: `${piece[1]} [slow:400]`, assignee: "eng.helper" });
           return "filed a piece";
         }
         return work(input.message, attempt);
       }
     });
+    return flowOf(installation, "doer", doerTurn);
+  });
 
-    const flowOf = (kind: string, board: ReturnType<typeof defineSessionBoard>, turn: typeof deskTurn) =>
-      defineFlow({
-        kind,
-        configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
-        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-        internal: { actions: board.entries(turn, () => "fixed") },
-        task: { actions: { work: workerTaskEntry({ name: `every-ending-${kind}-task`, turn: turn as never }) } }
-      } as never);
-    return (built = { desk: flowOf("desk", deskBoard, deskTurn), doer: flowOf("doer", doerBoard, doerTurn as never) });
-  };
+  function flowOf(installation: WorkerInstallation, kind: string, turn: BlockDefinition<any, any>) {
+    return {
+      kind,
+      configSchema: workerConfigSchema(),
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: turn,
+      onTaskReceived: workerTaskEntry({ name: `every-ending-${kind}-task`, turn })
+    };
+  }
 
   // The plain flow: orchestration's board, with no Workforce, handing rows to
   // its own task entry in sessions of their own.
@@ -300,8 +298,8 @@ function buildHost(filename: string) {
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk,
+        doer
       }
     },
     flows: [planner, intake],

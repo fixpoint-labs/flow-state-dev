@@ -14,7 +14,8 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { COORDINATOR_FLOW, defineCoordinatorFlow, defineSessionBoard, SET_SESSION_FIELDS_ACTION, workerConfigSchema } from "../src/index";
+import { COORDINATOR_FLOW, defineCoordinatorFlow, SET_SESSION_FIELDS_ACTION, workerConfigSchema } from "../src/index";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { claimedTask, serverFieldOf } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
@@ -35,7 +36,7 @@ type Run = { goal: string; sessionId: string; state: Record<string, unknown>; ru
  * `eng.helper`, a delegate that writes none, in that delegate's ongoing session when the goal says "ongoing".
  */
 function takerFlow(installation: WorkerInstallation, runs: Run[]) {
-  const board = defineSessionBoard({ installation, flowKind: "taker" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "taker" });
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
@@ -81,8 +82,8 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields),
       ...board.actions
     },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } }
+    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn: planned }) } }
   } as never);
 }
 

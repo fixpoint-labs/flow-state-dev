@@ -44,7 +44,7 @@ import { cursorHarness } from "@flow-state-dev/cursor";
 import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, RUN_STAMP, runGoal, type ModulePatch } from "../../lib/index.mts";
 import { CONVERSATIONS, PHASE, claimHost, messageOf } from "../../../packages/harness-manager/test/claim-host.ts";
 import { runTopic } from "../../../packages/harness-manager/src/index.ts";
-import { runBoardSegment } from "../../../packages/harness-manager/src/workspace.ts";
+import { runTaskBoardSegment } from "../../../packages/harness-manager/src/workspace.ts";
 
 interface Fixture {
   firstTurn: string;
@@ -205,7 +205,7 @@ async function filed(options: Parameters<typeof claimHost>[0]): Promise<Lab> {
 const attempt = async (lab: Lab) => (await lab.runAttempt(CONVERSATIONS, "t1", "conv-a")).result as { error?: unknown; items?: unknown[] };
 const taskOf = (lab: Lab) => lab.row(CONVERSATIONS, "t1", "conv-a");
 const line = (lab: Lab, message: string) => lab.act("line", { ...AT, id: "t1", message });
-const record = (lab: Lab) => lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
+const record = (lab: Lab) => lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
 const accessOf = (lab: Lab) => lab.seen.map((seen) => seen.access ?? "none");
 
 // ---- leg s: what the feed answers, model-free ---------------------------------------------

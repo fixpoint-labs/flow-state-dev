@@ -162,7 +162,7 @@ async function boot(
             return `${worker.id} on it: ${input.message}`;
           }
         });
-        return { work: workerTaskEntry({ name: "lead-task", turn }) };
+        return { onTaskReceived: workerTaskEntry({ name: "lead-task", turn }) };
       },
       flows: (installation) => ({
         [COORDINATOR_FLOW]: defineCoordinatorFlow({

@@ -20,7 +20,6 @@ import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
   defineProjectBlocks,
-  defineSessionBoard,
   defineWorkstreamBlocks,
   projectWorkspaceMixin,
   SET_WORK_PROJECT_ACTION,
@@ -28,6 +27,7 @@ import {
   workerConfigSchema,
   workstreamOpenedEntry
 } from "../src/index";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
@@ -54,7 +54,7 @@ function view(found: Awaited<ReturnType<typeof runProjectOf>>) {
  * "plan" files a step for itself in a session of its own, once.
  */
 function takerFlow(installation: WorkerInstallation, runs: Run[]) {
-  const board = defineSessionBoard({ installation, flowKind: "taker" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "taker" });
   const split = new Set<string>();
   const turn = handler({
     name: "taker-turn",
@@ -104,8 +104,8 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       ...board.actions,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction
     },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } }
+    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn: planned }) } }
   } as never);
 }
 

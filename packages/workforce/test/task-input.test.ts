@@ -28,7 +28,8 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
-import { defineSessionBoard, filingConversationBoard, taskInputSchema, workerConfigSchema, workerFlow, type WorkerManifest } from "../src";
+import { filingTaskBoard, taskInputSchema, workerConfigSchema, workerFlow, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry, type WorkerTaskBlockInput } from "../src/conversation-board/task-entry";
 import { conversationLedgerResources } from "../src/conversation-board/ledger";
 import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
@@ -119,7 +120,7 @@ function declaredFlow(installation: WorkerInstallation, flowName: string, input:
     resources: { ...installation.resources, ...conversationLedgerResources, ...workerMessagesResources },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: door, userMessage: (i: { message: string }) => i.message } },
     internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: flowName, hears: "task-sessions" }) } },
-    task: { actions: { work: workerTaskEntry({ name: `${flowName}-work`, block, inputSchema: input }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: `${flowName}-work`, block, inputSchema: input }) } }
   } as never);
 }
 
@@ -131,7 +132,7 @@ function rawFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources },
     execute: async (_task: unknown, ctx) => {
       await installation.resolveWorker(ctx as never, "rawfiler");
-      const filed = await filingConversationBoard(ctx as never);
+      const filed = await filingTaskBoard(ctx as never);
       for (const write of raw.writes.splice(0)) {
         try {
           const said = await (write as unknown as (tasks: unknown) => Promise<unknown>)(filed!.tasks);
@@ -151,7 +152,7 @@ function rawFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources, ...conversationLedgerResources, ...workerMessagesResources },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: door, userMessage: (i: { message: string }) => i.message } },
     internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "rawfiler", hears: "task-sessions" }) } },
-    task: { actions: { work: workerTaskEntry({ name: "rawfiler-work", block }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "rawfiler-work", block }) } }
   } as never);
 }
 
@@ -160,7 +161,7 @@ const planner: { steps: Array<Record<string, unknown>>; outcomes: unknown[] } = 
 
 /** A worker whose own turn files steps for itself, `session: "new"`, through its declared `work` entry. */
 function plannerFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "planner" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "planner" });
   const turn = handler({
     name: "planner-turn",
     inputSchema: z.object({ message: z.string() }),
@@ -197,14 +198,14 @@ function plannerFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources, ...board.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: planned, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "planner-work", turn: planned, inputSchema: triage }) } }
+    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "planner-work", turn: planned, inputSchema: triage }) } }
   } as never);
 }
 
 /** The filing conversation: a session board whose actions are the task tools, and a batch filing. */
 function filerFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "filer" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "filer" });
   const turn = handler({ name: "filer-turn", inputSchema: z.object({ message: z.string() }), execute: () => "noted" });
   const batch = handler({
     name: "filer-batch",
@@ -255,7 +256,7 @@ function filerFlow(installation: WorkerInstallation) {
       ...board.actions,
       ...board.delegates.actions
     },
-    internal: { actions: board.entries(turn) }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) }
   } as never);
 }
 

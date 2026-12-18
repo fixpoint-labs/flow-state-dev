@@ -44,12 +44,12 @@ import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import type { Task, TaskInit } from "@flow-state-dev/orchestration/tasks";
 import {
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -146,15 +146,9 @@ type Script =
   | { op: "wait"; taskId: string };
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
     // The desk's turn runs a script against the board its conversation holds:
     // the same guarded ref the task tools and actions write through.
@@ -164,7 +158,7 @@ function buildHost(filename: string) {
       outputSchema: z.unknown(),
       execute: async (input, ctx) => {
         const script = JSON.parse(input.message) as Script;
-        const ref = await deskBoard.board.resolver(ctx as never);
+        const ref = await taskBoard.tasks(ctx as never);
         if (ref === undefined) return { ok: false, error: "no_delegation_board" };
         try {
           if (script.op === "file") return { ok: true, ids: (await ref.createTasks(script.tasks)).map((t) => t.id) };
@@ -188,7 +182,7 @@ function buildHost(filename: string) {
       outputSchema: z.unknown(),
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
-        const above = await filingConversationBoard(ctx);
+        const above = await filingTaskBoard(ctx);
         const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "running");
         const attempt = row?.attempts ?? 0;
         const message = input.message;
@@ -196,7 +190,7 @@ function buildHost(filename: string) {
         const own = /\[file(-ongoing|-conversation)?(?::([^\]]+))?\]/g;
         let match: RegExpExecArray | null;
         while ((match = own.exec(message)) !== null) {
-          const ref = await doerBoard.board.resolver(ctx as never);
+          const ref = await taskBoard.tasks(ctx as never);
           const goal =
             match[1] === undefined ? `${match[2]}#${attempt} [slow:${PIECE_MS}]` : `refused piece${match[1]} ${RUN_STAMP}`;
           try {
@@ -229,25 +223,25 @@ function buildHost(filename: string) {
       }
     });
 
-    const flowOf = (kind: string, board: ReturnType<typeof defineSessionBoard>, turn: typeof deskTurn | typeof doerTurn) =>
-      defineFlow({
+    const flowOf = (turn: typeof deskTurn | typeof doerTurn) =>
+      ({
         kind,
         configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
-        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-        internal: { actions: board.entries(turn, () => "fixed") },
-        task: { actions: { work: workerTaskEntry({ name: `filing-settings-${kind}-task`, turn }) } }
-      } as never);
-    return (built = { desk: flowOf("desk", deskBoard, deskTurn), doer: flowOf("doer", doerBoard, doerTurn) });
+        session: installation.session(),
+        resources: { ...installation.resources },
+        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+        onMessageReceived: turn,
+        onTaskReceived: workerTaskEntry({ name: `filing-settings-${kind}-task`, turn })
+      });
+    return kind === "desk" ? flowOf(deskTurn) : flowOf(doerTurn);
   };
 
   const state = createFlowState({
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     stores: { default: { primary: sqliteStores({ filename }) } },

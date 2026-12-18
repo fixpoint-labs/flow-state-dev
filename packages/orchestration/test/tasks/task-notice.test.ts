@@ -16,7 +16,6 @@ import type { Task } from "../../src/tasks";
 import {
   cancelledDependents,
   clearNotice,
-  decideNotice,
   deferredNoticePatch,
   deliveredByWait,
   heldWhileRunning,
@@ -214,20 +213,8 @@ describe("the dedupe key", () => {
   });
 });
 
-describe("what an ending does: one decision", () => {
+describe("an ending in words", () => {
   const notice = (ending: TaskNotice["ending"]): TaskNotice => ({ boardId: "tasks", taskId: "t1", attempt: 1, ending });
-
-  it("re-runs the board for a retried attempt, with no turn (BR-23)", () => {
-    expect(decideNotice(notice("retried"), "judgment")).toEqual({ act: "run-board" });
-    expect(decideNotice(notice("retried"), "fixed")).toEqual({ act: "run-board" });
-  });
-
-  it("wakes the judgment turn for an ending, or lands a line under a fixed policy", () => {
-    for (const ending of ["completed", "errored"] as const) {
-      expect(decideNotice(notice(ending), "judgment")).toEqual({ act: "wake-turn" });
-      expect(decideNotice(notice(ending), "fixed")).toEqual({ act: "line" });
-    }
-  });
 
   it("says the task, how it ended and what came back", () => {
     const task = { goal: "Audit licenses", assignee: "researcher" };
@@ -255,19 +242,6 @@ describe("a waited-on row's ending resumes the turn waiting on it, and wakes non
     expect(owedNotices(stored, "tasks")).toEqual([
       { boardId: "tasks", taskId: "t1", attempt: 1, ending: "completed", output: "yes", waitedOn: true }
     ]);
-  });
-
-  it("resumes, under either policy, instead of waking the judgment turn or landing a line", () => {
-    for (const ending of ["completed", "errored", "cancelled"] as const) {
-      const notice: TaskNotice = { boardId: "tasks", taskId: "t1", attempt: 1, ending, waitedOn: true };
-      expect(decideNotice(notice, "judgment")).toEqual({ act: "resume-wait" });
-      expect(decideNotice(notice, "fixed")).toEqual({ act: "resume-wait" });
-    }
-  });
-
-  it("still runs the board again for a retried attempt: the wait isn't over", () => {
-    const notice: TaskNotice = { boardId: "tasks", taskId: "t1", attempt: 1, ending: "retried", waitedOn: true };
-    expect(decideNotice(notice, "judgment")).toEqual({ act: "run-board" });
   });
 });
 

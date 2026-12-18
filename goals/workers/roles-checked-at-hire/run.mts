@@ -4,10 +4,10 @@
  * runs its delegation board on `dispatch`. No model. The legs, what each
  * reads, and the control are in goal.md.
  *
- *   a  six flows with one fault each are each refused by the workforce kit's hire,
+ *   a  five flows with one fault each are each refused by the workforce kit's hire,
  *      with one problem naming the flow, the role and the entry; nothing hired
- *   b  a flow wired only from `workerTaskEntry`, `defineSessionBoard` and a
- *      `respond` door hires as both roles on a real engine; a task it files
+ *   b  a flow `workerFlow` builds from a `respond` door and its entry points
+ *      hires as both roles on a real engine; a task it files
  *      starts through `dispatch`, and its ending arrives on `onTaskSettled`
  *   c  the repo's worker flows (agent, coordinator, Shift Manager's devteam)
  *      hire; each has `respond` and no `run`, and each manager `dispatch` and
@@ -26,7 +26,6 @@ import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { taskLedgers } from "@flow-state-dev/orchestration/task-board";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   workerConfigSchema,
   workerFlow,
@@ -99,69 +98,45 @@ function flowOn(installation: WorkerInstallation, kind: string, over: Record<str
   } as never);
 }
 
-/** A worker flow carrying the manager kit, its entries picked by `pick`. */
-function kitFlow(
-  installation: WorkerInstallation,
-  kind: string,
-  pick: (entries: Record<string, unknown>) => Record<string, unknown>,
-  actions: boolean
-): unknown {
-  const board = defineSessionBoard({ installation, flowKind: kind });
-  return defineFlow({
-    kind,
-    cardinality: "collection",
-    configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...workerMessagesResources, ...board.resources },
-    actions: { respond, ...(actions ? board.actions : {}) },
-    internal: { actions: { ...ear(installation, kind), ...pick(board.entries(turn)) } }
-  } as never);
-}
-
 /**
- * Leg a's six flows. Each has one fault only the role check can refuse, and
- * the words its one problem must hold: the flow, the role, the entry. None
- * lacks `onTaskSettled` while declaring a manager: that is the board's build
- * check, which refuses it before the hire runs.
+ * Leg a's five flows. Each has one fault only the role check can refuse, and
+ * the words its one problem must hold: the flow, the role, the entry. The
+ * manager's task board is `workerFlow`'s to install, so no app spreads part of
+ * it: a flow that declares a manager without the builder carries entries of
+ * its own.
  */
 const BROKEN: Array<{ name: string; fault: string; roles: string[]; build: (i: WorkerInstallation) => unknown; names: string[] }> = [
   {
     name: "takes-nothing",
-    fault: "a contributor without `work`",
+    fault: "a contributor without `onTaskReceived`",
     roles: ["contributor"],
     build: (i) => flowOn(i, "takes-nothing"),
-    names: ['"contributor"', '"work"', "workerTaskEntry"]
+    names: ['"contributor"', '"onTaskReceived"', "workerTaskEntry"]
   },
   {
     name: "gated-elsewhere",
-    fault: "a `work` not built by `workerTaskEntry`",
+    fault: "an `onTaskReceived` not built by `workerTaskEntry`",
     roles: ["contributor"],
     build: (i) =>
       flowOn(i, "gated-elsewhere", {
-        task: { actions: { work: { block: turn, from: taskLedgers({ name: "feature-board", resolve: async () => undefined as never }) } } }
+        task: { actions: { onTaskReceived: { block: turn, from: taskLedgers({ name: "feature-board", resolve: async () => undefined as never }) } } }
       }),
-    names: ['"contributor"', '"work"', "workerTaskEntry"]
+    names: ['"contributor"', '"onTaskReceived"', "workerTaskEntry"]
   },
   {
     name: "own-pass",
-    fault: "a manager without its marked `dispatch`",
+    fault: "a manager whose `dispatch` is its own, not its task board's",
     roles: ["manager"],
-    build: (i) => kitFlow(i, "own-pass", (entries) => ({ ...entries, dispatch: { inputSchema: z.object({}).strict(), block: turn } }), true),
-    names: ['"manager"', '"dispatch"', "defineSessionBoard"]
+    build: (i) =>
+      flowOn(i, "own-pass", { internal: { actions: { ...ear(i, "own-pass"), dispatch: { inputSchema: z.object({}).strict(), block: turn } } } }),
+    names: ['"manager"', '"dispatch"', "workerFlow"]
   },
   {
     name: "quiet-taker",
     fault: "a `workerTaskEntry` with `contributor` undeclared",
     roles: [],
-    build: (i) => flowOn(i, "quiet-taker", { task: { actions: { work: workerTaskEntry({ name: "quiet-taker-work", turn }) } } }),
-    names: ['"contributor"', '"work"', "roles"]
-  },
-  {
-    name: "half-kit",
-    fault: "the manager kit spread with its `onTaskSettled` but neither `dispatch` nor `roles`",
-    roles: [],
-    build: (i) => kitFlow(i, "half-kit", (entries) => ({ onTaskSettled: entries.onTaskSettled }), false),
-    names: ['"manager"', '"onTaskSettled"', "roles"]
+    build: (i) => flowOn(i, "quiet-taker", { task: { actions: { onTaskReceived: workerTaskEntry({ name: "quiet-taker-work", turn }) } } }),
+    names: ['"contributor"', '"onTaskReceived"', "roles"]
   },
   {
     name: "old-door",
@@ -214,22 +189,18 @@ await runGoal(async (failures, tell) => {
     { id: LEAD, declared: { flow: "desk", description: "Files the work.", delegates: [HAND] }, body: "Files the work." },
     { id: HAND, declared: { flow: "desk", description: "Does the work." }, body: "Does the work." }
   ];
-  const desk = workerFlow(
-    (installation) => {
-      const board = defineSessionBoard({ installation, flowKind: "desk" });
-      return defineFlow({
-        kind: "desk",
-        cardinality: "collection",
-        configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
-        actions: { respond, ...board.actions },
-        internal: { actions: board.entries(turn, () => "fixed") },
-        task: { actions: { work: workerTaskEntry({ name: "roles-goal-desk-work", turn }) } }
-      } as never);
-    },
-    { roles: ["contributor", "manager"] }
-  );
+  // Its roles are read from its entry points: the builder's task board makes it a manager, `onTaskReceived` a contributor.
+  const desk = workerFlow((installation) => ({
+    kind: "desk",
+    cardinality: "collection",
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources },
+    actions: { respond },
+    onMessageReceived: turn,
+    onTaskSettled: turn,
+    onTaskReceived: workerTaskEntry({ name: "roles-goal-desk-work", turn })
+  }));
   let hired: FlowInstance[] = [];
   try {
     hired = (await installWorkers(workforceTree(workers), { desk })).copies;
@@ -264,8 +235,8 @@ await runGoal(async (failures, tell) => {
       if (requests.some((r) => r.actionName === "runTaskBoard")) failures.push("b:dispatch · the conversation ran `runTaskBoard`");
       if (ran("onTaskSettled").length === 0) failures.push(`b:settled · the task's ending never arrived on \`onTaskSettled\`: ${requests.map((r) => `${r.actionName}:${r.status}`).join(", ")}`);
       const all = await runtime.stores.request.list({});
-      if (!all.some((r) => r.actionName === "work" && r.status === "completed" && r.sessionId !== conversation)) {
-        failures.push("b:worked · no completed `work` ran in a task session of its own");
+      if (!all.some((r) => r.actionName === "onTaskReceived" && r.status === "completed" && r.sessionId !== conversation)) {
+        failures.push("b:worked · no completed `onTaskReceived` ran in a task session of its own");
       }
       const rows = Object.values(await runtime.stores.resourceState.getByPrefix("user", `${USER_ID}:~org:${ORG_ID}`, "tasks/")).map(
         (value) => value.state as Task

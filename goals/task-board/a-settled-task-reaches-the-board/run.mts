@@ -49,11 +49,11 @@ import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { postgresStores } from "@flow-state-dev/store-postgres";
 import type { Task, TaskInit } from "@flow-state-dev/orchestration/tasks";
 import {
-  defineSessionBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -160,21 +160,15 @@ type Script = { op: "file"; tasks: TaskInit[] } | { op: "step"; id: string; goal
 const ranOn: Array<{ host: string; goal: string }> = [];
 
 function buildHost(name: string, stores: StoreAdapter): FlowState {
-  // The kit hands each worker flow's builder the installation it hired; both flows are built once on it.
-  let built: { desk: unknown; doer: unknown } | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): { desk: unknown; doer: unknown } => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: "desk" | "doer", installation: WorkerInstallation, taskBoard: WorkerTaskBoard) => {
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
     const deskTurn = handler({
       name: "board-notices-desk-turn",
       inputSchema: doorInput,
       outputSchema: z.unknown(),
-      resources: { ...installation.resources, ...deskBoard.resources },
+      resources: { ...installation.resources },
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         if (!input.message.startsWith("{") && input.message.includes(STEP)) {
@@ -192,15 +186,15 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
           return "chatted";
         }
         if (script.op === "step") {
-          const ref = await deskBoard.board.turnResolver(ctx as never);
+          const ref = await taskBoard.tasks(ctx as never);
           await ref!.createTask({ id: script.id, goal: script.goal, assignee: "self" });
           return "planned";
         }
-        const ref = await deskBoard.board.resolver(ctx as never);
+        const ref = await taskBoard.tasks(ctx as never);
         return { ids: (await ref!.createTasks(script.tasks)).map((t) => t.id) };
       }
     });
-    const planned = deskBoard.planned(deskTurn);
+    const planned = taskBoard.planned(deskTurn);
 
     const doerTurn = handler({
       name: "board-notices-doer-turn",
@@ -221,19 +215,19 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
         resources: { ...installation.resources },
         execute: async (_input, ctx) => ({ worker: (await installation.resolveWorker(ctx, kind)).id })
       });
-    const flowOf = (kind: string, board: ReturnType<typeof defineSessionBoard>, turn: unknown) =>
-      defineFlow({
+    const flowOf = (turn: unknown) =>
+      ({
         kind,
         configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
+        session: installation.session(),
+        resources: { ...installation.resources },
         request: { hooks: { requestStarted: [resolveWorker(kind)] } },
-        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-        views: { ...board.views },
-        internal: { actions: board.entries(turn as never) },
-        task: { actions: { work: workerTaskEntry({ name: `board-notices-${kind}-task`, turn: turn as never }) } }
-      } as never);
-    return (built = { desk: flowOf("desk", deskBoard, planned), doer: flowOf("doer", doerBoard, doerTurn) });
+        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+        onMessageReceived: turn as never,
+      onTaskSettled: turn as never,
+        onTaskReceived: workerTaskEntry({ name: `board-notices-${kind}-task`, turn: turn as never })
+      });
+    return kind === "desk" ? flowOf(planned) : flowOf(doerTurn);
   };
   // The harness kit serves harness-manager's coding board view, which the Teammates lab reads; no task here runs on a harness.
   const workspace = localWorkspaceHost({ root: join(tmpdir(), "a-settled-task-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
@@ -243,8 +237,8 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
     fill: {
       [harnesses.slots.harnesses]: [coder],
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     stores: { default: { primary: stores } },

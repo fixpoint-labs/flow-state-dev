@@ -45,11 +45,11 @@ import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
-  defineSessionBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -243,12 +243,8 @@ const WORKERS: WorkerManifest[] = [
 const TREE = workforceTree(WORKERS);
 
 function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs: number }) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     const doorInput = z.object({ message: z.string() });
     const model = scriptModel();
 
@@ -267,19 +263,18 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
         wait: true
       });
 
-    const flowOf = (kind: string) => {
-      const board = defineSessionBoard({ installation, flowKind: kind });
+    const flowOf = () => {
       const turn = generator({
         name: `${kind}-turn`,
         model,
         prompt: "Work the turn its script describes.",
         inputSchema: doorInput,
-        uses: [board.tools],
+        uses: [taskBoard.tools],
         tools: [probeWait(`${kind}_probe_wait`)],
         maxIterations: 150,
         user: (input: { message: string }) => input.message
       });
-      const planned = board.planned(turn);
+      const planned = taskBoard.planned(turn);
       const probe = generator({
         name: `${kind}-probe`,
         model,
@@ -288,30 +283,31 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
         tools: [probeWait(`${kind}_probe_again`)],
         user: (input: { message: string }) => input.message
       });
-      return defineFlow({
+      return {
         kind,
         configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
+        session: installation.session(),
+        resources: { ...installation.resources },
         actions: {
           respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (i: { message: string }) => i.message },
           // Leg e: an action that is a waited dispatch.
-          askProbe: { inputSchema: doorInput.strict(), block: probeWait(`${kind}-ask-probe`) },
-          ...board.actions
+          askProbe: { inputSchema: doorInput.strict(), block: probeWait(`${kind}-ask-probe`) }
         },
-        internal: { actions: { ...board.entries(planned), probe: { block: probe } } },
-        task: { actions: { work: workerTaskEntry({ name: `${kind}-task`, turn: planned }) } }
-      } as never);
+        internal: { actions: { probe: { block: probe } } },
+        onMessageReceived: planned,
+        onTaskSettled: planned,
+        onTaskReceived: workerTaskEntry({ name: `${kind}-task`, turn: planned })
+      };
     };
-    return (built = { desk: flowOf("desk"), doer: flowOf("doer") });
+    return flowOf();
   };
 
   const state = createFlowState({
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     stores: { default: { primary: sqliteStores({ filename }) } },

@@ -40,7 +40,6 @@ import {
   COORDINATOR_FLOW,
   WORKER_ID_STATE_KEY,
   defineCoordinatorFlow,
-  defineSessionBoard,
   inventoryWorkers,
   inventoryWriterActions,
   openInventory,
@@ -174,31 +173,23 @@ export async function openShiftLab(spread: Spread = spreadFromEnv()) {
   });
 
   const leadTurn = handler({ name: "shift-lab-lead-turn", inputSchema: door, execute: async () => "Noted." });
-  const leadFlow = workerFlow(
-    (installation) => {
-      const leadBoard = defineSessionBoard({ installation, flowKind: LEAD_KIND });
-      return defineFlow({
-        kind: LEAD_KIND,
-        cardinality: "collection",
-        configSchema: workerConfigSchema(),
-        session: { ...installation.session(leadBoard.sessionStateShape), serverOwned: [...leadBoard.serverOwned] },
-        resources: { ...installation.resources, ...leadBoard.resources },
-        actions: { ...workerDoor, ...leadBoard.actions },
-        // A task's notice lands as a line; it wakes no turn.
-        internal: { actions: leadBoard.entries(leadTurn, () => "fixed") },
-      } as never);
-    },
-    { roles: ["manager"] },
-  );
-  const seatFlow = workerFlow((installation) => {
-    // A seat's own session board is never filed on; it is built for its
-    // question park, which a task turn composes.
-    const { askUser } = defineSessionBoard({ installation, flowKind: SEAT_KIND });
+  // `workerFlow` installs the lead's task board. A task's ending lands as a line; it wakes no turn.
+  const leadFlow = workerFlow((installation) => ({
+    kind: LEAD_KIND,
+    cardinality: "collection",
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources },
+    actions: { ...workerDoor },
+    onMessageReceived: leadTurn,
+  }));
+  const seatFlow = workerFlow((installation, taskBoard) => {
+    // A seat's own task board is never filed on; its task turn composes its tools for `askUser`.
     const parkTurn = generator({
       name: "shift-lab-park",
       model: parkingModel as never,
       inputSchema: door,
-      uses: [askUser],
+      uses: [taskBoard.tools],
       prompt: "Park the task you are handed on its question for a person, then stop.",
       user: (input: { message: string }) => input.message,
     });
@@ -207,7 +198,7 @@ export async function openShiftLab(spread: Spread = spreadFromEnv()) {
       park: [(input: { message: string }) => input, (input: { message: string }) => input.message.includes(PARK), parkTurn],
       hold: [(input: { message: string }) => input, (input: { message: string }) => !input.message.includes(PARK), holdRun],
     });
-    return defineFlow({
+    return {
       kind: SEAT_KIND,
       cardinality: "collection",
       configSchema: workerConfigSchema(),
@@ -215,9 +206,9 @@ export async function openShiftLab(spread: Spread = spreadFromEnv()) {
       resources: { ...installation.resources, ...workerMessagesResources },
       internal: { actions: hearsMessages(installation, SEAT_KIND) },
       actions: { ...workerDoor, ask: { block: sequencer({ name: "shift-lab-ask", inputSchema: z.object({ what: z.string() }) }).step(gate), durable: true } },
-      task: { actions: { work: workerTaskEntry({ name: "shift-lab-task", turn: taskTurn }) } },
-    } as never);
-  }, { roles: ["contributor"] });
+      onTaskReceived: workerTaskEntry({ name: "shift-lab-task", turn: taskTurn }),
+    };
+  });
   const { installation, copies } = await installWorkers(SHIFT_LAB_TREE, {
     [LEAD_KIND]: leadFlow,
     [SEAT_KIND]: seatFlow,

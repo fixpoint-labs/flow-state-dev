@@ -26,7 +26,7 @@ import { handler, type GeneratorTool } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores, resolveUserStorageKey, runAction } from "@flow-state-dev/engine";
-import { runBoardSegment } from "@flow-state-dev/harness-manager";
+import { runTaskBoardSegment } from "@flow-state-dev/harness-manager";
 import { openOwnHolds } from "@flow-state-dev/orchestration/internal";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
 import { createTaskToolsMixin } from "@flow-state-dev/orchestration";
@@ -220,7 +220,7 @@ describe("the Shift Coordinator files tasks (FIX-1794 S11)", () => {
 
     // It ran in a session of its own: the user's, a child of the conversation, on `agent`, born naming its worker and task.
     const runtime = await lab.state.getRuntime();
-    const runs = (await runtime.stores.request.list({})).filter((r) => r.actionName === "work");
+    const runs = (await runtime.stores.request.list({})).filter((r) => r.actionName === "onTaskReceived");
     const taskSessions = [...new Set(runs.map((r) => r.sessionId!))];
     expect(taskSessions).toHaveLength(1);
     expect(await runtime.stores.session.get(taskSessions[0]!)).toMatchObject({
@@ -418,7 +418,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     expect(stub.runs[1]!.cwd).toBe(stub.runs[0]!.cwd);
     expect(stub.runs[1]!.resume).toBe("sess_stub_1");
     const runtime = await lab.state.getRuntime();
-    const sessions = new Set((await runtime.stores.request.list({})).filter((r) => r.actionName === "work").map((r) => r.sessionId));
+    const sessions = new Set((await runtime.stores.request.list({})).filter((r) => r.actionName === "onTaskReceived").map((r) => r.sessionId));
     expect(sessions.size).toBe(1);
 
     const failed = (await coderLines(lab, id, taskId)).filter((m) => m.text.includes("failed for good"));
@@ -634,7 +634,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
         workspace: { root: mkdtempSync(join(tmpdir(), "devteam-coder-attached-")), remotes: { allow: ["file"] } },
         coderWorkerId: CODER,
       }),
-    ).rejects.toThrow(/task entry "work".*sessionStateSchema/);
+    ).rejects.toThrow(/task entry "onTaskReceived".*sessionStateSchema/);
   });
 
   it("takes a user's message into a running run as a steer: the same attempt resumes its session with it", async () => {
@@ -658,7 +658,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     await firstStarted;
 
     const runtime = await lab.state.getRuntime();
-    const taskSession = (await runtime.stores.request.list({})).find((r) => r.actionName === "work")!.sessionId!;
+    const taskSession = (await runtime.stores.request.list({})).find((r) => r.actionName === "onTaskReceived")!.sessionId!;
     // The door steers the open task and returns at once; the running step is not ended for it.
     const sent = await act(lab, taskSession, "respond", { message: said }, "coder");
     expect(sent.error).toBeUndefined();
@@ -676,7 +676,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     expect(stub.runs[1]!.prompt).toContain(said);
     expect(stub.runs[1]!.resume).toBe("sess_stub_1");
     expect((await storedTask(lab, taskId!))?.attempts).toBe(1);
-    expect((await runtime.stores.request.list({})).filter((r) => r.actionName === "work")).toHaveLength(1);
+    expect((await runtime.stores.request.list({})).filter((r) => r.actionName === "onTaskReceived")).toHaveLength(1);
     await quiet(lab);
   });
 });

@@ -71,7 +71,8 @@ const { MESSAGE_RESEND_FROM } = await import("../src/messages/delivery");
 const { boardWorkers } = await import("./conversation-board-harness");
 const { defineFlow, handler, markDispatcher } = await import("@flow-state-dev/core");
 const { z } = await import("zod");
-const { defineSessionBoard, workerConfigSchema } = await import("../src");
+const { workerConfigSchema } = await import("../src");
+const { defineWorkerTaskBoard } = await import("../src/conversation-board/worker-task-board");
 const { sendMessage } = await import("../src/messages/send-message");
 const { messageTurnStateSchema } = await import("../src/messages/hop");
 const { workerMessagesResources } = await import("../src/messages/message-log");
@@ -368,7 +369,7 @@ describe("a message that can't land after its send returned", () => {
 
 /** A worker flow whose turn sends one message twice under one server-chosen id, as a send repeated after a crash would. */
 function repeatingSenderFlow(installation: WorkerInstallation, results: unknown[]) {
-  const board = defineSessionBoard({ installation, flowKind: "sender" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "sender" });
   const doorInput = z.object({ message: z.string() });
   const turn = markDispatcher(
     handler({
@@ -394,7 +395,7 @@ function repeatingSenderFlow(installation: WorkerInstallation, results: unknown[
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
     actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: board.entries(turn, () => "judgment") }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) }
   } as never);
 }
 

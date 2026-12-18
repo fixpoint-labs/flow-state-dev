@@ -157,7 +157,7 @@ const followerFlow = workerFlow(
         ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
       },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower", turn: relay }) } },
-      task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
     });
   },
   { roles: ["contributor"] }

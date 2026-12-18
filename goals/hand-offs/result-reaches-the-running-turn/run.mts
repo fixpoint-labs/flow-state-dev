@@ -134,7 +134,7 @@ function lookupFlow(installation: WorkerInstallation, timing: Timing) {
     resources: { ...installation.resources, ...workerMessagesResources },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (input: { message: string }) => input.message } },
     internal: { actions: hearsMessages(installation, "lookup") },
-    task: { actions: { work: workerTaskEntry({ name: "lookup-task", turn }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "lookup-task", turn }) } }
   });
 }
 

@@ -46,7 +46,7 @@ function blockFlow(installation: WorkerInstallation, seen: Seen[]) {
     resources: { ...installation.resources, ...conversationLedgerResources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, "blocker") },
     actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "blocker-task", block: run }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "blocker-task", block: run }) } }
   } as never);
 }
 

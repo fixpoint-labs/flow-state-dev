@@ -18,7 +18,6 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   workerConfigSchema,
   workerFlow,
@@ -167,7 +166,6 @@ function startHost(db: string) {
 
   /** The desk flow, on the installation the workforce kit hires. */
   const deskFlow = (installation: WorkerInstallation) => {
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
     const deskTurn = handler({
       name: "split-to-roster-desk-turn",
       inputSchema: doorInput,
@@ -176,18 +174,17 @@ function startHost(db: string) {
         return "Noted.";
       }
     });
-    const desk = defineFlow({
+    return {
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
-      resources: { ...installation.resources, ...deskBoard.resources },
+      session: installation.session(),
+      resources: { ...installation.resources },
       actions: {
-        respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (input: { message: string }) => input.message },
-        ...deskBoard.actions
+        respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (input: { message: string }) => input.message }
       },
-      internal: { actions: deskBoard.entries(deskTurn) }
-    } as never);
-    return desk;
+      onMessageReceived: deskTurn,
+      onTaskSettled: deskTurn
+    };
   };
 
   /** The taker flow, on the installation the workforce kit hires. */
@@ -229,7 +226,7 @@ function startHost(db: string) {
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: takerTurn, userMessage: (input: { message: string }) => input.message } },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "taker", turn: takerMessageTurn }) } },
-      task: { actions: { work: workerTaskEntry({ name: "split-to-roster-taker-task", turn: takerTurn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "split-to-roster-taker-task", turn: takerTurn }) } }
     } as never);
     return taker;
   };
@@ -244,7 +241,7 @@ function startHost(db: string) {
     kits: [workforce({ agent: {} })], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow(deskFlow, { roles: ["manager"] }),
+        desk: workerFlow(deskFlow),
         taker: workerFlow(takerFlow, { roles: ["contributor"] })
       }
     },

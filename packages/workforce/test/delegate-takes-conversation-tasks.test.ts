@@ -51,7 +51,7 @@ function boardedFlow(installation: WorkerInstallation, flow: string, door: "othe
     resources: { ...installation.resources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, flow) },
     actions: { respond: { block: turn, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work } }
+    task: { actions: { onTaskReceived: work } }
   } as never);
 }
 

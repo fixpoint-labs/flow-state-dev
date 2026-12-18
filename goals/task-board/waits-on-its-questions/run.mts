@@ -51,9 +51,8 @@ import { createInboxClient, type InboxItem } from "@flow-state-dev/orchestration
 import { reconcileInbox, taskTruthOf, suspensionTruthOf, type InboxTruth } from "@flow-state-dev/orchestration/inbox/check";
 import { steerOrTalk } from "../../../packages/workforce/src/conversation-board/steer.ts";
 import {
-  defineSessionBoard,
   defineWorkerInventoryCollection,
-  filingConversationBoard,
+  filingTaskBoard,
   inventoryWorkers,
   inventoryWriterActions,
   openInventory,
@@ -61,6 +60,7 @@ import {
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -268,15 +268,11 @@ const TREE = workforceTree(WORKERS);
 const latch = globalThis as { __goalAfterAsk?: () => Promise<void>; __goalBeforeNext?: () => Promise<void> };
 
 function buildHost(filename: string, settings: { userDeadlineMs?: number } = {}) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
   let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     builtOn = installation;
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
     const deskTurn = handler({ name: "questions-desk-turn", inputSchema: doorInput, outputSchema: z.unknown(), execute: (input) => `noted: ${input.message}` });
 
     /**
@@ -296,7 +292,7 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
         const { taskId } = ctx.session.state;
         const base = { requestId: ctx.request.identity.id, sessionId: ctx.session.identity.id, ...(taskId !== undefined ? { taskId } : {}) };
         if (message.startsWith('Task "') || message.startsWith("Message ")) return "noted";
-        const board = await filingConversationBoard(ctx);
+        const board = await filingTaskBoard(ctx);
         const row = taskId === undefined ? undefined : (board?.tasks.get(taskId) as Task | undefined);
         prove({ kind: "turn", ...base, attempt: row?.attempts, turn: row?.turn, message });
         const answered = /answering "/.test(message);
@@ -329,27 +325,28 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     });
     const doerWork = sequencer({ name: "questions-doer-work", inputSchema: doorInput }).step(doerTurn);
 
-    const deskFlow = defineFlow({
+    const deskFlow = () => ({
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
+      session: installation.session(),
       // The org's worker inventory, for Shift Manager's read to find (as a Lab's worker flows declare it).
-      resources: { ...installation.resources, ...deskBoard.resources, inventoryWorkers: defineWorkerInventoryCollection() },
-      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message }, ...deskBoard.actions },
-      internal: { actions: deskBoard.entries(deskTurn, () => "fixed") },
-      task: { actions: { work: workerTaskEntry({ name: "questions-desk-task", turn: deskTurn }) } }
-    } as never);
-    const doerFlow = defineFlow({
+      resources: { ...installation.resources, inventoryWorkers: defineWorkerInventoryCollection() },
+      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: deskTurn,
+      onTaskReceived: workerTaskEntry({ name: "questions-desk-task", turn: deskTurn })
+    });
+    const doerFlow = () => ({
       kind: "doer",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(doerBoard.sessionStateShape), serverOwned: [...doerBoard.serverOwned] },
-      resources: { ...installation.resources, ...doerBoard.resources },
+      session: installation.session(),
+      resources: { ...installation.resources },
       // A line typed in a task's session steers it, through the one home for what a line answers.
-      actions: { respond: { inputSchema: doorInput.strict(), block: steerOrTalk(doerWork), userMessage: (i: { message: string }) => i.message }, ...doerBoard.actions },
-      internal: { actions: doerBoard.entries(doerWork, () => "judgment") },
-      task: { actions: { work: { ...workerTaskEntry({ name: "questions-doer-task", turn: doerWork }), durable: true } } }
-    } as never);
-    return (built = { desk: deskFlow, doer: doerFlow });
+      actions: { respond: { inputSchema: doorInput.strict(), block: steerOrTalk(doerWork), userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: doerWork,
+      onTaskSettled: doerWork,
+      onTaskReceived: { ...workerTaskEntry({ name: "questions-doer-task", turn: doerWork }), durable: true }
+    });
+    return kind === "desk" ? deskFlow() : doerFlow();
   };
 
   const flows: Record<string, any> = {
@@ -360,8 +357,8 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     flows: Object.values(flows),

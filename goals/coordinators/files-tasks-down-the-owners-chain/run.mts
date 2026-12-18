@@ -84,16 +84,16 @@ const CONTROLS: Record<string, Control> = {
     assertions: ["a:one-notice", "e:one-notice"],
     patches: [
       {
-        module: "packages/orchestration/src/tasks/notice/task-notice.ts",
-        from: String.raw`return policy === "judgment" \? \{ act: "wake-turn" \} : \{ act: "line" \};`,
-        to: 'return { act: "none" };',
+        // What an ending wakes is the board's: the turn the flow's onTaskSettled names, or a line
+        // without one. Both say nothing here, so an ending is heard by no turn and no line.
+        module: "packages/workforce/src/conversation-board/task-settled.ts",
+        from: String.raw`const heard = \(ctx: BlockContext\): "wake-turn" \| "line" => \(options.turn === undefined \|\| options.wakes\?\.\(ctx\) === false \? "line" : "wake-turn"\);`,
+        to: 'const heard = (_ctx: BlockContext) => "none" as "wake-turn" | "line";',
       },
       {
-        // Workforce's conversation board maps the decision to a turn or a line itself for a
-        // turn-filed failure (FIX-2115) and an unrouted one (FIX-2122), so `none` there read as a
-        // line, and leg e's failure was still said: both maps say nothing too.
+        // An unrouted failure or cancel (FIX-2122) is mapped to a line itself: that map says nothing too.
         module: "packages/workforce/src/conversation-board/task-settled.ts",
-        from: String.raw`const act = (unrouted && )?decideNotice\(notice, options\.policy\(ctx\)\)\.act === "wake-turn" \? "wake-turn" : "line";`,
+        from: String.raw`const act = unrouted \? heard\(ctx\) : "line";`,
         to: 'const act = "none" as const;',
       },
     ],
@@ -193,7 +193,7 @@ function gradeA(o: any, store: string): LegResult {
     r.failures.push(`a:one-notice — wanted one completed notice, read after a ${o.graceMs} ms grace; the conversation holds ${lines.length} line(s) ${show(lines.map(textOf))} and acted on ${show(keys)}`);
   }
   const filingReq = reqs.find((q) => q.id === A.filing.requestId);
-  const work = reqs.filter((q) => q.sessionId === t?.id && q.actionName === "work");
+  const work = reqs.filter((q) => q.sessionId === t?.id && q.actionName === "onTaskReceived");
   const firstWork = work[0];
   if (filingReq === undefined || firstWork === undefined || !(filingReq.updatedAt < firstWork.updatedAt) || firstWork.updatedAt - firstWork.createdAt < o.holdMs * 0.9) {
     r.failures.push(
@@ -268,7 +268,7 @@ function gradeC(o: any, store: string): LegResult {
     r.failures.push(`c:lists-its-own — wanted c1 to list [t1, t3] and c2 [t2]; c1 lists ${show(list1)}, c2 ${show(list2)} (t1 ${t1}, t2 ${t2}, t3 ${t3})`);
   }
   const t2Row = rows.find((x) => x.id === t2);
-  const t2Run = reqs.filter((q) => q.actionName === "work" && sessionsOf(t2).some((s) => s.id === q.sessionId))[0];
+  const t2Run = reqs.filter((q) => q.actionName === "onTaskReceived" && sessionsOf(t2).some((s) => s.id === q.sessionId))[0];
   const t3FiledAt = C.filed.t3.startedAt as number;
   const runs1 = reqs.filter((q) => q.sessionId === C.c1 && q.actionName === "dispatch" && q.createdAt >= t3FiledAt);
   const t2Running = t2Run !== undefined && t2Run.createdAt <= t3FiledAt && t2Row?.completedAt !== undefined && t2Row.completedAt > t3FiledAt;

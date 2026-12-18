@@ -14,7 +14,7 @@ import { basename, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { runTopic } from "../src";
-import { runBoardSegment, taskIssueSegment } from "../src/workspace";
+import { runTaskBoardSegment, taskIssueSegment } from "../src/workspace";
 import { CONVERSATIONS, FIXED_BOARD, PHASE, claimHost, cleanUpHosts, messageOf } from "./claim-host";
 
 afterAll(cleanUpHosts);
@@ -50,7 +50,7 @@ describe("a manager reading its board from the claim", () => {
       expect(result.error, messageOf(result.error)).toBeUndefined();
     }
     const [a, b] = await Promise.all(
-      ["conv-a", "conv-b"].map((partition) => lab.record(runTopic(runBoardSegment(CONVERSATIONS, partition), "t1", PHASE))),
+      ["conv-a", "conv-b"].map((partition) => lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, partition), "t1", PHASE))),
     );
     expect(a?.outcome).toBe("succeeded");
     expect(b?.outcome).toBe("succeeded");
@@ -76,7 +76,7 @@ describe("a manager reading its board from the claim", () => {
     });
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_62b5f71c45ac40a8b049", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
-    const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "task_62b5f71c45ac40a8b049", PHASE));
+    const record = await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "task_62b5f71c45ac40a8b049", PHASE));
     expect(record!.branch).toMatch(/^fsd\/fix-2657-cap-failed-at-five-and-[0-9a-f]{6}$/);
     expect(Buffer.byteLength(`refs/heads/${record!.branch}`)).toBeLessThan(100);
     expect(basename(lab.seen[0]!.cwd)).toBe(record!.branch!.slice("fsd/".length));
@@ -89,7 +89,7 @@ describe("a manager reading its board from the claim", () => {
   // FIX-2857: a branch says which app cut it, never the retired `conductor/`.
   it("cuts the run's branch under the app's own prefix, with the same name and folder", async () => {
     const seed = { ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", title: "Fix the thing", goal: "the change", input: {} };
-    const topic = runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE);
+    const topic = runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE);
     const plain = claimHost({ mode: "claim" });
     await plain.seed(seed);
     await plain.runAttempt(CONVERSATIONS, "t1", "conv-a");
@@ -120,7 +120,7 @@ describe("a manager reading its board from the claim", () => {
       goal: "the change",
       input: {},
     };
-    const topic = runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE);
+    const topic = runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE);
     // The name this run derives, from a host of its own: it depends on the
     // task and its principal, never on the folder the host keeps.
     const elsewhere = claimHost({ mode: "claim" });
@@ -157,7 +157,7 @@ describe("a manager reading its board from the claim", () => {
     expect(result.error, messageOf(result.error)).toBeUndefined();
     expect(lab.seen).toHaveLength(1);
     expect((await lab.row(CONVERSATIONS, "task_minted", "conv-a")).status).toBe("done");
-    const segment = runBoardSegment(CONVERSATIONS, "conv-a");
+    const segment = runTaskBoardSegment(CONVERSATIONS, "conv-a");
     expect((await lab.record(runTopic(segment, "task_minted", PHASE)))?.outcome).toBe("succeeded");
     // Not under the issue: two tasks naming it would share that key.
     expect(await lab.record(runTopic(segment, "FIX-1", PHASE))).toBeNull();
@@ -174,7 +174,7 @@ describe("a manager reading its board from the claim", () => {
     expect(result.error, messageOf(result.error)).toBeUndefined();
     expect(lab.seen).toHaveLength(1);
     expect((await lab.row(CONVERSATIONS, "task_typo", "conv-a")).status).toBe("done");
-    expect((await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "task_typo", PHASE)))?.outcome).toBe("succeeded");
+    expect((await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "task_typo", PHASE)))?.outcome).toBe("succeeded");
   }, 60_000);
 
   // The coordinator mints a routed task's id as `routed:<request>:<round>:<delegate>`.
@@ -187,7 +187,7 @@ describe("a manager reading its board from the claim", () => {
     const { result } = await lab.runAttempt(CONVERSATIONS, routed, "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
     expect((await lab.row(CONVERSATIONS, routed, "conv-a")).status).toBe("done");
-    const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), taskIssueSegment(routed), PHASE));
+    const record = await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), taskIssueSegment(routed), PHASE));
     expect(record?.outcome).toBe("succeeded");
     expect(record!.workspacePath).toBe(lab.seen[0]!.cwd);
   }, 60_000);
@@ -200,7 +200,7 @@ describe("a manager reading its board from the claim", () => {
       const { result } = await lab.runAttempt(CONVERSATIONS, id, "conv-a");
       expect(result.error, messageOf(result.error)).toBeUndefined();
     }
-    const segment = runBoardSegment(CONVERSATIONS, "conv-a");
+    const segment = runTaskBoardSegment(CONVERSATIONS, "conv-a");
     const [a, b] = await Promise.all(["task_first", "task_second"].map((id) => lab.record(runTopic(segment, id, PHASE))));
     expect(lab.seen[0]!.cwd).not.toBe(lab.seen[1]!.cwd);
     expect(a!.workspacePath).toBe(lab.seen[0]!.cwd);
@@ -221,7 +221,7 @@ describe("a follow-up of a finished coding task", () => {
     };
     const lab = claimHost({ mode: "claim", script: [{ commits: 1 }, { commits: 1, during: logged }, { during: logged }] });
     const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };
-    const segment = runBoardSegment(CONVERSATIONS, "conv-a");
+    const segment = runTaskBoardSegment(CONVERSATIONS, "conv-a");
     const ran = async (id: string) => {
       const { result } = await lab.runAttempt(CONVERSATIONS, id, "conv-a");
       expect(result.error, messageOf(result.error)).toBeUndefined();
@@ -260,7 +260,7 @@ describe("a follow-up of a finished coding task", () => {
   it("continues a root whose record names no incarnation and a later attempt than the follow-up's", async () => {
     const lab = claimHost({ mode: "claim" });
     const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };
-    const topic = runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
+    const topic = runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
     await lab.seed({ ...at, id: "t-root", goal: "add the feature", input: {} });
     expect((await lab.runAttempt(CONVERSATIONS, "t-root", "conv-a")).result.error).toBeUndefined();
     await lab.putRecord(topic, { incarnationId: null, attempt: 3 });
@@ -278,7 +278,7 @@ describe("a follow-up of a finished coding task", () => {
   it("continues a root whose record names no task and a later attempt than the follow-up's", async () => {
     const lab = claimHost({ mode: "claim" });
     const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };
-    const topic = runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
+    const topic = runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
     await lab.seed({ ...at, id: "t-root", goal: "add the feature", input: {} });
     expect((await lab.runAttempt(CONVERSATIONS, "t-root", "conv-a")).result.error).toBeUndefined();
     await lab.putRecord(topic, { taskId: null, incarnationId: null, attempt: 3 });
@@ -316,7 +316,7 @@ describe("a follow-up of a finished coding task", () => {
       }),
     });
     const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };
-    const topic = runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
+    const topic = runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
     await lab.seed({ ...at, id: "t-root", goal: "add the feature", input: {} });
     expect((await lab.runAttempt(CONVERSATIONS, "t-root", "conv-a")).result.error).toBeUndefined();
     // As the root's record stands once a user's accept on it landed on #42.
@@ -342,7 +342,7 @@ describe("a follow-up of a finished coding task", () => {
     const finished = new Promise<void>((resolve) => (finishRoot = resolve));
     const lab = claimHost({ mode: "claim", script: [{ during: async () => { rootStarted(); await finished; } }, {}] });
     const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };
-    const topic = runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
+    const topic = runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
     await lab.seed({ ...at, id: "t-root", goal: "add the feature", input: {} });
     const rootRun = lab.runAttempt(CONVERSATIONS, "t-root", "conv-a");
     await started;
@@ -405,7 +405,7 @@ describe("the claim on the manager's input is checked, never trusted", () => {
     const rowB = await lab.row(CONVERSATIONS, "t1", "conv-b");
     expect(rowB.status).toBe("running");
     expect(rowB.metadata ?? {}).toEqual({});
-    expect(await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-b"), "t1", PHASE))).toBeNull();
+    expect(await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-b"), "t1", PHASE))).toBeNull();
   }, 60_000);
 
   it("fences a stale attempt: a row cancelled mid-run takes no verdict, and the other conversation's run is untouched", async () => {
@@ -424,10 +424,10 @@ describe("the claim on the manager's input is checked, never trusted", () => {
     await scripted.runAttempt(CONVERSATIONS, "t1", "conv-b");
     expect((await scripted.row(CONVERSATIONS, "t1", "conv-b")).status).toBe("cancelled");
     expect((await scripted.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("done");
-    const recordB = await scripted.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-b"), "t1", PHASE));
+    const recordB = await scripted.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-b"), "t1", PHASE));
     expect(recordB?.outcome).toBe("running");
     expect(recordB?.finalMessage).toBeNull();
-    const recordA = await scripted.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
+    const recordA = await scripted.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
     expect(recordA?.outcome).toBe("succeeded");
   }, 60_000);
 });

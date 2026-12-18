@@ -15,7 +15,8 @@ import { describe, expect, it } from "vitest";
 import { handler, defineFlow } from "@flow-state-dev/core";
 import { type BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { MAX_ANSWERS_AGAIN, defineSessionBoard, workerConfigSchema, type WorkerManifest } from "../src";
+import { MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { claimedTask } from "../src/conversation-board/held-task";
 import type { WorkerInstallation } from "../src/workers/installation";
@@ -39,7 +40,7 @@ type Controls = {
 const doorInput = z.object({ message: z.string() });
 
 function stepperFlow(installation: WorkerInstallation, controls: Controls) {
-  const board = defineSessionBoard({ installation, flowKind: "stepper" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "stepper" });
   const ran = new Set<string>();
   const turn = handler({
     name: "stepper-turn",
@@ -104,8 +105,8 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
       ...board.actions
     },
     views: board.views,
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "stepper-task", turn: planned }) } }
+    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "stepper-task", turn: planned }) } }
   } as never);
 }
 

@@ -64,12 +64,12 @@ import { TASK_ID_STATE_KEY } from "../../../packages/workforce/src/workers/keys.
 import { createMockModelResolver, mockGenerator } from "@flow-state-dev/testing";
 import {
   defineAgentWorkerFlow,
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -202,22 +202,16 @@ const transports = new Map<string, AbortController>();
 const capturedOnce = new Set<string>();
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
     // The desk: a person's conversation. Its turn is never woken (fixed policy).
     const deskTurn = handler({ name: "bg-desk-turn", inputSchema: doorInput, outputSchema: z.unknown(), execute: (input) => `noted: ${input.message}` });
 
     /** The running row this request holds, read the way the gate wrote it. */
     const heldRow = async (ctx: BlockContext): Promise<Task | undefined> => {
-      const above = await filingConversationBoard(ctx);
+      const above = await filingTaskBoard(ctx);
       const claim = currentWorkerClaim(ctx);
       return above?.tasks
         .list({ status: ["queued", "running", "waiting"] })
@@ -292,12 +286,12 @@ function buildHost(filename: string) {
       });
       const priorOutput = row?.output;
       if (message.includes("[checkpoint]") && row !== undefined) {
-        const above = await filingConversationBoard(ctx);
+        const above = await filingTaskBoard(ctx);
         await above!.tasks.reportProgress!(row.id, { output: `checkpoint ${base.requestId}` }, { claim: currentWorkerClaim(ctx)! });
       }
       const split = /\[split:(\d+):(\d+)\]/.exec(message);
       if (split !== null) {
-        const ref = await doerBoard.board.resolver(ctx as never);
+        const ref = await taskBoard.tasks(ctx as never);
         for (let i = 0; i < Number(split[1]); i += 1) {
           await ref!.createTask({ goal: `piece ${i} of ${row?.id} ${RUN_STAMP} [slow:${split[2]}]`, assignee: "eng.helper" });
         }
@@ -329,7 +323,7 @@ function buildHost(filename: string) {
         if (message.startsWith("Message ")) {
           // A message is conversation in the task's session: it may run after the task settled.
           const taskId = (ctx.session.state as Record<string, unknown> | undefined)?.[TASK_ID_STATE_KEY];
-          const task = typeof taskId === "string" ? (await filingConversationBoard(ctx))?.tasks.get(taskId) : undefined;
+          const task = typeof taskId === "string" ? (await filingTaskBoard(ctx))?.tasks.get(taskId) : undefined;
           plans.set(base.requestId, { after: message.includes("[msg-bg]") });
           return answered("message", { ...base, ...(task !== undefined ? { taskId: task.id, attempt: task.attempts } : {}) }, `the message's answer ${base.requestId}`, {
             claimed: currentWorkerClaim(ctx) !== undefined,
@@ -424,31 +418,28 @@ function buildHost(filename: string) {
         step(name, () => true)
       );
 
-    const deskFlow = defineFlow({
+    const deskFlow = () => ({
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
-      resources: { ...installation.resources, ...deskBoard.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message }, ...deskBoard.actions },
-      internal: { actions: deskBoard.entries(deskTurn, () => "fixed") },
-      task: { actions: { work: workerTaskEntry({ name: "bg-desk-task", turn: deskTurn }) } }
-    } as never);
-    const doerFlow = defineFlow({
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: deskTurn,
+      onTaskReceived: workerTaskEntry({ name: "bg-desk-task", turn: deskTurn })
+    });
+    const doerFlow = () => ({
       kind: "doer",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(doerBoard.sessionStateShape), serverOwned: [...doerBoard.serverOwned] },
-      resources: { ...installation.resources, ...doerBoard.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: doerWork, userMessage: (i: { message: string }) => i.message }, ...doerBoard.actions },
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: doerWork, userMessage: (i: { message: string }) => i.message } },
       // A piece's notice wakes the doer's turn (judgment).
-      internal: { actions: doerBoard.entries(doerWork, () => "judgment") },
-      task: {
-        actions: {
-          work: { ...workerTaskEntry({ name: "bg-doer-task", turn: doerWork }), durable: true }
-        }
-      },
+      onMessageReceived: doerWork,
+      onTaskSettled: doerWork,
+      onTaskReceived: { ...workerTaskEntry({ name: "bg-doer-task", turn: doerWork }), durable: true },
       // Two fills on one point: a step the first starts, and a step the second starts.
       request: { hooks: { requestFinished: [throwingHook("bg-on-finished", "finish"), throwingHook("bg-on-completed", "completed")] } }
-    } as never);
+    });
     // The memo worker's capture: fails its first run in each task session, as a capture that times out once does.
     const memoryCapture = handler({
       name: "memory-capture",
@@ -463,16 +454,17 @@ function buildHost(filename: string) {
         if (first) throw new Error("memory-capture timed out");
       }
     });
-    return (built = { desk: deskFlow, doer: doerFlow, agent: defineAgentWorkerFlow({ installation, hooks: { answerCompleted: [memoryCapture] } }) });
+    if (kind === "agent") return defineAgentWorkerFlow({ installation, hooks: { answerCompleted: [memoryCapture] } });
+    return kind === "desk" ? deskFlow() : doerFlow();
   };
 
   const state = createFlowState({
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] }),
-        agent: workerFlow((installation) => flowsOn(installation).agent)
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard)),
+        agent: workerFlow((installation, taskBoard) => flowsOn("agent", installation, taskBoard))
       }
     },
     stores: { default: { primary: sqliteStores({ filename }) } },

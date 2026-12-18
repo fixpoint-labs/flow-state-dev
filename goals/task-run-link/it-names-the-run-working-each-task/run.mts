@@ -50,7 +50,6 @@ import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import type { Task, TaskRunLink } from "@flow-state-dev/orchestration/tasks";
 import {
   TASK_ID_STATE_KEY,
-  defineSessionBoard,
   workerConfigSchema,
   workerFlow,
   workerMessagesResources,
@@ -201,24 +200,20 @@ await runGoal(async (failures) => {
   // hires it from the tree and hands it to each flow's builder.
   const doorInput = z.object({ message: z.string() });
 
-  // The filer's flow carries the session board: its delegates give it the
-  // task tools and actions, and its board hands each task to the delegate's
-  // own flow.
+  // The filer's flow gets its task board from `workerFlow`: its delegates give
+  // it the task tools and actions, and its board hands each task to the
+  // delegate's own flow.
   const filerTurn = handler({ name: "run-link-goal-filer-turn", inputSchema: doorInput, execute: async () => "Noted." });
-  const filerFlow = (installation: WorkerInstallation) => {
-    const board = defineSessionBoard({ installation, flowKind: filerKind });
-    return defineFlow({
-      kind: filerKind,
-      configSchema: workerConfigSchema(),
-      session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-      resources: { ...installation.resources, ...board.resources },
-      actions: {
-        respond: { inputSchema: doorInput.strict(), block: filerTurn, userMessage: (input: { message: string }) => input.message },
-        ...board.actions
-      },
-      internal: { actions: board.entries(filerTurn, () => "fixed") }
-    } as never);
-  };
+  const filerFlow = (installation: WorkerInstallation) => ({
+    kind: filerKind,
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources },
+    actions: {
+      respond: { inputSchema: doorInput.strict(), block: filerTurn, userMessage: (input: { message: string }) => input.message }
+    },
+    onMessageReceived: filerTurn
+  });
 
   // Each delegate's flow takes tasks through Workforce's task entry.
   const takerFlow = (installation: WorkerInstallation, kind: string) => {
@@ -230,14 +225,14 @@ await runGoal(async (failures) => {
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: turn, userMessage: (input: { message: string }) => input.message } },
       internal: { actions: hearsMessages(installation, kind) },
-      task: { actions: { work: workerTaskEntry({ name: `run-link-goal-${kind}-task`, turn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: `run-link-goal-${kind}-task`, turn }) } }
     } as never);
   };
   const state = createFlowState({
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        [filerKind]: workerFlow(filerFlow, { roles: ["manager"] }),
+        [filerKind]: workerFlow(filerFlow),
         ...Object.fromEntries(kinds.map((kind) => [kind, workerFlow((installation) => takerFlow(installation, kind), { roles: ["contributor"] })]))
       }
     },

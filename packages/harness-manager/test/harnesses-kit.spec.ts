@@ -145,7 +145,7 @@ describe("the harness kit", () => {
       () => "started",
       (error: Error) => error.message,
     );
-    expect(refused).toMatch(/task entry "work".*sessionStateSchema/);
+    expect(refused).toMatch(/task entry "onTaskReceived".*sessionStateSchema/);
   });
 
   it("refuses a worker that names a harness nobody filled", async () => {

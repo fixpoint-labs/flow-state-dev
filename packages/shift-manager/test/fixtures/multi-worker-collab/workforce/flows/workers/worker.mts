@@ -3,7 +3,7 @@
  * the flow every worker `WORKER.md` names in its `flow:` line. Both workers
  * are hired onto it, one registered copy.
  *
- * A worker takes tasks through its `work` entry, built by Workforce's
+ * A worker takes tasks through its `onTaskReceived` entry, built by Workforce's
  * `workerTaskEntry`: that is what makes it a delegate that takes a task, and
  * what gives the planner, whose `delegates:` names both workers, its task
  * actions. A row the planner files runs here in a task session of its own,
@@ -43,20 +43,15 @@
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { askMidway } from "@flow-state-dev/orchestration/task-board";
-import {
-  getOrCreateTaskCollection,
-  resolveResourceCollection,
-  type TaskCollectionRef,
-} from "@flow-state-dev/orchestration/tasks";
+import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import {
   FILING_SESSION_STATE_KEY,
   TASK_ID_STATE_KEY,
-  defineSessionBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerTaskEntry,
   type WorkerInstallation,
   messageReceivedEntry,
-  sessionIdOfFiling,
   workerMessagesResources,
 } from "@flow-state-dev/workforce";
 import { appendFileSync } from "node:fs";
@@ -68,10 +63,7 @@ import { hearingDoor } from "../../../../run-lab/hearing-door.mts";
 export const WORKER_FLOW = "worker";
 
 /** The task entry a filed row is handed over through. */
-const WORK_ENTRY = "work";
-
-/** The conversation ledger's resource key, which the task actions are named for (`updateTask_tasks`). */
-const LEDGER_KEY = "tasks";
+const WORK_ENTRY = "onTaskReceived";
 
 /**
  * The worker-body perturbations, and only those. The routing controls
@@ -127,27 +119,13 @@ export interface WorkerFlowOptions {
  */
 export function defineWorkerFlow(options: WorkerFlowOptions) {
   const { installation, outbox, control } = options;
-  // Only for the conversation ledger's declaration: a worker here files
-  // nothing (no `delegates:`), so the flow carries none of the factory's actions.
-  const { resources: ledgerResources } = defineSessionBoard({ installation, flowKind: WORKER_FLOW });
-
-  /** The board of the conversation this task session was opened for, reached by naming its session. */
+  /** The board of the conversation this task session was opened for: `workerTaskEntry` declares it. */
   const ledgerOf = async (ctx: BlockContext): Promise<TaskCollectionRef> => {
-    const filing = (ctx.session.state as Record<string, unknown>)[FILING_SESSION_STATE_KEY];
-    if (typeof filing !== "string") {
-      throw new Error(`this session was not opened by a conversation's board (filing: ${String(filing)})`);
+    const filing = await filingTaskBoard(ctx);
+    if (filing === undefined) {
+      throw new Error(`this session was not opened by a conversation's board (filing: ${String((ctx.session.state as Record<string, unknown>)[FILING_SESSION_STATE_KEY])})`);
     }
-    const session = sessionIdOfFiling(filing);
-    const collection = resolveResourceCollection({ resources: ctx.resources.at({ session }) as BlockContext["resources"] }, LEDGER_KEY);
-    if (collection === undefined) throw new Error("this flow doesn't declare the conversation's board");
-    return getOrCreateTaskCollection({
-      ctx,
-      backing: "resource",
-      collectionId: LEDGER_KEY,
-      collection,
-      session,
-      immutableAssignee: true,
-    });
+    return filing.tasks;
   };
 
   /**
@@ -158,7 +136,7 @@ export function defineWorkerFlow(options: WorkerFlowOptions) {
     name: "worker-turn",
     inputSchema: z.object({ message: z.string() }),
     outputSchema: z.string(),
-    resources: { ...installation.resources, ...ledgerResources },
+    resources: { ...installation.resources },
     execute: async (_input: { message: string }, ctx: BlockContext): Promise<string> => {
       const state = ctx.session.state as Record<string, unknown>;
       const taskId = String(state[TASK_ID_STATE_KEY] ?? "");

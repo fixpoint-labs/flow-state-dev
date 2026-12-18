@@ -40,7 +40,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inMemoryStores } from "@flow-state-dev/engine";
-import { runBoardSegment } from "@flow-state-dev/harness-manager";
+import { runTaskBoardSegment } from "@flow-state-dev/harness-manager";
 import { checkoutPathFor } from "@flow-state-dev/harness-manager/checkout";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { installWorkers, loadFixture, readTree, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
@@ -434,10 +434,10 @@ await runGoal(async (failures) => {
       const entriesOf = (seatId: string): string[] =>
         Object.keys((lab.workers[seatId] as { task?: { actions?: object } } | undefined)?.task?.actions ?? {});
       const emEntries = entriesOf(fixture.coordinatorSeat);
-      if (!sameSet(emEntries, ["work"])) {
+      if (!sameSet(emEntries, ["onTaskReceived"])) {
         note(
           `${fixture.coordinatorSeat} declares task entries ${JSON.stringify(emEntries)}, wanted only ` +
-            `work — the coordinator seat must have no route to a harness at all`,
+            `onTaskReceived — the coordinator seat must have no route to a harness at all`,
         );
       }
       if (entriesOf(fixture.assignedSeat).length === 0) {
@@ -528,7 +528,7 @@ await runGoal(async (failures) => {
       const row = await lab.featureRow(fixture.row.issue);
       // The board the row sits on: the EM's own session's, under its partition.
       const rowKey = Object.keys(await lab.rows()).find((key) => key.endsWith(`/${row?.id}`));
-      const epic = runBoardSegment("tasks", decodeURIComponent(rowKey?.split("/")[1] ?? ""));
+      const epic = runTaskBoardSegment("tasks", decodeURIComponent(rowKey?.split("/")[1] ?? ""));
       // The FIRST run, deliberately: BR-10 and BR-11 are claims about what the
       // manager hands a run, and they are equally true of a retry. How many
       // runs one row gets is BR-9's claim, and it is graded there.
