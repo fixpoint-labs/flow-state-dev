@@ -181,7 +181,7 @@ import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration
 import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
 import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
-import { taskTitle } from "@flow-state-dev/orchestration/tasks";
+import { MAX_TASK_PAGE, taskTitle } from "@flow-state-dev/orchestration/tasks";
 import { onMessageBoard } from "../messages/message-board";
 
 /**
@@ -1639,10 +1639,16 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     };
   };
 
-  /** Whether `ref` holds a step the session's worker filed for itself. */
-  const holdsOwnSteps = (ctx: BlockContext, ref: TaskCollectionRef): boolean => {
+  /**
+   * Whether `ref` holds a step the session's worker filed for itself. A durable board's `list()`
+   * holds only the tasks in play, so finished steps are looked for on the newest page of its history.
+   */
+  const holdsOwnSteps = async (ctx: BlockContext, ref: TaskCollectionRef): Promise<boolean> => {
     const self = stepper(ctx);
-    return self !== undefined && ref.list().some((row) => row.assignee === self);
+    if (self === undefined) return false;
+    if (ref.list().some((task) => task.assignee === self)) return true;
+    const finished = await ref.listPage?.({ assignee: self }, { limit: MAX_TASK_PAGE });
+    return (finished?.tasks.length ?? 0) > 0;
   };
 
   // FIX-2076.
@@ -1668,7 +1674,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     // A turn of a worker that works steps files them whatever its delegates.
     // Its steps stay reachable from its app: reaching a row isn't filing one,
     // and a filing still names no assignee on the session's empty roster.
-    if (!(await (routesSelf ? turnFiles(ctx) : files(ctx))) && !holdsOwnSteps(ctx, ref)) return undefined;
+    if (!(await (routesSelf ? turnFiles(ctx) : files(ctx))) && !(await holdsOwnSteps(ctx, ref))) return undefined;
     return guarded(ctx, ref, filing, routesSelf);
   };
 
