@@ -45,11 +45,6 @@ import {
 export const PLUGINS_MIXIN = "plugins";
 /** Plugin Builder's worker id: the built-in worker Plugin Manager files each build to, as a task. */
 export const PLUGIN_BUILDER_WORKER = "teammates.plugin-builder";
-/**
- * The mixin's presets, as a worker file picks one: `manage` for Plugin Manager (read, offer the
- * cards), `build` for Plugin Builder (read, start, write and delete a draft's files).
- */
-const PLUGINS_PRESETS = { manage: "manage", build: "build" } as const;
 /** The worker flow Plugin Manager and Plugin Builder run on, as their files name it: `flow: plugins`. */
 export const PLUGINS_FLOW = "plugins";
 
@@ -203,9 +198,9 @@ export function pluginsMixin(options: PluginsOptions) {
     name: PLUGINS_MIXIN,
     presets: {
       // Plugin Manager: it reads, plans and offers the cards; the build is a task for Plugin Builder.
-      [PLUGINS_PRESETS.manage]: { tools: [...reading, offerDraftTool, offerChangeTool] },
+      manage: { tools: [...reading, offerDraftTool, offerChangeTool] },
       // Plugin Builder: it writes the draft in that task's session, and offers no card.
-      [PLUGINS_PRESETS.build]: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool] },
+      build: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool] },
     },
   });
 }
