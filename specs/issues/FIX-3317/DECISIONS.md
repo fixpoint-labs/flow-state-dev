@@ -100,6 +100,7 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 | F6 | F5's change made the chief of staff file a lookup before asking the user their own facts (the development pool, two of sixteen) | FIX-3299 (its prompt) | **Fixed:** F5's rule is for a teammate's facts; what is the user's own is an ask with no task first. Re-proved on the development pool and a fresh sealed pool |
 | F7 | FIX-3300's check failed once in two runs: writer asked the user two questions, the tone and which product the tagline is for, where the check wants exactly one | FIX-3300 (its check) | **Closed:** not a product defect. The check's notes name no product, so the second question is the user's to answer, the behaviour the epic wants. The second run passed. The check's input, not this PR, is where a fix belongs, and the child owns it |
 | F8 | One request in sixteen misses *one task on the right teammate*, and the miss moves: on `closure-3` the chief of staff rewrote a one-line copy request itself; on the development pool, one run in two filed a second writer task to verify the first. No ask to the user and no tell carried work in any of the 48 requests on the final commit | FIX-3299 (its prompt and its check's bar) | **Open: the owner's call** (below). Another prompt change spends another pool, and F5 to F6 showed a fix can move the miss rather than remove it |
+| F9 | Leg e's second step (`askUser` on a task) passes about three runs in five on the goals' default model: 14 of 23 (two of the misses with a trial prompt fix, since reverted). The misses are the model's: it replies "Done" on the turn the answer starts (the fixture's prompt says "if your message says neither, reply Done", and the resume message names neither), or writes the question in its reply instead of calling `askUser`. In every miss the product side held: the answer reached the task's row and started its next turn. One earlier miss was the check reading the task before that turn ended; it now waits for the task to end | the closure's own fixture (FIX-3303's goal) | **Open: the owner's call** (below), with F8. Fixing the fixture's prompt is the obvious fix, and the one this issue's rule forbids ("the fixture is not edited to pass") |
 
 ## Considered and dropped
 
@@ -124,6 +125,7 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 
 - **Drafted (2026-12-17)** with the spec set, as the QA plan, reviewed while the children build.
 
-**Open: F8.** Whether leg a's verdict needs every request on its one right task, or holds on no
-ask and no tell in every request with the routing at fifteen of sixteen. Put to the owner in the
-closure PR; the verdict is not a pass until it is answered.
+**Open: F8 and F9, one question.** What a real-model step must reach to count as a pass: every
+run, or a stated rate with no ask to the user for a teammate's work and no tell carrying work in
+any. And whether leg e's fixture prompt may be fixed now that its first run has shown the
+conflict. Put to the owner in the closure PR; the verdict is not a pass until it is answered.
