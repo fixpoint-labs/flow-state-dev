@@ -80,7 +80,6 @@ describe("V4 · every control is read through the gate, and only in this app (BR
 
   /** Each control, off and on: what it hands back outside test mode, and in it. */
   const catalog = {};
-  const agentFlow = { kind: "agent", task: { actions: { onTaskReceived: {} } } };
   /** The coordinator's file in the folder the app would serve, and whether `line` is in it. */
   const servedSays = async (line: string) => {
     const { workforceFolderUnderControl } = await import("@/lib/coordinator-control");
@@ -96,7 +95,16 @@ describe("V4 · every control is read through the gate, and only in this app (BR
     ["no-landing", async () => ({ swapped: (await import("@/lib/landing-control")).landingControl(catalog) !== undefined })],
     ["no-route", () => servedSays("routing: everyone")],
     ["answers-go-on", () => servedSays("rounds: 1")],
-    ["no-delivery", async () => ({ swapped: (await import("@/lib/coordinator-control")).agentFlowUnderControl(() => agentFlow) !== undefined })],
+    [
+      "no-delivery",
+      async () => {
+        const { workforceFolderUnderControl } = await import("@/lib/coordinator-control");
+        const served = workforceFolderUnderControl(fileURLToPath(new URL("../workforce", import.meta.url)));
+        // The copy's coordinator lists no delegate and no fallback.
+        const front = readFileSync(join(served, "teams/support/workers/help/WORKER.md"), "utf8").split("\n---\n")[0]!;
+        return { swapped: !/^(delegates|fallback):/m.test(front) };
+      },
+    ],
     [
       "gate-open",
       async () => {

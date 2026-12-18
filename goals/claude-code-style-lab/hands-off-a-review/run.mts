@@ -33,7 +33,7 @@ const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 const THREAD = "desk.thread";
 const WORKERS = join(LAB, "workforce", "teams", "desk", "workers");
-const OPEN = new Set(["pending", "in_progress", "held"]);
+const OPEN = new Set(["queued", "running", "waiting"]);
 /** A run this many words long, written again, counts as repeated. */
 const RUN_WORDS = 8;
 /**
@@ -164,7 +164,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
         if (!filed.some((f) => f.id === task.id) || resolved.has(task.id)) continue;
         if (!OPEN.has(task.status)) {
           resolved.add(task.id);
-          if (task.status !== "completed") failures.push(`3: "${task.title ?? task.goal}" ended ${task.status}: ${task.statusNote ?? ""}`);
+          if (task.status !== "done") failures.push(`3: "${task.title ?? task.goal}" ended ${task.status}: ${task.statusNote ?? ""}`);
           continue;
         }
         const question = (task.holds ?? []).find((h: any) => h.ask?.kind === "question");

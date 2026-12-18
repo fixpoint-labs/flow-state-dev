@@ -331,7 +331,7 @@ const startsWith = (whole: string[], prefix: string[]) => prefix.every((id, i) =
 async function reach(page: Page, origin: string, row: Row) {
   await page.goto(`${origin}/tasks`);
   await page.getByTestId("shell").waitFor({ timeout: 20_000 });
-  if (row.status === "completed" || row.status === "cancelled") {
+  if (row.status === "done" || row.status === "cancelled") {
     // Jump to opens on ⌘K, as the sidebar footer's tip says (Ctrl+K off a Mac).
     await page.keyboard.press("ControlOrMeta+K");
     await page.getByTestId("jump-dialog").waitFor({ timeout: 5_000 });
@@ -358,7 +358,7 @@ async function reached({ page, origin, api, fail }: Ctx, board: Board, row: Row)
     return true;
   } catch (error) {
     // A done row is reached from Jump to, an open one from Tasks: say what the path it took drew.
-    const done = row.status === "completed" || row.status === "cancelled";
+    const done = row.status === "done" || row.status === "cancelled";
     const drawnRows = await (done ? page.locator("[data-testid=jump-result]") : page.getByTestId("task-row"))
       .evaluateAll((els, attr) => els.map((e) => (attr === "" ? e.textContent : e.getAttribute(attr)) ?? ""), done ? "" : "data-task-id")
       .catch(() => [] as string[]);
@@ -569,9 +569,9 @@ async function press(page: Page, testId: string, fail: Ctx["fail"], leg: string)
 
 async function checkRelease({ page, api, fail, evidence }: Ctx, board: Board, row: Row): Promise<void> {
   if (!(await press(page, "task-action-release", fail, "release"))) return;
-  const now = await rowWhen(api, board, row.id, (r) => r.status !== "held", ACTED_MS);
+  const now = await rowWhen(api, board, row.id, (r) => r.status !== "waiting", ACTED_MS);
   // The board hands a released row on at once, so it may already be running.
-  if (now?.status !== "pending" && now?.status !== "in_progress") fail("release", `the row reads ${now?.status ?? "nowhere"} ${ACTED_MS} ms after Release${await refusal(page)}`);
+  if (now?.status !== "queued" && now?.status !== "running") fail("release", `the row reads ${now?.status ?? "nowhere"} ${ACTED_MS} ms after Release${await refusal(page)}`);
   else evidence.push(`released: the row reads ${now.status}`);
 }
 
@@ -653,12 +653,12 @@ await runGoal(async (failures) => {
     const plain = (rs: Row[]) => rs.filter((r) => actionKind(r) === undefined);
     const action = (rs: Row[], kind: keyof typeof ACTION_ROWS) => rs.find((r) => actionKind(r) === kind);
     const settled = (rs: Row[]) =>
-      plain(rs).filter((r) => r.status === "in_progress" && r.run !== null).length >= 2 &&
-      plain(rs).filter((r) => r.status === "completed").length >= 2 &&
-      action(rs, "held")?.status === "held" &&
-      action(rs, "cancellable")?.status === "in_progress" &&
+      plain(rs).filter((r) => r.status === "running" && r.run !== null).length >= 2 &&
+      plain(rs).filter((r) => r.status === "done").length >= 2 &&
+      action(rs, "held")?.status === "waiting" &&
+      action(rs, "cancellable")?.status === "running" &&
       action(rs, "cancellable")?.run != null &&
-      action(rs, "failing")?.status === "errored";
+      action(rs, "failing")?.status === "failed";
     for (let waited = 0; waited < 30_000 && !settled(rows); waited += 250) {
       rows = await api.rows(board);
       if (!settled(rows)) await sleep(250);
@@ -670,12 +670,12 @@ await runGoal(async (failures) => {
     }
     const owners = new Map<string, string>();
     for (const row of rows) if (row.run !== null) owners.set(row.id, await api.ownerOf(row.run.sessionId));
-    const running = plain(rows).filter((r) => r.status === "in_progress" && r.run !== null);
+    const running = plain(rows).filter((r) => r.status === "running" && r.run !== null);
     // A run's owner is the flow its session is on: the shared flow, or a worker's flow of its own.
     const onShared = running.find((r) => owners.get(r.id) === tree.sharedFlow);
     const ownFlow = running.find((r) => owners.get(r.id) !== tree.sharedFlow);
-    const finished = plain(rows).find((r) => r.status === "completed" && r.run !== null);
-    const unclaimed = plain(rows).find((r) => r.run === null && r.status !== "in_progress");
+    const finished = plain(rows).find((r) => r.status === "done" && r.run !== null);
+    const unclaimed = plain(rows).find((r) => r.run === null && r.status !== "running");
     const toRelease = action(rows, "held")!;
     const toCancel = action(rows, "cancellable")!;
     const failed = action(rows, "failing")!;

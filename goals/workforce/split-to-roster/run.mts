@@ -348,7 +348,7 @@ await runGoal(async (failures) => {
       let during: {
         ended?: "finished" | "parked";
         status?: string;
-        keptOpenBy?: unknown;
+        waitsOn?: string[];
         lease?: unknown;
         running?: number;
         at?: number;
@@ -373,7 +373,7 @@ await runGoal(async (failures) => {
                 ? "parked"
                 : undefined;
           if (ended === undefined) {
-            if (["completed", "errored", "cancelled"].includes(piece.status)) {
+            if (["done", "failed", "cancelled"].includes(piece.status)) {
               during = { bEndedFirst: true, at: Date.now() };
               break;
             }
@@ -381,7 +381,7 @@ await runGoal(async (failures) => {
           }
           const inSession = (await store.requests(own!)).filter((r) => r.status === "in_progress");
           const now = (await store.rows()).find((r) => r.id === taskId);
-          const stillWorking = !["completed", "errored", "cancelled"].includes((await store.rows()).find((r) => r.id === piece.id)?.status ?? "");
+          const stillWorking = !["done", "failed", "cancelled"].includes((await store.rows()).find((r) => r.id === piece.id)?.status ?? "");
           if (!stillWorking) {
             during = { bEndedFirst: true, busy, at: Date.now() };
             break;
@@ -390,10 +390,10 @@ await runGoal(async (failures) => {
             busy = inSession.map((r) => `${r.actionName}:${r.id}`);
             continue;
           }
-          during = { ended, status: now?.status, keptOpenBy: (now as { keptOpenBy?: unknown } | undefined)?.keptOpenBy, lease: now?.leaseUntil, running: 0, at: Date.now() };
+          during = { ended, status: now?.status, waitsOn: ((now as { holds?: Array<{ source: { kind: string }; ask: { kind: string } }> } | undefined)?.holds ?? []).map((h) => `${h.source.kind}:${h.ask.kind}`), lease: now?.leaseUntil, running: 0, at: Date.now() };
           break;
         }
-        if (top !== undefined && ["completed", "errored", "cancelled"].includes(top.status)) break;
+        if (top !== undefined && ["done", "failed", "cancelled"].includes(top.status)) break;
       }
       await quiet(host);
       const rows = await store.rows();
@@ -414,13 +414,13 @@ await runGoal(async (failures) => {
             : `1:waiting-while-b-works — wanted nothing running in A's task session while ${B} still worked; A's turn ended, but ${show(during.busy)} still ran there until ${B}'s piece ended`
         );
       } else if (
-        during.status !== "in_progress" ||
-        during.keptOpenBy !== (during.ended === "parked" ? "wait" : "filed") ||
+        during.status !== "waiting" ||
+        !(during.waitsOn ?? []).some((w) => (during.ended === "parked" ? w === "board:suspended" || w.startsWith("suspension:") : w === "board:children")) ||
         during.lease != null ||
         during.running !== 0
       ) {
         failures.push(
-          `1:waiting-while-b-works — wanted A's task running, waiting on its piece (\`filed\` for a finished turn, \`wait\` for one parked on the piece) with no lease, and no request running in its session once A's turn ended while ${B} worked; read ${show(during)}`
+          `1:waiting-while-b-works — wanted A's task running, waiting on its piece (its children for a finished turn, its stopped request for one parked on the piece) with no lease, and no request running in its session once A's turn ended while ${B} worked; read ${show(during)}`
         );
       }
       const answer = answerText(top?.output);
@@ -476,7 +476,7 @@ await runGoal(async (failures) => {
           const rows = await store.rows();
           const piece = rows.find((r) => r.assignee === B && pieceOf(r) === taskId);
           const top = rows.find((r) => r.id === taskId);
-          if (piece?.status === "done" || (top !== undefined && ["done", "errored", "cancelled"].includes(top.status))) {
+          if (piece?.status === "done" || (top !== undefined && ["done", "failed", "cancelled"].includes(top.status))) {
             const own = sessionOf(top);
             const notices = own === undefined ? undefined : (await store.requests(own)).filter((r) => r.actionName === "onTaskSettled");
             const noticesEnded = notices === undefined ? -1 : notices.filter((r) => r.status !== "pending" && r.status !== "in_progress").length;

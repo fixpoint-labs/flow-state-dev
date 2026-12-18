@@ -19,7 +19,7 @@ import { TasksPanel } from "../src/components/TasksPanel";
 const VIEW_POLL_MS = 3_000;
 import { toWorker } from "../src/lib/workers";
 
-type StoredTask = { id: string; goal: string; title?: string; status: string; assignee?: string; attempts: number };
+type StoredTask = { id: string; goal: string; title?: string; status: string; assignee?: string; attempts: number; holds?: unknown[] };
 let rows: StoredTask[] = [];
 let refusal: string | null = null;
 const calls: string[] = [];
@@ -123,6 +123,19 @@ describe("the tasks panel (S11)", () => {
     ]);
     expect(shown()[0]!.text).toContain("licenses");
     expect(shown()[1]!.text).toContain("unassigned");
+  });
+
+  // A task held for its filer's release hasn't started: its square is QUEUED's, as on the Tasks board.
+  it("draws a task held for release as queued, and one waiting on anything else as running", async () => {
+    const hold = (asks: string) => ({ id: `board:${asks}`, actor: "system", openedAt: 1, source: { kind: "board" }, ask: { kind: asks, prompt: asks } });
+    rows = [
+      { id: "held", goal: "Wait for the go-ahead", status: "waiting", attempts: 0, holds: [hold("release")] },
+      { id: "parked", goal: "Wait on its pieces", status: "waiting", attempts: 1, holds: [hold("children")] },
+    ];
+    render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
+    await settle();
+    const squares = screen.queryAllByTestId("shift-coordinator-task").map((li) => li.querySelector("[data-state-square]")?.getAttribute("data-state-square"));
+    expect(squares).toEqual(["queued", "run"]);
   });
 
   it("says so when the conversation has filed nothing", async () => {

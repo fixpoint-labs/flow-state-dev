@@ -172,13 +172,23 @@ export async function scriptedLegs(o: { origin: string; store: string; shipped: 
 
   // c: a routing coordinator whose one delegate takes no task, and a worker
   // with no delegates: each turn says which tools it was handed and tries to
-  // file; the app tries to file on each conversation.
+  // file; the app tries to file on each conversation. A standard worker listing
+  // only delegates that take no task is refused when the tree registers, so the
+  // router is Alice's own, hired after it.
   if (o.legs.has("c"))
     await leg("c", async () => {
       const w = word();
       const c: Record<string, any> = { word: w };
+      const router = `router-${randomBytes(3).toString("hex")}`;
+      const hired = await alice.hire({
+        id: router,
+        flow: "coordinator",
+        description: "Hands each post on to its delegate.",
+        settings: { model: "scripted/judgment", routing: "judgment", delegates: ["desk.poster"] },
+      });
+      if (hired.output?.id !== router) throw new Error(`Alice's hire of a coordinator whose one delegate takes no task was refused: ${hired.error ?? hired.status}`);
       for (const [label, flowKind, worker] of [
-        ["router", "coordinator", "desk.router"],
+        ["router", "coordinator", router],
         ["solo", "agent", "crew.solo"],
       ] as const) {
         const conv = await alice.conversation(flowKind, worker);
