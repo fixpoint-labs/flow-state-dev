@@ -84,6 +84,8 @@ export type TaskWriteDeclineReason =
   | "started"
   /** The stored status is not one the board knows; the row is left as stored. */
   | "unknown-status"
+  /** A completion of a task with a task under it still open: a parent ends after its children. */
+  | "children-open"
   /** A `refuseUntakenSteers` completion on a task holding a steer no request of its attempt took. */
   | "untaken-steers"
   /** A steer past `MAX_STEERS`. Each open question reserves its answer's place under the cap. */

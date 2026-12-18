@@ -72,10 +72,12 @@ export const taskSchema = z.object({
   followUpOf: z.string().optional(),
 
   /**
-   * The task whose request filed this one. Server-written at filing from the filer's own claim or
-   * session, never input. Absent for a turn, screen or schedule.
+   * The task this one is under: the task whose turn filed it, or a task on the same board the
+   * filing named. Written once at filing, never changed; the filer's own claim or session is the
+   * default, never a model's guess. Absent for a task filed by a turn, screen or schedule with no
+   * task. A task's tree is read through it (`listTasks({ under })`), and a parent ends after it.
    */
-  filedByTask: z.string().optional(),
+  parent: z.string().optional(),
 
   /**
    * Where the task runs (filing setting): `"new"` session (default) or the delegate's `"ongoing"`

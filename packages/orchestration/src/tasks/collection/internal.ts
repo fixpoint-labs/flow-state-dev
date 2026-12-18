@@ -97,7 +97,7 @@ export function buildInitialTask<TInput, TOutput>(
     // A filing can't forge, clear or settle a notice.
     metadata: withoutNoticeMarkers(init.metadata),
     ...(init.followUpOf !== undefined ? { followUpOf: init.followUpOf } : {}),
-    ...(init.filedByTask !== undefined ? { filedByTask: init.filedByTask } : {}),
+    ...(init.parent !== undefined ? { parent: init.parent } : {}),
     ...(init.session !== undefined ? { session: init.session } : {}),
     ...(init.resultTo !== undefined ? { resultTo: init.resultTo } : {}),
     ...(init.target !== undefined ? { target: init.target } : {}),
