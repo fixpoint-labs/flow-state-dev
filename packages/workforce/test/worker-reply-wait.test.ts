@@ -260,7 +260,7 @@ describe("askSession", { timeout: 40_000 }, () => {
     expect(outputs.at(-1)).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), answer: "The codename is Bluebird." });
   });
 
-  it("is offered on a long session's turn and not on the answering turn, which also files nothing", async () => {
+  it("is offered on a long session's turn and not on the answering turn, which also files and tells nothing", async () => {
     const seen: Array<{ block: string | undefined; names: string[] }> = [];
     const { model, tools } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?" }] });
     const { h, otto } = await boot(model, { observeTools: (block, names) => seen.push({ block, names }) });
@@ -268,14 +268,15 @@ describe("askSession", { timeout: 40_000 }, () => {
     expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
     await h.settled();
     expect(tools[0]).toContain("askSession");
-    // lead's one model turn ran on the board, answering: no askSession, no task tool, no askUser.
+    // lead's one model turn ran on the board, answering: no askSession, no task tool, no askUser, and no
+    // tell, since its final text is the answer and a tell besides it would start another exchange.
     const answering = seen.filter((call) => call.block === "coordinator-judgment");
     expect(answering.length).toBeGreaterThan(0);
     for (const call of answering) {
       expect(call.names).not.toContain("askSession");
       expect(call.names).not.toContain("askUser");
       expect(call.names.filter((name) => /Task\b|^createTask|Delegate/.test(name))).toEqual([]);
-      expect(call.names).toContain("tell");
+      expect(call.names).not.toContain("tell");
     }
   });
 
