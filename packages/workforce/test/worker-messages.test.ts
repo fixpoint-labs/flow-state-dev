@@ -534,7 +534,7 @@ describe("a Lab's own limits", () => {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
       await h.post("alice", otto.id, "respond", { message: "Please start the ring" }, "agent");
       await h.settled();
-      expect((await logRows(h, "alice")).map((row) => row.hop).sort()).toEqual([1, 2]);
+      expect((await logRows(h, "alice")).map((message) => message.hop).sort()).toEqual([1, 2]);
     } finally {
       await h.dispose();
     }
@@ -1078,9 +1078,9 @@ describe("who can be messaged", () => {
       expect(outputs[3]).toMatch(/"sent":"msg_/);
       expect(outputs[4]).toMatch(/not_yourself/);
       // Only rota's message is a row, and it landed in rota's conversation as its own item.
-      const rows = await logRows(h, "alice");
-      expect(rows.map((row) => `${row.from}>${row.to}`)).toEqual(["otto>rota"]);
-      expect(await receivedIn(h, rows[0]!.toSession)).toEqual([expect.objectContaining({ from: "otto", text: "Hi rota." })]);
+      const logged = await logRows(h, "alice");
+      expect(logged.map((message) => `${message.from}>${message.to}`)).toEqual(["otto>rota"]);
+      expect(await receivedIn(h, logged[0]!.toSession)).toEqual([expect.objectContaining({ from: "otto", text: "Hi rota." })]);
       expect(await logRows(h, "bob")).toEqual([]);
       const bobs = await (await h.state.getRuntime()).stores.session.list({ userId: "bob" } as never);
       expect((bobs as Array<{ flowKind: string }>).filter((session) => session.flowKind === "agent")).toEqual([]);
@@ -1256,7 +1256,7 @@ describe("a busy recipient", () => {
       const otto = await agentSession(h, "alice", "otto");
       await h.post("alice", otto, "respond", { message: "Please ask the lead twice" }, "agent");
       for (let i = 0; i < 300 && (await logRows(h, "alice")).length < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
-      expect((await logRows(h, "alice")).map((row) => row.hop).sort()).toEqual([1, 2]);
+      expect((await logRows(h, "alice")).map((message) => message.hop).sort()).toEqual([1, 2]);
       release();
       await h.settled();
       const heard = await receivedIn(h, lead.id);
@@ -1301,15 +1301,15 @@ describe("delivery", () => {
       await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
       await h.settled();
       const lead = (await boardSession(h, "alice", "lead", "otto"))!;
-      const [row] = (await logRows(h, "alice")).filter((logged) => logged.from === "otto");
+      const [sent] = (await logRows(h, "alice")).filter((logged) => logged.from === "otto");
       const before = { lines: (await h.messages(lead.id)).length, turns: judgment.calls.length };
 
-      await deliverAgain(h, "coordinator", lead.id, row!.id);
+      await deliverAgain(h, "coordinator", lead.id, sent!.id);
       expect((await h.messages(lead.id)).length).toBe(before.lines);
       expect(judgment.calls.length).toBe(before.turns);
 
       const elsewhere = await h.conversation("alice", "pm");
-      await deliverAgain(h, "coordinator", elsewhere, row!.id);
+      await deliverAgain(h, "coordinator", elsewhere, sent!.id);
       expect(await h.messages(elsewhere)).toEqual([]);
     } finally {
       await h.dispose();
@@ -1327,8 +1327,8 @@ describe("delivery", () => {
       await h.settled();
       lost.restore();
       // Busy is not final (FIX-2240): the sending session's pass sends it again.
-      const [row] = await logRows(h, "alice");
-      expect(row).toMatchObject({ status: "unconfirmed", reason: expect.stringMatching(/^dispatch-rejected/) });
+      const [sent] = await logRows(h, "alice");
+      expect(sent).toMatchObject({ status: "unconfirmed", reason: expect.stringMatching(/^dispatch-rejected/) });
       const outputs = (await toolOutputs(h, otto)).map((output) => JSON.stringify(output));
       expect(outputs[0]).toMatch(/^\{"sent":"msg_\w+"\}$/);
     } finally {

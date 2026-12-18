@@ -97,11 +97,11 @@ export async function boardPostRefusal(ctx: BlockContext, boardId: string, sende
   return undefined;
 }
 
-/** Append `rowId` to the board's window, keeping its latest `window`. Fenced by the store's version, so two posts at once both land. */
-export async function postToBoard(ctx: BlockContext, boardId: string, rowId: string, window: number): Promise<void> {
+/** Append `messageId` to the board's window, keeping its latest `window`. Fenced by the store's version, so two posts at once both land. */
+export async function postToBoard(ctx: BlockContext, boardId: string, messageId: string, window: number): Promise<void> {
   const ref = await messageBoardsOf(ctx).getOptional(boardId);
   if (ref === undefined) return;
-  await ref.updateState((board) => (board.window.includes(rowId) ? board : { ...board, window: [...board.window, rowId].slice(-window) }));
+  await ref.updateState((board) => (board.window.includes(messageId) ? board : { ...board, window: [...board.window, messageId].slice(-window) }));
 }
 
 /**
@@ -126,10 +126,12 @@ export async function boardSessionAddress(ctx: BlockContext, worker: string, flo
  * everyone else's as `user`, named. A message that was refused or never
  * delivered is left out, and so is `heard`, which the turn reads as its input.
  */
-export function readBoardAs(self: string, rows: readonly WorkerMessageResourceState[], heard?: string): LLMMessage[] {
-  return rows
-    .filter((row) => row.id !== heard && row.status !== "refused" && row.status !== "undeliverable")
-    .map((row): LLMMessage => (row.from === self ? { role: "assistant", content: row.text } : { role: "user", content: `From ${row.from}: ${row.text}` }));
+export function readBoardAs(self: string, messages: readonly WorkerMessageResourceState[], heard?: string): LLMMessage[] {
+  return messages
+    .filter((message) => message.id !== heard && message.status !== "refused" && message.status !== "undeliverable")
+    .map((message): LLMMessage =>
+      message.from === self ? { role: "assistant", content: message.text } : { role: "user", content: `From ${message.from}: ${message.text}` }
+    );
 }
 
 /**
@@ -149,11 +151,11 @@ export async function messageBoardHistory(
   if (boardId === undefined || typeof self !== "string") return undefined;
   const board = (await messageBoardsOf(ctx).getOptional(boardId))?.state;
   if (board === undefined) return [];
-  const rows = await Promise.all(board.window.map(async (id) => (await log.getOptional(id))?.state));
+  const messages = await Promise.all(board.window.map(async (id) => (await log.getOptional(id))?.state));
   const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
   return readBoardAs(
     self,
-    rows.filter((row): row is WorkerMessageResourceState => row !== undefined),
+    messages.filter((message): message is WorkerMessageResourceState => message !== undefined),
     typeof heard === "string" ? heard : undefined
   );
 }

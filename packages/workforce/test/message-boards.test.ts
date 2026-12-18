@@ -2,7 +2,7 @@
  * Message boards (FIX-3318): two workers that tell each other things share
  * one board, `pair:<a>:<b>`. Each message is a row in the user's message log
  * carrying the board's id, and the board keeps its workers and a window of
- * its latest rows. Each worker hears on the board in a session of its own,
+ * its latest messages. Each worker hears on the board in a session of its own,
  * whose turn reads the window from its own side (its messages as
  * `assistant`, the other's as `user`, named), files nothing, asks no one and
  * keeps its flow's `tell`. Neither worker's long session gains the exchange,
@@ -50,7 +50,7 @@ function workers(): WorkerManifest[] {
 }
 
 /** Every message row in alice's log, oldest first. */
-async function logRows(h: BoardHost): Promise<WorkerMessageResourceState[]> {
+async function logMessages(h: BoardHost): Promise<WorkerMessageResourceState[]> {
   const runtime = await h.state.getRuntime();
   const entries = await runtime.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, WORKER_MESSAGES_PATTERN.replace("*", ""));
   return Object.values(entries)
@@ -76,7 +76,7 @@ async function receivedIn(h: BoardHost, sessionId: string): Promise<unknown[]> {
 const onBoard = (h: BoardHost, worker: string, other: string) => h.client("alice").findWorkerSession({ worker, messageBoardId: pairBoardId(worker, other) });
 
 describe("a pair's message board", () => {
-  it("holds both directions as rows under each sender, read from each side, and neither long session gains the exchange", async () => {
+  it("holds both directions as messages under each sender, read from each side, and neither long session gains the exchange", async () => {
     const agentAnswer = mockGenerator({
       script: [
         ...tellOnce("Tell helper-a the date", { to: "helper-a", text: "The launch moved to the 9th." }),
@@ -100,21 +100,21 @@ describe("a pair's message board", () => {
 
       const board = pairBoardId("otto", "helper-a");
       expect(board).toBe("pair:helper-a:otto");
-      const rows = await logRows(h);
-      expect(rows.map((row) => [row.from, row.text, row.messageBoardId])).toEqual([
+      const messages = await logMessages(h);
+      expect(messages.map((message) => [message.from, message.text, message.messageBoardId])).toEqual([
         ["otto", "The launch moved to the 9th.", board],
         ["helper-a", "Noted: the 9th.", board],
         ["helper-a", "The vendor is Acme Boxes.", board],
         ["otto", "The 9th, and Acme Boxes.", board]
       ]);
       // The board keeps its workers and the window, not the messages.
-      expect(await boardRecord(h, board)).toEqual({ id: board, members: ["helper-a", "otto"], window: rows.map((row) => row.id) });
+      expect(await boardRecord(h, board)).toEqual({ id: board, members: ["helper-a", "otto"], window: messages.map((message) => message.id) });
 
       // Each message landed in the recipient's own session on the board, never a long session.
       const ottoOn = (await onBoard(h, "otto", "helper-a"))!;
       const helperOn = (await onBoard(h, "helper-a", "otto"))!;
-      expect(rows[0]!.toSession).toBe(helperOn.id);
-      expect(rows[2]!.toSession).toBe(ottoOn.id);
+      expect(messages[0]!.toSession).toBe(helperOn.id);
+      expect(messages[2]!.toSession).toBe(ottoOn.id);
       expect(await receivedIn(h, ottoLong.id)).toEqual([]);
       expect(await receivedIn(h, helperLong.id)).toEqual([]);
       expect((await h.requestsOf(ottoLong.id)).map((request) => request.actionName)).toEqual(["respond"]);
@@ -189,9 +189,9 @@ describe("a pair's message board", () => {
         await h.post("alice", otto.id, "respond", { message: line }, "agent");
         await h.settled();
       }
-      const rows = await logRows(h);
-      expect(rows.map((row) => row.text)).toEqual(["One.", "Two.", "Three."]);
-      expect((await boardRecord(h, "pair:helper-a:otto"))!.window).toEqual([rows[1]!.id, rows[2]!.id]);
+      const messages = await logMessages(h);
+      expect(messages.map((message) => message.text)).toEqual(["One.", "Two.", "Three."]);
+      expect((await boardRecord(h, "pair:helper-a:otto"))!.window).toEqual([messages[1]!.id, messages[2]!.id]);
     } finally {
       await h.dispose();
     }
@@ -208,7 +208,7 @@ describe("who sent a message", () => {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
       await h.post("alice", otto.id, "respond", { message: "Sign it" }, "agent");
       await h.settled();
-      expect(await logRows(h)).toEqual([]);
+      expect(await logMessages(h)).toEqual([]);
       expect(await boardRecord(h, "pair:helper-a:helper-b")).toBeUndefined();
       const outputs = (await h.requestsOf(otto.id))
         .flatMap((request) => (request as unknown as { items?: any[] }).items ?? [])
@@ -234,12 +234,12 @@ describe("who sent a message", () => {
       await h.post("alice", otto.id, "respond", { message: "Tell helper-a hello" }, "agent");
       await h.settled();
       target.session = (await onBoard(h, "helper-a", "otto"))!.id;
-      const before = await logRows(h);
+      const before = await logMessages(h);
 
       const helperB = await alice.ensureWorkerSession({ worker: "helper-b" });
       await h.post("alice", helperB.id, "respond", { message: "Post on their board" }, "agent");
       await h.settled();
-      expect(await logRows(h)).toEqual(before);
+      expect(await logMessages(h)).toEqual(before);
       const outputs = (await h.requestsOf(helperB.id))
         .flatMap((request) => (request as unknown as { items?: any[] }).items ?? [])
         .filter((item) => item.type === "tool_output")
@@ -272,16 +272,16 @@ describe("who sent a message", () => {
 });
 
 describe("reading a board from one side", () => {
-  const row = (id: string, from: string, text: string, status: WorkerMessageResourceState["status"] = "delivered") =>
+  const entry = (id: string, from: string, text: string, status: WorkerMessageResourceState["status"] = "delivered") =>
     ({ id, from, text, status }) as WorkerMessageResourceState;
 
   it("reads its own messages as assistant and everyone else's as user, named, leaving out the heard one and any that never landed", () => {
-    const rows = [row("m1", "otto", "Hi."), row("m2", "helper-a", "Hello."), row("m3", "helper-b", "Refused.", "refused"), row("m4", "helper-a", "Now.")];
-    expect(readBoardAs("otto", rows, "m4")).toEqual([
+    const messages = [entry("m1", "otto", "Hi."), entry("m2", "helper-a", "Hello."), entry("m3", "helper-b", "Refused.", "refused"), entry("m4", "helper-a", "Now.")];
+    expect(readBoardAs("otto", messages, "m4")).toEqual([
       { role: "assistant", content: "Hi." },
       { role: "user", content: "From helper-a: Hello." }
     ]);
-    expect(readBoardAs("helper-a", rows)).toEqual([
+    expect(readBoardAs("helper-a", messages)).toEqual([
       { role: "user", content: "From otto: Hi." },
       { role: "assistant", content: "Hello." },
       { role: "assistant", content: "Now." }
