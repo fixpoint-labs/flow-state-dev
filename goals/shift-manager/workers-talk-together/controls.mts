@@ -11,7 +11,7 @@ import { CONTROLS as CHILD } from "../workers-message-each-other/controls.mts";
 export const SCENES = ["ac", "ed", "b", "sweep", "j1"] as const;
 export type Scene = (typeof SCENES)[number];
 
-export const CONTROL_NAMES = ["no-debt", "task-to-conversation", "no-question-message", "no-hop-cap"] as const;
+export const CONTROL_NAMES = ["no-debt", "task-to-conversation", "no-question-message", "no-loop-guards"] as const;
 export type ControlName = (typeof CONTROL_NAMES)[number];
 
 /** One control: the scenes it runs, the assertion that must fail, its patches and what it breaks. */
@@ -49,5 +49,19 @@ export const CONTROLS: Record<ControlName, Control> = {
     does: "Workforce's midway question fill tells no filer its task's question",
   },
   // FIX-2238's: an exchange of worker messages has no budget.
-  "no-hop-cap": { name: "no-hop-cap", scenes: ["ed"], assertion: "d:seventh-refused", patches: CHILD["no-hop-cap"].patches, does: CHILD["no-hop-cap"].does },
+  // Both loop guards go: with only the budget gone, the no-progress pause still stops the ring at 6.
+  "no-loop-guards": {
+    name: "no-loop-guards",
+    scenes: ["ed"],
+    assertion: "d:seventh-refused",
+    patches: [
+      ...CHILD["no-hop-cap"].patches,
+      {
+        module: "packages/workforce/src/messages/message-log.ts",
+        from: String.raw`return chain\.checks\.some\(\(check\) => check\.verdict === "no_progress"\);`,
+        to: "return false;"
+      }
+    ],
+    does: "an exchange of worker messages has no budget and is never paused for no progress (the per-request limit stays)"
+  },
 };
