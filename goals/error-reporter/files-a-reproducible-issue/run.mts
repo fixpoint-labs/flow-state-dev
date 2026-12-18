@@ -789,7 +789,7 @@ await runGoal(async (failures) => {
         const asked = await lab.tellShiftCoordinator(COORDINATOR_QUESTION);
         if (asked.failed) fail("R", `the Shift Coordinator's turn failed: ${asked.error}`);
         const coordinator = await turnSince(lab.shiftCoordinatorSession, askedAt);
-        const relayed = coordinator.calls.filter((c) => /sendMessage|createTask/.test(c.name) && c.input.includes(REPORTER));
+        const relayed = coordinator.calls.filter((c) => /tell|createTask/.test(c.name) && c.input.includes(REPORTER));
         say(`leg R: the Shift Coordinator called ${coordinator.calls.map((c) => c.name).join(", ") || "no tool"}; answered ${coordinator.answer.slice(0, 400)}`);
         if (!coordinator.calls.some((c) => c.name === "searchResources" && c.output.includes("error-history/"))) {
           fail("R", "the Shift Coordinator searches error-history: no searchResources call with an error-history hit");

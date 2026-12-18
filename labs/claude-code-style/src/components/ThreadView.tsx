@@ -56,7 +56,7 @@ export function ThreadView({
   const prompt = task.asks[0]?.ask.kind === "review" ? undefined : task.asks[0]?.ask.prompt;
   const question = prompt === undefined ? undefined : { prompt };
   const words = text.trim();
-  const finished = task.status === "completed" || task.status === "cancelled" || task.status === "errored";
+  const finished = task.status === "done" || task.status === "cancelled" || task.status === "failed";
 
   // Accept and a send share the composer: nothing else goes while one is on its way.
   const accept = useReviewAccept(sessionId, task, work);
@@ -106,9 +106,9 @@ export function ThreadView({
       toolbar={
         <>
           {/* No Steer box: the composer below steers the task. */}
-          <TaskActions key={task.id} id={task.id} status={task.status} actions={actions} />
+          <TaskActions key={task.id} id={task.id} status={task.status} held={task.holds?.some((hold) => hold.ask.kind === "release") === true} actions={actions} />
           {/* A failure waits on you until you retry it or dismiss it. */}
-          {task.status === "errored" && !dismissed ? (
+          {task.status === "failed" && !dismissed ? (
             <button
               type="button"
               disabled={dismiss.busy}
@@ -198,13 +198,13 @@ export function ThreadView({
           Couldn't {pinned ? "unpin" : "pin"}: {pin.error}
         </p>
       )}
-      {task.status === "errored" && task.error != null ? (
+      {task.status === "failed" && task.error != null ? (
         <div role="alert" className="flex flex-col gap-1 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive [overflow-wrap:anywhere]">
           <ErrorBody message={task.error} />
         </div>
       ) : null}
       {/* Ready for review is said once, by its card at the end of the feed; a failure's reason, by the alert above. */}
-      {column === "review" || (task.status === "errored" && task.error != null) ? null : waitsOnPullRequest(task) ? (
+      {column === "review" || (task.status === "failed" && task.error != null) ? null : waitsOnPullRequest(task) ? (
         <PullRequestOpen pullRequests={pullRequestLinks(task, work)} className="block" />
       ) : (
         <div className="truncate text-xs text-muted-foreground" title={statusLine(task)}>{statusLine(task)}</div>
@@ -215,7 +215,7 @@ export function ThreadView({
       {/* Ready for review closes the feed, in the one scroll area, so a long review reads like the rest of it. The accept and the request for changes stay under it. */}
       {column === "review" ? <ReviewCard task={task} review={work?.review} /> : null}
       {/* The live line: what it is doing now, else "Working...", and for how long. A task waiting on you isn't working. */}
-      {task.status === "in_progress" && task.asks.length === 0 && !waitsOnPullRequest(task) ? (
+      {task.status === "running" && task.asks.length === 0 && !waitsOnPullRequest(task) ? (
         <StreamingIndicator message={workingStatus({ ...work?.working, note: task.statusNote })} since={task.startedAt} />
       ) : null}
     </SessionOverlay>

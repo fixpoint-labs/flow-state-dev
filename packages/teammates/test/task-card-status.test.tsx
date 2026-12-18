@@ -111,12 +111,12 @@ describe("a running task's card", () => {
 describe("the line a card reads", () => {
   it("names what a task waits on before what its run last did", () => {
     expect(nowLine(running("r", "Running pnpm test", { asks: [hold("review", "Look it over")] }))).toBe("Waiting on your review");
-    expect(nowLine(running("p", "Running gh pr create", { pullRequests: [5661] }))).toBe("Waiting on PR #5661");
-    expect(nowLine(running("p2", null, { pullRequests: [5661, 5662] }))).toBe("Waiting on PR #5661, #5662");
+    expect(nowLine(running("p", "Running gh pr create", { status: "waiting", pullRequests: [5661] }))).toBe("Waiting on PR #5661");
+    expect(nowLine(running("p2", null, { status: "waiting", pullRequests: [5661, 5662] }))).toBe("Waiting on PR #5661, #5662");
   });
 
   it("says a task no run has claimed yet is queued", () => {
-    expect(nowLine(codingTask({ id: "q", status: "pending" }))).toBe("Queued");
+    expect(nowLine(codingTask({ id: "q", status: "queued" }))).toBe("Queued");
   });
 
   it("strips what would break one line of text", () => {

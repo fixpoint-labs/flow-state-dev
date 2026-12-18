@@ -292,8 +292,8 @@ function AskDetail({
 /**
  * A task holding questions: every open one, oldest first, and the task they
  * hold. One item however many it holds (rule 11). Each is answered here,
- * through the task's board as the user: a question with words, a
- * confirm with a yes or a no.
+ * through the task's board as the user: a question with words, an
+ * approval with a yes or a no.
  */
 function HeldQuestions({ item }: { item: InboxItem }) {
   const task = item.task === null ? null : { level: "task" as const, boardRef: item.task.board, taskId: item.task.taskId, tab: "brief" as const };
@@ -321,7 +321,7 @@ function HeldQuestions({ item }: { item: InboxItem }) {
   );
 }
 
-/** One held question's answer: words for a question, a yes or a no (with a note) for a confirm. */
+/** One held question's answer: words for a question, a yes or a no (with a note) for an approval. */
 function HeldAnswer({ hold }: { hold: InboxHold<unknown> }) {
   const answerOne = useInboxAnswer();
   const [text, setText] = useState("");
@@ -346,25 +346,25 @@ function HeldAnswer({ hold }: { hold: InboxHold<unknown> }) {
       setSending(false);
     }
   };
-  const confirm = hold.ask.kind === "confirm";
+  const approval = hold.ask.kind === "approval";
   return (
     <div className="flex flex-col gap-1.5" data-testid="inbox-held-answer">
       <textarea
         className="min-h-[56px] w-full border border-foreground/20 bg-card px-2.5 py-1.5 text-sm"
-        placeholder={confirm ? "A note, if you like" : "Your answer"}
-        aria-label={confirm ? `A note for: ${hold.ask.prompt}` : `Answer: ${hold.ask.prompt}`}
+        placeholder={approval ? "A note, if you like" : "Your answer"}
+        aria-label={approval ? `A note for: ${hold.ask.prompt}` : `Answer: ${hold.ask.prompt}`}
         value={text}
         disabled={sending}
         onChange={(event) => setText(event.target.value)}
         data-testid="inbox-held-answer-text"
       />
       <div className="flex gap-2">
-        {confirm ? (
+        {approval ? (
           <>
-            <button type="button" className="border border-foreground/30 px-3 py-1 text-sm" disabled={sending} onClick={() => void send({ done: true, ...(text.trim() !== "" ? { note: text } : {}) })} data-testid="inbox-held-yes">
+            <button type="button" className="border border-foreground/30 px-3 py-1 text-sm" disabled={sending} onClick={() => void send({ approved: true, ...(text.trim() !== "" ? { note: text } : {}) })} data-testid="inbox-held-yes">
               Yes
             </button>
-            <button type="button" className="border border-foreground/30 px-3 py-1 text-sm" disabled={sending} onClick={() => void send({ done: false, ...(text.trim() !== "" ? { note: text } : {}) })} data-testid="inbox-held-no">
+            <button type="button" className="border border-foreground/30 px-3 py-1 text-sm" disabled={sending} onClick={() => void send({ approved: false, ...(text.trim() !== "" ? { note: text } : {}) })} data-testid="inbox-held-no">
               No
             </button>
           </>

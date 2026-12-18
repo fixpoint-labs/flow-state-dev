@@ -11,8 +11,8 @@ import { FILED_PROJECT, FILED_SERVER_FIELDS } from "./board-entries";
 import type { SessionFields } from "../workers/session-fields";
 import { filingProjectOf } from "./filing-session";
 import { conversationLedgerAt } from "./ledger";
-import { PLAN_LEDGER_ID, planLedgerAt } from "./plan";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
+import { attemptOpen } from "@flow-state-dev/orchestration/internal";
 
 // FIX-2077; FIX-2083.
 /**
@@ -31,7 +31,8 @@ export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollect
   const ref = await conversationLedgerAt(ctx, session);
   const claimed = currentWorkerClaim(ctx);
   const row = ref
-    ?.list({ status: "in_progress" })
+    ?.list({ status: ["queued", "running", "waiting"] })
+    .filter(attemptOpen)
     .find((task) => task.run?.requestId === requestId || (claimed?.collectionId === ref.collectionId && claimed.taskId === task.id));
   return ref === undefined || row === undefined ? undefined : { ref, row, session };
 }
@@ -75,34 +76,26 @@ export function filedProjectOf(row: Pick<Task, "metadata"> | undefined): string 
  * The value of the app's `written: "server"` session field `name` for work
  * filed now in `ctx`'s session: the session's own, which only the app's code
  * writes; else the one stamped, when it was filed, on the work this request
- * is doing: the plan step its claim names, or, working no step, the task it
- * works ({@link pieceOwnerOf}). Never a session's birth state: an ongoing
+ * is doing: the task it works ({@link pieceOwnerOf}). Never a session's birth state: an ongoing
  * session works tasks from several filers. `undefined` for none.
  */
 export async function serverFieldOf(ctx: BlockContext, name: string): Promise<unknown> {
   const own = ctx.session.state[name];
   if (own !== undefined) return own;
-  const task = await stepOrTaskOf(ctx);
+  const task = await workedTaskOf(ctx);
   const stamp = task?.metadata?.[FILED_SERVER_FIELDS];
   return typeof stamp === "object" && stamp !== null ? (stamp as Record<string, unknown>)[name] : undefined;
 }
 
 /**
- * The work this request is doing, as filed. A plan step first, by the claim
- * the drain holds on it: a session's plan is the session's, not one task's,
- * so a later task's request may drain a step an earlier task filed, and the
- * step is still that earlier filer's. With a claim on a step, only that step:
- * never the task whose request drains it. Else the task {@link pieceOwnerOf}
- * finds, on the board above, or, for a step in a session of its own, on that
- * board's plan.
+ * The work this request is doing, as filed: the task {@link pieceOwnerOf}
+ * finds, on the board above. A worker's own step is such a task.
  */
-async function stepOrTaskOf(ctx: BlockContext): Promise<Task | undefined> {
-  const claim = currentWorkerClaim(ctx);
-  if (claim?.collectionId === PLAN_LEDGER_ID) return (await planLedgerAt(ctx, claim.session))?.get(claim.taskId);
+async function workedTaskOf(ctx: BlockContext): Promise<Task | undefined> {
   const session = boardSessionFromBirthState(ctx);
   const owner = await pieceOwnerOf(ctx);
   if (session === undefined || owner === undefined) return undefined;
-  return (await conversationLedgerAt(ctx, session))?.get(owner) ?? (await planLedgerAt(ctx, session))?.get(owner);
+  return (await conversationLedgerAt(ctx, session))?.get(owner);
 }
 
 /** The stamp of `fields`' server fields a task filed now in `ctx`'s session carries; empty when it has none. */

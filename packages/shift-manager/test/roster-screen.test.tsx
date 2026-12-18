@@ -76,7 +76,7 @@ const waiting = (holder: string, id: string, assignee: string): BoardTaskView =>
   boardTaskOf(`${holder}.tasks`, holder, id, {
     id,
     title: `${id} title`,
-    status: "in_progress",
+    status: "running",
     assignee,
     holds: [{ id: `q-${id}`, actor: "user", openedAt: 1, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind: "question", prompt: "Which one?" } }],
   });
@@ -108,8 +108,8 @@ function lab(options: { asks?: "failed"; boards?: "ops failed"; inventory?: "fai
       options.inventory === "failed"
         ? {}
         : {
-            s_eng: [row("s_eng", "E-1", "in_progress", "coder"), waiting("s_eng", "E-2", "coder"), waiting("s_eng", "E-3", "reviewer")],
-            s_ops: [row("s_ops", "O-1", "pending", "asker")],
+            s_eng: [row("s_eng", "E-1", "running", "coder"), waiting("s_eng", "E-2", "coder"), waiting("s_eng", "E-3", "reviewer")],
+            s_ops: [row("s_ops", "O-1", "queued", "asker")],
           },
     asks: [ask("ops.asker", "q1", "Approve: ship it")],
     ...(inboxFailure === undefined ? {} : { inboxFailure }),
@@ -386,7 +386,7 @@ describe("Tasks (BR-14)", () => {
 
   it("with nothing queued the toggle says 0 and hides nothing", async () => {
     const at = lab();
-    at.boards.s_ops = at.boards.s_ops!.map((r) => ({ ...r, status: "in_progress" }));
+    at.boards.s_ops = at.boards.s_ops!.map((r) => ({ ...r, status: "running" }));
     await open("/tasks", at);
     await screen.findByTestId("tasks-table");
     expect(screen.getByTestId("tasks-queued-count").textContent).toBe("0");
@@ -413,7 +413,7 @@ describe("Tasks (BR-14)", () => {
     const spent = (id: string, costUsd: number | null, billing: "api-key" | "subscription"): BoardTaskView => {
       const run = { runId: `r-${id}`, harness: "claude-code", model: "claude-sonnet-4-5", inputTokens: 12_400, outputTokens: 2_300, costUsd, billing };
       const spend = spendAfterWrite({ spend: null }, { requestId: `q-${id}`, part: "settle", spend: { byModel: {}, harnessRuns: [run] } });
-      return boardTaskOf("s_eng.tasks", "s_eng", id, { id, title: `${id} title`, status: "in_progress", assignee: "eng.coder", spend });
+      return boardTaskOf("s_eng.tasks", "s_eng", id, { id, title: `${id} title`, status: "running", assignee: "eng.coder", spend });
     };
     const at = lab();
     at.boards.s_eng = [...at.boards.s_eng!, spent("E-8", 0.42, "api-key"), spent("E-9", null, "subscription")];
@@ -432,14 +432,14 @@ describe("Tasks (BR-14)", () => {
 
   it("reads no spend off a stored ledger it can't fold, rather than failing the board's read (FIX-2398)", () => {
     // An older or damaged write: the row still reads, its COST as "—".
-    const unreadable = boardTaskOf("s_eng.tasks", "s_eng", "E-7", { id: "E-7", title: "E-7", status: "completed", assignee: "eng.coder", spend: { requests: "not a list" } });
+    const unreadable = boardTaskOf("s_eng.tasks", "s_eng", "E-7", { id: "E-7", title: "E-7", status: "done", assignee: "eng.coder", spend: { requests: "not a list" } });
     expect(unreadable.spend).toBeNull();
     expect(unreadable.title).toBe("E-7");
   });
 
   it("names a task the shift-coordinator worker holds as the Shift Coordinator's, in its row and its worker group", async () => {
     const at = lab();
-    at.boards.s_eng = [...at.boards.s_eng!, row("s_eng", "E-4", "in_progress", "shift-coordinator")];
+    at.boards.s_eng = [...at.boards.s_eng!, row("s_eng", "E-4", "running", "shift-coordinator")];
     await open("/tasks", at);
     const table = await screen.findByTestId("tasks-table");
     const e4 = within(table).getAllByTestId("task-row").find((r) => r.getAttribute("data-task-id") === "E-4")!;
@@ -459,9 +459,9 @@ describe("Tasks (BR-14)", () => {
       session("s_eng", { workerId: "eng.em" }),
     ];
     at.boards = {
-      s_checkout: [row("s_checkout", "C-1", "in_progress", "coder")],
-      s_search: [row("s_search", "S-1", "in_progress", "coder")],
-      s_eng: [row("s_eng", "E-1", "in_progress", "coder")],
+      s_checkout: [row("s_checkout", "C-1", "running", "coder")],
+      s_search: [row("s_search", "S-1", "running", "coder")],
+      s_eng: [row("s_eng", "E-1", "running", "coder")],
     };
     await open("/tasks?by=stream", at);
     await screen.findByTestId("tasks-table");

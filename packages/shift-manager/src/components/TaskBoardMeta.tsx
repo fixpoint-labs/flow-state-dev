@@ -93,7 +93,6 @@ function FiledTasks({ requestId, boardRef, read }: { requestId: string; boardRef
   );
 }
 
-const STATUS_WORD: Record<string, string> = { pending: "queued", in_progress: "running" };
 
 function TaskCard({ task, boardRef }: { task: Pick<ConversationTask, "id" | "goal" | "title" | "status" | "assignee">; boardRef: string }) {
   const status = task.status;
@@ -104,7 +103,7 @@ function TaskCard({ task, boardRef }: { task: Pick<ConversationTask, "id" | "goa
       <span className="min-w-0 truncate">{name}</span>
       <span className="shrink-0 text-xs text-muted-foreground">
         {task.assignee == null ? "unassigned" : workerLabel(task.assignee)} ·{" "}
-        <span className={status === "errored" ? "text-destructive" : undefined}>{STATUS_WORD[status] ?? status}</span>
+        <span className={status === "failed" ? "text-destructive" : undefined}>{status}</span>
       </span>
       <RouteLink
         to={{ level: "task", boardRef, taskId: task.id, tab: "session" }}

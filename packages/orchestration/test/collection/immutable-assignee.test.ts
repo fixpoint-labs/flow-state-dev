@@ -63,7 +63,7 @@ function assignee(name: string): TaskWorker {
 async function running(tasks: TaskCollectionRef) {
   const task = await tasks.createTask({ goal: "implement", assignee: "implement" });
   await tasks.claim("w1");
-  expect(tasks.get(task.id)?.status).toBe("in_progress");
+  expect(tasks.get(task.id)?.status).toBe("running");
   return task;
 }
 
@@ -77,7 +77,7 @@ describe("setAssignee on a board that dispatches", () => {
     expect(outcome).toEqual({
       outcome: "declined",
       reason: "immutable-assignee",
-      status: "in_progress",
+      status: "running",
     });
   });
 
@@ -129,7 +129,7 @@ describe("setAssignee on a board that dispatches", () => {
     const tasks = await board({ immutableAssignee: true });
     const task = await tasks.createTask({ goal: "implement", assignee: "implement" });
     await tasks.hold(task.id);
-    expect(tasks.get(task.id)?.status).toBe("held");
+    expect(tasks.get(task.id)?.status).toBe("waiting");
 
     expect(await tasks.setAssignee(task.id, "review")).toEqual({ outcome: "recorded" });
   });
@@ -150,7 +150,7 @@ describe("setAssignee on a board that dispatches", () => {
       // The move landed first: the claim must have read the new assignee.
       expect(claimed?.assignee).toBe("review");
     } else {
-      expect(outcome).toMatchObject({ reason: "immutable-assignee", status: "in_progress" });
+      expect(outcome).toMatchObject({ reason: "immutable-assignee", status: "running" });
       expect(row?.assignee).toBe("implement");
     }
   });
@@ -210,7 +210,7 @@ describe("setAssignee judges the freeze against the committed row", () => {
     const ref = [...refs.values()][0]!;
 
     const committed = ref.updateState.bind(ref);
-    let stale: JsonObject | undefined = { ...ref.state, status: "in_progress" };
+    let stale: JsonObject | undefined = { ...ref.state, status: "running" };
     ref.updateState = async (updater) => {
       if (stale !== undefined) {
         const snapshot = stale;

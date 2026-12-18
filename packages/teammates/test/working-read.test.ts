@@ -98,7 +98,7 @@ afterEach(cleanup);
 
 /** A coding task the board names as running in `run1`, as request `requestId`. */
 const running = (requestId: string): CodingBoardTask =>
-  codingTask({ id: "t1", title: "Fix it", status: "in_progress", harness: "claude-code", run: { sessionId: "run1", requestId, attempt: 1 }, runFlow: CODER_FLOW });
+  codingTask({ id: "t1", title: "Fix it", status: "running", harness: "claude-code", run: { sessionId: "run1", requestId, attempt: 1 }, runFlow: CODER_FLOW });
 
 /** Every work value the hook hands back, in order, deduped by identity. */
 function watch(h: ReturnType<typeof host>, task: CodingBoardTask) {

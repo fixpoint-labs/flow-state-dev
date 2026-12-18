@@ -39,7 +39,6 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
-  defineSessionBoard,
   workerConfigSchema,
   workerFlow,
   workerMessagesResources,
@@ -106,20 +105,17 @@ await runGoal(async (failures) => {
   const doorInput = z.object({ message: z.string() });
 
   const filerTurn = handler({ name: "row-goal-filer-turn", inputSchema: doorInput, execute: async () => "Noted." });
-  const filerFlow = (installation: WorkerInstallation) => {
-    const board = defineSessionBoard({ installation, flowKind: filerKind });
-    return defineFlow({
-      kind: filerKind,
-      configSchema: workerConfigSchema(),
-      session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-      resources: { ...installation.resources, ...board.resources },
-      actions: {
-        respond: { inputSchema: doorInput.strict(), block: filerTurn, userMessage: (input: { message: string }) => input.message },
-        ...board.actions
-      },
-      internal: { actions: board.entries(filerTurn, () => "fixed") }
-    } as never);
-  };
+  // The board is the builder's: the filer declares its turns, and a task's ending lands as a line.
+  const filerFlow = (installation: WorkerInstallation) => ({
+    kind: filerKind,
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources },
+    actions: {
+      respond: { inputSchema: doorInput.strict(), block: filerTurn, userMessage: (input: { message: string }) => input.message }
+    },
+    onMessageReceived: filerTurn
+  });
 
   const delegateTurn = handler({
     name: "row-goal-delegate-turn",
@@ -139,14 +135,14 @@ await runGoal(async (failures) => {
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: delegateTurn, userMessage: (input: { message: string }) => input.message } },
       internal: { actions: hearsMessages(installation, delegateKind) },
-      task: { actions: { work: workerTaskEntry({ name: "row-goal-delegate-task", turn: delegateTurn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "row-goal-delegate-task", turn: delegateTurn }) } }
     } as never);
 
   const state = createFlowState({
     kits: [workforce()], folders: workforceFolders(directory),
     fill: {
       [workforce.slots.workerFlows]: {
-        [filerKind]: workerFlow(filerFlow, { roles: ["manager"] }),
+        [filerKind]: workerFlow(filerFlow),
         [delegateKind]: workerFlow(delegateFlow, { roles: ["contributor"] })
       }
     },
@@ -199,7 +195,7 @@ await runGoal(async (failures) => {
     if (rows.length !== 1) failures.push(`e: expected exactly one task in ${USER_ID}'s store, found ${rows.length}`);
     const only = rows[0];
     if (only !== undefined) {
-      if (only.row.status !== "completed") failures.push(`e: the task is ${only.row.status}, not completed`);
+      if (only.row.status !== "done") failures.push(`e: the task is ${only.row.status}, not completed`);
       if (only.row.goal !== goal) failures.push(`e: the task's goal is ${JSON.stringify(only.row.goal)}`);
       if (only.row.assignee !== delegate.id) failures.push(`e: the task names ${only.row.assignee}, not ${delegate.id}`);
       if (only.board !== conversation) {

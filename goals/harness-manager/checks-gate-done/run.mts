@@ -257,7 +257,7 @@ async function open(options: { label: string; script: Step[]; commands: string[]
 }
 
 /** Wait for the first try to come back to the board. */
-const backOnBoard = (t: Task) => t.status === "pending" && t.attempts === 1;
+const backOnBoard = (t: Task) => t.status === "queued" && t.attempts === 1;
 
 // ---- the session leg: `verify` on a turn ------------------------------------------
 
@@ -308,7 +308,7 @@ await runGoal(async (failures) => {
       const host = await open({ label: "ab", script: ["breaks", "fixes"], commands: ["node check.mjs"], timeoutMs: 20_000, reviewChanges: true });
       try {
         // a: the run's code fails the check, so attempt 1 is not done.
-        const after = await host.until((t) => backOnBoard(t) || t.status === "completed" || t.status === "in_progress" && host.review(t) !== undefined, "attempt 1 to settle");
+        const after = await host.until((t) => backOnBoard(t) || t.status === "done" || t.status === "waiting" && host.review(t) !== undefined, "attempt 1 to settle");
         if (!backOnBoard(after)) fail("a:not-done", `attempt 1 settled as ${after.status} (attempts ${after.attempts}), not back on the board`);
         const red = (await host.record())?.checks;
         if (!(Array.isArray(red) && red[0]?.command === "node check.mjs" && red[0]?.exitCode === 3)) fail("a:recorded", `the run record's checks are ${show(red)}`);
@@ -346,7 +346,7 @@ await runGoal(async (failures) => {
     if (LEGS.has("d")) {
       const host = await open({ label: "d", script: ["fixes"], commands: ["node hang.mjs", "node check.mjs"], timeoutMs: 1_500 });
       try {
-        const after = await host.until((t) => backOnBoard(t) || t.status === "completed", "attempt 1 to settle");
+        const after = await host.until((t) => backOnBoard(t) || t.status === "done", "attempt 1 to settle");
         const checks = (await host.record())?.checks;
         if (!backOnBoard(after)) fail("d:not-done", `a check past its budget settled the task ${after.status}`);
         if (!(checks?.[0]?.timedOut === true && checks?.[1]?.skipped === true)) fail("d:timed-out", `the run record's checks are ${show(checks)}`);

@@ -66,7 +66,7 @@ describe("didWriteLand — the three answers", () => {
     return {
       id: "t",
       goal: "t",
-      status: "in_progress",
+      status: "running",
       attempts: 1,
       createdAt: 0,
       updatedAt: 0,
@@ -402,7 +402,7 @@ const backings: Array<[string, BackingFactory]> = [
  * caller's token.
  */
 async function correlatedWrite(collection: TaskCollectionRef, id: string, write: TaskWriteToken): Promise<unknown> {
-  const held = collection.get(id)?.status === "in_progress" ? collection.get(id)! : (await collection.claim("w"))!;
+  const held = collection.get(id)?.status === "running" ? collection.get(id)! : (await collection.claim("w"))!;
   return collection.renewLease(id, collection.now() + 60_000 + (held.revision ?? 0), {
     claim: ticketForClaim(collection.collectionId, held),
     write,
@@ -469,7 +469,7 @@ describe.each(backings)("%s — the two histories", (_name, makeBacking) => {
       expect(refused).toEqual({
         outcome: "declined",
         reason: "lost-claim",
-        status: "in_progress",
+        status: "running",
       });
     }
 
@@ -491,7 +491,7 @@ describe.each(backings)("%s — the two histories", (_name, makeBacking) => {
       status: b.status,
       attempts: b.attempts,
     });
-    expect(a.status).toBe("in_progress");
+    expect(a.status).toBe("running");
     expect(a.attempts).toBe(2);
 
     // THEN: provenance separates them. Both arms in one test, so a stub that
@@ -893,7 +893,7 @@ describe("the persisted shape carries provenance", () => {
     const parsed = envelope.parse({
       id: "t",
       goal: "t",
-      status: "in_progress",
+      status: "running",
       attempts: 1,
       createdAt: 0,
       updatedAt: 0,
@@ -915,7 +915,7 @@ describe("the persisted shape carries provenance", () => {
     const parsed = envelope.parse({
       id: "t",
       goal: "t",
-      status: "pending",
+      status: "queued",
       attempts: 0,
       createdAt: 0,
       updatedAt: 0,
@@ -941,7 +941,7 @@ describe("stampWrite never manufactures a confident marker from an unknown one",
   const prev: Task = {
     id: "t",
     goal: "t",
-    status: "in_progress",
+    status: "running",
     attempts: 1,
     incarnationId: "inc-1",
     revision: 9,
@@ -952,7 +952,7 @@ describe("stampWrite never manufactures a confident marker from an unknown one",
   };
 
   it("carries the unknown through the uncorrelated branch (no token)", () => {
-    const next = stampWrite(prev, { ...prev, status: "pending" });
+    const next = stampWrite(prev, { ...prev, status: "queued" });
     expect(next.writeLogTruncated).toBeUndefined();
   });
 
@@ -960,13 +960,13 @@ describe("stampWrite never manufactures a confident marker from an unknown one",
     const write: TaskWriteToken = { id: "opener", sinceRevision: 9, incarnationId: "inc-1" };
     // One receipt appended to a one-entry log is nowhere near the cap — this
     // write itself dropped nothing, so it has no basis of its own for `true`.
-    const next = stampWrite(prev, { ...prev, status: "pending" }, write);
+    const next = stampWrite(prev, { ...prev, status: "queued" }, write);
     expect(next.writeLogTruncated).toBeUndefined();
   });
 
   it("leaves didWriteLand withholding, never a confident false, against the result", () => {
     const write: TaskWriteToken = { id: "opener", sinceRevision: 9, incarnationId: "inc-1" };
-    const next = stampWrite(prev, { ...prev, status: "pending" }, write);
+    const next = stampWrite(prev, { ...prev, status: "queued" }, write);
 
     // A later, unrelated caller's token: its receipt is not in the log, the
     // retained receipt (revision 6) is older than its baseline (5) so the

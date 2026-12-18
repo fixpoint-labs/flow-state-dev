@@ -52,8 +52,8 @@ function LoadedThreadCard({
       className={cn(
         // The card is quiet; only its tint says what it needs from you: red for a failure, the highlighter for a question, green for a review.
         "flex items-start gap-3 rounded-lg border border-border bg-card px-3.5 py-3",
-        task.status === "errored" && "border-destructive/40 bg-destructive/5",
-        task.status !== "errored" && column === "waiting" && "border-attention/50 bg-attention/5",
+        task.status === "failed" && "border-destructive/40 bg-destructive/5",
+        task.status !== "failed" && column === "waiting" && "border-attention/50 bg-attention/5",
         column === "review" && "border-success/40 bg-success/5",
       )}
     >
@@ -78,7 +78,7 @@ function LoadedThreadCard({
           <ReviewActions sessionId={sessionId} task={task} onOpen={onOpen} viewThread={viewThread} />
         ) : column === "waiting" ? (
           <div className="mt-1.5 flex gap-1.5">
-            {task.status !== "errored" ? (
+            {task.status !== "failed" ? (
               <button type="button" className={primary} onClick={() => onOpen(task.id)}>
                 Answer
               </button>

@@ -23,7 +23,7 @@ import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { steerTurnEntry } from "../src/conversation-board/steer";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import { workstreamOpenedEntry } from "../src/projects/workstream-lead";
-import { defineSessionBoard } from "../src/conversation-board/session-board";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { createWorkerInstallation, type WorkerInstallation } from "../src/workers/installation";
 import { hireWorkforce } from "../src/workers/register";
 import { checkWorkerFlows } from "../src/hire";
@@ -62,7 +62,7 @@ function flowOn(installation: WorkerInstallation | undefined, flowName: string, 
 
 /** A flow carrying the manager factory, built with the factory's own session and resources. */
 function managerFlow(installation: WorkerInstallation, flowName: string, pick: (entries: Record<string, unknown>) => Record<string, unknown>, actions = true) {
-  const board = defineSessionBoard({ installation, flowKind: flowName });
+  const board = defineWorkerTaskBoard({ installation, flowKind: flowName });
   return defineFlow({
     kind: flowName,
     cardinality: "collection",
@@ -70,7 +70,7 @@ function managerFlow(installation: WorkerInstallation, flowName: string, pick: (
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
     actions: { respond, ...(actions ? board.actions : {}) },
-    internal: { actions: pick(board.entries(turn)) }
+    internal: { actions: pick(board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn })) }
   } as never) as never;
 }
 
@@ -82,16 +82,16 @@ describe("a declared role missing its entry", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('worker flow "taker"');
     expect(problems[0]).toContain('"contributor"');
-    expect(problems[0]).toContain('"work"');
+    expect(problems[0]).toContain('"onTaskReceived"');
     expect(problems[0]).toContain("workerTaskEntry");
   });
 
   it("refuses a contributor whose `work` isn't `workerTaskEntry`'s: gated by another board, its tasks would fail at the claim gate", () => {
     const otherDoor = taskLedgers({ name: "feature-board", resolve: async () => undefined as never });
-    const flow = flowOn(undefined, "gated", { task: { actions: { work: { block: turn, from: otherDoor } } } });
+    const flow = flowOn(undefined, "gated", { task: { actions: { onTaskReceived: { block: turn, from: otherDoor } } } });
     const problems = workerFlowProblems("gated", flow, ["contributor"]);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('"work"');
+    expect(problems[0]).toContain('"onTaskReceived"');
     expect(problems[0]).toContain("workerTaskEntry");
   });
 
@@ -120,7 +120,7 @@ describe("a declared role missing its entry", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('"manager"');
     expect(problems[0]).toContain('"dispatch"');
-    expect(problems[0]).toContain("defineSessionBoard");
+    expect(problems[0]).toContain("workerFlow");
   });
 
   it("refuses a role it doesn't know, naming the roles there are", () => {
@@ -133,11 +133,11 @@ describe("a declared role missing its entry", () => {
 
 describe("a piece of a role's factory on a flow that doesn't declare the role", () => {
   it("refuses a `workerTaskEntry` on a flow that doesn't declare `contributor`", () => {
-    const flow = flowOn(undefined, "quiet-taker", { task: { actions: { work: workEntry() } } });
+    const flow = flowOn(undefined, "quiet-taker", { task: { actions: { onTaskReceived: workEntry() } } });
     const problems = workerFlowProblems("quiet-taker", flow, []);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('"contributor"');
-    expect(problems[0]).toContain('"work"');
+    expect(problems[0]).toContain('"onTaskReceived"');
     expect(problems[0]).toContain("roles");
   });
 
@@ -187,11 +187,11 @@ describe("an entry factory's piece under another name", () => {
     expect(problems[0]).toContain("messageReceivedEntry");
   });
 
-  it("refuses a `workerTaskEntry` under a misspelled key, naming `work`, whatever roles the flow declares", () => {
+  it("refuses a `workerTaskEntry` under a misspelled key, naming `onTaskReceived`, whatever roles the flow declares", () => {
     const flow = flowOn(undefined, "wrk", { task: { actions: { wrk: workEntry() } } });
     for (const roles of [[], ["contributor"]] as const) {
       const problems = workerFlowProblems("wrk", flow, roles);
-      expect(problems.some((problem) => problem.includes('"wrk"') && problem.includes('"work"') && problem.includes("workerTaskEntry"))).toBe(true);
+      expect(problems.some((problem) => problem.includes('"wrk"') && problem.includes('"onTaskReceived"') && problem.includes("workerTaskEntry"))).toBe(true);
     }
   });
 
@@ -218,7 +218,7 @@ describe("an entry factory's piece under another name", () => {
 describe("a flow wired from the roles' factories", () => {
   it("has no problems as contributor and manager", () => {
     const installation = createWorkerInstallation();
-    const board = defineSessionBoard({ installation, flowKind: "desk" });
+    const board = defineWorkerTaskBoard({ installation, flowKind: "desk" });
     const flow = defineFlow({
       kind: "desk",
       cardinality: "collection",
@@ -226,8 +226,8 @@ describe("a flow wired from the roles' factories", () => {
       session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
       resources: { ...installation.resources, ...board.resources },
       actions: { respond, ...board.actions },
-      internal: { actions: board.entries(turn) },
-      task: { actions: { work: workEntry() } }
+      internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) },
+      task: { actions: { onTaskReceived: workEntry() } }
     } as never) as never;
     expect(workerFlowProblems("desk", flow, ["contributor", "manager"])).toEqual([]);
   });
@@ -249,7 +249,7 @@ describe("every hire path reads the roles a flow is registered with", () => {
   };
 
   it("refuses a `workerFlow(build)` builder's piece undeclared, and hires it declared with `{ roles }`", () => {
-    const build = (installation: WorkerInstallation) => flowOn(installation, "clerk", { task: { actions: { work: workEntry() } } });
+    const build = (installation: WorkerInstallation) => flowOn(installation, "clerk", { task: { actions: { onTaskReceived: workEntry() } } });
     const undeclared = createWorkerInstallation({ workerFlows: { clerk: workerFlow(build) } });
     const refused = refusalOf(() => hireWorkforce(undeclared));
     expect(refused).toContain('worker flow "clerk"');
@@ -271,7 +271,7 @@ describe("every hire path reads the roles a flow is registered with", () => {
   // A flow's verdict is kept for the life of its definition; two
   // registrations of it with different roles must not share one.
   it("judges one flow under two registrations by each one's roles", () => {
-    const flow = flowOn(undefined, "clerk", { task: { actions: { work: workEntry() } } });
+    const flow = flowOn(undefined, "clerk", { task: { actions: { onTaskReceived: workEntry() } } });
     expect(refusalOf(() => checkWorkerFlows({ clerk: { flow, standardOnly: false, roles: ["contributor"], showSettings: [] } }))).toBe("");
     expect(refusalOf(() => checkWorkerFlows({ clerk: { flow, standardOnly: false, roles: [], showSettings: [] } }))).toContain('"contributor"');
   });
@@ -317,11 +317,11 @@ describe("the probe inputs", () => {
   // the factories build.
   it("parse against the schemas their callers send", () => {
     const installation = createWorkerInstallation();
-    const entries = defineSessionBoard({ installation, flowKind: "probe" }).entries(turn) as Record<string, { inputSchema: z.ZodTypeAny }>;
+    const entries = defineWorkerTaskBoard({ installation, flowKind: "probe" }).entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) as Record<string, { inputSchema: z.ZodTypeAny }>;
     const coordinator = defineCoordinatorFlow({ installation, routeModel: "roles-test/route" }) as unknown as {
       internal: { actions: Record<string, { inputSchema: z.ZodTypeAny }> };
     };
-    expect(taskDispatchInputSchema.safeParse(ROLE_PROBES.work).success).toBe(true);
+    expect(taskDispatchInputSchema.safeParse(ROLE_PROBES.onTaskReceived).success).toBe(true);
     expect(taskSettledInputSchema.safeParse(ROLE_PROBES.onTaskSettled).success).toBe(true);
     expect(entries.dispatch!.inputSchema.safeParse(ROLE_PROBES.dispatch).success).toBe(true);
     expect(entries.onTaskSettled!.inputSchema.safeParse(ROLE_PROBES.onTaskSettled).success).toBe(true);

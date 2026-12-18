@@ -41,7 +41,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
-import { type BlockContext } from "@flow-state-dev/core/types";
+import { type BlockContext, type BlockDefinition } from "@flow-state-dev/core/types";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -58,8 +58,7 @@ import {
 } from "@flow-state-dev/orchestration/tasks";
 import { NOTICE_DUE_MS } from "@flow-state-dev/orchestration/internal";
 import {
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
@@ -150,16 +149,11 @@ async function work(goal: string, attempt: number): Promise<string> {
 }
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
-    const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
+  const doorInput = z.object({ message: z.string() });
 
+  // Each worker flow declares its entry points; the builder installs its task board. Neither
+  // declares `onTaskSettled`: an ending lands as a line, and wakes no turn.
+  const desk = workerFlow((installation, deskBoard) => {
     const deskTurn = handler({
       name: "every-ending-desk-turn",
       inputSchema: doorInput,
@@ -167,7 +161,7 @@ function buildHost(filename: string) {
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         const script = JSON.parse(input.message) as Script;
-        const ref = await deskBoard.board.resolver(ctx as never);
+        const ref = await deskBoard.tasks(ctx).catch(() => undefined);
         if (ref === undefined) return { ok: false, error: "no_delegation_board" };
         // The wait parks the turn by throwing its park; nothing here may catch it.
         // Release the held task, then wait on it, as `updateTask({ status:
@@ -190,40 +184,44 @@ function buildHost(filename: string) {
         }
       }
     });
+    return flowOf(installation, "desk", deskTurn);
+  });
 
+  const doer = workerFlow((installation, doerBoard) => {
     const doerTurn = handler({
       name: "every-ending-doer-turn",
       inputSchema: doorInput,
       outputSchema: z.unknown(),
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
-        const above = await filingConversationBoard(ctx);
-        const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "in_progress");
+        const above = await filingTaskBoard(ctx);
+        const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "running");
         const attempt = row?.attempts ?? 0;
         const proof: Proof = { ...(row !== undefined ? { taskId: row.id } : {}), attempt, sessionId: ctx.session.identity.id, goal: input.message, at: Date.now() };
         appendFileSync(PROOFS, `${JSON.stringify(proof)}\n`, "utf8");
         const piece = /\[file:([^\]]+)\]/.exec(input.message);
         if (piece !== null) {
-          const ref = await doerBoard.board.resolver(ctx as never);
-          await ref!.createTask({ goal: `${piece[1]} [slow:400]`, assignee: "eng.helper" });
+          const ref = await doerBoard.tasks(ctx);
+          await ref.createTask({ goal: `${piece[1]} [slow:400]`, assignee: "eng.helper" });
           return "filed a piece";
         }
         return work(input.message, attempt);
       }
     });
+    return flowOf(installation, "doer", doerTurn);
+  });
 
-    const flowOf = (kind: string, board: ReturnType<typeof defineSessionBoard>, turn: typeof deskTurn) =>
-      defineFlow({
-        kind,
-        configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
-        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-        internal: { actions: board.entries(turn, () => "fixed") },
-        task: { actions: { work: workerTaskEntry({ name: `every-ending-${kind}-task`, turn: turn as never }) } }
-      } as never);
-    return (built = { desk: flowOf("desk", deskBoard, deskTurn), doer: flowOf("doer", doerBoard, doerTurn as never) });
-  };
+  function flowOf(installation: WorkerInstallation, kind: string, turn: BlockDefinition<any, any>) {
+    return {
+      kind,
+      configSchema: workerConfigSchema(),
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: turn,
+      onTaskReceived: workerTaskEntry({ name: `every-ending-${kind}-task`, turn })
+    };
+  }
 
   // The plain flow: orchestration's board, with no Workforce, handing rows to
   // its own task entry in sessions of their own.
@@ -300,8 +298,8 @@ function buildHost(filename: string) {
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk,
+        doer
       }
     },
     flows: [planner, intake],
@@ -356,7 +354,7 @@ if (PHASE === "kill-after-ending" || PHASE === "kill-mid-claim") {
     writeFileSync(KILL_PLAN, JSON.stringify({ conversation, x, piece: `kill-piece-${RUN_STAMP}` }), "utf8");
     await h.script(conversation, { op: "file", tasks: [{ id: x, goal: `[file:kill-piece-${RUN_STAMP}] parent` }] });
     // Under a control nothing kills this process: it leaves once the piece ended.
-    await h.until(async () => (await h.rows()).some((r) => r.goal.startsWith(`kill-piece-${RUN_STAMP}`) && r.status === "completed"), 20_000);
+    await h.until(async () => (await h.rows()).some((r) => r.goal.startsWith(`kill-piece-${RUN_STAMP}`) && r.status === "done"), 20_000);
     await sleep(500);
     process.exit(0);
   }
@@ -530,14 +528,14 @@ await runGoal(async (failures, tell) => {
       }
       // No action on any board: only a wake can pay it.
       await h.until(async () => (await h.heard(taskSession)).some((n) => n.taskId === piece.id), 6_000);
-      await h.until(async () => (await h.byId(plan.x))?.status === "completed", 6_000);
+      await h.until(async () => (await h.byId(plan.x))?.status === "done", 6_000);
       const told = (await h.heard(taskSession)).filter((n) => n.taskId === piece.id);
       const parent = await h.byId(plan.x);
       // The notice falls due NOTICE_DUE_MS after the piece's ending; a restart
       // before that may wait for it. Both are measured from the later of the two.
       const due = Math.max(back, (piece.completedAt ?? back) + NOTICE_DUE_MS);
       const toldIn = told.length === 0 ? Infinity : told[0]!.at - due;
-      const settledIn = parent?.completedAt === undefined || parent.status !== "completed" ? Infinity : parent.completedAt - due;
+      const settledIn = parent?.completedAt === undefined || parent.status !== "done" ? Infinity : parent.completedAt - due;
       if (!(toldIn <= 2_000) || told.length !== 1) failures.push(`b:the filer hears within due time — ${told.length} notice(s), the first ${toldIn} ms after its due time`);
       if (!(settledIn <= 2_000)) failures.push(`b:the parent whose last filed task ended settles within due time — ${parent?.status}, ${settledIn} ms after its due time`);
       notes.push(`b: the notice fell due ${due - back} ms after the restart; the filer heard ${toldIn} ms and the parent settled ${settledIn} ms after that`);
@@ -557,11 +555,11 @@ await runGoal(async (failures, tell) => {
       // No action on the board: only the wake at the lease's end can reclaim it.
       await h.until(async () => {
         const row = await h.byId(plan.z);
-        return row !== undefined && (row.attempts >= 2 || row.status === "completed" || row.status === "errored");
+        return row !== undefined && (row.attempts >= 2 || row.status === "done" || row.status === "failed");
       }, Math.max(0, deadline - Date.now()) + 500);
       const row = await h.byId(plan.z);
       const at = Date.now();
-      if (row === undefined || !(row.attempts >= 2 || ["completed", "errored"].includes(row.status)) ) {
+      if (row === undefined || !(row.attempts >= 2 || ["done", "failed"].includes(row.status)) ) {
         failures.push(`e:within its lease's end plus 2 s the row is reclaimed or settled — at ${at - plan.leaseUntil} ms past the lease it is ${row?.status}, attempt ${row?.attempts}`);
       }
       notes.push(`e: the lease ended ${plan.leaseUntil - Date.now()} ms from now; the row is ${row?.status}, attempt ${row?.attempts}`);
