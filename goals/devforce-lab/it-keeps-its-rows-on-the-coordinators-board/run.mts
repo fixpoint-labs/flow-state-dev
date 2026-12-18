@@ -66,7 +66,7 @@ const ISSUE = `greeting-${globalThis.crypto.randomUUID().slice(0, 8)}`;
 const GOAL = "Add a greeting module to the repository.";
 const LIST_TASKS = "listTasks_tasks";
 const SETTLE_BUDGET_MS = 60_000;
-const SETTLED = new Set(["completed", "errored", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 const show = (value: unknown): string => JSON.stringify(value)?.slice(0, 400) ?? "undefined";
 
 /** What the harness "did": write a file and commit it, so the run completes. */

@@ -169,8 +169,8 @@ await runGoal(async (failures, tell) => {
     };
     const externalOf = (row: Record<string, any> | undefined) => (row?.holds ?? []).find((h: any) => h.actor === "system" && h.ask?.kind === "external");
     const reviewOf = (row: Record<string, any> | undefined) =>
-      row?.status === "in_progress" ? (row.holds ?? []).find((h: any) => h.source?.kind === "suspension" && h.ask?.kind === "review") : undefined;
-    const moved = (row: Record<string, any> | undefined) => row === undefined || row.status !== "in_progress" || reviewOf(row) !== undefined || externalOf(row) !== undefined;
+      (row?.status === "running" || row?.status === "waiting") ? (row.holds ?? []).find((h: any) => h.source?.kind === "suspension" && h.ask?.kind === "review") : undefined;
+    const moved = (row: Record<string, any> | undefined) => row === undefined || (row.status !== "running" && row.status !== "waiting") || reviewOf(row) !== undefined || externalOf(row) !== undefined;
 
     // ---- setup: a conversation files one coder task; its scripted run commits and waits for review.
     const created = await lab.door("POST", "coordinator/sessions", { body: { userId: LAB_USER_ID, sessionId: conversation, state: { workerId: SHIFT_COORDINATOR } } });
@@ -180,7 +180,7 @@ await runGoal(async (failures, tell) => {
     let id: string | undefined;
     for (const end = Date.now() + 10_000; id === undefined && Date.now() < end; await sleep(250)) id = ((await act(LIST_TASKS_ACTION, {})).output?.tasks ?? [])[0]?.id;
     if (id === undefined) throw new Error("setup: the conversation filed no task for the coder");
-    const held = await until(id, (r) => reviewOf(r) !== undefined || ["completed", "errored", "cancelled"].includes(r?.status));
+    const held = await until(id, (r) => reviewOf(r) !== undefined || ["done", "failed", "cancelled"].includes(r?.status));
     if (reviewOf(held) === undefined) throw new Error(`setup: the task never waited for its review: ${show({ status: held?.status, error: held?.error, holds: held?.holds })}`);
     const runSession: string = held!.run.sessionId;
     const runFlow = (await client.sessions.get(runSession)).flowId ?? CODER_FLOW;
@@ -212,7 +212,7 @@ await runGoal(async (failures, tell) => {
     }
     const wait = externalOf(accepted);
     let waiting = false;
-    if (accepted?.status !== "in_progress" || wait === undefined) {
+    if (accepted?.status !== "waiting" || wait === undefined) {
       failures.push(`a:open: after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
     } else if (!(wait.source?.closedBy ?? []).some((r: any) => r.by === "event" && r.event === "pull-request" && String(r.key).endsWith("/7"))) {
       failures.push(`a:open: the wait names no pull request 7: ${show(wait.source)}`);
@@ -227,14 +227,14 @@ await runGoal(async (failures, tell) => {
       const branch = github.pullRequest(7)?.branch ?? "";
       const tipBefore = github.remoteTip(branch);
       await line(fixture.line);
-      const again = await until(id, (r) => r?.status !== "in_progress" || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
+      const again = await until(id, (r) => r?.status !== "waiting" || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
       const runs = coder.runs.length - runsBefore;
       const hold = externalOf(again);
       const opened = Object.keys(github.pullRequests());
       if (reviewOf(again) !== undefined) {
         failures.push(`b:no-review: after the line the run's commit came back for a review offering ${show(again?.holds?.find((h: any) => h.ask?.kind === "review")?.ask?.title)}, though it is on open PR 7`);
         waiting = false;
-      } else if (again?.status !== "in_progress" || hold === undefined || !(hold.source?.closedBy ?? []).some((r: any) => String(r.key).endsWith("/7"))) {
+      } else if (again?.status !== "waiting" || hold === undefined || !(hold.source?.closedBy ?? []).some((r: any) => String(r.key).endsWith("/7"))) {
         failures.push(`b:waits-again: after the line the row reads ${again?.status}${hold === undefined ? " with no external hold" : ""}, not waiting on PR 7`);
         waiting = false;
       } else {
@@ -256,15 +256,15 @@ await runGoal(async (failures, tell) => {
       github.set(7, "merged");
       const runsBefore = coder.runs.length;
       await line(fixture.merged);
-      const done = await until(id, (r) => r?.status !== "in_progress");
+      const done = await until(id, (r) => !["running", "waiting"].includes(r?.status));
       await sleep(1_000);
       const runs = coder.runs.length - runsBefore;
-      if (done?.status !== "completed") failures.push(`c:completed: the row reads ${done?.status}, not completed`);
+      if (done?.status !== "done") failures.push(`c:completed: the row reads ${done?.status}, not done`);
       else if (!((done.output?.pullRequests ?? []) as any[]).some((p) => p.number === 7 && p.state === "merged" && p.url === stubPullRequestUrl(7))) {
         failures.push(`c:completed: the output names no merged PR 7: ${show(done.output?.pullRequests)}`);
       }
       if (runs !== 0) failures.push(`c:no-run: ${runs} harness runs after the merge, not 0`);
-      if (done?.status === "completed" && runs === 0) notes.push(`c: completed with ${show(done.output?.pullRequests)}, no run`);
+      if (done?.status === "done" && runs === 0) notes.push(`c: completed with ${show(done.output?.pullRequests)}, no run`);
     } else failures.push("c: not reached, the task was not waiting");
 
     notes.push(`gh: ${github.ghCalls().length} calls, ssh: ${github.sshCalls().length}`);

@@ -61,7 +61,7 @@ if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
 
 const USER = "alice";
 const USER_KEY = `${USER}:~org:${DEFAULT_ORG_ID}`;
-const ENDED = ["completed", "errored", "failed", "cancelled"];
+const ENDED = ["done", "failed", "cancelled"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
 const worker = (name: string, extra = "") => `---\nname: ${name}\ndescription: ${name}.\nflow: coder\n${extra}---\nYou are ${name}.`;
 
@@ -256,7 +256,9 @@ async function boot(options: BootOptions) {
   const release = async (id: string, change: (row: Record<string, any>) => Record<string, unknown> = (r) => r) => {
     await rewrite(id, (stored) => {
       const { output: _o, completedAt: _c, leaseUntil: _l, error: _e, ...rest } = stored;
-      return { ...change(rest), status: "pending" };
+      // Queued, its filer's release hold closed: an open hold keeps any task from being claimed.
+      const holds = ((rest.holds ?? []) as Array<{ source?: { kind?: string }; ask?: { kind?: string } }>).filter((h) => !(h.source?.kind === "board" && h.ask?.kind === "release"));
+      return { ...change({ ...rest, holds }), status: "queued" };
     });
     await kick();
     return ended(id);
@@ -492,8 +494,8 @@ await runGoal(async (failures, tell) => {
     const kept = await again.release(reviewed);
     const fresh = await again.run("core.reviewer", { issue: "FIX-20" }, "review-fresh");
     const freshRow = fresh.ok ? await again.ended(fresh.taskId) : undefined;
-    check("Review", kept?.status === "completed", `a retry after review flipped on runs the frozen review off (${kept?.status})`);
-    check("Review", freshRow !== undefined && freshRow.status !== "completed", `the flip took: a fresh task on the reviewer waits for review (${freshRow?.status})`);
+    check("Review", kept?.status === "done", `a retry after review flipped on runs the frozen review off (${kept?.status})`);
+    check("Review", freshRow !== undefined && freshRow.status !== "done", `the flip took: a fresh task on the reviewer waits for review (${freshRow?.status})`);
   }
   await again.state.dispose();
 
@@ -565,8 +567,8 @@ await runGoal(async (failures, tell) => {
       hooks.during = (run) => (run.prompt.includes(goal) ? during(run) : undefined);
       const filed = await leaky.run("core.p", undefined, goal);
       const ended = filed.ok ? await leaky.row(filed.taskId) : undefined;
-      if (refusal === null) check("Postcheck", ended?.status === "completed", `${goal}: a plan run while another task branches and git fetches and packs passes (${ended?.status}: ${ended?.error})`);
-      else check("Postcheck", ended?.status !== "completed" && refusal.test(ended?.error ?? ""), `${goal}: fails by name (${ended?.status}: ${ended?.error})`);
+      if (refusal === null) check("Postcheck", ended?.status === "done", `${goal}: a plan run while another task branches and git fetches and packs passes (${ended?.status}: ${ended?.error})`);
+      else check("Postcheck", ended?.status !== "done" && refusal.test(ended?.error ?? ""), `${goal}: fails by name (${ended?.status}: ${ended?.error})`);
     }
     hooks.during = undefined;
     await leaky.state.dispose();

@@ -33,6 +33,8 @@
 
 **Model:** n/a for legs a to d (handlers; no model call). Leg e: real, `GOAL_MODEL` or the goal's default; it needs a model key.
 
+**Model-free run:** `GOAL_LEGS=a,b,c,d`
+
 **Run:** `pnpm tsx goals/workforce-workers/a-worker-declares-its-entry-points/run.mts` (`GOAL_LEGS=a,b,c,d` to skip the model leg)
 
 **Controls:** `GOAL_COMMIT=origin/main` (before this change) runs leg a in that commit's own tree and install: the declaration doesn't compile there, so it must FAIL **`a:compiles`**. Legs b and c run on this checkout only, since a tree the flows don't compile in has nothing to run. Leg c's refusal is also held by `packages/workforce/test/worker-flow-entry-points.test.ts`, which fails with the registration check removed.

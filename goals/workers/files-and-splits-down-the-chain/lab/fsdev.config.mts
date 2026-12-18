@@ -12,8 +12,9 @@
  *
  * - `crew.planner` (`agent`) splits for `crew.one` and `crew.two`; `crew.solo`
  *   has no delegates.
- * - `desk.router`, a coordinator routing by judgment, whose one delegate,
- *   `desk.poster`, takes no task.
+ * - `desk.poster`, which takes no task. Leg c hires Alice's own coordinator
+ *   listing it as its one delegate: a standard worker listing only delegates
+ *   that take no task is refused when the tree registers.
  * - `shop.foreman`, on `foreman`, files for `crew.one`.
  * - `deep.d0` to `deep.d6`, each handing on to the next.
  * - `wide.top` hands to `wide.fan`, which fans out for two delegates.
@@ -91,7 +92,7 @@ const plain = (asked: string) => asked.replace(/\[(?:file|split|fan):[^\]]*\]|\[
 /**
  * One turn's script, read from the marks in what it was asked:
  *
- * - a task's notice (`Task "…`) is noted, and files nothing;
+ * - a task's notice (`Task "…`, or its ending read as a `getTask` call) is noted, and files nothing;
  * - `[file:<worker>]` (the first one) files the ask, less that mark, for that worker;
  * - `[split:<a>,<b>]` files one piece for each;
  * - `[fan:<n>]` files `n` unassigned pieces;
@@ -110,7 +111,10 @@ const scripted = {
     const { asked, results } = lastAsk(options.messages ?? []);
     const tools = (options.tools ?? []).map((tool) => String(tool.name ?? "")).sort();
     const toolsLine = asked.includes("[tools]") ? ` tools=${JSON.stringify(tools)}` : "";
-    if (asked.startsWith('Task "')) return { text: "Noted.", finishReason: "stop" };
+    // A turn a task's ending woke: the notice's line, or the ending read as a getTask call in its place.
+    const last = (options.messages ?? []).at(-1);
+    const endingRead = last?.role === "tool" && JSON.stringify(last.content).includes('"toolCallId":"task-ending-');
+    if (asked.startsWith('Task "') || endingRead) return { text: "Noted.", finishReason: "stop" };
     if (results.length > 0) {
       const answered = results.map((r) => textOf(r.content).slice(0, 300)).join(" | ");
       return { text: `The filings answered: ${answered}${toolsLine}`, finishReason: "stop" };
@@ -153,7 +157,7 @@ const doorInput = z.object({ message: z.string() });
 /**
  * `poster`: a worker flow that takes no task. Before FIX-2083 it took a
  * delegated post; a delegate is now a worker whose flow takes tasks, so a
- * worker on it is listed by `desk.router` and reaches no work.
+ * worker on it is listed by leg c's hired router and reaches no work.
  */
 function posterFlow(installation: any) {
   const door = core.handler({

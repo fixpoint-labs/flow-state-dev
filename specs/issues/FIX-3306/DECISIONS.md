@@ -63,9 +63,9 @@ in the code.
   wait) or `finished`. A request reads `open` and `owed`: an owed notice and an unpaid cascade live
   on finished rows, and a board that read open rows only would never pay them. Still one index, one
   write per change ([D2](#d2)).
-- **Two more indexes on every task ledger:** `causedBy`, so an ending's notice names the tasks it
-  cancelled without reading the board, and `runSession`, so the rows of one task session (finished
-  ones too) are one read. A collection without the ledger's indexes is refused by name at
+- **Three more indexes on every task ledger:** `causedBy`, so an ending's notice names the tasks it
+  cancelled without reading the board; `runSession`, so the rows of one task session (finished
+  ones too) are one read; and `followUpOf`, so a task's read shows its chain's latest result. A collection without the ledger's indexes is refused by name at
   construction; `defineTaskCollection` declares them.
 - **A durable board's `list()` is the tasks in play plus every row the request read** by id, by page
   or by those indexes. `get(id)` stays synchronous and answers only rows read; `load(ids)`,
@@ -87,8 +87,10 @@ in the code.
   and the board-meta counts read only the rows loaded.
 - **The task tools' `listTasks`** returns the tasks in play and the newest history page, with a
   `next` cursor; `cursor` reads the page after it.
-  With `under`, it lists the tree after reading it, so a finished task under the root that is older
-  than the page is listed too.
+  With `under`, it answers the whole tree, through the same read as the task-list view, and no
+  `next`: a finished task under the root that is older than the page is listed too.
+- **A found page's cursor is a key the reader may see.** The owner fence and a skills partition
+  read on past keys they refuse, until the page is full or the index runs out.
 - **A caller that reports finished work reads it by id.** Kitchen Sink's background-work reply
   keeps the ids its conversation filed and loads the unreported ones, rather than read the ledger's
   history.

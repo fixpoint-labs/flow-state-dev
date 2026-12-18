@@ -83,7 +83,7 @@ const ISSUE = {
   refused: "platform-remote",
 } as const;
 const SETTLE_BUDGET_MS = 60_000;
-const SETTLED = new Set(["completed", "errored", "failed", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 
 /** What one run was handed: where it worked, and every file there (path → contents) when it started. */
 interface SeenRun {

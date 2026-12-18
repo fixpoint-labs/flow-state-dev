@@ -21,7 +21,7 @@ import { anyRetryDeniedByBudget, sumGrantedRetries } from "../../tasks/collectio
 import { TASK_BOARD_META_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 import { isDispatched, waitsOnHold, type RunsElsewhere } from "../shared";
 import { leaseLapsed } from "../../tasks";
-import { attemptOpen, boardHoldOf, holdActorOf } from "../../tasks/collection/holds";
+import { attemptOpen, boardHoldOf, holdActorOf, isBoardHold, openHolds } from "../../tasks/collection/holds";
 
 /** A row that will start once its dependencies end: queued for a new attempt, or waiting only on a filing's questions. */
 function notStarted(task: Task): boolean {
@@ -109,6 +109,14 @@ function hasRowGoingNowhere(
 }
 
 /**
+ * Whether the row waits on something outside the board: an open hold no user answers, less the
+ * board's own (a filer's release, its children, its request's stop), which are bookkeeping.
+ */
+function waitsOnAnEvent(task: Task): boolean {
+  return openHolds(task).some((hold) => hold.actor !== "user" && !isBoardHold(hold));
+}
+
+/**
  * Emit `{ status: "completed", terminationReason, counts }` after the forEach drains. `counts`
  * is the final lifecycle snapshot. The ladder's order is the contract; first match wins:
  *
@@ -119,7 +127,8 @@ function hasRowGoingNowhere(
  *    `blocked-by-failures`. See {@link hasRowGoingNowhere}.
  * 5. any remaining row has an open hold whose actor is a user → `waiting-on-a-user` (the words
  *    `goalSeekLoop` ends a pass with).
- * 6. any remaining row has an open external wait → `waiting-on-an-event`.
+ * 6. any remaining row waits on something outside the board (an open hold no user answers, not
+ *    one of the board's own) → `waiting-on-an-event`.
  * 7. every remaining row is dispatched → `dispatched` (a success; `counts.running` says how
  *    many).
  * 8. otherwise → `blocked-by-failures`.
@@ -182,7 +191,7 @@ export function createBoardMetaCompleted(options: BoardMetaCompletedOptions) {
               ? "blocked-by-failures"
               : remaining.some((task) => holdActorOf(task) === "user")
                 ? "waiting-on-a-user"
-                : remaining.some((task) => holdActorOf(task) === "system")
+                : remaining.some(waitsOnAnEvent)
                   ? "waiting-on-an-event"
                   : allRemainingDispatched
                   ? "dispatched"

@@ -54,6 +54,14 @@ describe.each(BACKINGS)("a held row (%s)", (_name, makeBacking) => {
     expect(tasks.get("held")!.status).toBe("waiting");
   });
 
+  // A waiting row is released only by closing its last hold: filed waiting with none, nothing
+  // would ever start it, so the filing is refused and nothing is written.
+  it("refuses a filing that asks to wait on nothing", async () => {
+    const { tasks } = await makeBacking();
+    await expect(tasks.createTask({ id: "stuck", goal: "g", assignee: "ops", status: "waiting" })).rejects.toThrow(/can't be waiting with no open hold/);
+    expect(tasks.get("stuck")).toBeUndefined();
+  });
+
   it("keeps the status out of reach of every caller-patchable write", async () => {
     const { tasks } = await makeBacking();
     await tasks.createTask({ id: "t", goal: "g", assignee: "ops", held: true });
