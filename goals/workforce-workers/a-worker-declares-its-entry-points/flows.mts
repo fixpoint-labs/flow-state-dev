@@ -127,6 +127,8 @@ export const askerFlow = workerFlow((installation: WorkerInstallation, taskBoard
     model: ASKER_MODEL,
     inputSchema: doorInput,
     uses: [taskBoard.tools],
+    // Its reply is a message in the conversation, as a person reads it there.
+    itemVisibility: { client: true, history: true },
     prompt:
       "You are a worker in a test, and you never answer a question yourself: you ask it with a tool. " +
       "If your message says ASK-USER: <question> and you have not been given its answer yet, call the askUser tool once, " +

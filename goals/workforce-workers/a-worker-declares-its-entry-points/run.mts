@@ -268,7 +268,23 @@ await runGoal(async (failures, tell) => {
       const { client, act, open } = actingAs(await state.getRouter(), USER_ID);
       const inbox = createInboxClient(client);
       const holds = async () => (await client.view(inboxViewRef, { done: true })).value.items.flatMap((item) => (item.holds as InboxHold<unknown>[]).map((hold) => ({ hold, task: item.task?.taskId })));
-      const replyOf = async (session: string) => JSON.stringify(((await runtime.stores.request.list({ sessionId: session })) as any[]).map((r) => r.result?.output ?? ""));
+      /** The conversation's items, as the client reads them. */
+      const itemsIn = async (session: string) => {
+        const items: Array<{ type?: string; role?: string; content?: Array<{ text?: string }> }> = [];
+        for (let offset = 0; ; ) {
+          const page = (await client.sessions.state(session, { includeItems: true, offset, limit: 100 })) as { items?: typeof items; pagination?: { hasMore: boolean; nextOffset: number } };
+          items.push(...(page.items ?? []));
+          if (page.pagination?.hasMore !== true) return items;
+          offset = page.pagination.nextOffset;
+        }
+      };
+      /** What the worker said in the conversation, from item `from` on: its assistant messages, as the person sees them. */
+      const said = async (session: string, from: number) =>
+        (await itemsIn(session))
+          .slice(from)
+          .filter((item) => item.type === "message" && item.role === "assistant")
+          .map((item) => (item.content ?? []).map((part) => part.text ?? "").join(""))
+          .join("\n");
       const asker = asks.workers.find((w) => w.id === asks.asker)!;
       const lead = asks.workers.find((w) => w.id === asks.lead)!;
 
@@ -279,9 +295,11 @@ await runGoal(async (failures, tell) => {
       await untilIdle(runtime.stores);
       const got1 = (await holds()).filter((h) => !before1.has(h.hold.id));
       if (got1.length !== 1 || got1[0]!.task !== undefined) failures.push(`e:asks-user-no-task · the Inbox gained ${got1.length} asks (${got1.map((h) => h.task ?? "no task").join(", ")}), wanted one with no task`);
+      const answeredAt = (await itemsIn(talk)).length;
       for (const { hold } of got1) await inbox.answerOne(hold, (hold.ask.kind === "question" ? { text: colour } : { value: colour }) as never);
       await untilIdle(runtime.stores);
-      if (!(await replyOf(talk)).toLowerCase().includes(colour)) failures.push(`e:asks-user-no-task · the asking turn never stated the answer "${colour}": ${(await replyOf(talk)).slice(0, 300)}`);
+      const shown = await said(talk, answeredAt);
+      if (!shown.toLowerCase().includes(colour)) failures.push(`e:asks-user-no-task · after the answer, the conversation shows no reply stating "${colour}": ${JSON.stringify(shown.slice(0, 300))}`);
 
       // 2 · askUser on a task: the task waits on its own hold; the answer reaches its next turn, and it completes.
       const desk = await open(lead.flow, { workerId: lead.id });
