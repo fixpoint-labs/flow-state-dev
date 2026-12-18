@@ -122,7 +122,7 @@ describe("worker talk", () => {
     expect(pendingFor(LEAD, onScreen, entries as never).map((m) => m.id)).toEqual(pendingFor(LEAD, whole, entries as never).map((m) => m.id));
     expect(pendingFor(LEAD, onScreen, entries as never).map((m) => m.id)).toEqual(["m01"]);
     expect(sentIds.map((id) => answerIn(onScreen, id))).toEqual(sentIds.map((id) => answerIn(whole, id)));
-    expect(sentIds.map((id) => answerIn(onScreen, id))).toEqual(["working", "replied", "replied", "working", "working"]);
+    expect(sentIds.map((id) => answerIn(onScreen, id))).toEqual(["working", "replied", "replied", "working", "delivered"]);
   });
 });
 

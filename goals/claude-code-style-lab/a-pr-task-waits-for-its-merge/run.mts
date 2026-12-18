@@ -57,7 +57,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
   "plain-steer": [
     {
       module: "packages/orchestration/src/tasks/steers.ts",
-      from: String.raw`const wait = task.status === "in_progress" \? externalHoldOf\(task\) : undefined;`,
+      from: String.raw`const wait = task.status === "waiting" \? externalHoldOf\(task\) : undefined;`,
       to: `const wait = undefined as ReturnType<typeof externalHoldOf>;`,
     },
   ],
@@ -131,7 +131,7 @@ await runGoal(async (failures, tell) => {
       until(async () => {
         const row = await rowOf(session, id);
         if (row === undefined) return undefined;
-        if (row.status !== "in_progress") return row;
+        if ((row.status !== "running" && row.status !== "waiting")) return row;
         const hold = externalOf(row);
         return hold !== undefined && hold.id !== before ? row : undefined;
       }, SETTLE_MS);
@@ -165,7 +165,7 @@ await runGoal(async (failures, tell) => {
     const waiting = first.value;
     const hold = externalOf(waiting);
     const runSession: string = waiting.run?.sessionId;
-    const t1Waits = waiting.status === "in_progress" && hold !== undefined;
+    const t1Waits = waiting.status === "waiting" && hold !== undefined;
     if (!t1Waits) failures.push(`a:open: the row reads ${waiting.status}${hold === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
     else if (!(hold.source?.closedBy ?? []).some((r: any) => r.by === "event" && r.event === "pull-request" && String(r.key).endsWith("/7"))) {
       failures.push(`a:open: the external hold names no pull request 7: ${JSON.stringify(hold.source)}`);
@@ -200,9 +200,9 @@ await runGoal(async (failures, tell) => {
       await sleep(2_000); // a second run would show by now
       const row = await rowOf(session, t1);
       const runs = (await runsIn(runSession)) - runsBefore;
-      if (after === undefined || row?.status !== "in_progress" || externalOf(row) === undefined) {
+      if (after === undefined || (row?.status !== "running" && row?.status !== "waiting") || externalOf(row) === undefined) {
         failures.push(`${leg}:waits-again: the row reads ${row?.status}${externalOf(row) === undefined ? " with no open external hold" : ""}, not waiting on its pull request again`);
-        t1Open = row?.status === "in_progress";
+        t1Open = (row?.status === "running" || row?.status === "waiting");
         return;
       }
       holdNow = externalOf(row).id;
@@ -243,7 +243,7 @@ await runGoal(async (failures, tell) => {
       const holdBefore = holdNow;
       lab = await crashAndRestart(lab.child, () => startLab(data, USER, { ...env, CLAUDE_CODE_STYLE_REPOSITORIES: repo }, undefined, port));
       const row = await rowOf(session, t1);
-      if (row?.status !== "in_progress" || externalOf(row)?.id !== holdBefore) {
+      if ((row?.status !== "running" && row?.status !== "waiting") || externalOf(row)?.id !== holdBefore) {
         failures.push(`f:survives: after the crash the row reads ${row?.status} with hold ${externalOf(row)?.id}, not in_progress on ${holdBefore}`);
         t1Open = false;
       } else if (!(await recordIn(runSession)).some((pr) => pr.number === 7)) failures.push("f:survives: the run session's record lost PR 7");
@@ -257,17 +257,17 @@ await runGoal(async (failures, tell) => {
       const runsBefore = await runsIn(runSession);
       const readsBefore = reads(7);
       await door(runSession, fixture.mergedLine);
-      const settled = await until(async () => ((await rowOf(session, t1))?.status !== "in_progress" ? true : undefined), SETTLE_MS);
+      const settled = await until(async () => (!["running", "waiting"].includes((await rowOf(session, t1))?.status) ? true : undefined), SETTLE_MS);
       await sleep(2_000);
       const task = await taskOf(session, t1);
       const runs = (await runsIn(runSession)) - runsBefore;
-      if (settled === undefined || task?.status !== "completed") failures.push(`c:completed: the row reads ${task?.status}, not completed`);
+      if (settled === undefined || task?.status !== "done") failures.push(`c:completed: the row reads ${task?.status}, not completed`);
       else if (!((task.output?.pullRequests ?? []) as any[]).some((pr) => pr.number === 7 && pr.state === "merged" && pr.url === prUrl(7))) {
         failures.push(`c:completed: the output names no merged PR 7: ${JSON.stringify(task.output?.pullRequests)}`);
       }
       if (runs !== 0) failures.push(`c:no-run: ${runs} harness runs after the merge, not 0`);
       if (reads(7) <= readsBefore) failures.push("c:read: the wake never read PR 7 from gh");
-      if (task?.status === "completed" && runs === 0) notes.push(`c: completed with ${JSON.stringify(task.output.pullRequests)}, no run`);
+      if (task?.status === "done" && runs === 0) notes.push(`c: completed with ${JSON.stringify(task.output.pullRequests)}, no run`);
     } else failures.push("c: not reached, the task was not waiting");
 
     // ── d: a second task's PR closes unmerged; a line cancels it with the reason.
@@ -276,12 +276,12 @@ await runGoal(async (failures, tell) => {
     setGh();
     const second = await waitOrSettle(session, t2);
     const t2Row = second?.value;
-    if (t2Row?.status !== "in_progress" || externalOf(t2Row) === undefined) failures.push(`d:waits: the second task reads ${t2Row?.status}, not waiting on its pull request`);
+    if (t2Row?.status !== "waiting" || externalOf(t2Row) === undefined) failures.push(`d:waits: the second task reads ${t2Row?.status}, not waiting on its pull request`);
     else {
       prs[8] = { ...prs[8]!, state: "closed" };
       setGh();
       await door(t2Row.run.sessionId, fixture.closedLine);
-      await until(async () => ((await rowOf(session, t2))?.status !== "in_progress" ? true : undefined), SETTLE_MS);
+      await until(async () => (!["running", "waiting"].includes((await rowOf(session, t2))?.status) ? true : undefined), SETTLE_MS);
       const task = await taskOf(session, t2);
       if (task?.status !== "cancelled" || task.error !== "its pull request was closed without merging") {
         failures.push(`d:cancelled: the row reads ${task?.status} (${JSON.stringify(task?.error ?? null)}), not cancelled because its pull request was closed without merging`);

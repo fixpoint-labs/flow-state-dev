@@ -683,7 +683,7 @@ async function readStore(api: LabApi, userId: string, boards: readonly string[] 
   for (const session of boards) {
     const rows = await sessionBoardRows(api, session);
     allRows.push(...rows.map((r) => ({ ...r, mailboxId: session })));
-    running += rows.filter((r) => r.status === "in_progress").length;
+    running += rows.filter((r) => r.status === "running").length;
   }
   return {
     teams: new Set(seats.map((s) => (s.id.includes(".") ? s.id.split(".")[0] : "_general"))).size,
@@ -897,7 +897,7 @@ async function checkLab(lab: LabName, pages: string, failures: Failures, evidenc
       const filed = await act(api, EM_FLOW, session, "file", { issue: fixture.devteam.issue, goal: fixture.devteam.text }, injected.userId);
       if (filed !== "completed") throw new Error(`devteam: the filing ended ${filed}`);
       for (let waited = 0; waited < 30_000 && taskId === null; waited += 250) {
-        const row = (await sessionBoardRows(api, session)).find((r) => r.status === "in_progress" && r.run != null);
+        const row = (await sessionBoardRows(api, session)).find((r) => r.status === "running" && r.run != null);
         if (row !== undefined) taskId = String(row.id);
         else await sleep(250);
       }

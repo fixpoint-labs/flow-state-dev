@@ -19,9 +19,10 @@ function sh(cmd: string, args: string[], cwd: string): string {
 /**
  * Build what a release ships (`pnpm release:build`), pack every publishable package, and
  * npm-install the tarballs, with `extra` (plain npm specs), into an empty project at
- * `scratch/project`. `GOAL_PREBUILT=1` packs what is already built, for a host where the
- * release build can't run (a git worktree, where Turborepo can't spawn): build each package's
- * `build` script, and the DevTool's assets, before the run.
+ * `scratch/project`. `GOAL_PREBUILT=1` skips the release build and packs what is already built,
+ * for a host where the release build can't run (a git worktree, where Turborepo can't spawn). It
+ * builds nothing: run each package's `build` script, and the DevTool's assets, yourself before
+ * the run, or a stale `dist/` is what gets installed.
  *
  * @returns The project's folder, and the package folders that were packed.
  */
@@ -35,6 +36,7 @@ export function installPackedRelease(scratch: string, extra: readonly string[] =
     sh("pnpm", ["--dir", join(REPO_ROOT, "packages", dir), "pack", "--pack-destination", tarballs], REPO_ROOT);
     packed.push(dir);
   }
+  if (packed.length === 0) throw new Error(`no publishable package was packed from ${join(REPO_ROOT, "packages")}`);
   const project = join(scratch, "project");
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, "package.json"), JSON.stringify({ name: "my-lab", private: true, type: "module" }, null, 2));

@@ -144,7 +144,7 @@ await runGoal(async () => {
       let row: TaskRow | undefined;
       for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(300)) {
         row = await rowOf(tag);
-        if (["completed", "errored", "cancelled"].includes(row.status) && row.spend?.live !== true) return row;
+        if (["done", "failed", "cancelled"].includes(row.status) && row.spend?.live !== true) return row;
       }
       throw new Error(`${user.label}: the task tagged ${tag} never ended: ${row?.status} ${show(row?.spend)}`);
     };
@@ -233,7 +233,7 @@ await runGoal(async () => {
       const chiefD = await conversation(dev.served, USERS.d, "coordinator", "shift-coordinator");
       await chiefD.say("Please take this on. [[usage:d]]");
       const dEnd = await chiefD.ended("d", 240_000);
-      if (dEnd.status !== "completed" || dEnd.attempts !== 2 || ranTimes("d") !== 2) failures.push(`d:setup — the task ended ${dEnd.status} after ${dEnd.attempts} attempt(s), ${ranTimes("d")} run(s)`);
+      if (dEnd.status !== "done" || dEnd.attempts !== 2 || ranTimes("d") !== 2) failures.push(`d:setup — the task ended ${dEnd.status} after ${dEnd.attempts} attempt(s), ${ranTimes("d")} run(s)`);
       if (dEnd.spend?.inputTokens !== 1230 || dEnd.spend.outputTokens !== 270) failures.push(`d:1500 — after two attempts the row reads ${show(dEnd.spend)}`);
       notes.push(`d: ${dEnd.status} after ${dEnd.attempts} attempts and ${ranTimes("d")} runs; ${show(dEnd.spend)}`);
       equalsUsage("d", dEnd.spend, await usageOf(dev.served, USERS.d, (r) => r.worker !== "shift-coordinator"));

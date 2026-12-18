@@ -121,6 +121,17 @@ describe("the Messages view", () => {
     expect(window.location.pathname).toBe("/s/s_researcher");
   });
 
+  // A board answer is posted, never dispatched: the session it names may never have been opened.
+  it("names a board answer's recipient without a link to a session", async () => {
+    const boardAnswer = message({ id: "msg_a_answer", from: "coordinator", to: "researcher", at: 4_000, exchange: "msg_a", inReplyTo: "msg_a", boardOnly: true, messageBoardId: "pair:coordinator:researcher" });
+    held.messages = [ask, boardAnswer];
+    render(<Messages />);
+    const lines = await screen.findAllByTestId("message");
+    const to = within(lines.find((l) => l.getAttribute("data-message-id") === "msg_a_answer")!).getByTestId("message-to");
+    expect(to.closest("a")).toBeNull();
+    expect(to.textContent).toBe(within(lines[1]!).getByTestId("message-from").textContent);
+  });
+
   it("says a message is on its way until its recipient takes it, and when it couldn't be delivered", async () => {
     const onItsWay = message({ id: "msg_d", from: "researcher", to: "helper-a", at: 4_000, status: "unconfirmed" });
     const gaveUp = message({ id: "msg_e", from: "researcher", to: "helper-b", at: 5_000, status: "undeliverable", reason: "it couldn't be delivered within 1440 minutes" });
