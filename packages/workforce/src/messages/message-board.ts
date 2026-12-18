@@ -89,10 +89,10 @@ export function onMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
  */
 export async function openPairBoard(ctx: BlockContext, a: string, b: string): Promise<{ readonly id: string } | { readonly error: string }> {
   const id = pairBoardId(a, b);
-  const members = [a, b].sort();
-  const board = await messageBoardsOf(ctx).getOrCreate(id, { id, members, window: [] });
+  const pair = [a, b].sort();
+  const board = await messageBoardsOf(ctx).getOrCreate(id, { id, members: pair, window: [] });
   const stored = [...board.state.members].sort();
-  if (stored.length !== members.length || stored.some((member, i) => member !== members[i])) {
+  if (stored.length !== pair.length || stored.some((worker, i) => worker !== pair[i])) {
     return { error: `not_a_member: message board "${id}" isn't "${a}" and "${b}"'s, so "${a}" can't post there. Nothing was sent.` };
   }
   return { id };

@@ -379,7 +379,7 @@ describe("who sent a message", () => {
   });
 
   /** Write `state` as alice's row at `key`, as the server would have. */
-  const writeRow = async (h: BoardHost, key: string, state: Record<string, unknown>) => {
+  const writeEntry = async (h: BoardHost, key: string, state: Record<string, unknown>) => {
     const runtime = await h.state.getRuntime();
     await runtime.stores.resourceState.set("user", `alice:~org:${ORG}`, key, state as never, "any" as never);
   };
@@ -395,7 +395,7 @@ describe("who sent a message", () => {
     const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [...tellOnce("Tell helper-a hello", { to: "helper-a", text: "Hello." }), fallback] }) });
     try {
       const board = pairBoardId("otto", "helper-a");
-      await writeRow(h, `workforce/message-boards/${board}`, { id: board, members: ["helper-b", "otto"], window: [] });
+      await writeEntry(h, `workforce/message-boards/${board}`, { id: board, members: ["helper-b", "otto"], window: [] });
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
       await h.post("alice", otto.id, "respond", { message: "Tell helper-a hello" }, "agent");
       await h.settled();
@@ -414,9 +414,9 @@ describe("who sent a message", () => {
     try {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
       const board = pairBoardId("helper-a", "helper-b");
-      await writeRow(h, `workforce/message-boards/${board}`, { id: board, members: ["helper-a", "helper-b"], window: [] });
+      await writeEntry(h, `workforce/message-boards/${board}`, { id: board, members: ["helper-a", "helper-b"], window: [] });
       const now = Date.now();
-      await writeRow(h, "workforce/messages/msg_elsewhere", {
+      await writeEntry(h, "workforce/messages/msg_elsewhere", {
         id: "msg_elsewhere", from: "helper-a", to: "otto", text: "Psst.", exchange: "msg_elsewhere", hop: 1, at: now, status: "delivered", deliveredAt: now,
         fromSession: "s_helper", fromFlow: "agent", toSession: otto.id, toFlow: "agent", messageBoardId: board
       });
@@ -455,8 +455,8 @@ describe("reading a board from one side", () => {
     ({ id, from, text, status }) as WorkerMessageResourceState;
 
   /** A board turn's context: `self`'s session on `boardId`, the board record and the log as given. */
-  const boardCtx = (self: string, boardId: string, board: { members: string[]; window: string[] }, rows: WorkerMessageResourceState[]) => {
-    const log = { getOptional: async (id: string) => rows.find((row) => row.id === id) && { state: rows.find((row) => row.id === id)! } };
+  const boardCtx = (self: string, boardId: string, board: { members: string[]; window: string[] }, messages: WorkerMessageResourceState[]) => {
+    const log = { getOptional: async (id: string) => messages.find((message) => message.id === id) && { state: messages.find((message) => message.id === id)! } };
     const ctx = {
       session: { state: { workerId: self, messageBoardId: boardId } },
       request: { state: {} },
@@ -468,11 +468,11 @@ describe("reading a board from one side", () => {
   it("reads nothing to a worker that isn't on the board, and leaves out a row that belongs to another board", async () => {
     const onIt = (id: string, from: string, text: string, boardId: string) => ({ ...entry(id, from, text), messageBoardId: boardId }) as WorkerMessageResourceState;
     const board = pairBoardId("otto", "helper-a");
-    const rows = [onIt("m1", "otto", "Hi.", board), onIt("m2", "helper-b", "Not yours.", pairBoardId("helper-b", "otto"))];
-    const stranger = boardCtx("helper-b", board, { members: ["helper-a", "otto"], window: ["m1"] }, rows);
+    const messages = [onIt("m1", "otto", "Hi.", board), onIt("m2", "helper-b", "Not yours.", pairBoardId("helper-b", "otto"))];
+    const stranger = boardCtx("helper-b", board, { members: ["helper-a", "otto"], window: ["m1"] }, messages);
     expect(await messageBoardHistory(stranger.ctx, stranger.log)).toEqual([]);
-    const member = boardCtx("helper-a", board, { members: ["helper-a", "otto"], window: ["m1", "m2"] }, rows);
-    expect(await messageBoardHistory(member.ctx, member.log)).toEqual([{ role: "user", content: "From otto: Hi." }]);
+    const onBoard = boardCtx("helper-a", board, { members: ["helper-a", "otto"], window: ["m1", "m2"] }, messages);
+    expect(await messageBoardHistory(onBoard.ctx, onBoard.log)).toEqual([{ role: "user", content: "From otto: Hi." }]);
   });
 
   it("reads its own messages as assistant and everyone else's as user, named, leaving out the heard one and any that never landed", () => {
