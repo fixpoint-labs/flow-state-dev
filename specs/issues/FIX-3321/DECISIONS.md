@@ -8,7 +8,7 @@ flowchart LR
   I --> D2["D2 · Plugin Builder reads, files and offers the card; the writer writes"]
   I --> D3["D3 · one task per draft; a change is a follow-up"]
   I --> D4["D4 · each skill lives with the worker that uses it"]
-  D1 -.->|"lifts a locked rule for every worker"| X1["any worker files tasks for itself"]
+  D1 -.->|"waits for FIX-3302"| X1["self-tasks for every worker"]
   D1 -.->|"runs in the same request: the chat stays busy"| X2["a step for itself, session new"]
   D2 -.->|"its turn can still build in the chat; the card lands in the writer's session"| X3["both hold every tool"]
   D3 -.->|"two tasks writing one draft"| X4["a new task per ask"]
@@ -24,10 +24,10 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 | | |
 |---|---|
-| **Instead of** | Letting a worker file a background task for itself (a Workforce change); or a step Plugin Builder files for itself with `session: "new"` |
-| **Because** | Workforce refuses a worker as its own delegate (`step_from_its_own_turn`, FIX-2076), and a step for itself, even in a new session, runs inside the same request, so the conversation stays busy until it ends. A second worker on the same flow is how Chief of Staff and Coder already split asking from building: the board, the task session, the follow-up and the card under the task all work as they are |
+| **Instead of** | Waiting for FIX-3302 D2 (approved in #6619), which makes a worker's own steps board tasks for `assignee: "self"`, run in a request of their own and waking the filer when they settle; or a step Plugin Builder files for itself with `session: "new"` today |
+| **Because** | Jake chose to ship background builds now rather than wait for FIX-3302 (12-18). Until it lands, Workforce refuses a worker as its own delegate (`step_from_its_own_turn`, FIX-2076), and a step for itself, even in a new session, runs inside the same request, so the conversation stays busy until it ends. A second worker on the same flow is how Chief of Staff and Coder already split asking from building: the board, the task session, the follow-up and the card under the task all work as they are |
 | **Locks in** | `teammates.plugin-writer` on the built-in team, `flow: plugin-builder`, picking `pluginBuilder: [build]`. Plugin Builder declares `delegates: [teammates.plugin-writer]`. Plugin Writer shows on the roster, and leaves it with Plugin Builder when the `pluginBuilder` setting is off |
-| **What would change my mind** | Jake wanting self-tasks for every worker; then this becomes D1 of that Workforce issue and Plugin Writer folds back into Plugin Builder |
+| **What would change my mind** | FIX-3302's self-tasks landing: then Plugin Writer folds back into Plugin Builder, which files `"self"` tasks, and the plan/build fence moves to the flow boundary (conversation turn vs task turn) |
 
 <a name="d2"></a>
 ## D2 · Plugin Builder reads, files and offers the card; only the writer writes
