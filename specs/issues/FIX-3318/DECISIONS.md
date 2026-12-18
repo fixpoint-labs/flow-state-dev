@@ -116,6 +116,36 @@ record was a second store of the log (reuse-review: extend the log). Prior art: 
 channel-and-message split; AutoGen's group chat, one transcript every agent reads. Necessity: the
 landing `tell` and `askSession` need. Concerns: the window's size, met by D2's mind-change test.
 
+## Changed in the build
+
+What the build found that the spec didn't say, recorded so none of it is off-spec silently.
+
+- **A task session's message to the worker that filed it still lands in the filing session.** "Only a
+  worker id lands on a pair's board" read literally would move it too, but that message is about the
+  task (a midway question is one), and the filing session is where the task was asked for, as
+  `to: { task }` keeps today's landing. Every other message to a worker by id goes on the pair's board.
+- **The answering turn's final text is a row that wakes no one.** It goes on the board from the
+  turn's worker to the heard message's sender, `inReplyTo` the heard message, landed where it is
+  written (`delivered`) and costing no budget; its id is the heard message's with `_answer`, so a
+  reply step run again writes it once. Waking the sender with it would turn every exchange into a
+  ping-pong to the budget. A turn that also tells its answer puts both on the board, and the goal's
+  transcripts show it (a `tell` and a near-identical final text): D1's mind-change test reads those.
+- **A turn on the board is told its reply goes on the board.** The received message's prompt said
+  the sender "can't see what you write here", which is false on a board; `MessageReceived` gains
+  `board`, read off the recipient's session, and the prompt says the reply goes on the board and
+  wakes no one.
+- **"No tool that files, delegates or asks" is enforced in the three tool lists**: the task tools,
+  `holdTaskForUser` and `suspendForUser`, and the delegate tools are empty in a session carrying a
+  `messageBoardId`.
+- **A create naming `messageBoardId` is refused** unless a dispatch makes it, as
+  `filingSessionId` is: only a message opens a worker's session on a board.
+- **Tests that drove a delegation through a message** (the hop count through a task a woken worker
+  files) now message the worker's long session by `{ session }`: a woken turn on a board files nothing.
+- **The goal check.** Teammates has one working folder, so the two facts are two committed notes in
+  it, not one per worker. The control the spec named as today's `main` is a scratch patch,
+  `GOAL_CONTROL=long-session`, that restores the long-session landing in this checkout: unlike
+  FIX-3299's control, nothing the patch can't restore was removed.
+
 ## How it got here
 
 - **Drafted (2026-12-17)** from FIX-3300's D3 and its message-board bullets, on the owner's question.
