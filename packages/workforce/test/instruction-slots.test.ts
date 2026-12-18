@@ -115,10 +115,10 @@ describe("a worker's instruction slots", () => {
     expect(other!.body).toBe("You are crew.other.");
   });
 
-  it("refuse a declaration that is not slot names to one-line titles", () => {
+  it("refuse a declaration that is not slot names to one-line titles, as the one problem even with a fill for it", () => {
     for (const instructionSlots of [["workers"], { Workers: "W" }, { workers: "" }, { workers: "two\nlines" }]) {
       const problems: string[] = [];
-      withInstructionSlots([worker("crew.lead", { instructionSlots })], [], problems);
+      withInstructionSlots([worker("crew.lead", { instructionSlots })], [fill('plugin "p"', { text: "hi" })], problems);
       expect(problems).toHaveLength(1);
       expect(problems[0]).toMatch(/^worker "crew\.lead": `instructionSlots:`/);
     }

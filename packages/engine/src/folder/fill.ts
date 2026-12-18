@@ -313,13 +313,6 @@ export function keyedByScope(key: string, given: readonly FileFill[], problems: 
 export const NOT_PARSED: unique symbol = Symbol("not parsed");
 
 /**
- * One slot entry checked against its slot's schema: the entry as the schema
- * parsed it (defaults, coercions), or `NOT_PARSED` with the refusal, naming
- * who gave it, in `problems`. The one check an install and
- * `fillSlotsFromFiles` both run, so a host reading files ahead of a start
- * refuses what the start would.
- */
-/**
  * Who gave a list entry, as an authored list slot hands it on: the
  * contribution's own label for code (`kit "<name>"`, `the app`), and for a
  * file the plugin it came from, or the scope folder it sat in. Never what the
@@ -331,6 +324,13 @@ export function authorOf(from: string, origin: FileFill["origin"] | undefined): 
   return origin.scope === "user" ? "the user folder" : "the working folder";
 }
 
+/**
+ * One slot entry checked against its slot's schema: the entry as the schema
+ * parsed it (defaults, coercions), or `NOT_PARSED` with the refusal, naming
+ * who gave it, in `problems`. The one check an install and
+ * `fillSlotsFromFiles` both run, so a host reading files ahead of a start
+ * refuses what the start would.
+ */
 export function checkEntry(
   schema: KeyedSlot<unknown>["schema"],
   entry: unknown,

@@ -59,11 +59,14 @@ export function withInstructionSlots(
   warn: (line: string) => void = (line) => console.warn(`[workforce] ${line}`),
 ): WorkerManifest[] {
   const slotsOf = new Map<string, Map<string, string>>();
+  const refused = new Set<string>();
   for (const worker of workers) {
     try {
       slotsOf.set(worker.id, new Map(declaredSlots(worker)));
     } catch (err) {
-      problems.push((err as Error).message);
+      if (!(err instanceof Error)) throw err;
+      problems.push(err.message);
+      refused.add(worker.id);
       slotsOf.set(worker.id, new Map());
     }
   }
@@ -76,6 +79,8 @@ export function withInstructionSlots(
       warn(`${fill.author} fills slot "${slot}" of worker "${worker}", which is not on this roster; skipped.`);
       continue;
     }
+    // A refused declaration is already the one problem for this worker.
+    if (refused.has(worker)) continue;
     if (!slots.has(slot)) {
       const declared = [...slots.keys()].map((name) => `"${name}"`);
       problems.push(

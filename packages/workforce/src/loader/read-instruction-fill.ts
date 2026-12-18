@@ -14,6 +14,7 @@ import type { SlotFile } from "@flow-state-dev/core";
 import { z } from "zod";
 import { validateSegment } from "./segments";
 import { placeOf } from "./tree-path";
+import { mintWorkerId } from "./read-worker";
 
 /** The most a fill may say, in characters, once trimmed: no plugin floods a worker's instructions. */
 export const INSTRUCTION_FILL_MAX = 250;
@@ -52,10 +53,8 @@ export type InstructionFill = z.infer<typeof instructionFillSchema>;
  */
 export function readInstructionFill(file: SlotFile): InstructionFill {
   const place = placeOf(file);
-  const worker = place.worker!;
-  if (place.team !== undefined) validateSegment(place.team, "Team");
-  validateSegment(worker, "Worker");
+  const worker = mintWorkerId(place.team, place.worker!);
   const slot = place.rest[place.rest.length - 1]!.replace(/\.md$/, "");
   validateSegment(slot, "Document");
-  return { worker: place.team === undefined ? worker : `${place.team}.${worker}`, slot, text: file.text };
+  return { worker, slot, text: file.text };
 }
