@@ -174,11 +174,11 @@ await runGoal(async (failures) => {
     let row: Task | undefined;
     while (Date.now() < deadline) {
       row = await lab.featureRow(ROW.issue);
-      if (row !== undefined && row.status !== "in_progress" && row.status !== "pending") break;
+      if (row !== undefined && row.status !== "running" && row.status !== "queued" && row.status !== "waiting") break;
       await sleep(1_000);
     }
 
-    if (row?.status !== "completed") {
+    if (row?.status !== "done") {
       failures.push(
         `the row settled "${row?.status ?? "never"}"; wanted "completed"` +
           `${row?.feedback === undefined ? "" : ` — ${row.feedback}`}`,

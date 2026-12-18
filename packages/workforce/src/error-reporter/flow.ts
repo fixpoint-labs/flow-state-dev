@@ -833,7 +833,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
         // The session board's entries, as any agent worker's: a worker's
         // message wakes the reporter's turn (FIX-2238), and the board's pass
         // sends again a message the reporter sent that hasn't landed (FIX-2271).
-        ...(turn.board?.entries(turn.run) ?? {})
+        ...(turn.board?.entries({ onMessageReceived: turn.run, onTaskSettled: turn.run, steerTurn: turn.run }) ?? {})
       }
     }
   } as never);

@@ -56,13 +56,13 @@ export function Tasks({ by, gaps }: { by: TaskGrouping; gaps: Gaps }) {
   const queued = all.filter(isQueued).length;
   const rows = showQueued ? all : all.filter((row) => !isQueued(row));
   // While the server is gone the TIME column stops where the data did.
-  const now = useNow(!stale && rows.some((row) => row.status === "in_progress"));
+  const now = useNow(!stale && rows.some((row) => row.status === "running"));
 
   const keyOf = (row: InboxBoardTask): string =>
-    by === "state" ? columnFor(row.status) : by === "worker" ? (workerFor(workers, row)?.id ?? row.assignee ?? "unassigned") : row.owner;
+    by === "state" ? columnFor(row.status, row.holds) : by === "worker" ? (workerFor(workers, row)?.id ?? row.assignee ?? "unassigned") : row.owner;
   const groups =
     by === "state"
-      ? OPEN_COLUMNS.map((column) => [column, rows.filter((r) => columnFor(r.status) === column)] as const)
+      ? OPEN_COLUMNS.map((column) => [column, rows.filter((r) => columnFor(r.status, r.holds) === column)] as const)
       : [...new Set(rows.map(keyOf))].sort().map((key) => [key, rows.filter((r) => keyOf(r) === key)] as const);
 
   return (
@@ -186,7 +186,7 @@ export function Tasks({ by, gaps }: { by: TaskGrouping; gaps: Gaps }) {
                       }}
                     >
                       <td className={cn("px-2 py-2", stale && STALE_CLASS)} title={row.status} data-testid="task-row-status">
-                        <StateSquare state={STATE_OF_COLUMN[columnFor(row.status)]} className="align-middle" />
+                        <StateSquare state={STATE_OF_COLUMN[columnFor(row.status, row.holds)]} className="align-middle" />
                       </td>
                       <td className={cn(MONO_CELL, "truncate text-muted-foreground")} title={row.id} data-testid="task-row-id">
                         {row.id}
@@ -195,7 +195,7 @@ export function Tasks({ by, gaps }: { by: TaskGrouping; gaps: Gaps }) {
                         <RouteLink to={taskRoute(row)} className="hover:underline" data-testid="task-row-link">
                           {row.title}
                         </RouteLink>
-                        {row.status === "errored" && row.error !== null ? (
+                        {row.status === "failed" && row.error !== null ? (
                           <div className="truncate text-xs text-destructive" title={row.error} data-testid="task-row-error">
                             <ErrorBody message={row.error} />
                           </div>

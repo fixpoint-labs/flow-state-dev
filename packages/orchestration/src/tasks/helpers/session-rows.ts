@@ -15,8 +15,13 @@
 import type { TaskCollectionRef } from "../collection/types";
 import type { Task } from "../schema/task";
 
-/** The rows of `ledger` that run in `sessionId`, in ledger order. Empty when none ran there. */
-export function tasksInSession(ledger: TaskCollectionRef, sessionId: string): Task[] {
+/**
+ * The rows of `ledger` that run in `sessionId`, in ledger order. Empty when none ran there. A
+ * durable board reads the session's rows first, finished ones included, by the index it keeps on
+ * the session a row ran in: never the whole board.
+ */
+export async function tasksInSession(ledger: TaskCollectionRef, sessionId: string): Promise<Task[]> {
+  await ledger.loadRanIn?.(sessionId);
   const rows = ledger.list() as Task[];
   const roots = new Set<string>();
   for (const task of rows) if (task.run?.sessionId === sessionId) roots.add(task.followUpOf ?? task.id);

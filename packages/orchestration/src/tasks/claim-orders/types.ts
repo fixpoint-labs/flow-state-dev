@@ -4,7 +4,7 @@
  * A claim order's `claim` selects and commits as one call: it scans the
  * collection for an eligible task, then opens a conditional write that
  * **re-checks eligibility against refreshed state** before flipping the
- * task to `in_progress`. The scan itself is outside that write, so the
+ * task to `running`. The scan itself is outside that write, so the
  * re-check is what decides a race — the scan can be stale, and a loser
  * resolves to `null` rather than to an error or a second holder.
  *

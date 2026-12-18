@@ -11,6 +11,7 @@
  *   must wait is never claimed and never charged an attempt.
  */
 import { leaseLapsed, type ClaimOrder, type Task } from "@flow-state-dev/orchestration/tasks";
+import { attemptOpen } from "@flow-state-dev/orchestration/internal";
 import { canonicalSegment, followUpRootId } from "./workspace";
 
 type ChainTask = Pick<Task, "id" | "followUpOf" | "status" | "input">;
@@ -43,8 +44,8 @@ export function chainTaskRunning(task: ChainTask, tasks: readonly Task[], now = 
   const root = followUpRootId(task, lookup);
   const mode = namedRunMode(task);
   return tasks.find((other) => {
-    if (other.id === task.id || other.status !== "in_progress") return false;
-    if (task.status === "in_progress" && leaseLapsed(other, now)) return false;
+    if (other.id === task.id || !attemptOpen(other)) return false;
+    if (task.status === "running" && leaseLapsed(other, now)) return false;
     if (followUpRootId(other, lookup) !== root) return false;
     const otherMode = namedRunMode(other);
     return mode === undefined || otherMode === undefined || otherMode === mode;

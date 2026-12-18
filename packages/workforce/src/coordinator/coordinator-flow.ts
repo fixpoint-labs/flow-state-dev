@@ -50,7 +50,7 @@
  * conversation, one attempt. Its id is derived from the message, the round
  * and the delegate record, so the same pick twice files one task. The message
  * rides as written on the task's server-written brief. The board hands it to
- * the delegate's `work` entry, behind the claim gate, like any task; the
+ * the delegate's `onTaskReceived` entry, behind the claim gate, like any task; the
  * delegate's session is created on first use, naming the delegate as its
  * worker. A session works one task at a time, so a second message
  * to a busy delegate waits, pending in the user's list, until the first ends.
@@ -117,7 +117,7 @@ import {
 import { isTerminalStatus, type Task, type TaskInit } from "@flow-state-dev/orchestration/tasks";
 import { derivedTitle, TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { conversationLedgerAt } from "../conversation-board/ledger";
-import { defineSessionBoard, workerMessageStateShape } from "../conversation-board/session-board";
+import { defineWorkerTaskBoard, workerMessageStateShape } from "../conversation-board/worker-task-board";
 import { workerTaskEntry } from "../conversation-board/task-entry";
 import {
   AFTER_REPLY_CONCURRENCY,
@@ -370,6 +370,11 @@ function routedTaskId(messageRequestId: string, round: number, delegate: Delegat
   return `routed:${routedIdParts(messageRequestId, round, delegate)}`;
 }
 
+/** The prefix every routed task of one round's id starts with: a round's rows, read by it. */
+function routedRoundPrefix(messageRequestId: string, round: number): string {
+  return `routed:${[messageRequestId, String(round)].map(encodeURIComponent).join(":")}:`;
+}
+
 function routedIdParts(messageRequestId: string, round: number, delegate: DelegateRef): string {
   const parts = [messageRequestId, String(round), delegate.worker, ...(delegate.target === undefined ? [] : [delegate.target])];
   return parts.map(encodeURIComponent).join(":");
@@ -401,7 +406,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * check, the four delegate actions and tools, the eight task tools and
    * actions over its board.
    */
-  const sessionBoard = defineSessionBoard({
+  const sessionBoard = defineWorkerTaskBoard({
     installation,
     flowKind: COORDINATOR_FLOW,
     // A project's coordinator starts with its user's open workstreams there.
@@ -457,6 +462,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   const roundTasksOf = async (ctx: RoutingContext): Promise<RoundTasks> => {
     const open = ctx.session.state[ROUNDS_STATE];
     const ref = open.length === 0 ? undefined : await conversationLedgerAt(ctx);
+    // A durable board holds the tasks in play: each open round's rows, finished ones too, are read by their ids' prefix.
+    for (const { messageRequestId, round } of open) await ref?.loadIdsStartingWith?.(routedRoundPrefix(messageRequestId, round));
     const byRound = new Map<string, Task[]>();
     for (const row of ref?.list() ?? []) {
       const brief = routedBriefOf(row);
@@ -468,7 +475,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     for (const { messageRequestId, round, begun, opening } of open) {
       const rows = byRound.get(JSON.stringify([messageRequestId, round])) ?? [];
       const replied = rows.flatMap((row) => {
-        const brief = row.status === "completed" && answerTextOf(row.output) !== undefined ? routedBriefOf(row) : undefined;
+        const brief = row.status === "done" && answerTextOf(row.output) !== undefined ? routedBriefOf(row) : undefined;
         return brief === undefined ? [] : [brief.delegate];
       });
       read.set(JSON.stringify([messageRequestId, round]), {
@@ -601,8 +608,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       });
       if (filed === "exists") {
         // The same tool call replayed after a crash: its own task, filed the first time.
-        const same = brief.call !== undefined
-          && routedBriefOf((await conversationLedgerAt(ctx, sessionIdOfFiling(request.filingSessionId)))?.get(id))?.call === brief.call;
+        const ledger = await conversationLedgerAt(ctx, sessionIdOfFiling(request.filingSessionId));
+        await ledger?.load?.([id]);
+        const same = brief.call !== undefined && routedBriefOf(ledger?.get(id))?.call === brief.call;
         return same ? { routed: { ...named, outcome: "delivered" }, taskId: id } : { ...handedBefore, taskId: id };
       }
       return { routed: { ...named, outcome: "delivered" }, taskId: id };
@@ -834,7 +842,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const again = filed.routed.outcome === "delivered" && current.dispatches.some((entry) => entry.outcome === "delivered" && sameDelegate(entry, filed.routed));
       return again ? current : { ...current, dispatches: [...current.dispatches, filed.routed] };
     });
-    const row = filed.taskId === undefined ? undefined : (await conversationLedgerAt(ctx, sessionIdOfFiling(post.filingSessionId)))?.get(filed.taskId);
+    const ledger = filed.taskId === undefined ? undefined : await conversationLedgerAt(ctx, sessionIdOfFiling(post.filingSessionId));
+    await ledger?.load?.([filed.taskId!]);
+    const row = filed.taskId === undefined ? undefined : ledger?.get(filed.taskId);
     if (filed.routed.outcome === "delivered" && row !== undefined) return row;
     // A refusal's reason is a sentence of its own, often with its period.
     throw new TaskWriteRefusedError(
@@ -1701,14 +1711,15 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
           ])
         );
 
-  const boardEntries = sessionBoard.entries(
-    turn.run,
-    (ctx) => {
-      const { routing } = workerConfigOf(ctx) as unknown as CoordinatorConfig;
-      return coordinatorRunsOwnTurn(routing) ? "judgment" : "fixed";
-    },
-    onRoutedEnded
-  );
+  // A task's ending wakes the coordinator's turn only when its routing runs one (judgment or best-fit);
+  // under a fixed policy it is the line alone.
+  const boardEntries = sessionBoard.entries({
+    onMessageReceived: turn.run,
+    onTaskSettled: turn.run,
+    endingWakes: (ctx) => coordinatorRunsOwnTurn((workerConfigOf(ctx) as unknown as CoordinatorConfig).routing),
+    steerTurn: turn.run,
+    onRouted: onRoutedEnded
+  });
 
   const session = installation.session({ ...coordinatorStateShape, ...conversationBoardStateShape, ...workerMessageStateShape });
   const flow = defineFlow({

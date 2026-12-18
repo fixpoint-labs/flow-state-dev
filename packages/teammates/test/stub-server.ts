@@ -91,7 +91,7 @@ export const codingTask = (fields: Partial<CodingBoardTask> & { id: string }): C
     ...fields,
   };
   const seen = taskView({ ...task, board: "s1" }, task.asks);
-  return { ...task, title: fields.title ?? seen.title, state: fields.state ?? seen.state };
+  return { ...task, title: fields.title ?? seen.title };
 };
 
 /**

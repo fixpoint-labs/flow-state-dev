@@ -425,7 +425,7 @@ function chainSettings({ of, board }: TaskInputFollowUp, mode: string, resolved:
 }
 
 /**
- * The coder flow's task-input declaration, for its `work` entry.
+ * The coder flow's task-input declaration, for its `onTaskReceived` entry.
  */
 export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchema {
   const { modes: resolved } = options;

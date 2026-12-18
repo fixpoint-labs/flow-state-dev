@@ -23,7 +23,7 @@ export function codingBoardTask(patch: Partial<CodingBoardTask> = {}): CodingBoa
   const task = {
     id: "t1",
     goal: "Fix the typo",
-    status: "in_progress",
+    status: "running",
     attempts: 1,
     asks: [],
     harness: null,
@@ -38,5 +38,5 @@ export function codingBoardTask(patch: Partial<CodingBoardTask> = {}): CodingBoa
     ...patch,
   };
   const seen = taskView({ ...task, board: "s1" }, task.asks);
-  return { ...task, title: patch.title ?? seen.title, state: patch.state ?? seen.state };
+  return { ...task, title: patch.title ?? seen.title };
 }

@@ -10,9 +10,27 @@
 import type {
   RequestListOptions,
   RequestRecord,
+  ResourceIndexPage,
   SessionListOptions,
   SessionRecord
 } from "./types";
+
+/**
+ * One page of `keys` ({@link ResourceIndexPage}): sorted in code-unit order,
+ * past `after` in `order`, at most `limit`. Without a page, every key,
+ * ascending. The in-process half of an index lookup; the SQL stores page in
+ * their `ORDER BY`.
+ */
+export function pageOfKeys(keys: Iterable<string>, page?: ResourceIndexPage): string[] {
+  const sorted = [...keys].sort();
+  if (page === undefined) return sorted;
+  const after = page.after;
+  if (page.order === "desc") {
+    sorted.reverse();
+    return (after === undefined ? sorted : sorted.filter((key) => key < after)).slice(0, page.limit);
+  }
+  return (after === undefined ? sorted : sorted.filter((key) => key > after)).slice(0, page.limit);
+}
 
 /**
  * Descending compare of two ids. Only ever a tie-break — it supplies a total

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * A worker that stops its turn for your answer (`suspendForUser` for input,
+ * A worker that stops its turn for your answer (`askUser` with no task, an input,
  * as Lead does when it asks which role to hire) waits on you until you answer.
  * So the conversation draws the question as a card you can answer, counts it
  * as something you owe, and says so plainly when the stop came with no way to
@@ -15,7 +15,7 @@ import { answered, approval, drawLines, linesOf } from "./lines";
 afterEach(cleanup);
 
 const PROMPT = "What should the new contributor work on?";
-/** Lead's stop for input, as `suspendForUser` writes it: free text, answered with `submit`. */
+/** Lead's stop for input, as `askUser` with no task writes it: free text, answered with `submit`. */
 const question = (allow: string[] = ["submit"]) => ({ ...approval("s1", "r1", "sus_1", PROMPT, "user_input"), kind: "input", title: "Contributor role", allow });
 
 describe("a question a worker stops its turn on", () => {

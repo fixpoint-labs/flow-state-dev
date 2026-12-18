@@ -161,7 +161,6 @@ function ReportCard({ item }: { item: DataItem }) {
     "data-line": "received",
     "data-from": from,
     "data-message-id": value.id ?? "",
-    "data-reply-requested": String(value.replyRequested === true),
     "data-collapsed-default": String(collapsed),
     className: "group/report relative w-full overflow-hidden rounded-lg border border-border bg-card shadow-(--shadow-card)",
   };
@@ -170,7 +169,6 @@ function ReportCard({ item }: { item: DataItem }) {
     <>
       {avatarOf?.(from) ?? null}
       <span className="font-semibold text-foreground">{nameOf(from)}</span>
-      {value.replyRequested ? <span className="truncate rounded-full bg-muted px-2 py-px text-xs text-text-2">asks for a reply</span> : null}
       <span className="flex-1" />
       <LineTime ts={item.ts} />
     </>
@@ -228,7 +226,7 @@ function ReplyLine({ item }: { item: DataItem }) {
     <>
       {avatarOf?.(from) ?? null}
       <span className="min-w-0 truncate">
-        <span className="font-medium text-foreground">{sender}</span> {value.noAnswer ? "had no answer" : "replied"}
+        <span className="font-medium text-foreground">{sender}</span> replied
       </span>
       <span className="flex-1" />
       <LineTime ts={item.ts} />
@@ -415,8 +413,8 @@ function placeholderOf(item: DataItem, value: Partial<FiledTaskValue>): CodingBo
   let task = placeholders.get(item);
   if (task === undefined) {
     const title = value.title ?? "";
-    // Pending with nothing open: the view says `queued` for such a row.
-    task = { id: value.taskId ?? "", goal: title, title, assignee: value.assignee ?? "", status: "pending", state: "queued", attempts: 0, asks: [], harness: null, modelRefused: null, review: null, landed: null, error: null, pullRequests: [], runFlow: null, detail: null, report: null };
+    // Queued, with nothing open on it.
+    task = { id: value.taskId ?? "", goal: title, title, assignee: value.assignee ?? "", status: "queued", attempts: 0, asks: [], harness: null, modelRefused: null, review: null, landed: null, error: null, pullRequests: [], runFlow: null, detail: null, report: null };
     placeholders.set(item, task);
   }
   return task;

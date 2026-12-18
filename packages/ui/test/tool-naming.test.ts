@@ -172,23 +172,26 @@ describe("toolSubject for workforce and task tools", () => {
   });
 
   it("says who a message went to, and what the other tools did, in plain words", () => {
-    expect(line("sendMessage", { to: "eng.taker", text: "hi" })).toBe("Message eng.taker");
-    expect(line("sendMessage", { to: { task: "task_1" }, text: "hi" })).toBe("Message the worker on a task");
-    expect(line("sendMessage", { to: { session: "s_1" }, text: "hi" })).toBe("Message a conversation");
+    expect(line("tell", { to: "eng.taker", text: "hi" })).toBe("Message eng.taker");
+    expect(line("tell", { to: { task: "task_1" }, text: "hi" })).toBe("Message the worker on a task");
+    expect(line("tell", { to: { session: "s_1" }, text: "hi" })).toBe("Message a conversation");
     expect(line("reportProgress", { statusNote: "Drafted the copy" })).toBe("Note progress: Drafted the copy");
     expect(line("reportProgress", { output: {} })).toBe("Note progress");
-    expect(line("suspendForUser", { kind: "review", prompt: "p", title: "The new copy" })).toBe("Ask for your review: The new copy");
-    expect(line("suspendForUser", { kind: "approval", prompt: "p" })).toBe("Ask for your approval");
-    expect(line("holdTaskForUser", { question: "Which region?" })).toBe("Ask you a question");
+    expect(line("askUser", { questions: [{ kind: "review", prompt: "p", title: "The new copy", data: {} }] })).toBe("Ask for your review: The new copy");
+    expect(line("askUser", { questions: [{ kind: "approval", prompt: "p" }] })).toBe("Ask for your approval");
+    expect(line("askUser", { questions: [{ kind: "question", prompt: "Which region?" }] })).toBe("Ask you a question");
+    expect(line("askUser", { questions: [{ kind: "question", prompt: "Which region?" }, { kind: "question", prompt: "Which tier?" }] })).toBe("Ask you 2 questions");
     expect(line("updateTask", { id: "t" })).toBe("Update a task");
     expect(line("listTasks", {})).toBe("Look over the tasks");
     expect(line("consultSessionHistory", { session: "s", question: "q" })).toBe("Read a conversation");
+    expect(line("askSession", { to: "researcher", prompt: "When is the launch?" })).toBe("Ask researcher");
+    expect(line("askSession", {})).toBe("Ask a teammate");
   });
 
   it("gives every one of the twelve tools words, even before its args arrive", () => {
     const twelve = [
       "readProjectSource", "grepProjectSource", "globProjectSource", "createTask", "getTask", "updateTask",
-      "listTasks", "holdTaskForUser", "suspendForUser", "sendMessage", "reportProgress", "consultSessionHistory",
+      "listTasks", "askUser", "askSession", "tell", "reportProgress", "consultSessionHistory",
     ];
     for (const name of twelve) {
       const text = line(name, undefined);
@@ -213,7 +216,7 @@ describe("toolOutcome", () => {
     expect(toolOutcome("createTask", { ok: false, error: "nope" })).toBe("failed");
     expect(toolOutcome("grepProjectSource", { kind: "refused", reason: "not-a-member", message: "m" })).toBe("failed");
     // A send that waited on a reply its message never got to give.
-    expect(toolOutcome("sendMessage", { status: "failed", sent: "msg_1", error: "undeliverable" })).toBe("failed");
+    expect(toolOutcome("tell", { status: "failed", sent: "msg_1", error: "undeliverable" })).toBe("failed");
     expect(toolOutcome("readProjectSource", { kind: "read", path: "a.ts", status: "missing" })).toBe("failed");
     expect(toolOutcome("readProjectSource", { kind: "read", path: "a", status: "directory" })).toBe("failed");
   });

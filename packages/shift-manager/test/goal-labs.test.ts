@@ -188,7 +188,7 @@ describe("devteam: an approved task's run", () => {
     // its steps, stamped with this task, before anything is stored.
     const running = await eventually<InboxBoardTask>(async () => {
       const task = (await inboxOf(client)).tasks[0];
-      return task?.status === "in_progress" && task.run !== null ? task : undefined;
+      return task?.status === "running" && task.run !== null ? task : undefined;
     }, "the approved row to start", 30_000);
     const flowId = await readRunFlow(client, running.run!.sessionId);
     const streamed: OutputItem[] = [];
@@ -210,14 +210,14 @@ describe("devteam: an approved task's run", () => {
     let last: InboxBoardTask | undefined;
     const settled = await eventually<InboxBoardTask>(async () => {
       last = (await inboxOf(client)).tasks.find((r) => r.ownerSessionId === running.ownerSessionId && r.id === running.id);
-      return last !== undefined && last.status !== "pending" && last.status !== "in_progress" ? last : undefined;
+      return last !== undefined && last.status !== "queued" && last.status !== "running" ? last : undefined;
     }, "the approved row to settle", 45_000).catch((error: Error) => {
       throw new Error(`${error.message}; last read ${last?.status ?? "no row"}: ${last?.error ?? ""}`);
     });
 
     follower.close();
     expect(taskItems(streamed, collectionOfBoard(running.boardRef), running.id).items.length).toBeGreaterThan(0);
-    expect(settled.status).toBe("completed");
+    expect(settled.status).toBe("done");
     expect(settled.run).not.toBeNull();
     const { items } = await readSessionItems(client, settled.run!.sessionId);
     expect(taskItems(items, collectionOfBoard(settled.boardRef), settled.id).items.length).toBeGreaterThan(0);

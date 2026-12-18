@@ -252,7 +252,7 @@ await runGoal(async (failures): Promise<GoalResult> => {
         let mine: Task<{ goal: string }, unknown> | null;
         try {
           mine = await tasks.claim(name, {
-            eligibility: (t) => t.id === fixture.contendedTask && t.status === "pending",
+            eligibility: (t) => t.id === fixture.contendedTask && t.status === "queued",
           });
         } finally {
           decide();
@@ -286,7 +286,7 @@ await runGoal(async (failures): Promise<GoalResult> => {
 
     const stranger = await run("stranger", async (tasks) => {
       const mine = await tasks.claim("stranger", {
-        eligibility: (t) => t.id === fixture.otherTask && t.status === "pending",
+        eligibility: (t) => t.id === fixture.otherTask && t.status === "queued",
       });
       return {
         heldAttempt: mine!.attempts,
@@ -370,16 +370,16 @@ await runGoal(async (failures): Promise<GoalResult> => {
           `holder's ${JSON.stringify(fixture.holderOutput)} — the settlement that landed was not its owner's`
       );
     }
-    if (contended.status !== "completed") {
+    if (contended.status !== "done") {
       failures.push(
-        `"${fixture.contendedTask}" is "${contended.status}" after its holder settled it, expected "completed"`
+        `"${fixture.contendedTask}" is "${contended.status}" after its holder settled it, expected "done"`
       );
     }
     // The stranger's own task is untouched by any of this — a fix that fenced
     // by refusing everything would fail here.
-    if (other?.status !== "in_progress") {
+    if (other?.status !== "running") {
       failures.push(
-        `"${fixture.otherTask}" is "${other?.status}", expected "in_progress" — the stranger's own claim ` +
+        `"${fixture.otherTask}" is "${other?.status}", expected "running" — the stranger's own claim ` +
           `should be unaffected by the refusal of its cross-task write`
       );
     }
