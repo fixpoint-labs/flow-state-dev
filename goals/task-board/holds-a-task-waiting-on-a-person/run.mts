@@ -545,7 +545,7 @@ async function lastStopOf(run: Run, id: string): Promise<{ requestId: string; su
 }
 /** The row's open mirror of its run's stop for a person (FIX-2133 moved FIX-2129's `waitingFor` onto it). */
 const stopHoldOf = (row: { status?: string; holds?: Task["holds"] } | undefined) =>
-  row?.status === "in_progress" ? row.holds?.find((hold) => hold.source.kind === "suspension") : undefined;
+  row?.status === "waiting" ? row.holds?.find((hold) => hold.source.kind === "suspension") : undefined;
 const waitingOnUser = async (run: Run, id: string) => stopHoldOf(await run.h.byId(id)) !== undefined;
 async function untilWaiting(run: Run, id: string, leg: string): Promise<boolean> {
   if (await run.h.until(() => waitingOnUser(run, id), 15_000)) {
