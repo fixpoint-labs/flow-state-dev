@@ -127,7 +127,7 @@ describe("the tasks panel (S11)", () => {
 
   // A task held for its filer's release hasn't started: its square is QUEUED's, as on the Tasks board.
   it("draws a task held for release as queued, and one waiting on anything else as running", async () => {
-    const hold = (kind: string) => ({ id: `board:${kind}`, actor: "system", openedAt: 1, source: { kind: "board" }, ask: { kind, prompt: kind } });
+    const hold = (asks: string) => ({ id: `board:${asks}`, actor: "system", openedAt: 1, source: { kind: "board" }, ask: { kind: asks, prompt: asks } });
     rows = [
       { id: "held", goal: "Wait for the go-ahead", status: "waiting", attempts: 0, holds: [hold("release")] },
       { id: "parked", goal: "Wait on its pieces", status: "waiting", attempts: 1, holds: [hold("children")] },
