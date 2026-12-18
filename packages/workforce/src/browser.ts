@@ -92,7 +92,7 @@ export {
 export { COORDINATOR_JUDGMENT, COORDINATOR_FLOW, COORDINATOR_ROUTE } from "./coordinator/coordinator-keys";
 /** The Error Reporter's flow: an app finds the worker a user tells about a problem by it. */
 export { ERROR_REPORTER_FLOW } from "./error-reporter/keys";
-export { TELL_TOOL, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, FILED_TASK_DATA_TYPE, TASK_RESULT_DATA_TYPE } from "./messages/keys";
+export { TELL_TOOL, SESSION_QUESTION_TOOL, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, FILED_TASK_DATA_TYPE, TASK_RESULT_DATA_TYPE } from "./messages/keys";
 export type {
   FiledTaskValue,
   ReceivedMessageValue,

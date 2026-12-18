@@ -60,6 +60,8 @@ export { tasksInSession } from "./tasks/helpers/session-rows";
 export { cancelAndResume, releaseUserStop } from "./tasks/helpers/user-stop";
 // `askUser`, the one tool a worker asks the user with, and the rule for offering it (workforce's `userWaits`).
 export { createUserQuestionTool } from "./skills/task-tools-mixin";
+// The one-wait-per-turn rule `askUser` and workforce's `askSession` share, keyed by the running request.
+export { releaseTurnWait, takeTurnWait } from "./task-board/turn-wait";
 export { checkWaitable, toolCallOf, type WaitableOptions, type WaitableRefusal } from "./tasks/helpers/wait-on-task";
 
 // A delegated row's ending: its delivery, its notice, and the pass a filer runs itself.

@@ -184,14 +184,16 @@ describe("toolSubject for workforce and task tools", () => {
     expect(line("updateTask", { id: "t" })).toBe("Update a task");
     expect(line("listTasks", {})).toBe("Look over the tasks");
     expect(line("consultSessionHistory", { session: "s", question: "q" })).toBe("Read a conversation");
+    expect(line("askSession", { to: "researcher", prompt: "When is the launch?" })).toBe("Ask researcher");
+    expect(line("askSession", {})).toBe("Ask a teammate");
   });
 
-  it("gives every one of the eleven tools words, even before its args arrive", () => {
-    const eleven = [
+  it("gives every one of the twelve tools words, even before its args arrive", () => {
+    const twelve = [
       "readProjectSource", "grepProjectSource", "globProjectSource", "createTask", "getTask", "updateTask",
-      "listTasks", "askUser", "tell", "reportProgress", "consultSessionHistory",
+      "listTasks", "askUser", "askSession", "tell", "reportProgress", "consultSessionHistory",
     ];
-    for (const name of eleven) {
+    for (const name of twelve) {
       const text = line(name, undefined);
       expect(text, name).toBeDefined();
       expect(text, name).not.toContain(name);

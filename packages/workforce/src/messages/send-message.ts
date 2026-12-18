@@ -565,7 +565,7 @@ async function sendTo(
  * `waitEndedAt` only while this is unset, so a claimed answer is either that
  * wait's or a message.
  */
-async function claimAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo">): Promise<void> {
+export async function claimAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo">): Promise<void> {
   if (row.inReplyTo === undefined) return;
   const asked = await messageLogOf(ctx).getOptional(row.inReplyTo);
   if (asked?.state.deadlineAt !== undefined && asked.state.answeredBy === undefined) {
