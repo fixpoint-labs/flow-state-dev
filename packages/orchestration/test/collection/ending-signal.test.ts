@@ -36,7 +36,7 @@ function waitedRow(patch: Partial<Task> = {}): Task {
   return {
     id: "t1",
     goal: "find out",
-    status: "in_progress",
+    status: "running",
     attempts: 1,
     createdAt: 1,
     updatedAt: 2,
@@ -47,8 +47,8 @@ function waitedRow(patch: Partial<Task> = {}): Task {
 
 describe("the choke point both backings write through", () => {
   for (const [ending, patch] of [
-    ["completes", { status: "completed", output: "the answer" }],
-    ["fails for good", { status: "errored", error: "unreachable" }],
+    ["completes", { status: "done", output: "the answer" }],
+    ["fails for good", { status: "failed", error: "unreachable" }],
     ["is cancelled", { status: "cancelled", error: "not needed" }],
   ] as const) {
     it(`owes the waiting turn a resume when a waited-on row ${ending}`, () => {
@@ -58,19 +58,19 @@ describe("the choke point both backings write through", () => {
 
   it("owes no resume when the row's wait lapsed at its deadline: nobody is parked on it", () => {
     const lapsed = waitedRow({ wait: { gateId: "g1", deadline: NOW - 1, requestId: "r1", lapsed: true } });
-    const next = applyTransition(lapsed, { status: "completed", output: "late" }, NOW);
-    expect(next.status).toBe("completed");
+    const next = applyTransition(lapsed, { status: "done", output: "late" }, NOW);
+    expect(next.status).toBe("done");
     expect(next.resumeOwed).toBeUndefined();
   });
 
   it("owes the resume when the board settles a waited-on row whose worker died too often", () => {
-    expect(applyAbandonmentSettlement(waitedRow(), NOW, 3)).toMatchObject({ status: "errored", resumeOwed: true });
+    expect(applyAbandonmentSettlement(waitedRow(), NOW, 3)).toMatchObject({ status: "failed", resumeOwed: true });
   });
 
   it("owes nothing for a retried failure, a row nobody waits on, or a write that ends nothing", () => {
-    expect(applyTransition(waitedRow(), { status: "pending", feedback: "try again" }, NOW).resumeOwed).toBeUndefined();
-    expect(applyTransition(waitedRow({ wait: undefined }), { status: "completed" }, NOW).resumeOwed).toBeUndefined();
-    expect(applyTransition(waitedRow({ status: "errored" }), { status: "errored" }, NOW).resumeOwed).toBeUndefined();
+    expect(applyTransition(waitedRow(), { status: "queued", feedback: "try again" }, NOW).resumeOwed).toBeUndefined();
+    expect(applyTransition(waitedRow({ wait: undefined }), { status: "done" }, NOW).resumeOwed).toBeUndefined();
+    expect(applyTransition(waitedRow({ status: "failed" }), { status: "failed" }, NOW).resumeOwed).toBeUndefined();
   });
 
   it("runs the resume recorder first and the declared one after it, in the same write; the declared one keeps only metadata", () => {
@@ -93,9 +93,9 @@ describe("the choke point both backings write through", () => {
         return row;
       },
     };
-    applyTransition(waitedRow(), { status: "pending", feedback: "boom" }, NOW, recording);
+    applyTransition(waitedRow(), { status: "queued", feedback: "boom" }, NOW, recording);
     applyTransition(waitedRow(), { priority: 3 }, NOW, recording);
-    applyTransition(waitedRow({ status: "errored" }), { status: "errored" }, NOW, recording);
+    applyTransition(waitedRow({ status: "failed" }), { status: "failed" }, NOW, recording);
     expect(kinds).toEqual(["retried"]);
   });
 });
@@ -166,7 +166,7 @@ describe("a waited-on row's ending, on each backing", () => {
     await ref.markWait!("t1", { gateId: "g1", deadline: Date.now() + 60_000, requestId: "r1" });
     const task = (await ref.claim("w"))!;
     await ref.complete("t1", "the answer", { claim: ticketForClaim(ref.collectionId, task) });
-    expect(ref.get("t1")).toMatchObject({ status: "completed", resumeOwed: true, metadata: { told: "completed" } });
+    expect(ref.get("t1")).toMatchObject({ status: "done", resumeOwed: true, metadata: { told: "completed" } });
     expect(told).toEqual(["completed"]);
   });
 

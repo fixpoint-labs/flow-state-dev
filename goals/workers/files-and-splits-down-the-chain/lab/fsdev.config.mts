@@ -6,8 +6,8 @@
  *
  * The tree (`../fixtures/workforce/`), on four flows: the built-in `agent`
  * flow and the coordinator, and two goal-local ones. `foreman` is an app's own
- * worker flow carrying the filing factory (`defineSessionBoard`): the task tools
- * on its model block, their actions, and the board's entries. `poster` takes
+ * worker flow holding a task board (`workerFlow`'s): the task tools on its
+ * model block, their actions, and the board's entries. `poster` takes
  * no task: its workers answer a person, and none can be a delegate.
  *
  * - `crew.planner` (`agent`) splits for `crew.one` and `crew.two`; `crew.solo`
@@ -52,6 +52,8 @@ const CHAIN_LIMIT = process.env.GOAL_CHAIN_LIMIT === undefined || process.env.GO
 const REAL_MODEL = process.env.GOAL_REAL_MODEL ?? "";
 
 const wf = workforce as unknown as Record<string, any>;
+/** Whether `workerFlow` installs a definition's task board: it exports the entry points a definition declares. */
+const BUILDER_BOARD = Array.isArray(wf.WORKER_ENTRY_POINTS);
 const missing = ["workerFlow", "workerConfigSchema"].filter(
   (name) => typeof wf[name] !== "function",
 );
@@ -174,12 +176,16 @@ function posterFlow(installation: any) {
 }
 
 /**
- * `foreman`: an app's own worker flow, carrying the filing factory as an app
- * does. Its turn is one model block with the task tools in its `uses`.
+ * `foreman`: an app's own worker flow, holding a task board as an app does.
+ * Its turn is one model block with the task tools in its `uses`.
  */
-function foremanFlow(installation: any) {
-  // A commit with no filing factory builds the flow without it: its worker then files nothing.
-  const board = typeof wf.defineSessionBoard === "function" ? wf.defineSessionBoard({ installation, flowKind: "foreman" }) : undefined;
+function foremanFlow(installation: any, taskBoard?: any) {
+  // From the release whose `workerFlow` installs the task board (FIX-3303), the flow
+  // returns its definition with its entry points. Before it, an app spread
+  // `defineSessionBoard`'s pieces; a commit with neither builds the flow with no
+  // board, and its worker files nothing.
+  const built = BUILDER_BOARD ? undefined : typeof wf.defineSessionBoard === "function" ? wf.defineSessionBoard({ installation, flowKind: "foreman" }) : undefined;
+  const tools = BUILDER_BOARD ? taskBoard.tools : built?.tools;
   const resolveWorker = core.handler({
     name: "foreman-resolve-worker",
     inputSchema: z.unknown(),
@@ -191,21 +197,22 @@ function foremanFlow(installation: any) {
     name: "foreman-answer",
     model: "scripted/foreman",
     inputSchema: doorInput,
-    ...(board === undefined ? {} : { uses: [board.tools] }),
+    ...(tools === undefined ? {} : { uses: [tools] }),
     user: (input: { message: string }) => input.message,
   } as never);
-  return core.defineFlow({
+  const definition = {
     kind: "foreman",
     configSchema: wf.workerConfigSchema(),
-    session: board === undefined ? installation.session() : { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...(board?.resources ?? {}) },
+    session: built === undefined ? installation.session() : { ...installation.session(built.sessionStateShape), serverOwned: [...built.serverOwned] },
+    resources: { ...installation.resources, ...(built?.resources ?? {}) },
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: { inputSchema: doorInput.strict(), block: answer, userMessage: (input: { message: string }) => input.message },
-      ...(board?.actions ?? {}),
+      ...(built?.actions ?? {}),
     },
-    internal: { actions: board === undefined ? {} : board.entries(answer) },
-  } as never);
+  };
+  if (BUILDER_BOARD) return { ...definition, onMessageReceived: answer, onTaskSettled: answer };
+  return core.defineFlow({ ...definition, internal: { actions: built === undefined ? {} : built.entries(answer) } } as never);
 }
 
 /**
@@ -220,7 +227,8 @@ const kit = workforceKit({
 });
 const workerFlows = {
   poster: wf.workerFlow(posterFlow),
-  foreman: wf.workerFlow(foremanFlow, { roles: ["manager"] }),
+  // A definition's roles are read from its entry points; a defined flow names them.
+  foreman: wf.workerFlow(foremanFlow, BUILDER_BOARD ? {} : { roles: ["manager"] }),
 };
 
 const bearers = Object.values(PEOPLE).map((person) =>

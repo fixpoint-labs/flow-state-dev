@@ -42,6 +42,7 @@ import {
 import type {
   ResourceIndexBuildEntry,
   ResourceIndexEntry,
+  ResourceIndexPage,
   ResourceStateIndexes,
   ResourceStateSetOptions,
   ResourceStateStore,
@@ -49,6 +50,7 @@ import type {
   StoreRegistry,
 } from "../stores/types";
 import { resolveResourceIsolation, resourceCellInstance, toIsolationFlow } from "../stores/scope-keys";
+import { pageOfKeys } from "../stores/list-order";
 import { isCollectionConfig } from "./is-collection-config";
 import { resolveOwnershipFlag, sessionRoutingIndex, type OwnershipBuckets } from "./lineage-scope";
 import { patternsReach } from "./owner-private";
@@ -426,11 +428,12 @@ export interface IndexedLookupTarget {
 export async function findIndexedKeys(
   target: IndexedLookupTarget,
   index: DeclaredResourceIndex,
-  value: string
+  value: string,
+  page?: ResourceIndexPage
 ): Promise<string[]> {
   const { store, indexes, scopeType, scopeId, collection, keyPrefix } = target;
   if ((await indexes.state(scopeType, scopeId, collection, index.stored)) === "built") {
-    return indexes.findKeys(scopeType, scopeId, collection, index.stored, value);
+    return indexes.findKeys(scopeType, scopeId, collection, index.stored, value, page);
   }
   // Mark the build begun before reading, so a write that lands during the
   // scan and does not carry this index's entries clears the marker, and the
@@ -445,8 +448,8 @@ export async function findIndexedKeys(
   // When a write cleared the marker, the scan still answers this lookup; the
   // next one builds again.
   await indexes.completeBuild(scopeType, scopeId, collection, index.stored, build, entries);
-  return entries
-    .filter((entry) => entry.values.includes(value))
-    .map((entry) => entry.key)
-    .sort();
+  return pageOfKeys(
+    entries.filter((entry) => entry.values.includes(value)).map((entry) => entry.key),
+    page
+  );
 }

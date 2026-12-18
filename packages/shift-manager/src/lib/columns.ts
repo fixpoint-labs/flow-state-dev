@@ -6,10 +6,13 @@
  * several statuses share one. The row keeps its own status word on its card;
  * the column only groups. IN REVIEW is drawn and stays empty: no shipped
  * status means "in review" yet, and what does is not decided yet. A task
- * waiting on you is running: it shows through its open holds and its Inbox
- * item, not a column of its own. An unknown word is QUEUED with
+ * that waits is RUNNING: what it waits on shows through its open holds and its
+ * Inbox item, not a column of its own. A task held for its filer's release
+ * waits in QUEUED, tagged *held*. An unknown word is QUEUED with
  * the word on the card, never hidden.
  */
+
+import type { TaskHold } from "@flow-state-dev/orchestration/tasks";
 
 /** The five columns, in the order the board draws them: design v2's (v2:1327). */
 export const COLUMNS = ["QUEUED", "RUNNING", "IN REVIEW", "NEEDS YOU", "DONE"] as const;
@@ -17,14 +20,16 @@ export const COLUMNS = ["QUEUED", "RUNNING", "IN REVIEW", "NEEDS YOU", "DONE"] a
 /** One of the five. */
 export type Column = (typeof COLUMNS)[number];
 
-/** Which column a stored status belongs in. */
-export function columnFor(stored: string): Column {
+/** Which column a stored status belongs in; `holds` tells a task held for release, which waits in QUEUED. */
+export function columnFor(stored: string, holds?: readonly TaskHold[] | null): Column {
   switch (stored) {
-    case "in_progress":
+    case "running":
       return "RUNNING";
-    case "errored":
+    case "waiting":
+      return isHeld({ status: stored, holds }) ? "QUEUED" : "RUNNING";
+    case "failed":
       return "NEEDS YOU";
-    case "completed":
+    case "done":
     case "cancelled":
       return "DONE";
     default:
@@ -32,9 +37,9 @@ export function columnFor(stored: string): Column {
   }
 }
 
-/** Whether the row carries the *held* tag in QUEUED: filed, and not to start until released. */
-export function isHeld(stored: string): boolean {
-  return stored === "held";
+/** Whether the row carries the *held* tag in QUEUED: filed, and not to start until its filer releases it. */
+export function isHeld(task: { status: string; holds?: readonly TaskHold[] | null }): boolean {
+  return task.status === "waiting" && (task.holds ?? []).some((hold) => hold.source.kind === "board" && hold.ask.kind === "release");
 }
 
 // BR-15.

@@ -258,7 +258,7 @@ export function createDelivery(
       if (address === undefined) return;
       // The filer's pass resumes a waited-on row's turn, and starts a retry only on a board that declares
       // its own `passEntry`; the default pass pays notices and cascades only.
-      const runsPass = row.resumeOwed === true || (row.status === "pending" && declared.passEntry !== undefined && row.attempts > 0);
+      const runsPass = row.resumeOwed === true || (row.status === "queued" && row.turnOwed !== true && declared.passEntry !== undefined && row.attempts > 0);
       // Inside the filer's own pass this waits its turn.
       if (runsPass) await send(address, passEntry, {});
       const entry = declared.noticeEntry?.(row) ?? TASK_SETTLED_ENTRY;

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The send's own dispatch of a worker message (`from: "sendMessage"`) can be
+// The send's own dispatch of a worker message (`from: "tell"`) can be
 // made to throw, so only the sending session's pass can land it (FIX-2271).
 const fault = vi.hoisted(() => ({ throwFastPath: false }));
 vi.mock("@flow-state-dev/core/internal", async (original) => {
@@ -11,7 +11,7 @@ vi.mock("@flow-state-dev/core/internal", async (original) => {
   return {
     ...actual,
     dispatchThroughSeam: (ctx: never, spec: { action: string; from?: string }) =>
-      spec.action === "onMessageReceived" && spec.from === "sendMessage" && fault.throwFastPath
+      spec.action === "onMessageReceived" && spec.from === "tell" && fault.throwFastPath
         ? Promise.reject(new Error("the connection dropped"))
         : actual.dispatchThroughSeam(ctx, spec as never)
   };
@@ -99,7 +99,7 @@ function standInHarness(prompts: Prompted[], options: StandIn = {}) {
             : fenced;
         return {
           source: "stand-in",
-          status: "completed",
+          status: "done",
           sessionId: null,
           url: null,
           dispatchedAt: Date.now(),
@@ -1221,7 +1221,7 @@ describe("drafting, filing and commenting", () => {
 describe("a task that ended errored", () => {
   /** A failed request in a task's session, as the engine's final event reports it. */
   const failedIn = (lab: Lab, sessionId: string, requestId: string) => {
-    lab.reporter.capture({ final: true, error: { message: "eng.tasker could not do it" }, requestId, flowKind: "tasker", actionName: "work", sessionId, userId: "alice" });
+    lab.reporter.capture({ final: true, error: { message: "eng.tasker could not do it" }, requestId, flowKind: "tasker", actionName: "onTaskReceived", sessionId, userId: "alice" });
     return lab.reporter.idle();
   };
 
@@ -1233,7 +1233,7 @@ describe("a task that ended errored", () => {
     await lab.host.settled();
     await lab.reporter.idle();
     await lab.host.settled();
-    const [task] = (await lab.host.rows("alice")).filter((t) => t.status === "errored");
+    const [task] = (await lab.host.rows("alice")).filter((t) => t.status === "failed");
     const rows = await lab.rows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ source: "task", status: "previewing", task: { assignee: "eng.tasker" } });
@@ -1405,14 +1405,14 @@ describe("asked what it reported", () => {
 });
 
 describe("a message the reporter sends", () => {
-  // The reporter offers sendMessage like any agent worker. Its session's board
+  // The reporter offers tell like any agent worker. Its session's board
   // pass is what sends a message again whose own dispatch failed; without the
   // pass the message is lost and nobody is told (FIX-2271).
   it("is sent again by the reporter's pass when its own dispatch throws, and lands once", async () => {
     fault.throwFastPath = true;
     const agentAnswer = mockGenerator({
       script: [
-        { toolCalls: [{ toolCallId: "m1", toolName: "sendMessage", args: { to: "lead", text: "Is the board down for you too?" } }] },
+        { toolCalls: [{ toolCallId: "m1", toolName: "tell", args: { to: "lead", text: "Is the board down for you too?" } }] },
         { text: "Asked the lead." }
       ]
     });
@@ -1443,6 +1443,6 @@ describe("a failed task's report", () => {
     await host.act("alice", conv, "createTask_tasks", { goal: "doomed [fail]", assignee: "eng.tasker" });
     await host.settled();
     const ledger = await host.rows("alice");
-    expect(ledger.some((r) => r.status === "errored")).toBe(true);
+    expect(ledger.some((r) => r.status === "failed")).toBe(true);
   });
 });

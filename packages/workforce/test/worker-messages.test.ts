@@ -1,6 +1,6 @@
 /**
  * Any worker with a conversation can message any other on its user's roster
- * (FIX-1989): `sendMessage` lands a line in the recipient's own
+ * (FIX-1989): `tell` lands a line in the recipient's own
  * conversation, opening it at the worker's derived address when needed, and
  * wakes its turn; an answer names the message it answers and goes back to the
  * session that asked. No task, no delegate, no task-chain count.
@@ -14,7 +14,8 @@ import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/te
 import type { WorkerManifest } from "../src";
 import { boardWorkers, bootBoardHost, hearsMessages, messageOf, type BoardHost } from "./conversation-board-harness";
 import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
-import { sendMessageInputSchema } from "../src/messages/message-tool";
+import { tellInputSchema } from "../src/messages/message-tool";
+import { pairBoardId } from "../src/messages/message-board";
 import { recheckRecipient, recipientRefusal } from "../src/messages/send-message";
 import { createWorkerInstallation, type RosterWorker } from "../src/workers/installation";
 import { defineFlow, handler } from "@flow-state-dev/core";
@@ -50,7 +51,7 @@ function callOnce(marker: string, toolName: string, args: unknown, after = "Sent
  */
 function answerOnce(from: string, marker: string, text: string, after = "Answered."): MockGeneratorScriptEntry[] {
   let answered = false;
-  const step = { toolCalls: [{ toolCallId: `answer-${marker}`, toolName: "sendMessage", args: {} as Record<string, unknown> }] };
+  const step = { toolCalls: [{ toolCallId: `answer-${marker}`, toolName: "tell", args: {} as Record<string, unknown> }] };
   return [
     { when: (input: unknown) => answered && textOf(input).includes(marker), then: { text: after } },
     {
@@ -84,6 +85,10 @@ async function agentSession(h: BoardHost, userId: string, workerId: string): Pro
   return created.body.session!.id;
 }
 
+/** `worker`'s own session on the message board it shares with `other`, if a message opened it. */
+const boardSession = (h: BoardHost, userId: string, worker: string, other: string) =>
+  h.client(userId).findWorkerSession({ worker, messageBoardId: pairBoardId(worker, other) });
+
 /** Every message row in `userId`'s log, from the store. */
 async function logRows(h: BoardHost, userId: string) {
   const runtime = await h.state.getRuntime();
@@ -111,22 +116,23 @@ async function toolOutputs(h: BoardHost, sessionId: string): Promise<unknown[]> 
 }
 
 describe("a worker messages another worker", () => {
-  it("lands as its own item in the recipient's own conversation, opened at its derived address, with a history line its turn reads, and wakes its turn", async () => {
+  it("lands as its own item in the recipient's own session on the pair's message board, opened at its derived address, and wakes its turn; neither long session gains it", async () => {
     const judgment = mockGenerator({ script: [{ when: (input) => textOf(input).includes("What is the codename?"), then: { text: "Thinking." } }, fallback] });
     const h = boot({
       judgment,
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const otto = await agentSession(h, "alice", "otto");
       await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
       await h.settled();
 
-      const lead = await h.client("alice").findWorkerSession({ worker: "lead" });
-      expect(lead, "the lead's conversation was opened").toBeDefined();
-      const rows = await logRows(h, "alice");
+      const lead = await boardSession(h, "alice", "lead", "otto");
+      expect(lead, "the lead's session on the pair's board was opened").toBeDefined();
+      expect(await h.client("alice").findWorkerSession({ worker: "lead" }), "the lead's long session stays unopened").toBeUndefined();
+      const rows = (await logRows(h, "alice")).filter((row) => row.from === "otto");
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ from: "otto", to: "lead", text: "What is the codename?", status: "delivered", hop: 1, fromSession: otto, toSession: lead!.id });
+      expect(rows[0]).toMatchObject({ from: "otto", to: "lead", text: "What is the codename?", status: "delivered", hop: 1, fromSession: otto, toSession: lead!.id, messageBoardId: "pair:lead:otto" });
 
       // Its own item: the sender, the id and the text, drawn by the client only.
       expect(await receivedIn(h, lead!.id)).toEqual([{ id: rows[0]!.id, from: "otto", text: "What is the codename?", budget: 59 }]);
@@ -152,7 +158,7 @@ describe("what a worker knows of who it can message", () => {
       agentAnswer: mockGenerator({ script: [fallback] }),
       observeTools: (block, _names, options) => {
         if (block !== "agent-answer") return;
-        const tool = ((options as { tools?: Array<{ name: string; description?: string }> }).tools ?? []).find((t) => t.name === "sendMessage");
+        const tool = ((options as { tools?: Array<{ name: string; description?: string }> }).tools ?? []).find((t) => t.name === "tell");
         if (tool !== undefined) descriptions.push(tool.description ?? "");
       }
     });
@@ -178,7 +184,7 @@ describe("what a worker knows of who it can message", () => {
 describe("the log, read by an app", () => {
   it("is read through the user's roster session, and holds only that user's messages", async () => {
     const h = boot({
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const otto = await agentSession(h, "alice", "otto");
@@ -204,26 +210,36 @@ describe("the log, read by an app", () => {
 });
 
 describe("an answer", () => {
-  it("is never the woken turn's own text: a turn that ends in plain text sends nothing back", async () => {
+  it("is the woken turn's final text on the board: a row from it, landed where it was written, which wakes no one", async () => {
     const h = boot({
-      // The lead answers in plain text, with no sendMessage call.
+      // The lead answers in plain text, with no tell call.
       judgment: mockGenerator({ script: [{ when: (input) => textOf(input).includes("What is the codename?"), then: { text: "It is Bluebird." } }, fallback] }),
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const otto = await agentSession(h, "alice", "otto");
       await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
       await h.settled();
-      const lead = await h.client("alice").findWorkerSession({ worker: "lead" });
+      const lead = await boardSession(h, "alice", "lead", "otto");
       expect((await h.messages(lead!.id)).some((m) => m.text === "It is Bluebird."), "the lead's turn ran").toBe(true);
-      expect((await logRows(h, "alice")).map((row) => row.from)).toEqual(["otto"]);
+      const rows = await logRows(h, "alice");
+      const question = rows.find((row) => row.from === "otto")!;
+      expect(rows.map((row) => row.from)).toEqual(["otto", "lead"]);
+      expect(rows.find((row) => row.from === "lead")).toMatchObject({
+        text: "It is Bluebird.",
+        inReplyTo: question.id,
+        messageBoardId: "pair:lead:otto",
+        status: "delivered"
+      });
+      // Read the next time otto runs on the board; nothing woke it.
       expect(await receivedIn(h, otto)).toEqual([]);
+      expect(await boardSession(h, "alice", "otto", "lead"), "otto's session on the board stays unopened").toBeUndefined();
     } finally {
       await h.dispose();
     }
   });
 
-  it("is not relayed when the woken turn sends the sender a message itself, or ends with no text", async () => {
+  it("is the tell the woken turn sends, never its final text beside it, and nothing for a turn that ends with no text", async () => {
     const h = boot({
       judgment: mockGenerator({
         script: [
@@ -234,8 +250,8 @@ describe("an answer", () => {
       }),
       agentAnswer: mockGenerator({
         script: [
-          ...callOnce("ask the first", "sendMessage", { to: "lead", text: "first question" }),
-          ...callOnce("ask the second", "sendMessage", { to: "lead", text: "second question" }),
+          ...callOnce("ask the first", "tell", { to: "lead", text: "first question" }),
+          ...callOnce("ask the second", "tell", { to: "lead", text: "second question" }),
           fallback
         ]
       })
@@ -247,17 +263,18 @@ describe("an answer", () => {
       await h.post("alice", otto, "respond", { message: "Please ask the second" }, "agent");
       await h.settled();
       const fromLead = (await logRows(h, "alice")).filter((row) => row.from === "lead").map((row) => row.text);
+      // One turn, one message on the board: the turn told otto, so its final text stays off it.
       expect(fromLead).toEqual(["Answered by tool."]);
     } finally {
       await h.dispose();
     }
   });
 
-  it("names the message it answers and lands in the session that asked, under the answerer's name, waking it", async () => {
+  it("names the message it answers and lands on the board, in the first sender's own session there, under the answerer's name, waking it", async () => {
     const agentAnswer = mockGenerator({
       script: [
         { when: (input) => textOf(input).includes("It is Bluebird."), then: { text: "The codename is Bluebird." } },
-        ...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }),
+        ...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }),
         fallback
       ]
     });
@@ -270,14 +287,17 @@ describe("an answer", () => {
       await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
       await h.settled();
 
-      const lines = await h.messages(otto);
-      expect(lines.at(-1)?.text, "otto's turn ran after the answer").toBe("The codename is Bluebird.");
+      const ottoOnBoard = (await boardSession(h, "alice", "otto", "lead"))!.id;
+      const lines = await h.messages(ottoOnBoard);
+      expect(lines.at(-1)?.text, "otto's turn on the board ran after the answer").toBe("The codename is Bluebird.");
 
       const rows = await logRows(h, "alice");
-      const question = rows.find((row) => row.from === "otto")!;
+      const question = rows.find((row) => row.from === "otto" && row.inReplyTo === undefined)!;
       const answer = rows.find((row) => row.from === "lead")!;
-      expect(await receivedIn(h, otto)).toEqual([{ id: answer.id, from: "lead", text: "It is Bluebird.", inReplyTo: question.id, budget: 58 }]);
-      expect(answer).toMatchObject({ to: "otto", inReplyTo: question.id, exchange: question.id, toSession: otto, status: "delivered", hop: 2 });
+      expect(await receivedIn(h, ottoOnBoard)).toEqual([{ id: answer.id, from: "lead", text: "It is Bluebird.", inReplyTo: question.id, budget: 58 }]);
+      expect(answer).toMatchObject({ to: "otto", inReplyTo: question.id, exchange: question.id, toSession: ottoOnBoard, status: "delivered", hop: 2 });
+      // The asking long session gains nothing.
+      expect(await receivedIn(h, otto)).toEqual([]);
     } finally {
       await h.dispose();
     }
@@ -289,7 +309,7 @@ describe("an answer", () => {
     const agentAnswer = mockGenerator({
       script: [
         { when: (input) => textOf(input).includes("It is Bluebird."), then: { text: "The codename is Bluebird." } },
-        ...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }),
+        ...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }),
         fallback
       ]
     });
@@ -303,7 +323,7 @@ describe("an answer", () => {
       await h.settled();
 
       const woken = agentAnswer.calls.find((call) => textOf(call.input).includes("It is Bluebird."))!;
-      const heard = (woken.input as Array<{ role: string; content: unknown }>).filter((m) => JSON.stringify(m.content).includes("From lead: It is Bluebird."));
+      const heard = (woken.input as Array<{ role: string; content: unknown }>).filter((m) => JSON.stringify(m.content).includes("It is Bluebird."));
       expect(heard.map((m) => m.role)).toEqual(["user"]);
     } finally {
       await h.dispose();
@@ -329,12 +349,12 @@ function teamWorkers(options: { unassignedWaits?: boolean } = {}): WorkerManifes
 }
 
 describe("a message sent from a task's turn", () => {
-  it("makes no row, and the answer lands in the task's session it was sent from, even after the task ended, and wakes it", async () => {
+  it("makes no row, and the answer lands on the pair's board, in otto's own session there, and wakes it; neither the task's session nor otto's long one gains it", async () => {
     const agentAnswer = mockGenerator({
       script: [
         { when: (input) => textOf(input).includes("From helper-a") || textOf(input).includes("from helper-a"), then: { text: "Helper A says teal." } },
         ...answerOnce("otto", "favourite colour", "Teal."),
-        ...callOnce("Ask helper-a for its favourite colour", "sendMessage", { to: "helper-a", text: "What is your favourite colour?" }, "Asked."),
+        ...callOnce("Ask helper-a for its favourite colour", "tell", { to: "helper-a", text: "What is your favourite colour?" }, "Asked."),
         fallback
       ]
     });
@@ -348,18 +368,20 @@ describe("a message sent from a task's turn", () => {
       // Only the task itself is a row: the message made none.
       const rows = await h.rows("alice");
       expect(rows.map((row) => row.assignee)).toEqual(["otto"]);
-      expect(rows[0]!.status).toBe("completed");
+      expect(rows[0]!.status).toBe("done");
 
-      // An answer lands where its original came from: the task's session, not otto's own conversation.
+      // A message to a worker by name goes on the pair's board, and so does its answer (FIX-3318).
       const log = await logRows(h, "alice");
-      const question = log.find((row) => row.from === "otto")!;
+      const question = log.find((row) => row.from === "otto" && row.inReplyTo === undefined)!;
       const answer = log.find((row) => row.from === "helper-a")!;
-      expect(answer).toMatchObject({ inReplyTo: question.id, toSession: question.fromSession });
+      const ottoOnBoard = (await boardSession(h, "alice", "otto", "helper-a"))!.id;
+      expect(question).toMatchObject({ messageBoardId: "pair:helper-a:otto" });
+      expect(answer).toMatchObject({ inReplyTo: question.id, toSession: ottoOnBoard, messageBoardId: "pair:helper-a:otto" });
       expect(await h.client("alice").findWorkerSession({ worker: "otto" }), "otto's own conversation stays unopened").toBeUndefined();
-      expect(await receivedIn(h, question.fromSession)).toEqual([expect.objectContaining({ from: "helper-a", text: "Teal.", inReplyTo: question.id })]);
-      const lines = await h.messages(question.fromSession);
-      expect(lines).toContainEqual({ agentName: "helper-a", text: "From helper-a: Teal." });
-      expect(lines.at(-1)?.text, "the answer woke the task's session's turn").toBe("Helper A says teal.");
+      expect(await receivedIn(h, question.fromSession), "the task's session gains nothing").toEqual([]);
+      expect(await receivedIn(h, ottoOnBoard)).toEqual([expect.objectContaining({ from: "helper-a", text: "Teal.", inReplyTo: question.id })]);
+      const lines = await h.messages(ottoOnBoard);
+      expect(lines.at(-1)?.text, "the answer woke otto's turn on the board").toBe("Helper A says teal.");
     } finally {
       await h.dispose();
     }
@@ -370,7 +392,7 @@ describe("a message sent from a task's turn", () => {
   it("starts a fresh budget at a user's line in a finished task's session", async () => {
     const agentAnswer = mockGenerator({
       script: [
-        ...callOnce("Ask helper-a for its favourite colour", "sendMessage", { to: "helper-a", text: "What is your favourite colour?" }, "Asked."),
+        ...callOnce("Ask helper-a for its favourite colour", "tell", { to: "helper-a", text: "What is your favourite colour?" }, "Asked."),
         fallback
       ]
     });
@@ -379,7 +401,7 @@ describe("a message sent from a task's turn", () => {
       const chief = await h.conversation("alice", "chief");
       await h.act("alice", chief, "createTask_tasks", { goal: "Ask helper-a for its favourite colour", assignee: "otto" });
       await h.settled();
-      expect((await h.rows("alice"))[0]!.status).toBe("completed");
+      expect((await h.rows("alice"))[0]!.status).toBe("done");
       const taskSession = (await logRows(h, "alice")).find((row) => row.from === "otto")!.fromSession;
       const before = (await h.session(taskSession)).state;
 
@@ -416,10 +438,10 @@ function ringScript(options: { answer?: boolean } = {}): MockGeneratorScriptEntr
         handled.add(key);
         const woken = last !== undefined && last.index! > started;
         const me = woken ? next[last[2]!]! : "otto";
-        step.toolCalls = [{ toolCallId: `pass-${key}`, toolName: "sendMessage", args: { to: next[me]!, text: "Pass this on to the next one, always." } }];
+        step.toolCalls = [{ toolCallId: `pass-${key}`, toolName: "tell", args: { to: next[me]!, text: "Pass this on to the next one, always." } }];
         // With `answer`, a worker woken by a first message also answers its sender, so the exchange branches.
         if (options.answer === true && woken && last[3] === undefined) {
-          step.toolCalls.push({ toolCallId: `answer-${key}`, toolName: "sendMessage", args: { to: last[2]!, text: "Passed it on.", inReplyTo: last[1]! } });
+          step.toolCalls.push({ toolCallId: `answer-${key}`, toolName: "tell", args: { to: last[2]!, text: "Passed it on.", inReplyTo: last[1]! } });
         }
         return true;
       },
@@ -446,8 +468,9 @@ describe("the hop limit", () => {
         "helper-a>helper-b@5",
         "helper-b>otto@6"
       ]);
-      // The seventh send was refused, in the conversation of the worker that tried it.
-      const refusals = (await toolOutputs(h, otto.id)).filter((output) => /budget/.test(JSON.stringify(output)));
+      // The seventh send was refused, in otto's session on its board with helper-b, where helper-b's message woke it.
+      const ottoOnBoard = (await h.client("alice").findWorkerSession({ worker: "otto", messageBoardId: pairBoardId("otto", "helper-b") }))!;
+      const refusals = (await toolOutputs(h, ottoOnBoard.id)).filter((output) => /budget/.test(JSON.stringify(output)));
       expect(refusals).toHaveLength(1);
 
       // One more line from the user: one more round.
@@ -466,7 +489,7 @@ describe("the hop limit", () => {
 function fanOutScript(): MockGeneratorScriptEntry[] {
   const toAll = ["helper-a", "helper-b", "lead", "pm", "chief"].map((to, i) => ({
     toolCallId: `all-${i}`,
-    toolName: "sendMessage",
+    toolName: "tell",
     args: { to, text: "Heads up: the release moved." }
   }));
   let called = false;
@@ -512,7 +535,7 @@ describe("a Lab's own limits", () => {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
       await h.post("alice", otto.id, "respond", { message: "Please start the ring" }, "agent");
       await h.settled();
-      expect((await logRows(h, "alice")).map((row) => row.hop).sort()).toEqual([1, 2]);
+      expect((await logRows(h, "alice")).map((message) => message.hop).sort()).toEqual([1, 2]);
     } finally {
       await h.dispose();
     }
@@ -558,13 +581,27 @@ describe("the per-turn limit", () => {
  */
 function relayThroughTask(setting: Record<string, unknown>, options: { unassigned?: boolean } = {}): MockGeneratorScriptEntry[] {
   return [
-    ...callOnce("Tell otto the number", "sendMessage", { to: "otto", text: "The number is 7." }, ""),
+    ...callOnce("Tell otto the number", "tell", { to: "otto", text: "The number is 7." }, ""),
     ...(options.unassigned === true
       ? []
       : callOnce("have helper-b tell otto", "createTask", { goal: "Tell otto the number", assignee: "helper-b", ...setting }, "")),
-    ...callOnce("Please ask helper-a", "sendMessage", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
+    ...callOnce("Please ask helper-a", "tell", { to: helperALong, text: "Please have helper-b tell otto the number." }, ""),
     fallback
   ];
+}
+
+/**
+ * helper-a's and chief's long sessions, which these tests message by session: a message to a
+ * worker by name lands on the pair's message board, where a woken turn files nothing (FIX-3318),
+ * while one to a conversation the user has lands there, as before.
+ */
+const helperALong = { session: await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "agent", criteria: { worker: "helper-a" } }) };
+const chiefLong = { session: await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "coordinator", criteria: { worker: "chief" } }) };
+
+/** Open {@link helperALong} and {@link chiefLong}, so a message can name them. */
+async function openLongSessions(h: BoardHost): Promise<void> {
+  await h.client("alice").ensureWorkerSession({ worker: "helper-a" });
+  await h.client("alice").ensureWorkerSession({ worker: "chief" });
 }
 
 /**
@@ -588,22 +625,22 @@ async function allToolOutputs(h: BoardHost): Promise<unknown[]> {
     .filter((item) => item.type === "tool_output")
     .map((item) => item.output ?? item.error);
 }
-
 describe("the hop count through a delegation", () => {
   it("carries into a task the woken worker files, so a message from that task counts on from it", async () => {
     const h = boot({
       standard: teamWorkers(),
       agentAnswer: mockGenerator({
         script: [
-          ...callOnce("Tell otto the number", "sendMessage", { to: "otto", text: "The number is 7." }, ""),
+          ...callOnce("Tell otto the number", "tell", { to: "otto", text: "The number is 7." }, ""),
           ...callOnce("have helper-b tell otto", "createTask", { goal: "Tell otto the number", assignee: "helper-b" }, ""),
-          ...callOnce("Please ask helper-a", "sendMessage", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
+          ...callOnce("Please ask helper-a", "tell", { to: helperALong, text: "Please have helper-b tell otto the number." }, ""),
           fallback
         ]
       })
     });
     try {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       const rows = await logRows(h, "alice");
@@ -622,10 +659,11 @@ describe("the hop count through a delegation", () => {
     const h = boot({ standard: teamWorkers(), agentAnswer: mockGenerator({ script: relayThroughTask({ session: "ongoing" }) }) });
     try {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       const tasks = await h.rows("alice");
-      expect(tasks.map((row) => [row.assignee, row.session, row.status])).toEqual([["helper-b", "ongoing", "completed"]]);
+      expect(tasks.map((row) => [row.assignee, row.session, row.status])).toEqual([["helper-b", "ongoing", "done"]]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@2", "otto>helper-a@1"]);
       // One exchange: the task's message is in the chain its filing turn was in.
@@ -642,9 +680,10 @@ describe("the hop count through a delegation", () => {
     const h = boot({ standard: teamWorkers(), agentAnswer: mockGenerator({ script: relayThroughTask(setting) }), hire: { messages: { budget: 1 } } });
     try {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.assignee, row.status])).toEqual([["helper-b", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.assignee, row.status])).toEqual([["helper-b", "done"]]);
       expect((await logRows(h, "alice")).map((row) => `${row.from}>${row.to}@${row.hop}`)).toEqual(["otto>helper-a@1"]);
       const refusals = (await allToolOutputs(h)).filter((output) => /budget: this would be message 2\b/.test(JSON.stringify(output)));
       expect(refusals).toHaveLength(1);
@@ -662,11 +701,12 @@ describe("the hop count through a delegation", () => {
     try {
       const alice = h.client("alice");
       const otto = await alice.ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       await fileUnassigned(h, { session: "ongoing", metadata: forged });
       const [held] = await h.rows("alice");
-      expect(held!.status).toBe("pending");
+      expect(held!.status).toBe("queued");
       expect(held!.metadata?.[FILED_HOP]).toMatchObject({ hop: 1 });
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
       const patched = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, metadata: forged }, "agent");
@@ -685,14 +725,14 @@ describe("the hop count through a delegation", () => {
   it("counts a message from a routed task in the chain of the user's line it hands on, at 1", async () => {
     const h = boot({
       standard: teamWorkers(),
-      agentAnswer: mockGenerator({ script: [...callOnce("Ask helper-a about the colour", "sendMessage", { to: "helper-a", text: "What colour?" }, ""), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("Ask helper-a about the colour", "tell", { to: "helper-a", text: "What colour?" }, ""), fallback] })
     });
     try {
       // front routes every line to otto, its one delegate, in otto's ongoing session for the conversation.
       const front = await h.conversation("alice", "front");
       await h.post("alice", front, "respond", { message: "Ask helper-a about the colour" });
       await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.assignee, row.id.startsWith("routed:"), row.status])).toEqual([["otto", true, "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.assignee, row.id.startsWith("routed:"), row.status])).toEqual([["otto", true, "done"]]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`)).toEqual(["otto>helper-a@1"]);
       expect(rows[0]!.chain, "the chain the user's line started in front's conversation").toBe((await h.session(front)).state.workforceMessageChain);
@@ -719,11 +759,12 @@ describe("the hop count through a delegation", () => {
     try {
       const alice = h.client("alice");
       const otto = await alice.ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       await fileUnassigned(h, setting);
       const [held] = await h.rows("alice");
-      expect([held!.status, held!.assignee]).toEqual(["pending", undefined]);
+      expect([held!.status, held!.assignee]).toEqual(["queued", undefined]);
       expect(held!.metadata?.[FILED_HOP]).toMatchObject({ hop: 1 });
 
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
@@ -733,7 +774,7 @@ describe("the hop count through a delegation", () => {
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
 
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@1", "otto>helper-a@1"]);
       const first = rows.find((row) => row.from === "otto")!;
@@ -756,7 +797,7 @@ describe("the hop count through a delegation", () => {
       agentAnswer: mockGenerator({
         script: [
           quietAfterPing,
-          ...callOnce("Please ping helper-a", "sendMessage", { to: "helper-a", text: "Just a ping." }, ""),
+          ...callOnce("Please ping helper-a", "tell", { to: helperALong, text: "Just a ping." }, ""),
           ...relayThroughTask(setting, { unassigned: true })
         ]
       })
@@ -764,11 +805,12 @@ describe("the hop count through a delegation", () => {
     try {
       const alice = h.client("alice");
       const otto = await alice.ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       await fileUnassigned(h, setting);
       const [held] = await h.rows("alice");
-      expect([held!.status, held!.assignee]).toEqual(["pending", undefined]);
+      expect([held!.status, held!.assignee]).toEqual(["queued", undefined]);
       const filedIn = (held!.metadata?.[FILED_HOP] as { chain: string }).chain;
 
       // A new line to otto starts chain W there; otto's message moves helper-a's session to W.
@@ -780,7 +822,7 @@ describe("the hop count through a delegation", () => {
       const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, assignee: "helper-b" }, "agent");
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       const fromTask = (await logRows(h, "alice")).find((row) => row.from === "helper-b")!;
       expect([fromTask.hop, fromTask.chain === filedIn]).toEqual([2, true]);
     } finally {
@@ -798,16 +840,17 @@ describe("the hop count through a delegation", () => {
     try {
       const alice = h.client("alice");
       const otto = await alice.ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       const [held] = await h.rows("alice");
-      expect(held!.status).toBe("held");
+      expect(held!.status).toBe("waiting");
 
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
-      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, status: "pending" }, "agent");
+      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, status: "queued" }, "agent");
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@1", "otto>helper-a@1"]);
       const first = rows.find((row) => row.from === "otto")!;
@@ -833,6 +876,7 @@ describe("the hop count through a delegation", () => {
     try {
       const alice = h.client("alice");
       const otto = await alice.ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       await fileUnassigned(h, {});
@@ -840,16 +884,16 @@ describe("the hop count through a delegation", () => {
       expect(filed!.metadata?.[FILED_HOP]).toMatchObject({ hop: 1 });
 
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
-      const held = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, status: "held" }, "agent");
+      const held = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, status: "waiting" }, "agent");
       expect(held.error, messageOf(held.error)).toBeUndefined();
-      expect((await h.rows("alice"))[0]!.status).toBe("held");
+      expect((await h.rows("alice"))[0]!.status).toBe("waiting");
       const assigned = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, assignee: "helper-b" }, "agent");
       expect(assigned.error, messageOf(assigned.error)).toBeUndefined();
-      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, status: "pending" }, "agent");
+      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: filed!.id, status: "queued" }, "agent");
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
 
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       const rows = await logRows(h, "alice");
       expect(rows.map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@1", "otto>helper-a@1"]);
       const first = rows.find((row) => row.from === "otto")!;
@@ -864,11 +908,12 @@ describe("the hop count through a delegation", () => {
     try {
       const alice = h.client("alice");
       const otto = await alice.ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask helper-a" }, "agent");
       await h.settled();
       // The held row, as one stored before rows recorded their filing's count.
       const [held] = await h.rows("alice");
-      expect(held!.status).toBe("held");
+      expect(held!.status).toBe("waiting");
       expect(held!.metadata, "the filing recorded its count").toHaveProperty(FILED_HOP);
       const { partition, ...stored } = held!;
       const { [FILED_HOP]: _dropped, ...legacy } = stored.metadata ?? {};
@@ -876,10 +921,10 @@ describe("the hop count through a delegation", () => {
       expect((await h.rows("alice"))[0]!.metadata).not.toHaveProperty(FILED_HOP);
 
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
-      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, status: "pending" }, "agent");
+      const released = await h.act("alice", helperA.id, "updateTask_tasks", { id: held!.id, status: "queued" }, "agent");
       expect(released.error, messageOf(released.error)).toBeUndefined();
       await h.settled();
-      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["completed"]);
+      expect((await h.rows("alice")).map((row) => row.status)).toEqual(["done"]);
       // No record on the row: the task runs at its session's count, and the
       // delegate's ongoing session was born with its filer's (FIX-2238).
       expect((await logRows(h, "alice")).map((row) => `${row.from}>${row.to}@${row.hop}`).sort()).toEqual(["helper-b>otto@2", "otto>helper-a@1"]);
@@ -899,10 +944,11 @@ describe("the hop count through a delegation", () => {
           fallback
         ]
       }),
-      agentAnswer: mockGenerator({ script: [...callOnce("Please ask chief", "sendMessage", { to: "chief", text: "Who takes this?" }, ""), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("Please ask chief", "tell", { to: chiefLong, text: "Who takes this?" }, ""), fallback] })
     });
     try {
       const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       await h.post("alice", otto.id, "respond", { message: "Please ask chief" }, "agent");
       await h.settled();
       // No routed task: a turn a message woke routes no user's message (no
@@ -921,9 +967,9 @@ describe("the hop count through a delegation", () => {
       standard: teamWorkers(),
       agentAnswer: mockGenerator({
         script: [
-          ...callOnce("Tell otto the number", "sendMessage", { to: "otto", text: "The number is 7." }, ""),
+          ...callOnce("Tell otto the number", "tell", { to: "otto", text: "The number is 7." }, ""),
           ...callOnce("have helper-b tell otto", "createTask", { goal: "Tell otto the number", assignee: "helper-b" }, ""),
-          ...callOnce("Please ask helper-a", "sendMessage", { to: "helper-a", text: "Please have helper-b tell otto the number." }, ""),
+          ...callOnce("Please ask helper-a", "tell", { to: helperALong, text: "Please have helper-b tell otto the number." }, ""),
           fallback
         ]
       })
@@ -931,6 +977,7 @@ describe("the hop count through a delegation", () => {
     try {
       const alice = h.client("alice");
       const otto = await alice.ensureWorkerSession({ worker: "otto" });
+      await openLongSessions(h);
       // helper-a's conversation was opened before sessions kept a hop count.
       const helperA = await alice.ensureWorkerSession({ worker: "helper-a" });
       const sessions = (await h.state.getRuntime()).stores.session;
@@ -948,6 +995,8 @@ describe("the hop count through a delegation", () => {
     }
   });
 });
+
+;
 
 describe("who can be messaged", () => {
   // A worker that hears only in its tasks' sessions still hears an answer:
@@ -999,7 +1048,7 @@ describe("who can be messaged", () => {
       { to: "eng.tasker", text: "Hi coder." },
       { to: "rota", text: "Hi rota." },
       { to: "otto", text: "Hi me." }
-    ].map((args, i) => ({ toolCallId: `who-${i}`, toolName: "sendMessage", args }));
+    ].map((args, i) => ({ toolCallId: `who-${i}`, toolName: "tell", args }));
     let called = false;
     const h = boot({
       standard: teamWorkers(),
@@ -1030,9 +1079,9 @@ describe("who can be messaged", () => {
       expect(outputs[3]).toMatch(/"sent":"msg_/);
       expect(outputs[4]).toMatch(/not_yourself/);
       // Only rota's message is a row, and it landed in rota's conversation as its own item.
-      const rows = await logRows(h, "alice");
-      expect(rows.map((row) => `${row.from}>${row.to}`)).toEqual(["otto>rota"]);
-      expect(await receivedIn(h, rows[0]!.toSession)).toEqual([expect.objectContaining({ from: "otto", text: "Hi rota." })]);
+      const logged = await logRows(h, "alice");
+      expect(logged.map((message) => `${message.from}>${message.to}`)).toEqual(["otto>rota"]);
+      expect(await receivedIn(h, logged[0]!.toSession)).toEqual([expect.objectContaining({ from: "otto", text: "Hi rota." })]);
       expect(await logRows(h, "bob")).toEqual([]);
       const bobs = await (await h.state.getRuntime()).stores.session.list({ userId: "bob" } as never);
       expect((bobs as Array<{ flowKind: string }>).filter((session) => session.flowKind === "agent")).toEqual([]);
@@ -1059,19 +1108,69 @@ describe("who can be messaged", () => {
     }
   });
 
-  it("takes no sender, no call flag and no other key: the tool's input is strict", () => {
-    expect(sendMessageInputSchema.safeParse({ to: "lead", text: "Hi." }).success).toBe(true);
-    expect(sendMessageInputSchema.safeParse({ to: "lead", text: "Hi.", wait: true, deadline: 60_000 }).success).toBe(true);
-    expect(sendMessageInputSchema.safeParse({ to: "lead", text: "Hi.", from: "lead" }).success).toBe(false);
+  it("takes no call flag and no other key: the tool's input is strict", () => {
+    expect(tellInputSchema.safeParse({ to: "lead", text: "Hi." }).success).toBe(true);
+    // The options a message once took reach the tool, which refuses them by name (below).
+    expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", wait: true, deadline: 60_000 }).success).toBe(true);
+    // So do the keys that would name a sender (FIX-3318): the tool refuses them by name too.
+    expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", from: "lead" }).success).toBe(true);
     // Whether the sender waits is the server's to record, from `wait`: a model can't set a row's flags.
-    expect(sendMessageInputSchema.safeParse({ to: "lead", text: "Hi.", call: true }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ to: "lead", text: "Hi.", call: true }).success).toBe(false);
     // One way to get an answer (FIX-2318): there is no second "wait again" path, so a send names who and what.
-    expect(sendMessageInputSchema.safeParse({ callId: "msg_1" }).success).toBe(false);
-    expect(sendMessageInputSchema.safeParse({ text: "Hi." }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ callId: "msg_1" }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ text: "Hi." }).success).toBe(false);
+  });
+});
+
+// FIX-3299.
+/**
+ * A tell wants no reply and carries no work: the reply request and the wait a
+ * message once took are refused by name, before anything is written, and the
+ * refusal points at a task. A model that reaches for them is asking a teammate
+ * for work, which is a task.
+ */
+describe("a tell naming an option a message once took", () => {
+  it.each([
+    ["replyRequested", { replyRequested: true }], // retired-name-refusal
+    ["wait", { wait: true }],
+    ["wait", { wait: true, deadline: 60_000 }]
+  ])("is refused naming %s and createTask, and writes no row and lands nothing", async (named, extra) => {
+    const h = boot({ agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?", ...extra }), fallback] }) });
+    try {
+      const otto = await agentSession(h, "alice", "otto");
+      await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
+      await h.settled();
+      const [output] = (await toolOutputs(h, otto)).map((o) => JSON.stringify(o));
+      expect(output).toMatch(/tell_wants_no_reply/);
+      expect(output).toContain(`takes no ${named}`);
+      expect(output).toContain("createTask");
+      expect(output).toContain("Nothing was sent.");
+      expect(await logRows(h, "alice")).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("is a plain tell without them: one row, which asks nothing of its recipient", async () => {
+    const h = boot({ agentAnswer: mockGenerator({ script: [...callOnce("tell the lead", "tell", { to: "lead", text: "The launch moved to May." }), fallback] }) });
+    try {
+      const otto = await agentSession(h, "alice", "otto");
+      await h.post("alice", otto, "respond", { message: "Please tell the lead" }, "agent");
+      await h.settled();
+      const logged = await logRows(h, "alice");
+      expect(logged).toHaveLength(1);
+      // Nothing on the row asks for or waits on an answer.
+      expect(logged[0]).not.toHaveProperty("replyRequested"); // retired-name-refusal
+      expect(logged[0]).not.toHaveProperty("deadlineAt");
+    } finally {
+      await h.dispose();
+    }
   });
 });
 
 describe("a busy recipient", () => {
+  // Busy in its long session, which a message to it by session reaches; one by name goes on a board (FIX-3318).
+  const leadLong = { session: "" };
   it("hears a message after the turn it is running, never inside it, and nothing is dropped", async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -1085,7 +1184,7 @@ describe("a busy recipient", () => {
     });
     const h = boot({
       judgment,
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] }),
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: leadLong, text: "What is the codename?" }), fallback] }),
       afterModelCall: async (block) => {
         if (block === "coordinator-judgment" && holding) {
           holding = false;
@@ -1095,6 +1194,7 @@ describe("a busy recipient", () => {
     });
     try {
       const lead = await h.client("alice").ensureWorkerSession({ worker: "lead" });
+      leadLong.session = lead.id;
       await h.post("alice", lead.id, "respond", { message: "A long question" }, "coordinator");
       for (let i = 0; i < 200 && judgment.calls.length === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
       const otto = await agentSession(h, "alice", "otto");
@@ -1134,8 +1234,8 @@ describe("a busy recipient", () => {
             },
             then: {
               toolCalls: [
-                { toolCallId: "call-first", toolName: "sendMessage", args: { to: "lead", text: "First." } },
-                { toolCallId: "call-second", toolName: "sendMessage", args: { to: "lead", text: "Second." } }
+                { toolCallId: "call-first", toolName: "tell", args: { to: leadLong, text: "First." } },
+                { toolCallId: "call-second", toolName: "tell", args: { to: leadLong, text: "Second." } }
               ]
             }
           },
@@ -1151,12 +1251,13 @@ describe("a busy recipient", () => {
     });
     try {
       const lead = await h.client("alice").ensureWorkerSession({ worker: "lead" });
+      leadLong.session = lead.id;
       await h.post("alice", lead.id, "respond", { message: "A long question" }, "coordinator");
       for (let i = 0; i < 200 && holding; i += 1) await new Promise((r) => setTimeout(r, 10));
       const otto = await agentSession(h, "alice", "otto");
       await h.post("alice", otto, "respond", { message: "Please ask the lead twice" }, "agent");
       for (let i = 0; i < 300 && (await logRows(h, "alice")).length < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
-      expect((await logRows(h, "alice")).map((row) => row.hop).sort()).toEqual([1, 2]);
+      expect((await logRows(h, "alice")).map((message) => message.hop).sort()).toEqual([1, 2]);
       release();
       await h.settled();
       const heard = await receivedIn(h, lead.id);
@@ -1194,22 +1295,22 @@ describe("delivery", () => {
     const judgment = mockGenerator({ script: [{ when: (input) => textOf(input).includes("What is the codename?"), then: { text: "Thinking." } }, fallback] });
     const h = boot({
       judgment,
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const otto = await agentSession(h, "alice", "otto");
       await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
       await h.settled();
-      const lead = (await h.client("alice").findWorkerSession({ worker: "lead" }))!;
-      const [row] = await logRows(h, "alice");
+      const lead = (await boardSession(h, "alice", "lead", "otto"))!;
+      const [sent] = (await logRows(h, "alice")).filter((logged) => logged.from === "otto");
       const before = { lines: (await h.messages(lead.id)).length, turns: judgment.calls.length };
 
-      await deliverAgain(h, "coordinator", lead.id, row!.id);
+      await deliverAgain(h, "coordinator", lead.id, sent!.id);
       expect((await h.messages(lead.id)).length).toBe(before.lines);
       expect(judgment.calls.length).toBe(before.turns);
 
       const elsewhere = await h.conversation("alice", "pm");
-      await deliverAgain(h, "coordinator", elsewhere, row!.id);
+      await deliverAgain(h, "coordinator", elsewhere, sent!.id);
       expect(await h.messages(elsewhere)).toEqual([]);
     } finally {
       await h.dispose();
@@ -1218,7 +1319,7 @@ describe("delivery", () => {
 
   it("keeps the row unconfirmed, and the tool answers it sent, when the host turns the dispatch away for now", async () => {
     const h = boot({
-      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "sendMessage", { to: "lead", text: "What is the codename?" }), fallback] })
+      agentAnswer: mockGenerator({ script: [...callOnce("ask the lead", "tell", { to: "lead", text: "What is the codename?" }), fallback] })
     });
     try {
       const lost = await h.loseDispatches("onMessageReceived");
@@ -1227,8 +1328,8 @@ describe("delivery", () => {
       await h.settled();
       lost.restore();
       // Busy is not final (FIX-2240): the sending session's pass sends it again.
-      const [row] = await logRows(h, "alice");
-      expect(row).toMatchObject({ status: "unconfirmed", reason: expect.stringMatching(/^dispatch-rejected/) });
+      const [sent] = await logRows(h, "alice");
+      expect(sent).toMatchObject({ status: "unconfirmed", reason: expect.stringMatching(/^dispatch-rejected/) });
       const outputs = (await toolOutputs(h, otto)).map((output) => JSON.stringify(output));
       expect(outputs[0]).toMatch(/^\{"sent":"msg_\w+"\}$/);
     } finally {

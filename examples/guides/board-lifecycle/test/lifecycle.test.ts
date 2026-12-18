@@ -27,7 +27,7 @@ describe("board lifecycle", () => {
     const tasks = tasksOf(result);
     expect(tasks).toHaveLength(3);
     // No board.drain ran, so nothing processed them.
-    expect(tasks.every((t) => t.status === "pending")).toBe(true);
+    expect(tasks.every((t) => t.status === "queued")).toBe(true);
     expect(tasks.every((t) => t.result === null)).toBe(true);
   });
 
@@ -43,7 +43,7 @@ describe("board lifecycle", () => {
     const tasks = tasksOf(result);
     expect(tasks).toHaveLength(3);
     // The drain ran, so every task completed and carries its worker output.
-    expect(tasks.every((t) => t.status === "completed")).toBe(true);
+    expect(tasks.every((t) => t.status === "done")).toBe(true);
     expect(tasks.map((t) => t.result).sort()).toEqual(["A", "B", "C"]);
   });
 });

@@ -69,10 +69,10 @@ async function resourceBacking(): Promise<Backing> {
   const events: TaskChangeEvent[] = [];
   const clock: Clock = { at: 1_000 };
   const collection: ResourceCollectionRef<JsonObject> = createFakeResourceCollection();
-  const make = () =>
+  const make = (handle: ResourceCollectionRef<JsonObject> = collection) =>
     createResourceBackedTaskCollection({
       collectionId: "tasks",
-      collection,
+      collection: handle,
       onChange: (event) => events.push(event),
       now: () => clock.at,
     });
@@ -82,7 +82,8 @@ async function resourceBacking(): Promise<Backing> {
     clock,
     seed: async (row) => {
       await collection.create(row.id, row as unknown as JsonObject);
-      return make();
+      // Read by a later request: its own handle on the store, which reads it afresh.
+      return make(Object.create(collection) as ResourceCollectionRef<JsonObject>);
     },
   };
 }
@@ -116,12 +117,12 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
       const { tasks, events } = await makeBacking();
       await tasks.createTask({ id: "t", goal: "chart it", held: true });
 
-      expect(tasks.get("t")?.status).toBe("held");
+      expect(tasks.get("t")?.status).toBe("waiting");
       expect(await tasks.claim("w")).toBeNull();
 
       expect(await tasks.release("t")).toEqual({ outcome: "recorded" });
-      expect(tasks.get("t")?.status).toBe("pending");
-      expect(events.at(-1)).toMatchObject({ kind: "released", prevStatus: "held" });
+      expect(tasks.get("t")?.status).toBe("queued");
+      expect(events.at(-1)).toMatchObject({ kind: "released", prevStatus: "waiting" });
       expect((await tasks.claim("w"))?.id).toBe("t");
     });
 
@@ -130,21 +131,21 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
       await tasks.createTask({ id: "t", goal: "t" });
 
       expect(await tasks.hold("t")).toEqual({ outcome: "recorded" });
-      expect(tasks.get("t")?.status).toBe("held");
-      expect(events.at(-1)).toMatchObject({ kind: "held", prevStatus: "pending" });
+      expect(tasks.get("t")?.status).toBe("waiting");
+      expect(events.at(-1)).toMatchObject({ kind: "held", prevStatus: "queued" });
       await tasks.release("t");
 
       await tasks.claim("w");
-      expect(await tasks.hold("t")).toEqual({ outcome: "declined", reason: "started", status: "in_progress" });
+      expect(await tasks.hold("t")).toEqual({ outcome: "declined", reason: "started", status: "running" });
     });
 
     it("refuses a hold after a retry put a started task back to pending", async () => {
       const { tasks } = await makeBacking();
       await tasks.createTask({ id: "t", goal: "t", maxAttempts: 2 });
       const retried = await claimAndFail(tasks);
-      expect(retried.status).toBe("pending");
+      expect(retried.status).toBe("queued");
 
-      expect(await tasks.hold("t")).toEqual({ outcome: "declined", reason: "started", status: "pending" });
+      expect(await tasks.hold("t")).toEqual({ outcome: "declined", reason: "started", status: "queued" });
       expect(await tasks.patchSettings("t", { maxAttempts: 5 })).toMatchObject({ outcome: "declined", reason: "started" });
       expect(tasks.get("t")?.maxAttempts).toBe(2);
     });
@@ -218,7 +219,7 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
       expect(tasks.get("t")).toBeUndefined();
     });
 
-    it.each(["errored", "cancelled"] as const)("refuses a dependency filed %s in the same batch, and files none of it", async (status) => {
+    it.each(["failed", "cancelled"] as const)("refuses a dependency filed %s in the same batch, and files none of it", async (status) => {
       const { tasks } = await makeBacking();
       const refused = await refusal(() =>
         tasks.createTasks([
@@ -294,7 +295,7 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
       const { seed } = await makeBacking();
       const base = { attempts: 1, createdAt: 1_000, updatedAt: 1_000, revision: 2 } as const;
       const routed = { session: "ongoing", target: "launch", targetSessionId: "dsx_workstream" } as const;
-      const tasks = await seed({ ...base, ...routed, id: "root", goal: "root", status: "completed", assignee: "writer", run: { sessionId: "dsx_workstream" } } as Task);
+      const tasks = await seed({ ...base, ...routed, id: "root", goal: "root", status: "done", assignee: "writer", run: { sessionId: "dsx_workstream" } } as Task);
       await tasks.createTask({ id: "root-f1", goal: "shorter", assignee: "writer", followUpOf: "root" });
       expect(tasks.get("root-f1")).toMatchObject({ session: "ongoing", target: "launch", targetSessionId: "dsx_workstream" });
       // A follow-up of a root filed with no setting stays unset.
@@ -309,7 +310,7 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
       // reply. Its follow-up's must too, not as a notice about a task.
       const { seed } = await makeBacking();
       const base = { attempts: 1, createdAt: 1_000, updatedAt: 1_000, revision: 2 } as const;
-      const tasks = await seed({ ...base, id: "root", goal: "root", status: "completed", assignee: "writer", resultTo: "conversation", maxAttempts: 1, run: { sessionId: "dsx_s" } } as Task);
+      const tasks = await seed({ ...base, id: "root", goal: "root", status: "done", assignee: "writer", resultTo: "conversation", maxAttempts: 1, run: { sessionId: "dsx_s" } } as Task);
       // The filer's default attempts don't make it a retried conversation result.
       await tasks.createTask({ id: "root-f1", goal: "shorter", assignee: "writer", followUpOf: "root", maxAttempts: 3 });
       expect(tasks.get("root-f1")).toMatchObject({ resultTo: "conversation", maxAttempts: 1 });
@@ -339,11 +340,11 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
       ]);
       await claimAndFail(tasks);
 
-      expect(tasks.get("a")?.status).toBe("errored");
+      expect(tasks.get("a")?.status).toBe("failed");
       expect(tasks.get("b")).toMatchObject({ status: "cancelled", causedBy: "a", labels: ["skipped"], error: "dep a failed" });
       expect(tasks.get("c")).toMatchObject({ status: "cancelled", causedBy: "b", labels: ["skipped"] });
       // Not a dependent: untouched.
-      expect(tasks.get("x")?.status).toBe("pending");
+      expect(tasks.get("x")?.status).toBe("queued");
       // Paid, so nothing is left owed.
       expect(tasks.list({ cascadeOwed: true })).toHaveLength(0);
     });
@@ -367,8 +368,8 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
         { id: "b", goal: "b", deps: ["a"] },
       ]);
       await claimAndFail(tasks);
-      expect(tasks.get("a")?.status).toBe("pending");
-      expect(tasks.get("b")?.status).toBe("pending");
+      expect(tasks.get("a")?.status).toBe("queued");
+      expect(tasks.get("b")?.status).toBe("queued");
     });
 
     it("cancels a held dependent too: it would wait on a task that will never finish", async () => {
@@ -385,11 +386,11 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
       const { seed, clock } = await makeBacking();
       // The ending landed with its debt, and nothing paid it (the process died).
       const base = { attempts: 1, createdAt: 1_000, updatedAt: 1_000, revision: 2 } as const;
-      await seed({ ...base, id: "a", goal: "a", status: "errored", error: "boom", cascadeOwed: { due: 1_000 + CASCADE_DUE_MS } } as Task);
-      const tasks = await seed({ ...base, id: "b", goal: "b", status: "pending", attempts: 0, deps: ["a"] } as Task);
+      await seed({ ...base, id: "a", goal: "a", status: "failed", error: "boom", cascadeOwed: { due: 1_000 + CASCADE_DUE_MS } } as Task);
+      const tasks = await seed({ ...base, id: "b", goal: "b", status: "queued", attempts: 0, deps: ["a"] } as Task);
 
       expect(await tasks.payOwedCascades!()).toBe(0);
-      expect(tasks.get("b")?.status).toBe("pending");
+      expect(tasks.get("b")?.status).toBe("queued");
 
       clock.at = 1_000 + CASCADE_DUE_MS;
       expect(await tasks.payOwedCascades!()).toBe(1);
@@ -406,7 +407,7 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
         { id: "live", goal: "live", causedBy: "gone", error: "dep gone failed" },
       ]);
       expect(tasks.get("skipped")).toMatchObject({ status: "cancelled", causedBy: "gone", error: "dep gone failed" });
-      expect(tasks.get("live")?.status).toBe("pending");
+      expect(tasks.get("live")?.status).toBe("queued");
       expect(tasks.get("live")?.causedBy).toBeUndefined();
       expect(tasks.get("live")?.error).toBeUndefined();
     });
@@ -414,7 +415,7 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
     it("names no cause on a row filed cancelled and held: it is stored held, not skipped", async () => {
       const { tasks } = await makeBacking();
       await tasks.createTask({ id: "h", goal: "h", held: true, status: "cancelled", causedBy: "gone", error: "dep gone failed" });
-      expect(tasks.get("h")?.status).toBe("held");
+      expect(tasks.get("h")?.status).toBe("waiting");
       expect(tasks.get("h")?.causedBy).toBeUndefined();
       expect(tasks.get("h")?.error).toBeUndefined();
     });
@@ -424,9 +425,9 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
     it("fails a task filed with three attempts after its third failure", async () => {
       const { tasks } = await makeBacking();
       await tasks.createTask({ id: "t", goal: "t", maxAttempts: 3 });
-      expect((await claimAndFail(tasks)).status).toBe("pending");
-      expect((await claimAndFail(tasks)).status).toBe("pending");
-      expect((await claimAndFail(tasks)).status).toBe("errored");
+      expect((await claimAndFail(tasks)).status).toBe("queued");
+      expect((await claimAndFail(tasks)).status).toBe("queued");
+      expect((await claimAndFail(tasks)).status).toBe("failed");
       expect(tasks.get("t")?.attempts).toBe(3);
     });
   });
@@ -452,6 +453,17 @@ describe.each(BACKINGS)("a stored status the board does not know (%s)", (_name, 
     expect(await tasks.cancel("t", "no longer a status")).toMatchObject({ outcome: "declined", reason: "unknown-status" });
     expect(tasks.get("t")?.status).toBe("blocked");
     expect(tasks.get("t")?.holds?.[0]?.source.kind).toBe("row");
+  });
+
+  // The words the status table used before it said queued, running, waiting, done and failed.
+  // A row stored under one is refused by that word, never read as its new one: before 1.0 a
+  // store from before the rename is reset, not migrated.
+  it.each(["pending", "in_progress", "held", "completed", "errored"])("refuses a row stored under the retired word %s, by that word", async (word) => {
+    const { seed } = await makeBacking();
+    const tasks = await seed({ ...stored, id: "t", goal: "t", status: word } as unknown as Task);
+    expect(await tasks.claim("w")).toBeNull();
+    expect(await tasks.cancel("t", "a retired word")).toMatchObject({ outcome: "declined", reason: "unknown-status", status: word });
+    expect(tasks.get("t")?.status).toBe(word);
   });
 });
 
@@ -550,7 +562,7 @@ describe("the debt an ending records (FIX-2080 D2)", () => {
     const claimed = (await tasks.claim("w"))!;
     clock.at = 6_000;
     await tasks.fail(claimed.id, "boom", { claim: ticketForClaim("tasks", claimed) });
-    expect(tasks.get("t")).toMatchObject({ status: "pending", cascadeOwed: { due: 6_000 + CASCADE_DUE_MS, endedAt: 6_000 } });
+    expect(tasks.get("t")).toMatchObject({ status: "queued", cascadeOwed: { due: 6_000 + CASCADE_DUE_MS, endedAt: 6_000 } });
   });
 });
 
@@ -578,7 +590,8 @@ describe("a dependent another process filed (resource-backed)", () => {
 
     await second.payOwedCascades!();
     const fresh = await open();
-    expect(fresh.get("b")).toMatchObject({ status: "cancelled", causedBy: "a", labels: ["skipped"] });
+    // A finished task is read by id.
+    expect(await fresh.getCommitted!("b")).toMatchObject({ status: "cancelled", causedBy: "a", labels: ["skipped"] });
   });
 });
 

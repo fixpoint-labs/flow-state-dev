@@ -17,7 +17,7 @@ import {
   conversationLedgers,
   defineAgentWorkerFlow,
   defineCoordinatorFlow,
-  filingConversationBoard,
+  filingTaskBoard,
   startOwedSteerTurn,
   steerTurnEntry,
   workerTaskEntry,
@@ -273,8 +273,8 @@ function defineCoderFlow(installation: WorkerInstallation, repo: string, checkou
   const message = harnessSessionDoor({
     name: "steer-goal-coder",
     harness: fakeHarness,
-    board: async (ctx) => {
-      const filed = await filingConversationBoard(ctx);
+    taskBoard: async (ctx) => {
+      const filed = await filingTaskBoard(ctx);
       return filed === undefined ? undefined : { tasks: filed.tasks, runOf };
     },
     onSteered: (ctx, row) => startOwedSteerTurn(ctx, row)
@@ -292,7 +292,7 @@ function defineCoderFlow(installation: WorkerInstallation, repo: string, checkou
         ...hearsMessages(installation, "coder")
       }
     },
-    task: { actions: { work: workerTaskEntry({ name: "steer-goal-coder-work", block: manager as never }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "steer-goal-coder-work", block: manager as never }) } }
   } as never);
 }
 

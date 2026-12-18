@@ -93,7 +93,7 @@ describe("readSessionPullRequests", () => {
 
   it("gives pullRequestWait what links a waiting task's line", async () => {
     const task = {
-      status: "in_progress",
+      status: "waiting",
       holds: [
         {
           id: "h1",

@@ -249,8 +249,8 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   const piece = stored.find((r) => r.assignee === first && typeof r.goal === "string" && r.goal.includes(w.write));
   if (writerLines.length !== 1 || !writerLines[0]!.text.includes(`${first} answers:`) || !writerLines[0]!.text.includes(w.write)) {
     fail("c:after", `wanted one line under ${o.writer}'s name, carrying the result of the task it filed; its lines ${show(writerLines.map((l) => l.text))}`);
-  } else if (piece === undefined || routedToWriter === undefined || piece.status !== "completed" || routedToWriter.completedAt < piece.completedAt || (piece.filedByTask !== undefined && piece.filedByTask !== routedToWriter.id)) {
-    fail("c:after", `wanted ${o.writer}'s task to end after the task it filed; its task ${show(routedToWriter && [routedToWriter.status, routedToWriter.completedAt])}, the filed one ${show(piece && [piece.status, piece.completedAt, piece.filedByTask])}`);
+  } else if (piece === undefined || routedToWriter === undefined || piece.status !== "completed" || routedToWriter.completedAt < piece.completedAt || (piece.parent !== undefined && piece.parent !== routedToWriter.id)) {
+    fail("c:after", `wanted ${o.writer}'s task to end after the task it filed; its task ${show(routedToWriter && [routedToWriter.status, routedToWriter.completedAt])}, the filed one ${show(piece && [piece.status, piece.completedAt, piece.parent])}`);
   } else notes.push(`${o.writer} filed a piece and ended its turn; its one line, "${writerLines[0]!.text.slice(0, 80)}", landed after the piece ended, ${routedToWriter.completedAt - piece.completedAt} ms later`);
 
   // ---- d: the judgment delegate reads the message as written ------------------

@@ -41,7 +41,7 @@ const failed = (due: number, filer = "conv_a"): Task =>
   ({
     id: "t1",
     goal: "g",
-    status: "errored",
+    status: "failed",
     error: "boom",
     attempts: 1,
     createdAt: 0,

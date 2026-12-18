@@ -111,7 +111,7 @@ describe("a running task's view ends in a live working line", () => {
     expect(said.className).toContain("truncate");
   });
 
-  it.each(["completed", "errored", "cancelled"] as const)("is gone once the task is %s", (status) => {
+  it.each(["done", "failed", "cancelled"] as const)("is gone once the task is %s", (status) => {
     const view = open(RUNNING);
     expect(view.line()).not.toBeNull();
     view.setTask({ status });
@@ -119,7 +119,7 @@ describe("a running task's view ends in a live working line", () => {
   });
 
   it("is not shown while the task waits on you", () => {
-    const view = open({ ...RUNNING, status: "held", asks: [ask("question", "Which region?")] });
+    const view = open({ ...RUNNING, status: "waiting", asks: [ask("question", "Which region?")] });
     expect(view.line()).toBeNull();
   });
 });
@@ -159,7 +159,7 @@ describe("session mode's opened task ends in the same live working line", () => 
     expect(view.line()).not.toBeNull();
     view.setTask({ asks: [ask("question", "Which region?")] });
     expect(view.line()).toBeNull();
-    view.setTask({ status: "completed" });
+    view.setTask({ status: "done" });
     expect(view.line()).toBeNull();
   });
 });

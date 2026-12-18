@@ -293,7 +293,7 @@ export async function legB(c: Context, filed: Filed, tag = "b", only: readonly S
  */
 export async function legC(c: Context): Promise<void> {
   const suspended = await c.alice.file({ goal: doerGoal("approval", c.words, " (cancel)"), assignee: CAST.doer });
-  const held = await c.alice.file({ goal: `Archive the ${c.words.topic} drafts.`, assignee: CAST.doer, questions: ["Which folder should the drafts go to?"] });
+  const held = await c.alice.file({ goal: `Archive the ${c.words.topic} drafts.`, assignee: CAST.doer, askUser: [{ kind: "question", prompt: "Which folder should the drafts go to?" }] });
   if (suspended.id === undefined || held.id === undefined) {
     c.fail("c:item-closes", `the two tasks weren't filed: ${show([suspended.acted, held.acted])}`);
     return;

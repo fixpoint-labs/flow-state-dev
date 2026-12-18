@@ -65,7 +65,7 @@ describe("a steer sent through the board", () => {
       await h.settled();
 
       const row = (await h.row("alice", filing, taskId)) as Task;
-      expect(row).toMatchObject({ status: "completed", attempts: 1 });
+      expect(row).toMatchObject({ status: "done", attempts: 1 });
       expect(agentAnswer.calls).toHaveLength(2);
 
       // What a reload reads: the task session's stored requests, nothing the app remembered.
