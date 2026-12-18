@@ -513,7 +513,7 @@ if (PHASE === "kill") {
       const secondRow = rows.find((r) => r.sealed.messageRequestId === sent.requestId && r.sealed.round === 0 && r.assignee === second);
       const owed = Object.entries((secondRow?.metadata ?? {}) as Record<string, unknown>).some(([key, value]) => key.startsWith("noticeOwed") && value != null);
       const landed = (await itemsOf(restart.id)).lines.some((l) => l.agentName === second && l.text.includes(w));
-      return firstRow?.status === "in_progress" && secondRow?.status === "completed" && !owed && landed ? firstRow : undefined;
+      return (firstRow?.status === "running" || firstRow?.status === "waiting") && secondRow?.status === "done" && !owed && landed ? firstRow : undefined;
     }, 15_000);
     await report({
       phase: "kill",
@@ -579,7 +579,7 @@ try {
   // ending is written, touch the board while the rest are owed.
   const all = await conversation("desk.all");
   const rowsPost = await all.send("respond", { message: `${words.rows} what does everyone think?` });
-  const firstEnded = await until(async () => ((await rowsNow(all.id)).some((r) => r.status === "completed") ? true : undefined), 15_000);
+  const firstEnded = await until(async () => ((await rowsNow(all.id)).some((r) => r.status === "done") ? true : undefined), 15_000);
   const touches = await Promise.all(Array.from({ length: TOUCHES }, () => all.act("listTasks_tasks", {})));
   await quiet();
   await sleep(GRACE_MS);
@@ -601,7 +601,7 @@ try {
   // Leg a. A busy delegate: a second message waits in Alice's list, then starts in the same session; a third is cancelled while it waits.
   const one = await conversation("desk.one");
   const busyA = await one.send("respond", { message: `[slow:${third}] ${words.busy} first` });
-  const aWorking = await until(async () => (await rowsNow(one.id)).find((r) => r.sealed.messageRequestId === busyA.requestId && r.status === "in_progress"), 10_000);
+  const aWorking = await until(async () => (await rowsNow(one.id)).find((r) => r.sealed.messageRequestId === busyA.requestId && r.status === "running"), 10_000);
   const busyB = await one.send("respond", { message: `${words.busy} second` });
   const busyC = await one.send("respond", { message: `${words.busy} third` });
   const waiting = await until(async () => {
@@ -620,7 +620,7 @@ try {
   const rounds = await conversation("desk.rounds");
   // The first delegate holds its answer past the cancel, so it still finishes, and its late settle is refused.
   const cancelPost = await rounds.send("respond", { message: `[slow:${first}] ${words.cancel} what do you both say?` });
-  const hung = await until(async () => (await rowsNow(rounds.id)).find((r) => r.sealed.messageRequestId === cancelPost.requestId && r.assignee === first && r.status === "in_progress"), 10_000);
+  const hung = await until(async () => (await rowsNow(rounds.id)).find((r) => r.sealed.messageRequestId === cancelPost.requestId && r.assignee === first && r.status === "running"), 10_000);
   const otherLanded = await until(async () => ((await itemsOf(rounds.id)).lines.some((l) => l.agentName === second && l.text.includes(words.cancel)) ? true : undefined), 10_000);
   const cancelDeadline = await deadlineOf(rounds.id, cancelPost.requestId);
   const cancelled = hung === undefined ? undefined : await rounds.act("updateTask_tasks", { id: hung.id, status: "cancelled" });
@@ -684,7 +684,7 @@ try {
       id: legacyId,
       title: `Post for ${fourth}`,
       goal: `${ALICE}, through desk.legacy: ${words.legacy} an old post`,
-      status: "pending",
+      status: "queued",
       assignee: fourth,
       attempts: 0,
       maxAttempts: 1,
