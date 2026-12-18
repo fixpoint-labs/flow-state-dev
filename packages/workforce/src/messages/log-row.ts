@@ -91,8 +91,15 @@ export const workerMessageResourceStateSchema = z.object({
   fromSession: z.string().min(1),
   /** The flow the sending session runs on. */
   fromFlow: z.string().min(1),
-  /** Where this message was delivered. */
+  /** Where this message was delivered; for a {@link boardOnly} answer, where it would land, a session that may not exist. */
   toSession: z.string().min(1),
+  // FIX-3318.
+  /**
+   * An answering turn's final text, posted on the board and dispatched nowhere:
+   * its `toSession` names no session it reached. Server-written; absent on every
+   * other message.
+   */
+  boardOnly: z.literal(true).optional(),
   toFlow: z.string().min(1),
   /** The state a derived conversation is opened with, so a resend opens it too when the first dispatch never did. */
   toState: z.record(z.string()).optional(),

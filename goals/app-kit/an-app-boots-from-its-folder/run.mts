@@ -400,7 +400,7 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     let row: Row | undefined;
     for (const until = Date.now() + 5 * 60_000; Date.now() < until; await sleep(1_500)) {
       row = ((await me.view(taskListViewRef(flow, "tasks"), {}, { sessionId: session.id })).value as Row[]).find((r) => r.id === out.taskId);
-      if (row !== undefined && (["completed", "errored", "cancelled"].includes(row.status) || (row.holds ?? []).length > 0)) break;
+      if (row !== undefined && (["done", "failed", "cancelled"].includes(row.status) || (row.holds ?? []).length > 0)) break;
     }
     const asked = (row?.holds ?? []).find((h) => (h.ask.prompt ?? "").includes(STAMP));
     check("read", asked !== undefined, `the task isn't held on the stamped question: ${JSON.stringify({ status: row?.status, holds: row?.holds, error: row?.error })}; the server's log ends: ${log.slice(-800)}`);

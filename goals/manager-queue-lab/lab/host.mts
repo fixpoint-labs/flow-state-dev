@@ -24,7 +24,7 @@
  * ## Where the work goes
  *
  * On the manager's own conversation's board (FIX-1794): a row filed there is
- * stored in that conversation's partition, at its user's scope, names its
+ * stored on that conversation's own board (its session's), names its
  * delegate by worker id, and is handed over at once to a task session of its
  * own on the delegate's flow. There is no board file, no board id, no drain,
  * and no map from a routing key to a worker: the row's assignee is the worker.
@@ -43,7 +43,7 @@
  */
 
 import { createModelResolver, type GeneratorTool } from "@flow-state-dev/core";
-import { encodeUserSegment, type GeneratorModel } from "@flow-state-dev/core/types";
+import type { GeneratorModel } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
@@ -59,6 +59,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { actingAs, readTree, untilIdle, workforceTree, workforceFolders } from "../../lib/index.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 import { BUILDER_KIND, defineBuilderWorkerFlow, workLineSchema, type WorkLine } from "./workforce/flows/workers/builder.mts";
 
 /** The authored tree — the one path this code names. Everything else is walked. */
@@ -356,17 +357,9 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       return String(listed.output?.filingSessionId);
     },
 
-    rows: async () => {
-      const entries = await runtime.stores.resourceState.getByPrefix(
-        "user",
-        `${LAB_USER_ID}:~org:${LAB_ORG_ID}`,
-        "tasks/",
-      );
-      return Object.entries(entries).map(([key, value]) => ({
-        ...((value as unknown as { state: Task }).state),
-        partition: key.split("/")[1]!,
-      }));
-    },
+    // Each session keeps its own board: the row's partition is the session whose board holds it.
+    rows: async () =>
+      (await sessionBoardRows<Task>(runtime.stores as never, LAB_USER_ID, LAB_ORG_ID)).map(({ board, ...row }) => ({ ...(row as Task), partition: board })),
 
     workLines: () => readWorkLines(options.outbox),
 
@@ -395,9 +388,9 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   };
 }
 
-/** A stored row's partition, as the board encodes the filing session into it. */
+/** A stored row's partition: the session whose board holds it, the filing session itself. */
 export function partitionOf(filingSessionId: string): string {
-  return encodeUserSegment(filingSessionId);
+  return filingSessionId;
 }
 
 /** Read the outbox back, one JSON line per finished task. */

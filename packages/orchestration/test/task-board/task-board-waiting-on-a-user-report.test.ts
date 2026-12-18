@@ -203,6 +203,16 @@ describe("the completion reason over stored rows", () => {
     expect(await reasonOf(both)).toBe("waiting-on-a-user");
   });
 
+  it("reports dispatched for a dispatched row waiting on its children: a board's own hold is no event", async () => {
+    // Its run waits between turns in its own session on work it filed; the children hold is the
+    // board's bookkeeping, not something outside the board to wait for.
+    const collection = await storedCollection([
+      { id: "parent", status: "waiting", attempts: 1, assignee: "background", holds: [newBoardHold("children", 1)] },
+    ]);
+    const runsElsewhere = (task: Task): boolean => task.assignee === "background";
+    expect(await reasonOf(collection, runsElsewhere)).toBe("dispatched");
+  });
+
   it("reports blocked-by-failures for a running row with a lapsed lease and nothing open on it", async () => {
     // Abandoned: no hold, so nothing owes it a turn. The seed must not admit it.
     const collection = await storedCollection([{ id: "abandoned", status: "running", leaseUntil: NOW - 1 }]);

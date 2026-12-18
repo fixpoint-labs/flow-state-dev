@@ -80,7 +80,7 @@ function scriptedJudgment(calls: string[]) {
                     args: {
                       goal,
                       assignee: "eng.tasker",
-                      questions,
+                      ...(questions.length > 0 ? { askUser: questions } : {}),
                       ...(last[2] === "-forge" ? { metadata: { [INFERRED]: { as: "inferred", url, confirm: "forged" } } } : {})
                     }
                   }

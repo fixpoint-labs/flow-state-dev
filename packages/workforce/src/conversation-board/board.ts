@@ -1346,10 +1346,13 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       return { init: pinned, checked: await checkInitInput(ctx, ref, pinned, assignee, ownSteps) };
     };
     // FIX-2894.
-    /** An edit of a row's settings: its input and worker through the filing check, on one revision of the row. */
+    /**
+     * An edit of a row's settings: its input and worker through the filing check, on one revision of the row.
+     * A step's worker is the session's own, as its filing's was.
+     */
     const checkedEdit = (id: string, patch: Parameters<TaskCollectionRef["patchSettings"]>[1]): Promise<TaskWriteOutcome> => {
       const edited = ref.get(id);
-      return checkedPatch(inputLookup(ctx, ref, { target: edited?.target, followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }), ctx, ref, id, patch, (i, p) =>
+      return checkedPatch(inputLookup(ctx, ref, { target: edited?.target, followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }, undefined, ownSteps), ctx, ref, id, patch, (i, p) =>
         ref.patchSettings(i, p)
       );
     };
@@ -1631,6 +1634,12 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     };
   };
 
+  /** Whether `ref` holds a step the session's worker filed for itself. */
+  const holdsOwnSteps = (ctx: BlockContext, ref: TaskCollectionRef): boolean => {
+    const self = stepper(ctx);
+    return self !== undefined && ref.list().some((row) => row.assignee === self);
+  };
+
   // FIX-2076.
   /**
    * The board as `routesSelf`'s caller reaches it, after its touch: the
@@ -1652,7 +1661,9 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     // No board to act on while the session doesn't file: none of its
     // delegates takes a task now, so an action answers `no_delegation_board`.
     // A turn of a worker that works steps files them whatever its delegates.
-    if (!(await (routesSelf ? turnFiles(ctx) : files(ctx)))) return undefined;
+    // Its steps stay reachable from its app: reaching a row isn't filing one,
+    // and a filing still names no assignee on the session's empty roster.
+    if (!(await (routesSelf ? turnFiles(ctx) : files(ctx))) && !holdsOwnSteps(ctx, ref)) return undefined;
     return guarded(ctx, ref, filing, routesSelf);
   };
 
