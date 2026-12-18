@@ -82,7 +82,7 @@ export async function journeyFiles(c: Context): Promise<void> {
   const steers = ((after?.steers ?? []) as Row[]).filter((s) => s.answers === question.id);
   if (steers.length === 0) {
     c.fail("j1:filer-calls", `desk.front never answered the question it was told: the task ended ${after?.status}, steers ${show(after?.steers)}`);
-  } else if (steers[0]!.from !== "filer" || after?.status !== "completed" || after.attempts !== 1) {
+  } else if (steers[0]!.from !== "filer" || after?.status !== "done" || after.attempts !== 1) {
     c.fail("j1:filer-answers-own", `the filer's answer reads ${show(steers[0])}; the task ended ${after?.status} on attempt ${after?.attempts}`);
   }
 
@@ -183,7 +183,7 @@ export async function journeyDeadlines(serving: Serving, shipped: Shipped, conte
       c.fail("j2:approval-reads-no", `the approval past its deadline ended ${approved?.status} on attempt ${approved?.attempts}, the block reading ${show(read)}`);
     }
     const inputRow = await settle(input);
-    if (inputRow?.status !== "errored" || proofs(input, "resumed").length !== 0) {
+    if (inputRow?.status !== "failed" || proofs(input, "resumed").length !== 0) {
       c.fail("j2:input-fails-try", `the input past its deadline ended ${inputRow?.status} (${show(inputRow?.error)}), the block resuming ${proofs(input, "resumed").length} time(s)`);
     }
     // The host's deadline on the held question, then a board touch.
@@ -191,7 +191,7 @@ export async function journeyDeadlines(serving: Serving, shipped: Shipped, conte
     await c.alice.rows();
     const heldRow = await settle(held);
     const turns = proofs(held, "turn");
-    if (heldRow?.status !== "completed" || heldRow.attempts !== 1 || turns.length !== 1 || !/no answer came/i.test(String(turns[0]?.message))) {
+    if (heldRow?.status !== "done" || heldRow.attempts !== 1 || turns.length !== 1 || !/no answer came/i.test(String(turns[0]?.message))) {
       c.fail("j2:held-deadline-goes-ahead", `the held task past the host's deadline ended ${heldRow?.status} on attempt ${heldRow?.attempts}, its turns' messages ${show(turns.map((t) => String(t.message).slice(0, 200)))}`);
     }
 

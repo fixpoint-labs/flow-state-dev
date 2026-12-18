@@ -216,7 +216,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     }
 
     // ── Signal 5: ask to stop the other task; its row reads cancelled through listTasks.
-    const open = filed.filter((task) => task.status !== "completed" && task.status !== "cancelled" && task.status !== "errored");
+    const open = filed.filter((task) => task.status !== "done" && task.status !== "cancelled" && task.status !== "failed");
     if (open.length === 0) {
       const turn = Math.round(((first.completedAtMs ?? 0) - (first.startedAtMs ?? 0)) / 1000);
       return retry(`5: both tasks had finished before the ask to stop (the turn took ${turn}s)`);
@@ -239,11 +239,11 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     for (let waited = 0; waited < 25 * 60_000; waited += 5_000) {
       await sleep(5_000);
       coding = (await rowsOf(sessionId)).find((task) => task.assignee === "desk.coder");
-      if (coding !== undefined && ["completed", "errored", "cancelled"].includes(coding.status)) break;
+      if (coding !== undefined && ["done", "failed", "cancelled"].includes(coding.status)) break;
     }
     if (coding === undefined) failures.push("6: no coding task was filed to desk.coder");
     else {
-      if (coding.status !== "completed") failures.push(`6: the coding task ended ${coding.status}: ${coding.statusNote ?? ""}`);
+      if (coding.status !== "done") failures.push(`6: the coding task ended ${coding.status}: ${coding.statusNote ?? ""}`);
       await openDoneGroup(page);
       const row = page.locator('aside[aria-label="Background tasks"] [data-task-status]').filter({ hasText: "desk.coder" }).first();
       await row.click();

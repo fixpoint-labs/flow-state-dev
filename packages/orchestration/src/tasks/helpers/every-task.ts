@@ -6,16 +6,22 @@
  */
 import { MAX_TASK_PAGE, type TaskCollectionRef, type TaskHandle } from "../collection/types";
 
-/** Every task on `ref`, oldest filed first. On a board in memory, its `list()`. */
+/**
+ * Every task on `ref`, oldest filed first. On a board in memory, its `list()`, in its own order. On
+ * a durable board, history (read newest first) is put oldest first ahead of the tasks in play, and
+ * the sort on filing time is stable, so tasks filed in one tick keep that order rather than an id
+ * order (`task-10` before `task-2`).
+ */
 export async function readEveryTask<TInput, TOutput>(ref: TaskCollectionRef<TInput, TOutput>): Promise<TaskHandle<TInput, TOutput>[]> {
-  const byId = new Map(ref.list().map((task) => [task.id, task]));
-  if (ref.listPage !== undefined) {
-    let cursor: string | undefined;
-    do {
-      const page = await ref.listPage(undefined, { limit: MAX_TASK_PAGE, ...(cursor !== undefined ? { cursor } : {}) });
-      for (const task of page.tasks) if (!byId.has(task.id)) byId.set(task.id, task);
-      cursor = page.next;
-    } while (cursor !== undefined);
-  }
-  return [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const listed = ref.list();
+  if (ref.listPage === undefined) return listed;
+  const inPlay = new Set(listed.map((task) => task.id));
+  const history: TaskHandle<TInput, TOutput>[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await ref.listPage(undefined, { limit: MAX_TASK_PAGE, ...(cursor !== undefined ? { cursor } : {}) });
+    for (const task of page.tasks) if (!inPlay.has(task.id)) history.push(task);
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return [...history.reverse(), ...listed].sort((a, b) => a.createdAt - b.createdAt);
 }

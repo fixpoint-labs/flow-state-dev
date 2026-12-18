@@ -21,10 +21,10 @@ import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
 import type { WorkerInstallation } from "../src/workers/installation";
-import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
+import { ORG, boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 
 /** A row a turn files: for the worker itself unless it names an assignee. */
-type Filing = { id: string; goal: string; deps?: string[]; assignee?: string; session?: "new" | "ongoing" };
+type Filing = { id: string; goal: string; deps?: string[]; assignee?: string; session?: "new" | "ongoing"; held?: boolean };
 
 type Controls = {
   /** What a conversation turn of each worker files. */
@@ -72,7 +72,8 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
         goal: filing.goal,
         assignee: filing.assignee ?? "self",
         ...(filing.deps ? { deps: filing.deps } : {}),
-        ...(filing.session ? { session: filing.session } : {})
+        ...(filing.session ? { session: filing.session } : {}),
+        ...(filing.held ? { held: true } : {})
       });
       if (held !== undefined) {
         if (ran.has(held.id)) return `${held.goal}: answered`;
@@ -213,6 +214,27 @@ describe("a worker files steps for itself on its board", () => {
     }
   }, 30_000);
 
+  // A step starts in a fresh session: the only way it learns what the step it waited on found is its brief.
+  it("a step's turn reads the result of each step it depends on", async () => {
+    const h = host();
+    h.controls.plans.editor = [
+      { id: "s-find", goal: "Find the launch code word" },
+      { id: "s-use", goal: "Write the announcement", deps: ["s-find"] }
+    ];
+    try {
+      const talk = await h.open("alice", "editor");
+      await h.say(talk, "announce it");
+      await h.settled();
+      const found = (await h.byId("s-find"))!;
+      // What the first step answered: a fact no other turn says.
+      expect(found.output).toBe("Find the launch code word#done");
+      const used = h.controls.turns.find((turn) => turn.kind === "task" && turn.held === "s-use");
+      expect(used?.message).toContain("Find the launch code word#done");
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
   // Both end while the reply that filed them still runs, so both notices wait for it and are
   // handled one after the other with both steps already ended: one filing round, one wake.
   it("two steps that end together wake the filer once", async () => {
@@ -265,6 +287,112 @@ describe("a worker files steps for itself on its board", () => {
       expect(listed.error, messageOf(listed.error)).toBeUndefined();
       const ids = (listed.output as { tasks: Array<{ id: string }> }).tasks.map((task) => task.id).sort();
       expect(ids).toEqual(["s-one", "s-two"]);
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+});
+
+describe("a worker with no delegate reaches the steps it filed", () => {
+  // Reaching a board's rows is not filing on it: a worker with no delegate files only its own steps,
+  // and its app still lists them, releases a held one and cancels one.
+  it("its app lists its steps, releases a held one and cancels one; a filing for a delegate is refused", async () => {
+    const h = host();
+    h.controls.plans.writer = [
+      { id: "s-later", goal: "Polish it later", held: true },
+      { id: "s-maybe", goal: "Maybe a sidebar", held: true }
+    ];
+    try {
+      const talk = await h.open("alice", "writer");
+      await h.say(talk, "plan the piece");
+      await h.settled();
+      expect((await h.byId("s-later"))?.status).toBe("waiting");
+
+      const listed = await h.act("alice", talk, "listTasks_tasks", {}, "stepper");
+      expect(listed.error, messageOf(listed.error)).toBeUndefined();
+      expect(((listed.output as { tasks?: Array<{ id: string }> }).tasks ?? []).map((row) => row.id).sort()).toEqual(["s-later", "s-maybe"]);
+
+      const released = await h.act("alice", talk, "updateTask_tasks", { id: "s-later", status: "queued" }, "stepper");
+      expect(released.output, JSON.stringify(released.output)).toMatchObject({ ok: true });
+      const cancelled = await h.act("alice", talk, "updateTask_tasks", { id: "s-maybe", status: "cancelled" }, "stepper");
+      expect(cancelled.output, JSON.stringify(cancelled.output)).toMatchObject({ ok: true });
+      await h.settled();
+      expect((await h.byId("s-later"))?.status).toBe("done");
+      expect((await h.byId("s-maybe"))?.status).toBe("cancelled");
+
+      // Its roster is empty: a filing for a delegate names no one it holds, and stores nothing.
+      const filed = await h.act("alice", talk, "createTask_tasks", { goal: "Fact-check it", assignee: "eng.tasker" }, "stepper");
+      expect(String((filed.output as { error?: string }).error)).toMatch(/^unknown_assignee/);
+      expect((await h.rows("alice")).map((row) => row.id).sort()).toEqual(["s-later", "s-maybe"]);
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+});
+
+describe("a task's tree is its owner's only", () => {
+  // `under` and the cancel's cascade read the `parent` index across sessions: only the caller's own,
+  // never a row of another user, org or tenant that happens to name the same parent id.
+  it("lists and cancels the rows under a task in the owner's sessions, and leaves another user's, org's and tenant's alone", async () => {
+    const h = host();
+    h.controls.plans.editor = [{ id: "t-top", goal: "Top goal", assignee: "writer" }];
+    h.controls.underTask["Top goal"] = [{ id: "c-alice", goal: "Alice's piece", held: true }];
+    try {
+      const talk = await h.open("alice", "editor");
+      await h.say(talk, "go");
+      await h.settled();
+      const child = (await h.rows("alice")).find((row) => row.id === "c-alice")!;
+      expect(child.parent).toBe("t-top");
+
+      // The same parent id on boards of sessions the caller can't name, and one on another session of its own.
+      const runtime = await h.state.getRuntime();
+      const home = (await runtime.stores.session.get(child.partition))!;
+      const seed = async (sessionId: string, owner: { userId: string; orgId: string; tenantId?: string }, id: string) => {
+        const { tenantId: _tenant, ...record } = home;
+        await runtime.stores.session.set(sessionId, { ...record, id: sessionId, ...owner } as never, "absent" as never);
+        const { partition: _partition, ...row } = child;
+        await runtime.stores.resourceState.set("session", sessionId, `tasks/${id}`, { ...row, id } as never, "absent" as never);
+      };
+      await seed("s-bob", { userId: "bob", orgId: ORG }, "c-bob");
+      await seed("s-other-org", { userId: "alice", orgId: "globex" }, "c-other-org");
+      await seed("s-other-tenant", { userId: "alice", orgId: ORG, tenantId: "t-2" }, "c-other-tenant");
+      await seed("s-own", { userId: "alice", orgId: ORG }, "c-own");
+
+      const listed = await h.act("alice", talk, "listTasks_tasks", { under: "t-top" }, "stepper");
+      expect(listed.error, messageOf(listed.error)).toBeUndefined();
+      expect((listed.output as { tasks: Array<{ id: string }> }).tasks.map((task) => task.id).sort()).toEqual(["c-alice", "c-own"]);
+
+      const cancelled = await h.act("alice", talk, "updateTask_tasks", { id: "t-top", status: "cancelled" }, "stepper");
+      expect(cancelled.output, JSON.stringify(cancelled.output)).toMatchObject({ ok: true });
+      await h.settled();
+      const statusIn = async (sessionId: string, id: string) =>
+        ((await runtime.stores.resourceState.get("session", sessionId, `tasks/${id}`))?.state as { status?: string } | undefined)?.status;
+      expect(await statusIn(child.partition, "c-alice")).toBe("cancelled");
+      expect(await statusIn("s-own", "c-own")).toBe("cancelled");
+      expect([await statusIn("s-bob", "c-bob"), await statusIn("s-other-org", "c-other-org"), await statusIn("s-other-tenant", "c-other-tenant")]).toEqual([
+        child.status,
+        child.status,
+        child.status
+      ]);
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+});
+
+describe("an edit of a step's input", () => {
+  // A step's worker is the session's own, on this flow: the edit checks the input as its filing did.
+  it("is checked against the worker itself, as the step's filing was, on a board with delegates", async () => {
+    const h = host();
+    h.controls.plans.editor = [{ id: "s-held", goal: "Tighten the intro", held: true }];
+    try {
+      const talk = await h.open("alice", "editor");
+      await h.say(talk, "plan the edit");
+      await h.settled();
+      expect((await h.byId("s-held"))?.status).toBe("waiting");
+      const edited = await h.act("alice", talk, "updateTask_tasks", { id: "s-held", input: { words: 120 } }, "stepper");
+      expect(edited.output, JSON.stringify(edited.output)).toMatchObject({ ok: true });
+      expect((await h.byId("s-held"))?.input).toEqual({ words: 120 });
     } finally {
       await h.dispose();
     }

@@ -323,23 +323,6 @@ export type DefinedResourceCollection<
  *
  * `ResourceRef.state` is a synchronous getter on the ref itself — do NOT await it.
  */
-/** What {@link ResourceCollectionRef.findPage} reads: how many, from where, which way. */
-export type ResourceFindPage = {
-  /** The most instances to answer. */
-  limit: number;
-  /** A previous page's `next`: this page starts past it. */
-  after?: string;
-  /** Key order. Default `"asc"`. */
-  order?: "asc" | "desc";
-};
-
-/** One page of {@link ResourceCollectionRef.findPage}. */
-export type ResourceFoundPage<TState extends JsonObject = JsonObject> = {
-  readonly entries: ResourceRef<TState>[];
-  /** The cursor for the next page, while more may remain. */
-  readonly next?: string;
-};
-
 export interface ResourceCollectionRef<TState extends JsonObject = JsonObject, TScope extends ScopeType = ScopeType> {
   /** The collection's declared pattern. */
   pattern: string;
@@ -434,6 +417,23 @@ export interface ResourceCollectionRef<TState extends JsonObject = JsonObject, T
   /** The collection's config. */
   config: Readonly<ResourceCollectionConfig>;
 }
+
+/** What {@link ResourceCollectionRef.findPage} reads: how many, from where, which way. */
+export type ResourceFindPage = {
+  /** The most instances to answer. */
+  limit: number;
+  /** A previous page's `next`: this page starts past it. */
+  after?: string;
+  /** Key order. Default `"asc"`. */
+  order?: "asc" | "desc";
+};
+
+/** One page of {@link ResourceCollectionRef.findPage}. */
+export type ResourceFoundPage<TState extends JsonObject = JsonObject> = {
+  readonly entries: ResourceRef<TState>[];
+  /** The cursor for the next page, while more may remain. */
+  readonly next?: string;
+};
 
 // ---------------------------------------------------------------------------
 // defineResourceCollection()

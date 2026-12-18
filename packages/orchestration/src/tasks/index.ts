@@ -58,6 +58,7 @@ export {
   isExternalHold,
   openHolds,
   holdActorOf,
+  waitsForRelease,
   type QuestionAnswer,
 } from "./collection/holds";
 
