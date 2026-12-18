@@ -323,6 +323,23 @@ export type DefinedResourceCollection<
  *
  * `ResourceRef.state` is a synchronous getter on the ref itself — do NOT await it.
  */
+/** What {@link ResourceCollectionRef.findPage} reads: how many, from where, which way. */
+export type ResourceFindPage = {
+  /** The most instances to answer. */
+  limit: number;
+  /** A previous page's `next`: this page starts past it. */
+  after?: string;
+  /** Key order. Default `"asc"`. */
+  order?: "asc" | "desc";
+};
+
+/** One page of {@link ResourceCollectionRef.findPage}. */
+export type ResourceFoundPage<TState extends JsonObject = JsonObject> = {
+  readonly rows: ResourceRef<TState>[];
+  /** The cursor for the next page, while more may remain. */
+  readonly next?: string;
+};
+
 export interface ResourceCollectionRef<TState extends JsonObject = JsonObject, TScope extends ScopeType = ScopeType> {
   /** The collection's declared pattern. */
   pattern: string;
@@ -393,6 +410,16 @@ export interface ResourceCollectionRef<TState extends JsonObject = JsonObject, T
    * `index`.
    */
   findBy(index: string, value: ResourceIndexValue): Promise<ResourceRef<TState>[]>;
+
+  /**
+   * One page of {@link findBy}: at most `page.limit` instances, in key order
+   * (`order: "desc"` from the last key back), past `page.after`. `next` is set
+   * while more may remain: pass it back as `after`. A page can be short, even
+   * empty, while `next` is set (a hit whose row changed is dropped). On a
+   * store that keeps index entries a page reads only its own rows; elsewhere
+   * it scans the collection, as `findBy` does.
+   */
+  findPage(index: string, value: ResourceIndexValue, page: ResourceFindPage): Promise<ResourceFoundPage<TState>>;
 
   /**
    * Delete an instance. No-op if the instance does not exist.

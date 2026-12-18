@@ -422,9 +422,9 @@ describe("startup check on index declarations", () => {
   });
 });
 
-// The cross-store suite, on the in-memory store: no index verbs, so a scan.
+// The cross-store suite, on the in-memory store, which keeps index entries as the SQL stores do.
 createFindByConformanceTests({
   name: "in-memory stores",
-  indexes: false,
+  indexes: true,
   createStores: () => createInMemoryStores(),
 });
