@@ -39,7 +39,7 @@ speed. Then retention is filed against sessions, with that number.
 |---|---|
 | **Instead of** | Two collections, open and finished, with a task moved on its ending |
 | **Because** | A move changes a task's key on ending, and every reader by id (`getTask`, a steer, a dependency, the Inbox's answer route, FIX-3302's `parent`) would look in two places. An index on status (FIX-2532) gives the open read with the key fixed |
-| **Locks in** | One index write per status change. The index lists `queued`, `running` and `waiting` (FIX-3301's words) |
+| **Locks in** | One index write per status change. The index files a task by phase: `open` (`queued`, `running`, `waiting`, FIX-3301's words), `owed` or `finished` ([Decided while building](#decided-while-building)) |
 
 ![D2 trade-off: an index on open status, chosen, beside two collections with a move; decided by whether a task's key changes on ending; the price is an index write per status change](figures/d2-index-not-move.svg)
 
@@ -52,6 +52,41 @@ It comes down to the key: a move changes it, and every reader by id pays.
 - **A page** is 50 tasks, newest finished first, with a cursor; `limit` is capped.
 - **All three stores** (in-memory, SQLite, Postgres) serve the index; the in-memory one keeps the
   open set beside its map.
+
+## Decided while building
+
+Building showed the spec's shape needs these. None changes the direction; each is recorded here and
+in the code.
+
+- **The index is a phase, not open status.** It files a task as `open` (queued, running or waiting),
+  `owed` (finished, and still owing its filer a notice, a resume, a cancel's cascade or a lapsed
+  wait) or `finished`. A request reads `open` and `owed`: an owed notice and an unpaid cascade live
+  on finished rows, and a board that read open rows only would never pay them. Still one index, one
+  write per change ([D2](#d2)).
+- **Two more indexes on every task ledger:** `causedBy`, so an ending's notice names the tasks it
+  cancelled without reading the board, and `runSession`, so the rows of one task session (finished
+  ones too) are one read. A collection without the ledger's indexes is refused by name at
+  construction; `defineTaskCollection` declares them.
+- **A durable board's `list()` is the tasks in play plus every row the request read** by id, by page
+  or by those indexes. `get(id)` stays synchronous and answers only rows read; `load(ids)`,
+  `getCommitted(id)`, `loadCancelledBy(id)`, `loadRanIn(session)` and `loadIdsStartingWith(prefix)`
+  read the rest by key. A board in memory still holds every row and has none of these.
+- **The store is read once a request**, by the board's first resolution, as a prefetched board was.
+  Reading it at every resolution let a long request dispatch a task filed after it began, against
+  the rest of its reads (a roster read at its start).
+- **History runs in newest-key order**, the cursor is the last key read. Minted ids are
+  time-ordered, so newest key is newest filed, not newest finished. A page is 50 by default; a
+  `limit` past 200 is refused, never read.
+- **Task ledgers are lazy at every scope.** A prefetched ledger loads the whole board before any
+  code runs.
+- **The stores:** the in-memory store keeps index entries beside its rows (the spec's "open set
+  beside its map"), and every store's key lookup takes a page (`limit`, `after`, `order`), which
+  `findPage` on a resource collection exposes.
+- **Still whole-board, on purpose:** a goal-seek loop's judge and `parallelTasks`' combine read
+  every task (`readEveryTask`), since every result is their input. `flowPolicy`'s `fromCompleted`
+  and the board-meta counts read only the rows loaded.
+- **The task tools' `listTasks`** returns the tasks in play and the newest history page, with a
+  `next` cursor; `cursor` reads the page after it.
 
 ## Considered and dropped
 
