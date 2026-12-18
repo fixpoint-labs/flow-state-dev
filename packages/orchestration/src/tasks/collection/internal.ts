@@ -70,8 +70,8 @@ export function buildInitialTask<TInput, TOutput>(
   // from starting until it is answered, due when the host sets a deadline; and a
   // filer's hold, until it releases the task. Either way the task is filed waiting.
   const questions =
-    init.questions !== undefined && init.questions.length > 0
-      ? newOwnHolds(init.questions, now, filing.holdDueMs !== undefined ? { dueMs: filing.holdDueMs } : {})
+    init.askUser !== undefined && init.askUser.length > 0
+      ? newOwnHolds(init.askUser, now, filing.holdDueMs !== undefined ? { dueMs: filing.holdDueMs } : {})
       : [];
   const holds = init.held === true ? withBoardHold(questions, "release", now) : questions.length > 0 ? questions : undefined;
   const status = holds !== undefined ? "waiting" : (init.status ?? "queued");

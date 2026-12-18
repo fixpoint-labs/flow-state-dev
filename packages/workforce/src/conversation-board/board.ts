@@ -295,10 +295,10 @@ export interface RoutedFiling {
 function heldAs<T extends TaskInit>(holdsFiling: ConversationBoardOptions["holdsFiling"], ctx: BlockContext, init: T): T {
   const held = holdsFiling?.(ctx, init);
   if (held === undefined) return init;
-  const others = (init.questions ?? []).filter((q) => q.prompt !== held.prompt);
+  const others = (init.askUser ?? []).filter((q) => q.prompt !== held.prompt);
   return {
     ...init,
-    questions: [...others, { kind: "approval" as const, prompt: held.prompt, onReject: "cancel" as const, untimed: true as const }]
+    askUser: [...others, { kind: "approval" as const, prompt: held.prompt, onReject: "cancel" as const, untimed: true as const }]
   };
 }
 

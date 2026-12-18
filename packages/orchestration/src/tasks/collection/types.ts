@@ -367,12 +367,12 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
     options?: FailOptions
   ): Promise<TaskWriteOutcome>;
   /**
-   * Hold a task that hasn't started (`pending → held`) until {@link release}: {@link patchSettings}
+   * Hold a task that hasn't started (`queued → waiting`, on a release hold) until {@link release}: {@link patchSettings}
    * with `held: true`. Declines `started` / `terminal`; `unchanged` if already held.
    */
   hold(id: string): Promise<TaskWriteOutcome>;
   /**
-   * Release a held task (`held → pending`): {@link patchSettings} with `held: false`. Publishes
+   * Release a held task (`waiting → queued`): {@link patchSettings} with `held: false`. Publishes
    * `released`; `unchanged` if not held.
    */
   release(id: string): Promise<TaskWriteOutcome>;
