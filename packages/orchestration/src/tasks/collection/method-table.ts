@@ -21,6 +21,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
 import type { TaskFilter, TaskInit } from "../schema/task-init";
 import { assertTransitionAllowed, isTerminalStatus } from "../schema/task-status";
+import { tasksUnderOnBoard } from "../helpers/task-tree";
 import type { TaskCollectionRef, TaskTransitionOptions, TaskWriteDeclineReason, TaskWriteOutcome } from "./types";
 import {
   applyAbandonmentSettlement,
@@ -139,6 +140,11 @@ export interface TaskStorageDelivery {
 export interface TaskStorage {
   /** The board as this process reads it now. */
   readonly board: TaskBoardView;
+  /**
+   * The tasks under a task, at every level, on every board its sessions filed on; `undefined`
+   * where the backing reads no other board. Absent: a tree is read on this board.
+   */
+  readTree?(id: string): Promise<Task[] | undefined>;
   /**
    * Bring one row up to its committed state; a no-op for a row the board
    * doesn't hold. Absent where every read is already the committed one (the
@@ -925,6 +931,10 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     list(filter?: TaskFilter) {
       return listTasks(board.rows() as Task<TInput, TOutput>[], filter).map(wrap);
+    },
+
+    async listUnder(id: string) {
+      return (await storage.readTree?.(id)) ?? tasksUnderOnBoard(board.rows(), id);
     },
 
     // Counts without the per-task wrap: `shouldExit` predicates call `count()` every drain tick.

@@ -578,5 +578,11 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
   /** The row as stored now, where {@link get} reads the request's snapshot. Optional. */
   getCommitted?(id: string): Promise<TaskHandle<TInput, TOutput> | undefined>;
   list(filter?: TaskFilter): TaskHandle<TInput, TOutput>[];
+  /**
+   * The tasks under `id`, at every level, where they may sit on other boards: a board kept per
+   * session reads the boards its tasks' sessions filed on, one `parent` index read a level.
+   * Optional: without it a tree is read on this board alone.
+   */
+  listUnder?(id: string): Promise<Task[]>;
   count(filter?: TaskFilter): number;
 }

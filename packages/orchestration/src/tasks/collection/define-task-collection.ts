@@ -28,6 +28,9 @@ import type { TaskSettingsSupport } from "./filing";
 import { assertSafeCollectionId } from "./safe-key";
 import type { DeclaredDelivery } from "../notice/delivery";
 
+/** The declared index every task ledger keeps on `Task.parent`: a task's children in one read. */
+export const TASK_PARENT_INDEX = "parent";
+
 /**
  * The resource-instance schema for a durable task: the whole `Task`, with `input` narrowed to the
  * caller's schema. `input` stays `.optional()` so an omitted payload round-trips as omitted.
@@ -180,6 +183,9 @@ export function defineTaskCollection<
     pattern: `${options.id}/**`,
     scope: options.scope,
     stateSchema: envelope,
+    // A task's children, found in one read by the task they are under (`listTasks({ under })`),
+    // on this board or, for a board kept per session, across the owner's sessions.
+    indexes: { [TASK_PARENT_INDEX]: (_key: string, state: { parent?: unknown }) => (typeof state.parent === "string" ? state.parent : undefined) },
     ...(options.sharedToLineage !== undefined
       ? { sharedToLineage: options.sharedToLineage }
       : {}),

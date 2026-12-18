@@ -396,7 +396,7 @@ describe("the claim gate settles a task when its work is over", () => {
   it("a task whose filed work is open stays running with no lease, and the next request for it settles it", async () => {
     const h = await harness();
     h.setBehaviour(async (ctx, ledger) => {
-      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", filedByTask: currentWorkerClaim(ctx)!.taskId });
+      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", parent: currentWorkerClaim(ctx)!.taskId });
       return "first answer";
     });
 
@@ -422,7 +422,7 @@ describe("the claim gate settles a task when its work is over", () => {
   it("a steer written onto a task waiting on its filed work gets its turn once that work ends", async () => {
     const h = await harness({ steerTurn: true });
     h.setBehaviour(async (ctx, ledger) => {
-      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", filedByTask: currentWorkerClaim(ctx)!.taskId });
+      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", parent: currentWorkerClaim(ctx)!.taskId });
       return "first answer";
     });
     await h.run();
@@ -443,7 +443,7 @@ describe("the claim gate settles a task when its work is over", () => {
   it("a request whose own filed work ended before it did settles at its end", async () => {
     const h = await harness();
     h.setBehaviour(async (ctx, ledger) => {
-      await ledger.createTask({ id: "piece", goal: "a piece", filedByTask: currentWorkerClaim(ctx)!.taskId });
+      await ledger.createTask({ id: "piece", goal: "a piece", parent: currentWorkerClaim(ctx)!.taskId });
       await ledger.cancel("piece", "not needed");
       return "answer";
     });
@@ -908,7 +908,7 @@ describe("a task's background error fails its attempt", () => {
   /** The task's work files a piece and answers; the piece then ends, so the notice of its ending is the request that checks it. */
   async function waitingOnAPiece(h: Awaited<ReturnType<typeof harness>>) {
     h.setBehaviour(async (ctx, ledger) => {
-      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", filedByTask: currentWorkerClaim(ctx)!.taskId });
+      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", parent: currentWorkerClaim(ctx)!.taskId });
       return "first answer";
     });
     await h.run();
@@ -1183,7 +1183,7 @@ describe("a stopped request settles its task when it ends, never at its lease's 
   it("a person's stop of a later request admitted from a filed wait gives back a steer it took, which the next turn reads", async () => {
     const h = await harness({ steerTurn: true });
     h.setBehaviour(async (ctx, ledger) => {
-      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", filedByTask: currentWorkerClaim(ctx)!.taskId });
+      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", parent: currentWorkerClaim(ctx)!.taskId });
       return "first answer";
     });
     await h.run();
@@ -1217,7 +1217,7 @@ describe("a stopped request settles its task when it ends, never at its lease's 
   it("a person's stop of a later request after the task's filed work ended settles the task on its own answer, never back on that work", async () => {
     const h = await harness();
     h.setBehaviour(async (ctx, ledger) => {
-      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", filedByTask: currentWorkerClaim(ctx)!.taskId });
+      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", parent: currentWorkerClaim(ctx)!.taskId });
       return "first answer";
     });
     await h.run();
@@ -1249,7 +1249,7 @@ describe("a stopped request settles its task when it ends, never at its lease's 
       },
     });
     h.setBehaviour(async (ctx, ledger) => {
-      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", filedByTask: currentWorkerClaim(ctx)!.taskId });
+      await ledger.createTask({ id: "piece", goal: "a piece", assignee: "helper", parent: currentWorkerClaim(ctx)!.taskId });
       return "first answer";
     });
     await h.run();

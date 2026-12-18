@@ -275,21 +275,21 @@ describe("listTasks", () => {
     expect(result.tasks.find((t) => t.id === "b")).not.toHaveProperty("run");
   });
 
-  it("filters to the tasks one task's request filed, and shows each one's status note, never its checkpoint", async () => {
+  it("filters to the tasks under one task, and shows each one's status note, never its checkpoint", async () => {
     const { ctx } = buildCtx({
       preTasks: {
-        p1: row("p1", { filedByTask: "parent", status: "running", attempts: 1, statusNote: "Halfway", output: "a big checkpoint", checkpointed: true }),
-        p2: row("p2", { filedByTask: "parent" }),
-        other: row("other", { filedByTask: "elsewhere" }),
+        p1: row("p1", { parent: "root", status: "running", attempts: 1, statusNote: "Halfway", output: "a big checkpoint", checkpointed: true }),
+        p2: row("p2", { parent: "root" }),
+        other: row("other", { parent: "elsewhere" }),
         loose: row("loose"),
       },
     });
-    const result = (await runForTest(findTool("listTasks"), { filedByTask: "parent" }, ctx)) as {
+    const result = (await runForTest(findTool("listTasks"), { under: "root" }, ctx)) as {
       tasks: Array<Record<string, unknown>>;
     };
     expect(result.tasks.map((t) => t.id).sort()).toEqual(["p1", "p2"]);
     const p1 = result.tasks.find((t) => t.id === "p1")!;
-    expect(p1).toMatchObject({ statusNote: "Halfway", filedByTask: "parent" });
+    expect(p1).toMatchObject({ statusNote: "Halfway", parent: "root" });
     expect(p1).not.toHaveProperty("output");
   });
 
