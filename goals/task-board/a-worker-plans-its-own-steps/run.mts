@@ -14,6 +14,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, handler } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
@@ -116,7 +117,7 @@ function scriptedFlow(installation: WorkerInstallation) {
           const row = await ref!.createTask({ goal: filing.goal, assignee: filing.assignee ?? "self", ...(deps.length > 0 ? { deps } : {}) });
           FILED.set(filing.key, row.id);
         } catch (error) {
-          say(`${worker}'s filing of ${filing.key} was refused: ${error instanceof Error ? error.message : String(error)}`);
+          say(`${worker}'s filing of ${filing.key} was refused: ${errorText(error)}`);
         }
       }
       return `${worker} filed ${SCRIPT.get(key)!.length}`;
