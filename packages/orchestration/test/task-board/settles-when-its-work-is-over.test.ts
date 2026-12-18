@@ -1051,9 +1051,9 @@ describe("a task turn's model asks the user once per turn, with askUser (FIX-213
       { ok: true, kind: "approval", approved: false, taskCancelled: true },
       { ok: false, error: expect.stringMatching(/^task_cancelled: /) },
     ]);
-    const row = (await h.row())!;
-    expect(row).toMatchObject({ status: "cancelled", attempts: 1 });
-    expect(openHolds(row)).toEqual([]);
+    const task = (await h.row())!;
+    expect(task).toMatchObject({ status: "cancelled", attempts: 1 });
+    expect(openHolds(task)).toEqual([]);
   });
 
   // FIX-3300 D2: a host that can't hold a stop holds the task on the approval instead. A real
