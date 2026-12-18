@@ -29,7 +29,7 @@ import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/ty
 import { readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
 import { isTerminalStatus } from "../schema/task-status";
-import { assertTaskLedgerIndexes, TASK_CAUSE_INDEX, TASK_PARENT_INDEX, TASK_PHASE_INDEX, TASK_RUN_SESSION_INDEX } from "./define-task-collection";
+import { assertTaskLedgerIndexes, TASK_CAUSE_INDEX, TASK_PARENT_INDEX, TASK_FOLLOW_UP_INDEX, TASK_PHASE_INDEX, TASK_RUN_SESSION_INDEX } from "./define-task-collection";
 import { PHASES_IN_PLAY } from "./phase";
 import type { TaskCollectionRef, TaskWriteDeclineReason } from "./types";
 import { leaseLapsed, readAbandonments, type FilingStamp } from "./internal";
@@ -454,6 +454,13 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     // One session's rows, finished ones included: one index read, kept in the mirror as read.
     async readRanIn(sessionId) {
       for (const ref of await collection.findBy(TASK_RUN_SESSION_INDEX, sessionId)) {
+        if (hasTaskId(ref) && !mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
+      }
+    },
+
+    // One task's follow-ups, finished ones included: one index read, kept in the mirror as read.
+    async readFollowUpsOf(id) {
+      for (const ref of await collection.findBy(TASK_FOLLOW_UP_INDEX, id)) {
         if (hasTaskId(ref) && !mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
       }
     },

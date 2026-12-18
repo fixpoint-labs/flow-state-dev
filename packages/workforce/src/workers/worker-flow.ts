@@ -239,11 +239,12 @@ function buildWorkerFlow(
     // A late steer is owed the turn that works the task; else the flow's message turn.
     ...((taskTurn ?? onMessageReceived) === undefined ? {} : { steerTurn: (taskTurn ?? onMessageReceived)! })
   });
-  const section = <T>(name: Section, own: Record<string, T> | undefined, added: Record<string, T>): Record<string, T> => {
+  const section = <T>(sectionName: Section, own: Record<string, T> | undefined, added: Record<string, T>): Record<string, T> => {
     const clash = Object.keys(added).filter((key) => own !== undefined && Object.hasOwn(own, key));
     if (clash.length > 0) {
+      const where = sectionName === "internal" || sectionName === "task" ? `${sectionName}.actions` : sectionName;
       throw new Error(
-        `workerFlow "${name}": its definition declares ${clash.map((key) => `"${key}"`).join(", ")} in \`${name === "internal" || name === "task" ? `${name}.actions` : name}\`, ` +
+        `workerFlow "${name}": its definition declares ${clash.map((key) => `"${key}"`).join(", ")} in \`${where}\`, ` +
           "which the task board installs. Leave them off: declare onMessageReceived, onTaskReceived and onTaskSettled instead."
       );
     }

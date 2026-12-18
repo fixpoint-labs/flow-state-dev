@@ -12,7 +12,7 @@
  * the word on the card, never hidden.
  */
 
-import type { TaskHold } from "@flow-state-dev/orchestration/tasks";
+import { waitsForRelease, type TaskHold } from "@flow-state-dev/orchestration/tasks";
 
 /** The five columns, in the order the board draws them: design v2's (v2:1327). */
 export const COLUMNS = ["QUEUED", "RUNNING", "IN REVIEW", "NEEDS YOU", "DONE"] as const;
@@ -26,7 +26,7 @@ export function columnFor(stored: string, holds?: readonly TaskHold[] | null): C
     case "running":
       return "RUNNING";
     case "waiting":
-      return isHeld({ status: stored, holds }) ? "QUEUED" : "RUNNING";
+      return waitsForRelease({ status: stored, holds }) ? "QUEUED" : "RUNNING";
     case "failed":
       return "NEEDS YOU";
     case "done":
@@ -35,11 +35,6 @@ export function columnFor(stored: string, holds?: readonly TaskHold[] | null): C
     default:
       return "QUEUED";
   }
-}
-
-/** Whether the row carries the *held* tag in QUEUED: filed, and not to start until its filer releases it. */
-export function isHeld(task: { status: string; holds?: readonly TaskHold[] | null }): boolean {
-  return task.status === "waiting" && (task.holds ?? []).some((hold) => hold.source.kind === "board" && hold.ask.kind === "release");
 }
 
 // BR-15.

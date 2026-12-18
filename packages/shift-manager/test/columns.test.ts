@@ -6,8 +6,8 @@
  * there lands here and must be placed, or this fails.
  */
 import { describe, expect, it } from "vitest";
-import { taskStatusSchema } from "@flow-state-dev/orchestration/tasks";
-import { COLUMNS, columnFor, isHeld, isDone } from "../src/lib/columns";
+import { taskStatusSchema, waitsForRelease } from "@flow-state-dev/orchestration/tasks";
+import { COLUMNS, columnFor, isDone } from "../src/lib/columns";
 import { boardTaskOf } from "@flow-state-dev/workforce/browser";
 import { openBoardTasks } from "../src/lib/inbox";
 import { workerFor } from "../src/lib/shift";
@@ -38,9 +38,9 @@ describe("BR-12: a row's column", () => {
   it("tags a task held for its filer's release, and nothing else, and puts it in QUEUED", () => {
     const release = { id: "board:release", actor: "system", openedAt: 1, source: { kind: "board" }, ask: { kind: "release", prompt: "Held until released." } } as const;
     const children = { ...release, id: "board:children", ask: { kind: "children", prompt: "Waits on the work it filed." } } as const;
-    expect(isHeld({ status: "waiting", holds: [release] })).toBe(true);
-    expect(isHeld({ status: "waiting", holds: [children] })).toBe(false);
-    expect(taskStatusSchema.options.filter((status) => isHeld({ status }))).toEqual([]);
+    expect(waitsForRelease({ status: "waiting", holds: [release] })).toBe(true);
+    expect(waitsForRelease({ status: "waiting", holds: [children] })).toBe(false);
+    expect(taskStatusSchema.options.filter((status) => waitsForRelease({ status }))).toEqual([]);
     expect(columnFor("waiting", [release])).toBe("QUEUED");
   });
 

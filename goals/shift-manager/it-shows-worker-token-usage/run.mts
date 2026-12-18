@@ -145,7 +145,7 @@ await runGoal(async () => {
     for (const deadline = Date.now() + 180_000; Date.now() < deadline; await sleep(300)) {
       const listed = await routes.act("coordinator", sessionId, LIST_TASKS_ACTION, {});
       const task = (listed.output as { tasks?: Array<Record<string, any>> } | undefined)?.tasks?.[0];
-      if (task !== undefined && ["completed", "errored", "failed", "cancelled"].includes(String(task.status))) return task;
+      if (task !== undefined && ["done", "failed", "cancelled"].includes(String(task.status))) return task;
     }
     throw new Error(`${tag}: the coder's task never ended`);
   };
@@ -225,7 +225,7 @@ await runGoal(async () => {
 
       // b: the coder on Claude Code, on a subscription.
       const bTask = await runTask(dev.served, PEOPLE.b, "b");
-      if (bTask.status !== "completed") failures.push(`b:run — the task ended ${bTask.status}: ${bTask.error ?? ""}`);
+      if (bTask.status !== "done") failures.push(`b:run — the task ended ${bTask.status}: ${bTask.error ?? ""}`);
       const coderOf = (rows: Row[]) => rows.find((row) => row.bySource.some((s) => s.kind === "harness"));
       firstB = coderOf(await query(dev.served, PEOPLE.b));
       const bClaude = firstB?.bySource.find((s) => s.source === "claude-code");
@@ -267,7 +267,7 @@ await runGoal(async () => {
 
       // f: attempt one answers nothing and fails its check; attempt two passes. Both count.
       const fTask = await runTask(dev.served, PEOPLE.f, "f");
-      if (fTask.status !== "completed" || ranTimes("f") !== 2) failures.push(`f:setup — the task ended ${fTask.status} after ${ranTimes("f")} attempt(s)`);
+      if (fTask.status !== "done" || ranTimes("f") !== 2) failures.push(`f:setup — the task ended ${fTask.status} after ${ranTimes("f")} attempt(s)`);
       const fRow = coderOf(await query(dev.served, PEOPLE.f));
       const fClaude = fRow?.bySource.find((s) => s.source === "claude-code");
       if ((fClaude?.inputTokens ?? 0) + (fClaude?.outputTokens ?? 0) !== 1500 || fClaude?.runs !== 2) failures.push(`f:1500 — after two attempts the coder's row is ${JSON.stringify(fRow)}`);
@@ -275,7 +275,7 @@ await runGoal(async () => {
 
       // h: a task that fails for good; the Error Reporter drafts its report, under the operator.
       const hTask = await runTask(dev.served, PEOPLE.h, "h");
-      if (hTask.status === "completed") failures.push(`h:setup — the task tagged h completed`);
+      if (hTask.status === "done") failures.push(`h:setup — the task tagged h completed`);
       let reporterRow: Row | undefined;
       for (const until = Date.now() + 120_000; Date.now() < until && reporterRow === undefined; await sleep(1_000)) {
         reporterRow = rowOf(await query(dev.served, PEOPLE.operator), "error-reporter");
@@ -332,7 +332,7 @@ await runGoal(async () => {
     const onCodex = await start("codex", { harness: "codex" });
     try {
       const iTask = await runTask(onCodex.served, PEOPLE.i, "i");
-      if (iTask.status !== "completed") failures.push(`i:run — the task ended ${iTask.status}: ${iTask.error ?? ""}`);
+      if (iTask.status !== "done") failures.push(`i:run — the task ended ${iTask.status}: ${iTask.error ?? ""}`);
       const iRow = (await query(onCodex.served, PEOPLE.i)).find((row) => row.bySource.some((s) => s.source === "codex"));
       const iCodex = iRow?.bySource.find((s) => s.source === "codex");
       if (iCodex?.inputTokens !== 700 || iCodex.outputTokens !== 300 || iCodex.billing !== "api-key") failures.push(`i:codex-tokens — the coder's row is ${JSON.stringify(iRow)}`);

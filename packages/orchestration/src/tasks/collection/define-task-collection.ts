@@ -50,6 +50,12 @@ export const TASK_CAUSE_INDEX = "causedBy";
  */
 export const TASK_RUN_SESSION_INDEX = "runSession";
 
+/**
+ * The declared index every task ledger keeps on `Task.followUpOf`: a task's follow-ups, finished
+ * ones included, read without reading the board, so a task's read shows its latest result.
+ */
+export const TASK_FOLLOW_UP_INDEX = "followUpOf";
+
 /** A string field of a row, as an index value: absent when the row has none. */
 const stringField = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
@@ -65,6 +71,7 @@ export const TASK_LEDGER_INDEXES = {
   [TASK_PHASE_INDEX]: (_key: string, state: Task) => taskPhases(state),
   [TASK_CAUSE_INDEX]: (_key: string, state: { causedBy?: unknown }) => stringField(state.causedBy),
   [TASK_RUN_SESSION_INDEX]: (_key: string, state: { run?: { sessionId?: unknown } | null }) => stringField(state.run?.sessionId),
+  [TASK_FOLLOW_UP_INDEX]: (_key: string, state: { followUpOf?: unknown }) => stringField(state.followUpOf),
 };
 
 /**
