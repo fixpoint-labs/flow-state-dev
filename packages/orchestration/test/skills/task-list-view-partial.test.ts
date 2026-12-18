@@ -38,10 +38,10 @@ const flow = defineFlow({
     file: {
       block: handler({
         name: "file",
-        inputSchema: z.object({ id: z.string(), followUpOf: z.string().optional() }),
+        inputSchema: z.object({ id: z.string(), followUpOf: z.string().optional(), parent: z.string().optional() }),
         outputSchema: z.object({}),
         execute: async (input, ctx) => {
-          await (await desk(ctx)).createTask({ id: input.id, goal: `do ${input.id}`, ...(input.followUpOf !== undefined ? { followUpOf: input.followUpOf } : {}) });
+          await (await desk(ctx)).createTask({ id: input.id, goal: `do ${input.id}`, ...(input.followUpOf !== undefined ? { followUpOf: input.followUpOf } : {}), ...(input.parent !== undefined ? { parent: input.parent } : {}) });
           return {};
         }
       })
@@ -115,6 +115,17 @@ describe("the board's task-list view · a board notice", () => {
     await act("file", { id: "a" });
     const answer = await view({ status: "queued" }, boardChange(["a"]));
     expect(answer.partial).toBeUndefined();
+  });
+
+  it("answers whole for a list under a task, so a task outside the tree never enters it", async () => {
+    const { act, view } = await boot();
+    await act("file", { id: "root" });
+    await act("file", { id: "child", parent: "root" });
+    await act("file", { id: "stranger" });
+    await act("finish", { id: "stranger" });
+    const answer = await view({ under: "root" }, boardChange(["stranger"]));
+    expect(answer.partial).toBeUndefined();
+    expect(answer.keys).toEqual(["child"]);
   });
 
   it("answers whole for a task it no longer holds, and for another board's notice", async () => {
