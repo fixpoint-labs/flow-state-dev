@@ -469,7 +469,8 @@ export const ENTRIES = [
         files: /^packages\/[^/]+\/src\/.*\.(ts|tsx|mts|cts)$/,
         // An exported name ending in `Board` says which: `…TaskBoard` or `…MessageBoard`. A name about a
         // board (`tasksUnderOnBoard`, `collectionOfBoard`, `postToBoard`) is not a board, and is kept.
-        pattern: /^\s*export\b(?!\s*\*).*?\b\w*(?<![Tt]ask|[Mm]essage|Of|On|To|Under)Board\b(?![\w$])/,
+        // The declared name only: a string a declaration holds (a view's id) is not a name.
+        pattern: /^\s*export\s+(?:(?:declare|default|async|abstract)\s+)*(?:(?:const|let|var|function\*?|class|interface|type|enum)\s+\w*|(?:type\s*)?\{[^}]*?\b\w*)(?<![Tt]ask|[Mm]essage|Of|On|To|Under)Board\b(?![\w$])/,
       },
     ],
   },
