@@ -115,7 +115,7 @@ export const legD: Leg = async ({ check, tell, dir, evidence }) => {
       hooks.listFails.delete("gamma");
       const runs = tell.over("d3 · the task's runs", app.ran("d3-run"));
       const [record] = await app.records(held);
-      check("d3", refusedPick === undefined && done?.status === "completed" && runs.length === 1 && runs[0]!.harness === "gamma" && runs[0]!.model !== "gamma-m2", `the model that couldn't be checked isn't run: gamma runs on its own default (ran ${names(runs)})`);
+      check("d3", refusedPick === undefined && done?.status === "done" && runs.length === 1 && runs[0]!.harness === "gamma" && runs[0]!.model !== "gamma-m2", `the model that couldn't be checked isn't run: gamma runs on its own default (ran ${names(runs)})`);
       check("d3", record?.frozenModel !== "gamma-m2" && /gamma-m2/.test(record?.frozenModelRefusal ?? "") && /couldn't list its models/.test(record?.frozenModelRefusal ?? ""), `the run record names the model it refused and why (${record?.frozenModelRefusal})`);
       evidence.push(`d3 ${names(runs)}; ${record?.frozenModelRefusal}`);
     }

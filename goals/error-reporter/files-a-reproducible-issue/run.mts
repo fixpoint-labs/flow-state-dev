@@ -436,7 +436,7 @@ async function runTask(lab: Opened, goal: string, maxAttempts: number): Promise<
   if (filed.failed) throw new Error(`filing "${goal}" failed: ${filed.error}`);
   return until(async () => {
     const task = (await lab.tasks()).find((t) => !before.has(t.id) && String(t.goal ?? t.title).includes(goal));
-    return task !== undefined && ["completed", "errored", "cancelled"].includes(task.status) ? task : undefined;
+    return task !== undefined && ["done", "failed", "cancelled"].includes(task.status) ? task : undefined;
   }, 5 * 60_000);
 }
 
@@ -651,7 +651,7 @@ await runGoal(async (failures) => {
         await lab.lab.errorReporter!.idle();
         const after = await lab.rows();
         say(`leg 4: the flaky task ${task?.status ?? "never settled"} after ${task?.attempts ?? "?"} attempt(s); ${after.length - before} new report(s)`);
-        if (task?.status !== "completed") fail("4", `the flaky task did not pass on retry: ${task?.status}`);
+        if (task?.status !== "done") fail("4", `the flaky task did not pass on retry: ${task?.status}`);
         if (after.length !== before || after.some((r) => r.task?.error?.includes("locked"))) fail("4", "no report for a task that passed on retry: one was made");
         else evidence.push("leg 4: no report for a task that passed on retry");
       }
@@ -686,7 +686,7 @@ await runGoal(async (failures) => {
           const found = (await lab!.rows()).filter((r) => r.occurrences.some((o) => o.taskId === quietTask?.id));
           return found.length > 0 ? found : undefined;
         }, 60_000);
-        if (quietTask?.status !== "errored") fail("7", `the task didn't end errored: ${quietTask?.status}`);
+        if (quietTask?.status !== "failed") fail("7", `the task didn't end errored: ${quietTask?.status}`);
         if (quietRows?.length !== 1) fail("7", `exactly one report: ${quietRows?.length ?? 0}`);
         else evidence.push("leg 7: one report for a task that ended errored with no thrown failure");
 

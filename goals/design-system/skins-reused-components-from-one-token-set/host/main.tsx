@@ -158,7 +158,7 @@ const seats = [
   { topic: "billing", clientData: { workerId: "billing", flow: "agent", instructions: "Handle refunds." } },
   { topic: "triage", clientData: { workerId: "triage", flow: "agent", instructions: null } },
 ];
-const cards = ["pending", "in_progress", "held", "completed"].map((status, i) => ({
+const cards = ["queued", "running", "waiting", "done"].map((status, i) => ({
   topic: `card-${i}`,
   clientData: { id: `card-${i}`, status, title: `Card ${status}`, assignee: i % 2 ? "billing" : undefined },
 }));

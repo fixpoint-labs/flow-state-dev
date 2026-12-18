@@ -177,7 +177,7 @@ function TaskList({ tasks, boardRef }: { tasks: readonly ConversationTask[]; boa
           data-task-id={task.id}
           data-status={task.status}
         >
-          <StateSquare state={STATE_OF_COLUMN[columnFor(task.status)]} className="mt-1.5" />
+          <StateSquare state={STATE_OF_COLUMN[columnFor(task.status, task.holds)]} className="mt-1.5" />
           <RouteLink
             to={{ level: "task", boardRef, taskId: task.id, tab: "session" }}
             className="min-w-0 text-left hover:underline"

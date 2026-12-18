@@ -460,7 +460,7 @@ await runGoal(async (failures, tell_) => {
       if (firstAnswerAt < 0 || resultAt < firstAnswerAt) fail("3", "the task's result is not after lead's answer to you");
       const used = drawn3.slice(resultAt + 1).find((e) => e.kind === "assistant" && date.isIn(e.text));
       if (used === undefined) fail("3", `no line of lead's after the result states the launch date ${date.text}`);
-      const ended = (await researcherTasks()).filter((t) => t.status === "completed");
+      const ended = (await researcherTasks()).filter((t) => t.status === "done");
       if (ended.length === 0) fail("3", `no task on ${fixture.researcher} ended completed`);
       if (used !== undefined) evidence.push(`3: the result landed after lead's answer; lead's next line says ${date.text}`);
     }

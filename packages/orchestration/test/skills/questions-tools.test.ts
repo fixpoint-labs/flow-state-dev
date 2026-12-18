@@ -86,6 +86,14 @@ describe("createTask's questions", () => {
     expect(b.ref.list()).toEqual([]);
   });
 
+  // A caller still sending the old field would otherwise file a task that waits on nobody's yes.
+  it("refuses the old questions field by name, filing nothing", async () => {
+    const b = await board();
+    const out = await b.call("createTask", { goal: "g", questions: [{ kind: "confirm", prompt: "Run it against prod?" }] });
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^questions_renamed:/) });
+    expect(b.ref.list()).toEqual([]);
+  });
+
   it("refuses a question longer than a task keeps by its schema, filing nothing", async () => {
     const b = await board();
     await expect(b.call("createTask", { goal: "g", askUser: [{ kind: "question", prompt: "?".repeat(1_001) }] })).rejects.toThrow();

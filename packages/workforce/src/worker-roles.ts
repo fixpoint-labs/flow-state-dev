@@ -36,6 +36,7 @@ import { ROUND_DEADLINE_ACTION, ROUTE_ON_ACTION, WORKSTREAM_DELEGATE_ACTION } fr
 import { MESSAGE_RECEIVED_ENTRY } from "./messages/keys";
 import { RECEIVED_MARK } from "./messages/received-mark";
 import { WORKSTREAM_OPENED_ENTRY } from "./projects/workstream-ref";
+import { WORKER_TASK_BOARD_ID } from "./task-board-id";
 import { WORKER_TASK_ENTRY, takesConversationTasks } from "./worker-task-entry";
 
 /** The roles a worker flow may declare, beside every worker's door. */
@@ -89,7 +90,7 @@ function rolePieceOf(piece: unknown): WorkerRole | undefined {
  */
 export const ROLE_PROBES = Object.freeze({
   [WORKER_TASK_ENTRY]: {
-    boardId: "tasks",
+    boardId: WORKER_TASK_BOARD_ID,
     assignee: "worker-role-probe",
     taskId: "worker-role-probe",
     attempt: 0,
@@ -97,7 +98,7 @@ export const ROLE_PROBES = Object.freeze({
     payload: { taskId: "worker-role-probe", goal: "probe", attempts: 0 }
   },
   [DISPATCH_ENTRY]: {},
-  [TASK_SETTLED_ENTRY]: { boardId: "tasks", taskId: "worker-role-probe", attempt: 0, ending: "completed" },
+  [TASK_SETTLED_ENTRY]: { boardId: WORKER_TASK_BOARD_ID, taskId: "worker-role-probe", attempt: 0, ending: "completed" },
   [ROUTE_ON_ACTION]: { messageRequestId: "worker-role-probe", round: 1, answers: [] },
   [ROUND_DEADLINE_ACTION]: {},
   [WORKSTREAM_DELEGATE_ACTION]: { change: "add", worker: "worker-role-probe", target: "worker-role-probe" }
