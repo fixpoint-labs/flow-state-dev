@@ -287,6 +287,73 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
       });
     });
 
+    it("pages another user's owner-private rows out of view: neither a page nor its cursor names one", async () => {
+      await withStores(async (raw) => {
+        const notes = defineResourceCollection({
+          pattern: "notes/[owner]/[id]",
+          scope: "org",
+          flowIsolation: false,
+          ownerPrivate: { param: "owner" },
+          prefetchMode: "lazy",
+          stateSchema: z.object({ topic: z.string() }),
+          indexes: { byTopic: (_key, state) => state.topic },
+        });
+        const page = handler({
+          name: "page-notes",
+          inputSchema: z.object({ after: z.string().optional() }),
+          outputSchema: z.object({ rows: z.array(z.string()), next: z.string().optional() }),
+          resources: { notes },
+          execute: async (input, ctx) => {
+            const found = await ctx.resources.notes.findPage("byTopic", "x", {
+              limit: 2,
+              ...(input.after !== undefined ? { after: input.after } : {}),
+            });
+            return { rows: found.entries.map((ref) => ref.path), ...(found.next !== undefined ? { next: found.next } : {}) };
+          },
+        });
+        const flow = defineFlow({ kind: "find-page-notes", actions: { page } })();
+        const state = createFlowState({
+          flows: [flow] as never,
+          stores: { default: { primary: { capabilities: ["primary"], resolve: () => Promise.resolve(raw) } } },
+        });
+        const runtime = await state.getRuntime();
+        // Alice keeps one note, Bob three: whichever owner sorts first, a page of two crosses into
+        // the other's keys.
+        const alice = `notes/${ownerSegment("alice")}`;
+        const bob = `notes/${ownerSegment("bob")}`;
+        await runtime.stores.resourceState.set("org", ORG, `${alice}/a`, { topic: "x" }, "any");
+        for (const id of ["b1", "b2", "b3"]) await runtime.stores.resourceState.set("org", ORG, `${bob}/${id}`, { topic: "x" }, "any");
+        const walk = async (userId: string) => {
+          const pages: { rows: string[]; next?: string }[] = [];
+          let after: string | undefined;
+          do {
+            const result = await runAction({
+              sessionId: oneOffSessionId(),
+              flow,
+              actionName: "page",
+              input: after !== undefined ? { after } : {},
+              userId,
+              orgId: ORG,
+              stores: runtime.stores,
+              runtimeConfig: runtime.runtimeConfig,
+            } as never);
+            if (result.error !== undefined) throw result.error;
+            const found = result.output as { rows: string[]; next?: string };
+            pages.push(found);
+            after = found.next;
+          } while (after !== undefined && pages.length < 10);
+          return pages;
+        };
+        const alicePages = await walk("alice");
+        expect(alicePages.flatMap((found) => found.rows)).toEqual([`${alice}/a`]);
+        // A cursor is a key: one naming Bob's note tells Alice it exists, and where.
+        for (const found of alicePages) if (found.next !== undefined) expect(found.next.startsWith(`${alice}/`)).toBe(true);
+        const bobPages = await walk("bob");
+        expect(bobPages.flatMap((found) => found.rows)).toEqual([`${bob}/b1`, `${bob}/b2`, `${bob}/b3`]);
+        for (const found of bobPages) if (found.next !== undefined) expect(found.next.startsWith(`${bob}/`)).toBe(true);
+      });
+    });
+
     it("finds a row a narrower collection keeps in another cell, as list() shows it", async () => {
       await withStores(async (raw) => {
         // The broad collection is shared; the narrower one under it is
