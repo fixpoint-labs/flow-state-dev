@@ -3,7 +3,6 @@
 "@flow-state-dev/workforce": minor
 "@flow-state-dev/teammates": patch
 "@flow-state-dev/shift-manager": patch
-"@flow-state-dev/ui": patch
 ---
 
 A worker asks the user with one tool, `askUser` (FIX-3300). Work is a task, news is a tell, and a question that blocks is asked: `askUser` to the user here, and, in a later release, `askSession` to a teammate.
@@ -17,6 +16,6 @@ A worker asks the user with one tool, `askUser` (FIX-3300). Work is a task, news
 - **`createTask`'s `questions` is now `askUser`**, taking the same list: one or more questions, or one approval, held before the task starts. A review at filing is refused by name, `review_needs_a_turn`. An empty list is refused by the schema.
 - **The `confirm` hold is now `approval`, and its `onNo` is `onReject`.** A task's own hold reads `{ kind: "approval", prompt, onReject }`; `updateTask`'s answer to one still takes `done`, refused as `approval_takes_done` without it. A stored row with a `confirm` hold is not read: before 1.0 an old record is abandoned. The Inbox's own-hold answer for an approval is `{ approved, note? }` (was `{ done, note? }`), and the Inbox no longer lists a `"confirm"`.
 - `createHoldTaskForUser` and `createSuspendForUserTool` leave the orchestration root; the one tool's factory is internal. Workforce's session board exposes it as `askUser` (was `questions`). A question asked midway can be an approval as well.
-- **Teammates'** coordinator asks with `askUser`, every question in one call. **Shift Manager's** Inbox answers a task's approval with a yes or a no. The tool-call lines name `askUser` by what it asks.
+- **Teammates'** coordinator asks with `askUser`, every question in one call. **Shift Manager's** Inbox answers a task's approval with a yes or a no.
 
 Docs: the task-board and task-collections reference pages, the delegating-work and human-in-the-loop pages name `askUser` in place of `holdTaskForUser` and the `suspendForUser` tool (`ctx.suspendForUser` is unchanged), `createTask`'s `askUser` field in place of `questions`, and an `approval` with `onReject` in place of a `confirm` with `onNo`; the glossary's *Ask* entry becomes the umbrella, a blocking question with two tools.
