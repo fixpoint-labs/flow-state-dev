@@ -454,18 +454,19 @@ describe("its files and its setting", () => {
     expect(writer).toMatch(/^flow: plugin-builder$/m);
   });
 
-  // A row's skills are the only ones loaded for that shape: every plugin has a plugin.json, and a flow
-  // or a UI fill is registered in kit/index.ts, so a row that leaves those skills out builds a broken plugin.
-  it("lists every skill a shape needs on its own row of plugin-plan's table", () => {
-    const rows = skillText("plugin-plan")
+  // A shape's skills are the only ones loaded for it: every plugin has a plugin.json, and a flow
+  // or a UI fill is registered in kit/index.ts, so a shape that leaves those skills out builds a broken plugin.
+  it("lists every skill a shape needs on its own line of plugin-plan's table", () => {
+    // The table's lines below its header, less the installed-plugin line, which defers to the others.
+    const [, , ...shapes] = skillText("plugin-plan")
       .split("\n")
-      .filter((line) => line.startsWith("| ") && !line.startsWith("| The ask") && !line.includes("installed plugin"));
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) {
-      const skills = row.split("|")[3] ?? "";
-      expect(skills, row).toContain("`plugin-manifest`");
-      if (/`plugin-(flow|ui)`/.test(skills)) expect(skills, row).toContain("`plugin-kit`");
-      if (skills.includes("`plugin-ui`")) expect(skills, row).toContain("`plugin-flow`");
+      .filter((line) => line.startsWith("|") && !line.includes("installed plugin"));
+    expect(shapes.length).toBeGreaterThan(0);
+    for (const shape of shapes) {
+      const skills = shape.split("|")[3] ?? "";
+      expect(skills, shape).toContain("`plugin-manifest`");
+      if (/`plugin-(flow|ui)`/.test(skills)) expect(skills, shape).toContain("`plugin-kit`");
+      if (skills.includes("`plugin-ui`")) expect(skills, shape).toContain("`plugin-flow`");
     }
   });
 
