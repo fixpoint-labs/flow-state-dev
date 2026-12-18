@@ -29,3 +29,6 @@ The spec named today's `main` as the control; the patch removes the two surfaces
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-18 | fix-3300-ask-user (working tree, equal to f069470cd) | lab default | PASS | Steps 1-3 green. 1: no-task input card, reply names Valparaiso. 2: writer's own question (asked after it started), answered "playful", task completed with a playful tagline. 3: researcher held at filing, answered Patagonia, task completed citing it |
+| 2026-12-18 | fix-3300-ask-user (working tree, equal to f069470cd) | lab default | FAIL (control `no-ask-user`, as required) | Steps 1, 2 and 3 each: "one Inbox card · wanted exactly one, the Inbox gained 0" |
+| 2026-12-18 | fix-3300-ask-user 644a127dc | lab default | PASS | Re-run on the committed branch. Region Scandinavia this time; all three tasks/replies named the answer |
