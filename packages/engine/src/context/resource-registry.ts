@@ -1582,6 +1582,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           page === undefined
             ? undefined
             : { limit: page.limit, order: page.order ?? "asc", ...(page.after !== undefined ? { after: page.after } : {}) };
+        const admits = (key: string) =>
+          matchesPattern(nsConfig.pattern, key) && ownerKeyAdmits(nsConfig, key, options.actorUserId);
         const indexed = await options.findIndexedKeys?.(nsConfig, index, wanted, keyPage);
         let candidates: string[];
         if (indexed === undefined) {
@@ -1589,9 +1591,16 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         } else {
           // Fence before loading: a key the owner fence refuses never reaches
           // this request's cache, which other readers share.
-          candidates = indexed.filter(
-            (key) => matchesPattern(nsConfig.pattern, key) && ownerKeyAdmits(nsConfig, key, options.actorUserId)
-          );
+          candidates = indexed.filter(admits);
+          // A page the fence emptied must neither end the walk nor hand back a
+          // refused key as its cursor: read on until the page holds `limit`
+          // keys this actor may see, or the index runs out.
+          let read = indexed;
+          while (keyPage !== undefined && candidates.length < keyPage.limit && read.length >= keyPage.limit) {
+            read = (await options.findIndexedKeys?.(nsConfig, index, wanted, { ...keyPage, after: read[read.length - 1]! })) ?? [];
+            candidates.push(...read.filter(admits));
+          }
+          if (keyPage !== undefined) candidates = candidates.slice(0, keyPage.limit);
           const lazyLoad = options.lazyLoad;
           if (lazyLoad !== undefined) await Promise.all(candidates.map((key) => lazyLoad.getInstance(key)));
         }
@@ -1604,8 +1613,9 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         if (keyPage === undefined) return { entries: [...found].sort().map(toRef) };
         // The index's page is the page; a scan's hits are paged here.
         const keys = indexed === undefined ? pageOfKeys(found, keyPage) : pageOfKeys(found, { ...keyPage, after: undefined });
-        // More may remain when the read filled its page, whatever the re-check dropped.
-        const read = indexed ?? keys;
+        // More may remain when the read filled its page, whatever the re-check
+        // dropped. The cursor is a key the fence admitted, never one it refused.
+        const read = indexed === undefined ? keys : candidates;
         const next = read.length >= keyPage.limit ? read[read.length - 1] : undefined;
         return { entries: keys.map(toRef), ...(next !== undefined ? { next } : {}) };
       };

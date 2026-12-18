@@ -1036,6 +1036,27 @@ describe("a task turn's model asks the user once per turn, with askUser (FIX-213
     expect(await h.row()).toMatchObject({ status: "cancelled", attempts: 1, error: expect.stringContaining('No to "Drop the old rows?"') });
   });
 
+  it("a No that cancels the task ends the turn: the turn asks nobody again, and no second stop opens", async () => {
+    const h = await harness({ hostWaits: true });
+    const said: unknown[] = [];
+    h.setBehaviour(async (ctx, ledger) => {
+      const tool = askUser(ledger);
+      said.push(await runForTest(tool, { questions: [{ kind: "approval", prompt: "Drop the old rows?" }] }, ctx));
+      said.push(await runForTest(tool, review, ctx));
+      return "asked twice";
+    });
+    const first = await h.run();
+    said.length = 0;
+    await h.resume(first.requestId!, undefined, "reject");
+    expect(said).toEqual([
+      { ok: true, kind: "approval", approved: false, taskCancelled: true },
+      { ok: false, error: expect.stringMatching(/^task_cancelled: /) },
+    ]);
+    const task = (await h.row())!;
+    expect(task).toMatchObject({ status: "cancelled", attempts: 1 });
+    expect(openHolds(task)).toEqual([]);
+  });
+
   // FIX-3300 D2: a host that can't hold a stop holds the task on the approval instead. A real
   // non-durable host still installs `ctx.suspend` (it refuses when called), so this runs one.
   it("on a host with no durable execution, an approval is the task's own hold, its No set to cancel: the turn ends with the task held on it (the No's cancel is updateTask's, in questions-tools)", async () => {

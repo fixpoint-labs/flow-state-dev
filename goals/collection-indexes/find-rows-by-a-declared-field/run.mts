@@ -99,7 +99,7 @@ const flow = defineFlow({
           const segment = encodeUserSegment(ctx.session.identity.id);
           const now = Date.now();
           for (const id of input.ids) {
-            await collection.create(`${segment}/${id}`, { id, goal: `do ${id}`, status: "pending", attempts: 0, createdAt: now, updatedAt: now } as never);
+            await collection.create(`${segment}/${id}`, { id, goal: `do ${id}`, status: "queued", attempts: 0, createdAt: now, updatedAt: now } as never);
           }
           return {};
         }
@@ -239,7 +239,7 @@ await runGoal(async (failures, tell) => {
     // 1. Rows and markers as an older release left them, before this host
     //    (and so the index) existed.
     for (const { partition, id } of fixture.legacyRows) {
-      const row = taskSchema.parse({ id, goal: `legacy ${id}`, status: "pending", createdAt: 1, updatedAt: 1 });
+      const row = taskSchema.parse({ id, goal: `legacy ${id}`, status: "queued", createdAt: 1, updatedAt: 1 });
       await raw.resourceState.set("user", CELL, `${LEDGER}/${encodeUserSegment(partition)}/${id}`, row as never, "absent");
     }
     for (const { partition, id } of fixture.legacyMarkers) {

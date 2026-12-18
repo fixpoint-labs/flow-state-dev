@@ -35,7 +35,7 @@ const fixture = loadFixture<{ project: string; codex: string; plan: string; thre
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 const WORKERS = join(LAB, "workforce", "teams", "desk", "workers");
-const SETTLED = new Set(["completed", "errored", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 /** Makes Codex read as signed in, so a worker may file to it; a run on it fails, which no signal grades. */
 const CODEX_PLACEHOLDER = { CODEX_API_KEY: "goal-placeholder-not-a-key" };
 
@@ -188,7 +188,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       if (ended === undefined) failures.push("2: the plan task never settled");
       else {
         const output = JSON.stringify(ended.output ?? "");
-        if (ended.status !== "completed") failures.push(`2: the plan task ended ${ended.status}: ${ended.statusNote ?? ""}`);
+        if (ended.status !== "done") failures.push(`2: the plan task ended ${ended.status}: ${ended.statusNote ?? ""}`);
         else if (output.length < 120 || !/readme/i.test(output)) failures.push(`2: the plan task's result holds no plan: ${output.slice(0, 200)}`);
         else notes.push(`2: ${ended.assignee} answered a ${output.length}-character plan`);
         if (history().includes(planMarker)) failures.push("2: a commit holds the line Plan first was asked to plan, not make");

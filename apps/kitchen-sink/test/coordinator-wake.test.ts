@@ -16,7 +16,7 @@
  *   BR-1  a post runs the specialist best fit picked once, in one session of
  *         its own under the person's conversation, the post heard once with
  *         one scripted reply under it, and no other specialist hears it
- *         (FIX-1611 BR-4). Red: no flow taking a delegated post
+ *         (FIX-1611 BR-4). Red: a coordinator listing no delegate
  *         (`GOAL_CONTROL=no-delivery`) runs nobody; best fit read as
  *         `everyone` (`GOAL_CONTROL=no-route`) runs everyone.
  *   BR-3  a specialist's answer runs no specialist, its writer included.
@@ -173,6 +173,16 @@ describe("V3 · a post runs the specialist best fit picked once, on the app's ow
     expect(children.status, children.text).toBe(200);
     const runs = (JSON.parse(children.text) as { children: Array<{ id: string; topic?: string }> }).children;
     expect(runs.filter((run) => run.id === conv!.sessionId).map(delegateOfRun)).toEqual([ROUTED]);
+  });
+
+  // The goal check's red state for this leg: the app still starts, and the post reaches nobody.
+  it("under GOAL_CONTROL=no-delivery, starts and runs nobody on the post", async () => {
+    const router = await bootApp("no-delivery");
+    const conversation = await openConversation(router);
+    const mark = token("none");
+    await post(router, conversation, `[route:${ROUTED}] [scenario:wake] ${mark} can someone look at my refund?`);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    for (const worker of [ROUTED, ...OTHERS]) expect(await holding(router, worker, mark), worker).toEqual([]);
   });
 
   it("lands a second post in the same session of the specialist", async () => {

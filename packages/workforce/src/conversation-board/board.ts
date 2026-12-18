@@ -181,7 +181,7 @@ import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration
 import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
 import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
-import { taskTitle } from "@flow-state-dev/orchestration/tasks";
+import { MAX_TASK_PAGE, taskTitle } from "@flow-state-dev/orchestration/tasks";
 import { onMessageBoard } from "../messages/message-board";
 
 /**
@@ -1347,10 +1347,13 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       return { init: pinned, checked: await checkInitInput(ctx, ref, pinned, assignee, ownSteps) };
     };
     // FIX-2894.
-    /** An edit of a row's settings: its input and worker through the filing check, on one revision of the row. */
+    /**
+     * An edit of a row's settings: its input and worker through the filing check, on one revision of the row.
+     * A step's worker is the session's own, as its filing's was.
+     */
     const checkedEdit = (id: string, patch: Parameters<TaskCollectionRef["patchSettings"]>[1]): Promise<TaskWriteOutcome> => {
       const edited = ref.get(id);
-      return checkedPatch(inputLookup(ctx, ref, { target: edited?.target, followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }), ctx, ref, id, patch, (i, p) =>
+      return checkedPatch(inputLookup(ctx, ref, { target: edited?.target, followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }, undefined, ownSteps), ctx, ref, id, patch, (i, p) =>
         ref.patchSettings(i, p)
       );
     };
@@ -1636,6 +1639,18 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     };
   };
 
+  /**
+   * Whether `ref` holds a step the session's worker filed for itself. A durable board's `list()`
+   * holds only the tasks in play, so finished steps are looked for on the newest page of its history.
+   */
+  const holdsOwnSteps = async (ctx: BlockContext, ref: TaskCollectionRef): Promise<boolean> => {
+    const self = stepper(ctx);
+    if (self === undefined) return false;
+    if (ref.list().some((task) => task.assignee === self)) return true;
+    const finished = await ref.listPage?.({ assignee: self }, { limit: MAX_TASK_PAGE });
+    return (finished?.tasks.length ?? 0) > 0;
+  };
+
   // FIX-2076.
   /**
    * The board as `routesSelf`'s caller reaches it, after its touch: the
@@ -1657,7 +1672,9 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     // No board to act on while the session doesn't file: none of its
     // delegates takes a task now, so an action answers `no_delegation_board`.
     // A turn of a worker that works steps files them whatever its delegates.
-    if (!(await (routesSelf ? turnFiles(ctx) : files(ctx)))) return undefined;
+    // Its steps stay reachable from its app: reaching a row isn't filing one,
+    // and a filing still names no assignee on the session's empty roster.
+    if (!(await (routesSelf ? turnFiles(ctx) : files(ctx))) && !(await holdsOwnSteps(ctx, ref))) return undefined;
     return guarded(ctx, ref, filing, routesSelf);
   };
 

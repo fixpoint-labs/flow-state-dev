@@ -38,7 +38,7 @@ import { inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchem
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { goalModel } from "../../lib/model.mts";
-import { REPO_ROOT, RUN_STAMP, actingAs, goalTmpDir, installWorkers, keysServing, loadFixture, runGoal, silentLogger, untilIdle, workforceFolders, workforceTree } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, actingAs, goalTmpDir, installWorkers, keysServing, loadFixture, pairBoard, runGoal, silentLogger, untilIdle, workforceFolders, workforceTree } from "../../lib/index.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
 
 type FixtureWorker = { id: string; flow: string; description: string; delegates?: string[] };
@@ -321,7 +321,7 @@ await runGoal(async (failures, tell) => {
       if (ended?.status !== "done" || !JSON.stringify(ended.output ?? "").includes(city)) failures.push(`e:asks-user-on-task · the task is ${ended?.status ?? "missing"}, its result ${JSON.stringify(ended?.output ?? "").slice(0, 200)}; wanted done, stating "${city}"`);
 
       // 3 · askSession: one question to the mate on their message board, answered there; nothing in the Inbox, no task.
-      const board = `pair:${[asker.id, asks.mate].sort().join(":")}`;
+      const board = pairBoard(asker.id, asks.mate);
       const rowsOf = async () => (await readEveryCollectionPage(client.resources, talk, WORKER_MESSAGES_RESOURCE)).flatMap((row) => {
         const parsed = workerMessageResourceStateSchema.safeParse(row.clientData);
         return parsed.success ? [parsed.data] : [];
