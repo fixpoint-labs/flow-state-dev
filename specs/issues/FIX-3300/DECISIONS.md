@@ -182,6 +182,7 @@ off-spec silently. The `askSession` half follows in the second PR.
   answering turn's final text pays its place like any board answer (FIX-3318); refused by the budget,
   the per-turn limit or a paused chain, it writes nothing, and the asker gets `no_answer` at the
   deadline rather than at once. No code: the deadline bounds it.
+- **The answering turn has no `tell` either.** Its final text is its one output; a `tell` besides it started another exchange (Shift Manager's `a:one-place` caught Researcher telling the asker as well as answering).
 - **Its results are `answered` (with `answer`) and `no_answer`.** A late answer stays on the board
   for the next turn there. The sent line keeps the shape a waited message had (`wait.status`), so apps
   draw it unchanged.
