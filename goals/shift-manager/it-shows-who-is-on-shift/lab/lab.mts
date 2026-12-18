@@ -193,12 +193,12 @@ export async function openShiftLab(spread: Spread = spreadFromEnv()) {
   const seatFlow = workerFlow((installation) => {
     // A seat's own session board is never filed on; it is built for its
     // question park, which a task turn composes.
-    const { questions } = defineSessionBoard({ installation, flowKind: SEAT_KIND });
+    const { askUser } = defineSessionBoard({ installation, flowKind: SEAT_KIND });
     const parkTurn = generator({
       name: "shift-lab-park",
       model: parkingModel as never,
       inputSchema: door,
-      uses: [questions],
+      uses: [askUser],
       prompt: "Park the task you are handed on its question for a person, then stop.",
       user: (input: { message: string }) => input.message,
     });

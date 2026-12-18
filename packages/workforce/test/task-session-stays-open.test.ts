@@ -3,9 +3,10 @@
  *
  * - V1 (S5): the task as filed is the task turn's user message, so a later
  *   turn in that session is handed what it was asked.
- * - V2, V5 (FIX-2131, FIX-3300): every turn on this durable host is offered
- *   `askUser` once (a task turn's question holds its task; any other turn's
- *   stops it), and a coordinator turn carries one set of task tools.
+ * - V2, V5 (FIX-2131, FIX-3300): a task turn is offered `askUser` once (its
+ *   question holds its task); any other turn is offered it once on a durable
+ *   host (it stops the turn) and not at all on one without durable execution;
+ *   a coordinator turn carries one set of task tools.
  * - V3 (FIX-2131): an answer to the question, `updateTask_tasks` naming it,
  *   owes the task one more turn in the same session, on the same attempt,
  *   whose brief holds the answer; the task is heard once when it ends.
@@ -366,6 +367,7 @@ describe("V2, V5 · a task turn's question (FIX-2131)", () => {
   it("a user's line in a finished task's session is talk, not a task turn: no task tool reaches the task", async () => {
     const seen: Array<{ block?: string; names: string[]; input: string }> = [];
     const h = host([{ when: () => true, then: { text: "OK." } }], {
+      durable: true,
       observeTools: (block, names, input) => seen.push({ block, names, input: textOf(input) })
     });
     try {
@@ -391,6 +393,7 @@ describe("V2, V5 · a task turn's question (FIX-2131)", () => {
   it("a coordinator turn carries one set of the filer's four task tools, and askUser once (V5)", async () => {
     const seen: Array<{ block?: string; names: string[]; input: string }> = [];
     const h = host([{ when: () => true, then: { text: "OK." } }], {
+      durable: true,
       judgment: mockGenerator({ script: [{ when: () => true, then: { text: "OK." } }] }),
       observeTools: (block, names, input) => seen.push({ block, names, input: textOf(input) })
     });
@@ -403,6 +406,28 @@ describe("V2, V5 · a task turn's question (FIX-2131)", () => {
         for (const name of ["createTask", "getTask", "listTasks", "updateTask"]) expect(t.names.filter((n) => n === name), name).toHaveLength(1);
         expect(t.names.filter((n) => n === "askUser")).toHaveLength(1);
         expect(t.names).not.toContain("answerTask"); // retired-name-refusal: refusal test
+      }
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  // FIX-3300: `ctx.suspend` is on every host and refuses without durable execution, so a turn
+  // with no task to hold is offered askUser only where it could really stop.
+  it("on a host with no durable execution, a coordinator turn is not offered askUser: it has no task to hold and can't stop", async () => {
+    const seen: Array<{ block?: string; names: string[]; input: string }> = [];
+    const h = host([{ when: () => true, then: { text: "OK." } }], {
+      judgment: mockGenerator({ script: [{ when: () => true, then: { text: "OK." } }] }),
+      observeTools: (block, names, input) => seen.push({ block, names, input: textOf(input) })
+    });
+    try {
+      const conv = await h.conversation("alice", "chief");
+      await h.act("alice", conv, "respond", { message: "TOOLS-check" });
+      const turn = seen.filter((s) => s.input.includes("TOOLS-check"));
+      expect(turn.length).toBeGreaterThan(0);
+      for (const t of turn) {
+        expect(t.names).toContain("createTask");
+        expect(t.names).not.toContain("askUser");
       }
     } finally {
       await h.dispose();

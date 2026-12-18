@@ -85,7 +85,7 @@ type BoardTask = { id: string; status: string; assignee: string | null; startedA
 
 /** The Inbox as the user sees it: one card per open hold, each with the task it holds; and every board task. */
 async function inbox(fsd: Fsd): Promise<{ cards: Card[]; tasks: BoardTask[] }> {
-  const view = (await fsd.view(inboxViewRef, { done: true })).value as {
+  const view = (await fsd.view(inboxViewRef, { done: true })).value as unknown as {
     items: Array<{ task: Card["task"]; holds: InboxHold<unknown>[] }>;
     tasks: BoardTask[];
   };
