@@ -624,6 +624,12 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    */
   loadRanIn?(sessionId: string): Promise<void>;
   /**
+   * Read the follow-ups of task `id` (the tasks whose `followUpOf` is `id`), finished ones
+   * included, so {@link get} and {@link list} answer them. One index read. Absent on a board in
+   * memory.
+   */
+  loadFollowUpsOf?(id: string): Promise<void>;
+  /**
    * Read the rows whose ids start with `prefix`, finished ones included: for a caller that mints
    * the ids of a group of tasks under one prefix. One prefix read, never the whole board. Absent
    * on a board in memory.

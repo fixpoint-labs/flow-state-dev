@@ -2051,6 +2051,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         await collection.loadCancelledBy?.(t.id);
         cancelled = cancelledDependents(t, collection.list(), collection.filerOf?.bind(collection));
       }
+      // The chain's latest result: a durable board reads its finished follow-ups by index.
+      await collection.loadFollowUpsOf?.(t.followUpOf ?? t.id);
       return {
         ok: true as const,
         task: readTaskView(t, collection.list()),

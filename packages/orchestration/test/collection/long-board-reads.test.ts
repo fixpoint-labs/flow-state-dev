@@ -152,3 +152,18 @@ describe("a durable board's later requests", () => {
     expect(tasks.get("later")?.deps).toEqual(["earlier"]);
   });
 });
+
+describe("getTask on a durable board", () => {
+  it("shows a finished task's latest follow-up, read by index rather than the board", async () => {
+    const backing = createFakeResourceCollection();
+    const base = { attempts: 1, revision: 1 };
+    await backing.create("a-root", { ...base, id: "a-root", goal: "root", status: "done", output: "first", createdAt: 1, updatedAt: 1, completedAt: 1 });
+    await backing.create("a-again", { ...base, id: "a-again", goal: "again", followUpOf: "a-root", status: "done", output: "second", createdAt: 2, updatedAt: 2, completedAt: 2 });
+    const tasks = await createResourceBackedTaskCollection({ collectionId: "tasks", collection: Object.create(backing) as ResourceCollectionRef<JsonObject>, now: () => 10 });
+    const getTask = buildTaskTools(async () => tasks).find((t) => (t as { config?: { name?: string } }).config?.name === "getTask") as GeneratorTool;
+    const { ctx } = buildDelegationCtx({ self: false });
+    const result = (await runForTest(getTask, { id: "a-root" }, ctx)) as { ok: true; task: { current?: { id: string; output?: unknown } } };
+    // A reader of the first task is told its result moved on: without the follow-up, it reads the stale one.
+    expect(result.task.current?.id).toBe("a-again");
+  });
+});

@@ -157,6 +157,8 @@ export interface TaskStorage {
   readCancelledBy?(id: string): Promise<void>;
   /** Read the rows that ran in session `sessionId`. Absent where the board is the store. */
   readRanIn?(sessionId: string): Promise<void>;
+  /** Read the follow-ups of task `id`. Absent where the board is the store. */
+  readFollowUpsOf?(id: string): Promise<void>;
   /** Read the rows whose ids start with `prefix`. Absent where the board is the store. */
   readIdsStartingWith?(prefix: string): Promise<void>;
   /**
@@ -953,6 +955,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     ...(storage.readTasks !== undefined ? { load: async (ids: readonly string[]) => storage.readTasks!(ids) } : {}),
     ...(storage.readCancelledBy !== undefined ? { loadCancelledBy: async (id: string) => storage.readCancelledBy!(id) } : {}),
     ...(storage.readRanIn !== undefined ? { loadRanIn: async (sessionId: string) => storage.readRanIn!(sessionId) } : {}),
+    ...(storage.readFollowUpsOf !== undefined ? { loadFollowUpsOf: async (id: string) => storage.readFollowUpsOf!(id) } : {}),
     ...(storage.readIdsStartingWith !== undefined ? { loadIdsStartingWith: async (prefix: string) => storage.readIdsStartingWith!(prefix) } : {}),
 
     async payOwedCascades() {
