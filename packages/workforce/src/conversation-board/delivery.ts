@@ -36,7 +36,7 @@ import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
-/** The conversation ledger's delivery, and the plan ledger's. */
+/** The conversation ledger's delivery. */
 export function conversationDelivery(): DeclaredDelivery {
   return {
     passEntry: DISPATCH_ENTRY,

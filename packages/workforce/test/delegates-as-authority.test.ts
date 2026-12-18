@@ -42,7 +42,7 @@ describe("delegates: all follows the roster as it changes (D2)", () => {
       const hired = await act(host, conv, "createTask_tasks", { goal: "Count the boxes", assignee: "my.tasker" });
       expect(hired.ok).toBe(true);
       await host.settled();
-      expect(await host.row("alice", filing, hired.taskId!)).toMatchObject({ status: "completed", assignee: "my.tasker" });
+      expect(await host.row("alice", filing, hired.taskId!)).toMatchObject({ status: "done", assignee: "my.tasker" });
       // Nothing was pinned into the session: the list still follows the roster.
       expect((await host.session(conv)).state.delegates ?? null).toBeNull();
     } finally {

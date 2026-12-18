@@ -14,7 +14,7 @@
  *
  * A turn waiting on a call is read as far as it got. A call is a
  * wait gate bound to a request it started (`dispatcher({ wait: true })`, a
- * worker's `sendMessage` with `wait`), and a turn parked on one gives its
+ * worker's wait on a message's answer), and a turn parked on one gives its
  * session back, so another turn can run there before it resumes. That turn
  * reads the waiting one's settled items, the line that started it and the
  * calls that finished, followed by a line saying it is still waiting, built

@@ -224,6 +224,8 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
     await host.say("teammates.researcher", "hi");
     await host.say("teammates.writer", "hi");
     expect(offered["teammates.chief-of-staff"]).toEqual([
+      "askSession",
+      "askUser",
       "consultSessionHistory",
       "createTask",
       "deleteRoutine",
@@ -239,9 +241,8 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
       "rules_read",
       "rules_remove",
       "saveRoutine",
-      "sendMessage",
       "setGitHubReviewers",
-      "suspendForUser",
+      "tell",
       "updateTask"
     ]);
     expect(offered["teammates.researcher"]).not.toContain("setGitHubReviewers");

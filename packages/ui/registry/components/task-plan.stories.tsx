@@ -41,10 +41,10 @@ export const Mixed: Story = {
   render: () =>
     wrap(
       buildItems([
-        { id: "t1", goal: "Audit existing routes", status: "completed" },
-        { id: "t2", goal: "Draft new routing layer", status: "in_progress" },
-        { id: "t3", goal: "Migrate auth middleware", status: "pending" },
-        { id: "t4", goal: "Update integration tests", status: "held" },
+        { id: "t1", goal: "Audit existing routes", status: "done" },
+        { id: "t2", goal: "Draft new routing layer", status: "running" },
+        { id: "t3", goal: "Migrate auth middleware", status: "queued" },
+        { id: "t4", goal: "Update integration tests", status: "waiting" },
       ]),
     ),
 };
@@ -54,9 +54,9 @@ export const AllCompleted: Story = {
     wrap(
       buildItems(
         [
-          { id: "t1", goal: "Spec the change", status: "completed" },
-          { id: "t2", goal: "Implement", status: "completed" },
-          { id: "t3", goal: "Ship", status: "completed" },
+          { id: "t1", goal: "Spec the change", status: "done" },
+          { id: "t2", goal: "Implement", status: "done" },
+          { id: "t3", goal: "Ship", status: "done" },
         ],
         "completed",
       ),
@@ -71,16 +71,16 @@ export const WithTitles: Story = {
           id: "t1",
           title: "Audit routes",
           goal: "Audit every existing route under /api and record its auth requirements",
-          status: "completed",
+          status: "done",
         },
         {
           id: "t2",
           title: "Draft routing layer",
           goal: "Draft the new routing layer that consolidates the audited routes",
-          status: "in_progress",
+          status: "running",
         },
         // No title — falls back to the full goal.
-        { id: "t3", goal: "Migrate auth middleware", status: "pending" },
+        { id: "t3", goal: "Migrate auth middleware", status: "queued" },
       ]),
     ),
 };

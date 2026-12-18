@@ -209,8 +209,8 @@ describe("a task entry served by many ledgers", () => {
       const runtime = await state.getRuntime();
       expect((await drain(runtime, a, "s_a")).error).toBeUndefined();
       expect((await drain(runtime, b, "s_b")).error).toBeUndefined();
-      await until(async () => (await durableRow(runtime.stores, "list-a", "ta"))?.status === "completed", "ta");
-      await until(async () => (await durableRow(runtime.stores, "list-b", "tb"))?.status === "completed", "tb");
+      await until(async () => (await durableRow(runtime.stores, "list-a", "ta"))?.status === "done", "ta");
+      await until(async () => (await durableRow(runtime.stores, "list-b", "tb"))?.status === "done", "tb");
       expect(ran.sort()).toEqual(["ta", "tb"]);
       expect(reads).toContain("list-a");
       expect(reads).toContain("list-b");
@@ -238,7 +238,7 @@ describe("a task entry served by many ledgers", () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(ran).toEqual([]);
       const row = await durableRow(runtime.stores, "list-x", "tx");
-      expect(row?.status).toBe("in_progress");
+      expect(row?.status).toBe("running");
       expect(row?.run).toBeUndefined();
       // A child session was started and its gate refused: one session, no run on the row.
       const children = await runtime.stores.session.list({ userId: USER_ID, parentage: { parentOf: "s_x" } });
@@ -317,9 +317,9 @@ describe("the gate of a task entry served by many ledgers", () => {
     const result = await h.run("b");
     expect(result.error).toBeUndefined();
     expect(h.ran).toEqual(["do it on b"]);
-    expect((await h.row("b")).status).toBe("completed");
+    expect((await h.row("b")).status).toBe("done");
     // The other ledger's row of the same id is untouched.
-    expect((await h.row("a")).status).toBe("in_progress");
+    expect((await h.row("a")).status).toBe("running");
   });
 
   it("settles each of two rows in one session on its own ledger", async () => {
@@ -329,8 +329,8 @@ describe("the gate of a task entry served by many ledgers", () => {
     expect((await h.run("b", 0, "s_shared")).error).toBeUndefined();
     expect((await h.run("a", 0, "s_shared")).error).toBeUndefined();
     expect(h.ran).toEqual(["do it on b", "do it on a"]);
-    expect((await h.row("b")).status).toBe("completed");
-    expect((await h.row("a")).status).toBe("completed");
+    expect((await h.row("b")).status).toBe("done");
+    expect((await h.row("a")).status).toBe("done");
   });
 
   it("writes nothing when the claim on that ledger is stale", async () => {
@@ -338,7 +338,7 @@ describe("the gate of a task entry served by many ledgers", () => {
     await h.run("b", 1);
     expect(h.ran).toEqual([]);
     const row = await h.row("b");
-    expect(row.status).toBe("in_progress");
+    expect(row.status).toBe("running");
     expect(row.run).toBeUndefined();
   });
 

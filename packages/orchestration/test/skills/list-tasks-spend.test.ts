@@ -113,7 +113,7 @@ describe("listTasks and a task's spend", () => {
     const caller = { ...(ctx as object), user: { identity: { userId: "u1" } } };
     const acted = (await runForTest(actions["listTasks_desk"]!.block as never, {} as never, caller as never)) as { tasks: Array<Record<string, unknown>> };
     const byId = Object.fromEntries(acted.tasks.map((t) => [t.id, t]));
-    expect(byId["t_first"]).toMatchObject({ status: "errored", error: "The repository can't be read." });
+    expect(byId["t_first"]).toMatchObject({ status: "failed", error: "The repository can't be read." });
     expect(byId["t_then"]).toMatchObject({ deps: ["t_first"], attachments: [file] });
 
     const told = (await runForTest(toolNamed(buildTaskTools(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };

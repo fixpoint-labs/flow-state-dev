@@ -58,7 +58,7 @@ describe("retryTask", () => {
     const b = await board();
     const id = await b.failed();
     expect(await b.act("retryTask", { id })).toEqual({ ok: true });
-    expect(b.get(id)).toMatchObject({ id, status: "pending", feedback: "no model key" });
+    expect(b.get(id)).toMatchObject({ id, status: "queued", feedback: "no model key" });
   });
 
   it("refuses a completed task with the follow-up move, writing nothing", async () => {
@@ -68,13 +68,13 @@ describe("retryTask", () => {
     await b.ref.complete(filed.taskId, "done");
     const out = await b.act("retryTask", { id: filed.taskId });
     expect(out).toMatchObject({ ok: false, taskId: filed.taskId, error: expect.stringMatching(/^task_finished: .*followUpOf/) });
-    expect(b.get(filed.taskId)!.status).toBe("completed");
+    expect(b.get(filed.taskId)!.status).toBe("done");
   });
 
   it("refuses an open task, naming what it can take instead", async () => {
     const b = await board();
     const filed = await b.act("createTask", { goal: "Fix the export" });
-    expect(await b.act("retryTask", { id: filed.taskId })).toMatchObject({ ok: false, error: expect.stringMatching(/^not_finished: .*is pending/) });
+    expect(await b.act("retryTask", { id: filed.taskId })).toMatchObject({ ok: false, error: expect.stringMatching(/^not_finished: .*is queued/) });
   });
 
   it("names the dependency to retry first", async () => {
@@ -95,7 +95,7 @@ describe("retryTask", () => {
     const b = await board();
     const id = await b.failed();
     expect(await b.act("retryTask", { id }, { userId: "u2" })).toEqual({ ok: false, error: "task_not_found", taskId: id });
-    expect(b.get(id)!.status).toBe("errored");
+    expect(b.get(id)!.status).toBe("failed");
   });
 });
 

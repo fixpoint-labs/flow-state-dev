@@ -26,6 +26,7 @@ import {
 import {
   DERIVED_WORKER_SESSION_PREFIX,
   FILING_SESSION_STATE_KEY,
+  MESSAGE_BOARD_STATE_KEY,
   PROJECT_STATE_KEY,
   TASK_ID_STATE_KEY,
   WORKER_ID_STATE_KEY,
@@ -75,6 +76,14 @@ export type WorkerSessionCriteria = {
    * session. `ensureWorkerSession` never creates one.
    */
   taskId?: string;
+  // FIX-3318 D1.
+  /**
+   * The message board the session is on: the worker's own session on a board
+   * it shares with other workers. Named, the lookup returns that session;
+   * omitted, it never returns one. A message's dispatch opens it;
+   * `ensureWorkerSession` never creates one.
+   */
+  messageBoardId?: string;
 };
 
 /**
@@ -88,6 +97,7 @@ export function criteriaState(criteria: WorkerSessionCriteria): Record<string, s
   if (criteria.workstreamId !== undefined) state[WORKSTREAM_STATE_KEY] = workstreamRef(criteria.workstreamId);
   if (criteria.projectId !== undefined) state[PROJECT_STATE_KEY] = projectRef(criteria.projectId);
   if (criteria.taskId !== undefined) state[TASK_ID_STATE_KEY] = criteria.taskId;
+  if (criteria.messageBoardId !== undefined) state[MESSAGE_BOARD_STATE_KEY] = criteria.messageBoardId;
   return state;
 }
 
@@ -103,12 +113,14 @@ export function criteriaOfState(workerId: string, state: Readonly<Record<string,
   const linked = state[PROJECT_STATE_KEY];
   const project = typeof linked === "string" ? parseProjectRef(linked) : undefined;
   const task = state[TASK_ID_STATE_KEY];
+  const board = state[MESSAGE_BOARD_STATE_KEY];
   return {
     worker: workerId,
     ...(typeof filing === "string" ? { filingSessionId: filing } : {}),
     ...(address !== undefined ? { workstreamId: address } : {}),
     ...(project !== undefined ? { projectId: project } : {}),
-    ...(typeof task === "string" ? { taskId: task } : {})
+    ...(typeof task === "string" ? { taskId: task } : {}),
+    ...(typeof board === "string" ? { messageBoardId: board } : {})
   };
 }
 
@@ -118,7 +130,8 @@ const CRITERIA_STATE_KEYS: readonly string[] = [
   FILING_SESSION_STATE_KEY,
   WORKSTREAM_STATE_KEY,
   PROJECT_STATE_KEY,
-  TASK_ID_STATE_KEY
+  TASK_ID_STATE_KEY,
+  MESSAGE_BOARD_STATE_KEY
 ];
 
 // FIX-2725: the one copy of which sessions are a user's conversations with a

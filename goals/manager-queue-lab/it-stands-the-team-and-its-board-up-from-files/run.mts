@@ -188,7 +188,7 @@ await runGoal(async (failures) => {
     const afterD = await lab.rows();
     if (afterD.some((row) => row.goal === "filed for a stranger")) note(`the refused filing was stored`);
     const noOneRow = afterD.find((row) => row.id === noOneId);
-    if (noOneRow?.status !== "held" || noOneRow.assignee !== undefined) {
+    if (noOneRow?.status !== "waiting" || noOneRow.assignee !== undefined) {
       note(`a filing with no assignee is ${noOneRow?.status ?? "missing"}; with three delegates it waits, held and unassigned`);
     }
     if (lab.workLines().length !== 0) note(`${lab.workLines().length} task(s) ran; neither arm's row may run`);

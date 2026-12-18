@@ -54,7 +54,7 @@ describe.each(BACKINGS)("fail with noRetry (%s)", (_name, makeBacking) => {
     });
 
     expect(outcome.outcome).toBe("recorded");
-    expect(tasks.get("t") as Task).toMatchObject({ status: "errored", error: "refused: no project", attempts: 1 });
+    expect(tasks.get("t") as Task).toMatchObject({ status: "failed", error: "refused: no project", attempts: 1 });
   });
 
   it("is still refused for an attempt that no longer holds the task", async () => {
@@ -67,7 +67,7 @@ describe.each(BACKINGS)("fail with noRetry (%s)", (_name, makeBacking) => {
     const stale = await tasks.fail("t", "refused", { claim: ticketForClaim("tasks", first), noRetry: true });
 
     expect(stale.outcome).toBe("declined");
-    expect((tasks.get("t") as Task).status).toBe("in_progress");
+    expect((tasks.get("t") as Task).status).toBe("running");
   });
 
   it("without it, the same failure still re-pends", async () => {
@@ -75,6 +75,6 @@ describe.each(BACKINGS)("fail with noRetry (%s)", (_name, makeBacking) => {
     await tasks.createTask({ id: "t", goal: "t", maxAttempts: 3 });
     const claimed = (await tasks.claim("w", { leaseDurationMs: 10_000 }))!;
     await tasks.fail("t", "try again", { claim: ticketForClaim("tasks", claimed) });
-    expect((tasks.get("t") as Task).status).toBe("pending");
+    expect((tasks.get("t") as Task).status).toBe("queued");
   });
 });

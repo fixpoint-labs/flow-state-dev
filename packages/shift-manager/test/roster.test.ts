@@ -72,7 +72,7 @@ const row = (id: string, status: string, assignee: string | null): InboxBoardTas
 /** A running row held on a question for you (FIX-2131): what a task waiting on you is. */
 const waiting = (id: string, assignee: string | null): InboxBoardTask =>
   task(id, {
-    status: "in_progress",
+    status: "running",
     assignee,
     holds: [{ id: `q-${id}`, actor: "user", openedAt: 1, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind: "question", prompt: "Which one?" } }],
   });
@@ -105,7 +105,7 @@ describe("BR-1 to BR-5: the one status rule", () => {
   });
 
   it("BR-1: a running task is on shift, and beats waiting", () => {
-    const states = workerStates(...directory([coder], [waiting("a", "coder"), row("b", "in_progress", "coder")], [ask("eng.coder", "q1")]));
+    const states = workerStates(...directory([coder], [waiting("a", "coder"), row("b", "running", "coder")], [ask("eng.coder", "q1")]));
     const state = states.workers.get("eng.coder")!;
     expect(state.status).toBe("on shift");
     expect(state.held.map((r) => r.id)).toEqual(["a", "b"]);
@@ -120,7 +120,7 @@ describe("BR-1 to BR-5: the one status rule", () => {
   });
 
   it("BR-3: queued, blocked, errored and finished alone are off shift, and hold no slot", () => {
-    const tasks = ["pending", "held", "errored", "completed", "cancelled"].map((s) => row(s, s, "coder"));
+    const tasks = ["queued", "waiting", "failed", "done", "cancelled"].map((s) => row(s, s, "coder"));
     const state = workerStates(...directory([coder], tasks)).workers.get("eng.coder")!;
     expect(state).toMatchObject({ status: "off shift", held: [] });
   });
@@ -129,7 +129,7 @@ describe("BR-1 to BR-5: the one status rule", () => {
     const ops = worker("ops.coder");
     // `coder` names a worker in two teams: no single worker.
     const states = workerStates(
-      ...directory([coder, ops], [row("a", "in_progress", "coder"), row("b", "in_progress", "ghost")], [ask(null, "q1"), ask("nobody.here", "q2")]),
+      ...directory([coder, ops], [row("a", "running", "coder"), row("b", "running", "ghost")], [ask(null, "q1"), ask("nobody.here", "q2")]),
     );
     expect([...states.workers.values()].map((s) => [s.status, s.held.length, s.asks.length])).toEqual([
       ["off shift", 0, 0],
@@ -138,7 +138,7 @@ describe("BR-1 to BR-5: the one status rule", () => {
   });
 
   it("BR-20: an Inbox view that did not load marks the whole result partial: no status is drawn from a guess", () => {
-    const states = workerStates(...directory([coder, reviewer], [row("a", "in_progress", "coder")], "failed"));
+    const states = workerStates(...directory([coder, reviewer], [row("a", "running", "coder")], "failed"));
     expect(states.partial).toBe(true);
     expect([...states.workers.values()].map((s) => s.status)).toEqual(["off shift", "off shift"]);
     expect(workerStates(...directory([coder], [])).partial).toBe(false);
@@ -173,7 +173,7 @@ describe("BR-12, BR-14, BR-15: counts reduce from the one result", () => {
   const shiftCoordinator = worker("shift-coordinator");
   const read = directory(
     [coder, reviewer, asker, shiftCoordinator],
-    [row("a", "in_progress", "coder"), waiting("b", "coder"), waiting("c", "reviewer"), row("d", "pending", "asker")],
+    [row("a", "running", "coder"), waiting("b", "coder"), waiting("c", "reviewer"), row("d", "queued", "asker")],
     [ask("ops.asker", "q1"), ask("ops.asker", "q2")],
   );
 

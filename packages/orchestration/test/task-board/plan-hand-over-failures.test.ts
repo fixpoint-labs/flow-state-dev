@@ -41,6 +41,7 @@ import {
 } from "../../src/tasks";
 import { MIN_LEASE_DURATION_MS } from "../../src/tasks/collection/internal";
 import { createTaskToolsMixin, taskSettledEntry } from "../../src";
+import { everyTask } from "../helpers";
 
 /**
  * The one failure a test arms. Each is spent the first time it fires, except
@@ -224,15 +225,15 @@ function planFlow(filer?: GeneratorModel): FlowInstance {
     resources: { "plan-fail-steps": ledger },
     execute: async (_input, ctx) =>
       (
-        await getOrCreateTaskCollection({
-          ctx: ctx as never,
-          backing: "resource",
-          collectionId: "plan-fail-steps",
-          collection: resolveResourceCollection(ctx as never, "plan-fail-steps")!
-        })
-      )
-        .list()
-        .map((row) => ({ id: row.id, status: row.status, wait: row.wait }))
+        await everyTask(
+          await getOrCreateTaskCollection({
+            ctx: ctx as never,
+            backing: "resource",
+            collectionId: "plan-fail-steps",
+            collection: resolveResourceCollection(ctx as never, "plan-fail-steps")!
+          })
+        )
+      ).map((row) => ({ id: row.id, status: row.status, wait: row.wait }))
   });
   return defineFlow({
     kind: "plan-hand-over-fails",
@@ -356,7 +357,9 @@ describe("a plan drain that fails after handing a row over", () => {
       }
       return check();
     };
-    const rowsNow = async () => (await act("rows")).output as StoredTask[];
+    // In plan order: its steps are filed in one batch, at one time.
+    const planOrder = ["outline", "fact-check", "publish"];
+    const rowsNow = async () => ((await act("rows")).output as StoredTask[]).sort((a, b) => planOrder.indexOf(a.id) - planOrder.indexOf(b.id));
     return { act, recordOf, until, rowsNow };
   }
 
@@ -371,8 +374,8 @@ describe("a plan drain that fails after handing a row over", () => {
     expect(error).toMatch(cause);
     const rows = await rowsNow();
     // The row is its session's: the drain wrote nothing on it.
-    expect(rows.find((row) => row.id === "fact-check")).toMatchObject({ status: "in_progress" });
-    expect(rows.find((row) => row.id === "publish")).toMatchObject({ status: "pending" });
+    expect(rows.find((row) => row.id === "fact-check")).toMatchObject({ status: "running" });
+    expect(rows.find((row) => row.id === "publish")).toMatchObject({ status: "queued" });
   }
 
   it("fails the plan when another request takes the lapsed slot before its re-mark", async () => {
@@ -438,9 +441,9 @@ describe("a plan drain that fails after handing a row over", () => {
     const again = await booted.act("run");
     expect(await booted.until(async () => (await booted.recordOf(again.requestId!))?.status === "completed")).toBe(true);
     expect((await booted.rowsNow()).map((row) => [row.id, row.status])).toEqual([
-      ["outline", "completed"],
-      ["fact-check", "completed"],
-      ["publish", "completed"]
+      ["outline", "done"],
+      ["fact-check", "done"],
+      ["publish", "done"]
     ]);
   }, 20_000);
 
@@ -461,9 +464,9 @@ describe("a plan drain that fails after handing a row over", () => {
       open();
       expect(await booted.until(async () => (await booted.recordOf(runId))?.status === "completed")).toBe(true);
       expect((await booted.rowsNow()).map((row) => [row.id, row.status])).toEqual([
-        ["outline", "completed"],
-        ["fact-check", "completed"],
-        ["publish", "completed"]
+        ["outline", "done"],
+        ["fact-check", "done"],
+        ["publish", "done"]
       ]);
       // The step has ended, its slot still marked as the drain's: a wait now
       // returns its ending at once, never a refusal pointing at a plan that's over.
@@ -473,7 +476,7 @@ describe("a plan drain that fails after handing a row over", () => {
       expect(ending).not.toContain("wait_on_plan_step");
       expect(ending).toContain('"ok":true');
       expect(ending).toContain('"id":"fact-check"');
-      expect(ending).toContain('"status":"completed"');
+      expect(ending).toContain('"status":"done"');
     }
 
     it("is refused while the drain holds the step's wait slot, and the plan completes", async () => {

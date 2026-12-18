@@ -407,7 +407,7 @@ await runGoal(async (failures) => {
       const deadline = Date.now() + REAL_RUN_TIMEOUT_MS + 60_000;
       while (Date.now() < deadline) {
         const rows = Object.values(await lab.rows());
-        if (prompts.length > 0 && rows.every((r) => r.status !== "in_progress" && r.status !== "pending")) break;
+        if (prompts.length > 0 && rows.every((r) => r.status !== "running" && r.status !== "queued" && r.status !== "waiting")) break;
         await sleep(1_000);
       }
       if (prompts.length === 0) note("b", "the real harness was never reached");

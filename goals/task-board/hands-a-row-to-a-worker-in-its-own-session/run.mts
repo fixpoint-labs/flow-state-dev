@@ -184,7 +184,7 @@ await runGoal(async (failures, tell) => {
   //    a terminal status a board could write without running anything.
   for (const task of fixture.tasks) {
     const row = rows.get(task.id);
-    if (row?.status !== "completed") {
+    if (row?.status !== "done") {
       failures.push(`expected row "${task.id}" to settle completed, got "${row?.status}"`);
       continue;
     }

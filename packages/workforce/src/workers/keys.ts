@@ -61,7 +61,7 @@ export const WORKSTREAM_STATE_KEY = "workstreamId";
  * The session-state field that names the conversation whose routed task a
  * session that conversation doesn't own works: a workstream's
  * session, which a project coordinator's routed task targets by id. The
- * `work` entry writes it from the claim the board's gate verified when it
+ * `onTaskReceived` entry writes it from the claim the board's gate verified when it
  * starts such a task, so the requests that follow (a piece's ending, a
  * message) find the task on that conversation's board, as a delegate's
  * session finds its tasks by {@link FILING_SESSION_STATE_KEY}. Server-owned,
@@ -259,3 +259,13 @@ export const TASK_CHAIN_STATE_KEY = "taskChain";
  * Readonly, and set only by the hand-over.
  */
 export const TASK_FLOW_STATE_KEY = "taskFlow";
+
+// FIX-3318 D1.
+/**
+ * The session-state field that names the message board a worker session is
+ * on: the worker's own session on a board it shares with other workers, where
+ * a message between them lands and a turn reads the board's latest messages.
+ * Set only when a message's dispatch opens the session; readonly. **Pinned**:
+ * a criteria key, so the user's list of conversations leaves the session out.
+ */
+export const MESSAGE_BOARD_STATE_KEY = "messageBoardId";

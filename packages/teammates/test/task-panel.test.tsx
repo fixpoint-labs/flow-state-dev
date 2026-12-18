@@ -35,7 +35,7 @@ const MIN = 60_000;
 
 /** A coding board row, running for researcher unless `over` says otherwise, with the board's `createdAt` / `startedAt` / `completedAt`. */
 const task = (id: string, over: Partial<CodingBoardTask>, times: { createdAt?: number; startedAt?: number; completedAt?: number } = {}): CodingBoardTask =>
-  codingTask({ id, assignee: "researcher", title: `Task ${id}`, status: "in_progress", ...over, ...times });
+  codingTask({ id, assignee: "researcher", title: `Task ${id}`, status: "running", ...over, ...times });
 
 /** A run holds it now: its lease runs an hour past the test's start. */
 const LIVE: Partial<CodingBoardTask> = { leaseUntil: NOW + 60 * MIN };
@@ -44,10 +44,10 @@ const TASKS: CodingBoardTask[] = [
   task("r-old", LIVE, { startedAt: NOW - 42 * MIN }),
   task("r-asks", { asks: [hold("question", "Which branch?")] }, { startedAt: NOW - 3 * MIN }),
   // Its run opened a pull request and waits on it to merge or close: open, but nothing runs.
-  task("i-pr", { pullRequests: [5512], updatedAt: NOW - 2 * 24 * 60 * MIN }, { startedAt: NOW - 3 * 24 * 60 * MIN }),
-  task("f-old", { status: "errored", error: "Tests did not pass\nstack…" }, { completedAt: NOW - 50 * MIN }),
-  task("f-new", { status: "errored", error: "No sign-in found" }, { completedAt: NOW - 5 * MIN }),
-  ...Array.from({ length: 7 }, (_, i) => task(`d${i}`, { status: "completed" }, { completedAt: NOW - (10 + i) * MIN })),
+  task("i-pr", { status: "waiting", pullRequests: [5512], updatedAt: NOW - 2 * 24 * 60 * MIN }, { startedAt: NOW - 3 * 24 * 60 * MIN }),
+  task("f-old", { status: "failed", error: "Tests did not pass\nstack…" }, { completedAt: NOW - 50 * MIN }),
+  task("f-new", { status: "failed", error: "No sign-in found" }, { completedAt: NOW - 5 * MIN }),
+  ...Array.from({ length: 7 }, (_, i) => task(`d${i}`, { status: "done" }, { completedAt: NOW - (10 + i) * MIN })),
   task("c1", { status: "cancelled" }, { completedAt: NOW - MIN }),
 ];
 
@@ -96,7 +96,7 @@ describe("a teammate's tasks in its panel", () => {
   });
 
   it("draws no section with no tasks in it, open kinds and ended ones alike", async () => {
-    const panel = await renderPanel([task("r1", LIVE, { startedAt: NOW - MIN }), task("d1", { status: "completed" }, { completedAt: NOW - MIN })]);
+    const panel = await renderPanel([task("r1", LIVE, { startedAt: NOW - MIN }), task("d1", { status: "done" }, { completedAt: NOW - MIN })]);
     expect(sections(panel).map(([text]) => text)).toEqual(["Running1", "Done1"]);
   });
 
@@ -120,7 +120,7 @@ describe("a teammate's tasks in its panel", () => {
   it("puts a task in Running only while a run holds it: queued and parked ones are Idle, and a lapsed lease moves it there", async () => {
     const lapsesAt = Date.now() + 1_500;
     const panel = await renderPanel([
-      task("queued", { status: "pending" }, { createdAt: NOW - MIN }),
+      task("queued", { status: "queued" }, { createdAt: NOW - MIN }),
       // Open, owing a turn, no run on it: nothing is running.
       task("parked", { updatedAt: NOW - 3 * MIN }, { startedAt: NOW - 5 * MIN }),
       task("lapsing", { leaseUntil: lapsesAt }, { startedAt: NOW - 2 * MIN }),
@@ -136,7 +136,7 @@ describe("a teammate's tasks in its panel", () => {
   it("keeps a held task under Waiting on You whether or not a run holds it", async () => {
     const panel = await renderPanel([
       task("held-live", { ...LIVE, asks: [hold("question", "Ship it?")] }, { startedAt: NOW - MIN }),
-      task("held-queued", { status: "pending", asks: [hold("review", "Look it over")] }, { createdAt: NOW - MIN }),
+      task("held-queued", { status: "queued", asks: [hold("review", "Look it over")] }, { createdAt: NOW - MIN }),
     ]);
     expect(sections(panel).map(([text]) => text)).toEqual(["Waiting on You2"]);
   });
@@ -222,7 +222,7 @@ describe("a teammate's tasks in its panel", () => {
 const BUSY: CodingBoardTask[] = [
   ...Array.from({ length: 6 }, (_, i) => task(`r${i}`, LIVE, { startedAt: NOW - (i + 1) * MIN })),
   ...Array.from({ length: 7 }, (_, i) =>
-    task(`f${i}`, { status: "errored", error: "boom" }, { completedAt: NOW - (i + 1) * MIN }),
+    task(`f${i}`, { status: "failed", error: "boom" }, { completedAt: NOW - (i + 1) * MIN }),
   ),
 ];
 
@@ -278,7 +278,7 @@ describe("a busy panel stays short", () => {
     expect(within(panel).queryByRole("button", { name: /^Failed/ })).toBeNull();
     cleanup();
     // f0 was retried and failed again: it ended at a new time, so it shows.
-    const refailed = BUSY.map((t) => (t.id === "f0" ? task("f0", { status: "errored" }, { completedAt: NOW }) : t));
+    const refailed = BUSY.map((t) => (t.id === "f0" ? task("f0", { status: "failed" }, { completedAt: NOW }) : t));
     panel = await renderPanel(refailed);
     fireEvent.click(header(panel, "Failed"));
     expect(rows(within(panel).getByRole("list", { name: "Failed" }))).toEqual(["Asked researcher to task f0"]);
@@ -303,7 +303,7 @@ describe("a task's line in the conversation", () => {
     const card = (await screen.findByRole("button", { name: "Coding task: Fix the typo" }, POPUP_READ)).closest("[data-entry=task]")!;
     expect(card.querySelector("[data-task-status]")?.textContent).toBe("running");
     // The row arrives, then ends: the same card reads it.
-    server.board.s1!.push(codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo", status: "completed" }));
+    server.board.s1!.push(codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo", status: "done" }));
     await waitFor(() => expect(card.querySelector("[data-task-status]")?.textContent).toBe("done"), POPUP_READ);
     expect(screen.getByRole("button", { name: "Coding task: Fix the typo, on Cursor" }).closest("[data-entry=task]")).toBe(card);
   });
@@ -346,13 +346,13 @@ describe("a task's line in the conversation", () => {
 
 describe("a board row's times, as the screen reads them", () => {
   it("passes when it ended through to its time signal", () => {
-    const row = codingTask({ id: "t1", status: "completed", createdAt: 1, startedAt: 2, completedAt: 3, updatedAt: 4 });
-    expect(timeSignalOf(row).view).toEqual({ state: "done", times: { updatedAt: 4, completedAt: 3 } });
+    const row = codingTask({ id: "t1", status: "done", createdAt: 1, startedAt: 2, completedAt: 3, updatedAt: 4 });
+    expect(timeSignalOf(row).view).toEqual({ status: "done", times: { updatedAt: 4, completedAt: 3 } });
   });
 
   it("keeps the feed's start on this attempt, not the task's first start", () => {
     // A retried task: its first run started at 2, this attempt at 5.
-    const row = codingTask({ id: "t1", status: "in_progress", createdAt: 1, startedAt: 2, run: { sessionId: "r", requestId: "q", attempt: 2, startedAt: 5 } });
+    const row = codingTask({ id: "t1", status: "running", createdAt: 1, startedAt: 2, run: { sessionId: "r", requestId: "q", attempt: 2, startedAt: 5 } });
     expect(attemptStartedAt(row)).toBe(5);
     expect(timeSignalOf(row).run.startedAt).toBe(5);
     expect(row.startedAt).toBe(2);

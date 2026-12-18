@@ -90,6 +90,9 @@ export function createMockSkillsCollection(
     findBy: async () => {
       throw new Error("findBy is not used by the skills runtime");
     },
+    findPage: async () => {
+      throw new Error("findPage is not used by the skills runtime");
+    },
     upsert: vi.fn(async (key, update, createOnly) => {
       const k = typeof key === "string" ? key : "";
       const full = prefixed(pattern, k);
