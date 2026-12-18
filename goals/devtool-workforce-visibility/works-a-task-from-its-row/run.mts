@@ -417,7 +417,7 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
     /** The row's open question: a row hold on a running row no steer answers yet. */
     const openQuestion = (row: BoardRow | undefined) => {
       const answered = new Set((row?.steers ?? []).flatMap((steer) => (steer.answers === undefined ? [] : [steer.answers])));
-      return row?.status === "in_progress" ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
+      return (row?.status === "running" || row?.status === "waiting") ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
     };
     const parked = await lab.waitForRow((row) => row.goal === fixture.piece.goal && openQuestion(row) !== undefined);
     const parkLine = lab.workLines().find((line) => line.taskId === parked?.id && line.event === "asked");
@@ -455,7 +455,7 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
     // lists it under the one copy of the worker flow (a copy's id is its kind).
     await openSession(page, WORKER_FLOW, WORKER_FLOW, parkLine.session);
     await openTasksTab(page);
-    const collapsed = await readCollapsed(page, parkedId, (read) => read.status === "in_progress");
+    const collapsed = await readCollapsed(page, parkedId, (read) => read.status === "waiting");
     await page.screenshot({ path: join(SHOTS, "read-collapsed.png") });
     if (collapsed === undefined) {
       fail("read", `the run ${parkLine.session} never showed row ${parkedId} as running, found by its task id`);
@@ -546,8 +546,8 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
             // moves, and the finish shows in that session, which a reader
             // reopens from the navigator (the row's run link decodes only a
             // mailbox board's session key; see goal.md).
-            const here = await readCollapsed(page, parkedId, (read) => read.status !== "in_progress", SETTLE_MS);
-            const final = (await lab.waitForRow((row) => row.id === parkedId && row.status === "completed", SETTLE_MS)) ?? moved;
+            const here = await readCollapsed(page, parkedId, (read) => read.status !== "waiting", SETTLE_MS);
+            const final = (await lab.waitForRow((row) => row.id === parkedId && row.status === "done", SETTLE_MS)) ?? moved;
             if (here === undefined) {
               fail("answer", `the ledger row is now "${final.status}"; the row on screen still reads "in_progress"`);
             } else if (here.status === final.status) {

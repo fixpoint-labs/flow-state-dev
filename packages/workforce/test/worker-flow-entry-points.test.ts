@@ -99,8 +99,8 @@ describe("a worker flow's entry points", () => {
 
   it("refuses a definition that declares a piece the task board installs, naming it", () => {
     const refusal = build((i) => definition(i, "desk", { internal: { actions: { dispatch: { inputSchema: z.object({}).strict(), block: turn } } } }));
-    expect(refusal).toContain('"dispatch"');
-    expect(refusal).toContain("which the task board installs");
+    // Named by the flow it refuses, and by the section the piece is in.
+    expect(refusal).toMatch(/^workerFlow "desk": its definition declares "dispatch" in `internal\.actions`, which the task board installs/);
   });
 
   it("builds a defined flow as it is, with no task board, its roles from `roles`", () => {

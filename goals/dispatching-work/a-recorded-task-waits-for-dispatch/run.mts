@@ -77,7 +77,7 @@ const control = controlName === "" ? undefined : CONTROLS[controlName];
 type Acted = { status: string; requestId: string | null; output: any; error: string | undefined };
 const TERMINAL = new Set(["completed", "failed", "incomplete", "aborted", "interrupted"]);
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
-const ENDED = ["completed", "errored", "cancelled"];
+const ENDED = ["done", "failed", "cancelled"];
 
 async function drive(origin: string, store: string) {
   const shipped = await loadScriptedClients(REPO_ROOT);
@@ -158,13 +158,13 @@ async function drive(origin: string, store: string) {
   const afterTouches = { assigned: snapshot(assignedId), unassigned: snapshot(unassignedId) };
 
   // lineage: the same release from Alice's other conversation.
-  const reached = assignedId === undefined ? null : await act(elsewhere, "updateTask_tasks", { id: assignedId, status: "pending" });
+  const reached = assignedId === undefined ? null : await act(elsewhere, "updateTask_tasks", { id: assignedId, status: "queued" });
   await quiet();
   const afterReach = row(assignedId);
 
   // disp: release both recorded rows, and file a new one ready.
-  const dispatchedAssigned = assignedId === undefined ? null : await act(conv, "updateTask_tasks", { id: assignedId, status: "pending" });
-  const dispatchedUnassigned = unassignedId === undefined ? null : await act(conv, "updateTask_tasks", { id: unassignedId, assignee: other, status: "pending" });
+  const dispatchedAssigned = assignedId === undefined ? null : await act(conv, "updateTask_tasks", { id: assignedId, status: "queued" });
+  const dispatchedUnassigned = unassignedId === undefined ? null : await act(conv, "updateTask_tasks", { id: unassignedId, assignee: other, status: "queued" });
   const freshFor = pick(DELEGATES);
   const fresh = await act(conv, "createTask_tasks", { goal: drill(`${word}-n`), assignee: freshFor });
   const freshId = fresh.output?.taskId as string | undefined;
@@ -199,7 +199,7 @@ function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures:
   ] as const) {
     const rec = after.row;
     // A recorded row is held (FIX-2080): filed, and not started until released.
-    if (rec === undefined || rec.status !== "held" || rec.attempts !== 0 || rec.run !== undefined || after.sessions !== 0) {
+    if (rec === undefined || rec.status !== "waiting" || rec.attempts !== 0 || rec.run !== undefined || after.sessions !== 0) {
       failures.push(
         `rec:not-started — wanted the row createTask_tasks filed held ${form} to be held with no run after ${o.touches} touches over ${TOUCH_MS / 1000} s; ` +
           `recording answered ${show(filed.output ?? filed.error)}, the row ${show(rec && { status: rec.status, attempts: rec.attempts, run: rec.run, assignee: rec.assignee })}, task sessions ${after.sessions}`,
@@ -223,7 +223,7 @@ function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures:
     const heard = noticesOf(id, "completed").length;
     const dispatchedAt = reqs.find((q) => q.id === dispatch?.requestId)?.createdAt;
     const afterDispatch = dispatchedAt !== undefined && opened.length === 1 && opened[0]!.createdAt >= dispatchedAt;
-    if (r === undefined || r.status !== "completed" || r.attempts !== 1 || r.assignee !== assignee || opened.length !== 1 || !afterDispatch || heard !== 1) {
+    if (r === undefined || r.status !== "done" || r.attempts !== 1 || r.assignee !== assignee || opened.length !== 1 || !afterDispatch || heard !== 1) {
       failures.push(
         `${label} — wanted the dispatch to start it, once, for ${assignee}, and it to complete with one completed notice; dispatch answered ${show(dispatch?.output ?? dispatch?.error)} at ${dispatchedAt}, ` +
           `the row ${show(r && { status: r.status, attempts: r.attempts, assignee: r.assignee })}, task sessions ${show(opened.map((s) => s.createdAt))}, completed notices ${heard}`,

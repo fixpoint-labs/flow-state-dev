@@ -64,6 +64,17 @@ export function boardHoldOf(task: Pick<Task, "holds">, kind: BoardHoldKind): Boa
   return task.holds?.find((hold): hold is BoardHold => isBoardHold(hold) && hold.ask.kind === kind);
 }
 
+/**
+ * Whether a task waits for its filer's release: filed held, and not to start until released. The
+ * one test a screen uses to tag a task *held* and keep it out of the running ones.
+ */
+export function waitsForRelease(task: {
+  readonly status: string;
+  readonly holds?: readonly { readonly source: { readonly kind: string }; readonly ask: { readonly kind: string } }[] | null;
+}): boolean {
+  return task.status === "waiting" && (task.holds ?? []).some((hold) => isBoardHold(hold) && hold.ask.kind === "release");
+}
+
 /** `holds` with a board hold of `kind` added, kept when one is already there. */
 export function withBoardHold(holds: Task["holds"], kind: BoardHoldKind, at: number, requestId?: string): NonNullable<Task["holds"]> {
   const kept = holds ?? [];

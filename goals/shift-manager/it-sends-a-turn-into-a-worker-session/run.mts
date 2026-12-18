@@ -256,7 +256,7 @@ type Where = { sessionId: string };
 async function before(api: LabApi, where: Where, filed: { issue: string; goal: string }, route: string): Promise<Turn> {
   const { issue } = filed;
   const row = (await api.rows(where.sessionId)).find((r) => r.goal === filed.goal);
-  if (row === undefined || row.status !== "in_progress" || row.run === null) {
+  if (row === undefined || (row.status !== "running" && row.status !== "waiting") || row.run === null) {
     throw new Error(`store: ${issue} is not running (${row === undefined ? "no row" : `${row.status}, ${row.run === null ? "no run" : "linked"}`})`);
   }
   const counters = await storedCounters(row.topic);
@@ -351,7 +351,7 @@ await runGoal(async (failures) => {
     const injected = (await page.evaluate(() => (window as any).__FSD_DEVTOOL_CONFIG__ ?? null)) as { bearerToken?: string } | null;
     const api = labApi(served.devteam.origin, injected?.bearerToken);
     for (let waited = 0; waited < 60_000; waited += 250) {
-      const running = (await api.rows(where.sessionId)).filter((r) => r.status === "in_progress" && r.run !== null);
+      const running = (await api.rows(where.sessionId)).filter((r) => r.status === "running" && r.run !== null);
       if (running.length === ROWS.length && running.every((r) => attemptsOf(r.id).length > 0)) break;
       await sleep(250);
     }

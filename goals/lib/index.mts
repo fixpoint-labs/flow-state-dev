@@ -16,6 +16,7 @@ export * from "./verdict.mts";
 export * from "./fixture.mts";
 export * from "./env.mts";
 export * from "./paths.mts";
+export * from "./pair-board.mts";
 export * from "./capture.mts";
 export * from "./driver.mts";
 export * from "./durable.mts";
