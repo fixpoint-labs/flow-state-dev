@@ -24,7 +24,7 @@
  *   write it can't check, `input_unchecked`.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { loadFilingRows } from "@flow-state-dev/orchestration/internal";
+import { loadFilingTasks } from "@flow-state-dev/orchestration/internal";
 import { TaskWriteRefusedError, type Task, type TaskCollectionRef, type TaskInit, type TaskSettingsPatch, type TaskWriteOutcome } from "@flow-state-dev/orchestration/tasks";
 import type { TaskInputFollowUp, TaskInputSchema, TaskInputRecord } from "./declaration";
 import { checkFiling, FILLED_FOR, filledForOf, keptValues, stampMatches, type CheckedInput, type CheckedWorker } from "./filing-check";
@@ -347,7 +347,7 @@ export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project
   };
   const checkInit = async (given: TaskInit): Promise<TaskInit> => {
     // The checks read the board by id: a durable one reads the rows they name first.
-    await loadFilingRows(ref, [given]);
+    await loadFilingTasks(ref, [given]);
     const init = await serverStamped(withRootWorker(ref, unstamped(given)));
     if (init.assignee === undefined) return init;
     // A follow-up's project is its root's, as the guarded board reads it.

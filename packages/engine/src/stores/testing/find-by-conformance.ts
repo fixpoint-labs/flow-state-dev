@@ -93,7 +93,7 @@ function ledgerFlow(work: ReturnType<typeof ledger>) {
         order: input.order,
         ...(input.after !== undefined ? { after: input.after } : {}),
       });
-      return { rows: found.rows.map((row) => row.path), ...(found.next !== undefined ? { next: found.next } : {}) };
+      return { rows: found.entries.map((ref) => ref.path), ...(found.next !== undefined ? { next: found.next } : {}) };
     },
   });
   return defineFlow({

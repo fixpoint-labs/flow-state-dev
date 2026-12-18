@@ -44,7 +44,7 @@ async function longBoard() {
   };
   handle.findPage = async (index, value, page) => {
     const found = await backing.findPage(index, value, page);
-    tally(found.rows);
+    tally(found.entries);
     return found;
   };
   handle.getOptional = async (key) => {

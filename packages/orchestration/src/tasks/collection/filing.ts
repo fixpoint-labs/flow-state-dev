@@ -189,7 +189,7 @@ function reaches(from: readonly string[], target: string, depsOf: DepsOf): boole
  * row (in memory) has no `load`, and this does nothing. A wrapped board runs it before the checks
  * it re-runs ({@link assertIdsFree}, {@link assertFollowUpHasRun}), which read the board synchronously.
  */
-export async function loadFilingRows(
+export async function loadFilingTasks(
   board: { load?(ids: readonly string[]): Promise<void>; get(id: string): Pick<Task, "followUpOf"> | undefined },
   inits: readonly TaskInit[]
 ): Promise<void> {

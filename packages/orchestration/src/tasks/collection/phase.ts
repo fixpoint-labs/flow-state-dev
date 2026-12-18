@@ -22,19 +22,19 @@ export type TaskPhase = "open" | "owed" | "finished";
 /** The phases a request reads: the rows in play. */
 export const PHASES_IN_PLAY: readonly TaskPhase[] = ["open", "owed"];
 
-/** Whether a finished row still owes its filer something a pass pays. */
-function owesItsFiler(row: Task): boolean {
+/** Whether a finished task still owes its filer something a pass pays. */
+function owesItsFiler(task: Task): boolean {
   return (
-    owesAnyNotice(row) ||
-    row.resumeOwed === true ||
-    row.cancelOwed === true ||
-    row.cascadeOwed != null ||
-    row.wait?.lapsed === true
+    owesAnyNotice(task) ||
+    task.resumeOwed === true ||
+    task.cancelOwed === true ||
+    task.cascadeOwed != null ||
+    task.wait?.lapsed === true
   );
 }
 
-/** The phases `row` is found under: `open`; or `finished`, plus `owed` while it owes. */
-export function taskPhases(row: Task): TaskPhase[] {
-  if (!isTerminalStatus(row.status)) return ["open"];
-  return owesItsFiler(row) ? ["finished", "owed"] : ["finished"];
+/** The phases `task` is found under: `open`; or `finished`, plus `owed` while it owes. */
+export function taskPhases(task: Task): TaskPhase[] {
+  if (!isTerminalStatus(task.status)) return ["open"];
+  return owesItsFiler(task) ? ["finished", "owed"] : ["finished"];
 }

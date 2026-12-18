@@ -335,7 +335,7 @@ export type ResourceFindPage = {
 
 /** One page of {@link ResourceCollectionRef.findPage}. */
 export type ResourceFoundPage<TState extends JsonObject = JsonObject> = {
-  readonly rows: ResourceRef<TState>[];
+  readonly entries: ResourceRef<TState>[];
   /** The cursor for the next page, while more may remain. */
   readonly next?: string;
 };

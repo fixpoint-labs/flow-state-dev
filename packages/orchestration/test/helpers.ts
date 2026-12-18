@@ -122,11 +122,11 @@ export function createFakeSequencerState<TState extends Record<string, unknown>>
   return ref;
 }
 
-/** A task row's values for one of the indexes a task ledger declares (`TASK_LEDGER_INDEXES`). */
-export function taskIndexValues(index: string, key: string, row: JsonObject): ResourceIndexValue[] {
+/** A stored task's values for one of the indexes a task ledger declares (`TASK_LEDGER_INDEXES`). */
+export function taskIndexValues(index: string, key: string, state: JsonObject): ResourceIndexValue[] {
   const value = (TASK_LEDGER_INDEXES as Record<string, (key: string, state: never) => unknown>)[index];
   if (value === undefined) throw new Error(`the fake collection keeps no index "${index}"`);
-  const found = value(key, row as never);
+  const found = value(key, state as never);
   return (Array.isArray(found) ? found : [found]).filter((v): v is ResourceIndexValue => v !== undefined && v !== null);
 }
 
@@ -247,8 +247,8 @@ export function createFakeResourceCollection<TState extends JsonObject>(
       if (page.order === "desc") keys.reverse();
       const after = page.after;
       const past = after === undefined ? keys : keys.filter((k) => (page.order === "desc" ? k < after : k > after));
-      const rows = past.slice(0, page.limit);
-      return { rows: rows.map(instanceRef), ...(rows.length === page.limit ? { next: rows[rows.length - 1] } : {}) };
+      const taken = past.slice(0, page.limit);
+      return { entries: taken.map(instanceRef), ...(taken.length === page.limit ? { next: taken[taken.length - 1] } : {}) };
     },
     async delete(key) {
       const k = typeof key === "string" ? key : Object.values(key).join("/");

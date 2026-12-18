@@ -96,7 +96,7 @@ import {
   assertFilingCallerContext,
   assertFilingSettings,
   assertFollowUpHasRun,
-  loadFilingRows,
+  loadFilingTasks,
   assertIdsFree,
   assertUniqueIds,
   boardHoldOf,
@@ -1434,7 +1434,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       const { targetSessionId: _resolved, ...asked } = asFiled;
       const init = heldAsTurnSays(ctx, forSelf(asked));
       // The checks read the board by id: a durable one reads the rows they name first.
-      await loadFilingRows(ref, [init]);
+      await loadFilingTasks(ref, [init]);
       checkFiling(init);
       if (init.assignee !== undefined && init.assignee === ownSteps) await noteSelfFiled(ctx);
       // On a turn routing a message, a filing whose result goes to the
@@ -1588,7 +1588,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
         // row is added after the rows it depends on.
         assertUniqueIds(inits);
         // The checks read the board by id: a durable one reads the rows they name first.
-        await loadFilingRows(ref, inits);
+        await loadFilingTasks(ref, inits);
         assertIdsFree(inits, (id) => ref.get(id));
         // A caller never writes the session a target resolved to.
         const unresolved = inits.map(({ targetSessionId: _resolved, ...init }) => ({ ...heldAsTurnSays(ctx, forSelf(init)), id: init.id ?? newTaskId() }));

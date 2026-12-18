@@ -90,7 +90,7 @@ function partitionedSkillsCollection(
       (await inner.findBy(index, value)).filter((ref) => ref.path.startsWith(inside)),
     findPage: async (index, value, page) => {
       const found = await inner.findPage(index, value, page);
-      return { ...found, rows: found.rows.filter((ref) => ref.path.startsWith(inside)) };
+      return { ...found, entries: found.entries.filter((ref) => ref.path.startsWith(inside)) };
     },
     count: async () => (await view.list()).length,
   };
@@ -126,7 +126,7 @@ function noPartitionView(inner: ResourceCollectionRef, key: string): ResourceCol
     delete: refuse,
     list: async () => [],
     findBy: async () => [],
-    findPage: async () => ({ rows: [] }),
+    findPage: async () => ({ entries: [] }),
     count: async () => 0,
   } as ResourceCollectionRef;
 }

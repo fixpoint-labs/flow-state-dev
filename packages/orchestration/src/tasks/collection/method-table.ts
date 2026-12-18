@@ -152,7 +152,7 @@ export interface TaskStorage {
    */
   readCommitted?(id: string): Promise<void>;
   /** Read the rows named that the board hasn't read, by id. Absent where the board is the store. */
-  readRows?(ids: readonly string[]): Promise<void>;
+  readTasks?(ids: readonly string[]): Promise<void>;
   /** Read the rows `id`'s ending cancelled, at every level. Absent where the board is the store. */
   readCancelledBy?(id: string): Promise<void>;
   /** Read the rows that ran in session `sessionId`. Absent where the board is the store. */
@@ -164,7 +164,7 @@ export interface TaskStorage {
    * One page of the board's finished rows, newest first, past `cursor`. Absent where the board
    * is in memory and `rows()` already holds every row.
    */
-  page?(query: { readonly limit: number; readonly cursor?: string }): Promise<{ readonly rows: readonly Task[]; readonly next?: string }>;
+  page?(query: { readonly limit: number; readonly cursor?: string }): Promise<{ readonly tasks: readonly Task[]; readonly next?: string }>;
   /**
    * Read the rows the store holds that this board hasn't read yet (another
    * process filed them), before a sweep over every row. Absent where the
@@ -259,13 +259,13 @@ function decided(rule: { patch: Partial<Task> } | { decline: TaskWriteDeclineRea
  * A page of a board in memory's finished rows, as a durable board's index pages them: newest id
  * first, past `cursor`.
  */
-function finishedPage(rows: readonly Task[], query: { readonly limit: number; readonly cursor?: string }): { rows: Task[]; next?: string } {
+function finishedPage(tasks: readonly Task[], query: { readonly limit: number; readonly cursor?: string }): { tasks: Task[]; next?: string } {
   const cursor = query.cursor;
-  const page = rows
-    .filter((row) => isTerminalStatus(row.status) && (cursor === undefined || row.id < cursor))
+  const page = tasks
+    .filter((task) => isTerminalStatus(task.status) && (cursor === undefined || task.id < cursor))
     .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
     .slice(0, query.limit);
-  return { rows: page, ...(page.length === query.limit ? { next: page[page.length - 1]!.id } : {}) };
+  return { tasks: page, ...(page.length === query.limit ? { next: page[page.length - 1]!.id } : {}) };
 }
 
 /** Build a `TaskCollectionRef` whose every method is written over `options.storage`. */
@@ -948,7 +948,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       ? { refresh: async (id: string) => storage.readCommitted!(id) }
       : {}),
 
-    ...(storage.readRows !== undefined ? { load: async (ids: readonly string[]) => storage.readRows!(ids) } : {}),
+    ...(storage.readTasks !== undefined ? { load: async (ids: readonly string[]) => storage.readTasks!(ids) } : {}),
     ...(storage.readCancelledBy !== undefined ? { loadCancelledBy: async (id: string) => storage.readCancelledBy!(id) } : {}),
     ...(storage.readRanIn !== undefined ? { loadRanIn: async (sessionId: string) => storage.readRanIn!(sessionId) } : {}),
     ...(storage.readIdsStartingWith !== undefined ? { loadIdsStartingWith: async (prefix: string) => storage.readIdsStartingWith!(prefix) } : {}),
@@ -970,8 +970,8 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // that changes nothing brings it up to date, and a durable board reads
       // a row it hasn't read by id. A state slot already is.
       await storage.readCommitted?.(id);
-      const row = lookup(id);
-      return row === undefined ? undefined : wrap(row as Task<TInput, TOutput>);
+      const task = lookup(id);
+      return task === undefined ? undefined : wrap(task as Task<TInput, TOutput>);
     },
 
     list(filter?: TaskFilter) {
@@ -982,7 +982,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       const limit = pageLimit(page.limit);
       const query = { limit, ...(page.cursor !== undefined ? { cursor: page.cursor } : {}) };
       const found = storage.page !== undefined ? await storage.page(query) : finishedPage(board.rows(), query);
-      const tasks = listTasks(found.rows as Task<TInput, TOutput>[], filter).map(wrap);
+      const tasks = listTasks(found.tasks as Task<TInput, TOutput>[], filter).map(wrap);
       return { tasks, ...(found.next !== undefined ? { next: found.next } : {}) };
     },
 

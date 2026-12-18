@@ -251,9 +251,9 @@ describe("resource-backed task set: two resolutions in one request", () => {
     // the record on `undefined`: an entry no `get` can address, that `list()`
     // renders as a malformed task and unfiltered `count()` still counts.
     const backing = createFakeResourceCollection();
-    const row = (id: string) => ({ id, goal: id, status: "queued", attempts: 0, createdAt: 1, updatedAt: 1, revision: 1 });
-    await backing.create("safe", row("safe"));
-    await backing.create("doomed", row("doomed"));
+    const queued = (id: string) => ({ id, goal: id, status: "queued", attempts: 0, createdAt: 1, updatedAt: 1, revision: 1 });
+    await backing.create("safe", queued("safe"));
+    await backing.create("doomed", queued("doomed"));
 
     const release = holdNextRead(backing); // its snapshot holds refs for BOTH tasks
     const pendingRefB = createResourceBackedTaskCollection({

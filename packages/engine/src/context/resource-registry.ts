@@ -829,7 +829,7 @@ function fenceOwnerKeys(
     },
     async findPage(index, value, page) {
       const found = await handle.findPage(index, value, page);
-      return { ...found, rows: found.rows.filter((row) => admits(row.path)) };
+      return { ...found, entries: found.entries.filter((ref) => admits(ref.path)) };
     },
     async count() {
       const rows = await handle.list();
@@ -1577,7 +1577,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           throw new Error(`Collection "${nsConfig.pattern}": a page's limit must be a positive integer, got ${page.limit}`);
         }
         const wanted = canonicalIndexValue(value);
-        if (wanted === undefined) return { rows: [] };
+        if (wanted === undefined) return { entries: [] };
         const keyPage: ResourceIndexPage | undefined =
           page === undefined
             ? undefined
@@ -1601,13 +1601,13 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           return state !== undefined && canonicalIndexValues(index.value(key, state)).includes(wanted);
         });
         const toRef = (key: string) => createNamespaceInstanceRef(key, nsConfig, hookCtx(key));
-        if (keyPage === undefined) return { rows: [...found].sort().map(toRef) };
+        if (keyPage === undefined) return { entries: [...found].sort().map(toRef) };
         // The index's page is the page; a scan's hits are paged here.
         const keys = indexed === undefined ? pageOfKeys(found, keyPage) : pageOfKeys(found, { ...keyPage, after: undefined });
         // More may remain when the read filled its page, whatever the re-check dropped.
         const read = indexed ?? keys;
         const next = read.length >= keyPage.limit ? read[read.length - 1] : undefined;
-        return { rows: keys.map(toRef), ...(next !== undefined ? { next } : {}) };
+        return { entries: keys.map(toRef), ...(next !== undefined ? { next } : {}) };
       };
 
       const nsHandle: ResourceCollectionRef<JsonObject> = {
@@ -1967,7 +1967,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         },
 
         async findBy(index: string, value: ResourceIndexValue): Promise<ResourceRef<JsonObject>[]> {
-          return (await findRows(index, value, () => nsHandle.list())).rows;
+          return (await findRows(index, value, () => nsHandle.list())).entries;
         },
 
         async findPage(index: string, value: ResourceIndexValue, page: ResourceFindPage): Promise<ResourceFoundPage<JsonObject>> {
@@ -2087,7 +2087,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
             return nsHandle.count();
           },
           async findBy(index: string, value: ResourceIndexValue): Promise<ResourceRef<JsonObject>[]> {
-            return (await findRows(index, value, () => lazyHandle.list())).rows;
+            return (await findRows(index, value, () => lazyHandle.list())).entries;
           },
           async findPage(index: string, value: ResourceIndexValue, page: ResourceFindPage): Promise<ResourceFoundPage<JsonObject>> {
             return findRows(index, value, () => lazyHandle.list(), page);

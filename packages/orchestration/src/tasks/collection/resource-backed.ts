@@ -147,7 +147,7 @@ function sharedTaskSet(
 }
 
 /** The rows in play on the store: every row the phase index finds `open` or `owed`. */
-async function readRowsInPlay(collection: ResourceCollectionRef<StoredTask>): Promise<ResourceRef<StoredTask>[]> {
+async function readTasksInPlay(collection: ResourceCollectionRef<StoredTask>): Promise<ResourceRef<StoredTask>[]> {
   const found = await Promise.all(PHASES_IN_PLAY.map((phase) => collection.findBy(TASK_PHASE_INDEX, phase)));
   return found.flat();
 }
@@ -171,7 +171,7 @@ async function adoptUnknownRows(
   mirror: Map<string, ResourceRef<StoredTask>>,
   collection: ResourceCollectionRef<StoredTask>
 ): Promise<void> {
-  for (const ref of await readRowsInPlay(collection)) {
+  for (const ref of await readTasksInPlay(collection)) {
     if (hasTaskId(ref) && !mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
   }
 }
@@ -201,7 +201,7 @@ async function reconcileTaskSet(
   const retirable = new Map(mirror);
   // The store is read once per request, as a prefetched board was: a later resolution in the same
   // request answers from what the first read, and only retires what it removed since.
-  const listed = readInPlay.has(mirror) ? [] : await readRowsInPlay(collection);
+  const listed = readInPlay.has(mirror) ? [] : await readTasksInPlay(collection);
   readInPlay.add(mirror);
 
   const stored = new Set<string>();
@@ -248,7 +248,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   }
 
   /** Every row this request has read (the tasks in play, and rows read by id or page), in filing order. */
-  function loadedRows(): Task[] {
+  function loadedTasks(): Task[] {
     // A row removed under the board since it was read reads no id: it is gone, not a task.
     return Array.from(mirror.values(), (ref) => ref.state)
       .filter((row) => typeof row.id === "string" && row.id.length > 0)
@@ -265,7 +265,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
    * The board as this request reads it: the mirror, every ref through its live getter. That is
    * the tasks in play, and every row read by id or page since.
    */
-  const board: TaskBoardView = { row: lookupRow, rows: loadedRows };
+  const board: TaskBoardView = { row: lookupRow, rows: loadedTasks };
 
   /**
    * One row's conditional write. A decline throws {@link WriteDeclined} out of the updater and is
@@ -300,7 +300,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     if (row.status === "failed" || row.status === "cancelled") {
       await readLevels(TASK_CAUSE_INDEX, row.id).catch(() => undefined);
     }
-    await delivery.hooks.afterEnding(row, loadedRows(), async (id, patch) => {
+    await delivery.hooks.afterEnding(row, loadedTasks(), async (id, patch) => {
       await ref.patchMetadata(id, patch);
     });
   }
@@ -351,7 +351,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     if (delivery === undefined || own === undefined) return;
     delivery.hooks.whenRequestEnds?.(async () => {
       await adoptUnknownRows(mirror, collection);
-      for (const filed of loadedRows()) {
+      for (const filed of loadedTasks()) {
         if (filed.filer?.requestId !== own) continue;
         await ref.refresh?.(filed.id);
         const current = lookupRow(filed.id);
@@ -436,7 +436,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     // A tree is read through the `parent` index: on the boards its sessions filed on, or on this one.
     readTree: options.readTree ?? readTreeOnBoard,
 
-    async readRows(ids) {
+    async readTasks(ids) {
       for (const id of new Set(ids)) await readById(id);
     },
 
@@ -472,13 +472,13 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
         order: "desc",
         ...(cursor !== undefined ? { after: cursor } : {}),
       });
-      const rows: Task[] = [];
-      for (const ref of found.rows) {
+      const tasks: Task[] = [];
+      for (const ref of found.entries) {
         if (!hasTaskId(ref)) continue;
         if (!mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
-        rows.push(mirror.get(ref.state.id)!.state);
+        tasks.push(mirror.get(ref.state.id)!.state);
       }
-      return { rows, ...(found.next !== undefined ? { next: found.next } : {}) };
+      return { tasks, ...(found.next !== undefined ? { next: found.next } : {}) };
     },
 
     // Rows another process filed after this mirror was hydrated.
@@ -551,9 +551,9 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   // A request that runs again after a park re-notes its rows and lapsed slots, so it sends what it
   // held at its end and a second park owes another wake.
   if (delivery?.ownRequest !== undefined) {
-    const own = loadedRows().find((row) => row.filer?.requestId === delivery.ownRequest);
+    const own = loadedTasks().find((task) => task.filer?.requestId === delivery.ownRequest);
     if (own !== undefined) noteFiled(own);
-    noteLapsed(loadedRows().find((row) => row.wait?.lapsed === true && row.wait.requestId === delivery.ownRequest));
+    noteLapsed(loadedTasks().find((task) => task.wait?.lapsed === true && task.wait.requestId === delivery.ownRequest));
   }
 
   return ref;
