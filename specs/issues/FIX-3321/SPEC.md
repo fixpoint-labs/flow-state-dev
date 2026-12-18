@@ -90,7 +90,7 @@ flowchart LR
 
 | | |
 |---|---|
-| **Reused** | The Plugins screen's off and remove (`turnOff`, `removePlugin` in the admin flow, `PluginApproval`, `usePluginChanges`); the agent flow's session board (`defineSessionBoard`), which the `plugins` flow already carries; `delegates:` on a built-in worker; follow-ups (`followUpOf`); the task card with the draft card under it (`DraftLine`); `holders`, which already admits every worker whose file picks the mixin |
+| **Reused** | The Plugins screen's off and remove (`turnOff`, `removePlugin` in the admin flow, `PluginApproval`, `usePluginChanges`); the agent worker flow's session board (`defineAgentWorkerFlow`), which the `plugins` flow is built with; `delegates:` on a built-in worker; follow-ups (`followUpOf`); the task card with the draft card under it (`DraftLine`); `holders`, which already admits every worker whose file picks the mixin |
 | **New** | One worker file; the `manage` and `build` presets on the `plugins` mixin, in place of `tools`; skills moved between folders; Plugin Manager's and Chief of Staff's instructions; `offerPluginChange` and its card, over the app kit's existing off and remove (its `off` and `remove` changes) |
 | **Also** | Jake, on the same thread: Plugin Manager asks Researcher for nearly everything. Both workers read Teammates' own code and the packages it runs on themselves ([D5](DECISIONS.md#d5)) |
 | **Leaves** | A build can't ask the operator mid-way: an unknown is asked by Plugin Manager before it files, per `plugin-plan`. Plugin Builder shows on the roster like Coder does. Workforce's rule that a worker is never its own delegate stands |
