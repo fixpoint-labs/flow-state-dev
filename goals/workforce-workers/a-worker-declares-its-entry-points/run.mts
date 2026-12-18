@@ -293,7 +293,13 @@ await runGoal(async (failures, tell) => {
       if (got2.length !== 1 || onTask === undefined || got2[0]!.task !== onTask.id) failures.push(`e:asks-user-on-task · the Inbox gained ${got2.length} asks (${got2.map((h) => h.task ?? "no task").join(", ")}), wanted one on ${asker.id}'s task ${onTask?.id ?? "(none filed)"}`);
       for (const { hold } of got2) await inbox.answerOne(hold, (hold.ask.kind === "question" ? { text: city } : { value: city }) as never);
       await untilIdle(runtime.stores);
-      const ended = onTask === undefined ? undefined : (await taskRows(runtime)).find((row) => row.id === onTask.id);
+      // The answer starts the task's next turn, which may still be running once the store reads idle: wait for the task to end.
+      const read = async () => (onTask === undefined ? undefined : (await taskRows(runtime)).find((row) => row.id === onTask.id));
+      let ended = await read();
+      for (let waited = 0; waited < 120_000 && ended !== undefined && !["done", "failed", "cancelled"].includes(ended.status); waited += 500) {
+        await new Promise((r) => setTimeout(r, 500));
+        ended = await read();
+      }
       if (ended?.status !== "done" || !JSON.stringify(ended.output ?? "").includes(city)) failures.push(`e:asks-user-on-task · the task is ${ended?.status ?? "missing"}, its result ${JSON.stringify(ended?.output ?? "").slice(0, 200)}; wanted done, stating "${city}"`);
 
       // 3 · askSession: one question to the mate on their message board, answered there; nothing in the Inbox, no task.
