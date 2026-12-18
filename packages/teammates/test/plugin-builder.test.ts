@@ -454,6 +454,21 @@ describe("its files and its setting", () => {
     expect(writer).toMatch(/^flow: plugin-builder$/m);
   });
 
+  // A row's skills are the only ones loaded for that shape: every plugin has a plugin.json, and a flow
+  // or a UI fill is registered in kit/index.ts, so a row that leaves those skills out builds a broken plugin.
+  it("lists every skill a shape needs on its own row of plugin-plan's table", () => {
+    const rows = skillText("plugin-plan")
+      .split("\n")
+      .filter((line) => line.startsWith("| ") && !line.startsWith("| The ask") && !line.includes("installed plugin"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const skills = row.split("|")[3] ?? "";
+      expect(skills, row).toContain("`plugin-manifest`");
+      if (/`plugin-(flow|ui)`/.test(skills)) expect(skills, row).toContain("`plugin-kit`");
+      if (skills.includes("`plugin-ui`")) expect(skills, row).toContain("`plugin-flow`");
+    }
+  });
+
   // A UI fill that imports a library the page doesn't supply fails to load; the list must be the page's own.
   it("lets plugin-ui import exactly the libraries the page supplies, and never @flow-state-dev/core", () => {
     const page = readFileSync(fileURLToPath(new URL("../../app/src/react/host-libraries.ts", import.meta.url)), "utf8");

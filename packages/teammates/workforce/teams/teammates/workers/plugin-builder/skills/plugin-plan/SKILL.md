@@ -17,11 +17,13 @@ Find the smallest shape that does what was asked, and climb only as far as the a
 | The ask | Shape | Skills to load |
 |---|---|---|
 | A new teammate, or new knowhow for one | Files only: `WORKER.md`, skills | `plugin-manifest`, `plugin-workers` |
-| A teammate that does something no tool does yet (computes, calls a service) | Files + a tool in a mixin | + `plugin-kit` |
-| Something that runs on every turn or task end | A hook | + `plugin-kit` |
-| Data that lasts beyond a turn, shared by teammates or shown on screen | A resource, and a flow with views and actions | + `plugin-flow` |
-| Something to see or click: a panel tab, a sidebar, a section, a sheet | A UI fill, reading a flow's view | + `plugin-flow`, `plugin-ui` |
-| A change to an installed plugin | That plugin's own shape: read its files first | Whatever its files use |
+| A teammate that does something no tool does yet (computes, calls a service) | Files + a tool in a mixin | `plugin-manifest`, `plugin-workers`, `plugin-kit` |
+| Something that runs on every turn or task end | A hook | `plugin-manifest`, `plugin-kit`, `plugin-flow` |
+| Data that lasts beyond a turn, shared by teammates or shown on screen | A resource, and a flow with views and actions | `plugin-manifest`, `plugin-kit`, `plugin-flow` |
+| Something to see or click: a panel tab, a sidebar, a section, a sheet | A UI fill, reading a flow's view | `plugin-manifest`, `plugin-kit`, `plugin-flow`, `plugin-ui` |
+| A change to an installed plugin | That plugin's own shape: read its files first | The skills of the row its files match |
+
+A row's skills are all its build needs: add `plugin-workers` only when it adds a teammate.
 
 These skills are Plugin Writer's. Name only the ones the shape needs in the build task: a
 files-only teammate never loads `plugin-flow` or `plugin-ui`. `plugin-review` is always on the list.
@@ -36,10 +38,10 @@ Before you file the build, say the plan to the user in a few lines:
 - **The names that tie them together**: tool names a `WORKER.md` lists, the flow's `kind`, its views
   and actions, the resource, slot keys and sheet keys. Pick each once and use it everywhere.
 - **What it reaches outside Teammates**: hosts, programs, files, environment variables, or nothing.
-- **What you don't know**, if anything: a choice that changes the build. Ask it now, once.
+- **What you don't know**, if anything: a choice that changes the build.
 
-Then file the build at once, in the same turn, unless an unknown changes it: then ask, and file
-once they answer.
+If the plan has a question, ask it once and end your turn without filing the build: file it when
+the user answers. With no question, file the build at once, in the same turn.
 
 ## 3. File the build
 
