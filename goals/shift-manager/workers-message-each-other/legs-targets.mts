@@ -186,7 +186,7 @@ export async function leg6(world: World, targets: Targets): Promise<LegResult> {
   // Once finished: the turn runs in the task's session, with its earlier lines.
   const finished = await until(async () => {
     const now = await rowOf(alice, shiftCoordinator, taskId);
-    return now !== undefined && ["completed", "failed", "cancelled", "errored"].includes(String(now.status)) ? now : undefined;
+    return now !== undefined && ["done", "failed", "cancelled"].includes(String(now.status)) ? now : undefined;
   }, 240_000, 2_000);
   const settled = settledOf(finished);
   const second = await deliver(world, targets, "6", [
@@ -310,7 +310,7 @@ export async function leg8(world: World, targets: Targets): Promise<LegResult> {
   const doneSession = await sessionOfTask(alice, shiftCoordinator, done);
   const ended = await until(async () => {
     const now = await rowOf(alice, shiftCoordinator, done);
-    return now !== undefined && ["completed", "failed", "cancelled", "errored"].includes(String(now.status)) ? now : undefined;
+    return now !== undefined && ["done", "failed", "cancelled"].includes(String(now.status)) ? now : undefined;
   }, 300_000, 2_000);
   if (doneSession === undefined || ended === undefined) {
     r.failures.push(`8:finished-answered — the coder's task ${done} didn't run to an end: ${show(await rowOf(alice, shiftCoordinator, done))}`);

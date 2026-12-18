@@ -53,8 +53,8 @@ export const CONTROLS: Record<string, Control> = {
     patches: [
       {
         module: "packages/workforce/src/conversation-board/board.ts",
-        from: String.raw`after\?\.keptOpenBy === "steer" && after\.assignee !== undefined`,
-        to: 'after?.status === "in_progress" && after.assignee !== undefined',
+        from: String.raw`after\?\.turnOwed === true && after\.assignee !== undefined`,
+        to: '(after?.turnOwed === true || after?.status === "waiting") && after.assignee !== undefined',
       },
     ],
   }),

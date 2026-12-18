@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient, inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema } from "@flow-state-dev/workforce/browser";
-import { goalTmpDir, loadFixture, REPO_ROOT, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, pairBoard, REPO_ROOT, runGoal, stopProcessGroup } from "../../lib/index.mts";
 import { installedNotLinked, installPackedRelease } from "../../lib/packed-install.mts";
 import { installedTeammatesBin, itemsOf, serveTeammatesFolder, sleep, teammatesBinAt, teammatesFolder, type Fsd } from "../lab.mts";
 
@@ -264,7 +264,7 @@ await runGoal(async (failures, tell) => {
         } else if (request.kind === "quick") {
           // One askSession: a question from the lead to the teammate, its sender waiting, on their message board, and the teammate's answer to it there.
           const to = request.to!;
-          const board = `pair:${[fixture.lead, to].sort().join(":")}`;
+          const board = pairBoard(fixture.lead, to);
           const questions = fromLead.filter((r) => r.to === to && r.deadlineAt !== undefined);
           const question = questions[0];
           const answer = question === undefined ? undefined : got.rows.find((r) => r.inReplyTo === question.id && r.from === to);
@@ -294,7 +294,8 @@ await runGoal(async (failures, tell) => {
         // Answer whatever waits on the user, so the conversation goes on to the next request.
         for (const hold of got.holds) {
           const answer = hold.ask.kind === "approval" ? { approved: true } : hold.ask.kind === "question" ? { text: fixture.personAnswer } : { value: fixture.personAnswer };
-          await createInboxClient(me).answerOne(hold, answer as never).catch((error: Error) => console.error(`${at}: answering ${hold.id}: ${error.message}`));
+          // A failed answer is a setup failure, named here, not a routing miss later on.
+          await createInboxClient(me).answerOne(hold, answer as never).catch((error: Error) => fail(`setup — answering ${hold.id}: ${error.message}`));
         }
         if (got.holds.length > 0) await quiet(me);
       }

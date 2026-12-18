@@ -428,3 +428,15 @@ createFindByConformanceTests({
   indexes: true,
   createStores: () => createInMemoryStores(),
 });
+
+// A store that keeps no index entries: every lookup scans what `list()` reads.
+createFindByConformanceTests({
+  name: "in-memory stores without index entries",
+  indexes: false,
+  createStores: () => {
+    const stores = createInMemoryStores();
+    const resourceState = Object.create(stores.resourceState) as typeof stores.resourceState;
+    Object.defineProperty(resourceState, "indexes", { value: undefined });
+    return { ...stores, resourceState };
+  },
+});

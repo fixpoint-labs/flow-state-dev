@@ -157,9 +157,10 @@ export interface TaskStorage {
   readCancelledBy?(id: string): Promise<void>;
   /** Read the rows that ran in session `sessionId`. Absent where the board is the store. */
   readRanIn?(sessionId: string): Promise<void>;
+  /** Read the follow-ups of task `id`. Absent where the board is the store. */
+  readFollowUpsOf?(id: string): Promise<void>;
   /** Read the rows whose ids start with `prefix`. Absent where the board is the store. */
   readIdsStartingWith?(prefix: string): Promise<void>;
-  readRanIn?(sessionId: string): Promise<void>;
   /**
    * One page of the board's finished rows, newest first, past `cursor`. Absent where the board
    * is in memory and `rows()` already holds every row.
@@ -439,7 +440,10 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   }
 
   /** The guarded settings write: `patchSettings`, and `hold` and `release` under their own names. */
-  function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
+  async function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
+    // New dependencies are checked against the board: one a durable board hasn't read (a finished
+    // task) is read first, as a filing reads its own.
+    if (settings.deps !== undefined) await refreshDeps([{ id, deps: settings.deps }]);
     return patch(
       id,
       (prev, next) => settingsChangeKind(prev, next),
@@ -625,15 +629,15 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // Fenced like a run link. A park or take-up that moves the status publishes `parked`, so a
       // screen drawn from `task-change` items sees the wait; one that keeps it publishes nothing, as
       // a renewal. A mirror of a run's stop is refused on a row a question holds.
-      const target = (task: Task): TaskStatus => parkTurnPatch(task, on, parkOptions).status ?? task.status;
       return transition(
         id,
         [on === null ? "running" : on === "steer" ? "queued" : "waiting"],
-        (task) => ({
-          targetStatus: target(task),
-          kind: target(task) !== task.status ? "parked" : null,
-          patch: (current) => parkTurnPatch(current, on, parkOptions),
-        }),
+        (task) => {
+          // Built once per read: `transition` applies it to the same row it derived from.
+          const parked = parkTurnPatch(task, on, parkOptions);
+          const targetStatus: TaskStatus = parked.status ?? task.status;
+          return { targetStatus, kind: targetStatus !== task.status ? "parked" : null, patch: () => parked };
+        },
         {
           ...linkRunGuards({ claim: parkOptions.claim }),
           ...(parkOptions.hold !== undefined ? { refuseWithOpenHold: "task" as const } : {}),
@@ -951,6 +955,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     ...(storage.readTasks !== undefined ? { load: async (ids: readonly string[]) => storage.readTasks!(ids) } : {}),
     ...(storage.readCancelledBy !== undefined ? { loadCancelledBy: async (id: string) => storage.readCancelledBy!(id) } : {}),
     ...(storage.readRanIn !== undefined ? { loadRanIn: async (sessionId: string) => storage.readRanIn!(sessionId) } : {}),
+    ...(storage.readFollowUpsOf !== undefined ? { loadFollowUpsOf: async (id: string) => storage.readFollowUpsOf!(id) } : {}),
     ...(storage.readIdsStartingWith !== undefined ? { loadIdsStartingWith: async (prefix: string) => storage.readIdsStartingWith!(prefix) } : {}),
 
     async payOwedCascades() {

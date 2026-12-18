@@ -1,11 +1,9 @@
 /**
- * A board message whose send wrote its log entry but never reached the
- * board's window (the process ended between the two, or the append threw)
- * still goes on the window: the turn that hears it puts it there before it
- * runs, so neither side's board history misses a message that was delivered.
+ * A board message goes on the board's window where it lands: the turn that
+ * hears it puts it there before it runs, once. The send never appends it, so
+ * a message refused or never delivered takes no place in the window.
  *
- * The send's own append is dropped once for each message, standing in for the
- * crash; the append the delivery makes is the real one.
+ * Every append is recorded with whether it ran in the turn that heard the message.
  */
 import { describe, expect, it, vi } from "vitest";
 import { mockGenerator } from "@flow-state-dev/testing";
@@ -15,26 +13,22 @@ import { pairBoardId } from "../src/messages/message-board";
 
 const ORG = "acme";
 const helperA: WorkerManifest = { id: "helper-a", declared: { description: "Knows colours." }, body: "You help.", skills: [] };
-const dropped = new Set<string>();
+const appended: Array<{ messageId: string; inHearingTurn: boolean }> = [];
 
 vi.mock("../src/messages/message-board", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/messages/message-board")>();
   return {
     ...original,
-    // The first append of each message is lost, as if the send ended right after its log entry.
     postToBoard: async (...args: Parameters<typeof original.postToBoard>) => {
-      const [, , messageId] = args;
-      if (!dropped.has(messageId)) {
-        dropped.add(messageId);
-        return;
-      }
+      const [ctx, , messageId] = args;
+      appended.push({ messageId, inHearingTurn: (ctx.request?.state as Record<string, unknown> | undefined)?.workforceReceivedMessageId !== undefined || ctx.session.state?.messageBoardId !== undefined });
       return original.postToBoard(...args);
     }
   };
 });
 
-describe("a board message whose send never reached the window", () => {
-  it("is on the window by the time the turn that hears it runs, and that turn reads it", async () => {
+describe("a board message and the board's window", () => {
+  it("goes on the window once, where it lands, before the turn that hears it runs", async () => {
     let told = false;
     const agentAnswer = mockGenerator({
       script: [
@@ -62,9 +56,11 @@ describe("a board message whose send never reached the window", () => {
       const record = Object.values(boards)
         .map((value) => value.state as { id: string; window: string[] })
         .find((entry) => entry.id === board);
-      expect(dropped.size).toBe(1);
-      // Without the delivery's append the window would stay empty: both sides' history would miss the message for good.
-      expect(record?.window).toEqual([...dropped]);
+      const sent = appended.filter((a) => !a.messageId.endsWith("_answer"));
+      expect(sent).toHaveLength(1);
+      // Appended in helper-a's session on the board, where the message landed, never by otto's send.
+      expect(sent[0]!.inHearingTurn).toBe(true);
+      expect(record?.window).toEqual([sent[0]!.messageId]);
     } finally {
       await h.dispose();
     }
