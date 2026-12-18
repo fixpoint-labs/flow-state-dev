@@ -172,6 +172,12 @@ off-spec silently. The `askSession` half follows in the second PR.
 - **Not offered where the host can't hold a wait** (`canHoldWait`: durable execution, a sweeper,
   kept wakes), the same check the call's `wait_unavailable` refusal makes, as `askUser` isn't offered
   off a task turn where no stop can happen.
+- **The turns `tell` refuses refuse it too.** A board's `refuses` (an inferred turn in `observe`
+  mode) reaches `askSession` as well as `tell`: a question carries what it asks to another worker as a
+  message does.
+- **A question to the worker that filed this session's work goes on the pair's board**, not into the
+  filing conversation where a `tell` lands, so the answering turn claims it. The turn's wait is given
+  back in a `finally`, so a call that throws leaves the turn free to ask again.
 - **Its results are `answered` (with `answer`) and `no_answer`.** A late answer stays on the board
   for the next turn there. The sent line keeps the shape a waited message had (`wait.status`), so apps
   draw it unchanged.
