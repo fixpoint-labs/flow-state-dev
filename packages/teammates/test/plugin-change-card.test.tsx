@@ -138,7 +138,7 @@ describe("the change card", () => {
     expect(within(await screen.findByRole("region", { name: "Turn off plugin weather" }, LOAD)).queryByRole("button")).toBeNull();
   });
 
-  // Chief of Staff files the ask as a task for Plugin Manager: the card it offers in the task's session
+  // The team's lead files the request as a task for Plugin Manager: the card it offers in the task's session
   // is drawn under the task's card, in the conversation the user is in.
   it("draws a Plugin Manager task's change card in the conversation that filed it", async () => {
     const task = codingTask({ id: "t1", title: "Turn off weather", assignee: PLUGIN_MANAGER_WORKER, status: "completed", run: { sessionId: "run-pm", requestId: "q-run", attempt: 1 } });
