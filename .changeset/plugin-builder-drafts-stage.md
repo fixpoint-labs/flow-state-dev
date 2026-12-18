@@ -2,7 +2,7 @@
 "@flow-state-dev/app": minor
 ---
 
-A plugin draft can be staged and read before Apply, and a start refuses a plugin whose `config` disagrees with its kit (FIX-3161, the host half of Plugin Builder).
+A plugin draft can be staged and read before Apply, and a start refuses a plugin whose `config` disagrees with its kit (FIX-3161, the host half of Plugin Manager).
 
 - **A draft as a stage source.** `stagePlugin` takes `{ draft, scope? }` beside `{ git }`: a plugin folder under `.flow-state/data/.plugin-drafts/<draft>/`. It is guarded like every plugin change (the operator and the start secret). Its files are copied into the preview slot and its kit is built there, confined to the draft: it may import its own files, Node's built-ins and the host libraries, never a package or a file outside the draft, and the build reads no `tsconfig` or `package.json`. Nothing of it runs before Apply. A draft never replaces a pack or git plugin waiting in the slot.
 - **What the code can reach.** Staging a draft reads its code, without running it, for what it reaches outside the app: the network (Node's network modules, `fetch`, sockets and every host the code names), the machine (programs, workers, files, stopping the process, native add-ons), the environment variables it reads (keys and tokens flagged) and the host libraries it uses, each with its file and line. Code the check can't read is refused with the line named, and the slot is left as it was: `eval`, `Function`, an import or `require` of a computed name, a global reached by a computed name, `String.fromCharCode`, long encoded strings, and `node:vm` or `node:module`. It reads what the code says, not everything it could do once running.

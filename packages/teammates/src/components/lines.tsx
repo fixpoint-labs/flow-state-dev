@@ -5,7 +5,7 @@
  * the screen's line context. The lab keeps only what is its own: your lines
  * and the worker's answers as bubbles (a task's brief folded over them), and
  * a filed task as its live card, from the board's task once that is read,
- * and Plugin Builder's draft card, where its turn offers it and under the
+ * and Plugin Manager's draft card, where its turn offers it and under the
  * card of the task the conversation filed for it.
  *
  * A teammate shows by its name and avatar; the worker coding tasks run on
@@ -31,7 +31,7 @@ import {
 // The provider and not the app's index: the read model draws its lines with this registry.
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
-import { PLUGIN_BUILDER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
+import { PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
@@ -429,7 +429,7 @@ const DATA_ITEMS = ["data"];
  * tasks are the conversation's (the session its `FlowProvider` names), and
  * whether the task is a coding task is the roster's.
  *
- * A task for Plugin Builder runs in a session of its own, and the draft card
+ * A task for Plugin Manager runs in a session of its own, and the draft card
  * its turn offers lands there. The conversation that filed it, the one the
  * user is in, draws that card under the task's: read from the task's run
  * session, its own items only (by the task, or by its run's request). No
@@ -447,7 +447,7 @@ function TaskLine({ item }: { item: DataItem }) {
   const task = tasks.find((t) => t.id === value.taskId) ?? placeholderOf(item, value);
   const worker = workerOf(task);
   const offers = !useContext(InPopup);
-  const run = worker === PLUGIN_BUILDER_WORKER ? (task.run ?? null) : null;
+  const run = worker === PLUGIN_MANAGER_WORKER ? (task.run ?? null) : null;
   const feed = useSessionFeed(run?.sessionId ?? null, { client, itemTypes: DATA_ITEMS });
   const drafts = (feed?.items ?? []).filter(
     (kept): kept is DataItem => kept.type === "data" && (kept as DataItem).dataType === PLUGIN_DRAFT_DATA_TYPE && (kept.taskId === task.id || kept.requestId === run?.requestId),
@@ -464,7 +464,7 @@ function TaskLine({ item }: { item: DataItem }) {
   );
 }
 
-/** Plugin Builder's draft card where its turn offered it: offering nothing in a popup. */
+/** Plugin Manager's draft card where its turn offered it: offering nothing in a popup. */
 function DraftLine({ item }: { item: DataItem }) {
   return <PluginDraftCard item={item} offers={!useContext(InPopup)} />;
 }

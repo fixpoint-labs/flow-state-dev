@@ -2,7 +2,7 @@
  * The team is the built-in workers plus the user's and the folder's own: a worker in
  * `~/.flow-state/workforce/` or a trusted folder's `.flow-state/workforce/` joins the roster, and
  * one in a folder nobody trusted doesn't. A worker there that claims a built-in's name, or the
- * privileges the host gives by worker (`delegates`, the reviewers' tool, Plugin Builder's mixin or
+ * privileges the host gives by worker (`delegates`, the reviewers' tool, Plugin Manager's mixin or
  * flow), stops the start,
  * naming its file: otherwise a folder's copy of the lead's `WORKER.md` would inherit its delegation
  * and the reviewers' tool by its file name.
@@ -137,14 +137,14 @@ describe("what only the built-in team has", () => {
     await expect(refused).rejects.toThrow(`${named(s.user, "user", router)}: declares \`delegates\``);
   });
 
-  // Plugin Builder's tools write code that runs with the operator's rights once applied.
-  it("refuses a worker that picks Plugin Builder's mixin, or runs on its flow", async () => {
+  // Plugin Manager's tools write code that runs with the operator's rights once applied.
+  it("refuses a worker that picks Plugin Manager's mixin, or runs on its flow", async () => {
     const s = scratch();
-    const mixin = s.worker(s.folder, "org/workers/tinkerer", "mixins:\n  pluginBuilder: [tools]\n");
-    const flow = s.worker(s.user, "org/workers/builder", "flow: plugin-builder\n");
+    const mixin = s.worker(s.folder, "org/workers/tinkerer", "mixins:\n  plugins: [tools]\n");
+    const flow = s.worker(s.user, "org/workers/builder", "flow: plugins\n");
     const refused = open(s, sources(s, true));
-    await expect(refused).rejects.toThrow(`${named(s.folder, "folder", mixin)}: declares \`mixins.pluginBuilder\``);
-    await expect(refused).rejects.toThrow(`${named(s.user, "user", flow)}: runs on \`flow: plugin-builder\``);
+    await expect(refused).rejects.toThrow(`${named(s.folder, "folder", mixin)}: declares \`mixins.plugins\``);
+    await expect(refused).rejects.toThrow(`${named(s.user, "user", flow)}: runs on \`flow: plugins\``);
   });
 
   it("ignores a claim in a folder nobody trusted, which is never read", async () => {

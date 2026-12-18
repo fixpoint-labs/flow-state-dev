@@ -21,7 +21,7 @@ Check each rule, fix what breaks it, and read the file again:
 5. **Every worker's tools exist.** Each name in a `WORKER.md`'s `tools:` line is a tool this plugin
    or Teammates provides.
 
-Then end the task with this summary as your answer, in plain words. Plugin Builder offers the
+Then end the task with this summary as your answer, in plain words. Plugin Manager offers the
 card with it:
 
 - what the plugin adds;

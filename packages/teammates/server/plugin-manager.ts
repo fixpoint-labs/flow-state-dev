@@ -1,19 +1,20 @@
 /**
- * Plugin Builder: the built-in teammate that changes Teammates by writing plugins, as a draft the
- * operator reads and applies on a card in the conversation. Two pieces:
+ * Plugin Manager and Plugin Builder: the built-in teammates that change Teammates by writing plugins,
+ * as a draft the operator reads and applies on a card in the conversation, and turn a plugin off or
+ * remove it on another card. Two pieces:
  *
- * - the mixin `pluginBuilder`, its tools over the drafts (`plugin-drafts.ts`), in two presets:
- *   `plan` for Plugin Builder, which reads drafts and installed plugins and puts a draft's card in
- *   the conversation (`offerPluginDraft`, a `data` item holding `{ draft, scope }` and nothing
- *   else), and `build` for Plugin Writer, which reads, starts, writes and deletes a draft's files in
- *   the task Plugin Builder filed for it;
- * - the `plugin-builder` worker flow both run on: the agent's turn with this mixin and no memory, so
+ * - the mixin `plugins`, its tools over the drafts (`plugin-drafts.ts`), in two presets:
+ *   `manage` for Plugin Manager, which reads drafts and installed plugins and puts a card in the
+ *   conversation: a draft's (`offerPluginDraft`, a `data` item holding `{ draft, scope }` and
+ *   nothing else) or a change's (`offerPluginChange`, `{ plugin, scope, change }`), and `build` for Plugin Builder, which reads, starts, writes and deletes a draft's files in
+ *   the task Plugin Manager filed for it;
+ * - the `plugins` worker flow both run on: the agent's turn with this mixin and no memory, so
  *   a builder turn neither records an episode nor recalls one (a worker file can add a mixin to the
  *   `agent` flow, never drop its memory).
  *
- * No tool stages, previews or applies: the card's *Show the change* is the operator's press on the
- * guarded admin action, which a model's turn can't reach. No shell, git or network tool; Plugin
- * Builder's task tools are the board's, for its writer alone (its `delegates:`).
+ * No tool stages, previews, applies, turns off or removes: each is the operator's press on a card,
+ * through the guarded admin action, which a model's turn can't reach. No shell, git or network tool;
+ * Plugin Manager's task tools are the board's, for Plugin Builder alone (its `delegates:`).
  *
  * Only the workers whose own file picks the mixin hold the tools (`holders`, read off the server's
  * session state, never the input), and only on a trusted folder: on an untrusted one, or a server
@@ -40,30 +41,30 @@ import {
   type PluginScope,
 } from "./plugin-drafts.ts";
 
-/** The mixin's name, as a worker file picks it: `mixins: { pluginBuilder: [plan] }`. */
-export const PLUGIN_BUILDER_MIXIN = "pluginBuilder";
-/** Plugin Writer's worker id: the built-in worker Plugin Builder files each build to, as a task. */
-export const PLUGIN_WRITER_WORKER = "teammates.plugin-writer";
+/** The mixin's name, as a worker file picks it: `mixins: { plugins: [manage] }`. */
+export const PLUGINS_MIXIN = "plugins";
+/** Plugin Builder's worker id: the built-in worker Plugin Manager files each build to, as a task. */
+export const PLUGIN_BUILDER_WORKER = "teammates.plugin-builder";
 /**
- * The mixin's presets, as a worker file picks one: `plan` for Plugin Builder (read, offer the
- * card), `build` for Plugin Writer (read, start, write and delete a draft's files).
+ * The mixin's presets, as a worker file picks one: `plan` for Plugin Manager (read, offer the
+ * card), `build` for Plugin Builder (read, start, write and delete a draft's files).
  */
-const PLUGIN_BUILDER_PRESETS = { plan: "plan", build: "build" } as const;
-/** The worker flow Plugin Builder and Plugin Writer run on, as their files name it: `flow: plugin-builder`. */
-export const PLUGIN_BUILDER_FLOW = "plugin-builder";
+const PLUGINS_PRESETS = { manage: "manage", build: "build" } as const;
+/** The worker flow Plugin Manager and Plugin Builder run on, as their files name it: `flow: plugins`. */
+export const PLUGINS_FLOW = "plugins";
 
 /** The folder the tools change: where `teammates` was started, whether it is trusted, and its plugin scopes. */
-export interface PluginBuilderFolder {
+export interface PluginsFolder {
   readonly workingRoot: string;
   readonly trusted: boolean;
   /** The scopes plugins install in: the user's `~/.flow-state/` and the folder's `.flow-state/`. */
   readonly scopes: readonly PluginScope[];
 }
 
-/** What {@link pluginBuilderMixin} is built over. */
-export interface PluginBuilderOptions {
+/** What {@link pluginsMixin} is built over. */
+export interface PluginsOptions {
   /** The folder; absent when the server runs from none, and every tool says so. */
-  readonly folder: PluginBuilderFolder | undefined;
+  readonly folder: PluginsFolder | undefined;
   /** The workers whose own file picks the mixin: the only ones that may call its tools. */
   readonly holders: readonly string[];
 }
@@ -84,19 +85,19 @@ const pluginSchema = z.string().min(1).max(64).describe("An installed plugin's n
 
 const capped = <T>(list: readonly T[]) => ({ list: list.slice(0, MAX_LISTED), more: Math.max(0, list.length - MAX_LISTED) });
 
-/** The drafts tools over `options.folder`, as the mixin `pluginBuilder`, for the workers in `options.holders`. */
-export function pluginBuilderMixin(options: PluginBuilderOptions) {
+/** The drafts tools over `options.folder`, as the mixin `plugins`, for the workers in `options.holders`. */
+export function pluginsMixin(options: PluginsOptions) {
   /** The folder, when this worker may change it. @throws Naming why not. */
-  const folderFor = (ctx: BlockContext): PluginBuilderFolder => {
+  const folderFor = (ctx: BlockContext): PluginsFolder => {
     // The worker the session runs, as the server wrote it, never the tool's input (BP-031).
     const worker = ctx.session.state?.[WORKER_ID_STATE_KEY];
-    if (typeof worker !== "string" || !options.holders.includes(worker)) throw new Error(`Only ${options.holders.join(" or ") || "Plugin Builder"} can write plugins; this worker can't.`);
+    if (typeof worker !== "string" || !options.holders.includes(worker)) throw new Error(`Only ${options.holders.join(" or ") || "Plugin Manager"} can write plugins; this worker can't.`);
     const folder = options.folder;
     if (folder === undefined) throw new Error("Teammates isn't running from a folder here, so there is nowhere to write a plugin. Start it with `teammates start`.");
-    if (!folder.trusted) throw new Error(`${folder.workingRoot} isn't a trusted folder, so Plugin Builder writes nothing here: a plugin runs with the operator's rights once applied. Trust it with \`teammates init --trust\`, then restart.`);
+    if (!folder.trusted) throw new Error(`${folder.workingRoot} isn't a trusted folder, so Plugin Manager writes nothing here: a plugin runs with the operator's rights once applied. Trust it with \`teammates init --trust\`, then restart.`);
     return folder;
   };
-  const tool = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, execute: (input: z.infer<I>, folder: PluginBuilderFolder, ctx: BlockContext) => Promise<z.infer<O>>) =>
+  const tool = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, execute: (input: z.infer<I>, folder: PluginsFolder, ctx: BlockContext) => Promise<z.infer<O>>) =>
     handler({ name, description, inputSchema, outputSchema, execute: async (input: z.infer<I>, ctx: BlockContext) => execute(input, folderFor(ctx), ctx) });
 
   const listDraftsTool = tool(
@@ -184,12 +185,12 @@ export function pluginBuilderMixin(options: PluginBuilderOptions) {
   const source = frameworkSourceTools();
   const reading = [listDraftsTool, readDraftTool, listInstalledTool, listInstalledFilesTool, readInstalledTool, source.glob, source.read, source.grep];
   return defineMixin({
-    name: PLUGIN_BUILDER_MIXIN,
+    name: PLUGINS_MIXIN,
     presets: {
-      // Plugin Builder: it reads, plans and offers the card; the build is a task for its writer.
-      [PLUGIN_BUILDER_PRESETS.plan]: { tools: [...reading, offerDraftTool] },
-      // Plugin Writer: it writes the draft in that task's session, and offers no card.
-      [PLUGIN_BUILDER_PRESETS.build]: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool] },
+      // Plugin Manager: it reads, plans and offers the cards; the build is a task for Plugin Builder.
+      [PLUGINS_PRESETS.manage]: { tools: [...reading, offerDraftTool] },
+      // Plugin Builder: it writes the draft in that task's session, and offers no card.
+      [PLUGINS_PRESETS.build]: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool] },
     },
   });
 }
@@ -224,8 +225,8 @@ function frameworkSourceTools() {
   );
 }
 
-/** What the `plugin-builder` worker flow is built with: the team's model, and the mixin. */
-export interface PluginBuilderFlowOptions {
+/** What the `plugins` worker flow is built with: the team's model, and the mixin. */
+export interface PluginsFlowOptions {
   readonly model: string;
   readonly mixin: MixinRef;
 }
@@ -233,11 +234,11 @@ export interface PluginBuilderFlowOptions {
 /** A worker's look, as on the `agent` flow: its file may set them, and the roster shows them with its model. */
 const LOOK = { icon: z.string().optional(), color: z.string().optional() };
 
-/** The `plugin-builder` worker flow: the agent's turn with only Plugin Builder's mixin, and no memory. */
-export function pluginBuilderFlow(options: PluginBuilderFlowOptions) {
+/** The `plugins` worker flow: the agent's turn with only Plugin Manager's mixin, and no memory. */
+export function pluginsFlow(options: PluginsFlowOptions) {
   return workerFlow(
     (installation) =>
-      defineAgentWorkerFlow({ installation, workerFlow: PLUGIN_BUILDER_FLOW, model: options.model, maxSteps: 100, settings: LOOK, uses: [options.mixin] }),
+      defineAgentWorkerFlow({ installation, workerFlow: PLUGINS_FLOW, model: options.model, maxSteps: 100, settings: LOOK, uses: [options.mixin] }),
     { showSettings: ["icon", "color", "model"] },
   );
 }

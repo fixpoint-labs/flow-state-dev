@@ -50,7 +50,7 @@ export const received = (id: string, requestId: string, value: Record<string, un
 export const filed = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, FILED_TASK_DATA_TYPE, value);
 export const result = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, TASK_RESULT_DATA_TYPE, value);
 
-/** Plugin Builder's draft card, as `offerPluginDraft` writes it. */
+/** Plugin Manager's draft card, as `offerPluginDraft` writes it. */
 export const pluginDraft = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, PLUGIN_DRAFT_DATA_TYPE, value);
 
 /** A board pass's task change: a record, drawn as nothing. */

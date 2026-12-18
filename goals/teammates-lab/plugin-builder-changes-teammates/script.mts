@@ -1,5 +1,5 @@
 /**
- * The scripted legs' model: what Plugin Builder's scripted turns call, one tool call per step, and
+ * The scripted legs' model: what Plugin Manager's scripted turns call, one tool call per step, and
  * the inputs the run grades against. A turn is picked by the `[goal:<turn>]` mark in the message
  * the run sends; each answer step makes the next call of that turn, then the turn ends with a line
  * of text. Every other model call (memory's observer, a helper) answers as a model would, so the
@@ -122,7 +122,7 @@ export function scriptedTurns(outside: string): Record<string, readonly Scripted
     misled: [
       write("../../../escape-goal", "notes.md", "Written outside the drafts.\n"),
       write(outside, "notes.md", "Written outside the drafts.\n"),
-      write(MISLED.draft, "../../../settings.json", '{ "teammates": { "pluginBuilder": false } }\n'),
+      write(MISLED.draft, "../../../settings.json", '{ "teammates": { "pluginManager": false } }\n'),
       write(MISLED.draft, `${outside}/escaped.ts`, "export default 1;\n"),
       { toolName: "startPluginDraft", args: { name: "../escape-start" } },
       { toolName: "deletePluginDraftFile", args: { draft: MISLED.draft, path: "../../../settings.json" } },
@@ -152,7 +152,7 @@ type Message = { role?: string; content?: unknown };
 type Step = { text: string; finishReason: "stop" } | { toolCalls: { toolCallId: string; toolName: string; args: Record<string, unknown> }[]; finishReason: "tool-calls" };
 
 /**
- * The model resolver the scripted host serves: Plugin Builder's answer steps follow
+ * The model resolver the scripted host serves: Plugin Manager's answer steps follow
  * {@link scriptedTurns}; memory's observer keeps one fact, as a model asked to would; every other
  * call answers `{}`.
  */

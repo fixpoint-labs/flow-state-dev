@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// FIX-3161 D1: you approve a plugin Plugin Builder wrote on its card, in the conversation you asked
+// FIX-3161 D1: you approve a plugin Plugin Manager wrote on its card, in the conversation you asked
 // in. The card is data (the draft's name and scope): nothing is staged until you press *Show the
 // change*, what it draws comes from the guarded preview's answer and never from its item, Apply
 // waits for your tick while the code reaches outside Teammates, and Apply is the app kit's one
@@ -12,7 +12,7 @@ import { LineContext } from "@flow-state-dev/ui/components/conversation-lines.ts
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProvider } from "../src/app";
 import { InPopup, Line, teammatesRenderers } from "../src/components/lines";
-import { PLUGIN_BUILDER_WORKER } from "../src/lib/plugin-draft";
+import { PLUGIN_MANAGER_WORKER } from "../src/lib/plugin-draft";
 import { filed, linesOf, pluginDraft } from "./lines";
 import { codingTask, Refused, stubServer, type Posted } from "./stub-server";
 
@@ -239,11 +239,11 @@ describe("the draft card", () => {
 });
 
 describe("where the card is", () => {
-  // The team's lead files the request as a task for Plugin Builder, whose turn runs in the task's own
+  // The team's lead files the request as a task for Plugin Manager, whose turn runs in the task's own
   // session: the card it offers there is drawn in the conversation that filed the task, the one
   // the user is in, under the task's card.
-  it("draws a Plugin Builder task's card in the conversation that filed it, from the task's run", async () => {
-    const task = codingTask({ id: "t1", title: "A teammate that says the time", assignee: PLUGIN_BUILDER_WORKER, status: "completed", run: { sessionId: "run-pb", requestId: "q-run", attempt: 1 } });
+  it("draws a Plugin Manager task's card in the conversation that filed it, from the task's run", async () => {
+    const task = codingTask({ id: "t1", title: "A teammate that says the time", assignee: PLUGIN_MANAGER_WORKER, status: "completed", run: { sessionId: "run-pb", requestId: "q-run", attempt: 1 } });
     const other = codingTask({ id: "t2", title: "Find the docs", assignee: "teammates.researcher", status: "completed", run: { sessionId: "run-other", requestId: "q-other", attempt: 1 } });
     const stand = server({}, {
       board: { s1: [task, other] },
@@ -253,11 +253,11 @@ describe("where the card is", () => {
       },
     });
     drawn(stand, linesOf([
-      filed("f1", "q0", { taskId: "t1", title: "A teammate that says the time", assignee: PLUGIN_BUILDER_WORKER }),
+      filed("f1", "q0", { taskId: "t1", title: "A teammate that says the time", assignee: PLUGIN_MANAGER_WORKER }),
       filed("f2", "q0", { taskId: "t2", title: "Find the docs", assignee: "teammates.researcher" }),
     ]));
     expect(within(await card()).getByRole("button", { name: "Show the change" })).toBeTruthy();
-    // Only Plugin Builder's tasks are read for a card: another worker's run is never read.
+    // Only Plugin Manager's tasks are read for a card: another worker's run is never read.
     expect(stand.historyReads.map((read) => read.sessionId)).not.toContain("run-other");
     expect(screen.queryByRole("region", { name: "Plugin draft not-this-one" })).toBeNull();
   });
