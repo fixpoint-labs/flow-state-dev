@@ -1004,6 +1004,8 @@ export function taskListEntriesFor(
     if (touched !== undefined) return view!.partial(listedTaskEntries(touched, board, true));
   }
   const listed = collection.list(filter);
+  // A view's tree is this board's rows only: it redraws on this board's changes, and the rows its task's
+  // sessions filed elsewhere are on boards it doesn't watch. The tool's `under` reads them all (`tasksUnder`).
   return listedTaskEntries(input.under === undefined ? listed : withinTree(listed, tasksUnderOnBoard(board, input.under)), board, true);
 }
 
