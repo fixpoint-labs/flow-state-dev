@@ -10,5 +10,11 @@
 /** The `data` item type the draft card is drawn for. */
 export const PLUGIN_DRAFT_DATA_TYPE = "teammates:plugin-draft";
 
+/**
+ * The `data` item type the change card is drawn for: what Plugin Manager's turn puts in the
+ * conversation to turn a plugin off or remove it, `{ plugin, scope, change }` and nothing else.
+ */
+export const PLUGIN_CHANGE_DATA_TYPE = "teammates:plugin-change";
+
 /** Plugin Manager's worker id on the built-in team. */
 export const PLUGIN_MANAGER_WORKER = "teammates.plugin-manager";

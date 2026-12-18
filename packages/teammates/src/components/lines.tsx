@@ -31,7 +31,7 @@ import {
 // The provider and not the app's index: the read model draws its lines with this registry.
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
-import { PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
+import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
@@ -41,6 +41,7 @@ import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, 
 import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { FoldTrigger, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
+import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
 import { TaskCard } from "./TaskCard";
 import { CompactReport } from "./TaskReview";
@@ -449,24 +450,33 @@ function TaskLine({ item }: { item: DataItem }) {
   const offers = !useContext(InPopup);
   const run = worker === PLUGIN_MANAGER_WORKER ? (task.run ?? null) : null;
   const feed = useSessionFeed(run?.sessionId ?? null, { client, itemTypes: DATA_ITEMS });
-  const drafts = (feed?.items ?? []).filter(
-    (kept): kept is DataItem => kept.type === "data" && (kept as DataItem).dataType === PLUGIN_DRAFT_DATA_TYPE && (kept.taskId === task.id || kept.requestId === run?.requestId),
+  const cards = (feed?.items ?? []).filter(
+    (kept): kept is DataItem =>
+      kept.type === "data" && PLUGIN_CARDS.includes((kept as DataItem).dataType) && (kept.taskId === task.id || kept.requestId === run?.requestId),
   );
   const card = <TaskCard task={task} nameOf={nameOf} avatar={avatarOf?.(worker)} coding={coderOf(worker) !== undefined} onOpen={openTask ?? (() => undefined)} />;
-  if (drafts.length === 0) return card;
+  if (cards.length === 0) return card;
   return (
     <div className="flex w-full flex-col gap-2">
       {card}
-      {drafts.map((draft) => (
-        <PluginDraftCard key={draft.id} item={draft} offers={offers} />
-      ))}
+      {cards.map((kept) =>
+        kept.dataType === PLUGIN_CHANGE_DATA_TYPE ? <PluginChangeCard key={kept.id} item={kept} offers={offers} /> : <PluginDraftCard key={kept.id} item={kept} offers={offers} />,
+      )}
     </div>
   );
 }
 
+/** The cards Plugin Manager's turn offers, drawn under the task that asked it as where it offered them. */
+const PLUGIN_CARDS: readonly string[] = [PLUGIN_DRAFT_DATA_TYPE, PLUGIN_CHANGE_DATA_TYPE];
+
 /** Plugin Manager's draft card where its turn offered it: offering nothing in a popup. */
 function DraftLine({ item }: { item: DataItem }) {
   return <PluginDraftCard item={item} offers={!useContext(InPopup)} />;
+}
+
+/** Plugin Manager's change card where its turn offered it: offering nothing in a popup. */
+function ChangeLine({ item }: { item: DataItem }) {
+  return <PluginChangeCard item={item} offers={!useContext(InPopup)} />;
 }
 
 /**
@@ -672,6 +682,7 @@ export const teammatesRenderers: RendererRegistry = {
     [RECEIVED_MESSAGE_DATA_TYPE]: ReportLine,
     [TASK_RESULT_DATA_TYPE]: ResultReportLine,
     [PLUGIN_DRAFT_DATA_TYPE]: DraftLine,
+    [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
   },
 };
 

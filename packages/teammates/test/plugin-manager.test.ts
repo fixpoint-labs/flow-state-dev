@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { enablePlugin, pluginDraftsDir } from "@flow-state-dev/app/host";
+import { enablePlugin, pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -31,7 +31,7 @@ import { resolveSettings } from "../server/kit.ts";
 import { PLUGIN_BUILDER_WORKER, type PluginsFolder } from "../server/plugin-manager.ts";
 import { PLUGIN_MANAGER_WORKER } from "../src/lib/plugin-draft.ts";
 import { deleteDraftFile, installedPlugins, readDraftFile, readInstalledFile, startDraft, writeDraftFile, type PluginScope } from "../server/plugin-drafts.ts";
-import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
+import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
 import { BOT_FACES, TEAMMATE_COLORS } from "../src/lib/looks.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -324,15 +324,15 @@ describe("Plugin Manager on the team", () => {
 
   // Every worker on the agent's turn carries the conversation's own tools (messages, its task list,
   // standing rules, a question to the user); beyond those, the builder holds its drafts tools alone.
-  // Plugin Manager plans and offers the card but writes no file, so it can't build in its own turn;
-  // Plugin Builder writes but offers no card. Both read drafts, installed plugins and Teammates' code.
+  // Plugin Manager plans and offers the cards but writes no file, so it can't build in its own turn;
+  // Plugin Builder writes but offers no card, so a build can't offer to turn a plugin off or remove it. Both read drafts, installed plugins and Teammates' code.
   it("offers Plugin Manager the manage tools and Plugin Builder the build tools, and neither a project, shell, web, routine, consult or hiring tool", async () => {
     const host = await openHost({});
     await host.say(PLUGIN_MANAGER_WORKER, "hi");
     await host.say(PLUGIN_BUILDER_WORKER, "hi");
     const reading = ["globTeammatesSource", "grepTeammatesSource", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "readInstalledPluginFile", "readPluginDraftFile", "readTeammatesSource"];
     const everyWorkers = ["askSession", "askUser", "createTask", "getTask", "listDelegates", "listTasks", "loadSkill", "rules_add", "rules_change", "rules_read", "rules_remove", "tell", "updateTask"];
-    expect(host.offered[PLUGIN_MANAGER_WORKER]).toEqual([...reading, "offerPluginDraft", ...everyWorkers].sort());
+    expect(host.offered[PLUGIN_MANAGER_WORKER]).toEqual([...reading, "offerPluginChange", "offerPluginDraft", ...everyWorkers].sort());
     expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...reading, "deletePluginDraftFile", "startPluginDraft", "writePluginDraftFile", ...everyWorkers].sort());
     // The control: researcher, on the `agent` flow, is offered the web and project tools the builder isn't.
     await host.say("teammates.researcher", "hi");
@@ -407,6 +407,29 @@ describe("a builder turn", () => {
     for (let i = 0; i < 400 && !existsSync(join(s.drafts, "time-teller", "README.md")); i += 1) await new Promise((r) => setTimeout(r, 25));
     expect(readFileSync(join(s.drafts, "time-teller", "README.md"), "utf8")).toContain("date");
     expect(new Set((await host.builderRequests()).map((r) => r.sessionId)), "no new session: the follow-up re-entered the build's").toEqual(before);
+  });
+
+  // b:off: turning a plugin off or removing it is the operator's Approve on a card. Plugin Manager's
+  // turn leaves the plugin enabled and its files in place, and puts only the change's names in the
+  // conversation; a plugin that isn't installed gets no card.
+  it("offers a card to turn a plugin off, changing nothing itself, and none for a plugin that isn't installed", async () => {
+    const s = scratch();
+    await installed(s, "weather", "git https://example.test/weather");
+    const host = await openHost({
+      folder: { workingRoot: s.repo, trusted: true, scopes: s.scopes },
+      calls: {
+        [PLUGIN_MANAGER_WORKER]: [
+          { toolName: "offerPluginChange", args: { plugin: "weather", scope: "folder", change: "off" } },
+          { toolName: "offerPluginChange", args: { plugin: "missing", scope: "folder", change: "remove" } },
+        ],
+      },
+    });
+    const { requestId } = await host.say(PLUGIN_MANAGER_WORKER, "Turn off the weather plugin.");
+    const cards = (await host.items(requestId)).filter((item) => item.type === "data" && (item as { dataType?: string }).dataType === PLUGIN_CHANGE_DATA_TYPE);
+    expect(cards.map((card) => (card as { value?: unknown }).value)).toEqual([{ plugin: "weather", scope: "folder", change: "off" }]);
+    expect(host.results.join("\n")).toContain("missing isn't installed in this folder");
+    expect(Object.keys(await readEnables(join(s.repo, ".flow-state")))).toContain("weather");
+    expect(existsSync(join(s.repo, ".flow-state", "plugins", "weather", "plugin.json"))).toBe(true);
   });
 
   it("writes nothing on a folder nobody trusted, and says why", async () => {

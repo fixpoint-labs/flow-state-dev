@@ -27,7 +27,7 @@ import { readFolderSource, WorkspaceRefusedError } from "@flow-state-dev/workspa
 import { dirname } from "node:path";
 import { packageRoot } from "./package-root.ts";
 import { z } from "zod";
-import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
+import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
 import {
   deleteDraftFile,
   installedPluginFiles,
@@ -46,8 +46,8 @@ export const PLUGINS_MIXIN = "plugins";
 /** Plugin Builder's worker id: the built-in worker Plugin Manager files each build to, as a task. */
 export const PLUGIN_BUILDER_WORKER = "teammates.plugin-builder";
 /**
- * The mixin's presets, as a worker file picks one: `plan` for Plugin Manager (read, offer the
- * card), `build` for Plugin Builder (read, start, write and delete a draft's files).
+ * The mixin's presets, as a worker file picks one: `manage` for Plugin Manager (read, offer the
+ * cards), `build` for Plugin Builder (read, start, write and delete a draft's files).
  */
 const PLUGINS_PRESETS = { manage: "manage", build: "build" } as const;
 /** The worker flow Plugin Manager and Plugin Builder run on, as their files name it: `flow: plugins`. */
@@ -182,13 +182,28 @@ export function pluginsMixin(options: PluginsOptions) {
     },
   );
 
+  const offerChangeTool = tool(
+    "offerPluginChange",
+    "Put a card in this conversation that turns an installed plugin off (its files stay) or removes it (its files go). Nothing changes until the operator presses Approve on it, which also restarts Teammates. It changes nothing itself.",
+    z.object({ plugin: pluginSchema, scope: scopeSchema, change: z.enum(["off", "remove"]).describe('"off" to turn it off and keep its files, "remove" to delete it.') }),
+    z.object({ plugin: z.string(), scope: z.string(), change: z.string(), offered: z.literal(true) }),
+    async ({ plugin, scope, change }, folder, ctx) => {
+      if (!(await installedPlugins(folder.scopes)).some((installed) => installed.name === plugin && installed.scope === scope)) {
+        throw new Error(`${plugin} isn't installed ${scope === "user" ? "for you" : "in this folder"}: listInstalledPlugins says what is.`);
+      }
+      // Data only: the card's Approve is the operator's press on the guarded admin action.
+      ctx.emit?.data(PLUGIN_CHANGE_DATA_TYPE, { plugin, scope, change }, { key: `plugin-change:${scope}:${plugin}`, itemVisibility: { client: true, history: false } });
+      return { plugin, scope, change, offered: true as const };
+    },
+  );
+
   const source = frameworkSourceTools();
   const reading = [listDraftsTool, readDraftTool, listInstalledTool, listInstalledFilesTool, readInstalledTool, source.glob, source.read, source.grep];
   return defineMixin({
     name: PLUGINS_MIXIN,
     presets: {
       // Plugin Manager: it reads, plans and offers the cards; the build is a task for Plugin Builder.
-      [PLUGINS_PRESETS.manage]: { tools: [...reading, offerDraftTool] },
+      [PLUGINS_PRESETS.manage]: { tools: [...reading, offerDraftTool, offerChangeTool] },
       // Plugin Builder: it writes the draft in that task's session, and offers no card.
       [PLUGINS_PRESETS.build]: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool] },
     },
