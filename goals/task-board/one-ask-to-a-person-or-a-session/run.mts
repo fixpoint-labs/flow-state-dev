@@ -58,7 +58,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     { module: "packages/workforce/src/conversation-board/user-waits.ts", from: String.raw`return \(await ask\.offered\(ctx\)\) \? \[ask\.tool\] : \[\];`, to: "return [];" },
     {
       module: "packages/orchestration/src/skills/task-tools-mixin.ts",
-      from: String.raw`\.\.\.\(input\.askUser !== (?:undefined|void 0) \? \{ questions: ownQuestionsOf\(input\.askUser, (?:undefined|void 0)\) \} : \{\}\),`,
+      from: String.raw`\.\.\.\(input\.askUser !== (?:undefined|void 0) \? \{ askUser: ownQuestionsOf\(input\.askUser, (?:undefined|void 0)\) \} : \{\}\),`,
       to: "...({}),",
     },
   ],
