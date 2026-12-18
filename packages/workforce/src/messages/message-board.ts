@@ -43,7 +43,7 @@ const messageBoardStateSchema = z.object({
   window: z.array(z.string().min(1)).default([])
 });
 
-export type MessageBoardState = z.infer<typeof messageBoardStateSchema>;
+type MessageBoardState = z.infer<typeof messageBoardStateSchema>;
 
 /** The boards, at `workforce/message-boards/*` in the user's scope: a board runs across whatever flows its workers run on. Server-only. */
 export const messageBoardsCollection = defineResourceCollection({
@@ -55,7 +55,7 @@ export const messageBoardsCollection = defineResourceCollection({
 });
 
 /** The boards, as the running block declared them. */
-export function messageBoardsOf(ctx: BlockContext): ResourceCollectionRef<MessageBoardState> {
+function messageBoardsOf(ctx: BlockContext): ResourceCollectionRef<MessageBoardState> {
   return collectionAt<MessageBoardState>(
     ctx,
     MESSAGE_BOARDS_RESOURCE,
@@ -102,6 +102,25 @@ export async function postToBoard(ctx: BlockContext, boardId: string, messageId:
   const ref = await messageBoardsOf(ctx).getOptional(boardId);
   if (ref === undefined) return;
   await ref.updateState((board) => (board.window.includes(messageId) ? board : { ...board, window: [...board.window, messageId].slice(-window) }));
+}
+
+/**
+ * Whether session `sessionId` has posted on board `boardId` since `since`: a
+ * message in the board's window that it sent, written at or after that time.
+ *
+ * @param log The message log, as the running block declared it.
+ */
+export async function postedOnBoardSince(
+  ctx: BlockContext,
+  log: ResourceCollectionRef<WorkerMessageResourceState>,
+  boardId: string,
+  sessionId: string,
+  since: number
+): Promise<boolean> {
+  const board = (await messageBoardsOf(ctx).getOptional(boardId))?.state;
+  if (board === undefined) return false;
+  const messages = await Promise.all(board.window.map(async (id) => (await log.getOptional(id))?.state));
+  return messages.some((message) => message?.fromSession === sessionId && message.at >= since);
 }
 
 /**

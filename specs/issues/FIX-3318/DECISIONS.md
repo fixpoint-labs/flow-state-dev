@@ -128,8 +128,13 @@ What the build found that the spec didn't say, recorded so none of it is off-spe
   turn's worker to the heard message's sender, `inReplyTo` the heard message, landed where it is
   written (`delivered`) and costing no budget; its id is the heard message's with `_answer`, so a
   reply step run again writes it once. Waking the sender with it would turn every exchange into a
-  ping-pong to the budget. A turn that also tells its answer puts both on the board, and the goal's
-  transcripts show it (a `tell` and a near-identical final text): D1's mind-change test reads those.
+  ping-pong to the budget. **One turn, one message on the board:** a turn that already posted on the
+  board with `tell` (a message from its session, on that board, since the heard one) leaves its final
+  text off it. The first build put both there, and the goal's transcripts showed a `tell` and a
+  near-identical final text side by side.
+- **A delivered board message is always on the window.** The send appends it after its log entry; a
+  send that ended between the two, or whose append threw, left it off for good, since a resend never
+  appends. The turn that hears it appends it too (idempotently) before it runs.
 - **A turn on the board is told its reply goes on the board.** The received message's prompt said
   the sender "can't see what you write here", which is false on a board; `MessageReceived` gains
   `board`, read off the recipient's session, and the prompt says the reply goes on the board and
@@ -141,9 +146,10 @@ What the build found that the spec didn't say, recorded so none of it is off-spe
   `filingSessionId` is: only a message opens a worker's session on a board.
 - **Tests that drove a delegation through a message** (the hop count through a task a woken worker
   files) now message the worker's long session by `{ session }`: a woken turn on a board files nothing.
-- **Shift Manager's `workers-message-each-other` encodes the old landing.** Its legs that grade a
-  by-name message or its answer landing in a conversation or a task's session FAIL until rewritten to
-  read the board session; its goal says so. It drives a browser and wasn't run on this change.
+- **Shift Manager's `workers-message-each-other` encoded the old landing.** Legs 1b and 2 are
+  rewritten to grade the board landing, and its `answer-to-conversation` control re-anchored to the
+  board's answer path. Leg 1 still reads the coordinator's answer in Researcher's conversation with the
+  person, which a board never reaches, and FAILs until it is rewritten too.
 - **The goal check.** Teammates has one working folder, so the two facts are two committed notes in
   it, not one per worker. The control the spec named as today's `main` is a scratch patch,
   `GOAL_CONTROL=long-session`, that restores the long-session landing in this checkout: unlike

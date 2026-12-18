@@ -18,7 +18,7 @@ export const DEFAULT_MESSAGES_PER_TURN = 3;
 
 // FIX-3318 D2.
 /** How many of a message board's latest messages a turn on it reads, when the app sets none. */
-export const DEFAULT_MESSAGE_BOARD_WINDOW = 20;
+const DEFAULT_MESSAGE_BOARD_WINDOW = 20;
 
 /** What `hireWorkforce`'s `messages` takes. */
 export interface MessageLimits {

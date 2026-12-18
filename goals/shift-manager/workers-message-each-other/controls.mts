@@ -98,15 +98,17 @@ export const CONTROLS: Record<ControlName, Control> = {
   "answer-to-conversation": {
     name: "answer-to-conversation",
     legs: ["1b", "2"],
-    assertion: "2:lands-in-task-session",
+    assertion: "2:lands-on-board",
     patches: [
       {
+        // An answer to a message on a board goes where its original was sent from, as before boards: the
+        // next statement, the board session's address, is skipped.
         module: SEND,
-        from: String.raw`destination = \{ sessionId: answered\.fromSession, flow: answered\.fromFlow \};`,
-        to: "destination = await conversationAddress(ctx, installation, input.to, recipient.flow, state);",
+        from: String.raw`messageBoardId = answered\.messageBoardId;`,
+        to: "messageBoardId = answered.messageBoardId; destination = { sessionId: answered.fromSession, flow: answered.fromFlow }; if (false)",
       },
     ],
-    does: "an answer lands in the recipient's own conversation, not the session its original was sent from",
+    does: "an answer to a message on a board lands in the session its original was sent from, not the asker's session on the board",
   },
   "no-turn-back": {
     name: "no-turn-back",
