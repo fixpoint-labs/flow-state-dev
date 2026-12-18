@@ -141,6 +141,9 @@ What the build found that the spec didn't say, recorded so none of it is off-spe
   `filingSessionId` is: only a message opens a worker's session on a board.
 - **Tests that drove a delegation through a message** (the hop count through a task a woken worker
   files) now message the worker's long session by `{ session }`: a woken turn on a board files nothing.
+- **Shift Manager's `workers-message-each-other` encodes the old landing.** Its legs that grade a
+  by-name message or its answer landing in a conversation or a task's session FAIL until rewritten to
+  read the board session; its goal says so. It drives a browser and wasn't run on this change.
 - **The goal check.** Teammates has one working folder, so the two facts are two committed notes in
   it, not one per worker. The control the spec named as today's `main` is a scratch patch,
   `GOAL_CONTROL=long-session`, that restores the long-session landing in this checkout: unlike
