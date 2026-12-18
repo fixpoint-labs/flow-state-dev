@@ -65,7 +65,7 @@ export function holdOfSuspension<TDetail>(s: InboxSuspension<TDetail>): InboxHol
 
 /**
  * A task's open holds for the user (`actor: "user"`), by the one predicate the
- * board reads (`openHolds`): its questions and confirms, answered through the
+ * board reads (`openHolds`): its questions and approvals, answered through the
  * board, and its run's stop for a person, answered through the engine in the
  * session its run link names.
  */

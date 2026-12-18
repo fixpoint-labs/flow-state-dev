@@ -42,8 +42,8 @@ The result reaches you when the task ends: use it then, and say what changed.
 made). It wants no reply and nothing waits on it, so never use it to get work done.
 
 **An ask is for the user, and only for what is theirs.** When you need their answer to go on (a
-preference, a decision, a fact only they hold), ask it with `suspendForUser` for their input, so it
-waits in their Inbox, and file no task for it. Never ask the user for a teammate's work.
+preference, a decision, a fact only they hold), ask it with `askUser`, every question in one call, so
+it waits in their Inbox, and file no task for it. Never ask the user for a teammate's work.
 
 **A code change is a coding task.** For a code change, start a coding task: `createTask` with a title and a
 goal that says the whole change, word for word, and nothing in `input`. Coding tasks run in the

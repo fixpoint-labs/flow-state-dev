@@ -1,6 +1,6 @@
 /**
  * A finished task takes a follow-up (`createTask`'s `followUpOf`, FIX-1817
- * S4), and a task turn's own question tool (`holdTaskForUser`, FIX-2131) acts only
+ * S4), and a task turn's own question tool (`askUser`, FIX-2131, FIX-3300) acts only
  * on the row its turn holds. How the question holds the task is pinned where
  * the gate runs for real (`task-board/settles-when-its-work-is-over.test.ts`).
  *
@@ -12,7 +12,7 @@ import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
 import {
   buildTaskTools,
-  createHoldTaskForUser,
+  createUserQuestionTool,
   taskToolsForTurn,
 } from "../../src/skills/task-tools-mixin";
 import { ticketForClaim, type Task, type TaskCollectionRef } from "../../src/tasks";
@@ -306,22 +306,23 @@ describe("createTask's followUpOf (S4)", () => {
   });
 });
 
-describe("holdTaskForUser off a task turn (FIX-2131)", () => {
-  const ask = createHoldTaskForUser({ resolve: (ctx) => ownStateResolver(ctx) });
+describe("askUser off a task turn (FIX-2131, FIX-3300)", () => {
+  const ask = createUserQuestionTool({ resolve: (ctx) => ownStateResolver(ctx) });
+  const question = { questions: [{ kind: "question", prompt: "Which?" }] };
 
-  it("is not offered, and reaches nothing, on a person's turn in the task session (another request)", async () => {
+  it("is not offered, and reaches nothing, on a person's turn in the task session (another request) on a host that can't stop", async () => {
     const b = await board([row("t", { assignee: "w" })]);
     await claimAsGate(b.ref, "t", b.ctx);
     const person = turnCtx(b.ctx, "r-person");
     expect(await ask.offered(person as never)).toBe(false);
     // A task id on input is not an input the tool reads.
-    const out = (await runForTest(ask.tool, { question: "Which?", taskId: "t" } as never, person as never)) as any;
-    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^not_a_task_turn/) });
+    const out = (await runForTest(ask.tool, { ...question, taskId: "t" } as never, person as never)) as any;
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^nowhere_to_wait/) });
     expect(b.get("t")!.status).toBe("in_progress");
     expect(b.get("t")!.holds ?? []).toEqual([]);
   });
 
-  it("is not offered outside a task session at all", async () => {
+  it("is not offered outside a task session at all, on a host that can't stop", async () => {
     const b = await board([row("t", { assignee: "w" })]);
     expect(await ask.offered(b.ctx as never)).toBe(false);
   });
@@ -331,4 +332,21 @@ describe("holdTaskForUser off a task turn (FIX-2131)", () => {
     const turn = await claimAsGate(b.ref, "t", b.ctx);
     expect(await ask.offered(turn as never)).toBe(true);
   });
+
+  // FIX-3300 D2: with no task there is nothing a No could cancel.
+  it("refuses onReject with no task by name, asking nothing", async () => {
+    const b = await board([]);
+    const stopping = { ...(b.ctx as object), suspend: async () => { throw new Error("must not stop"); } };
+    const out = (await runForTest(ask.tool, { questions: [{ kind: "approval", prompt: "Ship?", onReject: "continue" }] } as never, stopping as never)) as any;
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^on_reject_needs_a_task:/) });
+  });
+
+  it("refuses a review by name on a host that can't stop, even on a task turn, writing nothing", async () => {
+    const b = await board([row("t", { assignee: "w" })]);
+    const turn = await claimAsGate(b.ref, "t", b.ctx);
+    const out = (await runForTest(ask.tool, { questions: [{ kind: "review", prompt: "Read it?", data: { draft: "v1" } }] } as never, turn as never)) as any;
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^review_needs_a_stop:/) });
+    expect(b.get("t")!.holds ?? []).toEqual([]);
+  });
+
 });

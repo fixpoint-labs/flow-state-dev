@@ -171,7 +171,7 @@ describe("a run's state", () => {
     expect(toolStepState("done", "grepProjectSource", { kind: "grep", matches: [], cut: null })).toBe("completed");
     // Running and waiting are the call's status; no result is read yet.
     expect(toolStepState("running", "createTask", { ok: false, error: "x" })).toBe("running");
-    expect(toolStepState("waiting", "suspendForUser")).toBe("waiting");
+    expect(toolStepState("waiting", "askUser")).toBe("waiting");
   });
 
   it("is failed over waiting over running over done", () => {

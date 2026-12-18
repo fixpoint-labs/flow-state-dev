@@ -515,7 +515,7 @@ async function reconciled(run: Run, leg: string): Promise<void> {
 
 /** a, b, c: filed on two questions, answered one at a time; the dependent after. */
 async function legsABC(run: Run): Promise<void> {
-  const t1 = await file(run, word("t1 Write the adoption script"), { questions: [CSV, COLUMN] });
+  const t1 = await file(run, word("t1 Write the adoption script"), { askUser: [{ kind: "question", prompt: CSV }, { kind: "question", prompt: COLUMN }] });
   const t2 = await file(run, word("t2 Publish the adoption numbers"), { deps: [t1] });
   await touch(run);
   const filed = await run.h.byId(t1);
@@ -642,7 +642,7 @@ async function legD(run: Run, leg: "d" | "dnowake"): Promise<void> {
 /** e: the rules of an answer, a cancel, no deadline, the caller, a task run's stop, a confirm, one wait per turn, a line. */
 async function legE(run: Run): Promise<void> {
   // Retries and competing answers.
-  const t7 = await file(run, word("t7 Count the rows"), { questions: [CSV, COLUMN] });
+  const t7 = await file(run, word("t7 Count the rows"), { askUser: [{ kind: "question", prompt: CSV }, { kind: "question", prompt: COLUMN }] });
   const [q7] = openIds(await run.h.byId(t7));
   const a1 = await answer(run, t7, q7!, { text: "the March one" });
   const again = await answerDirect(run, t7, q7!, "the March one");
@@ -661,7 +661,7 @@ async function legE(run: Run): Promise<void> {
     run.failures.push(`e:caller-scoped — an answer from another user, tenant or org was written: ${show((await run.h.byId(t7))?.steers)}`);
   }
   // A cancel closes t3's item; a later answer is refused as finished.
-  const t3 = await file(run, word("t3 Draft the memo"), { questions: [CSV] });
+  const t3 = await file(run, word("t3 Draft the memo"), { askUser: [{ kind: "question", prompt: CSV }] });
   const [q3] = openIds(await run.h.byId(t3));
   await run.h.http.act("desk", run.conversation, "updateTask_tasks", { id: t3, status: "cancelled" });
   run.closed.push(q3!);
@@ -670,7 +670,7 @@ async function legE(run: Run): Promise<void> {
     run.failures.push(`e:cancel-closes — wanted t3's item gone and a later answer refused as finished; got ${show(late.output)}`);
   }
   // No deadline set: open well past a short one, after a touch.
-  const t6 = await file(run, word("t6 Wait for the user"), { questions: [COLUMN] });
+  const t6 = await file(run, word("t6 Wait for the user"), { askUser: [{ kind: "question", prompt: COLUMN }] });
   await sleep(DUE_MS + 1_500);
   await touch(run);
   const t6Row = await run.h.byId(t6);
@@ -695,9 +695,9 @@ async function legE(run: Run): Promise<void> {
     run.failures.push(`e:t9-resume-closes — wanted the resume to close t9's hold and t9 to complete; it is ${show({ status: (await run.h.byId(t9))?.status, holds: (await run.h.byId(t9))?.holds })}`);
   }
   // t10: a confirm, filed: one item with a yes and a no; the yes starts it.
-  const t10 = await file(run, word("t10 Run the migration"), { questions: [{ kind: "confirm", prompt: "Run it against production?" }] });
+  const t10 = await file(run, word("t10 Run the migration"), { askUser: [{ kind: "approval", prompt: "Run it against production?" }] });
   const t10Item = await itemOf(run, t10);
-  if (t10Item?.holds[0]?.ask.kind !== "confirm" || proofsOf(t10, "turn").length !== 0) run.failures.push(`e:t10-confirm — wanted one confirm item, unstarted; it shows ${show(t10Item?.holds)}`);
+  if (t10Item?.holds[0]?.ask.kind !== "approval" || proofsOf(t10, "turn").length !== 0) run.failures.push(`e:t10-confirm — wanted one confirm item, unstarted; it shows ${show(t10Item?.holds)}`);
   const yes = t10Item === undefined ? "no item" : await answer(run, t10, t10Item.holds[0]!.id, { done: true });
   if (t10Item !== undefined) run.closed.push(t10Item.holds[0]!.id);
   await run.h.until(async () => (await run.h.byId(t10))?.status === "completed", 15_000);
@@ -705,7 +705,7 @@ async function legE(run: Run): Promise<void> {
     run.failures.push(`e:t10-yes-starts — wanted the yes to start t10 once with it in its brief; ${yes}, ${proofsOf(t10, "turn").length} turns`);
   }
   // t12: a confirm's No, the default (owner, 2026-10-25): the task is cancelled, never started, its item gone.
-  const t12 = await file(run, word("t12 Drop the old table"), { questions: [{ kind: "confirm", prompt: "Drop it now?" }] });
+  const t12 = await file(run, word("t12 Drop the old table"), { askUser: [{ kind: "approval", prompt: "Drop it now?" }] });
   const t12Item = await itemOf(run, t12);
   const no = t12Item === undefined ? "no item" : await answer(run, t12, t12Item.holds[0]!.id, { done: false, note: "keep it a week" });
   if (t12Item !== undefined) run.closed.push(t12Item.holds[0]!.id);
@@ -746,7 +746,7 @@ async function legE(run: Run): Promise<void> {
 
 /** edue: a deadline the host set (t5): past due and a touch later, it closes "no answer came", and t5 starts. */
 async function legEDue(run: Run): Promise<void> {
-  const t5 = await file(run, word("t5 Go on without an answer"), { questions: [COLUMN] });
+  const t5 = await file(run, word("t5 Go on without an answer"), { askUser: [{ kind: "question", prompt: COLUMN }] });
   const due = openHolds((await run.h.byId(t5))!)[0]?.due;
   const openedAt = openHolds((await run.h.byId(t5))!)[0]?.openedAt ?? 0;
   if (due !== openedAt + DUE_MS) run.failures.push(`edue:due — wanted t5's question due ${DUE_MS} ms after it opened; it is due ${due}, opened ${openedAt}`);
@@ -764,7 +764,7 @@ async function legEDue(run: Run): Promise<void> {
 
 /** f: the host's setting for a person's stop: a held question reads it (FIX-2129 leg f's held-question half). */
 async function legF(run: Run): Promise<void> {
-  const tf = await file(run, word("tf The host's setting"), { questions: [COLUMN] });
+  const tf = await file(run, word("tf The host's setting"), { askUser: [{ kind: "question", prompt: COLUMN }] });
   const hold = openHolds((await run.h.byId(tf))!)[0];
   if (hold?.due === undefined || hold.due - hold.openedAt !== HOST_DEADLINE_MS) {
     run.failures.push(`f:host-setting — wanted the question due ${HOST_DEADLINE_MS} ms after it opened; it is ${show(hold)}`);

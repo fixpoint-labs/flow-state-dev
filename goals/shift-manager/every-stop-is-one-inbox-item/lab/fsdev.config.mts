@@ -6,7 +6,7 @@
  * - `desk.front`, the built-in `agent` worker Alice talks to, on the real model. Its model files
  *   a task held on a question before it starts (`createTask`'s `questions`).
  * - `desk.asker`, an `agent` worker on the real model, which asks a question midway
- *   (`holdTaskForUser`) before it answers.
+ *   (`askUser`) before it answers.
  * - `desk.doer`, on this Lab's `doer` worker flow: a block that stops for an approval, a review
  *   or an input (`ctx.suspendForUser`) and reads the answer next. Marks in its task's goal pick the
  *   stop: `[approval]`, `[review]`, `[input]`, and `[deadline:MS]` sets the call's deadline.

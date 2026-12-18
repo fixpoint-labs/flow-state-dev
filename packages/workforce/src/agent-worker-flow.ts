@@ -1114,7 +1114,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     ...(options.uses ?? []),
     standingRulesMixin,
     ...(workerMixinCatalog.size > 0 ? [workerMixins] : []),
-    ...(board !== undefined ? [board.tools, board.questions, board.progress, board.steers, board.delegateTools, board.messages] : [])
+    ...(board !== undefined ? [board.tools, board.askUser, board.progress, board.steers, board.delegateTools, board.messages] : [])
   ];
 
   /**

@@ -32,7 +32,7 @@ import {
 } from "../../src/task-board";
 import { createTaskGate } from "../../src/task-board/task-entry";
 import { runningTaskOf, takeRunningSteers, type ShownSteer } from "../../src/skills/steer-context";
-import { createHoldTaskForUser, createSuspendForUserTool } from "../../src/skills/task-tools-mixin";
+import { createUserQuestionTool } from "../../src/skills/task-tools-mixin";
 import { runForTest } from "@flow-state-dev/testing";
 import {
   filedWorkKeepsOpen,
@@ -300,16 +300,17 @@ async function harness(
       stores,
       runtimeConfig,
     });
-  const resume = async (requestId: string, data: unknown) => {
+  const resume = async (requestId: string, data: unknown, action: "submit" | "approve" | "reject" = "submit") => {
     const [suspension] = await provider.listSuspended({ status: "pending" });
-    await provider.suspend({ ...suspension!, status: "submitted", resolvedAt: Date.now(), resumeData: data } as never);
+    const status = action === "approve" ? "approved" : action === "reject" ? "rejected" : "submitted";
+    await provider.suspend({ ...suspension!, status, resolvedAt: Date.now(), resumeData: data } as never);
     const registry = createFlowRegistry();
     registry.register(flow as never);
     const { finished } = await continueRequest({
       requestId,
       stores,
       flowRegistry: registry,
-      resumeContext: { suspensionId: suspension!.suspensionId, action: "submit", data },
+      resumeContext: { suspensionId: suspension!.suspensionId, action, data },
       runtimeConfig,
     });
     return finished;
@@ -943,33 +944,39 @@ describe("a task's background error fails its attempt", () => {
 });
 
 /**
- * The model's two ways to wait on a person from a task turn (FIX-2131):
- * `holdTaskForUser` holds the task, `suspendForUser` suspends its run for an
- * approval or a review, and a turn opens one of them, never both. The tools
- * run inside the gate's real request, so their claim is the gate's.
+ * A task turn's model asks the user one way, `askUser` (FIX-2131, FIX-3300): its questions hold the
+ * task; an approval stops the turn in place on this durable host, its No applying `onReject`; a
+ * review always stops. A turn asks once: a second call in the same turn is refused. The tool runs
+ * inside the gate's real request, so its claim is the gate's.
  */
-describe("a task turn's model waits on a person one way per turn (FIX-2131)", () => {
-  const tools = (ledger: TaskCollectionRef) => ({
-    question: createHoldTaskForUser({ resolve: async () => ledger }).tool,
-    wait: createSuspendForUserTool({ resolve: async () => ledger }).tool,
-  });
+describe("a task turn's model asks the user once per turn, with askUser (FIX-2131, FIX-3300)", () => {
+  const askUser = (ledger: TaskCollectionRef) => createUserQuestionTool({ resolve: async () => ledger }).tool;
+  const question = (prompt: string) => ({ questions: [{ kind: "question" as const, prompt }] });
+  const review = { questions: [{ kind: "review" as const, prompt: "Does this draft read right?", data: { draft: "v1" } }] };
 
-  it("holdTaskForUser holds the task on the question: the turn ends unsettled, and the answer owes one more turn on the same attempt", async () => {
+  it("questions hold the task: the turn ends unsettled, and the answers owe one more turn on the same attempt", async () => {
     const h = await harness();
     const said: unknown[] = [];
     h.setBehaviour(async (ctx, ledger) => {
-      said.push(await runForTest(tools(ledger).question, { question: "Which region?" }, ctx));
+      said.push(await runForTest(askUser(ledger), { questions: [{ kind: "question", prompt: "Which region?" }, { kind: "question", prompt: "Which tier?" }] }, ctx));
       return "what I have so far";
     });
     await h.run();
-    expect(said).toEqual([{ ok: true, taskId: "t1", questionId: expect.any(String) }]);
+    expect(said).toEqual([{ ok: true, taskId: "t1", held: true, questionIds: [expect.any(String), expect.any(String)] }]);
     const held = (await h.row())!;
     expect(held).toMatchObject({ status: "in_progress", attempts: 1 });
     expect(held.leaseUntil).toBeUndefined();
-    expect(openHolds(held).map((hold) => hold.ask)).toEqual([{ kind: "question", prompt: "Which region?" }]);
+    expect(openHolds(held).map((hold) => hold.ask)).toEqual([
+      { kind: "question", prompt: "Which region?" },
+      { kind: "question", prompt: "Which tier?" },
+    ]);
     expect(h.events.filter((e) => e.kind === "completed")).toHaveLength(0);
 
-    await (await h.ledger()).answer!("t1", { questionId: openHolds(held)[0]!.id, message: "EU", from: "user", by: "u1" });
+    // One answer leaves the task waiting on the other; the second owes the turn.
+    const [region, tier] = openHolds(held);
+    await (await h.ledger()).answer!("t1", { questionId: region!.id, message: "EU", from: "user", by: "u1" });
+    expect(await h.reclaim()).toBeNull();
+    await (await h.ledger()).answer!("t1", { questionId: tier!.id, message: "Pro", from: "user", by: "u1" });
     h.setBehaviour(async () => "the EU answer");
     const turn = (await h.reclaim())!;
     expect(turn).toMatchObject({ attempts: 1 });
@@ -977,56 +984,36 @@ describe("a task turn's model waits on a person one way per turn (FIX-2131)", ()
     expect(await h.row()).toMatchObject({ status: "completed", attempts: 1, output: "the EU answer" });
   });
 
-  it("suspendForUser refuses input on a task turn, naming holdTaskForUser, and writes nothing", async () => {
+  it("two calls in one step: the question, first, holds; the review is refused as a second wait, and the row has one source of holds", async () => {
     const h = await harness();
     const said: unknown[] = [];
     h.setBehaviour(async (ctx, ledger) => {
-      said.push(await runForTest(tools(ledger).wait, { kind: "input", prompt: "Which region?" }, ctx));
-      return "done without asking";
-    });
-    await h.run();
-    expect(said).toEqual([{ ok: false, error: expect.stringMatching(/^input_is_a_question: .*holdTaskForUser/) }]);
-    const row = (await h.row())!;
-    expect(row.holds ?? []).toEqual([]);
-    expect(row).toMatchObject({ status: "completed", output: "done without asking" });
-  });
-
-  it("holdTaskForUser and suspendForUser in one step: the question, first, holds; the review is refused naming it, and the row has one source of holds", async () => {
-    const h = await harness();
-    const said: unknown[] = [];
-    h.setBehaviour(async (ctx, ledger) => {
-      const { question, wait } = tools(ledger);
-      const settled = await Promise.allSettled([
-        runForTest(question, { question: "Which region?" }, ctx),
-        runForTest(wait, { kind: "review", prompt: "Does this draft read right?" }, ctx),
-      ]);
+      const tool = askUser(ledger);
+      const settled = await Promise.allSettled([runForTest(tool, question("Which region?"), ctx), runForTest(tool, review, ctx)]);
       said.push(...settled.map((s) => (s.status === "fulfilled" ? s.value : String(s.reason))));
       return "partial";
     });
     await h.run();
     expect(said).toEqual([
-      { ok: true, taskId: "t1", questionId: expect.any(String) },
-      { ok: false, error: expect.stringMatching(/^one_wait_per_turn: .*holdTaskForUser/) },
+      { ok: true, taskId: "t1", held: true, questionIds: [expect.any(String)] },
+      { ok: false, error: expect.stringMatching(/^one_wait_per_turn: /) },
     ]);
     const row = (await h.row())!;
     expect(openHolds(row).map((hold) => hold.source.kind)).toEqual(["task"]);
   });
 
-  it("suspendForUser and holdTaskForUser in one step: the review, first, suspends the run; the question is refused naming it, and no question is kept", async () => {
+  it("two calls in one step: the review, first, stops the run; the question is refused, and no question is kept", async () => {
     const h = await harness();
     const said: unknown[] = [];
     h.setBehaviour(async (ctx, ledger) => {
-      const { question, wait } = tools(ledger);
-      const settled = await Promise.allSettled([
-        runForTest(wait, { kind: "review", prompt: "Does this draft read right?" }, ctx),
-        runForTest(question, { question: "Which region?" }, ctx),
-      ]);
+      const tool = askUser(ledger);
+      const settled = await Promise.allSettled([runForTest(tool, review, ctx), runForTest(tool, question("Which region?"), ctx)]);
       said.push(settled[1]!.status === "fulfilled" ? settled[1]!.value : settled[1]!.reason);
       if (settled[0]!.status === "rejected") throw settled[0]!.reason;
       return settled[0]!.value;
     });
     const first = await h.run();
-    expect(said).toEqual([{ ok: false, error: expect.stringMatching(/^one_wait_per_turn: .*suspendForUser/) }]);
+    expect(said).toEqual([{ ok: false, error: expect.stringMatching(/^one_wait_per_turn: /) }]);
     const row = (await h.row())!;
     expect(openHolds(row).map((hold) => [hold.source.kind, hold.ask.kind])).toEqual([["suspension", "review"]]);
 
@@ -1035,6 +1022,41 @@ describe("a task turn's model waits on a person one way per turn (FIX-2131)", ()
     const done = (await h.row())!;
     expect(done).toMatchObject({ status: "completed", attempts: 1 });
     expect(done.output).toEqual({ ok: true, kind: "review", answered: true, answer: "looks right" });
+  });
+
+  it("an approval stops the turn in place on a durable host, mirrored as the row's hold; a No cancels the task by default", async () => {
+    const h = await harness();
+    h.setBehaviour(async (ctx, ledger) => runForTest(askUser(ledger), { questions: [{ kind: "approval", prompt: "Drop the old rows?" }] }, ctx));
+    const first = await h.run();
+    expect(openHolds((await h.row())!).map((hold) => [hold.source.kind, hold.ask.kind])).toEqual([["suspension", "approval"]]);
+    await h.resume(first.requestId!, undefined, "reject");
+    expect(await h.row()).toMatchObject({ status: "cancelled", attempts: 1, error: expect.stringContaining('No to "Drop the old rows?"') });
+  });
+
+  // FIX-3300 D2: a host that can't hold a stop holds the task on the approval instead.
+  it("on a host that can't stop, an approval is the task's own hold, its No set to cancel: the turn ends with the task held on it (the No's cancel is updateTask's, in questions-tools)", async () => {
+    const h = await harness();
+    const said: unknown[] = [];
+    h.setBehaviour(async (ctx, ledger) => {
+      const cannotStop = Object.assign(Object.create(Object.getPrototypeOf(ctx)), ctx, { suspend: undefined });
+      said.push(await runForTest(askUser(ledger), { questions: [{ kind: "approval", prompt: "Drop the old rows?" }] }, cannotStop));
+      return "waiting on the yes";
+    });
+    await h.run();
+    expect(said).toEqual([{ ok: true, taskId: "t1", held: true, questionIds: [expect.any(String)] }]);
+    const held = (await h.row())!;
+    expect(held).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(openHolds(held).map((hold) => hold.ask)).toEqual([{ kind: "approval", prompt: "Drop the old rows?", onReject: "cancel" }]);
+  });
+
+  it('an approval with onReject: "continue" goes on after a No: the turn reads the No and the task completes', async () => {
+    const h = await harness();
+    h.setBehaviour(async (ctx, ledger) => runForTest(askUser(ledger), { questions: [{ kind: "approval", prompt: "Drop the old rows?", onReject: "continue" }] }, ctx));
+    const first = await h.run();
+    await h.resume(first.requestId!, undefined, "reject");
+    const done = (await h.row())!;
+    expect(done).toMatchObject({ status: "completed", attempts: 1 });
+    expect(done.output).toMatchObject({ ok: true, kind: "approval", approved: false });
   });
 });
 

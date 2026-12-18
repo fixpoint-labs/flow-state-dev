@@ -218,7 +218,7 @@ await runGoal(async (failures, tell) => {
         graded.push(at);
         // Answer whatever waits on the user, so the conversation goes on to the next request.
         for (const hold of got.holds) {
-          const answer = hold.ask.kind === "approval" ? { approved: true } : hold.ask.kind === "question" ? { text: fixture.personAnswer } : hold.ask.kind === "confirm" ? { done: true } : { value: fixture.personAnswer };
+          const answer = hold.ask.kind === "approval" ? { approved: true } : hold.ask.kind === "question" ? { text: fixture.personAnswer } : { value: fixture.personAnswer };
           await createInboxClient(me).answerOne(hold, answer as never).catch((error: Error) => console.error(`${at}: answering ${hold.id}: ${error.message}`));
         }
         if (got.holds.length > 0) await quiet(me);

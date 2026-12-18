@@ -66,10 +66,7 @@ export {
   type AssigneeRoster,
   // A roster fixed, or read per call from the running context.
   type AssigneeRosterSource,
-  // A task turn's question and a turn's stop for the user, and the rules for
-  // offering them.
-  createHoldTaskForUser,
-  createSuspendForUserTool,
+  // Where a task turn's own tools read the row the turn holds.
   type TaskTurnToolOptions,
   // A task turn's own progress report and the rule for offering it.
   createReportProgress,

@@ -41,7 +41,7 @@ import {
   type TaskWriteOutcome,
 } from "../tasks";
 import { DEFAULT_LEASE_DURATION_MS } from "../tasks/collection/internal";
-import { MAX_QUESTION_PROMPT, type ExternalWait } from "../tasks/schema/hold";
+import { MAX_QUESTION_PROMPT, type ExternalWait, type QuestionInit } from "../tasks/schema/hold";
 import { readCommittedTask } from "../tasks/collection/read-committed";
 import { requestStates } from "../tasks/helpers/request-states";
 import { takenByRequest, untakenBy, untakenSteers } from "../tasks/steers";
@@ -867,7 +867,7 @@ export type MidwayAsk =
   | { readonly ok: false; readonly reason: "no-claim" | "not-supported" | AskDeclineReason };
 
 /**
- * Ask questions midway from the turn holding the task's claim (server-set, never input): one
+ * Ask questions (or an approval) midway from the turn holding the task's claim (server-set, never input): one
  * write opens them, drops the lease and ends the turn unsettled. The next turn starts on the same
  * attempt once every question is answered (or a host deadline passes). Then, when the row has a
  * filer, `orchestration.midwayQuestionAsked` is raised with the row's open midway questions on a
@@ -879,13 +879,13 @@ export type MidwayAsk =
 export async function askMidway(
   ctx: BlockContext,
   ledger: TaskCollectionRef,
-  questions: readonly { readonly prompt: string }[]
+  questions: readonly (Pick<QuestionInit, "prompt"> & Partial<QuestionInit>)[]
 ): Promise<MidwayAsk> {
   const { record, claim } = heldClaimOn(ctx, ledger);
   if (claim === undefined) return { ok: false, reason: "no-claim" };
   const ask = ledger.ask;
   if (ask === undefined) return { ok: false, reason: "not-supported" };
-  const asks = questions.map((question) => ({ kind: "question" as const, prompt: question.prompt }));
+  const asks = questions.map((question): QuestionInit => ({ ...question, kind: question.kind ?? "question" }));
   const write = async (): Promise<MidwayAsk> => {
     const outcome = await ask(claim.taskId, asks, { claim });
     return outcome.outcome === "declined" ? { ok: false, reason: outcome.reason } : { ok: true, questions: outcome.questions ?? [] };

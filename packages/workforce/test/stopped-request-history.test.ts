@@ -57,7 +57,7 @@ describe("a request stopped for its user, heard by a turn that runs meanwhile", 
         const answered = (options.messages ?? []).some((m) => (m as { role?: string }).role === "tool");
         if (last.includes(SECRET) && !answered) {
           return {
-            toolCalls: [{ toolCallId: "stop-1", toolName: "suspendForUser", args: { kind: "approval", prompt: "Book it?" } }],
+            toolCalls: [{ toolCallId: "stop-1", toolName: "askUser", args: { questions: [{ kind: "approval", prompt: "Book it?" }] } }],
             finishReason: "tool-calls"
           } as Step;
         }

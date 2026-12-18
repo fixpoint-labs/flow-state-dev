@@ -46,7 +46,6 @@ export {
   taskHoldSchema,
   ownHoldSchema,
   suspensionHoldSchema,
-  type ConfirmOnNo,
   type ExternalWait,
   type ExternalWaitEvent,
   type QuestionInit,

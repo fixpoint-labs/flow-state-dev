@@ -104,7 +104,7 @@ describe("a tool call in a thread or a task's work", () => {
   it("says a call waiting on you is waiting, not failed", () => {
     // A worker that stops for your review is recorded as a failed call whose error is the suspension.
     const { container } = drawn([
-      { ...call("t1", "suspendForUser", { kind: "review", title: "Check the copy" }, undefined, "r1", "failed"), error: { code: "SUSPENSION", message: "suspended" } },
+      { ...call("t1", "askUser", { questions: [{ kind: "review", title: "Check the copy", prompt: "p", data: {} }] }, undefined, "r1", "failed"), error: { code: "SUSPENSION", message: "suspended" } },
     ]);
     const [line] = steps(container);
     expect(line!.dataset.state).toBe("waiting");
@@ -135,7 +135,7 @@ describe("a tool call in a thread or a task's work", () => {
 
   it("never shows a tool's name, a task id or null, for any of the workforce and task tools", () => {
     const tools = [
-      "createTask", "getTask", "updateTask", "listTasks", "holdTaskForUser", "suspendForUser", "tell",
+      "createTask", "getTask", "updateTask", "listTasks", "askUser", "tell",
       "reportProgress", "consultSessionHistory", "globProjectSource", "readProjectSource", "grepProjectSource",
     ];
     for (const name of tools) {
