@@ -366,7 +366,7 @@ async function readListedFiles(listFiles: () => Promise<ReadableFile[]>, request
   const prefix = request.prefix == null || request.prefix === "" ? null : checkSourcePath(request.prefix, "prefix");
   const { matcher, dialect } = compileGrep(request.pattern);
   const context = createContext({ matcher, lines: [] as string[], space: 0 });
-  const deadline = Date.now() + KEPT_GREP_MS;
+  let matching = 0;
   const keep = matchCap(request.maxResults);
   const found: { path: string; line: number; snippet: string }[] = [];
   let total = 0;
@@ -378,8 +378,9 @@ async function readListedFiles(listFiles: () => Promise<ReadableFile[]>, request
     context.lines = lines;
     context.space = keep - found.length;
     let hits: { kept: number[]; count: number };
+    const started = Date.now();
     try {
-      hits = MATCH_LINES.runInContext(context, { timeout: Math.max(1, deadline - Date.now()) }) as typeof hits;
+      hits = MATCH_LINES.runInContext(context, { timeout: Math.max(1, KEPT_GREP_MS - matching) }) as typeof hits;
     } catch (error) {
       if ((error as { code?: unknown }).code !== "ERR_SCRIPT_EXECUTION_TIMEOUT") throw error;
       throw new WorkspaceRefusedError(
@@ -388,6 +389,7 @@ async function readListedFiles(listFiles: () => Promise<ReadableFile[]>, request
           `most likely from nested repetition such as "(a+)+". Search with a simpler pattern or a literal.`,
       );
     }
+    matching += Date.now() - started;
     for (const index of hits.kept) found.push({ path: row.path, line: index + 1, snippet: snippetOf(lines[index]!) });
     total += hits.count;
   }
