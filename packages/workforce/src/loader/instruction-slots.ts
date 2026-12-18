@@ -14,7 +14,7 @@ import type { InstructionFill } from "./read-instruction-fill";
 import { segmentNameProblem } from "@flow-state-dev/core/helpers";
 
 /** The `WORKER.md` key that declares a worker's instruction slots. */
-export const INSTRUCTION_SLOTS_KEY = "instructionSlots";
+const INSTRUCTION_SLOTS_KEY = "instructionSlots";
 
 /** What a worker reads under each filled slot's title, before the fills. */
 const HOW_TO_READ =
