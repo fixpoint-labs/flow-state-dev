@@ -178,6 +178,10 @@ off-spec silently. The `askSession` half follows in the second PR.
 - **A question to the worker that filed this session's work goes on the pair's board**, not into the
   filing conversation where a `tell` lands, so the answering turn claims it. The turn's wait is given
   back in a `finally`, so a call that throws leaves the turn free to ask again.
+- **Known limit: an answer the budget refuses leaves the asker waiting to its deadline.** The
+  answering turn's final text pays its place like any board answer (FIX-3318); refused by the budget,
+  the per-turn limit or a paused chain, it writes nothing, and the asker gets `no_answer` at the
+  deadline rather than at once. No code: the deadline bounds it.
 - **Its results are `answered` (with `answer`) and `no_answer`.** A late answer stays on the board
   for the next turn there. The sent line keeps the shape a waited message had (`wait.status`), so apps
   draw it unchanged.
