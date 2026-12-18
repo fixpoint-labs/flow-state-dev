@@ -12,7 +12,7 @@ import { AppProvider } from "../src/app";
 import { InPopup, Line, teammatesRenderers } from "../src/components/lines";
 import { PLUGIN_MANAGER_WORKER } from "../src/lib/plugin-draft";
 import { filed, linesOf, pluginChange } from "./lines";
-import { codingTask, stubServer, type Posted } from "./stub-server";
+import { codingTask, Refused, stubServer, type Posted } from "./stub-server";
 
 afterEach(cleanup);
 beforeEach(() => window.sessionStorage.clear());
@@ -99,6 +99,28 @@ describe("the change card", () => {
         { action: "removePlugin", input: { name: "weather", scope: "user" } },
         { action: "restart", input: {} },
       ]);
+    });
+  });
+
+  it("when the change took but its restart failed, offers the restart alone, never a second Approve", async () => {
+    await withReload(async (reload) => {
+      let restarts = 0;
+      const stand = server({
+        turnPluginOff: { ok: true },
+        settings: settings(),
+        restart: () => {
+          restarts += 1;
+          if (restarts === 1) throw new Refused(503, "the restart parent is busy");
+          return { ok: true };
+        },
+      });
+      drawn(stand, linesOf([pluginChange("c1", "q1", { plugin: "weather", scope: "folder", change: "off" })]));
+      fireEvent.click(await screen.findByRole("button", { name: "Approve and restart" }, LOAD));
+      const again = await screen.findByRole("button", { name: "Restart Teammates" }, LOAD);
+      expect(screen.queryByRole("button", { name: "Approve and restart" })).toBeNull();
+      fireEvent.click(again);
+      await waitFor(() => expect(reload).toHaveBeenCalled(), { timeout: 8_000 });
+      expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["turnPluginOff", "restart", "restart"]);
     });
   });
 

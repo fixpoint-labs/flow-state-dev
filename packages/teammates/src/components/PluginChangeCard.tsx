@@ -13,6 +13,7 @@
 import { useState, type ReactNode } from "react";
 import type { DataItem } from "@flow-state-dev/core/items";
 import { PluginApproval, useAppSettings, usePluginChanges, type PluginChange } from "@flow-state-dev/app/react";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { useRestart } from "./AppScreen";
 
 /** The change a card asks for, read from its item. */
@@ -75,13 +76,16 @@ function ChangeSteps({ item, change, onDone }: { item: DataItem; change: Offered
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [discarded, setDiscarded] = useState(false);
+  // Made, but its restart failed: the card offers the restart alone, since a second Approve finds nothing to change.
+  const [restartOnly, setRestartOnly] = useState(false);
   const record: DoneRecord = { kind: change.kind, name: change.name, scope: change.scope };
-  const steps = usePluginChanges(async () => {
+  const finish = async () => {
     // Kept before the restart reloads the page: the card reads how it went after it.
     window.sessionStorage.setItem(doneKey(item), JSON.stringify(record));
     await restart();
     onDone(record);
-  });
+  };
+  const steps = usePluginChanges(finish);
 
   const approve = async () => {
     setProblem(undefined);
@@ -89,17 +93,41 @@ function ChangeSteps({ item, change, onDone }: { item: DataItem; change: Offered
     try {
       const ended = await steps.approve([change]);
       setProblem(ended.problem);
-      // Made, but the restart failed: the change waits for the next restart, which the problem says.
-      if (ended.left.length === 0 && ended.restartNeeded) {
-        window.sessionStorage.setItem(doneKey(item), JSON.stringify(record));
-        onDone(record);
-      }
+      setRestartOnly(ended.left.length === 0 && ended.restartNeeded);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const retryRestart = async () => {
+    setProblem(undefined);
+    setBusy(true);
+    try {
+      await finish();
+    } catch (error) {
+      setProblem(`The change is made, but the restart failed: ${errorText(error)}.`);
     } finally {
       setBusy(false);
     }
   };
 
   if (discarded) return <p className="mt-1 text-text-2">Not approved. Nothing changed.</p>;
+  if (restartOnly) {
+    return (
+      <div className="mt-2 flex flex-col gap-2">
+        {problem === undefined ? null : (
+          <p role="alert" data-plugin-change-problem="" className="whitespace-pre-wrap text-destructive">
+            {problem}
+          </p>
+        )}
+        <div>
+          <button type="button" data-restart="" disabled={busy} onClick={() => void retryRestart()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
+            {busy ? "Restarting…" : "Restart Teammates"}
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="mt-2 flex flex-col gap-3">
       <PluginApproval changes={[change]} busy={busy} problem={problem} restarts appName="Teammates" onApprove={() => void approve()} onDiscard={() => setDiscarded(true)} />

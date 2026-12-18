@@ -430,9 +430,10 @@ const DATA_ITEMS = ["data"];
  * tasks are the conversation's (the session its `FlowProvider` names), and
  * whether the task is a coding task is the roster's.
  *
- * A task for Plugin Manager runs in a session of its own, and the draft card
- * its turn offers lands there. The conversation that filed it, the one the
- * user is in, draws that card under the task's: read from the task's run
+ * A task for Plugin Manager runs in a session of its own, and the plugin
+ * card its turn offers (a draft, or a turn-off or remove) lands there. The
+ * conversation that filed it, the one the user is in, draws that card under
+ * the task's: read from the task's run
  * session, its own items only (by the task, or by its run's request). No
  * other worker's run is read.
  */
