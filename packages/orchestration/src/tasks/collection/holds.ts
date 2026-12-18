@@ -60,8 +60,8 @@ export function newBoardHold(kind: BoardHoldKind, at: number, requestId?: string
 }
 
 /** The row's board hold of `kind`, if it has one. */
-export function boardHoldOf(row: Pick<Task, "holds">, kind: BoardHoldKind): BoardHold | undefined {
-  return row.holds?.find((hold): hold is BoardHold => isBoardHold(hold) && hold.ask.kind === kind);
+export function boardHoldOf(task: Pick<Task, "holds">, kind: BoardHoldKind): BoardHold | undefined {
+  return task.holds?.find((hold): hold is BoardHold => isBoardHold(hold) && hold.ask.kind === kind);
 }
 
 /** `holds` with a board hold of `kind` added, kept when one is already there. */
@@ -88,14 +88,14 @@ function heldByAttempt(hold: TaskHold): boolean {
 }
 
 /**
- * Whether `row`'s attempt is still open: it runs, it waits between turns (an open hold of its
+ * Whether `task`'s attempt is still open: it runs, it waits between turns (an open hold of its
  * attempt), or it is queued for a turn its attempt owes. A row queued or waiting before its start,
  * and an ended row, hold no attempt. The claim fence's reading of the status.
  */
-export function attemptOpen(row: Pick<Task, "status" | "holds" | "steers" | "turnOwed">): boolean {
-  if (row.status === "running") return true;
-  if (row.status === "queued") return row.turnOwed === true;
-  if (row.status === "waiting") return openHolds(row).some(heldByAttempt);
+export function attemptOpen(task: Pick<Task, "status" | "holds" | "steers" | "turnOwed">): boolean {
+  if (task.status === "running") return true;
+  if (task.status === "queued") return task.turnOwed === true;
+  if (task.status === "waiting") return openHolds(task).some(heldByAttempt);
   return false;
 }
 

@@ -132,9 +132,9 @@ describe("releasing a held task with no assignee", () => {
     expect(out.error).toMatch(/^no_taker: /);
     expect(out.error).toContain("desk.coder, desk.researcher");
     // Released, it would sit queued with nothing to run it: it stays waiting on its release.
-    const row = collection.get(taskId);
-    expect(row?.status).toBe("waiting");
-    expect(row?.assignee).toBeUndefined();
+    const stays = collection.get(taskId);
+    expect(stays?.status).toBe("waiting");
+    expect(stays?.assignee).toBeUndefined();
   });
 
   it("is left unassigned on a board whose default worker claims a task naming nobody", async () => {

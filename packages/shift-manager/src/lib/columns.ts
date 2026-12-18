@@ -38,8 +38,8 @@ export function columnFor(stored: string, holds?: readonly TaskHold[] | null): C
 }
 
 /** Whether the row carries the *held* tag in QUEUED: filed, and not to start until its filer releases it. */
-export function isHeld(row: { status: string; holds?: readonly TaskHold[] | null }): boolean {
-  return row.status === "waiting" && (row.holds ?? []).some((hold) => hold.source.kind === "board" && hold.ask.kind === "release");
+export function isHeld(task: { status: string; holds?: readonly TaskHold[] | null }): boolean {
+  return task.status === "waiting" && (task.holds ?? []).some((hold) => hold.source.kind === "board" && hold.ask.kind === "release");
 }
 
 // BR-15.

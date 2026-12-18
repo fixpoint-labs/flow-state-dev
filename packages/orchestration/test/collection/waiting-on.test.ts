@@ -65,7 +65,7 @@ describe.each([
   }
 
   /** The kinds of the row's open holds: what it says it waits on. */
-  const holdKinds = (row: { holds?: readonly { ask: { kind: string } }[] } | undefined) => (row?.holds ?? []).map((hold) => hold.ask.kind);
+  const holdKinds = (task: { holds?: readonly { ask: { kind: string } }[] } | undefined) => (task?.holds ?? []).map((hold) => hold.ask.kind);
 
   it("a parked stop is waiting on its hold with no lease, so a reclaim past the old deadline leaves it", async () => {
     const { collection, claim, setNow } = await claimed();

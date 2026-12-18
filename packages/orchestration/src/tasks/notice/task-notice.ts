@@ -222,8 +222,8 @@ export function deliveredByWait(row: Task): Record<string, null> {
 }
 
 /** The notice ending an ended row's status names: the words an ending's notice is kept under. */
-function noticeEndingOf(row: Pick<Task, "status">): NoticeEnding | undefined {
-  switch (row.status) {
+function noticeEndingOf(task: Pick<Task, "status">): NoticeEnding | undefined {
+  switch (task.status) {
     case "done":
       return "completed";
     case "failed":

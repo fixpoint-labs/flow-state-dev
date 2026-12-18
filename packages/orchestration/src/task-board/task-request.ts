@@ -152,17 +152,17 @@ function askedThisTurn(record: Admitted, row: Task | undefined): boolean {
  * that runs, or waits only on its own questions, or is queued only for the turn its answered
  * questions owe.
  */
-export function parkedOn(row: Task): TaskTurnPark | undefined {
-  if (row.status === "waiting") {
-    if (boardHoldOf(row, "children") !== undefined) return "children";
-    if (boardHoldOf(row, "suspended") !== undefined || openHolds(row).some(isSuspensionHold)) return "suspended";
+export function parkedOn(task: Task): TaskTurnPark | undefined {
+  if (task.status === "waiting") {
+    if (boardHoldOf(task, "children") !== undefined) return "children";
+    if (boardHoldOf(task, "suspended") !== undefined || openHolds(task).some(isSuspensionHold)) return "suspended";
     return undefined;
   }
   // Queued for a turn owed to untaken steers (not answers): the turn before answered and the steers
   // want one more. A turn owed to answered questions, or given back by a stopped request, gave no answer.
-  if (row.status === "queued" && row.turnOwed === true) {
-    const steered = untakenSteers(row).some((steer) => steer.answers === undefined);
-    return row.askedInTurn !== (row.turn ?? 0) && steered ? "steer" : undefined;
+  if (task.status === "queued" && task.turnOwed === true) {
+    const steered = untakenSteers(task).some((steer) => steer.answers === undefined);
+    return task.askedInTurn !== (task.turn ?? 0) && steered ? "steer" : undefined;
   }
   return undefined;
 }

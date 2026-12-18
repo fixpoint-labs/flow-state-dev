@@ -1188,9 +1188,9 @@ export function applyTransition<TInput, TOutput>(
  *
  * @throws naming the task.
  */
-function assertWaitingHasHold(row: Task): void {
-  if (row.status === "waiting" && !hasOpenHold(row)) {
-    throw new Error(`[tasks] task "${row.id}" can't be waiting with no open hold: nothing would release it. Nothing was written.`);
+function assertWaitingHasHold(task: Task): void {
+  if (task.status === "waiting" && !hasOpenHold(task)) {
+    throw new Error(`[tasks] task "${task.id}" can't be waiting with no open hold: nothing would release it. Nothing was written.`);
   }
 }
 
