@@ -55,12 +55,17 @@ Each row is plumbing a worker author writes today, and what the builder does ins
 -   uses: [board.tools, board.messages],
 -   views: { ...board.views },
 - })
-+ export default workerFlow(build, {
-+   onMessageReceived: respond,
-+   work: doTask,
++ export default workerFlow((installation, taskBoard) => ({
++   kind: "lead",
++   actions: { respond: { block: turn } },  // turn: uses: [taskBoard.tools]
++   onMessageReceived: turn,
++   onTaskReceived: doTask,
 +   onTaskSettled: hearResult,
-+ })
++ }))
 ```
+
+The entries sit in the definition the build returns, beside its actions, since a turn is built with
+the installation in hand ([decided while building](DECISIONS.md#decided-while-building)).
 
 **Docs:** this documents the three entry points in its changeset; the workers guide's custom-flow
 page changes at release.

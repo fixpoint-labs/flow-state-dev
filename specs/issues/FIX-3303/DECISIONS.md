@@ -84,6 +84,43 @@ It comes down to agreement: one place installs both, so they can't name differen
 - **Shift Manager's `em.mts`** moves onto the declaration here; it does not wait for Shift Manager.
 - **The board view stays where FIX-3282 puts it**; no second view.
 
+## Decided while building
+
+Engineering calls the build made; none moves a gate.
+
+- **The entries are declared in the definition `build` returns**, not in `workerFlow`'s options: a
+  turn is a block built with the installation in hand, so it can't be named before `build` runs.
+  `build` gets `(installation, taskBoard)`; returning a definition gets the board installed, and
+  returning a defined flow (`defineFlow`) gets none, as before.
+- **`taskBoard` is what the flow's own blocks reach:** `tools` (one mixin: the task tools,
+  `askUser`, `reportProgress`, the steers, `listDelegates`, `tell`), `planned`, `triggerPass`,
+  `tasks(ctx)` (the turn's reach, so a `"self"` step files) and `files(ctx)`. The board's flow kind
+  is read per call, since it is known only once `build` has returned.
+- **Roles are read from the definition:** the board makes a manager, `onTaskReceived` a contributor.
+  `roles` beside a definition is refused by name. `onTaskReceived` takes a turn (wrapped in
+  `workerTaskEntry`) or an entry `workerTaskEntry` built (for a task input declaration).
+- **The builder refuses what would leave a declaration unread:** a top-level `on…` key that is not
+  one of the three (a misspelled entry point would otherwise drop silently), `onTaskReceived` under
+  `task.actions`, and a piece the board installs declared by hand.
+- **No `onTaskSettled` declared** means an ending lands as a line and wakes no turn: the old
+  `"fixed"` policy. The coordinator's routing still decides per session whether an ending wakes its
+  turn or lands as a line (an internal `endingWakes` beside its turn), so the notice policy goes
+  from the board and orchestration.
+- **The no-taker refusal** applies to a worker whose flow runs a board (`manager` or `coordinator`)
+  and whose `delegates:` is an explicit, non-empty list. `installation.session()` always declares
+  the board's state, so a definition needs no session plumbing.
+- **The board-name constant is `WORKER_TASK_BOARD_ID`** (`"tasks"`), exported from the root and
+  `/browser`; Shift Manager reads it.
+- **Renames beyond the list above, for the sweep to go green:** `defineConversationBoard` (internal)
+  becomes `defineConversationTaskBoard`, orchestration's `createCheckBoard` and
+  `TaskToolActionsBoard` become `createCheckTaskBoard` and `TaskToolActionsTaskBoard`, and
+  `openPairBoard` becomes `openPairMessageBoard`. The sweep reads `export` lines in
+  `packages/*/src` and lets a name through when `Task`, `Message` or a preposition (`Of`, `On`,
+  `To`, `Under`) comes before `Board`, since `…OnMessageBoard` names a message board.
+- **Goals that copy themselves into an older checkout** name the task entry by what the checkout
+  exports (`WORKER_ENTRY_POINTS` present: `onTaskReceived`, else `work`), so their controls still
+  run there.
+
 ## Considered and dropped
 
 | Alternative | Why not |
@@ -108,5 +145,7 @@ It comes down to agreement: one place installs both, so they can't name differen
 - **Drafted (2026-12-17)** as a spec-set member. The epic's past-tense seed became D1 once the
   existing entry names were read.
 - **Owner's review of #6619 (2026-12-17).** `work` becomes `onTaskReceived`: D1's flip, taken now.
+- **Built (2026-12-18).** The entries moved into the definition `build` returns; the calls are in
+  [Decided while building](#decided-while-building).
 
 **Open: none.**
