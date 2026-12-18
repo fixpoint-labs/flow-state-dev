@@ -71,6 +71,8 @@ The spec's other-organization signals (`6:other-org`, and another org's session 
 
 **Red by design until FIX-3300:** Legs 10, 10b and 10c have the sender call `tell` with `wait: true`. FIX-3299 took the wait off the tool (a tell that passes it is refused by name, `tell_wants_no_reply`), so they FAIL until FIX-3300's ask to a session rebuilds them on the blocking half, which stays in the package with no tool calling it.
 
+**Superseded by FIX-3318, not re-run:** a tell to a worker by name now goes on the pair's message board, in the recipient's own session there, and so does an answer to it. Every leg that grades a by-name message or its answer landing in a person's conversation or in a task's session (1b's *in-reply-to*, 2's *lands-in-task-session*, and any leg that reads a received item in a worker's default conversation) expects the old landing and FAILs until it is rewritten to read the board session. A task's message to the worker that filed it (2's *to-filer*) keeps its landing. This browser goal was not run on that change.
+
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
