@@ -282,7 +282,7 @@ describe("Plugin Builder on the team", () => {
     const host = await openHost({});
     await host.say(PLUGIN_BUILDER_WORKER, "hi");
     const drafts = ["deletePluginDraftFile", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "offerPluginDraft", "readInstalledPluginFile", "readPluginDraftFile", "startPluginDraft", "writePluginDraftFile"];
-    const everyWorkers = ["createTask", "getTask", "listDelegates", "listTasks", "loadSkill", "rules_add", "rules_change", "rules_read", "rules_remove", "sendMessage", "suspendForUser", "updateTask"];
+    const everyWorkers = ["askSession", "askUser", "createTask", "getTask", "listDelegates", "listTasks", "loadSkill", "rules_add", "rules_change", "rules_read", "rules_remove", "tell", "updateTask"];
     expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...drafts, ...everyWorkers].sort());
     // The control: researcher, on the `agent` flow, is offered the web and project tools the builder isn't.
     await host.say("teammates.researcher", "hi");
