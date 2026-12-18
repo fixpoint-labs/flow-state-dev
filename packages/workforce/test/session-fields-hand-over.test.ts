@@ -69,20 +69,19 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       return "done";
     }
   });
-  const planned = board.planned(turn);
   return defineFlow({
     kind: "taker",
     configSchema: workerConfigSchema(),
     session: installation.session(board.sessionStateShape),
     resources: { ...installation.resources, ...board.resources },
     actions: {
-      respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message },
+      respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message },
       // Declared here as the agent and coordinator flows declare it, so a task session's write reaches the action's refusal.
       [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields),
       ...board.actions
     },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } }
+    internal: { actions: board.entries(turn) },
+    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn }) } }
   } as never);
 }
 

@@ -200,8 +200,6 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
         return { ids: (await ref!.createTasks(script.tasks)).map((t) => t.id) };
       }
     });
-    const planned = deskBoard.planned(deskTurn);
-
     const doerTurn = handler({
       name: "board-notices-doer-turn",
       inputSchema: doorInput,
@@ -233,7 +231,7 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
         internal: { actions: board.entries(turn as never) },
         task: { actions: { work: workerTaskEntry({ name: `board-notices-${kind}-task`, turn: turn as never }) } }
       } as never);
-    return (built = { desk: flowOf("desk", deskBoard, planned), doer: flowOf("doer", doerBoard, doerTurn) });
+    return (built = { desk: flowOf("desk", deskBoard, deskTurn), doer: flowOf("doer", doerBoard, doerTurn) });
   };
   // The harness kit serves harness-manager's coding board view, which the Teammates lab reads; no task here runs on a harness.
   const workspace = localWorkspaceHost({ root: join(tmpdir(), "a-settled-task-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });

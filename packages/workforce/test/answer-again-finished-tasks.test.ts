@@ -120,7 +120,7 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
       return "filed";
     }
   });
-  const planned = board.planned(turn, source);
+  const planned = source === undefined ? turn : board.planned(turn, source);
   // Workforce's own fill marks the `respond` door; the control drops it from the session, as the goal's control does.
   const session = installation.session(board.sessionStateShape);
   const fills = marksUserTurn ? session[SESSION_HOOK_FILLS] : session[SESSION_HOOK_FILLS].filter((fill) => fill.block.name !== "workforce-mark-user-turn");

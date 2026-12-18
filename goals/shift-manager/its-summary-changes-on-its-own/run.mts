@@ -254,7 +254,7 @@ function workerFlowsOn(installation: WorkerInstallation) {
       internal: { actions: board.entries(turn as never) },
       task: { actions: { work: workerTaskEntry({ name: `summary-${kind}-task`, turn: turn as never }) } },
     } as never);
-  return { desk: flowOf("desk", deskBoard, deskBoard.planned(deskTurn)), doer: flowOf("doer", doerBoard, doerTurn) };
+  return { desk: flowOf("desk", deskBoard, deskTurn), doer: flowOf("doer", doerBoard, doerTurn) };
 }
 
 async function buildHost(stores: StoreAdapter): Promise<{ state: FlowState; flows: Record<string, unknown>; open: () => Promise<void> }> {

@@ -179,7 +179,6 @@ function plannerFlow(installation: WorkerInstallation) {
       return "planned";
     }
   });
-  const planned = board.planned(turn);
   const resolveWorker = handler({
     name: "planner-resolve-worker",
     inputSchema: z.unknown(),
@@ -196,9 +195,9 @@ function plannerFlow(installation: WorkerInstallation) {
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
-    actions: { respond: { inputSchema: z.object({ message: z.string() }), block: planned, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "planner-work", turn: planned, inputSchema: triage }) } }
+    actions: { respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
+    internal: { actions: board.entries(turn) },
+    task: { actions: { work: workerTaskEntry({ name: "planner-work", turn, inputSchema: triage }) } }
   } as never);
 }
 

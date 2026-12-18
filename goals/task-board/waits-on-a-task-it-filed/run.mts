@@ -279,7 +279,6 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
         maxIterations: 150,
         user: (input: { message: string }) => input.message
       });
-      const planned = board.planned(turn);
       const probe = generator({
         name: `${kind}-probe`,
         model,
@@ -294,13 +293,13 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
         session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
         resources: { ...installation.resources, ...board.resources },
         actions: {
-          respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (i: { message: string }) => i.message },
+          respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message },
           // Leg e: an action that is a waited dispatch.
           askProbe: { inputSchema: doorInput.strict(), block: probeWait(`${kind}-ask-probe`) },
           ...board.actions
         },
-        internal: { actions: { ...board.entries(planned), probe: { block: probe } } },
-        task: { actions: { work: workerTaskEntry({ name: `${kind}-task`, turn: planned }) } }
+        internal: { actions: { ...board.entries(turn), probe: { block: probe } } },
+        task: { actions: { work: workerTaskEntry({ name: `${kind}-task`, turn }) } }
       } as never);
     };
     return (built = { desk: flowOf("desk"), doer: flowOf("doer") });

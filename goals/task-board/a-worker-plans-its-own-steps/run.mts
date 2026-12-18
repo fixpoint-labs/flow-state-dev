@@ -123,7 +123,6 @@ function scriptedFlow(installation: WorkerInstallation) {
       return `${worker} filed ${SCRIPT.get(key)!.length}`;
     }
   });
-  const planned = board.planned(turn);
   const resolveWorker = handler({
     name: "plans-its-steps-resolve-worker",
     inputSchema: z.unknown(),
@@ -138,12 +137,12 @@ function scriptedFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources, ...board.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
-      respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (i: { message: string }) => i.message },
+      respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message },
       ...board.actions
     },
     views: { ...board.views },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "plans-its-steps-task", turn: planned }) } }
+    internal: { actions: board.entries(turn) },
+    task: { actions: { work: workerTaskEntry({ name: "plans-its-steps-task", turn }) } }
   } as never);
 }
 

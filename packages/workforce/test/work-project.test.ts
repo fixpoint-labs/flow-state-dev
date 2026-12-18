@@ -93,19 +93,18 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       return "asked";
     }
   });
-  const planned = board.planned(turn);
   return defineFlow({
     kind: "taker",
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
     actions: {
-      respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message },
+      respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message },
       ...board.actions,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction
     },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } }
+    internal: { actions: board.entries(turn) },
+    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn }) } }
   } as never);
 }
 
