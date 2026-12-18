@@ -1002,8 +1002,8 @@ export function taskListEntriesFor(
     const touched = tasksShowing(board, changed.ids);
     if (touched !== undefined) return view!.partial(listedTaskEntries(touched, board, true));
   }
-  const rows = collection.list(filter);
-  return listedTaskEntries(input.under === undefined ? rows : withinTree(rows, tasksUnderOnBoard(board, input.under)), board, true);
+  const listed = collection.list(filter);
+  return listedTaskEntries(input.under === undefined ? listed : withinTree(listed, tasksUnderOnBoard(board, input.under)), board, true);
 }
 
 /**
@@ -1014,10 +1014,10 @@ async function tasksUnder(collection: TaskCollectionRef, id: string): Promise<Ta
   return collection.listUnder !== undefined ? collection.listUnder(id) : tasksUnderOnBoard(collection.list(), id);
 }
 
-/** `rows` that are also in `tree`: a filter applied to a tree read. */
-function withinTree(rows: readonly Task[], tree: readonly Task[]): Task[] {
+/** `listed` tasks that are also in `tree`: a filter applied to a tree read. */
+function withinTree(listed: readonly Task[], tree: readonly Task[]): Task[] {
   const ids = new Set(tree.map((t) => t.id));
-  return rows.filter((t) => ids.has(t.id));
+  return listed.filter((t) => ids.has(t.id));
 }
 
 /**
@@ -1802,13 +1802,13 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     execute: async (input, ctx) => {
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
-      const rows = collection.list(taskListFilter(input));
-      if (input.under === undefined) return { ok: true as const, tasks: listedTaskEntries(rows, collection.list(), claimless) };
+      const listed = collection.list(taskListFilter(input));
+      if (input.under === undefined) return { ok: true as const, tasks: listedTaskEntries(listed, collection.list(), claimless) };
       // A tree read can reach other boards: their rows are listed as read, the filter applied to them too.
       const tree = await tasksUnder(collection, input.under);
       const local = new Set(collection.list().map((t) => t.id));
       const elsewhere = tree.filter((t) => !local.has(t.id) && matchesFilter(t, taskListFilter(input)));
-      return { ok: true as const, tasks: listedTaskEntries([...withinTree(rows, tree), ...elsewhere], [...collection.list(), ...elsewhere], claimless) };
+      return { ok: true as const, tasks: listedTaskEntries([...withinTree(listed, tree), ...elsewhere], [...collection.list(), ...elsewhere], claimless) };
     },
   });
 

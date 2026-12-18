@@ -316,14 +316,14 @@ function resultField(notice: TaskNotice, task: Task, said: string): { result?: R
  * woken turn reads. `undefined` for any other row: a delegate's task, or a
  * step under a task, whose children hold wakes that task.
  */
-function ownStepEnding(ctx: BlockContext, ref: TaskCollectionRef, row: Task, notice: TaskNotice): "wake-turn" | "line" | undefined {
+function ownStepEnding(ctx: BlockContext, ref: TaskCollectionRef, task: Task, notice: TaskNotice): "wake-turn" | "line" | undefined {
   const self = verifiedWorkerOf(ctx.session);
-  if (self === undefined || row.assignee !== self || notice.ending === "retried" || !isTerminalStatus(row.status)) return undefined;
-  if (row.parent !== undefined && ref.get(row.parent) !== undefined) return undefined;
+  if (self === undefined || task.assignee !== self || notice.ending === "retried" || !isTerminalStatus(task.status)) return undefined;
+  if (task.parent !== undefined && ref.get(task.parent) !== undefined) return undefined;
   // The session's own board, already read: no other board is listed.
   const open = ref
     .list({ assignee: self, status: ["queued", "running", "waiting"] })
-    .some((other) => other.id !== row.id && (other.parent === undefined || ref.get(other.parent) === undefined));
+    .some((other) => other.id !== task.id && (other.parent === undefined || ref.get(other.parent) === undefined));
   return open ? "line" : "wake-turn";
 }
 

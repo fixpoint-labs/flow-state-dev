@@ -23,17 +23,17 @@ function findTool(name: string): GeneratorTool {
 }
 
 const now = Date.now();
-const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, goal: id, status: "queued", attempts: 0, createdAt: now, updatedAt: now, ...extra });
+const task = (id: string, extra: Record<string, unknown> = {}) => ({ id, goal: id, status: "queued", attempts: 0, createdAt: now, updatedAt: now, ...extra });
 
 /** A three-level tree under `root`, a sibling tree under `other`, and a loose task. */
 const tree = {
-  root: row("root", { status: "running", attempts: 1 }),
-  a: row("a", { parent: "root" }),
-  b: row("b", { parent: "root", status: "running", attempts: 1 }),
-  b1: row("b1", { parent: "b" }),
-  other: row("other"),
-  o1: row("o1", { parent: "other" }),
-  loose: row("loose"),
+  root: task("root", { status: "running", attempts: 1 }),
+  a: task("a", { parent: "root" }),
+  b: task("b", { parent: "root", status: "running", attempts: 1 }),
+  b1: task("b1", { parent: "b" }),
+  other: task("other"),
+  o1: task("o1", { parent: "other" }),
+  loose: task("loose"),
 };
 
 describe("listTasks({ under })", () => {
@@ -81,7 +81,7 @@ describe("a parent ends after its children", () => {
   });
 
   it("completes it once every child has ended", async () => {
-    const { ctx } = buildDelegationCtx({ preTasks: { ...structuredClone(tree), b1: row("b1", { parent: "b", status: "done", completedAt: now }) }, self: false });
+    const { ctx } = buildDelegationCtx({ preTasks: { ...structuredClone(tree), b1: task("b1", { parent: "b", status: "done", completedAt: now }) }, self: false });
     const ref = await ownStateResolver(ctx as never);
     const outcome = await ref!.complete("b", "all in");
     expect(outcome.outcome).toBe("recorded");

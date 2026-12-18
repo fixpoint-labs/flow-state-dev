@@ -658,7 +658,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
           targetStatus: "done",
           kind: "completed",
           patch: (task) => completionPatch(task, output, now()),
-          ...(view.rows().some((row) => row.parent === id && !isTerminalStatus(row.status)) ? { decline: "children-open" as const } : {}),
+          ...(view.rows().some((child) => child.parent === id && !isTerminalStatus(child.status)) ? { decline: "children-open" as const } : {}),
         }),
         completeOptions
       );

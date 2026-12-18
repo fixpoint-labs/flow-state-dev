@@ -37,9 +37,9 @@ function parent(status: Task["status"], owed: Task["cascadeOwed"]): Task {
 async function pay(row: Task, pieces: Task[], others: Record<string, Task[]> = {}): Promise<string[]> {
   const cancelled: string[] = [];
   const boards: Record<string, Task[]> = { "task-session": pieces, ...others };
-  const boardOf = (rows: Task[]) =>
+  const boardOf = (tasks: Task[]) =>
     ({
-      list: (filter?: TaskFilter) => rows.filter((task) => filter?.parent === undefined || task.parent === filter.parent),
+      list: (filter?: TaskFilter) => tasks.filter((task) => filter?.parent === undefined || task.parent === filter.parent),
       cancel: async (id: string) => {
         cancelled.push(id);
         return { outcome: "recorded" as const };
