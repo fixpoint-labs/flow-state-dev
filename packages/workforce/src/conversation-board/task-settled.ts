@@ -62,6 +62,7 @@ import {
 import {
   clearNotice,
   decideNotice,
+  keepsFilerOpen,
   noticeKey,
   type NoticePolicy,
 } from "@flow-state-dev/orchestration/internal";
@@ -313,17 +314,20 @@ function resultField(notice: TaskNotice, task: Task, said: string): { result?: R
  * What a worker's own step's ending does in a conversation with no parent
  * task to wake: the last of its open steps wakes the turn to answer with
  * them, whatever the conversation's policy; any other lands as a line the
- * woken turn reads. `undefined` for any other row: a delegate's task, or a
+ * woken turn reads. The last is the last whose notice is handled, so one
+ * filing round wakes the turn once. `undefined` for any other row: a delegate's task, or a
  * step under a task, whose children hold wakes that task.
  */
 function ownStepEnding(ctx: BlockContext, ref: TaskCollectionRef, task: Task, notice: TaskNotice): "wake-turn" | "line" | undefined {
   const self = verifiedWorkerOf(ctx.session);
   if (self === undefined || task.assignee !== self || notice.ending === "retried" || !isTerminalStatus(task.status)) return undefined;
   if (task.parent !== undefined && ref.get(task.parent) !== undefined) return undefined;
-  // The session's own board, already read: no other board is listed.
+  // The session's own board, already read: no other board is listed. A step that ended but whose
+  // notice this conversation hasn't handled yet counts as open, so of steps that end together
+  // only the last notice handled wakes the turn: the notices run one at a time.
   const open = ref
-    .list({ assignee: self, status: ["queued", "running", "waiting"] })
-    .some((other) => other.id !== task.id && (other.parent === undefined || ref.get(other.parent) === undefined));
+    .list({ assignee: self })
+    .some((other) => other.id !== task.id && keepsFilerOpen(other) && (other.parent === undefined || ref.get(other.parent) === undefined));
   return open ? "line" : "wake-turn";
 }
 

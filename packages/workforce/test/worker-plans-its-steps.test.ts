@@ -18,6 +18,7 @@ import { z } from "zod";
 import { MAX_ANSWERS_AGAIN, defineSessionBoard, workerConfigSchema, type WorkerManifest } from "../src";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { claimedTask } from "../src/conversation-board/held-task";
+import { REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 
@@ -34,6 +35,8 @@ type Controls = {
   /** The code of each refused write. */
   rules: string[];
   turns: Array<{ worker: string; sessionId: string; kind: "turn" | "task" | "woken"; message: string; held?: string }>;
+  /** What a conversation turn waits on after it files, before it answers. */
+  pause?: Promise<void>;
 };
 
 const doorInput = z.object({ message: z.string() });
@@ -82,6 +85,7 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
         return `answered: ${input.message}`;
       }
       for (const filing of controls.plans[worker] ?? []) await refused(() => ref!.createTask(asInit(filing)));
+      await controls.pause;
       return `${worker} planned`;
     }
   });
@@ -100,7 +104,8 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
     resources: { ...installation.resources, ...board.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
-      respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (input: { message: string }) => input.message },
+      // A reply holds the conversation: an ending's notice waits for it, as in the shipped flows.
+      respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (input: { message: string }) => input.message, concurrency: REPLY_CONCURRENCY },
       ...board.actions
     },
     views: board.views,
@@ -171,6 +176,33 @@ describe("a worker files steps for itself on its board", () => {
       expect(woken.filter((turn) => turn.message.includes("(s-outline)"))).toEqual([]);
       expect(woken.filter((turn) => turn.message.includes("(s-draft)"))).toHaveLength(1);
     } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  // Both end while the reply that filed them still runs, so both notices wait for it and are
+  // handled one after the other with both steps already ended: one filing round, one wake.
+  it("two steps that end together wake the filer once", async () => {
+    const h = host();
+    let resume!: () => void;
+    h.controls.pause = new Promise<void>((resolve) => (resume = resolve));
+    h.controls.plans.editor = [
+      { id: "s-one", goal: "First half" },
+      { id: "s-two", goal: "Second half" }
+    ];
+    try {
+      const talk = await h.open("alice", "editor");
+      const said = h.say(talk, "split it");
+      const ended = async () => (await h.byId("s-one"))?.status === "done" && (await h.byId("s-two"))?.status === "done";
+      for (let i = 0; i < 300 && !(await ended()); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(await ended()).toBe(true);
+      resume();
+      await said;
+      await h.settled();
+      const woken = h.controls.turns.filter((turn) => turn.kind === "woken" && turn.sessionId === talk);
+      expect(woken).toHaveLength(1);
+    } finally {
+      resume();
       await h.dispose();
     }
   }, 30_000);
