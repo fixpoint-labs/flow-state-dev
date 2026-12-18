@@ -22,7 +22,13 @@ export type TaskPhase = "open" | "owed" | "finished";
 /** The phases a request reads: the rows in play. */
 export const PHASES_IN_PLAY: readonly TaskPhase[] = ["open", "owed"];
 
-/** Whether a finished task still owes its filer something a pass pays. */
+/**
+ * Whether a finished task still owes its filer something a pass pays.
+ *
+ * Invariant: the phase index is what a request reads its debts from, so every
+ * field a pass pays from must be named here. A new kind of debt written on a
+ * finished task and left out of this check is never read, so never paid.
+ */
 function owesItsFiler(task: Task): boolean {
   return (
     owesAnyNotice(task) ||
