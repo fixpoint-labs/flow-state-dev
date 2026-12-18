@@ -169,6 +169,9 @@ off-spec silently. The `askSession` half follows in the second PR.
   tool isn't offered either), `one_wait_per_turn` (shared with `askUser`, whose text now says "already
   waits on an answer"). The tool's name is the pinned `SESSION_QUESTION_TOOL`, and the factory
   `defineSessionQuestionTool`. The tool rides `tell`'s mixin, so every flow that offers `tell` offers it.
+- **Not offered where the host can't hold a wait** (`canHoldWait`: durable execution, a sweeper,
+  kept wakes), the same check the call's `wait_unavailable` refusal makes, as `askUser` isn't offered
+  off a task turn where no stop can happen.
 - **Its results are `answered` (with `answer`) and `no_answer`.** A late answer stays on the board
   for the next turn there. The sent line keeps the shape a waited message had (`wait.status`), so apps
   draw it unchanged.
