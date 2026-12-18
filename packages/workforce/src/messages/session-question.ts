@@ -111,16 +111,21 @@ export function defineSessionQuestionTool(installation: WorkerInstallation, flow
       if (takeTurnWait(ctx, undefined) !== undefined) {
         return refuse("one_wait_per_turn: this turn already waits on an answer. Wait for it, then ask again. Nothing was sent.");
       }
-      writeSentLine(ctx, { ...line, wait: { status: "waiting" } });
-      // A park ends the request, which gives the turn's wait back; any other end gives it back here.
-      const outcome = await sendAndWaitForReply(
-        ctx,
-        installation,
-        flowKind,
-        { to, text: input.prompt, ...(input.deadline === undefined ? {} : { deadline: input.deadline }) },
-        SESSION_QUESTION_TOOL
-      );
-      releaseTurnWait(ctx);
+      // Given back however the call ends, a throw included, so the turn may ask again; a park's
+      // replay takes it again.
+      let outcome: WaitOutcome;
+      try {
+        writeSentLine(ctx, { ...line, wait: { status: "waiting" } });
+        outcome = await sendAndWaitForReply(
+          ctx,
+          installation,
+          flowKind,
+          { to, text: input.prompt, ...(input.deadline === undefined ? {} : { deadline: input.deadline }) },
+          SESSION_QUESTION_TOOL
+        );
+      } finally {
+        releaseTurnWait(ctx);
+      }
       if ("ok" in outcome) return refuse(outcome.error);
       writeSentLine(ctx, { ...line, messageId: outcome.sent, wait: lineWait(outcome) });
       if (outcome.status === "answered") return { status: "answered" as const, sent: outcome.sent, answer: outcome.reply };

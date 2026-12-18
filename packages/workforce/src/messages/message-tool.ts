@@ -19,6 +19,7 @@
  * board.
  */
 import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
+import { canHoldWait } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { WorkerInstallation } from "../workers/installation";
@@ -131,7 +132,7 @@ async function recipientsList(ctx: BlockContext, installation: WorkerInstallatio
 /**
  * The mixin: `tell` on every turn of a session that runs a
  * worker, and `askSession` beside it on every turn but one on a message
- * board. `controlTools`, so a worker's `tools:` line doesn't fence it out.
+ * board, where the host can hold a wait. `controlTools`, so a worker's `tools:` line doesn't fence it out.
  *
  * @param flowKind The flow the sessions run on: where an answer comes back.
  * @param refuses Why the running turn sends nothing, or `undefined` when it may:
@@ -200,8 +201,9 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
             tool = toolWith(description);
             built.set(description, tool);
           }
-          // A turn on a message board answers; it puts no question to anyone (FIX-3300).
-          if (list === undefined || onMessageBoard(ctx)) return [tool];
+          // A turn on a message board answers; it puts no question to anyone. A host that can't hold a
+          // wait would refuse every question `wait_unavailable`, so it isn't offered there (FIX-3300).
+          if (list === undefined || onMessageBoard(ctx) || !canHoldWait(ctx)) return [tool];
           const questionText = `${SESSION_QUESTION_DESCRIPTION}\n\nWorkers you can put a question to:\n${list}`;
           let question = questions.get(questionText);
           if (question === undefined) {

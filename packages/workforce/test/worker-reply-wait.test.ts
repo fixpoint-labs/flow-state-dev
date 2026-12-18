@@ -22,6 +22,7 @@ import { mockGenerator, testBlock } from "@flow-state-dev/testing";
 import { defineSessionQuestionTool } from "../src/messages/session-question";
 import { boardWorkers, bootBoardHost, ORG, type BoardHost, type BoardHostOptions } from "./conversation-board-harness";
 import { SENT_MESSAGE_DATA_TYPE } from "../src/messages/keys";
+import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, FILING_WORKER_STATE_KEY } from "../src/workers/keys";
 import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
 import { pairBoardId } from "../src/messages/message-board";
 import { deriveWorkerSessionId } from "../src/workers/derive-session-id";
@@ -192,6 +193,73 @@ describe("askSession", { timeout: 40_000 }, () => {
     expect(lines.at(-1)?.value).toEqual({ to: "lead", text: "What is the codename?", messageId: output!.sent, wait: { status: "answered", reply: "The codename is Bluebird." } });
   });
 
+  // `tell` to the worker that filed this session's work lands in the filing conversation; a question
+  // must still go on the pair's board, where the answering turn claims it, or the sender never gets it.
+  it("puts a question to the worker that filed this session's work on the pair's board, not in the filing conversation", async () => {
+    const { model } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?", deadline: 5_000 }] });
+    const h = bootBoardHost({ durable: true, agentModel: model, judgment: leadAnswers(), standard: boardWorkers() });
+    open = h;
+    await h.state.getRouter();
+    const filing = await leadLong();
+    const created = await h.create("alice", "agent", { state: { workerId: "otto" } });
+    const otto = created.body.session!.id as string;
+    // Written straight to the store, as a hand-over from lead's conversation leaves it.
+    const runtime = await h.state.getRuntime();
+    const record = (await runtime.stores.session.get(otto))!;
+    const filedBy = { [FILING_WORKER_STATE_KEY]: "lead", [FILING_SESSION_STATE_KEY]: filing, [FILING_FLOW_STATE_KEY]: "coordinator" };
+    await runtime.stores.session.set(otto, { ...record, state: { ...(record.state as object), ...filedBy } } as never, "any" as never);
+    await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
+    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
+    await h.settled();
+    const [output] = await toolOutputs(h, otto);
+    expect(output).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), answer: "The codename is Bluebird." });
+    const question = (await logEntries(h)).find((entry) => entry.id === output!.sent)!;
+    expect(question.messageBoardId).toBe(pairBoardId("otto", "lead"));
+    expect(question.toSession).not.toBe(filing);
+  });
+
+  // A call that throws gives the turn's wait back, so the next call in the turn isn't refused for a
+  // wait that no longer stands.
+  it("gives the turn's wait back when the question throws, so the turn can ask again", async () => {
+    let calls = 0;
+    const model: GeneratorModel = {
+      modelId: "otto-retries",
+      async generate() {
+        throw new Error("Otto is driven step by step");
+      },
+      async generateStep(options: GeneratorModelCallOptions): Promise<Step> {
+        const results = resultsSinceUser(options.messages);
+        if (results.length < 2 && !results.some((r) => r.includes("answered"))) {
+          calls += 1;
+          return {
+            toolCalls: [{ toolCallId: `c${calls}`, toolName: "askSession", args: { to: "lead", prompt: "What is the codename?" } }],
+            finishReason: "tool-calls"
+          } as Step;
+        }
+        return { text: `Otto says: ${results.join(" | ")}`, finishReason: "stop" } as Step;
+      }
+    };
+    const { h, otto } = await boot(model);
+    // The first write of a message entry fails once.
+    const store = (await h.state.getRuntime()).stores.resourceState;
+    const set = store.set.bind(store);
+    let failed = false;
+    store.set = (async (...args: Parameters<typeof set>) => {
+      if (!failed && args[2].startsWith(WORKER_MESSAGES_PATTERN.replace("*", ""))) {
+        failed = true;
+        throw new Error("store unavailable");
+      }
+      return set(...args);
+    }) as typeof store.set;
+    await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
+    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
+    await h.settled();
+    expect(failed).toBe(true);
+    const outputs = await toolOutputs(h, otto);
+    expect(outputs.filter((o) => /one_wait_per_turn/.test(String(o.error)))).toEqual([]);
+    expect(outputs.at(-1)).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), answer: "The codename is Bluebird." });
+  });
+
   it("is offered on a long session's turn and not on the answering turn, which also files nothing", async () => {
     const seen: Array<{ block: string | undefined; names: string[] }> = [];
     const { model, tools } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?" }] });
@@ -263,13 +331,15 @@ describe("askSession", { timeout: 40_000 }, () => {
     expect((await logEntries(h)).filter((entry) => entry.from === "otto")).toHaveLength(1);
   });
 
-  it("is refused before anything is written where the host can't hold a wait", async () => {
-    const { model } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?" }] });
+  // The model is offered only what it can use: where the host can't hold a wait, every askSession would
+  // be refused `wait_unavailable`, so the turn gets `tell` and no askSession.
+  it("is not offered where the host can't hold a wait, and tell still is", async () => {
+    const { model, tools } = ottoModel({});
     const { h, otto } = await boot(model, { durable: false });
     await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
     await h.settled();
-    const [refused] = await toolOutputs(h, otto);
-    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/^wait_unavailable/) });
+    expect(tools[0]).toContain("tell");
+    expect(tools[0]).not.toContain("askSession");
     expect(await logEntries(h)).toEqual([]);
   });
 
