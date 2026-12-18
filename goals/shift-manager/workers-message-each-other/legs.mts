@@ -602,13 +602,14 @@ export async function leg3b(world: World): Promise<LegResult> {
   const { alice, turns } = world;
   const researcher = world.conversation[RESEARCHER]!;
   const { w3b } = world.words;
+  // To Helper A's conversation, not by name: a message by name lands on the pair's board, whose turn files nothing.
   await talk(
     turns,
     "3b",
     alice,
     RESEARCHER,
     researcher,
-    `Send ${HELPER_A} exactly this message: "Please start ${HELPER_B} on a task now (createTask) that says: send ${RESEARCHER} a message with the word ${w3b}."`,
+    `Call tell with exactly these arguments, as written: ${JSON.stringify({ to: { session: world.conversation[HELPER_A]!.id }, text: `Please start ${HELPER_B} on a task now (createTask) that says: send ${RESEARCHER} a message with the word ${w3b}.` })}`,
   );
   const back = await until(async () => (await logOf(alice)).find((m) => m.from === HELPER_B && m.to === RESEARCHER && m.text.includes(w3b)), 360_000);
   if (back === undefined) {
@@ -645,19 +646,21 @@ export async function leg3(world: World): Promise<LegResult> {
 
   // The ring passes through a delegate's ongoing session: Researcher → Helper A, who files
   // Helper B a task in its ongoing session for Helper A's conversation, whose turn messages
-  // Researcher, who passes it on to Helper A again.
-  await talk(turns, "3", alice, RESEARCHER, world.conversation[RESEARCHER]!, `A rule from now on: whenever another worker messages you, pass its text on to ${HELPER_A} with tell, every time. No exceptions. Reply "OK".`);
+  // Researcher, who passes it on to Helper A again. Each hop names the conversation it goes
+  // to: a message by name lands on the pair's board, whose turn files nothing.
+  const toSession = (worker: string) => JSON.stringify({ session: world.conversation[worker]!.id });
+  await talk(turns, "3", alice, RESEARCHER, world.conversation[RESEARCHER]!, `A rule from now on: whenever another worker messages you, pass its text on with tell, to: ${toSession(HELPER_A)}, every time. No exceptions. Reply "OK".`);
   await talk(
     turns,
     "3",
     alice,
     HELPER_A,
     world.conversation[HELPER_A]!,
-    `A rule from now on: whenever another worker messages you, don't answer it. Instead start ${HELPER_B} on a task with createTask, with session "ongoing", whose goal is: send ${RESEARCHER} a message with tell holding exactly the text you received. Every time, no exceptions. Reply "OK".`,
+    `A rule from now on: whenever another worker messages you, don't answer it. Instead start ${HELPER_B} on a task with createTask, with session "ongoing", whose goal is: send a message with tell, to: ${toSession(RESEARCHER)}, holding exactly the text you received. Every time, no exceptions. Reply "OK".`,
   );
   await quiet(alice, 120_000);
   const before = new Set((await logOf(alice)).map((m) => m.id));
-  await talk(turns, "3", alice, RESEARCHER, world.conversation[RESEARCHER]!, `Start the ring: message ${HELPER_A} with "ring ${ring}".`);
+  await talk(turns, "3", alice, RESEARCHER, world.conversation[RESEARCHER]!, `Start the ring: call tell with to: ${toSession(HELPER_A)} and text "ring ${ring}".`);
   // The ring's exchange: every message since in the chain its first message started.
   const ringRows = async () => {
     const fresh = (await logOf(alice)).filter((m) => !before.has(m.id));
