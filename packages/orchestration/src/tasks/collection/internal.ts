@@ -76,7 +76,7 @@ export function buildInitialTask<TInput, TOutput>(
   const holds = init.held === true ? withBoardHold(questions, "release", now) : questions.length > 0 ? questions : undefined;
   const status = holds !== undefined ? "waiting" : (init.status ?? "queued");
   const filedUnder = filing.filedUnder;
-  return {
+  const task: Task<TInput, TOutput> = {
     ...initialWriteProvenance(),
     incarnationId: crypto.randomUUID(),
     id: init.id ?? generateId("task"),
@@ -122,6 +122,9 @@ export function buildInitialTask<TInput, TOutput>(
     createdAt: now,
     updatedAt: now,
   };
+  // Filed `status: "waiting"` with no hold, nothing would ever release it.
+  assertWaitingHasHold(task);
+  return task;
 }
 
 /**
