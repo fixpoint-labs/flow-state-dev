@@ -71,7 +71,7 @@ const CONTROLS: Record<string, Control> = {
         to: "if (delegates.available.size + delegates.unavailable.size === 1) assignee = [...delegates.available.keys(), ...delegates.unavailable.keys()][0]!;",
       },
     ],
-    does: "an unassigned filing goes to the conversation's only delegate even when that delegate takes no task: desk.router's goes to desk.poster",
+    does: "an unassigned filing goes to the conversation's only delegate even when that delegate takes no task: Alice's router's goes to desk.poster",
   },
   "no-parent-settle": {
     name: "no-parent-settle",

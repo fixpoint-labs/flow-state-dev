@@ -12,8 +12,9 @@
  *
  * - `crew.planner` (`agent`) splits for `crew.one` and `crew.two`; `crew.solo`
  *   has no delegates.
- * - `desk.router`, a coordinator routing by judgment, whose one delegate,
- *   `desk.poster`, takes no task.
+ * - `desk.poster`, which takes no task. Leg c hires Alice's own coordinator
+ *   listing it as its one delegate: a standard worker listing only delegates
+ *   that take no task is refused when the tree registers.
  * - `shop.foreman`, on `foreman`, files for `crew.one`.
  * - `deep.d0` to `deep.d6`, each handing on to the next.
  * - `wide.top` hands to `wide.fan`, which fans out for two delegates.
@@ -153,7 +154,7 @@ const doorInput = z.object({ message: z.string() });
 /**
  * `poster`: a worker flow that takes no task. Before FIX-2083 it took a
  * delegated post; a delegate is now a worker whose flow takes tasks, so a
- * worker on it is listed by `desk.router` and reaches no work.
+ * worker on it is listed by leg c's hired router and reaches no work.
  */
 function posterFlow(installation: any) {
   const door = core.handler({
