@@ -65,6 +65,7 @@ import { boardSessionAddress, messageBoardOfState, postedOnBoardSince, postToBoa
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
+import { payPlace } from "./send-message";
 import { wakeHeldWait } from "./wait-for-reply";
 import { claimAnswer } from "./send-message";
 
@@ -177,10 +178,13 @@ const messageReceivedOutputSchema = z.object({ reply: z.string().optional(), tur
  * Put a board turn's final text on its board, as the answer to the message
  * the turn heard: a row from the session's worker to that message's sender,
  * on the same board and in the same exchange, landed where it is written. It
- * wakes no one and costs no budget: the sender reads it the next time a turn
- * of its own runs on the board. Nothing for a session on no board, a turn that
- * ended with no text, a heard message on no board, or a turn that already
- * posted on the board with `tell`: one turn, one message there.
+ * wakes no one: the sender reads it the next time a turn of its own runs on
+ * the board. It pays its place as a `tell` does
+ * ({@link payPlace}): one hop past the heard message, in its chain, so a ring
+ * of answers meets the same budget. Nothing for a session on no board, a turn
+ * that ended with no text, a heard message on no board, a turn that already
+ * posted on the board with `tell` (one turn, one message there), or an answer
+ * the budget refuses.
  */
 async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation, flowKind: string, heardId: string, text: string): Promise<void> {
   const boardId = messageBoardOfState(ctx.session.state);
@@ -192,8 +196,10 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
   // A question its sender waits on (FIX-3300) is answered by this text unless a tell already answered it.
   const waited = heard.deadlineAt !== undefined && heard.answeredBy === undefined;
   if (!waited && (await postedOnBoardSince(ctx, log, boardId, ctx.session.identity.id, heard.at))) return;
-  // One answer per heard message, so a reply step run again after a crash writes it once.
-  const id = `${heardId}_answer`;
+  // One answer per heard message, so a reply step run again after a crash writes it once, and pays once.
+  const paid = await payPlace(ctx, installation, `${heardId}_answer`);
+  if (!paid.ok) return;
+  const { id, chain, hop } = paid;
   const to = await boardSessionAddress(ctx, heard.from, heard.fromFlow, boardId);
   const now = Date.now();
   await log.getOrCreate(id, {
@@ -209,8 +215,8 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
     toSession: to.sessionId,
     toFlow: to.flow,
     ...(to.state === undefined ? {} : { toState: to.state }),
-    hop: heard.hop,
-    ...(heard.chain === undefined ? {} : { chain: heard.chain }),
+    hop,
+    chain,
     status: "delivered",
     deliveredAt: now,
     at: now
