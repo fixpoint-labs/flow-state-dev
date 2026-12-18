@@ -300,12 +300,13 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
         });
         const page = handler({
           name: "page-notes",
-          inputSchema: z.object({ after: z.string().optional() }),
+          inputSchema: z.object({ after: z.string().optional(), limit: z.number(), order: z.enum(["asc", "desc"]) }),
           outputSchema: z.object({ rows: z.array(z.string()), next: z.string().optional() }),
           resources: { notes },
           execute: async (input, ctx) => {
             const found = await ctx.resources.notes.findPage("byTopic", "x", {
-              limit: 2,
+              limit: input.limit,
+              order: input.order,
               ...(input.after !== undefined ? { after: input.after } : {}),
             });
             return { rows: found.entries.map((ref) => ref.path), ...(found.next !== undefined ? { next: found.next } : {}) };
@@ -317,13 +318,13 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
           stores: { default: { primary: { capabilities: ["primary"], resolve: () => Promise.resolve(raw) } } },
         });
         const runtime = await state.getRuntime();
-        // Alice keeps one note, Bob three: whichever owner sorts first, a page of two crosses into
-        // the other's keys.
+        // Alice keeps one note, Bob three: whichever owner sorts first, and in either order, a page
+        // of one or two ends on, or crosses into, the other's keys.
         const alice = `notes/${ownerSegment("alice")}`;
         const bob = `notes/${ownerSegment("bob")}`;
         await runtime.stores.resourceState.set("org", ORG, `${alice}/a`, { topic: "x" }, "any");
         for (const id of ["b1", "b2", "b3"]) await runtime.stores.resourceState.set("org", ORG, `${bob}/${id}`, { topic: "x" }, "any");
-        const walk = async (userId: string) => {
+        const walk = async (userId: string, limit: number, order: "asc" | "desc") => {
           const pages: { rows: string[]; next?: string }[] = [];
           let after: string | undefined;
           do {
@@ -331,7 +332,7 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
               sessionId: oneOffSessionId(),
               flow,
               actionName: "page",
-              input: after !== undefined ? { after } : {},
+              input: { limit, order, ...(after !== undefined ? { after } : {}) },
               userId,
               orgId: ORG,
               stores: runtime.stores,
@@ -344,13 +345,20 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
           } while (after !== undefined && pages.length < 10);
           return pages;
         };
-        const alicePages = await walk("alice");
-        expect(alicePages.flatMap((found) => found.rows)).toEqual([`${alice}/a`]);
-        // A cursor is a key: one naming Bob's note tells Alice it exists, and where.
-        for (const found of alicePages) if (found.next !== undefined) expect(found.next.startsWith(`${alice}/`)).toBe(true);
-        const bobPages = await walk("bob");
-        expect(bobPages.flatMap((found) => found.rows)).toEqual([`${bob}/b1`, `${bob}/b2`, `${bob}/b3`]);
-        for (const found of bobPages) if (found.next !== undefined) expect(found.next.startsWith(`${bob}/`)).toBe(true);
+        const own = { alice: [`${alice}/a`], bob: [`${bob}/b1`, `${bob}/b2`, `${bob}/b3`] };
+        for (const userId of ["alice", "bob"] as const) {
+          for (const limit of [1, 2]) {
+            for (const order of ["asc", "desc"] as const) {
+              const pages = await walk(userId, limit, order);
+              const expected = order === "asc" ? own[userId] : [...own[userId]].reverse();
+              expect(pages.flatMap((found) => found.rows), `${userId} limit ${limit} ${order}`).toEqual(expected);
+              // A cursor is a key: one naming the other's note tells this user it exists, and where.
+              for (const found of pages) {
+                if (found.next !== undefined) expect(own[userId], `${userId} limit ${limit} ${order}`).toContain(found.next);
+              }
+            }
+          }
+        }
       });
     });
 
