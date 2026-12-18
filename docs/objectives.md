@@ -14,8 +14,8 @@ plugins work, as a 0.x release that someone outside the project can install, run
 | | |
 |---|---|
 | **Winning when** | Every item in [Definition of shipped](#definition-of-shipped) is true |
-| **Lead measure** | **Items true over the seven in the definition.** Not epics closed, not PRs merged: an item is true when someone can check it, not when work toward it landed |
-| **Now** | 0 of 7 true (Dec 15, 2026). The name is decided and not yet applied; nothing is on npm |
+| **Lead measure** | **Items true over the eight in the definition.** Not epics closed, not PRs merged: an item is true when someone can check it, not when work toward it landed |
+| **Now** | 0 of 8 true (Dec 17, 2026). The name is decided and not yet applied; nothing is on npm |
 | **Kill line** | If a clean machine can't go from the one start command to a working team in one sitting with the docs alone, the release isn't late, it's mis-scoped: cut scope back toward that path rather than adding features around it |
 
 > **The date is a blank on purpose.** It is a business call, and a guessed finish line reads as
