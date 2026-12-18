@@ -139,7 +139,10 @@ export interface TaskSettledOptions {
    * Absent, an ending lands as a line only.
    */
   readonly turn?: BlockDefinition<any, any>;
-  /** Whether an ending in the running session wakes `turn`; `false` lands it as a line. Absent, every ending does. */
+  /**
+   * Whether a filed task's ending in the running session wakes `turn`; `false` lands it as a line. Absent, every
+   * ending does. A worker's own steps are not asked: the last one ending wakes `turn` either way.
+   */
   readonly wakes?: (ctx: BlockContext) => boolean;
   // FIX-2083; FIX-2122; FIX-2115.
   /**
@@ -460,8 +463,9 @@ export function taskSettledEntry(options: TaskSettledOptions) {
       const parents = [row, ...ref.list()].flatMap((task) => (task.parent !== undefined ? [task.parent] : []));
       await ref.load?.([...new Set(parents)]);
       const ownStep = ownStepEnding(ctx, ref, row, notice);
-      // A worker's own step wakes the turn the flow hears its endings on; with none, it is a line.
-      const decision = { act: ownStep === "line" ? ownStep : heard(ctx) };
+      // A worker's own step answers to the turn that filed it, whatever `wakes` says of the
+      // conversation's filed tasks: the last one wakes the turn the flow hears its endings on; with none, it is a line.
+      const decision = { act: ownStep === undefined ? heard(ctx) : ownStep === "wake-turn" && options.turn !== undefined ? ownStep : "line" };
       if (decision.act === "wake-turn" && ownStep === "wake-turn") await noteWokenBySteps(ctx);
       const text = noticeText(notice, row);
       // The turn reads the ending as its getTask read, in the line's place (FIX-2345).
