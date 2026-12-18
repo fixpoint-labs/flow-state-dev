@@ -143,9 +143,9 @@ export function pluginsMixin(options: PluginsOptions) {
   );
   const listInstalledTool = tool(
     "listInstalledPlugins",
-    "The plugins installed here and for you, with whether you wrote each (only those you change in place), to read as examples.",
+    "The plugins installed here and for you, each with where its enable says it came from, to read as examples.",
     z.object({}),
-    z.object({ plugins: z.array(z.object({ name: z.string(), scope: z.string(), source: z.string().nullable(), builtByPluginBuilder: z.boolean() })), more: z.number() }),
+    z.object({ plugins: z.array(z.object({ name: z.string(), scope: z.string(), source: z.string().nullable() })), more: z.number() }),
     async (_input, folder) => {
       const { list, more } = capped(await installedPlugins(folder.scopes));
       return { plugins: list.map((plugin) => ({ ...plugin })), more };

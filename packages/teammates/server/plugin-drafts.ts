@@ -19,7 +19,7 @@
  */
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { pluginDraftsDir, PLUGIN_DRAFT_SOURCE_PREFIX, readEnables } from "@flow-state-dev/app/host";
+import { pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
 import { ENV_FILE, PLUGIN_MANIFEST, PLUGINS_DIR, SETTINGS_FILE, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { createHostPlace, type HostPlace } from "@flow-state-dev/workspace";
@@ -54,8 +54,6 @@ export interface InstalledPlugin {
   readonly scope: "user" | "folder";
   /** Where its enable says it came from; `null` when it isn't enabled or recorded none. */
   readonly source: string | null;
-  /** Plugin Manager wrote it, so a draft of the same name changes it in place. */
-  readonly builtByPluginBuilder: boolean;
 }
 
 /** A draft and its files. */
@@ -180,8 +178,7 @@ export async function installedPlugins(scopes: readonly PluginScope[]): Promise<
     const enables = await readEnables(path);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || segmentNameProblem(entry.name) !== undefined) continue;
-      const source = enables[entry.name]?.source ?? null;
-      out.push({ name: entry.name, scope, source, builtByPluginBuilder: source === `${PLUGIN_DRAFT_SOURCE_PREFIX}${entry.name}` });
+      out.push({ name: entry.name, scope, source: enables[entry.name]?.source ?? null });
     }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.scope.localeCompare(b.scope));

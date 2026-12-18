@@ -119,7 +119,7 @@ export { doorTask } from "./worker-door";
 export type { SessionField, SessionFields, SessionFieldWritten } from "./workers/session-fields";
 export { resourcesFromDocs } from "./resources-from-docs";
 export { sourceReadMixin, type SourceReadMixinOptions } from "./source-read";
-export { sourceReadTools, type SourceRead, type SourceReadWording } from "./projects/project-source";
+export { sourceReadTools } from "./projects/project-source";
 export { referencesFromDocs } from "./references-from-docs";
 export {
   clearShadowedReferences,

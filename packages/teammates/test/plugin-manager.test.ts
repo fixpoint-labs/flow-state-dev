@@ -164,7 +164,7 @@ describe("an installed plugin", () => {
   it("Plugin Manager wrote changes in place, under its own name", async () => {
     const s = scratch();
     await installed(s, "time-teller", "plugin-builder:time-teller");
-    expect((await installedPlugins(s.scopes)).find((plugin) => plugin.name === "time-teller")?.builtByPluginBuilder).toBe(true);
+    expect((await installedPlugins(s.scopes)).find((plugin) => plugin.name === "time-teller")?.source).toBe("plugin-builder:time-teller");
     await expect(writeDraftFile(s.repo, "time-teller", "kit/index.ts", "export default 2;\n")).resolves.toMatchObject({ created: true });
   });
 

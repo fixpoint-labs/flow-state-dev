@@ -96,7 +96,7 @@ export const grepProjectSourceOutputSchema = z.union([
 ]);
 
 /** A refusal, from the run source or the host, as a tool answers it. */
-export type Refused = z.infer<typeof refusedSchema>;
+type Refused = z.infer<typeof refusedSchema>;
 
 /**
  * The host's result types and the tools' recorded schemas describe the same
