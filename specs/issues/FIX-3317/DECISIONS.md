@@ -68,10 +68,12 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 - **The working folder is a git repository.** The project tools list a repository's files, so the
   first run of the sealed pool found no notes for two quick facts. The goal's setup now commits
   `notes/`; no prompt or request changed for it.
-- **The first sealed pool is spent, and a second one ran.** Its second run failed three of sixteen
-  (F5 below). Fixing that is a prompt change, and D1 says tuning after a run needs a fresh pool:
-  `closure-2-pool.json` was written after the change, and is the pool the verdict stands on. The
-  first stays in the goal, marked spent.
+- **Three sealed pools, two spent.** Each run of a sealed pool that led to a prompt change spent
+  it, since D1 says tuning after a run needs a fresh pool. `closure` failed three of sixteen (F5);
+  the chief of staff's file changed and `closure-2` was written. `closure-2` passed sixteen of
+  sixteen, but the development pool on the same commit failed two (F6), caused by that change; the
+  file changed again and `closure-3` was written after it, before anything ran on it. The verdict
+  stands on `closure-3`. The spent pools stay in the goal, marked so.
 - **Leg e runs on a real model, on a durable host with the worker inventory open.** `askUser` and
   `askSession` are model tools, so a handler can't call them; the fixture's `asker` flow is one
   generator turn. The Inbox lists a worker's asks only once the host opens the inventory, as
@@ -95,6 +97,8 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 | F3 | Docs still said `pending → held`, a `confirm` hold, and a held task "stays queued" | FIX-3301, FIX-3300 | **Fixed** in `types.ts` and `task-init.ts` |
 | F4 | A bare kit host's Inbox lists a worker's asks only once the host opens the worker inventory | none (an app contract that predates the epic) | **Closed:** not the epic's API. Teammates opens it; leg e's host does the same |
 | F5 | On the first sealed pool, the chief of staff answered a fact from an earlier result that had left it out ("the notes don't include prices"), filed a correction against that, and filed a research task before a copy task | FIX-3299 (its prompt) | **Fixed** in the chief of staff's file: a result is a summary, answer from it only what it states, else file a task; writer reads the files itself, so copy is one task. Re-proved on the fresh pool |
+| F6 | F5's change made the chief of staff file a lookup before asking the user their own facts (the development pool, two of sixteen) | FIX-3299 (its prompt) | **Fixed:** F5's rule is for a teammate's facts; what is the user's own is an ask with no task first. Re-proved on the development pool and a fresh sealed pool |
+| F7 | FIX-3300's check failed once in two runs: writer asked the user two questions, the tone and which product the tagline is for, where the check wants exactly one | FIX-3300 (its check) | **Closed:** not a product defect. The check's notes name no product, so the second question is the user's to answer, the behaviour the epic wants. The second run passed. The check's input, not this PR, is where a fix belongs, and the child owns it |
 
 ## Considered and dropped
 

@@ -12,8 +12,8 @@
  * Control (`GOAL_CONTROL=main`, same command, `GOAL_MAIN_CHECKOUT` a built
  * checkout of `main`): the same requests against `main`'s Teammates. Must FAIL.
  *
- * The epic's closure (FIX-3317) runs it with `GOAL_POOL=closure-2`, its own sealed
- * pool (`fixtures/closure-2-pool.json`), which adds quick facts put to a teammate
+ * The epic's closure (FIX-3317) runs it with `GOAL_POOL=closure-3`, its own sealed
+ * pool (`fixtures/closure-3-pool.json`), which adds quick facts put to a teammate
  * with `askSession`; and with `GOAL_INSTALL=packed`, Teammates packed and
  * npm-installed outside the workspace.
  *
@@ -36,7 +36,7 @@ type Kind = "fact" | "lookup" | "copy" | "person" | "quick";
 type Request = { id: string; kind: Kind; text: string; answers?: string; to?: string };
 type Pool = { assignees: Record<"fact" | "lookup" | "copy", string>; perKind: number; pool: Request[] };
 const POOL = process.env.GOAL_POOL ?? "";
-if (!["", "closure", "closure-2"].includes(POOL)) throw new Error(`unknown GOAL_POOL "${POOL}"; known: closure, closure-2`);
+if (!["", "closure", "closure-2", "closure-3"].includes(POOL)) throw new Error(`unknown GOAL_POOL "${POOL}"; known: closure, closure-2, closure-3`);
 const INSTALL = process.env.GOAL_INSTALL ?? "";
 if (!["", "packed"].includes(INSTALL)) throw new Error(`unknown GOAL_INSTALL "${INSTALL}"; known: packed`);
 const fixture = loadFixture<Pool & {
@@ -49,8 +49,8 @@ const fixture = loadFixture<Pool & {
 }>(import.meta.url);
 /**
  * The requests drawn from: the development pool, or one of the closure's sealed ones (FIX-3317 D1),
- * `fixtures/<pool>-pool.json`. `closure` was spent by its first run; `closure-2` was written after
- * the prompt change that run led to, and no prompt was tuned on it.
+ * `fixtures/<pool>-pool.json`. Each is spent by its first run, which led to a prompt change;
+ * `closure-3`, written after the last one, is the pool no prompt was tuned on.
  */
 const pool: Pool = POOL === "" ? fixture : loadFixture<Pool>(import.meta.url, `${POOL}-pool.json`);
 
