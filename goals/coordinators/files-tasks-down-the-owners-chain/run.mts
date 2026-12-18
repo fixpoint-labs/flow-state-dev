@@ -193,7 +193,7 @@ function gradeA(o: any, store: string): LegResult {
     r.failures.push(`a:one-notice — wanted one completed notice, read after a ${o.graceMs} ms grace; the conversation holds ${lines.length} line(s) ${show(lines.map(textOf))} and acted on ${show(keys)}`);
   }
   const filingReq = reqs.find((q) => q.id === A.filing.requestId);
-  const work = reqs.filter((q) => q.sessionId === t?.id && q.actionName === "onTaskReceived");
+  const work = reqs.filter((q) => q.sessionId === t?.id && q.actionName === taskEntry);
   const firstWork = work[0];
   if (filingReq === undefined || firstWork === undefined || !(filingReq.updatedAt < firstWork.updatedAt) || firstWork.updatedAt - firstWork.createdAt < o.holdMs * 0.9) {
     r.failures.push(
@@ -268,7 +268,7 @@ function gradeC(o: any, store: string): LegResult {
     r.failures.push(`c:lists-its-own — wanted c1 to list [t1, t3] and c2 [t2]; c1 lists ${show(list1)}, c2 ${show(list2)} (t1 ${t1}, t2 ${t2}, t3 ${t3})`);
   }
   const t2Row = rows.find((x) => x.id === t2);
-  const t2Run = reqs.filter((q) => q.actionName === "onTaskReceived" && sessionsOf(t2).some((s) => s.id === q.sessionId))[0];
+  const t2Run = reqs.filter((q) => q.actionName === taskEntry && sessionsOf(t2).some((s) => s.id === q.sessionId))[0];
   const t3FiledAt = C.filed.t3.startedAt as number;
   const runs1 = reqs.filter((q) => q.sessionId === C.c1 && q.actionName === "dispatch" && q.createdAt >= t3FiledAt);
   const t2Running = t2Run !== undefined && t2Run.createdAt <= t3FiledAt && t2Row?.completedAt !== undefined && t2Row.completedAt > t3FiledAt;
@@ -406,8 +406,20 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
 
 // ---- the run ------------------------------------------------------------------------
 
+/**
+ * The task entry's name in the checkout being graded: its requests are recorded under it, and
+ * a commit before the entry points were named records `work`.
+ */
+let taskEntry = "onTaskReceived";
+function taskEntryIn(root: string): string {
+  const declared = /export const WORKER_TASK_ENTRY = "(\w+)"/.exec(readFileSync(join(root, "packages/workforce/src/worker-task-entry.ts"), "utf8"));
+  if (declared === null) throw new Error(`no WORKER_TASK_ENTRY in ${root}'s packages/workforce/src/worker-task-entry.ts`);
+  return declared[1]!;
+}
+
 await runGoal(async () => {
   const checkout = checkoutFor(process.env.GOAL_COMMIT, "coordinators");
+  taskEntry = taskEntryIn(checkout.root);
   mkdirSync(join(SCRATCH, "stores"), { recursive: true });
   const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
   rmSync(mark, { force: true });
