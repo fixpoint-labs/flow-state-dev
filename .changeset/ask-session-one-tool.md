@@ -10,6 +10,6 @@ A worker puts a quick question to a teammate with `askSession` and waits for the
 - It always has a time limit: `deadline` in milliseconds, else the host's wait default. At it the call answers `{ status: "no_answer", sent }`, and a later answer stays on the board.
 - Refused by name before anything is sent: from a turn on a message board (`answering_turn`), so no chain or cycle of waits forms; a second wait in the same turn, `askUser` or `askSession` (`one_wait_per_turn`); an `into` on no board (`not_on_a_board`) or another worker's (`not_that_worker`); a host that can't hold a wait (`wait_unavailable`).
 - `askSession`'s calls draw as sent lines (`workforce:sent`) whose `wait` says how they stand, as a waited message's did. `SESSION_QUESTION_TOOL` (`"askSession"`) is on Workforce's browser entry for an app that draws calls by name.
-- **Teammates'** chief of staff puts a question to a teammate with `askSession` when the user asks for one; every other fact, lookup or draft stays a task.
+- **Teammates'** lead worker, the one the user talks to, puts a question to a teammate with `askSession` when the user asks for one; every other fact, lookup or draft stays a task.
 
 Docs: the workers and messages pages gain `askSession` beside `tell` (the pair's board, `into`, the answering turn's limits, the time limit and `no_answer`, the refusals); the task-board page's one-wait-per-turn rule covers both tools; the glossary's *Ask* entry names both tools; the shared story ("tell, task, ask") goes on the workers overview.
