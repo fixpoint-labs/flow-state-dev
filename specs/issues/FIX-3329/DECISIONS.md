@@ -1,0 +1,78 @@
+# FIX-3329 · Decisions
+
+[Spec](SPEC.md) · **Decisions**
+
+Jake asked for this on 2026-12-18: slots in Chief of Staff's instructions that kits and plugins
+fill, each fill showing who gave it, each at most 250 characters. The cap and the author line are
+his. D1 to D3 are engineering calls, made here with a recommendation.
+
+## The tree
+
+```mermaid
+flowchart TD
+  I["FIX-3329"] --> D1["D1 · any worker declares instruction slots · Chief of Staff declares 'workers'"]
+  D1 -.->|"rejected"| X1["a Teammates-only Chief of Staff slot, added as a mixin's context"]
+  I --> D2["D2 · the author is the slot merge's"]
+  D2 -.->|"rejected"| X2["a 'from' field the filler writes"]
+  I --> D3["D3 · over 250 characters is refused at start, by name"]
+  D3 -.->|"rejected"| X3["cut to 250 with a warning"]
+```
+
+Solid edges are what you sign. Dashed edges lost, and the label says why.
+
+<a name="d1"></a>
+## D1 · Any worker may declare instruction slots; Chief of Staff declares `workers`
+
+| | |
+|---|---|
+| **Instead of** | A Teammates slot, `teammates.slots.chiefOfStaff`, whose fills a Teammates mixin adds to Chief of Staff's turn as context |
+| **Because** | Worker instructions, worker files and the plugin `workforce/` folder are all Workforce's: the prompt is built in `agent-worker-flow.ts`, a plugin's workers arrive through `loader/slots.ts`. A Teammates-only slot would reach into a turn Workforce builds, through a mixin gated on one worker's id. FIX-3327 may move Chief of Staff onto Workforce's coordinator flow; a fill read with the worker's instructions goes with it. The worker declares its slots, as a kit declares its own: "only its owning kit declares" (glossary, *Slot*) |
+| **Locks in** | `instructionSlots:` in `WORKER.md`, a map of slot name to a one-line title. Fills are `{ worker, slot, text }` in `workforce.slots.instructionFills`, or a file at `workforce/{org,teams/*}/workers/*/slots/<slot>.md` in a plugin, whose path names the worker and the slot. A fill naming a worker on the roster but a slot it does not declare is refused by name. A fill naming a worker not on the roster (an app that withholds Chief of Staff) is skipped with one start-up warning line. A worker the person hires has no slots |
+
+It comes down to who builds the prompt: Workforce does, so the slot sits there.
+
+**What would change my mind:** no second worker declares a slot by the time FIX-3327 lands. Then
+the key stays, and nothing else is built on it.
+
+<a name="d2"></a>
+## D2 · The author is the slot merge's, never the filler's
+
+| | |
+|---|---|
+| **Instead of** | A required `from` field in each fill, written by the kit or plugin |
+| **Because** | The merge already records who gave every contribution, for its refusals (`kits.ts`: `the app`, `kit "<name>"`, a file's plugin). A file fill's plugin is the walk's, not the plugin's say. A label the filler writes can be left out, misspelled, or name another plugin, and Jake's point is that Chief of Staff can tell which plugins are installed from it |
+| **Locks in** | A list slot may ask the merge for each entry's author (an option on `slot.list`); Workforce's `instructionFills` does. The label Chief of Staff reads: `plugin "<name>"` for a plugin's file or its bundled kit when the walk knows it, `kit "<name>"` otherwise, `the app` for the app's own. Exact option name is the implementer's |
+
+It comes down to trust in the label: the merge knows; the filler only claims.
+
+**What would change my mind:** the engine cannot tell a plugin's bundled kit from any other kit
+without new plumbing. Then a bundled kit's fill is labelled by its kit name, which the plugin
+chose, and that is said in the docs.
+
+<a name="d3"></a>
+## D3 · Over 250 characters is refused at start, by name
+
+| | |
+|---|---|
+| **Instead of** | Cutting the fill to 250 characters and logging a warning |
+| **Because** | A cut instruction can say the opposite of what was meant ("never file X unless" …). The codebase refuses a bad fill by name rather than taking part of it (BP-034, the slot merge's own refusals). Plugin adds already surface a refusal on the page |
+| **Locks in** | The schema caps `text` at 250 characters after trimming. The refusal names the author, the worker, the slot, the length and the limit. Empty text is refused too |
+
+It comes down to a half-instruction: worse than none.
+
+**What would change my mind:** Workstation users turning plugins off because of the refusal. Then
+the plugin is loaded with its fill dropped and a visible warning, never cut.
+
+## Decided, not asked
+
+- **Where fills sit:** after the worker's own instructions, before package instructions and the
+  person's additional instructions; one `##` section per declared slot that has a fill, under its
+  title; one bullet per fill, `From <author>: <text>`; fills in install order, the app's last.
+- **Fill text is plain text.** No headings; a newline in a fill is folded to a space so a fill
+  stays one bullet.
+- **Chief of Staff's own words** get one line pointing at the slot ("lines under *Workers and
+  tools…* come from installed kits and plugins; follow them, and name the plugin when asked").
+
+## Notes from review
+
+None yet.
