@@ -43,7 +43,6 @@
  */
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { encodeUserSegment } from "@flow-state-dev/core/types";
 import { createFlowState, runAction } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { createMockModelResolver, type MockGeneratorInstance } from "@flow-state-dev/testing";
@@ -97,13 +96,13 @@ const PATCHES: Record<string, ModulePatch[]> = {
     },
     {
       module: "packages/orchestration/src/tasks/collection/internal.ts",
-      from: String.raw`  const locked = legacyReleaseOnly\(task, patch\) \? \[\] : lockedFields\(task, patchFields\(patch\)\);\n  if \(locked\.length > 0\) return \{ decline: "started" \};\n  const declined = settingsDecline\(task\);\n  if \(declined !== undefined\) return \{ decline: declined \};`,
+      from: String.raw`  const locked = lockedFields\(task, patchFields\(patch\)\);\n  if \(locked\.length > 0\) return \{ decline: "started" \};\n  const declined = settingsDecline\(task\);\n  if \(declined !== undefined\) return \{ decline: declined \};`,
       to: "  void lockedFields; void settingsDecline;"
     },
     {
-      module: "packages/orchestration/src/tasks/collection/resource-backed.ts",
-      from: String.raw`        return decided\.patch as Partial<Task<TInput, TOutput>>;\n      \},\n      \{ declineOnTerminal: true \}`,
-      to: "        return decided.patch as Partial<Task<TInput, TOutput>>;\n      },\n      { declineOnTerminal: false }"
+      module: "packages/orchestration/src/tasks/collection/method-table.ts",
+      from: String.raw`(\(task, view\) => decided\(settingsWrite\(task, settings, view\.row, now\(\)\)\),\n      )\{ declineOnTerminal: true \}`,
+      to: "$1{ declineOnTerminal: false }"
     }
   ]
 };
@@ -406,16 +405,16 @@ await runGoal(async (failures) => {
       const held = await file({ goal: word("held"), assignee: "eng.b", held: true });
       // Pending after a retry: stored as a failed first attempt leaves it, waiting on the held anchor.
       const retried = `retried-${RUN_STAMP}`;
-      const filing = (await alice.act("coordinator", desk, "listDelegates", {})).filingSessionId as string;
       const now = Date.now();
+      // Each session keeps its own board: the desk's is its session's.
       await runtime.stores.resourceState.set(
-        "user",
-        `${ALICE}:~org:${ORG}`,
-        `tasks/${encodeUserSegment(filing)}/${retried}`,
+        "session",
+        desk,
+        `tasks/${retried}`,
         {
           id: retried,
           goal: word("retried"),
-          status: "pending",
+          status: "queued",
           attempts: 1,
           maxAttempts: 2,
           startedAt: now - 1000,
@@ -431,8 +430,8 @@ await runGoal(async (failures) => {
       );
       const running = (await deskAct("createTask_tasks", { goal: `#b-running# ${word("running")} [slow:45000]`, assignee: "eng.b" })).taskId as string;
       const finished = (await deskAct("createTask_tasks", { goal: `#b-finished# ${word("finished")}`, assignee: "eng.b" })).taskId as string;
-      await until(async () => (await get(running))?.status === "in_progress", 20_000);
-      await until(async () => (await get(finished))?.status === "completed", 20_000);
+      await until(async () => (await get(running))?.status === "running", 20_000);
+      await until(async () => (await get(finished))?.status === "done", 20_000);
 
       const states: Array<[name: string, id: string, allowed: boolean]> = [
         ["pending", pending, true],
@@ -475,11 +474,11 @@ await runGoal(async (failures) => {
         return show(rest);
       };
       const STATE_WORD: Record<string, RegExp> = {
-        pending: /pending/,
-        held: /held/,
-        "pending after a retry": /it is pending/,
-        running: /it is in_progress/,
-        finished: /task_finished: task "[^"]+" is completed/
+        pending: /queued/,
+        held: /waiting/,
+        "pending after a retry": /it is queued/,
+        running: /it is running/,
+        finished: /task_finished: task "[^"]+" is done/
       };
 
       for (const [name, id, allowed] of states) {
@@ -511,7 +510,7 @@ await runGoal(async (failures) => {
             }
           }
           // A hold, and a release, by the same path.
-          const status = name === "held" ? "pending" : "held";
+          const status = name === "held" ? "queued" : "waiting";
           const before = await get(id);
           let out: any;
           if (path === "tool") {
@@ -525,8 +524,8 @@ await runGoal(async (failures) => {
           if (allowed) {
             // Put a released row back, so the next path finds it held.
             if (out?.ok !== true || after?.status !== status) failures.push(`b:${name}:status ${status} by ${path} — wanted it to land; answered ${show(out)}, status ${after?.status}`);
-            if (name === "held" && after?.status === "pending" && path === "tool") await deskAct("updateTask_tasks", { id, status: "held" });
-            if (name === "pending" && after?.status === "held") await deskAct("updateTask_tasks", { id, status: "pending" });
+            if (name === "held" && after?.status === "queued" && path === "tool") await deskAct("updateTask_tasks", { id, status: "waiting" });
+            if (name === "pending" && after?.status === "waiting") await deskAct("updateTask_tasks", { id, status: "queued" });
           } else if (out?.ok !== false || stable(after) !== stable(before)) {
             failures.push(`b:${name}:status ${status} by ${path} — wanted a refusal that writes nothing; answered ${show(out)}`);
           }
@@ -534,7 +533,7 @@ await runGoal(async (failures) => {
         // A release with a reassign, in one write: only a held row, before it starts.
         if (!allowed) {
           const before = await get(id);
-          const out = await deskAct("updateTask_tasks", { id, assignee: "eng.a", status: "pending" });
+          const out = await deskAct("updateTask_tasks", { id, assignee: "eng.a", status: "queued" });
           const after = await get(id);
           if (out?.ok !== false || stable(after) !== stable(before)) {
             failures.push(`b:${name}:release with a reassign — wanted a refusal that writes nothing; answered ${show(out)}, ${stable(before)} → ${stable(after)}`);
@@ -543,8 +542,8 @@ await runGoal(async (failures) => {
       }
       // A held row is released and reassigned in one write, before it starts.
       const heldForDispatch = await file({ goal: `#b-dispatched# ${word("held for a release")}`, assignee: "eng.b", held: true });
-      const dispatched = await deskAct("updateTask_tasks", { id: heldForDispatch, assignee: "eng.a", status: "pending" });
-      await until(async () => (await get(heldForDispatch))?.status === "completed", 20_000);
+      const dispatched = await deskAct("updateTask_tasks", { id: heldForDispatch, assignee: "eng.a", status: "queued" });
+      await until(async () => (await get(heldForDispatch))?.status === "done", 20_000);
       const afterDispatch = await get(heldForDispatch);
       if (dispatched?.ok !== true || afterDispatch?.assignee !== "eng.a") {
         failures.push(`b:held:release with a reassign — wanted a held row released to eng.a; answered ${show(dispatched)}, read ${show(afterDispatch)}`);
@@ -567,11 +566,11 @@ await runGoal(async (failures) => {
 
       // A running task's reassign is refused, and its first worker's result lands.
       const swap = (await deskAct("createTask_tasks", { goal: `#b-swap# ${word("swap")} [slow:2500]`, assignee: "eng.b" })).taskId as string;
-      await until(async () => (await get(swap))?.status === "in_progress", 20_000);
+      await until(async () => (await get(swap))?.status === "running", 20_000);
       await deskTurn(`#b-swap-tool# ${calls([{ toolName: "updateTask", args: { id: swap, assignee: "eng.a" } }])}`);
       const byTool = results("b-swap-tool", "updateTask")[0]?.result as any;
       const byAction = await deskAct("updateTask_tasks", { id: swap, assignee: "eng.a" });
-      await until(async () => (await get(swap))?.status === "completed", 30_000);
+      await until(async () => (await get(swap))?.status === "done", 30_000);
       const swapped = await get(swap);
       for (const [path, out] of [["tool", byTool], ["action", byAction]] as const) {
         if (out?.ok !== false || !/one accountable worker/.test(String(out?.error))) {
@@ -580,7 +579,7 @@ await runGoal(async (failures) => {
       }
       const swapSession = swapped?.run?.sessionId as string | undefined;
       const swapWorker = swapSession === undefined ? undefined : (await runtime.stores.session.get(swapSession))?.state?.workerId;
-      if (swapped?.status !== "completed" || swapped?.assignee !== "eng.b" || swapWorker !== "eng.b" || !String(show(swapped?.output)).includes("b-swap")) {
+      if (swapped?.status !== "done" || swapped?.assignee !== "eng.b" || swapWorker !== "eng.b" || !String(show(swapped?.output)).includes("b-swap")) {
         failures.push(`b:its first worker's result lands — wanted the row completed by eng.b with its answer; read ${show({ status: swapped?.status, assignee: swapped?.assignee, worker: swapWorker, output: swapped?.output })}`);
       }
 
@@ -604,7 +603,7 @@ await runGoal(async (failures) => {
           { toolName: "createTask", args: { goal: `#c-to-b# ${word("for a delegate")}`, assignee: "eng.b" } }
         ]);
       const filed = await deskAct("createTask_tasks", { goal, assignee: "eng.a" });
-      await until(async () => (await get(filed.taskId))?.status === "completed", 40_000);
+      await until(async () => (await get(filed.taskId))?.status === "done", 40_000);
       await idle();
       const tried = results("c-piece");
       const toC = tried.filter((t) => (t.args as { assignee?: string }).assignee === "eng.c");

@@ -30,7 +30,7 @@ export const show = (value: unknown, n = 500) => JSON.stringify(value)?.slice(0,
 /** Storefront, the project a coding task runs in. */
 export const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 export type Row = Record<string, any>;
-export const TERMINAL = new Set(["completed", "errored", "cancelled", "failed"]);
+export const TERMINAL = new Set(["done", "failed", "cancelled"]);
 
 /** What one Lab was started with: its files, so a restart serves the same store. */
 export interface LabFiles {

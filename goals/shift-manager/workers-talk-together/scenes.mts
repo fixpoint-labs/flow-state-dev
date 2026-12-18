@@ -59,7 +59,7 @@ export const RING_ONE = "ring-one";
 export const RING_TWO = "ring-two";
 const ENDED = new Set(["completed", "failed", "aborted", "cancelled", "errored", "expired", "interrupted"]);
 const OWED_ENDS = new Set([...ENDED].filter((s) => s !== "interrupted"));
-const TERMINAL = new Set(["completed", "failed", "cancelled", "errored"]);
+const TERMINAL = new Set(["done", "failed", "cancelled"]);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
 const errorOf = (c: Call) => String(c.output?.error ?? "");
 const tsOf = (item: Record<string, unknown> | undefined) => Number(item?.ts ?? item?.createdAt ?? Number.NaN);
@@ -290,7 +290,7 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
       }
       // e:steer-releases — the filer's steer answers it, and the task finishes on attempt 1.
       const steers = ((final?.steers ?? []) as TaskRow[]).filter((s) => s.answers === question!.id);
-      if (steers.length === 0 || steers[0]!.from !== "filer" || final?.status !== "completed" || final.attempts !== 1) {
+      if (steers.length === 0 || steers[0]!.from !== "filer" || final?.status !== "done" || final.attempts !== 1) {
         r.failures.push(`e:steer-releases — the task ended ${final?.status} on attempt ${final?.attempts}, steers ${show(final?.steers)}`);
       } else if (!String(steers[0]!.message).toLowerCase().includes(venue.toLowerCase())) {
         // Only Helper A was told the venue, in the line that filed the task.

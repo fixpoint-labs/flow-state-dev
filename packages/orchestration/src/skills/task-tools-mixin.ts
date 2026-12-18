@@ -692,7 +692,9 @@ function ownQuestionsOf(questions: UserQuestions, deadline: number | undefined):
     const title = ask.title !== undefined ? { title: ask.title } : {};
     if (ask.kind === "question") return [{ kind: "question", prompt: ask.prompt, ...title, ...due }];
     if (ask.kind === "approval") return [{ kind: "approval", prompt: ask.prompt, ...title, onReject: ask.onReject ?? "cancel", ...due }];
-    return [];
+    if (ask.kind === "review") return [];
+    const unhandled: never = ask;
+    return unhandled;
   });
 }
 
@@ -789,7 +791,7 @@ export function createUserQuestionTool(options: TaskTurnToolOptions) {
       "Ask every question you have in one call: a turn asks once. When you are running a task, a " +
       "question ends your turn: end it with a short note, and the answers start your next turn on " +
       "the task. Otherwise the answer is this tool's result. On a task, a No to an approval cancels " +
-      'the task unless you pass onReject: "continue". Use it instead of guessing. Ask the user only ' +
+      'the task and ends your turn unless you pass onReject: "continue". Use it instead of guessing. Ask the user only ' +
       "what no teammate or tool can answer: anything one of your delegates can do (listDelegates " +
       "says who does what) is a task for them, filed with createTask.",
     inputSchema: z.object({
@@ -816,6 +818,13 @@ export function createUserQuestionTool(options: TaskTurnToolOptions) {
       const first = questions[0]!;
       const held = await claimedRowOf(options.resolve, ctx);
       const canStop = canStopTurn(ctx);
+      // A No that cancelled the task ended the turn: it asks nobody again.
+      if (held?.row?.status === "cancelled") {
+        return {
+          ok: false as const,
+          error: `task_cancelled: task "${held.claim.taskId}" is cancelled, so this turn is over. End it with a short note. Nothing was asked.`,
+        };
+      }
       if (held === undefined && first.kind === "approval" && first.onReject !== undefined) {
         return {
           ok: false as const,
@@ -1108,7 +1117,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     "draining does not reset. Working a task yourself, end your turn once you have filed its " +
     "pieces: each piece's ending wakes you with its result." +
     waitHow;
-  const createTpromptFields = {
+  const createTaskFields = {
     goal: z.string(),
     title: z
       .string()
@@ -1176,7 +1185,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       ),
     // Every field `updateTask` edits is one a filing sets, plus the filing-only keys above.
   } satisfies Record<TaskUpdateField, z.ZodTypeAny> & Record<string, z.ZodTypeAny>;
-  type NewTaskInput = z.infer<z.ZodObject<typeof createTpromptFields>>;
+  type NewTaskInput = z.infer<z.ZodObject<typeof createTaskFields>>;
   /**
    * The fields that would make a filing wait, refused by name before parsing (the schema doesn't
    * name them, so a parse would drop them and file a task the caller thinks it waits on).
@@ -1359,8 +1368,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   const createTask = defineTool({
     name: named("createTask"),
     description: createTaskDescription,
-    // Passthrough, so a retired wait field reaches `execute` to be refused by name.
-    inputSchema: z.object(createTpromptFields).passthrough(),
+    // Passthrough, so a retired wait field or the old `questions` reaches `execute` to be refused by name.
+    inputSchema: z.object(createTaskFields).passthrough(),
     outputSchema: z.union([
       z.object({ ok: z.literal(true), taskId: z.string(), status: z.literal("waiting").optional() }),
       z.object({ ok: z.literal(false), error: z.string() }),
@@ -1377,6 +1386,15 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
               ? "To wait for its result, file it, then call getTask({ id, wait: true }) with the id it returns. "
               : "You can't wait on a task here: you hear when it ends. ") +
             "Nothing was filed.",
+        };
+      }
+      // The schema doesn't name the old field, so a parse would drop it and file a task that waits on nothing.
+      if (input.questions !== undefined) {
+        return {
+          ok: false as const,
+          error:
+            'questions_renamed: createTask\'s questions is now askUser, one or more { kind: "question", prompt } or ' +
+            'exactly one { kind: "approval", prompt }. Nothing was filed.',
         };
       }
       // A follow-up takes the task's worker: another worker is another

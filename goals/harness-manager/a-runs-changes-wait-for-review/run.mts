@@ -320,10 +320,10 @@ const remotes = new Map<string, { url: string }>();
 
 /** The task's open review: a hold of the run's own stop, asking for a review. */
 const reviewOf = (task: Record<string, any> | undefined) =>
-  task?.status === "in_progress" ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "suspension" && hold.ask?.kind === "review") : undefined;
+  (task?.status === "running" || task?.status === "waiting") ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "suspension" && hold.ask?.kind === "review") : undefined;
 const questionOf = (task: Record<string, any> | undefined) =>
-  task?.status === "in_progress" ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "task" && hold.ask?.kind === "question") : undefined;
-const isSettled = (task: Record<string, any> | undefined) => ["completed", "errored", "cancelled", "pending"].includes(task?.status);
+  (task?.status === "running" || task?.status === "waiting") ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "task" && hold.ask?.kind === "question") : undefined;
+const isSettled = (task: Record<string, any> | undefined) => ["done", "failed", "cancelled", "queued"].includes(task?.status);
 const isWaiting = (task: Record<string, any> | undefined) => reviewOf(task) !== undefined || questionOf(task) !== undefined || isSettled(task);
 const lockFree = (cwd: string | undefined) => cwd !== undefined && !existsSync(`${cwd}.lock`);
 const lastSubject = (cwd: string | undefined) =>
@@ -385,7 +385,7 @@ await runGoal(async (failures, tell) => {
         const sent = await host.review({ verdict: "accepted" });
         if (sent !== "ok") fail("b:answered", `the Inbox's accept was refused: ${sent}`);
         const done = await host.until(host.task, isSettled, 30_000);
-        if (done?.status !== "completed" || done.output?.review !== "accepted") fail("b:accepted", `the task ended ${done?.status}, output ${show(done?.output ?? null)}`);
+        if (done?.status !== "done" || done.output?.review !== "accepted") fail("b:accepted", `the task ended ${done?.status}, output ${show(done?.output ?? null)}`);
         if (seen.prompts.length !== 1) fail("b:no-run", `${seen.prompts.length} harness runs; an accept starts none`);
         if ((await host.itemOf()) !== undefined) fail("b:item-closed", "the task's Inbox item is still listed");
         if (!failures.some((f) => f.startsWith("b:"))) evidence.push(`b: accepted in the Inbox, completed with review "accepted", one run`);
@@ -421,7 +421,7 @@ await runGoal(async (failures, tell) => {
         const done = await host.until(host.task, isSettled, 30_000);
         tell.over("c · the runs", seen.prompts);
         if (done?.attempts !== 1) fail("c:attempt-1", `the task is on attempt ${done?.attempts}; a revision spends no try`);
-        if (done?.status !== "completed" || done.output?.review !== "accepted") fail("c:completed", `the task ended ${done?.status}, output ${show(done?.output ?? null)}`);
+        if (done?.status !== "done" || done.output?.review !== "accepted") fail("c:completed", `the task ended ${done?.status}, output ${show(done?.output ?? null)}`);
         if (seen.prompts.length !== 2) fail("c:two-runs", `${seen.prompts.length} harness runs`);
         if (seen.resumes[1] !== seen.confirmed.get(1) || seen.resumes[1] == null) fail("c:same-session", `the revision's run resumed ${show(seen.resumes[1])}; the first confirmed ${show(seen.confirmed.get(1))}`);
         if (!(seen.prompts[1] ?? "").includes(fixture.words)) fail("c:the-words", "the revision's run's prompt doesn't carry the words");
@@ -460,7 +460,7 @@ await runGoal(async (failures, tell) => {
     try {
       const done = await host.until(host.task, isWaiting, 30_000);
       tell.over("d · the runs", seen.prompts);
-      if (done?.status !== "completed" || done.output?.review !== null || reviewOf(done) !== undefined) fail("d:no-review", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
+      if (done?.status !== "done" || done.output?.review !== null || reviewOf(done) !== undefined) fail("d:no-review", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
       if (!failures.some((f) => f.startsWith("d:"))) evidence.push("d: no commits, completed with review null");
     } finally {
       await host.close();
@@ -489,7 +489,7 @@ await runGoal(async (failures, tell) => {
     try {
       const done = await host.until(host.task, isSettled, 30_000);
       tell.over("f · the runs", seen.prompts);
-      if (done?.status !== "completed" || done.output?.review !== "deadline") fail("f:deadline", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
+      if (done?.status !== "done" || done.output?.review !== "deadline") fail("f:deadline", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
       if (seen.prompts.length !== 1) fail("f:no-run", `${seen.prompts.length} harness runs`);
     } finally {
       await host.close();
@@ -551,7 +551,7 @@ await runGoal(async (failures, tell) => {
     try {
       const done = await host.until(host.task, isWaiting, 30_000);
       tell.over("h · the runs", seen.prompts);
-      if (done?.status !== "completed" || done.output?.review !== null) fail("h:as-before", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
+      if (done?.status !== "done" || done.output?.review !== null) fail("h:as-before", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
       if (!failures.some((f) => f.startsWith("h:"))) evidence.push("h: without the option, completed with review null");
     } finally {
       await host.close();

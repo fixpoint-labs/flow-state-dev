@@ -57,7 +57,7 @@ import type { TaskSpendWrite } from "../spend";
  * always reports the same one.
  *
  * - `immutable-assignee`: on a dispatching board, a `running` task's dispatch is keyed by
- *   its assignee. A pending or held task can change hands.
+ *   its assignee. A task that hasn't started (queued, or waiting on its filer's release) can change hands.
  * - `terminal`: the task is already `done` / `failed` / `cancelled`.
  * - `not-my-task`: the `claim` names another board, task, or a task since recreated under the id.
  * - `disallowed`: the state machine rejects the move from a non-terminal status.
@@ -367,12 +367,12 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
     options?: FailOptions
   ): Promise<TaskWriteOutcome>;
   /**
-   * Hold a task that hasn't started (`pending → held`) until {@link release}: {@link patchSettings}
+   * Hold a task that hasn't started (`queued → waiting`, on a board `release` hold) until {@link release}: {@link patchSettings}
    * with `held: true`. Declines `started` / `terminal`; `unchanged` if already held.
    */
   hold(id: string): Promise<TaskWriteOutcome>;
   /**
-   * Release a held task (`held → pending`): {@link patchSettings} with `held: false`. Publishes
+   * Release a held task (`waiting → queued`, its `release` hold closed): {@link patchSettings} with `held: false`. Publishes
    * `released`; `unchanged` if not held.
    */
   release(id: string): Promise<TaskWriteOutcome>;
@@ -473,7 +473,8 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    *   (required); the board holds a turn takes up come off.
    *
    * Fenced like {@link linkRun}. Two requests never clear one row at once because a task session
-   * runs its notices one at a time, not because of this write. No `task-change`. Optional.
+   * runs its notices one at a time, not because of this write. A write that moves the status
+   * publishes `parked`; one that keeps it publishes nothing, as a renewal. Optional.
    */
   parkTurn?(
     id: string,

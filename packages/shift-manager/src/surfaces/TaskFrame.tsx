@@ -18,7 +18,8 @@
  */
 import { interruptChordLabel, useInterruptKeys } from "@flow-state-dev/react";
 import { EmptyState, ScreenTitle, SectionFailure, StateSquare, Tabs } from "../components/ui";
-import { columnFor, isHeld } from "../lib/columns";
+import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
+import { columnFor } from "../lib/columns";
 import { doorOf, workerFor, workerLabel, waited } from "../lib/shift";
 import { taskAsks, useInbox } from "../lib/inbox";
 import { useWorkers } from "../lib/directory";
@@ -220,7 +221,7 @@ function Actions({ gaps }: { gaps: Gaps }) {
         <TaskActions
           id={task.taskId}
           status={task.row.status}
-          held={isHeld(task.row)}
+          held={waitsForRelease(task.row)}
           actions={board}
           onSettled={() => {
             task.retryRow();

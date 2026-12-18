@@ -108,7 +108,15 @@ Engineering calls the build made; none moves a gate.
   from the board and orchestration.
 - **The no-taker refusal** applies to a worker whose flow runs a board (`manager` or `coordinator`)
   and whose `delegates:` is an explicit, non-empty list. `installation.session()` always declares
-  the board's state, so a definition needs no session plumbing.
+  the board's state, so a definition needs no session plumbing. Three fixtures had a standard worker
+  in that state and stopped starting: files-and-splits' `desk.router` is now Alice's own,
+  hired in leg c; the manager-queue Lab's twin now asserts the refusal itself; Kitchen Sink's
+  `no-delivery` control serves `support.help` with no delegates instead of an `agent` flow that
+  takes no task.
+- **A request stored under `work` is refused, not migrated** (BP-034). Resuming it fails in the
+  engine with `Flow "<kind>" does not define action "work"`, which names the old entry. A
+  Workforce-worded refusal would need the engine to know Workforce's retired name, or each flow
+  to declare a `work` stub that the hire refusal and the dispatch-entry check both reject.
 - **The board-name constant is `WORKER_TASK_BOARD_ID`** (`"tasks"`), exported from the root and
   `/browser`; Shift Manager reads it.
 - **Renames beyond the list above, for the sweep to go green:** `defineConversationBoard` (internal)

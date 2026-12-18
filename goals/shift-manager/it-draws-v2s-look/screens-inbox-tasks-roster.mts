@@ -46,16 +46,17 @@ export type StoreScreens = {
 
 /** Suspension reasons that are a person being asked something. */
 const PERSON_REASONS = new Set(["user_approval", "user_input"]);
-const DONE = new Set(["completed", "cancelled"]);
-const RUNNING = "in_progress";
+const DONE = new Set(["done", "cancelled"]);
+/** RUNNING's statuses: a task that runs, or waits between its turns (on a question, its pieces, a stop). */
+const isRunning = (status: unknown) => status === "running" || status === "waiting";
 /** A row waiting on the person: running, held on a question no steer answers yet (FIX-2131; it was `parked`). */
 const onQuestion = (row: Record<string, any>) => {
-  if (row.status !== RUNNING || !Array.isArray(row.holds)) return false;
+  if (!isRunning(row.status) || !Array.isArray(row.holds)) return false;
   const answered = new Set(((row.steers ?? []) as Array<{ answers?: string }>).flatMap((s) => (typeof s.answers === "string" ? [s.answers] : [])));
   return (row.holds as Array<{ id: string; source?: { kind?: string } }>).some((h) => h.source?.kind === "task" && !answered.has(h.id));
 };
 /** Queued is every open row that isn't running: v2's QUEUED (v2:916). A row waiting on the person is running, held on its question. */
-const isQueued = (status: string) => !DONE.has(status) && status !== RUNNING && status !== "errored";
+const isQueued = (status: string) => !DONE.has(status) && !isRunning(status) && status !== "failed";
 
 /**
  * The shape the registry's cards decide an approval by: anything but a
@@ -94,7 +95,7 @@ function runSessionOf(row: Record<string, any>): string | null {
 
 /** How many sessions the running rows run in: one per linked run session, and one per unlinked running row. */
 function runningSessions(open: StoreScreens["open"]): number {
-  const running = open.filter((r) => r.status === RUNNING);
+  const running = open.filter((r) => isRunning(r.status));
   return new Set(running.flatMap((r) => (r.runSession === null ? [] : [r.runSession]))).size + running.filter((r) => r.runSession === null).length;
 }
 
@@ -167,7 +168,7 @@ export async function readScreensStore(
     parked.push(...held.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), seatId: seat.id })));
     const asked = asks.filter((a) => a.seatId === seat.id).length;
     waits += held.length + asked;
-    if (holds(seat, (s) => s === RUNNING) > 0 || held.length + asked > 0) onShift += 1;
+    if (holds(seat, (s) => isRunning(s)) > 0 || held.length + asked > 0) onShift += 1;
   }
   return { asks, open, parked, onShift, waits };
 }
@@ -365,7 +366,7 @@ export function gradeContent(texts: Record<string, Read[]>, now: number, where: 
       const id = row.parts["task-row-id"];
       if (id !== undefined && id !== stored.id) fail("content", `${stored.id}'s ID cell reads "${id}" (v2:677, audit K5)`);
       const time = row.parts["task-row-time"] ?? "";
-      if (stored.status === RUNNING && stored.startedAt !== null) {
+      if (isRunning(stored.status) && stored.startedAt !== null) {
         const read = seconds(time);
         const ran = Math.floor((now - stored.startedAt) / 1000);
         if (read === null || Math.abs(read.s - ran) > read.within) fail("content", `${stored.id}'s TIME reads "${time}", it started ${ran}s ago (v2:682, audit K8)`);
