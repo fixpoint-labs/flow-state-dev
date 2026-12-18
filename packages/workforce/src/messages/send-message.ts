@@ -54,12 +54,12 @@ import { filingProjectAddressOf, sessionIdOfFiling } from "../conversation-board
 import { deriveWorkerSessionId, criteriaState, type WorkerSessionCriteria } from "../workers/derive-session-id";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, FILING_WORKER_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { newChainId, TURN_CHAIN_STATE, TURN_PAID_STATE, TURN_SENT_STATE, turnChainOf, turnHopOf } from "./hop";
+import { newChainId, TURN_CHAIN_STATE, TURN_PAID_STATE, TURN_POSTED_ON_BOARD_STATE, TURN_SENT_STATE, turnChainOf, turnHopOf } from "./hop";
 import { carriesPass, dispatchMessage, dropOwed, endMessage, isFinalRefusal, oweMessage } from "./delivery";
 import { messageLimitsOf } from "./message-limits";
 import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
-import { boardPostRefusal, boardSessionAddress, openPairBoard, postToBoard } from "./message-board";
+import { boardPostRefusal, boardSessionAddress, messageBoardOfState, openPairBoard } from "./message-board";
 import {
   chainPaused,
   MAX_MESSAGE_CHARS,
@@ -353,7 +353,9 @@ export async function sendMessage(
       if (answered.fromSession === ctx.session.identity.id) return refuse("not_yourself: that message came from this session.");
       exchange = answered.exchange;
       if (answered.messageBoardId !== undefined) {
-        // On the board the original is on, in the sender's own session there (FIX-3318).
+        // On the board the original is on, in the sender's own session there, if the sender is on it (FIX-3318).
+        const notOnIt = await boardPostRefusal(ctx, answered.messageBoardId, sender);
+        if (notOnIt !== undefined) return refuse(notOnIt);
         messageBoardId = answered.messageBoardId;
         destination = await boardSessionAddress(ctx, to, named.flow, messageBoardId);
       } else {
@@ -367,7 +369,9 @@ export async function sendMessage(
       const filing = options.waitUntil === undefined ? filingSessionFor(state, to) : undefined;
       if (filing !== undefined) destination = filing;
       else {
-        messageBoardId = await openPairBoard(ctx, sender, to);
+        const pair = await openPairBoard(ctx, sender, to);
+        if ("error" in pair) return refuse(pair.error);
+        messageBoardId = pair.id;
         destination = await boardSessionAddress(ctx, to, named.flow, messageBoardId);
       }
     }
@@ -549,8 +553,8 @@ async function sendTo(
     at: Date.now()
   };
   const ref = await messageLogOf(ctx).getOrCreate(id, row);
-  // On the board's window once its row is written: a turn on the board reads it from there.
-  if (resolved.messageBoardId !== undefined) await postToBoard(ctx, resolved.messageBoardId, id, messageLimitsOf(installation).boardWindow);
+  // The board's window takes the message where it lands (`./message-received-entry`), so one refused
+  // or never delivered holds no place there.
   // An answer claims the message it answers before it goes out, so a crash
   // after the dispatch can't leave room for a second answer; a refused one
   // gives the claim back. One its sender still waits for goes out the same way:
@@ -558,6 +562,10 @@ async function sendTo(
   await claimAnswer(ctx, row);
   const outcome = await dispatchOnce(ctx, ref, row, from, resends);
   if (!outcome.ok) await releaseAnswer(ctx, row);
+  // A turn that told its own board has posted there: its final text stays off it.
+  else if (resolved.messageBoardId !== undefined && resolved.messageBoardId === messageBoardOfState(ctx.session.state)) {
+    await ctx.request.patchState({ [TURN_POSTED_ON_BOARD_STATE]: true });
+  }
   return outcome;
 }
 
