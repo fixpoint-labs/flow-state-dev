@@ -12,6 +12,7 @@ import type { AuthoredEntry } from "@flow-state-dev/core";
 import type { WorkerManifest } from "../manifest";
 import type { InstructionFill } from "./read-instruction-fill";
 import { segmentNameProblem } from "@flow-state-dev/core/helpers";
+import { parseInlineMapping } from "@flow-state-dev/orchestration/internal";
 
 /** The `WORKER.md` key that declares a worker's instruction slots. */
 const INSTRUCTION_SLOTS_KEY = "instructionSlots";
@@ -26,8 +27,10 @@ const HOW_TO_READ =
  * @throws Naming the worker, when the key is not a map of valid slot names to one-line titles.
  */
 function declaredSlots(worker: WorkerManifest): [string, string][] {
-  const declared = worker.declared[INSTRUCTION_SLOTS_KEY];
-  if (declared === undefined) return [];
+  const raw = worker.declared[INSTRUCTION_SLOTS_KEY];
+  if (raw === undefined) return [];
+  // The frontmatter reader leaves a flow-style map (`{ workers: "…" }`) as its text.
+  const declared = typeof raw === "string" ? (parseInlineMapping(raw) ?? raw) : raw;
   const where = `worker "${worker.id}": \`${INSTRUCTION_SLOTS_KEY}:\``;
   if (typeof declared !== "object" || declared === null || Array.isArray(declared)) {
     throw new Error(`${where} is a map of slot name to its title.`);

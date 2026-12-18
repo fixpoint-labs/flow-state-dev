@@ -74,6 +74,14 @@ describe("a worker's instruction slots", () => {
     expect(body).toContain("- From the working folder: Send release notes to notary, titled 'Notarise: <subject>'.");
   });
 
+  it("read a flow-style declaration the same as an indented one", async () => {
+    await write(LEAD, leadMd('instructionSlots: { workers: "Workers your plugins add" }\n'));
+    await write("teams/crew/workers/lead/slots/workers.md", "Use notary.");
+    const { body } = await leadOf();
+    expect(body).toContain("## Workers your plugins add");
+    expect(body).toContain("- From the working folder: Use notary.");
+  });
+
   it(`refuse a file's fill over ${INSTRUCTION_FILL_MAX} characters, naming who gave it`, async () => {
     await write(LEAD, leadMd(SLOTS));
     await write("teams/crew/workers/lead/slots/workers.md", "x".repeat(INSTRUCTION_FILL_MAX + 1));
