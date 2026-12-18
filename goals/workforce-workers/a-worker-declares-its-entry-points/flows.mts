@@ -132,8 +132,8 @@ export const askerFlow = workerFlow((installation: WorkerInstallation, taskBoard
       "If your message says ASK-USER: <question> and you have not been given its answer yet, call the askUser tool once, " +
       "with questions: [{ kind: \"question\", prompt: <question> }]. Never write the question in your reply instead. " +
       "If your message says ASK-SESSION <worker>: <question>, call the askSession tool once, with to: <worker> and prompt: <question>. " +
-      "Once you have the answer (the tool's result, or the answers your message gives you), reply with the answer's words and nothing else. " +
-      "If your message says neither, reply Done.",
+      "Once you have the answer (the tool's result, or a later message that answers your question), reply with the answer's words and nothing else. " +
+      "Reply Done only to a message that neither asks nor answers a question.",
     user: (input: { message: string }) => input.message
   });
   return {
