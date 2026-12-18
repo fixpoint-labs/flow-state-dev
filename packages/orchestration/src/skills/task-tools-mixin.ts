@@ -1839,10 +1839,13 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       if (input.cursor !== undefined && page !== undefined) {
         return { ok: true as const, tasks: listedTaskEntries(page.tasks, collection.list(), claimless), ...next };
       }
-      const listed = collection.list(taskListFilter(input));
-      if (input.under === undefined) return { ok: true as const, tasks: listedTaskEntries(listed, collection.list(), claimless), ...next };
+      if (input.under === undefined) {
+        return { ok: true as const, tasks: listedTaskEntries(collection.list(taskListFilter(input)), collection.list(), claimless), ...next };
+      }
       // A tree read can reach other boards: their rows are listed as read, the filter applied to them too.
+      // It loads the tree's finished tasks past the history page, so the listing is taken after it.
       const tree = await tasksUnder(collection, input.under);
+      const listed = collection.list(taskListFilter(input));
       const local = new Set(collection.list().map((t) => t.id));
       const elsewhere = tree.filter((t) => !local.has(t.id) && matchesFilter(t, taskListFilter(input)));
       return { ok: true as const, tasks: listedTaskEntries([...withinTree(listed, tree), ...elsewhere], [...collection.list(), ...elsewhere], claimless), ...next };
