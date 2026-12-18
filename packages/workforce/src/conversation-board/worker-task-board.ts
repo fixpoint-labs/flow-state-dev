@@ -1,51 +1,30 @@
 // FIX-1802 S1 to S3; FIX-2286.
 /**
- * `defineSessionBoard`: the filing factory a worker flow carries so its workers
- * file tasks for their delegates.
+ * A worker flow's task board: the session's delegation board, its delegates,
+ * and everything a worker flow carries for them, over one installation and
+ * one worker flow. Internal: `workerFlow` installs it on a flow that declares
+ * its entry points (`../workers/worker-flow`), and the built-in `agent` and
+ * `coordinator` flows install it on themselves. No app builds one.
  *
  * A worker files when its session's delegate list holds one that takes a task
- * (D1): no flag. What its flow carries for that is three things, and this
- * builds them over one installation and one worker flow:
+ * (D1): no flag. What its flow carries for that:
  *
- * - **The model's tools**: `tools`, one mixin for the model block's
- *   `uses`, carrying Orchestration's task tools while the session
- *   files and none otherwise, read before each model call. Compose it once
- *   per turn: core refuses a turn with two tools of one name. Beside it,
- *   `questions` and `progress` (a task turn's own two) and `delegateTools`.
+ * - **The model's tools**: `tools`, one mixin for the model block's `uses`,
+ *   carrying Orchestration's task tools while the session files and none
+ *   otherwise, read before each model call. Compose it once per turn: core
+ *   refuses a turn with two tools of one name. Beside it, `askUser`,
+ *   `progress`, `steers`, `delegateTools` and `messages` (`tell`).
  * - **The actions**: `actions`, the same tools as public actions named
  *   `<tool>_tasks`, which answer `no_delegation_board` while the session
- *   doesn't file, and the four delegate actions (`addDelegate`,
- *   `removeDelegate`, `setFallback`, `listDelegates`).
+ *   doesn't file, and the four delegate actions.
  * - **The view**: `views`, the task list as a session view named
- *   `listTasks_tasks`, which an app watches with `useView`.
- * - **The entries**: `entries(turn)`, the internal entries the board runs on
- *   (a run of the board), its notices arrive on (`onTaskSettled`), and a
- *   worker's message arrives on, and the session state they keep
- *   (`sessionStateShape`, `serverOwned`).
- *
- * The built-in `agent` flow and the coordinator carry it through the agent's
- * shared worker turn. An app's own worker flow carries it the same way:
- *
- * ```ts
- * workerFlow((installation) => {
- *   const board = defineSessionBoard({ installation, flowKind: "em" });
- *   // `board.messages` is what lets the worker send and answer the messages
- *   // `board.entries` delivers to it.
- *   const answer = generator({ name: "em-answer", uses: [board.tools, board.messages], ... });
- *   return defineFlow({
- *     kind: "em",
- *     configSchema: workerConfigSchema().extend({ ... }),
- *     session: { ...installation.session(board.sessionStateShape), serverOwned: board.serverOwned },
- *     resources: { ...installation.resources, ...board.resources },
- *     actions: { respond: { ... }, ...board.actions },
- *     views: board.views,
- *     internal: { actions: board.entries(answer) }
- *   });
- * });
- * ```
+ *   `listTasks_tasks`, and the delegates as one.
+ * - **The entries**: `entries(...)`, the internal entries the board runs on
+ *   (a run of the board), a task's ending arrives on (`onTaskSettled`), and a
+ *   worker's message arrives on (`onMessageReceived`).
  */
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
-import type { NoticePolicy } from "@flow-state-dev/orchestration/internal";
+import { defineMixin } from "@flow-state-dev/core";
 import { z } from "zod";
 import { SELF_WAKES_STATE } from "./answer-again";
 import { DELEGATE_SERVER_OWNED, delegateStateShape, type DelegateRecord } from "../delegates/delegate-list";
@@ -65,7 +44,7 @@ import { ROUTED_FROM_STATE_KEY, TASK_TITLE_STATE_KEY, WORKER_NAME_STATE_KEY, WOR
 import { taskChainLimitOf } from "../workers/chain-limit";
 import { markRolePiece, takesTasks } from "../worker-roles";
 import type { WorkerInstallation } from "../workers/installation";
-import { defineConversationBoard, type RoutedFiling } from "./board";
+import { defineConversationTaskBoard, type RoutedFiling } from "./board";
 import { taskInputSourceOf } from "../task-input/checked-ledger";
 import { CHECK_TASK_ENTRY, DISPATCH_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
 import { checkTaskEntry } from "./task-admission";
@@ -107,7 +86,7 @@ export const SESSION_BOARD_SERVER_OWNED: readonly string[] = [
   ...DELEGATE_SERVER_OWNED,
   ...CONVERSATION_BOARD_SERVER_OWNED,
   ...WORKER_MESSAGE_SERVER_OWNED,
-  // The `work` entry writes it when it starts a routed task in a session the routing conversation doesn't own (FIX-2083).
+  // The `onTaskReceived` entry writes it when it starts a routed task in a session the routing conversation doesn't own (FIX-2083).
   ROUTED_FROM_STATE_KEY,
   // A woken turn's count of its own steps' wakes (FIX-3302 D2). A seeded count would lift or
   // spend the cap on a worker filing for itself.
@@ -120,8 +99,8 @@ export const SESSION_BOARD_SERVER_OWNED: readonly string[] = [
   TASK_TITLE_STATE_KEY
 ];
 
-/** What a session board is built from. */
-export interface SessionBoardOptions {
+/** What a worker flow's task board is built from. */
+export interface WorkerTaskBoardOptions {
   /** The worker installation the flow's workers, and their delegates, belong to. */
   readonly installation: WorkerInstallation;
   /**
@@ -162,23 +141,53 @@ function inferredConfirmPrompt(goal: string, url: string): string {
   return `Nobody asked for this: it was inferred from ${url}. Run it? ${quoted}`;
 }
 
+/** The turns a worker flow's task board wakes: each `{ message }` in. */
+export interface WorkerTaskBoardTurns {
+  /** A worker's message arrived: the turn it wakes. Absent, the flow hears no message. */
+  readonly onMessageReceived?: BlockDefinition<any, any>;
+  /**
+   * A task this flow filed ended: the turn it wakes, with the ending read as a
+   * `getTask` call. Absent, an ending lands as a line, and wakes no turn. The
+   * board's own effects (the next attempt's run, a parked filer's resume) run
+   * either way.
+   */
+  readonly onTaskSettled?: BlockDefinition<any, any>;
+  /**
+   * Whether an ending in the running session wakes `onTaskSettled`: `false`
+   * lands it as a line instead. Absent, every ending wakes it. The
+   * coordinator's, for a routing that runs no turn of its own.
+   */
+  readonly endingWakes?: (ctx: BlockContext) => boolean;
+  /** The turn a late steer is owed. Absent, the flow takes no late steer. */
+  readonly steerTurn?: BlockDefinition<any, any>;
+  /**
+   * For a flow that routes messages: a conversation-result task's completion,
+   * failure or cancel (`RoutedEnding` in), handed to the flow's own handling
+   * instead of a line.
+   */
+  readonly onRouted?: BlockDefinition<any, any>;
+}
+
 /**
- * Build the filing factory for one worker flow.
+ * Build one worker flow's task board.
  *
  * @param options The installation, the flow's name, its seed and its routing.
  */
-export function defineSessionBoard(options: SessionBoardOptions) {
+export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
   const delegates = defineWorkerDelegates(options);
   /** The running turn's inferred forward's mode, or `undefined` on any other turn (an addressed one's included). */
   const inferredOn = (ctx: BlockContext): InferredWork | undefined =>
     turnForwardOf(ctx)?.as === "inferred" ? (options.inferredWork?.(ctx) ?? "observe") : undefined;
-  const board = defineConversationBoard({
+  const board = defineConversationTaskBoard({
     delegates: delegates.taskDelegates,
-    flowKind: options.flowKind,
-    // A worker's step filed `session: "new"` runs through its own `work` entry (FIX-2082 D2).
+    // Read per call: a builder's flow is named once it is built.
+    get flowKind() {
+      return options.flowKind;
+    },
+    // A worker's step filed `session: "new"` runs through its own `onTaskReceived` entry (FIX-2082 D2).
     takesOwnTasks: () => takesTasks(options.installation.workerFlows()[options.flowKind]),
     chainLimit: () => taskChainLimitOf(options.installation),
-    // What each delegate's flow takes, read off its `work` entry per call (FIX-2894), its project requirement included (FIX-2333).
+    // What each delegate's flow takes, read off its `onTaskReceived` entry per call (FIX-2894), its project requirement included (FIX-2333).
     taskInputOf: (flow) => taskInputSourceOf(options.installation)?.declarationOf(flow),
     workerOf: async (ctx, id) => taskInputSourceOf(options.installation)?.workerOf(ctx, id),
     // The app's session fields go down every hand-over with the filing project.
@@ -200,7 +209,7 @@ export function defineSessionBoard(options: SessionBoardOptions) {
   });
 
   // A message would hand inferred work on without the yes the board's filings wait on.
-  const messages = defineTellMixin(options.installation, options.flowKind, (ctx) =>
+  const messages = defineTellMixin(options.installation, () => options.flowKind, (ctx) =>
     inferredOn(ctx) === "observe"
       ? "inferred_work_waits: nobody asked for this, so what you hand on from this turn waits on the user's yes. File it as a task for a delegate; it starts once they say yes. Nothing was sent."
       : undefined
@@ -210,6 +219,12 @@ export function defineSessionBoard(options: SessionBoardOptions) {
   const managerActions = { ...board.actions, ...delegates.actions };
   for (const action of Object.values(managerActions)) markRolePiece(action, "manager");
 
+  // One entry for a worker turn's `uses`: every tool a worker's turn is offered over this board.
+  const turnTools = defineMixin({
+    name: "workerTurnTools",
+    uses: [board.tools, userWaits, taskProgress, taskSteers, delegates.toolsMixin, messages]
+  });
+
   return {
     /** The session's delegates: the one check, the list a task sees, the four actions and tools. */
     delegates,
@@ -217,6 +232,8 @@ export function defineSessionBoard(options: SessionBoardOptions) {
     board,
     /** The model's task tools, granted per call: one entry for the model block's `uses`. */
     tools: board.tools,
+    /** Every tool a worker's turn is offered: the task tools, `askUser`, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
+    turnTools,
     // FIX-2131; FIX-3300.
     /**
      * `askUser`, on a task turn or a turn the host can stop for the user: one
@@ -279,29 +296,17 @@ export function defineSessionBoard(options: SessionBoardOptions) {
     serverOwned: SESSION_BOARD_SERVER_OWNED,
     // FIX-2086; FIX-1989; FIX-2085; FIX-2083.
     /**
-     * The internal entries the board needs on its flow, in this order: a run
-     * of the board (`dispatch`); the notice of a task the session filed
-     * (`onTaskSettled`), the two a flow declaring `manager` is checked for; a check of the
-     * session's waiting task (`CHECK_TASK_ENTRY`); the turn a late steer is
-     * owed (`STEER_TURN_ENTRY`); a worker's message
-     * (`onMessageReceived`), which always wakes the turn; and a
-     * scheduled task's filing (`fileScheduledTask`), through the
-     * board's own `createTask_tasks`. Spread into `internal: { actions: ... }`.
+     * The internal entries the board needs on its flow: a run of the board
+     * (`dispatch`); the ending of a task the session filed (`onTaskSettled`),
+     * the two a manager is checked for; a check of the session's waiting task
+     * (`CHECK_TASK_ENTRY`); the turn a late steer is owed (`STEER_TURN_ENTRY`);
+     * a worker's message (`onMessageReceived`), which always wakes its turn;
+     * and a scheduled task's filing (`fileScheduledTask`), through the
+     * board's own `createTask_tasks`.
      *
-     * @param turn The flow's turn for one message (`{ message }` in), woken
-     *   with a notice as its message.
-     * @param policy For the notice entry: whether a notice wakes the turn
-     *   (`judgment`, the default) or lands as a line only (`fixed`), for the
-     *   running session.
-     * @param onRouted For a flow that routes messages: a conversation-result
-     *   task's completion, failure or cancel (`RoutedEnding` in), handed to
-     *   the flow's own handling instead of a line.
+     * @param turns The turns the entries wake ({@link WorkerTaskBoardTurns}).
      */
-    entries(
-      turn: BlockDefinition<any, any>,
-      policy: (ctx: BlockContext) => NoticePolicy = () => "judgment",
-      onRouted?: BlockDefinition<any, any>
-    ) {
+    entries(turns: WorkerTaskBoardTurns) {
       return {
         // One pass at a time per session (FIX-2078): a second waits its turn,
         // and runs once the first ends.
@@ -311,9 +316,9 @@ export function defineSessionBoard(options: SessionBoardOptions) {
         ),
         [TASK_SETTLED_ENTRY]: markRolePiece(
           taskSettledEntry({
-            turn,
-            policy,
-            ...(onRouted === undefined ? {} : { onRouted }),
+            ...(turns.onTaskSettled === undefined ? {} : { turn: turns.onTaskSettled }),
+            ...(turns.endingWakes === undefined ? {} : { wakes: turns.endingWakes }),
+            ...(turns.onRouted === undefined ? {} : { onRouted: turns.onRouted }),
             // A task filed on an inferred turn wakes its filer's turn as that forward's turn did (a No's
             // cancel included), so the work the user declined isn't filed again unheld.
             turnStateOf: (task) => {
@@ -330,14 +335,18 @@ export function defineSessionBoard(options: SessionBoardOptions) {
         [CHECK_TASK_ENTRY]: checkTaskEntry(AFTER_REPLY_CONCURRENCY),
         // The turn a steer no request took is owed (FIX-2086 D2), on the
         // notices' line: the claim gate's check and the steer's write start it.
-        [STEER_TURN_ENTRY]: steerTurnEntry({ name: "conversation-steer-turn", turn }),
-        [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({
-          turn: promptedMessageTurn(turn),
-          installation: options.installation,
-          flowKind: options.flowKind,
-          // `off`: an inferred forward lands as a line, and no model runs on it.
-          landsOnly: (ctx, message) => message.forward?.as === "inferred" && (options.inferredWork?.(ctx) ?? "observe") === "off"
-        }),
+        ...(turns.steerTurn === undefined ? {} : { [STEER_TURN_ENTRY]: steerTurnEntry({ name: "conversation-steer-turn", turn: turns.steerTurn }) }),
+        ...(turns.onMessageReceived === undefined
+          ? {}
+          : {
+              [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({
+                turn: promptedMessageTurn(turns.onMessageReceived),
+                installation: options.installation,
+                flowKind: options.flowKind,
+                // `off`: an inferred forward lands as a line, and no model runs on it.
+                landsOnly: (ctx, message) => message.forward?.as === "inferred" && (options.inferredWork?.(ctx) ?? "observe") === "off"
+              })
+            }),
         [FILE_SCHEDULED_TASK_ENTRY]: fileScheduledTaskEntry(board.actions[SCREEN_FILING_ACTION]!, async (ctx) =>
           soleTaskDelegate(await delegates.taskDelegates(ctx))
         )
@@ -346,4 +355,5 @@ export function defineSessionBoard(options: SessionBoardOptions) {
   };
 }
 
-export type SessionBoard = ReturnType<typeof defineSessionBoard>;
+/** One worker flow's task board. Internal. */
+export type WorkerTaskBoardParts = ReturnType<typeof defineWorkerTaskBoard>;

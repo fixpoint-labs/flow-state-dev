@@ -162,7 +162,7 @@ function hire(installation: WorkerInstallation, options: HireWorkforceOptions): 
   return copies;
 }
 
-/** Give up `installation`'s claim on each of its flows' `work` doors, which its flows' resolution made. */
+/** Give up `installation`'s claim on each of its flows' `onTaskReceived` doors, which its flows' resolution made. */
 function unregisterInstallationDoors(installation: WorkerInstallation): void {
   const source = taskInputSourceOf(installation);
   if (source === undefined) return;

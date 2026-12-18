@@ -104,6 +104,7 @@ import {
   type CreateProjectOutput,
   type HireOptions,
   type WorkerFlowEntry,
+  type WorkerFlowBuilder,
   type WorkerRole,
   workerFlow,
   type OpenWorkstreamInput,
@@ -1055,7 +1056,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // the lead's tool, which updates the workstream its session leads. A worker
   // that isn't one of its delegates is refused at the hand-over.
   const emFlow = defineEmWorkerFlow({
-    installation,
     coderWorker: options.coderWorkerId,
     resources,
     catalog: { updateWorkstream: workstreamBlocks.updateWorkstreamTool },
@@ -1129,7 +1129,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const agentFlow = defineAgentWorkerFlow({ installation, ...agentTurn });
   const builtFlows: NonNullable<HireOptions["workerFlows"]> = {
     // The EM takes tasks (its coordinator's routed ones) and files the coder's.
-    [EM_FLOW]: { flow: emFlow as never, roles: ["contributor", "manager"] },
+    [EM_FLOW]: emFlow,
     [AGENT_FLOW]: agentFlow as never,
     // The Shift Coordinator's flow. A routed task reaches a delegate on any flow
     // that takes a conversation's tasks: here the Shift Coordinator hands feature
@@ -1218,6 +1218,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     workerFlow(
       (on) => {
         const entry = hired(on).builtFlows[name]! as { flow?: unknown; roles?: readonly WorkerRole[] };
+        // The EM's is a worker flow builder of its own: built here, it brings its task board.
+        if (name === EM_FLOW) return (entry as unknown as WorkerFlowBuilder).build(on);
         return typeof entry === "function" || entry.flow === undefined ? entry : entry.flow;
       },
       (() => {

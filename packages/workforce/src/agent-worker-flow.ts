@@ -88,7 +88,7 @@ import { messageBoardHistory } from "./messages/message-board";
 import { messageLogOf } from "./messages/message-log";
 import { taskEndingReadsStateSchema, withTaskEndingReads } from "./conversation-board/task-ending-read";
 import { workerTaskEntry } from "./conversation-board/task-entry";
-import { defineSessionBoard, type SessionBoard } from "./conversation-board/session-board";
+import { defineWorkerTaskBoard, type WorkerTaskBoardParts } from "./conversation-board/worker-task-board";
 import { AFTER_REPLY_CONCURRENCY, REPLY_CONCURRENCY } from "./conversation-board/task-settled";
 import { finishedTasksAnswerAgain } from "./conversation-board/take-finished";
 import { workstreamOpenedEntry } from "./projects/workstream-lead";
@@ -920,13 +920,13 @@ export interface AgentTurnShare {
   readonly extraTools?: readonly GeneratorTool[];
   // FIX-1802 S1.
   /**
-   * The session board the turn files through, when the sharing
+   * The task board the turn files through, when the sharing
    * flow builds its own: the coordinator does, to name the flows its routed
    * tasks reach. Omitted, a turn on an installation builds one for its flow. Its
    * task tools are composed once, here, so a turn carries one instance of
    * each, whatever skill is loaded.
    */
-  readonly board?: SessionBoard;
+  readonly board?: WorkerTaskBoardParts;
   /**
    * The answer's history, in place of {@link routedTaskHistory}: the
    * coordinator's says each delegate's answer as a line from that delegate.
@@ -1103,16 +1103,16 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // The session's task board, on an installation: a worker whose session
   // lists a delegate that takes a task files through it (FIX-1802 D1). Its
   // tools are one mixin instance on this turn, granted per call.
-  const board: SessionBoard | undefined =
+  const board: WorkerTaskBoardParts | undefined =
     share.board ??
     (options.installation !== undefined
-      ? defineSessionBoard({ installation: options.installation, flowKind: share.kind })
+      ? defineWorkerTaskBoard({ installation: options.installation, flowKind: share.kind })
       : undefined);
   const usesEntries = [
     ...(options.uses ?? []),
     standingRulesMixin,
     ...(workerMixinCatalog.size > 0 ? [workerMixins] : []),
-    ...(board !== undefined ? [board.tools, board.askUser, board.progress, board.steers, board.delegateTools, board.messages] : [])
+    ...(board !== undefined ? [board.turnTools] : [])
   ];
 
   /**
@@ -1545,7 +1545,7 @@ function defineAgentFlowAround(
   bound: AgentTurnBinding,
   mintProblems: ReturnType<typeof agentWorkerTurn>["mintProblems"],
   installation: WorkerInstallation | undefined,
-  board: SessionBoard | undefined,
+  board: WorkerTaskBoardParts | undefined,
   compact: ReturnType<typeof agentWorkerTurn>["compact"]
 ) {
   /**
@@ -1618,7 +1618,7 @@ function defineAgentFlowAround(
         [WORKSTREAM_OPENED_ENTRY]: workstreamOpenedEntry(),
         // A filing's wake runs this session's board; a task it filed ended
         // wakes this worker's turn with the notice (FIX-1802).
-        ...(board?.entries(run) ?? {})
+        ...(board?.entries({ onMessageReceived: run, onTaskSettled: run, steerTurn: run }) ?? {})
       }
     },
     task: {

@@ -82,7 +82,7 @@ import {
   createRecordError,
 } from "./blocks/record-result";
 import { createRaiseRecorderFailures } from "./blocks/raise-recorder-failures";
-import { createCheckBoard } from "./blocks/check-board";
+import { createCheckTaskBoard } from "./blocks/check-board";
 import {
   createBoardMetaActive,
   createBoardMetaCompleted,
@@ -193,7 +193,7 @@ export type { MidwayAsk, TaskEndRules, TaskRequestAdmissionOptions } from "./tas
 // A durable board's task tools as flow actions, exported where a board's author looks for them.
 export {
   taskToolActions,
-  type TaskToolActionsBoard,
+  type TaskToolActionsTaskBoard,
 } from "../skills/task-tools-mixin";
 
 // ---------------------------------------------------------------------------
@@ -713,7 +713,7 @@ export function taskBoard<
 
   // The exit question's options, one object for the exit check and the wake test.
   const quiescence: BoardQuiescenceOptions = { onIdle, shouldExit, ...(runsElsewhere !== undefined ? { runsElsewhere } : {}) };
-  const checkBoard = createCheckBoard({ name: `${name}-worker-check-board`, collection: collectionFactory, ...quiescence });
+  const checkBoard = createCheckTaskBoard({ name: `${name}-worker-check-board`, collection: collectionFactory, ...quiescence });
 
   // Worker body: the worker block runs directly. Its own state holds `currentClaim`, stamped by
   // the leading `.tap()`, so both recorders read the same per-iteration claim.

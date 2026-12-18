@@ -3,7 +3,7 @@
  * Every write that puts input on a task, or moves it to another worker, goes
  * through the one filing check (`./filing-check`): the board's own guarded
  * writes, and the raw ledger handles a task session is handed
- * (`filingConversationBoard()`, `conversationLedgers()`), whose
+ * (`filingTaskBoard()`, `conversationLedgers()`), whose
  * `createTask`, `createTasks`, `patchSettings` and `setAssignee` are routed
  * here.
  *
@@ -16,7 +16,7 @@
  *   stamped for another declaration, is a filing for that flow (D2).
  * - **Where a worker's flow and declaration come from**: a
  *   {@link TaskInputSource}, one per installation, keyed by the objects that
- *   name it and nothing else: the installation, and each of its flows' `work`
+ *   name it and nothing else: the installation, and each of its flows' `onTaskReceived`
  *   doors ({@link registerTaskDoor}), in weak maps, so a dropped installation
  *   is never kept. The claim finds its source by its own door; a raw handle,
  *   by the source its session's request was noted with (when it resolved its
@@ -35,7 +35,7 @@ export interface InputLookup {
    * record, or `undefined` when it names no worker this filer reaches now.
    */
   worker(assignee: string): Promise<CheckedWorker | undefined>;
-  /** The declaration flow `flow`'s `work` entry carries, or `undefined` for a flow that declares none. */
+  /** The declaration flow `flow`'s `onTaskReceived` entry carries, or `undefined` for a flow that declares none. */
   declarationOf(flow: string): TaskInputSchema | undefined;
   /**
    * Whether a task with `input` has a project to work in, for a declaration
@@ -204,7 +204,7 @@ async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, 
  * registered when it is created.
  */
 export interface TaskInputSource {
-  /** The declaration flow `flow`'s `work` entry carries. */
+  /** The declaration flow `flow`'s `onTaskReceived` entry carries. */
   declarationOf(flow: string): TaskInputSchema | undefined;
   /** The flow and declared configuration of a worker on the session user's roster. */
   workerOf(ctx: BlockContext, id: string): Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
@@ -223,7 +223,7 @@ const byInstallation = new WeakMap<object, TaskInputSource>();
  * names it; two or more (a prebuilt flow given to both) name none on their own.
  */
 const byDoor = new WeakMap<object, Set<WeakRef<TaskInputSource>>>();
-/** The flow each installation registered a door under: the flow whose `work` entry it is. */
+/** The flow each installation registered a door under: the flow whose `onTaskReceived` entry it is. */
 const doorFlows = new WeakMap<object, WeakMap<TaskInputSource, string>>();
 
 /** The installations still alive that registered `door`, pruning the dropped ones. */
@@ -244,7 +244,7 @@ export function registerTaskInputSource(source: TaskInputSource, installation: o
   byInstallation.set(installation, source);
 }
 
-/** Register `door`, the `from` of one of an installation's flows' `work` entries, as that installation's. */
+/** Register `door`, the `from` of one of an installation's flows' `onTaskReceived` entries, as that installation's. */
 export function registerTaskDoor(door: object, source: TaskInputSource, flow: string): void {
   let flows = doorFlows.get(door);
   if (flows === undefined) doorFlows.set(door, (flows = new WeakMap()));
@@ -287,7 +287,7 @@ export function unregisterTaskDoor(door: object, source: TaskInputSource): void 
   doorFlows.get(door)?.delete(source);
 }
 
-/** The flow `door` is the `work` entry of, in `source`: the flow a claim behind it runs on. */
+/** The flow `door` is the `onTaskReceived` entry of, in `source`: the flow a claim behind it runs on. */
 export function flowOfDoor(door: object, source: TaskInputSource): string | undefined {
   return doorFlows.get(door)?.get(source);
 }

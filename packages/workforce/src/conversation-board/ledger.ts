@@ -53,12 +53,13 @@ import { boardSessionFromBirthState } from "./birth-state-board";
 import { conversationDelivery } from "./delivery";
 import { INFERRED_FORWARD_METADATA } from "../messages/hop";
 import { FILLED_FOR } from "../task-input/filing-check";
+import { WORKER_TASK_BOARD_ID } from "../task-board-id";
 
 /**
  * The ledger's id: its resource key, and the board id its tasks are handed
- * over under. **Pinned**: the task actions are named for it (`updateTask_tasks`).
+ * over under. The public {@link WORKER_TASK_BOARD_ID}.
  */
-export const CONVERSATION_LEDGER_ID = "tasks";
+export const CONVERSATION_LEDGER_ID = WORKER_TASK_BOARD_ID;
 
 // BP-015; FIX-2133.
 /**

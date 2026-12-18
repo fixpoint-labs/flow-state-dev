@@ -61,7 +61,7 @@ export const WORKSTREAM_STATE_KEY = "workstreamId";
  * The session-state field that names the conversation whose routed task a
  * session that conversation doesn't own works: a workstream's
  * session, which a project coordinator's routed task targets by id. The
- * `work` entry writes it from the claim the board's gate verified when it
+ * `onTaskReceived` entry writes it from the claim the board's gate verified when it
  * starts such a task, so the requests that follow (a piece's ending, a
  * message) find the task on that conversation's board, as a delegate's
  * session finds its tasks by {@link FILING_SESSION_STATE_KEY}. Server-owned,

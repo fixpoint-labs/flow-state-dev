@@ -103,7 +103,7 @@ export async function holdRoutedSession(
 }
 
 /**
- * Record, from the `work` entry, the routed task it just let into
+ * Record, from the `onTaskReceived` entry, the routed task it just let into
  * `sessionId`, when the record names no task that holds it: none yet, or one
  * that has ended or was held (a task claimed by a host before claims took the
  * record, as in a rolling deploy). A record naming a task still open there is

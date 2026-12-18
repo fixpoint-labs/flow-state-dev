@@ -6,10 +6,11 @@
  * - **`onTaskSettled`** is orchestration's entry (`taskSettledEntry`), which
  *   admits a notice only while its row still owes it and acknowledges it once
  *   this handling has run. Workforce supplies the handling: deduped by task,
- *   attempt and ending, then the one decision (`decideNotice`): any ending
- *   lands as a line under the delegate's name and, when its coordinator has a
- *   turn of its own (judgment or best-fit routing), wakes that turn to read it
- *   and decide. The turn reads the ending as a `getTask` call and its result
+ *   attempt and ending, then what it does, read off the ending's record: a
+ *   retry runs the board's pass, so the next attempt starts, and so does a
+ *   waited-on row's ending, which resumes its parked filer; any other ending
+ *   lands as a line under the delegate's name and, when the flow declares
+ *   `onTaskSettled`, wakes that turn to read it and decide. The turn reads the ending as a `getTask` call and its result
  *   for the task, the row in full, never as a user's message (`./task-ending-read`). Before this handling runs,
  *   orchestration's entry raises `orchestration.taskSettled`, which Workforce
  *   fills with a final failure's report and a failed task's subscriptions
@@ -61,9 +62,7 @@ import {
 } from "@flow-state-dev/orchestration/tasks";
 import {
   clearNotice,
-  decideNotice,
   noticeKey,
-  type NoticePolicy,
 } from "@flow-state-dev/orchestration/internal";
 import type { BlockContext, BlockDefinition, ConcurrencyConfig, ConcurrencyKey } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -133,13 +132,14 @@ type Settled = z.infer<typeof settledSchema>;
 /** What the entries are built from. */
 export interface TaskSettledOptions {
   /**
-   * The coordinator's turn, woken with the notice's line as its message. The
-   * built-in turn reads the ending as a `getTask` read in the line's place
-   * (`withTaskEndingReads`); a turn of your own gets the line.
+   * The flow's `onTaskSettled` turn, woken with the notice's line as its
+   * message. The built-in turn reads the ending as a `getTask` read in the
+   * line's place (`withTaskEndingReads`); a turn of your own gets the line.
+   * Absent, an ending lands as a line only.
    */
-  readonly turn: BlockDefinition<any, any>;
-  /** Whether the running conversation's coordinator has a turn that reads a notice, or hears it as a line only. */
-  readonly policy: (ctx: BlockContext) => NoticePolicy;
+  readonly turn?: BlockDefinition<any, any>;
+  /** Whether an ending in the running session wakes `turn`; `false` lands it as a line. Absent, every ending does. */
+  readonly wakes?: (ctx: BlockContext) => boolean;
   // FIX-2083; FIX-2122; FIX-2115.
   /**
    * A conversation-result task's completion, and a routed round's failure or
@@ -279,9 +279,9 @@ export async function settleTakenNotice(ctx: NoticeContext, ref: TaskCollectionR
  * its answer is noted as the task's result for the check at the request's end;
  * anywhere else the note is nothing.
  */
-function wokenTurnOf(options: TaskSettledOptions) {
+function wokenTurnOf(turn: BlockDefinition<any, any>) {
   return sequencer({ name: "conversation-woken-turn", inputSchema: z.object({ message: z.string() }) })
-    .step(options.turn)
+    .step(turn)
     .tap(noteTaskAnswer);
 }
 
@@ -312,8 +312,7 @@ function resultField(notice: TaskNotice, task: Task, said: string): { result?: R
 /**
  * What a worker's own step's ending does in a conversation with no parent
  * task to wake: the last of its open steps wakes the turn to answer with
- * them, whatever the conversation's policy; any other lands as a line the
- * woken turn reads. `undefined` for any other row: a delegate's task, or a
+ * them; any other lands as a line the woken turn reads. `undefined` for any other row: a delegate's task, or a
  * step under a task, whose children hold wakes that task.
  */
 function ownStepEnding(ctx: BlockContext, ref: TaskCollectionRef, task: Task, notice: TaskNotice): "wake-turn" | "line" | undefined {
@@ -360,14 +359,15 @@ function resultLine(
  * on once by the dedupe, a versioned write.
  */
 export function taskSettledEntry(options: TaskSettledOptions) {
+  /** What an ending the flow should hear does: wake its `onTaskSettled` turn, or land as a line where it declares none. */
+  const heard = (ctx: BlockContext): "wake-turn" | "line" => (options.turn === undefined || options.wakes?.(ctx) === false ? "line" : "wake-turn");
   // FIX-2083; FIX-2115; FIX-1872 BR-9 as amended, FIX-2266.
   /**
    * A conversation-result task's ending. With a routing layer, a
    * completion goes to it, and a routed round's failure or cancel too, and the
    * notice is acknowledged after; `act` is what is said then. A failure of a
    * task the coordinator's own turn filed ({@link filedByTurn}) is said, and
-   * wakes that turn under the conversation's policy, as any task the turn
-   * filed does, so it can file the work again. A cancel of one is
+   * wakes the flow's `onTaskSettled` turn, as any task the turn filed does, so it can file the work again. A cancel of one is
    * not: whoever cancelled it knows, as the cancel rule has it. A
    * policy's failure is said after its routing, as one line under the
    * delegate's name with its error, and wakes no turn; its cancel says
@@ -385,7 +385,7 @@ export function taskSettledEntry(options: TaskSettledOptions) {
     // A row with no routed brief (a routed task's follow-up, FIX-2122) is in
     // no round: its answer goes to the routing, which lands it, and its failure
     // or cancel is heard as any task's the conversation filed is: a line, and
-    // the coordinator's turn when its routing runs one (`decideNotice`).
+    // the flow's `onTaskSettled` turn when it declares one.
     const unrouted = brief === undefined && (notice.ending === "errored" || notice.ending === "cancelled");
     const routes = notice.ending === "completed" || (brief !== undefined && (notice.ending === "errored" || notice.ending === "cancelled"));
     if (options.onRouted !== undefined && routes) {
@@ -398,7 +398,7 @@ export function taskSettledEntry(options: TaskSettledOptions) {
       };
       if (notice.ending === "errored" && brief !== undefined) {
         const byTurn = filedByTurn(brief);
-        const act = byTurn && decideNotice(notice, options.policy(ctx)).act === "wake-turn" ? "wake-turn" : "line";
+        const act = byTurn ? heard(ctx) : "line";
         // noticeText quotes the task. A policy's task is the user's message.
         const text = byTurn ? noticeText(notice, row) : `${row.assignee ?? "The delegate"} couldn't answer: ${notice.error ?? "no error was recorded"}`;
         return {
@@ -417,7 +417,7 @@ export function taskSettledEntry(options: TaskSettledOptions) {
     const first = await noteSeen(ctx, key);
     await ref.patchMetadata(row.id, clearNotice(notice));
     if (first !== true) return { act: "none" };
-    const act = unrouted && decideNotice(notice, options.policy(ctx)).act === "wake-turn" ? "wake-turn" : "line";
+    const act = unrouted ? heard(ctx) : "line";
     const said = resultLine(notice, row);
     return { act, ...said, ...resultField(notice, row, said.text), ...(row.assignee !== undefined ? { worker: row.assignee } : {}) };
   };
@@ -445,14 +445,14 @@ export function taskSettledEntry(options: TaskSettledOptions) {
       // check at this request's end reads a piece whose notice is still owed as
       // holding its task (FIX-2077).
       const first = await acknowledgeOnce(ctx, ref, row, notice);
-      const decided = decideNotice(notice, options.policy(ctx));
       // A waited-on row's turn, or a retry's next attempt: the pass's, which
       // resumes it or starts it. Every copy runs it; the pass is one at a time.
-      if (decided.act === "resume-wait" || decided.act === "run-board") return { act: "run-board" };
+      if (notice.ending === "retried" || notice.waitedOn === true) return { act: "run-board" };
       if (!first) return { act: "none" };
       const ownStep = ownStepEnding(ctx, ref, row, notice);
-      const decision = ownStep === undefined ? decided : { act: ownStep };
-      if (ownStep === "wake-turn") await noteWokenBySteps(ctx);
+      // A worker's own step wakes the turn the flow hears its endings on; with none, it is a line.
+      const decision = { act: ownStep === "line" ? ownStep : heard(ctx) };
+      if (decision.act === "wake-turn" && ownStep === "wake-turn") await noteWokenBySteps(ctx);
       const text = noticeText(notice, row);
       // The turn reads the ending as its getTask read, in the line's place (FIX-2345).
       if (decision.act === "wake-turn") await noteTaskEndingRead(ctx, ref, row, notice, text);
@@ -498,13 +498,14 @@ export function taskSettledEntry(options: TaskSettledOptions) {
   }
   // Said after a routed acknowledgement, as a filed task's ending is said after
   // its own: a stop between them loses the line, never says it twice.
-  handling = handling
-    .tapIf((settled: Settled) => settled.act === "line" || settled.act === "wake-turn", line)
-    .tapIf(
+  handling = handling.tapIf((settled: Settled) => settled.act === "line" || settled.act === "wake-turn", line);
+  if (options.turn !== undefined) {
+    handling = handling.tapIf(
       (settled: Settled) => settled.act === "wake-turn",
       (settled: Settled) => ({ message: settled.text ?? "" }),
-      wokenTurnOf(options)
+      wokenTurnOf(options.turn)
     );
+  }
 
   return orchestrationTaskSettledEntry({
     block: handling,

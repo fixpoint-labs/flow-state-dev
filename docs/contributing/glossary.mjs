@@ -430,10 +430,10 @@ export const ENTRIES = [
     retires: [],
   },
   {
-    term: "A session's board",
+    term: "A session's task board",
     means:
-      "The tasks one session holds on a session-scoped task board: `ctx.fns.<name>` is this session's, `ctx.fns.<name>.at({ session })` another session's, `.acrossSessions()` every session's the caller may reach, and `ctx.fns.<name>.task()` names the board a claimed task sits on.",
-    decision: "Owner, 2026-11-28 (FIX-2946)",
+      "The tasks one session holds on a session-scoped task board: `ctx.fns.<name>` is this session's, `ctx.fns.<name>.at({ session })` another session's, `.acrossSessions()` every session's the caller may reach, and `ctx.fns.<name>.task()` names the board a claimed task sits on. A worker flow's is installed by `workerFlow` and goes by `WORKER_TASK_BOARD_ID`.",
+    decision: "Owner, 2026-11-28 (FIX-2946); FIX-3303 names it a task board, and `workerFlow` installs a worker flow's",
     // A board is kept per session, never per partition of one user's ledger. `partitionBy` itself stays
     // until the skills library's goes (FIX-2948).
     retires: [
@@ -443,6 +443,15 @@ export const ENTRIES = [
         files: CODE_OR_PUBLISHED,
         pattern: /\b(boardAboveOf|findTaskPartitions|TaskPartitionContext|TaskPartitionFn|filerResolver|legacyFiler|filingPartitionOf)\b/,
       },
+      {
+        id: "session-board-builder",
+        check: "sweep",
+        // Code only: the published pages change at release (`release-docs`).
+        files: CODE,
+        // FIX-3303: a worker flow declares its entry points and `workerFlow` installs its task board; the
+        // bare-board names it and its neighbours had are renamed with `Task` or `Message` in them.
+        pattern: /\b(defineSessionBoard|SessionBoard|SessionBoardOptions|filingConversationBoard|SessionDoorBoard|runBoardSegment|defineConversationBoard|createCheckBoard|TaskToolActionsBoard|openPairBoard)\b/,
+      },
     ],
   },
 
@@ -451,7 +460,18 @@ export const ENTRIES = [
     means:
       "A record workers share, of two kinds: a task board (the tasks a session or a ledger holds) and a message board (the messages between workers). A public name always says which, `taskBoard` or `messageBoard`, never a bare board.",
     decision: "Owner, 2026-12-17 (FIX-3318): boards are resources that track things, so the concept isn't the task board's alone; FIX-3303 renames the bare-board names and adds the sweep",
-    retires: [],
+    retires: [
+      {
+        id: "bare-board-export",
+        check: "sweep",
+        // A published package's own source: what it can export. A lab's or an example's names, and a
+        // page's prose, are not swept (prose has too many fair uses; pages change at release).
+        files: /^packages\/[^/]+\/src\/.*\.(ts|tsx|mts|cts)$/,
+        // An exported name ending in `Board` says which: `…TaskBoard` or `…MessageBoard`. A name about a
+        // board (`tasksUnderOnBoard`, `collectionOfBoard`, `postToBoard`) is not a board, and is kept.
+        pattern: /^\s*export\b(?!\s*\*).*?\b\w*(?<![Tt]ask|[Mm]essage|Of|On|To|Under)Board\b(?![\w$])/,
+      },
+    ],
   },
   {
     term: "Message board",
@@ -525,7 +545,7 @@ export const ENTRIES = [
   {
     term: "Task input schema",
     means:
-      "What a worker flow's tasks take, declared on its `work` entry (`workerTaskEntry({ inputSchema: taskInputSchema(schema, { serverOwned, fill, refuse, check, project }) })`): checked at every write that files a task for one of its workers or moves one onto it, parsed again at claim, and shown to a filer by `listDelegates` as `inputSchema` (JSON Schema, without its server-owned fields). Called an input schema, never an input: a task's `input` is the value it is checked against. A server-owned field is dropped from what a filer sends and written by the flow's `fill`, never refused. A flow that declares none takes any object.",
+      "What a worker flow's tasks take, declared on its `onTaskReceived` entry (`workerTaskEntry({ inputSchema: taskInputSchema(schema, { serverOwned, fill, refuse, check, project }) })`): checked at every write that files a task for one of its workers or moves one onto it, parsed again at claim, and shown to a filer by `listDelegates` as `inputSchema` (JSON Schema, without its server-owned fields). Called an input schema, never an input: a task's `input` is the value it is checked against. A server-owned field is dropped from what a filer sends and written by the flow's `fill`, never refused. A flow that declares none takes any object.",
     decision: "FIX-2894 (epic FIX-2876 ER-9); its `project` replaces the removed `needsProject` hire option",
     retires: [],
   },
@@ -580,7 +600,7 @@ export const ENTRIES = [
   },
   {
     term: "Session factory",
-    means: "What `defineSessionBoard` builds. Never a kit: a kit is the installable unit (see Kit).",
+    means: "What `workerFlow` installs on a worker flow: its session's task board and entries. Never a kit: a kit is the installable unit (see Kit).",
     decision: "FIX-2246; narrowed by FIX-2619 (epic FIX-2618 O5)",
     retires: [
       {

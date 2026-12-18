@@ -81,7 +81,7 @@ export function onMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
 }
 
 /** The pair's board, created on first use with the two as its workers. */
-export async function openPairBoard(ctx: BlockContext, a: string, b: string): Promise<string> {
+export async function openPairMessageBoard(ctx: BlockContext, a: string, b: string): Promise<string> {
   const id = pairBoardId(a, b);
   await messageBoardsOf(ctx).getOrCreate(id, { id, members: [a, b].sort(), window: [] });
   return id;

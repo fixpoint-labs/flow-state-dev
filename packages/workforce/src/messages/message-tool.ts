@@ -142,11 +142,11 @@ async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean> {
  * beside it on every turn but one on a message board, where the host can hold
  * a wait. `controlTools`, so a worker's `tools:` line doesn't fence it out.
  *
- * @param flowKind The flow the sessions run on: where an answer comes back.
+ * @param flowKind The flow the sessions run on: where an answer comes back. Read per call.
  * @param refuses Why the running turn sends nothing, or `undefined` when it may:
  *   read server-side on every send and every `askSession`, before anything is written.
  */
-export function defineTellMixin(installation: WorkerInstallation, flowKind: string, refuses?: (ctx: BlockContext) => string | undefined) {
+export function defineTellMixin(installation: WorkerInstallation, flowKind: () => string, refuses?: (ctx: BlockContext) => string | undefined) {
   // FIX-3159.
   /** The send itself, once the loop check has had its say. */
   const send = handler({
@@ -170,7 +170,7 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
       if (retired !== undefined) return refuse(retired);
       const refused = refuses?.(ctx);
       if (refused !== undefined) return refuse(refused);
-      const sent = await sendMessage(ctx, installation, flowKind, message, TELL_TOOL);
+      const sent = await sendMessage(ctx, installation, flowKind(), message, TELL_TOOL);
       if (!sent.ok) return refuse(sent.error, sent.paused);
       writeSentLine(ctx, { ...message, messageId: sent.id });
       return { sent: sent.id };
@@ -219,7 +219,7 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
           let question = questions.get(questionText);
           if (question === undefined) {
             if (questions.size > 64) questions.clear();
-            question = defineSessionQuestionTool(installation, flowKind, questionText, refuses);
+            question = defineSessionQuestionTool(installation, flowKind(), questionText, refuses);
             questions.set(questionText, question);
           }
           // No loop check, unlike tell: one question per turn, a time limit, and an answering turn that
