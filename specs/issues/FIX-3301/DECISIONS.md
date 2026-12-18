@@ -64,6 +64,40 @@ It comes down to one place saying why: a second stored word is a second answer.
   `held` and `keptOpenBy` are refused by name.
 - **Stored rows under the old words are refused by name**, never read twice (BP-034).
 
+## Found while building
+
+Settled by the code, recorded here so the spec says what shipped.
+
+- **The board's own holds.** `children` is one of three board holds, beside `release` (a task
+  filed held) and `suspended` (a request's stop with no person to mirror). Each is
+  `source: { kind: "board" }`, `actor: "system"`, id `board:<kind>`; a `suspended` one also names
+  the request whose stop it is (`source.requestId`). None is in the Inbox: it lists `"user"` holds
+  only, and a board hold never is one.
+- **`held` stays as the filing flag** (`createTask({ held: true })`, `updateTask` with
+  `status: "waiting"` and `"queued"`). Only the status word `held` is retired: a held filing is
+  `waiting` on its `release` hold, and a release is `queued`. The change kinds (`held`, `released`,
+  `completed`, `errored`, …) and a notice's endings keep their words; they name events, not statuses.
+- **`setKeptOpenBy` is `parkTurn(id, on)`**, `on` being `suspended`, `children` or `steer`, and
+  `parkedOn(row)` reads which one a row is parked on. A steer's turn that stops on a request of its
+  own (a plan step) parks `suspended` on that request, not `queued`: queued, the claim would start a
+  second turn beside the one still parked. When that request resumes, its admission takes the turn
+  up as the steer's.
+- **A held row's settle is declined** `open-question`, like any row with an open own hold.
+- **The `children` hold is released** by the request the last child's notice admits, which takes
+  the turn up again; nothing writes the release on its own.
+- **Old stored words are refused through the existing `unknown-status` decline**, which names the
+  word: a claim never takes such a row, and every write declines `unknown-status` with it.
+- **`TaskBoardCounts`' keys are the new words** (`queued`, `running`, `waiting`, `done`, `failed`,
+  `cancelled`); a board's own meta status (`active`, `completed`) and a request's statuses are not
+  a task's and keep theirs.
+- **Apps read the stored status:** the coding board and the task-signal view drop their `state`
+  for `status`. The ui `TaskActions` takes a `held` prop, since `waiting` alone doesn't say a row
+  waits on its release; Shift Manager's `columnFor` reads the holds for the same reason.
+- **The plan-and-execute pattern keeps its own output words.** Its plan's vocabulary is the
+  pattern's, read by its own callers, and maps from the task statuses where it reads them.
+- **FIX-3111's rule is the model's `updateTask` only.** An action caller (a person, an app)
+  releases as before and names the owner itself, as at filing.
+
 ## Considered and dropped
 
 | Alternative | Why not |
