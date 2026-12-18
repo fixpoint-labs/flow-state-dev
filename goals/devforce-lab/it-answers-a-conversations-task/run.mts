@@ -91,7 +91,7 @@ const LIST_TASKS = "listTasks_tasks";
 /** A filing turn's own time, outside its model's calls: over it, the turn stalled on the framework's side. */
 const TURN_BUDGET_MS = 10_000;
 const LINE_BUDGET_MS = 60_000;
-const SETTLED = new Set(["completed", "errored", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 const show = (value: unknown, n = 300): string => (JSON.stringify(value) ?? "undefined").slice(0, n);
 
 // ---- the coder's harness: the lab's stub, told what each run does ----------
@@ -530,7 +530,7 @@ await runGoal(async (failures) => {
         mode = { kind: "plant", body: `${markerS}\n` };
         script.agent = [fileForCoder("Keep a note in the project's files.")];
         const planted = await fileFrom(lab, AGENT_FLOW, inSandbox, "keep a note for later");
-        if (planted.task?.status !== "completed") note("b:sandbox-note-kept", `the note's task ended ${show(planted.task?.status)}`);
+        if (planted.task?.status !== "done") note("b:sandbox-note-kept", `the note's task ended ${show(planted.task?.status)}`);
         mode = { kind: "read" };
         script.agent = [fileForCoder("Take a look at our files and tell me what they hold.")];
         const s = await fileFrom(lab, AGENT_FLOW, inSandbox, fixture.ask);
@@ -550,7 +550,7 @@ await runGoal(async (failures) => {
         /** One errored line naming the task, carrying `carries`, after `attempts` attempts. */
         const gradeErrored = (sub: string, filed: Filed, carries: string, attempts: number, ran: number) => {
           const failed = filed.named.filter((line) => line.agentName === CODER && line.text.includes("failed for good"));
-          if (filed.task?.status !== "errored" || filed.task.attempts !== attempts) {
+          if (filed.task?.status !== "failed" || filed.task.attempts !== attempts) {
             note(`c:${sub}:errored`, `the task ended ${show(filed.task && { status: filed.task.status, attempts: filed.task.attempts })}, wanted errored after ${attempts}`);
           }
           if (failed.length !== 1 || !failed[0]!.text.includes(carries)) {
@@ -591,7 +591,7 @@ await runGoal(async (failures) => {
         for (const { sessionId: id, taskId } of errored) {
           const listed = await http.act(COORDINATOR_FLOW, id, LIST_TASKS, {});
           const row = (listed.output?.tasks ?? []).find((t: { id: string }) => t.id === taskId);
-          if (row?.status !== "errored") note("c:stays-errored", `task ${taskId} reads ${show(row?.status)} five seconds on`);
+          if (row?.status !== "failed") note("c:stays-errored", `task ${taskId} reads ${show(row?.status)} five seconds on`);
         }
         if (failures.length === before) {
           evidence.push(

@@ -261,7 +261,7 @@ await runGoal(async (failures) => {
       void act("drain");
       await until(() => checkout !== "" && existsSync(join(checkout, "step-1.txt")), "h: the step's first file");
       await act("steer", { message: steerLine(token) });
-      await until(async () => ["completed", "failed", "cancelled"].includes((await row())?.status ?? ""), "h: the task to end");
+      await until(async () => ["done", "failed", "cancelled"].includes((await row())?.status ?? ""), "h: the task to end");
       const done = await row();
       if (runs !== 1) failures.push(`h: ${runs} Cursor runs, not one: the steer took a step of its own`);
       if (done?.status !== "done") failures.push(`h: the task ended ${done?.status}`);

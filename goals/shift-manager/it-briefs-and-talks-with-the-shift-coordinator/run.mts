@@ -294,7 +294,7 @@ await runGoal(async (failures) => {
       const shownAsks = await asksOnScreen(page);
       if (!same(shownAsks, pending)) fail("summary", `the summary lists [${shownAsks.join(", ")}], the store holds [${pending.join(", ")}]`);
       const listed = (await api.sessions(userId)).filter((s) => s.parentSessionId == null).map((s) => s.id);
-      const storeRunning = (await api.conversationRows(listed)).filter((r) => r.status === "in_progress").length;
+      const storeRunning = (await api.conversationRows(listed)).filter((r) => r.status === "running").length;
       const shownRunning = await page.getByTestId("shift-coordinator-summary-running").getAttribute("data-runs");
       if (Number(shownRunning) !== storeRunning) fail("summary", `the summary says ${shownRunning} runs going, the person's conversation boards hold ${storeRunning} running`);
       evidence.push(`summary ${shownCount} need you / ${pending.length} pending, ${shownRunning} running / ${storeRunning} in the store`);

@@ -307,7 +307,7 @@ await runGoal(async (failures) => {
       for (;;) {
         const current = await readRow();
         if (current === undefined) return undefined;
-        if (current.status !== "in_progress" || current.questions.length > 0) return current;
+        if (!["running", "waiting"].includes(current.status) || current.questions.length > 0) return current;
         if (Date.now() >= deadline) {
           failures.push(
             `the row was still in_progress ${built.drainBudgetMs}ms into ${label} — ` +
@@ -325,7 +325,7 @@ await runGoal(async (failures) => {
 
     if (row === undefined) {
       failures.push("the board has no row for this issue-phase — seeding did not file one");
-    } else if (row.status !== "in_progress" || row.questions.length === 0) {
+    } else if ((row.status !== "running" && row.status !== "waiting") || row.questions.length === 0) {
       failures.push(
         `the first run left the row "${row.status}" with ${row.questions.length} open question(s), ` +
           `not held on its question — it did not ask. Reason: ${row.run?.reason ?? row.feedback ?? "none recorded"}`,
@@ -383,7 +383,7 @@ await runGoal(async (failures) => {
         if (row.attempts !== 1) {
           failures.push(`the task took ${row.attempts} attempts; an answer spends none`);
         }
-        if (row.status !== "completed") {
+        if (row.status !== "done") {
           failures.push(
             `the board row reads "${row.status}", not "completed" — reason: ` +
               `${row.run?.reason ?? row.feedback ?? "none recorded"}`,

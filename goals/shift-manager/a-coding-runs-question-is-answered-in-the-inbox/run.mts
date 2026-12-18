@@ -335,8 +335,8 @@ async function open(label: string, goal: string, slot: (feeds: any) => HarnessBl
 }
 
 const isHeld = (task: Record<string, any> | undefined) =>
-  task?.status === "in_progress" && (task.holds ?? []).some((hold: any) => hold.source?.kind === "task");
-const isSettled = (task: Record<string, any> | undefined) => ["completed", "errored", "cancelled", "pending"].includes(task?.status);
+  (task?.status === "running" || task?.status === "waiting") && (task.holds ?? []).some((hold: any) => hold.source?.kind === "task");
+const isSettled = (task: Record<string, any> | undefined) => ["done", "failed", "cancelled", "queued"].includes(task?.status);
 const lockFree = (cwd: string | undefined) => cwd !== undefined && !existsSync(`${cwd}.lock`);
 
 /** Every file under `dir` (not `.git`) holding `needle`. */
@@ -435,7 +435,7 @@ await runGoal(async (failures, tell) => {
           if (written === null || !written.includes(fact)) fail("b:the-fact", `${proof} holds ${show(written)}, not the fact only the first run read`);
           if ((seen.prompts[1] ?? "").includes(fact)) fail("b:anti-game", "the answer's run's prompt carries the fact");
           if (new Set(seen.prompts).size !== seen.prompts.length) fail("b:no-prompt-twice", "a run was handed a prompt an earlier run was handed");
-          if (done?.status !== "completed") fail("b:completed", `the task ended ${done?.status}: ${show(done?.error ?? done?.feedback ?? null)}`);
+          if (done?.status !== "done") fail("b:completed", `the task ended ${done?.status}: ${show(done?.error ?? done?.feedback ?? null)}`);
           if ((await host.itemOf()) !== undefined) fail("b:item-closed", "the task's Inbox item is still listed");
           const driftB = await host.reconciled();
           if (driftB !== undefined) fail("b:reconciler", driftB);
@@ -466,7 +466,7 @@ await runGoal(async (failures, tell) => {
       }
       const done = await host.until(host.task, (t) => isSettled(t), 30_000);
       tell.over("b2 · the runs", seen.prompts);
-      if (done?.status !== "completed" || done.attempts !== 1) fail("b2:same-attempt", `the task ended ${done?.status} on attempt ${done?.attempts}`);
+      if (done?.status !== "done" || done.attempts !== 1) fail("b2:same-attempt", `the task ended ${done?.status} on attempt ${done?.attempts}`);
       for (const n of [2, 3]) {
         if (seen.resumes[n - 1] !== seen.confirmed.get(n - 1)) fail("b2:same-session", `run ${n} resumed ${show(seen.resumes[n - 1])}, not ${show(seen.confirmed.get(n - 1))}`);
       }
@@ -497,7 +497,7 @@ await runGoal(async (failures, tell) => {
         if (line.error !== undefined) fail("r1:line", `the line was refused: ${show(line.error)}`);
         const done = await host.until(host.task, (t) => isSettled(t), 30_000);
         tell.over("r1 · the runs", seen.prompts);
-        if (done?.status !== "completed" || done.attempts !== 1) fail("r1:same-attempt", `the task ended ${done?.status} on attempt ${done?.attempts}`);
+        if (done?.status !== "done" || done.attempts !== 1) fail("r1:same-attempt", `the task ended ${done?.status} on attempt ${done?.attempts}`);
         if (seen.prompts.length !== 2) fail("r1:one-run-after", `${seen.prompts.length} runs; the line owes exactly one more`);
         if (seen.resumes[1] !== seen.confirmed.get(1)) fail("r1:same-session", `the line's run resumed ${show(seen.resumes[1])}, not ${show(seen.confirmed.get(1))}`);
         if (!(seen.prompts[1] ?? "").includes(fixture.stub.line)) fail("r1:the-line", "the next run's prompt doesn't carry the line");
@@ -526,7 +526,7 @@ await runGoal(async (failures, tell) => {
     try {
       const done = await host.until(host.task, (t) => isSettled(t), 30_000);
       tell.over("r2 · the runs", seen.prompts);
-      if (done?.status !== "completed" || done.attempts !== 1) fail("r2:same-attempt", `the task ended ${done?.status} on attempt ${done?.attempts}`);
+      if (done?.status !== "done" || done.attempts !== 1) fail("r2:same-attempt", `the task ended ${done?.status} on attempt ${done?.attempts}`);
       if (seen.prompts.length !== 2 || !(seen.prompts[1] ?? "").includes(fixture.stub.midRunLine)) {
         fail("r2:next-step", `${seen.prompts.length} runs; the second should carry the line`);
       }

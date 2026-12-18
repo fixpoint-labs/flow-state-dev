@@ -153,12 +153,12 @@ await runGoal(async (failures) => {
     });
     const taskId = (filed.output?.taskId ?? filed.output?.task?.id) as string | undefined;
     if (filed.error !== undefined || taskId === undefined) throw new Error(`dispatching the scan was refused — ${filed.error ?? show(filed.output)}`);
-    let status = "pending";
-    for (const deadline = Date.now() + 120_000; Date.now() < deadline && status !== "completed" && status !== "errored"; await sleep(200)) {
+    let status = "queued";
+    for (const deadline = Date.now() + 120_000; Date.now() < deadline && status !== "done" && status !== "failed"; await sleep(200)) {
       const listed = await http.act(conversation, "listTasks_tasks", {});
       status = ((listed.output?.tasks ?? []) as Array<{ id: string; status: string }>).find((t) => t.id === taskId)?.status ?? status;
     }
-    if (status !== "completed") throw new Error(`the scan ended ${status}, not completed; the check can't ask about it`);
+    if (status !== "done") throw new Error(`the scan ended ${status}, not done; the check can't ask about it`);
     await quiet(lab);
 
     // ---- the ask: one turn, a real model ------------------------------------
