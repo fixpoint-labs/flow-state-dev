@@ -589,7 +589,8 @@ describe("a dependent another process filed (resource-backed)", () => {
 
     await second.payOwedCascades!();
     const fresh = await open();
-    expect(fresh.get("b")).toMatchObject({ status: "cancelled", causedBy: "a", labels: ["skipped"] });
+    // A finished task is read by id.
+    expect(await fresh.getCommitted!("b")).toMatchObject({ status: "cancelled", causedBy: "a", labels: ["skipped"] });
   });
 });
 

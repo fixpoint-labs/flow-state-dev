@@ -130,7 +130,10 @@ export type {
   TaskTurnPark,
   TaskCancelSource,
   CancelOptions,
+  TaskPage,
+  TaskPageQuery,
 } from "./collection/types";
+export { DEFAULT_TASK_PAGE, MAX_TASK_PAGE } from "./collection/types";
 // Claimability and the lease. `isClaimable` is THE admission
 // predicate — the claim path and the board's wake probe both read this one
 // function, and a caller implementing `TaskCollectionRef` itself should read it

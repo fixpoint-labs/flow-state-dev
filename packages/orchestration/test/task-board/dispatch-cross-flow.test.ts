@@ -39,6 +39,7 @@ import { askMidway, taskBoard, taskToolActions, taskWorkerInputSchema } from "..
 import { currentLeaseRenewal } from "../../src/tasks/lease-renewal-scope";
 import { midwayQuestionAskedHook } from "../../src/tasks/notice/points";
 import { heard } from "../fixtures/heard";
+import { everyTask } from "../helpers";
 
 const USER_ID = "u_cross_dispatch";
 const SENDER = "task-sender";
@@ -297,7 +298,7 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
     outputSchema: z.object({ ids: z.array(z.string()) }),
     uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const rows = (await (ctx.fns as any).conv_board.listTasks({})) as Array<{ id: string }>;
+      const rows = await everyTask(await (ctx.fns as any).conv_board.tasks());
       return { ids: rows.map((row) => row.id).sort() };
     },
   });

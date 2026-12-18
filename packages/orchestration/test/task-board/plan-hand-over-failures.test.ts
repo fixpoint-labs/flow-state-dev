@@ -41,6 +41,7 @@ import {
 } from "../../src/tasks";
 import { MIN_LEASE_DURATION_MS } from "../../src/tasks/collection/internal";
 import { createTaskToolsMixin, taskSettledEntry } from "../../src";
+import { everyTask } from "../helpers";
 
 /**
  * The one failure a test arms. Each is spent the first time it fires, except
@@ -224,15 +225,15 @@ function planFlow(filer?: GeneratorModel): FlowInstance {
     resources: { "plan-fail-steps": ledger },
     execute: async (_input, ctx) =>
       (
-        await getOrCreateTaskCollection({
-          ctx: ctx as never,
-          backing: "resource",
-          collectionId: "plan-fail-steps",
-          collection: resolveResourceCollection(ctx as never, "plan-fail-steps")!
-        })
-      )
-        .list()
-        .map((row) => ({ id: row.id, status: row.status, wait: row.wait }))
+        await everyTask(
+          await getOrCreateTaskCollection({
+            ctx: ctx as never,
+            backing: "resource",
+            collectionId: "plan-fail-steps",
+            collection: resolveResourceCollection(ctx as never, "plan-fail-steps")!
+          })
+        )
+      ).map((row) => ({ id: row.id, status: row.status, wait: row.wait }))
   });
   return defineFlow({
     kind: "plan-hand-over-fails",
@@ -356,7 +357,9 @@ describe("a plan drain that fails after handing a row over", () => {
       }
       return check();
     };
-    const rowsNow = async () => (await act("rows")).output as StoredTask[];
+    // In plan order: its steps are filed in one batch, at one time.
+    const planOrder = ["outline", "fact-check", "publish"];
+    const rowsNow = async () => ((await act("rows")).output as StoredTask[]).sort((a, b) => planOrder.indexOf(a.id) - planOrder.indexOf(b.id));
     return { act, recordOf, until, rowsNow };
   }
 

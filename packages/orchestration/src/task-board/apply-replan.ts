@@ -111,7 +111,13 @@ export function createApplyReplan(options: ApplyReplanOptions) {
               collectionId,
             });
 
-      const taken = new Set(collection.list().map((t) => t.id));
+      // Ids this batch took, beside the board's own: a durable board reads a finished one by id.
+      const taken = new Set<string>();
+      const isTaken = async (id: string): Promise<boolean> => {
+        if (taken.has(id)) return true;
+        await collection.load?.([id]);
+        return collection.get(id) !== undefined;
+      };
 
       // One unique final id per task (by index): collisions with existing rows are suffixed, and two
       // batch tasks with the same id stay distinct, or `createTasks` would reject the batch. `idRemap`
@@ -125,7 +131,7 @@ export function createApplyReplan(options: ApplyReplanOptions) {
         }
         let candidate = t.id;
         let suffix = 1;
-        while (taken.has(candidate)) {
+        while (await isTaken(candidate)) {
           candidate = `${t.id}-replan-${suffix}`;
           suffix++;
         }

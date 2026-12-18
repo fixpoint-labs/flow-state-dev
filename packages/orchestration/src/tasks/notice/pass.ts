@@ -152,7 +152,9 @@ export async function payBoardDebts(
   for (const row of rows) {
     const due = noticeDueAt(row);
     if (due === undefined || options.resend === false) continue;
-    const owed = owedNotices(row, ref.collectionId, rows, options.filerOf);
+    // A failure's or a cancel's notice names what it cancelled: read them before it is built.
+    if (row.status === "failed" || row.status === "cancelled") await ref.loadCancelledBy?.(row.id);
+    const owed = owedNotices(row, ref.collectionId, ref.list(), options.filerOf);
     const sendsNow = (notice: TaskNotice): boolean => {
       const heldFor = heldWhileRunning(row, notice);
       return heldFor !== undefined && released.has(heldFor);

@@ -22,6 +22,7 @@ import {
   type TaskCollectionRef
 } from "../../src/tasks";
 import { heard } from "../fixtures/heard";
+import { everyTask } from "../helpers";
 
 const USER = "u_filer";
 const SESSION = "s_filer";
@@ -89,7 +90,7 @@ function depsFlow(meanwhile: { run?: () => Promise<unknown> }): FlowInstance {
           name: "list",
           inputSchema: z.object({}).passthrough(),
           outputSchema: z.any(),
-          execute: async (_input, ctx) => (await boardOf(ctx as never)).list().map((t) => ({ id: t.id, status: t.status }))
+          execute: async (_input, ctx) => (await everyTask(await boardOf(ctx as never))).map((t) => ({ id: t.id, status: t.status }))
         })
       }
     },

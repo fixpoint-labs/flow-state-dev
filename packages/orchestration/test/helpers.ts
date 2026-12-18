@@ -6,11 +6,14 @@
  */
 import type {
   ResourceCollectionRef,
+  ResourceIndexValue,
   ResourceRef,
   StateRef,
 } from "@flow-state-dev/core/types";
 import type { JsonObject } from "@flow-state-dev/core";
 import type { TaskChangeEvent } from "../src/tasks/collection/change-event";
+import { TASK_LEDGER_INDEXES } from "../src/tasks/collection/define-task-collection";
+import { readEveryTask } from "../src/tasks/helpers/every-task";
 
 /** Captured `onChange` events for assertions in tests. */
 export interface CapturedChanges {
@@ -119,6 +122,14 @@ export function createFakeSequencerState<TState extends Record<string, unknown>>
   return ref;
 }
 
+/** A task row's values for one of the indexes a task ledger declares (`TASK_LEDGER_INDEXES`). */
+export function taskIndexValues(index: string, key: string, row: JsonObject): ResourceIndexValue[] {
+  const value = (TASK_LEDGER_INDEXES as Record<string, (key: string, state: never) => unknown>)[index];
+  if (value === undefined) throw new Error(`the fake collection keeps no index "${index}"`);
+  const found = value(key, row as never);
+  return (Array.isArray(found) ? found : [found]).filter((v): v is ResourceIndexValue => v !== undefined && v !== null);
+}
+
 /**
  * In-memory `ResourceCollectionRef` that mimics core's per-instance
  * `updateState` semantics. Stores instances in a Map; `updateState`
@@ -186,7 +197,7 @@ export function createFakeResourceCollection<TState extends JsonObject>(
   const ref: Omit<ResourceCollectionRef<TState>, "upsert"> = {
     pattern,
     scope: "session",
-    config: { pattern, scope: "session" } as ResourceCollectionRef<TState>["config"],
+    config: { pattern, scope: "session", indexes: TASK_LEDGER_INDEXES } as unknown as ResourceCollectionRef<TState>["config"],
     async get(key) {
       const k = typeof key === "string" ? key : Object.values(key).join("/");
       if (!instances.has(k)) {
@@ -222,8 +233,22 @@ export function createFakeResourceCollection<TState extends JsonObject>(
       }
       return refs;
     },
-    async findBy() {
-      throw new Error("findBy is not used by the task substrate");
+    // The two indexes every task ledger declares, answered by a scan as a store without index verbs does.
+    async findBy(index, value) {
+      return [...instances.entries()]
+        .filter(([k, state]) => taskIndexValues(index, k, state).includes(value))
+        .map(([k]) => instanceRef(k));
+    },
+    async findPage(index, value, page) {
+      const keys = [...instances.entries()]
+        .filter(([k, state]) => taskIndexValues(index, k, state).includes(value))
+        .map(([k]) => k)
+        .sort();
+      if (page.order === "desc") keys.reverse();
+      const after = page.after;
+      const past = after === undefined ? keys : keys.filter((k) => (page.order === "desc" ? k < after : k > after));
+      const rows = past.slice(0, page.limit);
+      return { rows: rows.map(instanceRef), ...(rows.length === page.limit ? { next: rows[rows.length - 1] } : {}) };
     },
     async delete(key) {
       const k = typeof key === "string" ? key : Object.values(key).join("/");
@@ -236,3 +261,6 @@ export function createFakeResourceCollection<TState extends JsonObject>(
 
   return ref as ResourceCollectionRef<TState>;
 }
+
+/** Every task on a board, for a test's assertion: the tasks in play, then every page of its history. */
+export const everyTask = readEveryTask;

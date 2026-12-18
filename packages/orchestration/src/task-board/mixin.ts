@@ -4,8 +4,12 @@
  *
  * ```ts
  * await ctx.fns.<name>.createTask({ goal: "…" });
- * const done = await ctx.fns.<name>.listTasks({ status: "done" });
+ * const open = await ctx.fns.<name>.listTasks({ status: "queued" });
+ * const { tasks, next } = await ctx.fns.<name>.listTasks({ status: "done", limit: 50 });
  * ```
+ *
+ * A durable board's `listTasks(filter)` reads the tasks in play (open, or finished and still owed
+ * to its filer); its history is read a page at a time, newest first: pass `limit` or `cursor`.
  *
  * A mixin rather than a helper so storage config is declared once (no second
  * `getOrCreateTaskCollection` call to drift). The accessor key is the board name verbatim;
@@ -36,6 +40,8 @@ import {
   type TaskCapOptions,
   type TaskHandle,
   type TaskInit,
+  type TaskPage,
+  type TaskPageQuery,
 } from "../tasks";
 
 import { taskBoardStateSchema } from "./schemas";
@@ -117,10 +123,16 @@ export type TaskBoardMixinAccessor<TInput = unknown, TOutput = unknown> = {
   createTask: (task: TaskInit<TInput>) => Promise<Task<TInput, TOutput>>;
   /** Add several tasks. */
   createTasks: (tasks: TaskInit<TInput>[]) => Promise<Task<TInput, TOutput>[]>;
-  /** Read one task by id (undefined if absent). */
+  /** Read one task by id, finished or not (undefined if absent). */
   getTask: (id: string) => Promise<TaskHandle<TInput, TOutput> | undefined>;
-  /** List tasks, optionally filtered. */
-  listTasks: (filter?: TaskFilter) => Promise<TaskHandle<TInput, TOutput>[]>;
+  /**
+   * List tasks, optionally filtered: on a durable board, the tasks in play. With `limit` or
+   * `cursor`, one page of finished tasks instead, newest first, and the cursor for the next.
+   */
+  listTasks: {
+    (filter: TaskFilter & TaskPageQuery & ({ readonly limit: number } | { readonly cursor: string })): Promise<TaskPage<TInput, TOutput>>;
+    (filter?: TaskFilter): Promise<TaskHandle<TInput, TOutput>[]>;
+  };
   /** Count tasks, optionally filtered. */
   countTasks: (filter?: TaskFilter) => Promise<number>;
 };
@@ -206,8 +218,19 @@ function buildTaskBoardAccessor<TInput, TOutput>(
     tasks: resolve,
     createTask: async (task) => (await resolve()).createTask(task),
     createTasks: async (tasks) => (await resolve()).createTasks(tasks),
-    getTask: async (id) => (await resolve()).get(id),
-    listTasks: async (filter) => (await resolve()).list(filter),
+    getTask: async (id) => {
+      const ref = await resolve();
+      return ref.getCommitted !== undefined ? ref.getCommitted(id) : ref.get(id);
+    },
+    listTasks: (async (filter?: TaskFilter & TaskPageQuery) => {
+      const ref = await resolve();
+      if (filter === undefined || (filter.limit === undefined && filter.cursor === undefined)) return ref.list(filter);
+      const { limit, cursor, ...rest } = filter;
+      if (ref.listPage === undefined) {
+        throw new Error("[task-board] this board's collection reads no page of history: list its tasks with listTasks(filter).");
+      }
+      return ref.listPage(rest, { ...(limit !== undefined ? { limit } : {}), ...(cursor !== undefined ? { cursor } : {}) });
+    }) as TaskBoardMixinAccessor<TInput, TOutput>["listTasks"],
     countTasks: async (filter) => (await resolve()).count(filter),
   };
 }

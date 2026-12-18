@@ -443,10 +443,12 @@ const followUpAssigneeError = (followUpOf: string) => ({
  * ran with a worker (there is a session to follow up in). A busy session doesn't refuse it: the
  * follow-up starts once the open task ends. Answers the root and its worker.
  */
-function resolveFollowUp(
+async function resolveFollowUp(
   collection: TaskCollectionRef,
   followUpOf: string,
-): { root: string; assignee: string | undefined; id: string } | { ok: false; error: string } {
+): Promise<{ root: string; assignee: string | undefined; id: string } | { ok: false; error: string }> {
+  // A durable board reads a finished task by id.
+  await collection.load?.([followUpOf]);
   const named = collection.get(followUpOf);
   if (named === undefined) {
     return {
@@ -455,6 +457,7 @@ function resolveFollowUp(
     };
   }
   const root = named.followUpOf ?? named.id;
+  await collection.load?.([root]);
   const rootTask = collection.get(root);
   // A follow-up runs in its root's session with that worker, so a root that never ran has none.
   if (rootTask === undefined || rootTask.assignee === undefined || rootTask.run === undefined) {
@@ -468,7 +471,11 @@ function resolveFollowUp(
   // The root's id with the lowest free number. Two concurrent follow-ups pick the same id; the
   // ledger takes it once and the loser files again.
   let number = 1;
-  while (collection.get(`${root}-f${number}`) !== undefined) number += 1;
+  for (;;) {
+    await collection.load?.([`${root}-f${number}`]);
+    if (collection.get(`${root}-f${number}`) === undefined) break;
+    number += 1;
+  }
   return { root, assignee: rootTask.assignee, id: `${root}-f${number}` };
 }
 
@@ -901,7 +908,8 @@ interface BuildTaskToolsOptions {
 // `listTasks` and the task-list view share one code path, so a partial answer equals the whole row for row.
 export const LIST_TASKS_DESCRIPTION =
   "List tasks on your delegation board, optionally filtered by status or assignee, or the tree " +
-  "under one task (under: its id), at every level. Each listed task carries its status note and " +
+  "under one task (under: its id), at every level. Open tasks are listed with the newest finished " +
+  "ones; pass the answer's next as cursor for older finished tasks. Each listed task carries its status note and " +
   "the task it is under (parent), never its output: " +
   "read one task's output with getTask. Don't list to wait for a task you filed to end: end " +
   "your turn, and its ending wakes you.";
@@ -913,7 +921,22 @@ export const listTasksInputSchema = z.object({
     .optional(),
   assignee: z.string().optional(),
   under: z.string().optional().describe("Only the tasks under this task, at every level: its tree, without the task itself."),
+  cursor: z.string().optional().describe("A previous answer's next: the next page of older finished tasks."),
 });
+
+/**
+ * Read one page of a durable board's finished tasks matching `filter` (the newest, or past
+ * `cursor`), so {@link TaskCollectionRef.list} answers them too. A board in memory already holds
+ * every task and reads none.
+ */
+async function readHistoryPage(
+  collection: TaskCollectionRef,
+  filter: TaskFilter | undefined,
+  cursor: string | undefined
+): Promise<{ tasks: Task[]; next?: string } | undefined> {
+  if (collection.listPage === undefined) return undefined;
+  return collection.listPage(filter, cursor !== undefined ? { cursor } : {});
+}
 
 /** The board's filter for a list input, or `undefined` for every row. */
 function taskListFilter(input: z.infer<typeof listTasksInputSchema>): TaskFilter | undefined {
@@ -985,18 +1008,21 @@ export function taskListEntriesOfBoard(board: readonly Task[]): z.infer<typeof t
  * One board's rows as its task-list view answers them, keyed by task id. A board notice on an
  * unfiltered list, not one under a task, answers just the rows it touches (`view.partial`). Never a model's tool.
  */
-export function taskListEntriesFor(
+export async function taskListEntriesFor(
   collectionId: string,
   collection: TaskCollectionRef | undefined,
   input: z.infer<typeof listTasksInputSchema>,
   view: ViewRunContext | undefined
-): z.infer<typeof taskListOutputSchema> {
+): Promise<z.infer<typeof taskListOutputSchema>> {
   // The list's refusal (no board this session can file on) is the view's, by its own name.
   if (!collection) {
     throw new FlowError(`The task list can't be read here: ${noBoardError.error}`, { code: noBoardError.error, retryable: false });
   }
-  const board = collection.list();
   const filter = taskListFilter(input);
+  // The tasks in play and the newest page of finished ones, or the page past `cursor`.
+  const page = await readHistoryPage(collection, filter, input.cursor);
+  if (input.cursor !== undefined && page !== undefined) return listedTaskEntries(page.tasks, collection.list(), true);
+  const board = collection.list();
   const changed = view?.changed;
   // Only an unfiltered list: a filter or a tree is a set a touched row may not belong to.
   if (changed?.kind === "board" && changed.topic.resource === collectionId && filter === undefined && input.under === undefined) {
@@ -1252,6 +1278,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     // The task this one is under: one on this board the filing names, else the task whose request
     // files it, claimed or not (a cancelled task's run is still its filer), server-set. An action
     // works none.
+    if (input.parent !== undefined) await collection.load?.([input.parent]);
     if (input.parent !== undefined && collection.get(input.parent) === undefined) {
       return {
         ok: false as const,
@@ -1407,6 +1434,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     // A minted id is this call's alone. A follow-up's id is picked from the board, so a row with it
     // is this call's only when it names this call; otherwise the add refuses it as taken.
     const picked = init.id !== undefined;
+    await collection.load?.([id]);
     const existing = collection.get(id);
     if (existing !== undefined && (!picked || existing.metadata?.[FILED_BY_CALL_KEY] === call.logicalId)) {
       return { ok: true as const, taskId: id };
@@ -1561,6 +1589,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       }
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
+      await collection.load?.([input.id]);
       const current = collection.get(input.id);
       if (!current) return taskNotFoundError(input.id);
 
@@ -1586,6 +1615,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         const cancelledRow = collection.get(input.id);
         // By the board's own filer rule, the one the cascade suppressed their notices by.
         const filerOf = collection.filerOf?.bind(collection);
+        await collection.loadCancelledBy?.(input.id);
         const cancelled = cancelledRow === undefined ? [] : cancelledDependents(cancelledRow, collection.list(), filerOf);
         return cancelled.length > 0 ? { ok: true as const, cancelled } : { ok: true as const };
       }
@@ -1803,13 +1833,19 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     execute: async (input, ctx) => {
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
+      // The tasks in play and the newest page of finished ones, or the page past `cursor`.
+      const page = await readHistoryPage(collection, taskListFilter(input), input.cursor);
+      const next = page?.next !== undefined ? { next: page.next } : {};
+      if (input.cursor !== undefined && page !== undefined) {
+        return { ok: true as const, tasks: listedTaskEntries(page.tasks, collection.list(), claimless), ...next };
+      }
       const listed = collection.list(taskListFilter(input));
-      if (input.under === undefined) return { ok: true as const, tasks: listedTaskEntries(listed, collection.list(), claimless) };
+      if (input.under === undefined) return { ok: true as const, tasks: listedTaskEntries(listed, collection.list(), claimless), ...next };
       // A tree read can reach other boards: their rows are listed as read, the filter applied to them too.
       const tree = await tasksUnder(collection, input.under);
       const local = new Set(collection.list().map((t) => t.id));
       const elsewhere = tree.filter((t) => !local.has(t.id) && matchesFilter(t, taskListFilter(input)));
-      return { ok: true as const, tasks: listedTaskEntries([...withinTree(listed, tree), ...elsewhere], [...collection.list(), ...elsewhere], claimless) };
+      return { ok: true as const, tasks: listedTaskEntries([...withinTree(listed, tree), ...elsewhere], [...collection.list(), ...elsewhere], claimless), ...next };
     },
   });
 
@@ -1992,6 +2028,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         } catch {
           // What it cancelled before failing is named below; the rest waits for the next touch.
         }
+        await collection.loadCancelledBy?.(t.id);
         cancelled = cancelledDependents(t, collection.list(), collection.filerOf?.bind(collection));
       }
       return {
@@ -2023,6 +2060,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     execute: async (input, ctx) => {
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
+      await collection.load?.([input.id]);
       const current = collection.get(input.id);
       // A row the caller doesn't reach is answered as not found, with nothing written.
       if (current === undefined || !callerReaches(ctx, current)) return taskNotFoundError(input.id);
