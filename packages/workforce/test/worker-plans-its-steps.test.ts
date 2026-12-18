@@ -243,6 +243,23 @@ describe("what files a step for itself, and how often", () => {
     }
   });
 
+  // A task waits only on what its own turns file, on its own session's board: a child filed
+  // under it on the board it sits on would end where it never looks, and leave it running.
+  it("a filing can't name a task on its own board as its parent", async () => {
+    const h = host();
+    try {
+      const talk = await h.open("alice", "editor");
+      const file = async (input: Record<string, unknown>) => (await h.act("alice", talk, "createTask_tasks", { assignee: "eng.tasker", held: true, ...input }, "stepper")).output as { ok: boolean; taskId?: string; error?: string };
+      const parent = await file({ goal: "The parent" });
+      expect(parent).toMatchObject({ ok: true });
+      const child = await file({ goal: "A piece of it", parent: parent.taskId });
+      expect(child).toMatchObject({ ok: false, error: expect.stringMatching(/^parent_files_its_own/) });
+      expect((await h.rows("alice")).map((row) => row.id)).toEqual([parent.taskId]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it("a step isn't moved to a delegate, and a delegate's task isn't moved to the worker itself", async () => {
     let release!: () => void;
     const h = host(new Map([["wait", new Promise<void>((resolve) => (release = resolve))]]));

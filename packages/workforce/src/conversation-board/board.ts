@@ -451,6 +451,14 @@ const stepFromItsOwnTurn = (self: string) =>
       "File it for a delegate instead. Nothing was filed."
   );
 
+/** The refusal for a filing that names a task on its own board as its parent. */
+const parentFilesItsOwn = (parent: string) =>
+  new TaskWriteRefusedError(
+    "parent_files_its_own",
+    `a task waits only on the work its own turns file, so "${parent}" would never see this one end. ` +
+      "File it from that task's turn, or leave parent unset. Nothing was filed."
+  );
+
 /** The refusal for moving a task onto the worker itself, or off it: a task for itself is filed so. */
 const filedApart = (taskId: string) =>
   new TaskWriteRefusedError(
@@ -1277,6 +1285,10 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       assertFilingCallerContext(init, { fromTaskSession });
       assertFilingSettings(init, CONVERSATION_BOARD_SETTINGS, ref.collectionId);
       assertFollowUpHasRun(init, (id) => filedWith?.get(id) ?? ref.get(id));
+      // A task here runs in a session of its own and waits only on that session's board, where
+      // its own turns file its pieces under it (the parent the ledger writes). A parent on this
+      // board would never see the piece end, so it isn't named.
+      if (init.parent !== undefined && (filedWith?.get(init.parent) ?? ref.get(init.parent)) !== undefined) throw parentFilesItsOwn(init.parent);
     };
     // FIX-2083.
     /**
