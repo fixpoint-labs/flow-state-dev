@@ -109,8 +109,18 @@ It comes down to the runners: two loops on one board need a fence, and one doesn
   - **The tree read is one index read per task with children**, not one per level: the store's
     index read takes one value. A tree of five levels and ten parents is ten reads. D1's "what
     would change my mind" stands.
-  - **The cascade owes for a task that ran** (`run` set), as it owed on the piece marks: a task
-    filed and cancelled before it ran filed nothing.
+  - **A task's children are filed by its own turns** (review of #6641). On Workforce's board a
+    task runs in a session of its own and waits on that session's board only, so a filing that
+    names a task on the filer's own board as `parent` is refused `parent_files_its_own`: the
+    parent would never see the child end, its end would be declined `children-open`, and it would
+    be left running. A task's own turns still file under it, unnamed. Refusing was smaller than
+    teaching the children hold and its release to watch a second board.
+  - **The cascade owes for a task that ran** (`run` set), as it owed on the piece marks: only a
+    run files under a task (the refusal above), so a task filed and cancelled before it ran has
+    nothing under it.
+  - **Steps that end together wake the conversation once** (review of #6641). A step whose notice
+    the conversation hasn't handled yet counts as open; the notices run one at a time, so only
+    the last one handled wakes the turn, and the self-step limit counts one wake per round.
   - **`"self"` is offered only on a flow that takes tasks** (its task entry runs the step); on any
     other flow the filing is refused `step_from_its_own_turn`, as a public action's is. A step
     runs in a session of its own: `session: "ongoing"` is refused `step_session_ongoing`.
