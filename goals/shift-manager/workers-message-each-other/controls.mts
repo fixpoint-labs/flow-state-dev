@@ -25,11 +25,7 @@ export const CONTROL_NAMES = [
   "window-dedupe",
   "take-is-final",
   "no-recheck",
-  "no-person-hold",
-  "ignore-deadline",
-  "no-default-deadline",
-  "held-after-wait",
-  "relay-the-wait",
+  "answer-unclaimed",
   "no-step-guard",
 ] as const;
 export type ControlName = (typeof CONTROL_NAMES)[number];
@@ -51,8 +47,6 @@ const SEND = `${MESSAGES}/send-message.ts`;
 const TARGET = `${MESSAGES}/message-target.ts`;
 const DELIVERY = `${MESSAGES}/delivery.ts`;
 /** The anchor every recipient-refusal patch adds after: the first check `recipientRefusal` makes. */
-const CALL = `${MESSAGES}/wait-for-reply.ts`;
-const QUEUE = `${MESSAGES}/queue.ts`;
 /** The one wait check a call and `getTask` share. */
 const WAIT_CHECK = "packages/orchestration/src/tasks/helpers/wait-on-task.ts";
 const NOT_YOURSELF = String.raw`if \(to === sender && !answering\) return "not_yourself: you can't message yourself\.";`;
@@ -300,52 +294,22 @@ export const CONTROLS: Record<ControlName, Control> = {
     patches: [{ module: DELIVERY, from: String.raw`const refusal = await recheck\(ctx, ref\.state\);`, to: "const refusal = undefined;" }],
     does: "a resend skips the recipient check",
   },
-  "no-person-hold": {
-    name: "no-person-hold",
-    legs: ["10b"],
-    assertion: "10b:queued",
-    patches: [{ module: QUEUE, from: String.raw`\(\) => userHoldOf\(ctx\)\)`, to: "async () => null)" }],
-    does: "the admission never reads the person's stop: a message lands in a session stopped for a person",
-  },
-  "ignore-deadline": {
-    name: "ignore-deadline",
-    legs: ["10b"],
-    assertion: "10b:queued",
-    patches: [{ module: CALL, from: String.raw`message: \`Waiting on the reply to message`, to: "deadlineAt: deadlineAt + 3_600_000, message: `Waiting on the reply to message" }],
-    does: "a call waits for the reply whatever its deadline (an hour past it)",
-  },
-  "no-default-deadline": {
-    name: "no-default-deadline",
-    legs: ["10b"],
-    assertion: "10:default-deadline",
-    patches: [{ module: WAIT_CHECK, from: String.raw`const deadlineMs = options\.deadlineMs \?\? defaultMs;`, to: "const deadlineMs = options.deadlineMs ?? maxMs;" }],
-    does: "a call with no deadline waits the host's maximum, not its default",
-  },
-  "held-after-wait": {
-    name: "held-after-wait",
-    legs: ["10b"],
-    assertion: "10b:kept",
-    patches: [{ module: CALL, from: String.raw`\{ \.\.\.row, waitEndedAt: Date\.now\(\) \}`, to: "row" }],
-    does: "a wait that ends at its deadline doesn't say so, so its late answer is held for a wait that is gone and never lands",
-  },
-  "relay-the-wait": {
-    name: "relay-the-wait",
+  // FIX-3300: the answering turn's final text never claims the question, so the wait reads no answer.
+  "answer-unclaimed": {
+    name: "answer-unclaimed",
     legs: ["10"],
-    assertion: "10:no-second-line",
-    patches: [
-      {
-        module: CALL,
-        from: String.raw`if \(row\.inReplyTo === undefined\) return "not-held";`,
-        to: 'return "not-held";',
-      },
-    ],
-    does: "the answer to a wait never wakes it, so it lands as a message too (and the wait reads it at its request's end)",
+    assertion: "10:answer-in-turn",
+    patches: [{ module: ENTRY, from: String.raw`if \(waited\) await claimAnswer\(`, to: "if (false) await claimAnswer(" }],
+    does: "the answering turn's final text goes on the board but never claims the question, so the waiting turn reads no answer",
   },
   "no-step-guard": {
     name: "no-step-guard",
     legs: ["10c"],
     assertion: "10c:one-wait-per-step",
-    patches: [{ module: WAIT_CHECK, from: String.raw`if \(holder !== options\.key\) \{`, to: "if (false) {" }],
-    does: "a model step may hold two waits",
+    patches: [
+      { module: WAIT_CHECK, from: String.raw`if \(holder !== options\.key\) \{`, to: "if (false) {" },
+      { module: `${MESSAGES}/session-question.ts`, from: String.raw`if \(takeTurnWait\(ctx, (?:undefined|void 0)\) !== (?:undefined|void 0)\) \{`, to: "if (false) {" },
+    ],
+    does: "a model step may hold two waits: neither the step's guard nor the turn's refuses the second",
   },
 };
