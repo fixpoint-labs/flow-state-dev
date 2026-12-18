@@ -122,10 +122,10 @@ export const ownHoldSchema = z.object({
 });
 
 /** What a board hold waits on: its filer's release, open children, or its own parked request. */
-export const boardHoldKindSchema = z.enum(["release", "children", "suspended"]);
+const boardHoldKindSchema = z.enum(["release", "children", "suspended"]);
 
 /** A hold the board keeps for itself: open while it is on the row, taken off by the write that releases it. */
-export const boardHoldSchema = z.object({
+const boardHoldSchema = z.object({
   ...holdBase,
   /** `requestId`: on a `suspended` hold, the request whose stop it is. */
   source: z.object({ kind: z.literal("board"), requestId: z.string().optional() }),

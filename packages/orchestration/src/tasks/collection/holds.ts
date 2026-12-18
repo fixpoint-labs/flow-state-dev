@@ -104,7 +104,7 @@ export function attemptOpen(row: Pick<Task, "status" | "holds" | "steers" | "tur
  * attempt when that attempt had started (no turn is parked to resume). Nothing while a hold stays
  * open, or on a row that wasn't waiting.
  */
-export function afterLastHold(before: Task, next: Pick<Task, "status" | "holds" | "steers">): Partial<Task> {
+function afterLastHold(before: Task, next: Pick<Task, "status" | "holds" | "steers">): Partial<Task> {
   if (before.status !== "waiting" || next.status !== "waiting" || hasOpenHold(next)) return {};
   return attemptOpen(before) ? { status: "queued", turnOwed: true } : { status: "queued" };
 }
