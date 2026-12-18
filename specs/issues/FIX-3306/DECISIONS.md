@@ -87,6 +87,13 @@ in the code.
   and the board-meta counts read only the rows loaded.
 - **The task tools' `listTasks`** returns the tasks in play and the newest history page, with a
   `next` cursor; `cursor` reads the page after it.
+  With `under`, it lists the tree after reading it, so a finished task under the root that is older
+  than the page is listed too.
+- **A caller that reports finished work reads it by id.** Kitchen Sink's background-work reply
+  keeps the ids its conversation filed and loads the unreported ones, rather than read the ledger's
+  history.
+- **A key lookup across storage cells reads on past keys another cell owns**, until it fills the
+  page or the cell runs out, so a short page still means the end.
 
 ## Considered and dropped
 

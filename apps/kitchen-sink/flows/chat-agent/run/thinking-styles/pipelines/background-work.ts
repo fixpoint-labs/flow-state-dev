@@ -116,10 +116,11 @@ function renderOutput(output: unknown): string {
 }
 
 /**
- * Session state this pipeline persists: which finished ledger rows it has
- * already announced.
+ * Session state this pipeline persists: which ledger rows this conversation
+ * filed, and which finished ones it has already announced.
  */
 const reportAcknowledgementSchema = z.object({
+  filedSideChainTaskIds: z.array(z.string()).default([]),
   reportedSideChainTaskIds: z.array(z.string()).default([]),
 });
 
@@ -158,7 +159,8 @@ const briefWorker = generator({
   itemVisibility: { client: true, history: true },
 });
 
-const board = taskBoard({
+/** The board, exported so a test can settle a row as its child session would. */
+export const backgroundWorkBoard = taskBoard({
   name: "background-work",
   boardId: BOARD_ID,
   mode: "delegation",
@@ -195,13 +197,14 @@ const board = taskBoard({
 });
 
 /** File this turn's message as a durable row for the board to dispatch. */
-const fileSideChainTask = handler({
+export const fileSideChainTask = handler({
   name: "file-background-task",
   inputSchema: z.object({ message: z.string() }),
-  uses: [board.mixin],
+  sessionStateSchema: reportAcknowledgementSchema,
+  uses: [backgroundWorkBoard.mixin],
   execute: async (input, ctx) => {
     const topic = routingTopicFor(input.message);
-    await ctx.fns["background-work"].createTask({
+    const task = await ctx.fns["background-work"].createTask({
       goal: input.message,
       // Display only. The full `topic` below is the routing identity.
       title: labelFor(topic),
@@ -212,6 +215,9 @@ const fileSideChainTask = handler({
       // truncated; see `routingTopicFor`.
       metadata: { topic },
     });
+    // Remembered so a later turn reads this row by id once it has finished:
+    // the board reads only its open rows when a request starts.
+    await ctx.session.patchState({ filedSideChainTaskIds: [...ctx.session.state.filedSideChainTaskIds, task.id] });
     ctx.emit.status(`Filed background work: ${labelFor(topic)}`);
   },
 });
@@ -223,7 +229,7 @@ const fileSideChainTask = handler({
  * *previous* turn dispatched are the interesting ones — this turn's own row is
  * still `in_progress` by construction.
  */
-const reportBackgroundWork = handler({
+export const reportBackgroundWork = handler({
   name: "report-background-work",
   inputSchema: z.object({ message: z.string() }),
   outputSchema: z.string(),
@@ -241,19 +247,23 @@ const reportBackgroundWork = handler({
   // and once it is held here the board publishes no completed row at all —
   // the settle happens in the child, whose stream is its own.
   sessionStateSchema: reportAcknowledgementSchema,
-  uses: [board.mixin],
+  uses: [backgroundWorkBoard.mixin],
   execute: async (input, ctx) => {
     // One ref for several reads — the accessor sugar re-hydrates the durable
     // collection per call, so `tasks()` once is the documented shape.
     const ledger = await ctx.fns["background-work"].tasks();
-    const handles = await ledger.list();
     const alreadyReported = new Set(ctx.session.state.reportedSideChainTaskIds);
+    // The durable ledger reads only its open rows when a request starts. The
+    // rows this conversation filed and has not reported yet are read by id,
+    // so one that finished since is in `list()` below; the rest of the
+    // ledger's history is never read.
+    await ledger.load?.(ctx.session.state.filedSideChainTaskIds.filter((id) => !alreadyReported.has(id)));
+    const handles = await ledger.list();
 
     // Terminal rows this conversation has ALREADY told the user about are not
-    // news. The ledger is durable and `list()` returns all of it, so without
-    // this every later turn re-reports every finished job and the reply grows
-    // with the whole session's history. A row is marked below after being
-    // reported once.
+    // news: a row read by id stays in `list()` for the rest of the request,
+    // so without this a reported row could be reported again. A row is marked
+    // below after being reported once.
     const finished = handles.filter((row) => row.status === "done" && !alreadyReported.has(row.id));
     const running = handles.filter(
       (row) => row.status === "queued" || row.status === "running" || row.status === "waiting",
@@ -363,7 +373,7 @@ export const backgroundWork = sequencer({
   // The drain claims the row, hands it to a child session, and returns with the
   // row still open. `.tap` keeps the turn's message as the running value so
   // the report below reads its own input rather than the drain's bookkeeping.
-  .tap(board.drain)
+  .tap(backgroundWorkBoard.drain)
   .step(reportBackgroundWork);
 
 /** The child-session worker registered under the flow's task actions. */
