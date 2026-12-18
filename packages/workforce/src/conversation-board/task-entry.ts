@@ -64,7 +64,6 @@ import { workerSessionStateSchema } from "../workers/session-state";
 import { DISPATCH_ENTRY, FILED_HOP } from "./board-entries";
 import { hopMarkOf, messageTurnStateSchema, startTurnAtHop } from "../messages/hop";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt, conversationLedgerResources } from "./ledger";
-import { PLAN_LEDGER_ID, planLedgerAt } from "./plan";
 import { noteRoutedSession, routedSessionResources } from "./routed-session";
 import { sessionIdOfFiling } from "./filing-session";
 import { conversationEndRules } from "./task-admission";
@@ -153,8 +152,7 @@ export type WorkerTaskEntryOptions = {
  * The ledger resolver a `work` entry's gate uses for a conversation's board,
  * and the one a harness manager takes for boards it resolves per claim: the
  * conversation board of session `session`, when it is the conversation the
- * running session was opened for, or, for a worker's step filed
- * `session: "new"`, that session's plan board; or, for another
+ * running session was opened for; or, for another
  * conversation's board, only when the row it names was filed for this very
  * session (a routed task for a workstream, whose filing resolved its session:
  * `Task.targetSessionId`, server-written). `undefined` for any other ledger,
@@ -172,15 +170,15 @@ export async function conversationLedgers(
   session: string | undefined,
   taskId?: string
 ): Promise<TaskCollectionRef | undefined> {
-  if (ledgerId !== CONVERSATION_LEDGER_ID && ledgerId !== PLAN_LEDGER_ID) return undefined;
+  if (ledgerId !== CONVERSATION_LEDGER_ID) return undefined;
   if (session === undefined) return undefined;
   // A task session works only the conversation it was opened for.
   const filing = filingOf(ctx);
   if (filing !== undefined && sessionIdOfFiling(filing) === session) {
-    return checkedHandle(ctx, ledgerId === PLAN_LEDGER_ID ? await planLedgerAt(ctx, session) : await conversationLedgerAt(ctx, session));
+    return checkedHandle(ctx, await conversationLedgerAt(ctx, session));
   }
   // A workstream's session works the routed tasks filed for it, and no other row there.
-  if (ledgerId !== CONVERSATION_LEDGER_ID || taskId === undefined) return undefined;
+  if (taskId === undefined) return undefined;
   const ref = await conversationLedgerAt(ctx, session);
   const row = ref?.get(taskId);
   return row !== undefined && row.targetSessionId === ctx.session.identity.id ? checkedHandle(ctx, ref) : undefined;
@@ -322,7 +320,6 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
   const from = markConversationTaskDoor(taskLedgers({
     name: `${name}-tasks`,
     resolve: conversationLedgers,
-    // A step's own session reads the plan ledger its flow's planning declares (FIX-2082 D2).
     uses: [defineMixin({ name: `${name}-ledgers`, resources: { ...conversationLedgerResources, ...routedSessionResources } })],
     // The turn keeps the worker's skill state on the session, the same shape
     // for every task, and each task runs in a session of its own.

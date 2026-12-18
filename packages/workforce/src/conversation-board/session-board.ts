@@ -47,7 +47,7 @@
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { NoticePolicy } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
-import { PLAN_WAITING_STATE } from "./plan";
+import { SELF_WAKES_STATE } from "./answer-again";
 import { DELEGATE_SERVER_OWNED, delegateStateShape, type DelegateRecord } from "../delegates/delegate-list";
 import { defineWorkerDelegates, soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delegates";
 import { DELEGATES_VIEW } from "../delegates/delegate-keys";
@@ -109,9 +109,9 @@ export const SESSION_BOARD_SERVER_OWNED: readonly string[] = [
   ...WORKER_MESSAGE_SERVER_OWNED,
   // The `work` entry writes it when it starts a routed task in a session the routing conversation doesn't own (FIX-2083).
   ROUTED_FROM_STATE_KEY,
-  // A plan writes it while it waits on a step in a session of its own (FIX-2113). A seeded key
-  // naming a request that never ends here would hold the session's notices with no live wait.
-  PLAN_WAITING_STATE,
+  // A woken turn's count of its own steps' wakes (FIX-3302 D2). A seeded count would lift or
+  // spend the cap on a worker filing for itself.
+  SELF_WAKES_STATE,
   // Not the board's: the work-project action writes it after a membership check (FIX-2161). Here so
   // every flow declaring this list, with a board or without, refuses it on a caller's create.
   WORK_PROJECT_STATE_KEY,
@@ -251,10 +251,9 @@ export function defineSessionBoard(options: SessionBoardOptions) {
     messages,
     // FIX-2076.
     /**
-     * Wrap a turn so the steps the worker files for itself run in its request:
-     * `{ message }` in, the answer out. Wrap each turn the flow
-     * runs as the worker, and pass the wrapped turn to {@link entries}: a
-     * worker is offered its steps only on a flow that wraps one.
+     * Wrap a turn with its answer-again step: `{ message }` in, the answer
+     * out. With no source, the turn as it is. A worker's own steps are tasks
+     * for `"self"` on its board, offered on a flow that takes tasks.
      */
     planned: board.planned,
     /** Whether the running session files now: one of its delegates takes a task. A task session files its task's pieces. */

@@ -1,34 +1,36 @@
 /**
- * The built-in `agent` flow plans its turns (FIX-2076 D1, D2): a worker with no
- * delegates is offered the task tools for its own steps, a `createTask`
- * naming itself is a step worked after the turn in the same request, and the
- * worker answers once more, which is the turn's result.
+ * A worker's own steps are tasks for `"self"` on its board (FIX-3302 D2): an
+ * `agent` worker with no delegates is offered the task tools for them, a
+ * `createTask` for `"self"` is a row on the conversation's board under the
+ * worker's own id, the board's pass runs it in a session of its own through
+ * the flow's task entry, and its ending wakes the conversation's turn to
+ * answer with it.
  *
  * The model is scripted by what each call's input says; what is asserted is
  * read back from the store.
  */
 import { describe, expect, it } from "vitest";
-import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src/manifest";
-import { ORG, boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
-import { storedBoardEntries } from "./board-rows";
+import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 
 const textOf = (input: unknown) => JSON.stringify(input).replaceAll("\\", "");
 
 function script(): MockGeneratorScriptEntry[] {
   let filed = false;
   return [
-    { when: (input) => textOf(input).includes("The steps you filed for yourself have ended"), then: { text: "Final post, from the outline." } },
-    { when: (input) => textOf(input).includes("You are working a step you filed for yourself"), then: { text: "OUTLINE-ALPHA" } },
+    // The woken turn reads the step's ending, its output among it.
+    { when: (input) => textOf(input).includes("OUTLINE-ALPHA"), then: { text: "Final post, from the outline." } },
     { when: (input) => filed && textOf(input).includes("write the post"), then: { text: "I'll outline it first." } },
+    // The step's own turn, in a session of its own.
+    { when: (input) => textOf(input).includes("Outline the post"), then: { text: "OUTLINE-ALPHA" } },
     {
       when: (input) => {
         if (filed || !textOf(input).includes("write the post")) return false;
         filed = true;
         return true;
       },
-      then: { toolCalls: [{ toolCallId: "call-outline", toolName: "createTask", args: { goal: "Outline the post", assignee: "solo" } }] }
+      then: { toolCalls: [{ toolCallId: "call-outline", toolName: "createTask", args: { goal: "Outline the post", assignee: "self" } }] }
     },
     { when: () => true, then: { text: "OK." } }
   ];
@@ -36,8 +38,8 @@ function script(): MockGeneratorScriptEntry[] {
 
 const worker = (id: string, declared: Record<string, unknown>, body = ""): WorkerManifest => ({ id, declared, body, skills: [] });
 
-describe("an `agent` worker with no delegates works a step for itself", () => {
-  it("files it from its turn, works it in the same request and session, and answers once more", async () => {
+describe("an `agent` worker with no delegates files a step for itself", () => {
+  it("files it on its board under its own id, runs it in a session of its own, and is woken to answer with it", async () => {
     const h = bootBoardHost({
       standard: [...boardWorkers(), worker("solo", {}, "You work alone.")],
       agentAnswer: mockGenerator({ script: script() })
@@ -49,15 +51,19 @@ describe("an `agent` worker with no delegates works a step for itself", () => {
       expect(result.error, messageOf(result.error)).toBeUndefined();
       await h.settled();
 
-      const runtime = await h.state.getRuntime();
-      const steps = (await storedBoardEntries(runtime.stores, "alice", ORG, "plan/")).map((entry) => entry.state as Task);
-      expect(steps.map((row) => [row.goal, row.status, row.assignee])).toEqual([["Outline the post", "done", "solo"]]);
+      // One row, on the conversation's own board, stored under the worker's id: "self" is only an input word.
+      const steps = await h.rows("alice");
+      expect(steps.map((row) => [row.goal, row.status, row.assignee, row.partition])).toEqual([["Outline the post", "done", "solo", talk]]);
       expect(JSON.stringify(steps[0]!.output)).toContain("OUTLINE-ALPHA");
-      // Nothing was handed to a delegate, and every turn was this conversation's.
-      expect(await h.rows("alice")).toEqual([]);
-      expect((await h.requestsOf(talk)).map((request) => request.actionName)).toEqual(["respond"]);
-      // The turn's result is the answer that saw the step end.
-      expect(JSON.stringify(result.output)).toContain("Final post, from the outline.");
+      // Claimed once, by the board's pass, and run in a session other than the conversation's.
+      expect(steps[0]!.attempts).toBe(1);
+      expect(steps[0]!.run?.sessionId).toBeDefined();
+      expect(steps[0]!.run?.sessionId).not.toBe(talk);
+      // The filing turn answered at once; the step's ending woke a later turn, which answered with it.
+      expect(JSON.stringify(result.output)).toContain("I'll outline it first.");
+      const requests = await h.requestsOf(talk);
+      expect(requests.length).toBeGreaterThan(1);
+      expect((await h.messages(talk)).map((m) => m.text)).toContain("Final post, from the outline.");
     } finally {
       await h.dispose();
     }

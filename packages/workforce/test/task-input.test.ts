@@ -166,7 +166,7 @@ function plannerFlow(installation: WorkerInstallation) {
     inputSchema: z.object({ message: z.string() }),
     resources: { ...installation.resources, ...board.resources },
     execute: async (input, ctx) => {
-      if (input.message.startsWith("You are working a step") || input.message.startsWith("The steps you filed")) return "done";
+      if (input.message.startsWith('Task "')) return "done";
       const ref = await board.board.turnResolver(ctx as never);
       for (const step of planner.steps.splice(0)) {
         try {

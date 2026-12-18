@@ -68,13 +68,13 @@ import {
 import type { BlockContext, BlockDefinition, ConcurrencyConfig, ConcurrencyKey } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { filedByTurn, routedBriefOf, routedBriefSchema } from "../coordinator/routed-brief";
-import { triggerPass, wakeIfStartable } from "./board";
+import { noteWokenBySteps, triggerPass, wakeIfStartable } from "./board";
+import { verifiedWorkerOf } from "../workers/verified-worker";
 import { deleteChain, taskChainOf, taskChainResources } from "./chain";
 import { filingSessionIdOf } from "./filing-session";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "./ledger";
 import { noteTaskAnswer } from "@flow-state-dev/orchestration/task-board";
 import { admitOwnTask, markAdmittedTask } from "./task-admission";
-import { anotherTurnWaitsOnItsPlan } from "./plan";
 import { noteTaskEndingRead, taskEndingReadsStateSchema } from "./task-ending-read";
 import { messageTurnStateSchema } from "../messages/hop";
 import { answerTextOf, delegateAnswerMetadata } from "./delegate-answer";
@@ -308,6 +308,25 @@ function resultField(notice: TaskNotice, task: Task, said: string): { result?: R
   return result === undefined ? {} : { result };
 }
 
+// FIX-3302 D2.
+/**
+ * What a worker's own step's ending does in a conversation with no parent
+ * task to wake: the last of its open steps wakes the turn to answer with
+ * them, whatever the conversation's policy; any other lands as a line the
+ * woken turn reads. `undefined` for any other row: a delegate's task, or a
+ * step under a task, whose children hold wakes that task.
+ */
+function ownStepEnding(ctx: BlockContext, ref: TaskCollectionRef, row: Task, notice: TaskNotice): "wake-turn" | "line" | undefined {
+  const self = verifiedWorkerOf(ctx.session);
+  if (self === undefined || row.assignee !== self || notice.ending === "retried" || !isTerminalStatus(row.status)) return undefined;
+  if (row.parent !== undefined && ref.get(row.parent) !== undefined) return undefined;
+  // The session's own board, already read: no other board is listed.
+  const open = ref
+    .list({ assignee: self, status: ["queued", "running", "waiting"] })
+    .some((other) => other.id !== row.id && (other.parent === undefined || ref.get(other.parent) === undefined));
+  return open ? "line" : "wake-turn";
+}
+
 /** Run the board's pass in this conversation: one at a time, never inline. */
 const runPass = handler({
   name: "conversation-task-run-pass",
@@ -426,11 +445,14 @@ export function taskSettledEntry(options: TaskSettledOptions) {
       // check at this request's end reads a piece whose notice is still owed as
       // holding its task (FIX-2077).
       const first = await acknowledgeOnce(ctx, ref, row, notice);
-      const decision = decideNotice(notice, options.policy(ctx));
+      const decided = decideNotice(notice, options.policy(ctx));
       // A waited-on row's turn, or a retry's next attempt: the pass's, which
       // resumes it or starts it. Every copy runs it; the pass is one at a time.
-      if (decision.act === "resume-wait" || decision.act === "run-board") return { act: "run-board" };
+      if (decided.act === "resume-wait" || decided.act === "run-board") return { act: "run-board" };
       if (!first) return { act: "none" };
+      const ownStep = ownStepEnding(ctx, ref, row, notice);
+      const decision = ownStep === undefined ? decided : { act: ownStep };
+      if (ownStep === "wake-turn") await noteWokenBySteps(ctx);
       const text = noticeText(notice, row);
       // The turn reads the ending as its getTask read, in the line's place (FIX-2345).
       if (decision.act === "wake-turn") await noteTaskEndingRead(ctx, ref, row, notice, text);
@@ -486,10 +508,6 @@ export function taskSettledEntry(options: TaskSettledOptions) {
 
   return orchestrationTaskSettledEntry({
     block: handling,
-    concurrency: AFTER_REPLY_CONCURRENCY,
-    // One turn of a task at a time in its session (FIX-2113): while another
-    // request here waits on a step of its own plan, the notice stays owed,
-    // and that request sends it once it answers.
-    defer: anotherTurnWaitsOnItsPlan
+    concurrency: AFTER_REPLY_CONCURRENCY
   });
 }

@@ -276,8 +276,7 @@ places nowhere is. Orchestration raises one with `raiseCarriedHook`
 at `hook[<name>][<key>…]`, keyed by the board (an undeliverable raise adds the
 board's session, since two boards of one ledger may share a task id), the task
 and the attempt or hold ids, so a durable replay finds its recorded run. The conversation ledger
-carries both; the plan ledger only the midway point; no other ledger carries
-any.
+carries both; no other ledger carries any.
 
 Workforce also fills the request points on every worker flow: `requestStarted`
 marks a request on the flow's door (`respond`, the worker-door contract hire

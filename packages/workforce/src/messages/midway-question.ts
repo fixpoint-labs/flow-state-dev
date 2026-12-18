@@ -2,7 +2,7 @@
 /**
  * A task's midway question, told to its filer: Workforce's fill of
  * `orchestration.midwayQuestionAsked` ({@link midwayQuestionFill}), which the
- * conversation and plan ledgers carry. Orchestration's `askMidway` raises it in
+ * conversation ledger carries. Orchestration's `askMidway` raises it in
  * the asking request, in the task's session, with the row's open midway
  * questions read from the committed row, and again when a durable replay of
  * that turn asks again.
@@ -26,7 +26,6 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { midwayQuestionAskedHook } from "@flow-state-dev/orchestration/internal";
 import type { WorkerInstallation } from "../workers/installation";
 import { CONVERSATION_LEDGER_ID } from "../conversation-board/ledger";
-import { PLAN_LEDGER_ID } from "../conversation-board/plan";
 import { messageHearingOf } from "./received-mark";
 import type { OwnHold, Task } from "@flow-state-dev/orchestration/tasks";
 import { FILING_WORKER_STATE_KEY } from "../workers/keys";
@@ -122,7 +121,7 @@ async function sendQuestionToFiler(
 /**
  * Workforce's fill of `orchestration.midwayQuestionAsked`, on every worker
  * flow of `installation` (`installation.session()`): tells the filer of a task
- * on a conversation's board or plan each open question, as the task's worker,
+ * on a conversation's board each open question, as the task's worker,
  * on the running flow ({@link sendQuestionToFiler}). A flow with no entry
  * `messageReceivedEntry` built hears no messages and so can't send: the
  * question is in the Inbox only.
@@ -132,7 +131,7 @@ export function midwayQuestionFill(installation: WorkerInstallation) {
     name: "workforce-tell-midway-question",
     inputSchema: midwayQuestionAskedHook.inputSchema,
     execute: async ({ boardId, task, holds }, ctx) => {
-      if (boardId !== CONVERSATION_LEDGER_ID && boardId !== PLAN_LEDGER_ID) return {};
+      if (boardId !== CONVERSATION_LEDGER_ID) return {};
       const flow = (ctx as { readonly flow?: unknown }).flow;
       if (messageHearingOf(flow) === undefined) {
         console.warn("[workforce] a task's midway question has no worker to tell: its flow hears no messages, so it is in the Inbox only", { taskId: task.id });

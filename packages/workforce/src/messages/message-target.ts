@@ -104,7 +104,7 @@ export async function checkTargetSession(
 
 /**
  * Resolve `{ task: id }` to the session its run named, then check it.
- * No row, no run link (not started, or a plan step), an id held in more than
+ * No row, no run link (not started), an id held in more than
  * one of the user's conversations, and another user's: one refusal,
  * `no_task_session`, so it says nothing of another user's tasks.
  */
