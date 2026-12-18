@@ -313,8 +313,8 @@ const FOLDER_FILES_CAP = 20_000;
  * paths under `root`, skipping every `node_modules` folder and every hidden name. A link directly
  * under `root` to a folder is read as that folder (a package manager lays packages side by side as
  * links); any deeper link is skipped, so a read reaches only `root` and what it links at its top.
- * At most 20,000 files are listed. Text only; nothing is written. For FSD's own packages, which read code
- * on the host they run on (`@flow-state-dev/workspace/internal`).
+ * At most 20,000 files are listed. Text only; nothing is written. For an app that reads code on the host
+ * it runs on, such as its own installed packages.
  */
 export async function readFolderSource(root: string, request: SourceReadRequest): Promise<SourceReadResult> {
   const listFiles = async () => {

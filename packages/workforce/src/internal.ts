@@ -22,5 +22,3 @@ export { screenshotCommandSchema } from "./projects/collections";
 export { conversationOf, type ConversationTrace } from "./conversation-board/root-conversation";
 export { serverFieldOf } from "./conversation-board/held-task";
 export { TASK_FLOW_STATE_KEY } from "./workers/keys";
-// Three read tools over any read: teammates' Plugin Builder reads the code Teammates runs on through them.
-export { sourceReadTools, type SourceRead, type SourceReadWording } from "./projects/project-source";

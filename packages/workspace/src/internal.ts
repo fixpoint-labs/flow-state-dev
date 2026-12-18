@@ -65,7 +65,3 @@ export { HOST_REMOTE_PASS } from "./child-env";
 // Its clone reads none of the host user's git config, and replays only their credential helpers, read outside any repository.
 export { NO_HOST_CONFIG } from "./safe-git";
 export { readCredentialHelpers } from "./repository";
-
-// A folder on this machine read as the read view reads kept files: teammates' Plugin Builder reads
-// the code Teammates runs on through it.
-export { readFolderSource } from "./source-read";

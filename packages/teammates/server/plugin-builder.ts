@@ -21,10 +21,8 @@
  */
 import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { defineAgentWorkerFlow, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
-import { sourceReadTools } from "@flow-state-dev/workforce/internal";
-import { WorkspaceRefusedError } from "@flow-state-dev/workspace";
-import { readFolderSource } from "@flow-state-dev/workspace/internal";
+import { defineAgentWorkerFlow, sourceReadTools, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
+import { readFolderSource, WorkspaceRefusedError } from "@flow-state-dev/workspace";
 import { dirname } from "node:path";
 import { packageRoot } from "./package-root.ts";
 import { z } from "zod";
