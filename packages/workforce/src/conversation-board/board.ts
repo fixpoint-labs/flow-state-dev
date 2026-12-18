@@ -175,7 +175,7 @@ import { STEER_TURN_NOT_STARTED, startOwedSteerTurn } from "./steer-turn-start";
 import { holdRoutedSession, routedSessionResources, sessionsHeldElsewhere } from "./routed-session";
 import { conversationDelivery } from "./delivery";
 import { filedProjectOf, filingProjectStampOf, pieceOwnerOf, serverFieldsStamp } from "./held-task";
-import { MAX_ANSWERS_AGAIN, SELF_WAKES_STATE, defineAnswerAgain } from "./answer-again";
+import { MAX_ANSWERS_AGAIN, SELF_WAKES_STATE, answersAgain } from "./answer-again";
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration";
 import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
@@ -1047,9 +1047,6 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     const { own } = await filedProjectFor(ctx, root);
     return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input, undefined, followUpIn(ref, init));
   };
-
-  /** The flow's answer-again step (`planned`). */
-  const answerAgain = defineAnswerAgain();
 
   // FIX-3302 D2.
   /**
@@ -1934,9 +1931,9 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     // FIX-2076 D1, D2.
     /**
      * Wrap a turn (`{ message }` in, the answer out) with its answer-again
-     * step (`./answer-again`); with no source, the turn as it is.
+     * step (`./answer-again`), under the source it is handed.
      */
-    planned: answerAgain.planned,
+    planned: answersAgain,
     /** The task tools as public actions, `<tool>_tasks`. */
     actions: taskToolActions(CONVERSATION_LEDGER_ID, resolver, roster, { dispatches: true }),
     // FIX-2623.

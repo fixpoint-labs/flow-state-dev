@@ -100,19 +100,18 @@ function takerFlow(installation: WorkerInstallation, seen: Seen[]) {
       return "done";
     },
   });
-  const planned = board.planned(turn);
   return defineFlow({
     kind: "taker",
     configSchema: workerConfigSchema(),
     session: installation.session(board.sessionStateShape),
     resources: { ...installation.resources, ...board.resources },
     actions: {
-      respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message },
+      respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message },
       [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields),
       ...board.actions,
     },
-    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) },
-    task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn: planned }) } },
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn }) } },
   } as never);
 }
 
