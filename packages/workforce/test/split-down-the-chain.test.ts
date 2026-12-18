@@ -155,7 +155,7 @@ describe("a task session splits its task (BR-14, BR-16, V5, FIX-2077)", () => {
       expect(again.status).toBe("done");
       // No retry marker: the turn decided, and its pieces are plain pieces of the task.
       expect(again.metadata?.retryOf).toBeUndefined();
-      expect(again.filedByTask).toBe((await one(h, "Plan the launch")).id);
+      expect(again.parent).toBe((await one(h, "Plan the launch")).id);
       const top = await one(h, "Plan the launch");
       // The task waited for the piece filed again before it settled.
       expect(top.updatedAt).toBeGreaterThanOrEqual(again.updatedAt);

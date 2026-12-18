@@ -4,16 +4,16 @@
  * when a task fails, retries or is cancelled, the open tasks its session
  * filed are cancelled, so no filed task outlives the task that filed it.
  *
- * - **Which tasks.** A task's session files its pieces on its own board,
- *   each marked as a piece of the task (`PIECE_OF`). The first piece it files
- *   stamps the task on the board above with where those pieces are
- *   (`FILED_MARKER`: that session), server-written, so the ending knows where
- *   to cancel.
+ * - **Which tasks.** A task's session files its pieces on its own board, each
+ *   under the task (`Task.parent`, server-written). The ending finds the
+ *   boards that hold them through the ledger's `parent` index, read across the
+ *   owner's sessions.
  * - **The debt.** Orchestration writes `Task.cascadeOwed` in the ending's own
- *   write for a row that carries the marker ({@link filedCascade}`.owes`), so
- *   a crash between the ending and the cancels leaves it owed, not lost.
+ *   write for a row a run worked ({@link filedCascadeOver}`.owes`): only a run
+ *   files pieces. So a crash between the ending and the cancels leaves it owed,
+ *   not lost.
  * - **The payment.** Whichever request wrote the ending cancels the open
- *   pieces on that board, directly: the task's own session (the claim gate's
+ *   pieces on those boards, directly: the task's own session (the claim gate's
  *   ending, a retry) reads its own board, and the conversation that filed it
  *   (a cancel) reaches it by naming that session, within the ending's own
  *   pass. One that fails leaves the debt for the board's next touch past
@@ -22,8 +22,8 @@
  * Each piece's cancel is itself an ending on the session's board, so a piece
  * that filed work of its own cascades in turn, down the chain.
  *
- * The ledger hands in its own lookup ({@link LedgerAt}) rather than this
- * module importing it, since the ledger declares the payer.
+ * The ledger hands in its own lookups ({@link LedgerAt}, {@link ChildBoards})
+ * rather than this module importing them, since the ledger declares the payer.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import {
@@ -37,40 +37,11 @@ import {
   parentCancelledRefusal,
   readCommittedTask,
 } from "@flow-state-dev/orchestration/internal";
-import { z } from "zod";
 import { boardSessionFromBirthState } from "./birth-state-board";
-import { FILED_MARKER, PIECE_OF } from "./board-entries";
 /** Session `session`'s conversation board. */
 type LedgerAt = (ctx: BlockContext, session: string) => Promise<TaskCollectionRef | undefined>;
-
-const filedMarkerSchema = z.object({ session: z.string().min(1) });
-
-/** Where a task's session filed its pieces: that session, whose board holds them. */
-type FiledMarker = z.infer<typeof filedMarkerSchema>;
-
-/** The row's filed marker, when it carries one that reads. */
-function filedMarkerOf(row: Pick<Task, "metadata"> | undefined): FiledMarker | undefined {
-  const parsed = filedMarkerSchema.safeParse(row?.metadata?.[FILED_MARKER]);
-  return parsed.success ? parsed.data : undefined;
-}
-
-/**
- * Stamp `taskId`'s row on the board above with this session, before the
- * running task session files its first piece for it. A crash between the
- * stamp and the piece's add leaves a marker with nothing to cancel, which
- * costs a no-op; the reverse order could leave a piece no cascade reaches.
- */
-export async function stampFiledMarker(ctx: BlockContext, taskId: string, ledgerAt: LedgerAt): Promise<void> {
-  const above = boardSessionFromBirthState(ctx);
-  if (above === undefined) return;
-  const ref = await ledgerAt(ctx, above);
-  const row = ref?.get(taskId);
-  if (ref === undefined || row === undefined) return;
-  const marker: FiledMarker = { session: ctx.session.identity.id };
-  const current = filedMarkerOf(row);
-  if (current !== undefined && current.session === marker.session) return;
-  await ref.patchMetadata(taskId, { [FILED_MARKER]: marker });
-}
+/** The sessions whose board holds a task under `taskId`. */
+type ChildBoards = (ctx: BlockContext, taskId: string) => Promise<string[]>;
 
 // FIX-2129.
 /**
@@ -95,8 +66,8 @@ export async function refuseIfParentCancelled(ctx: BlockContext, taskId: string,
 /**
  * Once a piece of `taskId` is added on `board`, cancel it if the task has
  * already failed for good or been cancelled. The task's ending and the
- * piece's add are separate writes: an ending that lands between the marker's
- * stamp and the add finds nothing to cancel, so the add checks after itself.
+ * piece's add are separate writes: an ending that lands before the add
+ * finds nothing to cancel, so the add checks after itself.
  * A task cancelled before the filing is refused first
  * ({@link refuseIfParentCancelled}); this catches one cancelled meanwhile.
  *
@@ -125,32 +96,39 @@ function cancelReason(row: Task): string {
 
 /**
  * The conversation ledger's filed-task payer: owed for a failure, a retry or
- * a cancel of a row whose session filed work, paid as the module header says.
+ * a cancel of a row a run worked, paid as the module header says.
  *
- * @param ledgerAt The ledger's own lookup, to reach the board the pieces are on.
+ * @param ledgerAt The ledger's own lookup, to reach a board the pieces are on.
+ * @param childBoards The sessions whose board holds a piece of a task.
  */
-export function filedCascadeOver(ledgerAt: LedgerAt): DeclaredFiledCascade {
+export function filedCascadeOver(ledgerAt: LedgerAt, childBoards: ChildBoards): DeclaredFiledCascade {
   return {
-    owes: (row, ending) => endsFiledWork(ending) && filedMarkerOf(row) !== undefined,
+    owes: (row, ending) => endsFiledWork(ending) && row.run != null,
     pay: async (ctx, row) => {
-      const marker = filedMarkerOf(row);
-      if (marker === undefined || row.cascadeOwed == null) return true;
-      const board = await ledgerAt(ctx, marker.session);
-      if (board === undefined) return false;
-      // Only the work filed by the ending this debt is for: a late payment
-      // finds the next attempt's pieces under the same parent too. The piece's
-      // `createdAt` and the debt's `endedAt` come from two boards' clocks,
-      // possibly in two processes, so skew can misplace a piece across the
-      // line. That takes a crash and skew both, so it isn't handled; if it
-      // ever matters, the parent's `attempt` at filing is the skew-free key.
-      // A debt that names no end time has none: every open piece is its.
-      const endedAt = row.cascadeOwed.endedAt;
-      for (const piece of board.list()) {
-        if (piece.metadata?.[PIECE_OF] !== row.id || isTerminalStatus(piece.status)) continue;
-        if (endedAt !== undefined && piece.createdAt > endedAt) continue;
-        await board.cancel(piece.id, cancelReason(row));
+      if (row.cascadeOwed == null) return true;
+      for (const session of await childBoards(ctx, row.id)) {
+        const board = await ledgerAt(ctx, session);
+        if (board === undefined) return false;
+        await cancelPieces(board, row);
       }
       return true;
     }
   };
+}
+
+/** Cancel the open pieces of `row` on `board` that the ending its debt is for owes. */
+async function cancelPieces(board: TaskCollectionRef, row: Task): Promise<void> {
+  // Only the work filed by the ending this debt is for: a late payment
+  // finds the next attempt's pieces under the same parent too. The piece's
+  // `createdAt` and the debt's `endedAt` come from two boards' clocks,
+  // possibly in two processes, so skew can misplace a piece across the
+  // line. That takes a crash and skew both, so it isn't handled; if it
+  // ever matters, the parent's `attempt` at filing is the skew-free key.
+  // A debt that names no end time has none: every open piece is its.
+  const endedAt = row.cascadeOwed?.endedAt;
+  for (const piece of board.list({ parent: row.id })) {
+    if (isTerminalStatus(piece.status)) continue;
+    if (endedAt !== undefined && piece.createdAt > endedAt) continue;
+    await board.cancel(piece.id, cancelReason(row));
+  }
 }

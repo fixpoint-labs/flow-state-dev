@@ -132,7 +132,7 @@ import { soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delega
 import { delegateKey } from "../delegates/delegate-list";
 import { carriedSessionFields, type SessionFields } from "../workers/session-fields";
 import { resolveWorkstreamTarget } from "../projects/project-coordinator";
-import { cancelIfParentEnded, refuseIfParentCancelled, stampFiledMarker } from "./cascade";
+import { cancelIfParentEnded, refuseIfParentCancelled } from "./cascade";
 import {
   FILING_FLOW_STATE_KEY,
   FILING_WORKER_STATE_KEY,
@@ -145,7 +145,7 @@ import {
   TASK_TITLE_STATE_KEY,
   WORKER_ID_STATE_KEY
 } from "../workers/keys";
-import { FILED_HOP, FILED_PROJECT, PIECE_OF, DISPATCH_ENTRY } from "./board-entries";
+import { FILED_HOP, FILED_PROJECT, DISPATCH_ENTRY } from "./board-entries";
 import { operatorLinksStamp } from "./operator-links";
 import {
   DEFAULT_TASK_CHAIN_LIMIT,
@@ -1415,7 +1415,6 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       const metadata = {
         ...(given ?? {}),
         ...heldMarker(options.holdsFiling, ctx, init),
-        ...(owner === undefined ? {} : { [PIECE_OF]: owner }),
         [FILED_HOP]: heldFromFiling(init) ? freshHopMark(ctx) : turnHopMark(ctx),
         [FILED_PROJECT]: project,
         ...(await serverFieldsStamp(ctx, options.sessionFields ?? {})),
@@ -1425,9 +1424,6 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       };
       // A checked input had the session's project written over a named one before its parse.
       const input = checked === undefined ? ownProjectIn(init.input, own) : checked.input;
-      // The task this piece is for learns where its session is first, so its
-      // ending's cascade can reach the piece (FIX-2080 D2).
-      if (owner !== undefined) await stampFiledMarker(ctx, owner, conversationLedgerAt);
       // A start owed has a due time before the row exists (FIX-2078).
       await owePass(ctx);
       const added = await ref.createTask({
@@ -1438,8 +1434,9 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         maxAttempts: init.maxAttempts ?? (init.resultTo === "conversation" ? 1 : TASK_ATTEMPTS),
         ...(assignee !== undefined ? { assignee } : {}),
         metadata,
-        // The task this piece is for, server-written (FIX-2081): `listTasks({ filedByTask })` reads it.
-        ...(owner !== undefined ? { filedByTask: owner } : {})
+        // The task it is under: one on this board the filing named, else, in a task session, the
+        // session's task, server-written (FIX-2081). `listTasks({ under })` reads it.
+        ...((init.parent ?? owner) !== undefined ? { parent: init.parent ?? owner } : {})
       });
       await markAdded();
       if (owner !== undefined && (await cancelIfParentEnded(ctx, owner, ref, added.id, conversationLedgerAt))) {
