@@ -6,7 +6,7 @@
 import type { StoreRegistry } from "@flow-state-dev/engine";
 
 /**
- * Every row under `prefix` (`"tasks/"`, `"plan/"`) on the boards of `userId`'s
+ * Every row under `prefix` (`"tasks/"`) on the boards of `userId`'s
  * sessions in `orgId`, each with the session whose board holds it.
  */
 export async function storedBoardEntries(

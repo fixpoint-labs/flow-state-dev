@@ -117,8 +117,8 @@ describe("a task entry served by a ledger kept per session (taskLedgers)", () =>
     expect(result.error).toBeUndefined();
     expect(seen[0]).toBe("conv-b");
     expect(h.ran).toEqual(["do it for conv-b"]);
-    expect((await h.row("conv-b")).status).toBe("completed");
-    expect((await h.row("conv-a")).status).toBe("in_progress");
+    expect((await h.row("conv-b")).status).toBe("done");
+    expect((await h.row("conv-a")).status).toBe("running");
   });
 
   it("fails the claim check when the dispatch names another of the user's sessions", async () => {
@@ -128,7 +128,7 @@ describe("a task entry served by a ledger kept per session (taskLedgers)", () =>
     expect(h.ran).toEqual([]);
     for (const session of ["conv-a", "conv-b"]) {
       const row = await h.row(session);
-      expect(row.status).toBe("in_progress");
+      expect(row.status).toBe("running");
       expect(row.run).toBeUndefined();
     }
   });
@@ -182,8 +182,8 @@ describe("a board's own gate over a ledger kept per session", () => {
     const result = await h.run(boardGate(h, true), "conv-a", "conv-a");
     expect(result.error).toBeUndefined();
     expect(h.ran).toEqual(["do it for conv-a"]);
-    expect((await h.row("conv-a")).status).toBe("completed");
-    expect((await h.row("conv-b")).status).toBe("in_progress");
+    expect((await h.row("conv-a")).status).toBe("done");
+    expect((await h.row("conv-b")).status).toBe("running");
   });
 
   it("is refused when a board kept per session gets a dispatch naming no session", async () => {

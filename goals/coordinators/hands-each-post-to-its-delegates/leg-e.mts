@@ -156,8 +156,9 @@ function helperOn(installation: any) {
     ...(typeof wf.messageReceivedEntry === "function"
       ? { internal: { actions: { onMessageReceived: wf.messageReceivedEntry({ installation, flowKind: "helper" }) } } }
       : {}),
-    // A delegate is a worker whose flow takes tasks: a routed task arrives on `work` (FIX-2083).
-    task: { actions: { work: wf.workerTaskEntry({ name: "goal-helper-task", turn: door }) } },
+    // A delegate is a worker whose flow takes tasks: a routed task arrives on its task entry (FIX-2083),
+    // named `onTaskReceived` from the release that exports the entry-point list on.
+    task: { actions: { [Array.isArray(wf.WORKER_ENTRY_POINTS) ? "onTaskReceived" : "work"]: wf.workerTaskEntry({ name: "goal-helper-task", turn: door }) } },
   } as never);
   return helper;
 }

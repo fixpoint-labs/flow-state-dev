@@ -1,6 +1,6 @@
 /**
  * A task held on questions through the task tools (FIX-2133): `createTask`'s
- * `questions` (and `confirm`), `updateTask`'s `answers`, and the open questions
+ * `askUser` (questions, or one approval; FIX-3300), `updateTask`'s `answers`, and the open questions
  * `getTask` and `listTasks` show. The answer path is the board's own
  * `updateTask`, scoped to the caller (D1); the filer's tool answers only a
  * question its worker asked it midway, on a task not routed (ER-4).
@@ -42,15 +42,15 @@ async function board() {
 }
 
 describe("createTask's questions", () => {
-  it("files a task held on its questions and a confirm: pending, with one open hold each, shown by getTask and listTasks", async () => {
+  it("files a task held on its questions: waiting, with one open hold each, shown by getTask and listTasks", async () => {
     const b = await board();
-    const filed = await b.call("createTask", { goal: "Write the adoption script", questions: [CSV, { kind: "confirm", prompt: "Run it against prod?" }] });
+    const filed = await b.call("createTask", { goal: "Write the adoption script", askUser: [{ kind: "question", prompt: CSV }, { kind: "question", prompt: "Run it against prod?" }] });
     expect(filed).toMatchObject({ ok: true });
     const row = b.get(filed.taskId)!;
-    expect(row).toMatchObject({ status: "pending", attempts: 0 });
+    expect(row).toMatchObject({ status: "waiting", attempts: 0 });
     expect(openHolds(row).map((hold) => hold.ask)).toEqual([
       { kind: "question", prompt: CSV },
-      { kind: "confirm", prompt: "Run it against prod?", onNo: "cancel" },
+      { kind: "question", prompt: "Run it against prod?" },
     ]);
     const read = await b.call("getTask", { id: filed.taskId });
     expect(read.task.holds.map((hold: { ask: unknown }) => hold.ask)).toEqual(openHolds(row).map((hold) => hold.ask));
@@ -58,23 +58,37 @@ describe("createTask's questions", () => {
     expect(listed.tasks[0].holds).toHaveLength(2);
   });
 
-  // Smaller models send `questions: []` even when told to leave it out; a refusal there makes
-  // them invent a question that holds the task, or file nothing (FIX-2277).
-  it("takes an empty questions list as no questions: filed with no hold, like a filing that leaves the field out", async () => {
+  it("files a task held on one approval, its No cancelling by default", async () => {
     const b = await board();
-    const filed = await b.call("createTask", { goal: "Write the adoption script", questions: [] });
+    const filed = await b.call("createTask", { goal: "Ship v2", askUser: [{ kind: "approval", prompt: "Run it against prod?" }] });
     expect(filed).toMatchObject({ ok: true });
-    const row = b.get(filed.taskId)!;
-    expect(openHolds(row)).toEqual([]);
-    expect(row.holds ?? []).toEqual([]);
-    const plain = await b.call("createTask", { goal: "Write the adoption script" });
-    expect(row.status).toBe(b.get(plain.taskId)!.status);
+    expect(openHolds(b.get(filed.taskId)!).map((hold) => hold.ask)).toEqual([{ kind: "approval", prompt: "Run it against prod?", onReject: "cancel" }]);
   });
 
-  it("refuses questions a task can't keep, filing nothing", async () => {
+  // The batching rule is the schema's (FIX-3300 D2): a mix, two approvals, or none, never reach a write.
+  it("refuses a mix of kinds, two approvals or an empty list by its schema, filing nothing", async () => {
     const b = await board();
-    const out = await b.call("createTask", { goal: "g", questions: ["?".repeat(1_001)] });
-    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^questions_not_kept:/) });
+    for (const askUser of [
+      [{ kind: "question", prompt: CSV }, { kind: "approval", prompt: "Ship?" }],
+      [{ kind: "approval", prompt: "Ship?" }, { kind: "approval", prompt: "Now?" }],
+      [],
+    ]) {
+      await expect(b.call("createTask", { goal: "g", askUser })).rejects.toThrow();
+    }
+    expect(b.ref.list()).toEqual([]);
+  });
+
+  // A filing has no turn a review could stop, and an own hold has no review kind.
+  it("refuses a review at filing by name, filing nothing", async () => {
+    const b = await board();
+    const out = await b.call("createTask", { goal: "g", askUser: [{ kind: "review", prompt: "Read it?", data: { draft: "x" } }] });
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^review_needs_a_turn:/) });
+    expect(b.ref.list()).toEqual([]);
+  });
+
+  it("refuses a question longer than a task keeps by its schema, filing nothing", async () => {
+    const b = await board();
+    await expect(b.call("createTask", { goal: "g", askUser: [{ kind: "question", prompt: "?".repeat(1_001) }] })).rejects.toThrow();
     expect(b.ref.list()).toEqual([]);
   });
 });
@@ -82,7 +96,7 @@ describe("createTask's questions", () => {
 describe("updateTask's answers", () => {
   async function held() {
     const b = await board();
-    const filed = await b.call("createTask", { goal: "Write the adoption script", questions: [CSV, COLUMN] });
+    const filed = await b.call("createTask", { goal: "Write the adoption script", askUser: [{ kind: "question", prompt: CSV }, { kind: "question", prompt: COLUMN }] });
     const [csv, column] = openHolds(b.get(filed.taskId)!).map((hold) => hold.id);
     return { ...b, id: filed.taskId as string, csv: csv!, column: column! };
   }
@@ -115,7 +129,7 @@ describe("updateTask's answers", () => {
     // A row filed under an org is reached only from it.
     const { ctx } = buildDelegationCtx({ self: false });
     (ctx as any).request.identity.orgId = "org-a";
-    const filed = await runForTest(toolNamed(buildTaskTools(ownStateResolver), "createTask"), { goal: "g", questions: [CSV] } as never, ctx) as any;
+    const filed = await runForTest(toolNamed(buildTaskTools(ownStateResolver), "createTask"), { goal: "g", askUser: [{ kind: "question", prompt: CSV }] } as never, ctx) as any;
     const ref = (await ownStateResolver(ctx as never))!;
     const hold = openHolds(ref.get(filed.taskId)!)[0]!.id;
     const actions = taskToolActions("desk", ownStateResolver);
@@ -125,28 +139,28 @@ describe("updateTask's answers", () => {
     expect(b.get(b.id)!.steers).toBeUndefined();
   });
 
-  it("a confirm takes done, with an optional note; words alone are refused", async () => {
+  it("an approval takes done, with an optional note; words alone are refused", async () => {
     const b = await board();
-    const filed = await b.call("createTask", { goal: "Ship v2", questions: [{ kind: "confirm", prompt: "Ship once it builds?" }] });
+    const filed = await b.call("createTask", { goal: "Ship v2", askUser: [{ kind: "approval", prompt: "Ship once it builds?" }] });
     const hold = openHolds(b.get(filed.taskId)!)[0]!.id;
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold, message: "yes please" })).toMatchObject({
       ok: false,
-      error: expect.stringMatching(/^confirm_takes_done:/),
+      error: expect.stringMatching(/^approval_takes_done:/),
     });
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold, done: true, message: "after lunch" })).toEqual({ ok: true });
     expect(b.get(filed.taskId)!.steers).toEqual([expect.objectContaining({ message: "Yes, go ahead. after lunch", answers: hold })]);
     expect(openHolds(b.get(filed.taskId)!)).toEqual([]);
   });
 
-  it("a No on a confirm cancels the task by default, the No and its note its reason; the same No again is a success", async () => {
+  it("a No on an approval cancels the task by default, the No and its note its reason; the same No again is a success", async () => {
     const b = await board();
-    const filed = await b.call("createTask", { goal: "Ship v2", questions: [{ kind: "confirm", prompt: "Ship once it builds?" }] });
+    const filed = await b.call("createTask", { goal: "Ship v2", askUser: [{ kind: "approval", prompt: "Ship once it builds?" }] });
     const hold = openHolds(b.get(filed.taskId)!)[0]!.id;
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold, done: false, message: "not this week" })).toEqual({ ok: true });
     const row = b.get(filed.taskId)!;
     expect(row).toMatchObject({ status: "cancelled", attempts: 0, error: 'No to "Ship once it builds?": not this week', cancelledVia: "action" });
     // Pinned: the No cancels and keeps no answer on the hold. Workforce's retry of a cancelled
-    // inferred task reads an answer kept on its confirm as the user's yes, so a No recorded here
+    // inferred task reads an answer kept on its approval as the user's yes, so a No recorded here
     // would let that retry start work the user declined.
     expect((row.steers ?? []).filter((steer) => steer.answers === hold)).toEqual([]);
     expect(await b.ref.claim("w")).toBeNull();
@@ -158,28 +172,28 @@ describe("updateTask's answers", () => {
 
   it("a No sent after the yes is refused as answered, and the task stays as the yes left it", async () => {
     const b = await board();
-    const filed = await b.call("createTask", { goal: "Ship v2", questions: [{ kind: "confirm", prompt: "Ship once it builds?" }] });
+    const filed = await b.call("createTask", { goal: "Ship v2", askUser: [{ kind: "approval", prompt: "Ship once it builds?" }] });
     const hold = openHolds(b.get(filed.taskId)!)[0]!.id;
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold, done: true })).toEqual({ ok: true });
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold, done: false })).toMatchObject({ ok: false, error: expect.stringMatching(/^question_answered:/) });
-    expect(b.get(filed.taskId)).toMatchObject({ status: "pending" });
+    expect(b.get(filed.taskId)).toMatchObject({ status: "queued" });
   });
 
-  it("a confirm filed with onNo: continue goes on after a No, with the No in its brief", async () => {
+  it("an approval filed with onReject: continue goes on after a No, with the No in its brief", async () => {
     const b = await board();
-    const filed = await b.call("createTask", { goal: "Ship v2", questions: [{ kind: "confirm", prompt: "Ship once it builds?", onNo: "continue" }] });
+    const filed = await b.call("createTask", { goal: "Ship v2", askUser: [{ kind: "approval", prompt: "Ship once it builds?", onReject: "continue" }] });
     const hold = openHolds(b.get(filed.taskId)!)[0]!;
-    expect(hold.ask).toEqual({ kind: "confirm", prompt: "Ship once it builds?", onNo: "continue" });
+    expect(hold.ask).toEqual({ kind: "approval", prompt: "Ship once it builds?", onReject: "continue" });
     expect(await b.act("updateTask", { id: filed.taskId, answers: hold.id, done: false })).toEqual({ ok: true });
     expect(b.get(filed.taskId)!.steers).toEqual([expect.objectContaining({ message: "No.", answers: hold.id })]);
-    expect(await b.ref.claim("w")).toMatchObject({ id: filed.taskId, status: "in_progress", attempts: 1 });
+    expect(await b.ref.claim("w")).toMatchObject({ id: filed.taskId, status: "running", attempts: 1 });
   });
 
-  it("a No on a confirm asked midway cancels the task it holds, through the same cancel", async () => {
+  it("a No on an approval asked midway cancels the task it holds, through the same cancel", async () => {
     const b = await board();
     const filed = await b.call("createTask", { goal: "Clean the export" });
     const claimed = (await b.ref.claim("w", { leaseDurationMs: 10_000 }))!;
-    const asked = await b.ref.ask!(filed.taskId, [{ kind: "confirm", prompt: "Drop the empty rows?" }], { claim: ticketForClaim(b.ref.collectionId, claimed) });
+    const asked = await b.ref.ask!(filed.taskId, [{ kind: "approval", prompt: "Drop the empty rows?" }], { claim: ticketForClaim(b.ref.collectionId, claimed) });
     expect(asked.outcome).toBe("recorded");
     expect(await b.act("updateTask", { id: filed.taskId, answers: asked.questions![0]!, done: false })).toEqual({ ok: true });
     expect(b.get(filed.taskId)).toMatchObject({ status: "cancelled", attempts: 1, error: 'No to "Drop the empty rows?"' });

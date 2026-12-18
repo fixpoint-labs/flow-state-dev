@@ -274,8 +274,8 @@ describe("FIX-963: a recorder failure after the write committed", () => {
       // side today's failure is exactly here: the throw escapes the rescue,
       // the fan-out rejects, and a sibling is left mid-flight.
       const statuses = finalStatuses(result.items);
-      expect(statuses["sibling-a"]).toBe("completed");
-      expect(statuses["sibling-b"]).toBe("completed");
+      expect(statuses["sibling-a"]).toBe("done");
+      expect(statuses["sibling-b"]).toBe("done");
 
       // Anti-hollow-pass: a board that abandoned its siblings can still report
       // a status for them. Their output has to carry the held-out value.
@@ -370,7 +370,7 @@ describe("FIX-963: a recorder failure after the write committed", () => {
     // failure on the task, and `onError: "skip"` carries on.
     expect(result.error).toBeUndefined();
     expect(finalStatuses(result.items, "store-down-board")[POISON]).toBe(
-      "errored"
+      "failed"
     );
   });
 
@@ -432,7 +432,7 @@ describe("FIX-963: a recorder failure after the write committed", () => {
 
     const statuses = finalStatuses(result.items, "release-board");
     expect(statuses[POISON]).toBeDefined();
-    expect(statuses[POISON]).not.toBe("in_progress");
+    expect(statuses[POISON]).not.toBe("running");
     // Reported as undetermined too — the release does not make the answer
     // definite, it only keeps the row recoverable.
     expect(recorderFailureItems(result.items)[0]?.value).toMatchObject({
@@ -491,7 +491,7 @@ describe("FIX-963: a recorder failure after the write committed", () => {
     expect(String(result.error)).toContain("poison-2");
     expect(recorderFailureItems(result.items)).toHaveLength(2);
     expect(finalStatuses(result.items, "two-failures-board")["sibling-a"]).toBe(
-      "completed"
+      "done"
     );
   });
 
@@ -631,11 +631,11 @@ describe("FIX-963: a recorder failure after the write committed", () => {
     // without it the outer fan-out rejects on the first task and the two
     // siblings are never claimed.
     const outer = finalStatuses(result.items, OUTER);
-    expect(outer["outer-sibling-a"]).toBe("completed");
-    expect(outer["outer-sibling-b"]).toBe("completed");
+    expect(outer["outer-sibling-a"]).toBe("done");
+    expect(outer["outer-sibling-b"]).toBe("done");
     // The task that hosted the inner board records the failure as its own,
     // which is what `onError` is for.
-    expect(outer["runs-inner"]).toBe("errored");
+    expect(outer["runs-inner"]).toBe("failed");
   });
 
   it("does not let a second batch inherit the first one's failure", async () => {

@@ -242,7 +242,7 @@ export function vendorScripts(options: VendorOptions = {}): { scripts: Record<st
           await Promise.race([closing, waitFor(60_000, signal)]);
           return { text: "Vendor A: $29 per user." };
         }
-        if (step === 0) return { call: { name: "holdTaskForUser", args: { question: "Which region matters, EU or US?" } } };
+        if (step === 0) return { call: { name: "askUser", args: { questions: [{ kind: "question", prompt: "Which region matters, EU or US?" }] } } };
         return { text: "Vendor B hosts in the EU." };
       }
       if (lastUserLine(said).includes("Compare Acme and Globex")) {

@@ -105,7 +105,7 @@ describe("the session a task runs in (BR-16, BR-19)", () => {
       const app = host.client("alice");
       const taskSession = await app.findWorkerSession({ worker: "otto", taskId: filed.taskId!, filingSessionId: filing });
       expect(taskSession).toBeDefined();
-      expect((await host.row("alice", filing, filed.taskId!))?.status).toBe("completed");
+      expect((await host.row("alice", filing, filed.taskId!))?.status).toBe("done");
 
       const posted = await host.act("alice", conv, "respond", { message: "what's our refund policy?" });
       expect(posted.error, messageOf(posted.error)).toBeUndefined();
@@ -230,7 +230,7 @@ describe("attempts and reassigns (BR-17, BR-18)", () => {
       await host.settled();
       expect(host.runs.map((run) => run.attempt)).toEqual([1, 2]);
       expect(new Set(host.runs.map((run) => run.sessionId)).size).toBe(1);
-      expect((await host.row("alice", await host.filingOf("alice", conv), filed.taskId!))?.status).toBe("completed");
+      expect((await host.row("alice", await host.filingOf("alice", conv), filed.taskId!))?.status).toBe("done");
     } finally {
       await host.dispose();
     }
@@ -243,8 +243,8 @@ describe("attempts and reassigns (BR-17, BR-18)", () => {
       const filing = await host.filingOf("alice", conv);
       const filed = await file(host, "alice", conv, { goal: "decide [ask:which one?]", assignee: "eng.tasker" });
       await host.settled();
-      // Held on its question: started, running, waiting on the user.
-      expect((await host.row("alice", filing, filed.taskId!))?.status).toBe("in_progress");
+      // Held on its question: waiting on the user.
+      expect((await host.row("alice", filing, filed.taskId!))?.status).toBe("waiting");
       const first = host.runs[0]!.sessionId;
 
       const moved = await host.act("alice", conv, "updateTask_tasks", { id: filed.taskId, assignee: "eng.writer" });
@@ -300,7 +300,7 @@ describe("a task session files its pieces (BR-7, as FIX-1802 S6 replaces it)", (
       const rows = await host.rows("alice");
       const top = rows.find((row) => row.goal === "Ship the release")!;
       const piece = rows.find((row) => row.goal === "another piece")!;
-      expect(top.status).toBe("completed");
+      expect(top.status).toBe("done");
       expect(piece.partition).not.toBe(top.partition);
     } finally {
       await host.dispose();
@@ -326,7 +326,7 @@ describe("a filing's start, when its wake is lost (BR-10a)", () => {
       // The debt is the row itself, pending and assigned: the add wrote it,
       // once, at an add's own revision, so no crash could come between the
       // row and its debt.
-      expect(owed).toMatchObject({ status: "pending", assignee: "eng.tasker" });
+      expect(owed).toMatchObject({ status: "queued", assignee: "eng.tasker" });
       expect(owed!.revision).toBe(1);
       expect(host.runs.map((run) => run.taskId)).toEqual([bare.taskId]);
 
@@ -336,7 +336,7 @@ describe("a filing's start, when its wake is lost (BR-10a)", () => {
       await host.settled();
       expect(host.runs.map((run) => run.taskId)).toEqual([bare.taskId, filed.taskId]);
       const started = await host.row("alice", filing, filed.taskId!);
-      expect(started?.status).toBe("completed");
+      expect(started?.status).toBe("done");
       // Touched again, it starts nothing twice.
       await host.act("alice", conv, "listTasks_tasks", {});
       await host.settled();
@@ -358,7 +358,7 @@ describe("a filing's start, when its wake is lost (BR-10a)", () => {
     lost.restore();
     await host.settled();
     const { partition: _p, ...stored } = (await host.row("alice", filing, filed.taskId!))!;
-    await host.writeRow("alice", filing, { ...(stored as Task), ...patch, status: "pending", metadata: {} });
+    await host.writeRow("alice", filing, { ...(stored as Task), ...patch, status: "queued", metadata: {} });
     expect(host.runs).toEqual([]);
     return { filing, taskId: filed.taskId! };
   };
@@ -373,7 +373,7 @@ describe("a filing's start, when its wake is lost (BR-10a)", () => {
       await host.act("alice", conv, "listTasks_tasks", {});
       await host.settled();
       expect(host.runs.map((run) => run.attempt)).toEqual([2]);
-      expect((await host.row("alice", filing, taskId))?.status).toBe("completed");
+      expect((await host.row("alice", filing, taskId))?.status).toBe("done");
       await host.act("alice", conv, "listTasks_tasks", {});
       await host.settled();
       expect(host.runs).toHaveLength(1);
@@ -392,7 +392,7 @@ describe("a filing's start, when its wake is lost (BR-10a)", () => {
       expect(again.output).toEqual({ ok: true });
       await host.settled();
       expect(host.runs.map((run) => run.worker)).toEqual(["eng.writer"]);
-      expect((await host.row("alice", filing, taskId))?.status).toBe("completed");
+      expect((await host.row("alice", filing, taskId))?.status).toBe("done");
     } finally {
       await host.dispose();
     }
@@ -415,7 +415,7 @@ describe("a filing's start, when its wake is lost (BR-10a)", () => {
       expect(host.runs.map((run) => run.taskId).sort()).toEqual([stranded.taskId, next.taskId].sort());
       for (const id of [stranded.taskId!, next.taskId!]) {
         const row = await host.row("alice", filing, id);
-        expect(row?.status).toBe("completed");
+        expect(row?.status).toBe("done");
       }
     } finally {
       await host.dispose();

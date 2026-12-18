@@ -91,9 +91,9 @@ async function getTask(id: string): Promise<Task | undefined> {
 }
 
 /** File a task held on one own hold of `kind`, store it in the old shape, list it, answer it, and read it back. */
-async function leg(kind: "question" | "confirm", answer: InboxAnswer): Promise<void> {
+async function leg(kind: "question" | "approval", answer: InboxAnswer): Promise<void> {
   const tag = `hold:${kind}`;
-  const filed = await http.act(FLOW, session, `createTask_${BOARD}`, { goal: `Legacy ${kind}`, questions: [{ kind, prompt: `Which ${kind}?` }] });
+  const filed = await http.act(FLOW, session, `createTask_${BOARD}`, { goal: `Legacy ${kind}`, askUser: [{ kind, prompt: `Which ${kind}?` }] });
   if (filed?.ok !== true) throw new Error(`filing the ${kind} was refused: ${show(filed)}`);
   const id = filed.taskId as string;
   await untilIdle(runtime.stores);
@@ -129,7 +129,7 @@ async function leg(kind: "question" | "confirm", answer: InboxAnswer): Promise<v
 
 try {
   await leg("question", { text: "The March export" });
-  await leg("confirm", { done: true });
+  await leg("approval", { approved: true });
 } catch (error) {
   failures.push(`hold:threw — ${(error as Error).message}`);
 }

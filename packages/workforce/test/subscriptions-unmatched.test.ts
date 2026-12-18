@@ -57,7 +57,7 @@ function scriptedJudgment(calls: string[]) {
         when: (input: unknown) => {
           const text = textOf(input);
           calls.push(text);
-          const last = [...text.matchAll(/\[evt-(\w+?)(-send|-own|-refile|-hold|-forge)?\]/g)].at(-1);
+          const last = [...text.matchAll(/\[evt-(\w+?)(-send|-ask|-own|-refile|-hold|-forge)?\]/g)].at(-1);
           if (last === undefined) return false;
           // A `-refile` mark files once more on the turn its task's cancel wakes.
           const key = last[2] === "-refile" && text.includes(`"status":"cancelled"`) ? `${last[0]}:again` : last[0];
@@ -67,11 +67,13 @@ function scriptedJudgment(calls: string[]) {
           const goal = `Triage ${last[0]}${last[2] === "-hold" ? " [hold:gate]" : ""}`;
           const url = [...text.matchAll(/https:\/\/github\.com\/acme\/api\/issues\/\d+/g)].at(-1)?.[0] ?? "";
           const questions =
-            last[2] === "-own" ? [{ kind: "confirm", prompt: `Nobody asked for this: it was inferred from ${url}. Run it? ${goal}`, onNo: "continue" }] : [];
+            last[2] === "-own" ? [{ kind: "approval", prompt: `Nobody asked for this: it was inferred from ${url}. Run it? ${goal}`, onReject: "continue" }] : [];
           step.toolCalls =
             last[2] === "-send"
-              ? [{ toolCallId: `send-${last[1]}`, toolName: "sendMessage", args: { to: "lead", text: `look at ${last[0]}` } }]
-              : [
+              ? [{ toolCallId: `send-${last[1]}`, toolName: "tell", args: { to: "lead", text: `look at ${last[0]}` } }]
+              : last[2] === "-ask"
+                ? [{ toolCallId: `ask-${last[1]}`, toolName: "askSession", args: { to: "lead", prompt: `what about ${last[0]}?`, deadline: 1_000 } }]
+                : [
                   {
                     toolCallId: `file-${key}`,
                     toolName: "createTask",
@@ -110,7 +112,7 @@ function issue(fields: Partial<SubscriptionEvent> = {}): SubscriptionEvent {
 function boot(
   calls: string[] = [],
   forwards: readonly string[] | null = ["issue", "comment"],
-  extra: { userDeadlineMs?: number; holds?: ReadonlyMap<string, Promise<void>> } = {}
+  extra: { userDeadlineMs?: number; holds?: ReadonlyMap<string, Promise<void>>; durable?: boolean } = {}
 ) {
   return bootSubscriptionsHost({
     ...extra,
@@ -135,7 +137,7 @@ async function filedBy(h: SubscriptionsHost, userId: string): Promise<Array<Reco
 
 /** A task's own holds that wait on the user's yes. */
 const confirmsOf = (task: Record<string, any>) =>
-  ((task.holds ?? []) as TaskHold[]).filter((hold): hold is OwnHold => hold.source.kind === "task" && hold.ask.kind === "confirm");
+  ((task.holds ?? []) as TaskHold[]).filter((hold): hold is OwnHold => hold.source.kind === "task" && hold.ask.kind === "approval");
 
 describe("an unmatched subscription", () => {
   it("is a coordinator's only: a follower is refused not_a_coordinator", async () => {
@@ -237,6 +239,24 @@ describe("a coordinator's inferredWork", () => {
     expect(await sentBy(auto, "watch.auto")).toHaveLength(1);
   });
 
+  // askSession carries what it asks to another worker as tell does, so the same yes holds it back.
+  it("observe: a question to another worker on an inferred turn is refused; in auto the same question goes", async () => {
+    const sentBy = async (h: SubscriptionsHost, from: string) => {
+      const runtime = await h.state.getRuntime();
+      const entries = await runtime.stores.resourceState.getByPrefix("user", "alice:~org:acme", "workforce/messages/");
+      return Object.values(entries).filter((value) => (value.state as { from?: string }).from === from);
+    };
+    const observe = boot([], undefined, { durable: true });
+    await watching(observe, "alice", "watch.observe");
+    await observe.route(issue({ title: "Inferred [evt-22-ask]" }));
+    expect(await sentBy(observe, "watch.observe")).toHaveLength(0);
+    // The control: the same turn, set to auto, asks.
+    const auto = boot([], undefined, { durable: true });
+    await watching(auto, "alice", "watch.auto");
+    await auto.route(issue({ title: "Inferred [evt-23-ask]" }));
+    expect(await sentBy(auto, "watch.auto")).toHaveLength(1);
+  });
+
   it("auto: the same inferred task is filed with no confirm and runs", async () => {
     const h = boot();
     await watching(h, "alice", "watch.auto");
@@ -290,7 +310,7 @@ describe("observe's confirm closes only on the user's yes", () => {
     const [task] = await filedBy(h, "alice");
     const confirms = confirmsOf(task!);
     expect(confirms).toHaveLength(1);
-    expect(confirms[0]!.ask).toMatchObject({ kind: "confirm", onNo: "cancel" });
+    expect(confirms[0]!.ask).toMatchObject({ kind: "approval", onReject: "cancel" });
     await answer(h, sessionId, task!, false);
     const after = (await filedBy(h, "alice")).find((r) => r.id === task!.id);
     expect(after?.status).toBe("cancelled");

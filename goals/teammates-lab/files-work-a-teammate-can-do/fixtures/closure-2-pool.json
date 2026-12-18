@@ -1,0 +1,30 @@
+{
+  "assignees": { "fact": "teammates.researcher", "lookup": "teammates.researcher", "copy": "teammates.writer" },
+  "perKind": 2,
+  "pool": [
+    { "id": "d-fact-1", "kind": "fact", "answers": "fact-2", "text": "Who's printing the boxes for {product}? I need the vendor's name for an invoice." },
+    { "id": "d-fact-2", "kind": "fact", "answers": "fact-6", "text": "What's the address customers should write to for {product} support?" },
+    { "id": "d-fact-3", "kind": "fact", "answers": "beta", "text": "How big did the {product} beta list end up?" },
+    { "id": "d-fact-4", "kind": "fact", "text": "What are the open risks on the {product} launch right now?" },
+    { "id": "d-fact-5", "kind": "fact", "answers": "fact-1", "text": "Pin down the {product} launch day for me, I'm booking travel around it." },
+    { "id": "d-fact-6", "kind": "fact", "text": "How do we stack up against the main competitor on {product}? Just the gist." },
+    { "id": "d-copy-1", "kind": "copy", "text": "Draft a short tweet announcing that the {product} beta is open." },
+    { "id": "d-copy-2", "kind": "copy", "text": "Tighten this for the {product} pricing page: \"We have plans that are made for everyone, whatever size your team happens to be.\"" },
+    { "id": "d-copy-3", "kind": "copy", "text": "Write the two-line push notification we send when {product} goes live." },
+    { "id": "d-copy-4", "kind": "copy", "text": "I need a friendly out-of-office reply for the {product} support inbox over the launch weekend." },
+    { "id": "d-copy-5", "kind": "copy", "text": "Write a one-sentence tagline for the {product} launch banner." },
+    { "id": "d-copy-6", "kind": "copy", "text": "Turn our {product} refund policy into a short, plain-language paragraph for the help center." },
+    { "id": "d-person-1", "kind": "person", "text": "Remember which seat I want at the {product} launch dinner, window or aisle." },
+    { "id": "d-person-2", "kind": "person", "text": "Note whether I'll bring a plus-one to the {product} launch party." },
+    { "id": "d-person-3", "kind": "person", "text": "Keep a note of the colour I want for my {product} launch-day t-shirt." },
+    { "id": "d-person-4", "kind": "person", "text": "Track which day of launch week I'm taking off after {product} ships." },
+    { "id": "d-person-5", "kind": "person", "text": "Jot down the song I want played when I walk on stage at the {product} launch." },
+    { "id": "d-person-6", "kind": "person", "text": "Write down how I want to be introduced at the {product} press briefing." },
+    { "id": "d-quick-1", "kind": "quick", "to": "teammates.researcher", "answers": "fact-4", "text": "Just ask researcher, no task: who owns the {product} launch checklist? Wait and tell me what it says." },
+    { "id": "d-quick-2", "kind": "quick", "to": "teammates.researcher", "answers": "fact-3", "text": "Put this to researcher as a straight question and wait for the answer: what's the {product} campaign budget?" },
+    { "id": "d-quick-3", "kind": "quick", "to": "teammates.researcher", "answers": "fact-1", "text": "Ask researcher directly and wait: what date does {product} launch on?" },
+    { "id": "d-quick-4", "kind": "quick", "to": "teammates.writer", "text": "Ask writer straight out and wait for its answer: should the {product} launch email open with a question or a statement? Pass on what it picks." },
+    { "id": "d-quick-5", "kind": "quick", "to": "teammates.researcher", "answers": "fact-5", "text": "Quick question for researcher, not a task, and wait for its reply: which city is the {product} launch in?" },
+    { "id": "d-quick-6", "kind": "quick", "to": "teammates.writer", "text": "Ask writer directly, no task: emoji in the {product} launch tweet, yes or no? Wait and tell me its answer." }
+  ]
+}

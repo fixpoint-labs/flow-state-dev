@@ -75,6 +75,14 @@ export const workerMessageResourceStateSchema = z.object({
    */
   closes: z.object({ event: z.string().min(1), key: z.string().min(1), outcome: z.string().min(1).max(40).optional() }).strict().optional(),
   text: z.string(),
+  // FIX-3318 D2.
+  /**
+   * The message board the message is on: a pair's (`pair:<a>:<b>`), or the
+   * board a target session carries. Written by the send from the sender and
+   * the target the server checked, never from a tool's input. Absent on a
+   * message off any board (to a task, a conversation, a filer, a service's).
+   */
+  messageBoardId: z.string().min(1).optional(),
   /** The first message's id in this exchange: a message's own id, or the exchange of the message it answers. */
   exchange: z.string().min(1),
   /** The message this one answers. */
@@ -95,18 +103,12 @@ export const workerMessageResourceStateSchema = z.object({
   status: z.enum(MESSAGE_STATUSES),
   /** Why it was refused or couldn't be delivered, or why its last send failed. */
   reason: z.string().optional(),
-  // FIX-2310.
+  // FIX-2318; FIX-3299.
   /**
-   * The sender asked for a reply: the recipient owes one answer,
-   * and it always comes, the recipient's or the framework's "no answer". From
-   * the tool's `replyRequested`, or its `wait`, which asks too. Absent on a
-   * plain message.
-   */
-  replyRequested: z.literal(true).optional(),
-  // FIX-2318.
-  /**
-   * When the sender stops waiting for the answer in its own turn (epoch ms): set only when it waits (`wait: true`). An answer given while it
-   * still waits is its tool's result; one after reaches it as a message.
+   * When the sender stops waiting for the answer in its own turn (epoch ms): set
+   * only on a message its sender waits on (`./wait-for-reply`), never from a
+   * tool's input. An answer given while it still waits is the wait's result;
+   * one after reaches it as a message.
    */
   deadlineAt: z.number().optional(),
   // FIX-2318.
@@ -125,11 +127,8 @@ export const workerMessageResourceStateSchema = z.object({
    */
   waitGate: z.object({ gateId: z.string().min(1), requestId: z.string().min(1) }).optional(),
   // FIX-2310.
-  /** The message that answered this one, once one did: set once, so a second answer is never sent. */
+  /** The answer a waiting sender took as its wait's result, once one did: set once, so a wait reads one answer. */
   answeredBy: z.string().min(1).optional(),
-  // FIX-2310.
-  /** This message is the framework's "no answer" to the one it answers: its recipient's turn ended with nothing to say, or failed. */
-  noAnswer: z.literal(true).optional(),
   // FIX-2239.
   /**
    * Why a taken message waits before it lands: its session is
@@ -154,11 +153,12 @@ export type WorkerMessageResourceState = z.infer<typeof workerMessageResourceSta
 
 // FIX-2771 D1.
 /**
- * A message still open: on its way (`unconfirmed`), or asked for a reply that
- * hasn't come (no `answeredBy`) and neither refused nor undeliverable. What the
- * message log's `open` index holds, and so what the worker messages view answers.
+ * A message still open: on its way (`unconfirmed`), or waited on for an answer
+ * that hasn't come (a `deadlineAt` and no `answeredBy`) and neither refused nor
+ * undeliverable. What the message log's `open` index holds, and so what the
+ * worker messages view answers.
  */
 export function isOpenMessage(message: WorkerMessageResourceState): boolean {
   if (message.status === "unconfirmed") return true;
-  return message.replyRequested === true && message.answeredBy === undefined && message.status !== "refused" && message.status !== "undeliverable";
+  return message.deadlineAt !== undefined && message.answeredBy === undefined && message.status !== "refused" && message.status !== "undeliverable";
 }

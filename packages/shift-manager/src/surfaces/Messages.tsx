@@ -35,9 +35,9 @@ function statusNote(row: WorkerMessageResourceState): string | null {
   return null;
 }
 
-/** Where a reply request's answer is, or `null` for a plain message or one that ended undelivered. */
+/** Where a waited message's answer is, or `null` for a plain message or one that ended undelivered. */
 function replyNote(row: WorkerMessageResourceState): string | null {
-  if (row.replyRequested !== true || row.status === "refused" || row.status === "undeliverable") return null;
+  if (row.deadlineAt === undefined || row.status === "refused" || row.status === "undeliverable") return null;
   if (row.answeredBy === undefined) return row.queuedBehind === "user" ? "reply · waiting on the user" : "reply · waiting";
   return row.waitEndedAt !== undefined ? "reply · answered late" : "reply · answered";
 }
