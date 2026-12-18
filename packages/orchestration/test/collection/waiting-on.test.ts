@@ -18,19 +18,25 @@ import {
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createStateBackedTaskCollection } from "../../src/tasks/collection/state-backed";
 import { createFakeResourceCollection, createFakeSequencerState } from "../helpers";
+import type { TaskChangeEvent } from "../../src/tasks/collection/change-event";
 
 interface Backing {
   collection: TaskCollectionRef;
   setNow: (n: number) => void;
+  /** Every task-change the backing published. */
+  events: TaskChangeEvent[];
 }
 
 async function sequencerBacking(): Promise<Backing> {
   let clock = 1000;
+  const events: TaskChangeEvent[] = [];
   return {
+    events,
     collection: createStateBackedTaskCollection({
       collectionId: "tasks",
       state: createFakeSequencerState<{ tasks: Record<string, unknown> }>({ tasks: {} }),
       now: () => clock,
+      onChange: (event) => events.push(event),
     }),
     setNow: (n) => {
       clock = n;
@@ -40,11 +46,14 @@ async function sequencerBacking(): Promise<Backing> {
 
 async function resourceBacking(): Promise<Backing> {
   let clock = 1000;
+  const events: TaskChangeEvent[] = [];
   return {
+    events,
     collection: await createResourceBackedTaskCollection({
       collectionId: "tasks",
       collection: createFakeResourceCollection(),
       now: () => clock,
+      onChange: (event) => events.push(event),
     }),
     setNow: (n) => {
       clock = n;
@@ -81,6 +90,22 @@ describe.each([
     expect(await collection.claim("w2", { leaseDurationMs: 10_000 })).toBeNull();
     expect(await collection.reclaim()).toBe(0);
     expect(collection.get("t")).toMatchObject({ status: "waiting", attempts: 1 });
+  });
+
+  // A screen redraws a task from its `task-change` items: a park or a take-up that moves the status
+  // publishes one, or the screen shows the task running for its whole wait.
+  it("a park and a take-up that move the status each publish a task-change; a write that keeps it publishes none", async () => {
+    const { collection, claim, events } = await claimed();
+    events.length = 0;
+    await collection.parkTurn!("t", "children", { claim });
+    await collection.parkTurn!("t", null, { claim, leaseUntil: 60_000 });
+    expect(events.map((event) => [event.kind, event.prevStatus, event.task.status])).toEqual([
+      ["parked", "running", "waiting"],
+      ["parked", "waiting", "running"],
+    ]);
+    // Taken up again while running: no status moved, so nothing is published.
+    await collection.parkTurn!("t", null, { claim, leaseUntil: 70_000 });
+    expect(events).toHaveLength(2);
   });
 
   it("work it filed leaves it waiting on its children hold", async () => {
