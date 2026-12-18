@@ -9,6 +9,8 @@
 - **leg a**, `flows.mts` compiled with the repo's `tsc` against the packages' public entry points (`tsconfig.compile.json`, over `tsconfig.base.json`).
 - **leg b**, for each team in the fixture: two workers on one flow (`crew.lead` delegating to `crew.mate`), and a lead on `crew` with two delegates on `hand`. On a real engine (the workforce kit over the fixture's folder, in-memory stores), the lead's conversation is sent `[file:<worker>] <goal>` once per filing.
 - **leg c**, the fixture's no-taker roster: `desk.lead` on `crew`, whose `delegates:` names only `desk.ear` on `quiet`, hired through the workforce kit.
+- **leg d** (the epic's closure, FIX-3317): the fixture's `split` roster, `split.lead` → `split.mid` → `split.left` and `split.right` on `hand`. The lead files a task for `split.mid`; its `onTaskReceived` turn, sent `[split:<a>,<b>]`, files one piece for each through `taskBoard.tasks(ctx)`.
+- **leg e** (the epic's closure): the fixture's `asks` roster, `ask.lead` on `crew`, `ask.asker` on `asker`, `ask.mate` on `hand`, on a durable host (sqlite stores, the worker inventory open so the Inbox lists a worker's asks). `asker` is a generator turn on a real model with `taskBoard.tools`, told to ask rather than answer. Three steps: the asker's conversation asks the person with no task; the lead files a task for the asker that asks the person; the asker's conversation puts a question to `ask.mate`. The person's answers (a colour, a city) are drawn per run.
 
 **Signal:** each failure is tagged `<leg>:<assertion>`.
 
@@ -18,12 +20,20 @@
 - `b:hears` · the lead's `onTaskSettled` turn heard that task's ending once, and the conversation's request store holds a completed `onTaskSettled` per filing.
 - `c:refused` · the hire throws.
 - `c:names` · the refusal names the worker, each delegate it lists, and `onTaskReceived` (what makes a delegate take tasks).
+- `d:splits` · `split.mid`'s task turn filed exactly the two pieces.
+- `d:under` · each piece's stored `parent` is the task it split.
+- `d:pieces-taken` · each piece was taken on its own hand's `onTaskReceived` and ended `done`.
+- `d:hears-pieces` · `split.mid` heard each piece end on `onTaskSettled`.
+- `d:ends-after-pieces` · the split task ended `done`, after both pieces.
+- `e:asks-user-no-task` · the Inbox gains one ask with no task; answered there, the asker's reply states the answer.
+- `e:asks-user-on-task` · the Inbox gains one ask on the asker's task; answered there, the task ends `done` with an output stating the answer.
+- `e:asks-session` · one waited question from `ask.asker` to `ask.mate` and its answer, on `pair:ask.asker:ask.mate`; the Inbox gains nothing and no task is filed.
 
 **Anti-game:** the flows import only public package entry points, never a relative path into a package's source, so leg a compiles what an app compiles. Leg b grades what each turn recorded running, matched to the task its message filed, and the engine's request store, never the board's own report. Every list the legs grade is floored with `tell.over`.
 
-**Model:** n/a (handlers; no model call)
+**Model:** n/a for legs a to d (handlers; no model call). Leg e: real, `GOAL_MODEL` or the goal's default; it needs a model key.
 
-**Run:** `pnpm tsx goals/workforce-workers/a-worker-declares-its-entry-points/run.mts`
+**Run:** `pnpm tsx goals/workforce-workers/a-worker-declares-its-entry-points/run.mts` (`GOAL_LEGS=a,b,c,d` to skip the model leg)
 
 **Controls:** `GOAL_COMMIT=origin/main` (before this change) runs leg a in that commit's own tree and install: the declaration doesn't compile there, so it must FAIL **`a:compiles`**. Legs b and c run on this checkout only, since a tree the flows don't compile in has nothing to run. Leg c's refusal is also held by `packages/workforce/test/worker-flow-entry-points.test.ts`, which fails with the registration check removed.
 

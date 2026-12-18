@@ -3,31 +3,165 @@
     {
       "name": "two workers on one flow",
       "workers": [
-        { "id": "crew.lead", "flow": "crew", "description": "Hands work out.", "delegates": ["crew.mate"] },
-        { "id": "crew.mate", "flow": "crew", "description": "Does the work." }
+        {
+          "id": "crew.lead",
+          "flow": "crew",
+          "description": "Hands work out.",
+          "delegates": [
+            "crew.mate"
+          ]
+        },
+        {
+          "id": "crew.mate",
+          "flow": "crew",
+          "description": "Does the work."
+        }
       ],
       "lead": "crew.lead",
-      "filings": [{ "for": "crew.mate", "goal": "count the chairs in room four" }]
+      "filings": [
+        {
+          "for": "crew.mate",
+          "goal": "count the chairs in room four"
+        }
+      ]
     },
     {
       "name": "a lead and two hands on a flow that only takes tasks",
       "workers": [
-        { "id": "shop.lead", "flow": "crew", "description": "Hands work out.", "delegates": ["shop.left", "shop.right"] },
-        { "id": "shop.left", "flow": "hand", "description": "Paints." },
-        { "id": "shop.right", "flow": "hand", "description": "Sands." }
+        {
+          "id": "shop.lead",
+          "flow": "crew",
+          "description": "Hands work out.",
+          "delegates": [
+            "shop.left",
+            "shop.right"
+          ]
+        },
+        {
+          "id": "shop.left",
+          "flow": "hand",
+          "description": "Paints."
+        },
+        {
+          "id": "shop.right",
+          "flow": "hand",
+          "description": "Sands."
+        }
       ],
       "lead": "shop.lead",
       "filings": [
-        { "for": "shop.left", "goal": "paint the north fence" },
-        { "for": "shop.right", "goal": "sand the oak table" }
+        {
+          "for": "shop.left",
+          "goal": "paint the north fence"
+        },
+        {
+          "for": "shop.right",
+          "goal": "sand the oak table"
+        }
       ]
     }
   ],
   "noTaker": {
     "workers": [
-      { "id": "desk.lead", "flow": "crew", "description": "Hands work out.", "delegates": ["desk.ear"] },
-      { "id": "desk.ear", "flow": "quiet", "description": "Listens." }
+      {
+        "id": "desk.lead",
+        "flow": "crew",
+        "description": "Hands work out.",
+        "delegates": [
+          "desk.ear"
+        ]
+      },
+      {
+        "id": "desk.ear",
+        "flow": "quiet",
+        "description": "Listens."
+      }
     ],
     "lead": "desk.lead"
+  },
+  "split": {
+    "workers": [
+      {
+        "id": "split.lead",
+        "flow": "crew",
+        "description": "Hands work out.",
+        "delegates": [
+          "split.mid"
+        ]
+      },
+      {
+        "id": "split.mid",
+        "flow": "crew",
+        "description": "Splits a job between two hands.",
+        "delegates": [
+          "split.left",
+          "split.right"
+        ]
+      },
+      {
+        "id": "split.left",
+        "flow": "hand",
+        "description": "Sets the chairs."
+      },
+      {
+        "id": "split.right",
+        "flow": "hand",
+        "description": "Sets the tables."
+      }
+    ],
+    "lead": "split.lead",
+    "filing": {
+      "for": "split.mid",
+      "pieces": [
+        "split.left",
+        "split.right"
+      ],
+      "goal": "ready the hall for Friday"
+    }
+  },
+  "asks": {
+    "workers": [
+      {
+        "id": "ask.lead",
+        "flow": "crew",
+        "description": "Hands work out.",
+        "delegates": [
+          "ask.asker"
+        ]
+      },
+      {
+        "id": "ask.asker",
+        "flow": "asker",
+        "description": "Asks before it acts.",
+        "delegates": [
+          "ask.mate"
+        ]
+      },
+      {
+        "id": "ask.mate",
+        "flow": "hand",
+        "description": "Knows the venue."
+      }
+    ],
+    "lead": "ask.lead",
+    "asker": "ask.asker",
+    "mate": "ask.mate",
+    "colours": [
+      "vermilion",
+      "teal",
+      "ochre",
+      "indigo",
+      "saffron"
+    ],
+    "cities": [
+      "Tallinn",
+      "Hobart",
+      "Valparaiso",
+      "Kraków",
+      "Nagoya"
+    ],
+    "noTask": "ASK-USER: Which colour should the banner be?",
+    "onTask": "ASK-USER: Which city should the offsite be in?",
+    "session": "ASK-SESSION ask.mate: Is the venue booked?"
   }
 }
