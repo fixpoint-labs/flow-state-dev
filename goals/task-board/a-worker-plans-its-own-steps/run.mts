@@ -122,7 +122,6 @@ function scriptedFlow(installation: WorkerInstallation, taskBoard: WorkerTaskBoa
       return `${worker} filed ${SCRIPT.get(key)!.length}`;
     }
   });
-  const planned = taskBoard.planned(turn);
   const resolveWorker = handler({
     name: "plans-its-steps-resolve-worker",
     inputSchema: z.unknown(),
@@ -137,11 +136,11 @@ function scriptedFlow(installation: WorkerInstallation, taskBoard: WorkerTaskBoa
     resources: { ...installation.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
-      respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (i: { message: string }) => i.message }
+      respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }
     },
-    onMessageReceived: planned,
-    onTaskSettled: planned,
-    onTaskReceived: workerTaskEntry({ name: "plans-its-steps-task", turn: planned })
+    onMessageReceived: turn,
+    onTaskSettled: turn,
+    onTaskReceived: workerTaskEntry({ name: "plans-its-steps-task", turn })
   });
 }
 
