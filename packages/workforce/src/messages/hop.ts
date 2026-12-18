@@ -98,6 +98,10 @@ export const RECEIVED_TURNLESS_STATE = "workforceReceivedTurnless";
  */
 export const RECEIVED_MESSAGE_ID_STATE = "workforceReceivedMessageId";
 
+// FIX-3318.
+/** The request-state field saying this turn posted on its own message board: its final text then stays off it. */
+export const TURN_POSTED_ON_BOARD_STATE = "workforceTurnPostedOnBoard";
+
 /** The request state the hop and the per-turn count are kept in. */
 export const messageTurnStateSchema = z.object({
   [TURN_HOP_STATE]: z.number().int().nonnegative().optional(),
@@ -107,7 +111,8 @@ export const messageTurnStateSchema = z.object({
   [RECEIVED_LANDED_STATE]: z.boolean().optional(),
   [RECEIVED_FORWARD_STATE]: z.object({ as: z.enum(["addressed", "inferred"]), url: z.string() }).optional(),
   [RECEIVED_TURNLESS_STATE]: z.boolean().optional(),
-  [RECEIVED_MESSAGE_ID_STATE]: z.string().optional()
+  [RECEIVED_MESSAGE_ID_STATE]: z.string().optional(),
+  [TURN_POSTED_ON_BOARD_STATE]: z.boolean().optional()
 });
 
 /** The forward mark of the message the running request landed, or `undefined` on any other turn. */
