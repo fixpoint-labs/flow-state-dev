@@ -1,0 +1,159 @@
+// FIX-3318.
+/**
+ * Message boards: one shared record of the messages between workers, which
+ * each member reads from its own side.
+ *
+ * A board is a small user-scoped record: its id, its members, and the ids of
+ * its latest messages (a window, the host's `messages.boardWindow`, 20 by
+ * default). The messages themselves are the message log's rows, each carrying
+ * the board's `messageBoardId` (D2): a message is stored once. A pair of
+ * workers has one board, `pair:<a>:<b>` with the two ids sorted, created on
+ * first use; a workgroup's board has N members.
+ *
+ * Each member has its own session on the board: a worker session whose
+ * readonly `messageBoardId` names it, at the derived id for that worker and
+ * board, opened by the message's dispatch. A turn there reads the window by
+ * perspective ({@link messageBoardHistory}): its own messages as `assistant`,
+ * everyone else's as `user`, named. The session keeps its tool calls and
+ * reasoning to itself, and the user's list of conversations leaves it out.
+ *
+ * Who sent a message is the server's: the sending session's
+ * read-only worker id, never a tool's input. A post from a worker that isn't
+ * a member is refused by name.
+ */
+import { defineResourceCollection } from "@flow-state-dev/core/types";
+import type { BlockContext, LLMMessage, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import { z } from "zod";
+import { collectionAt } from "../declared-collection";
+import { criteriaState, deriveWorkerSessionId } from "../workers/derive-session-id";
+import { MESSAGE_BOARD_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
+import { RECEIVED_MESSAGE_ID_STATE } from "./hop";
+import type { MessageAddress, WorkerMessageResourceState } from "./log-row";
+
+/** Where the boards live, one per board, at user scope. **Pinned**: persisted. */
+const MESSAGE_BOARDS_PATTERN = "workforce/message-boards/*";
+
+/** The accessor a flow declares the boards under. */
+export const MESSAGE_BOARDS_RESOURCE = "workforceMessageBoards";
+
+/** One board: its members and the ids of its latest messages, oldest first. Server-written. */
+const messageBoardStateSchema = z.object({
+  id: z.string().min(1),
+  members: z.array(z.string().min(1)).min(2),
+  window: z.array(z.string().min(1)).default([])
+});
+
+export type MessageBoardState = z.infer<typeof messageBoardStateSchema>;
+
+/** The boards, at `workforce/message-boards/*` in the user's scope: a board runs across whatever flows its members run on. Server-only. */
+export const messageBoardsCollection = defineResourceCollection({
+  pattern: MESSAGE_BOARDS_PATTERN,
+  scope: "user",
+  flowIsolation: false,
+  prefetchMode: "lazy",
+  stateSchema: messageBoardStateSchema
+});
+
+/** The boards, as the running block declared them. */
+export function messageBoardsOf(ctx: BlockContext): ResourceCollectionRef<MessageBoardState> {
+  return collectionAt<MessageBoardState>(
+    ctx,
+    MESSAGE_BOARDS_RESOURCE,
+    (accessor) => `The running flow doesn't declare the message boards ("${accessor}"). Spread the session factory's \`resources\` into the flow.`
+  );
+}
+
+/** The id of the board two workers share: the pair, sorted, so either side names the same one. */
+export function pairBoardId(a: string, b: string): string {
+  const [first, second] = a < b ? [a, b] : [b, a];
+  return `pair:${first}:${second}`;
+}
+
+/** The board the session whose state is `state` is on, or `undefined` for a session on none. */
+export function messageBoardOfState(state: unknown): string | undefined {
+  const value = (state as Record<string, unknown> | undefined)?.[MESSAGE_BOARD_STATE_KEY];
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** Whether the running session is a worker's session on a message board. */
+export function onMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
+  return messageBoardOfState(ctx.session.state) !== undefined;
+}
+
+/** The pair's board, created on first use with the two as its members. */
+export async function openPairBoard(ctx: BlockContext, a: string, b: string): Promise<string> {
+  const id = pairBoardId(a, b);
+  await messageBoardsOf(ctx).getOrCreate(id, { id, members: [a, b].sort(), window: [] });
+  return id;
+}
+
+/** Why `sender` can't post on board `boardId`, or `undefined` when it can: it is a member. */
+export async function boardPostRefusal(ctx: BlockContext, boardId: string, sender: string): Promise<string | undefined> {
+  const board = (await messageBoardsOf(ctx).getOptional(boardId))?.state;
+  if (board === undefined) return `no_board: no message board "${boardId}" of yours. Nothing was sent.`;
+  if (!board.members.includes(sender)) {
+    return `not_a_member: "${sender}" isn't on message board "${boardId}", so it can't post there. Nothing was sent.`;
+  }
+  return undefined;
+}
+
+/** Append `rowId` to the board's window, keeping its latest `window`. Fenced by the store's version, so two posts at once both land. */
+export async function postToBoard(ctx: BlockContext, boardId: string, rowId: string, window: number): Promise<void> {
+  const ref = await messageBoardsOf(ctx).getOptional(boardId);
+  if (ref === undefined) return;
+  await ref.updateState((board) => (board.window.includes(rowId) ? board : { ...board, window: [...board.window, rowId].slice(-window) }));
+}
+
+/**
+ * `worker`'s own session on board `boardId`: its derived id on `flow`, and the
+ * state the dispatch opens it with when it isn't there yet.
+ */
+export async function boardSessionAddress(ctx: BlockContext, worker: string, flow: string, boardId: string): Promise<MessageAddress> {
+  const identity = ctx.session.identity as { userId?: string; orgId?: string };
+  if (identity.userId === undefined || identity.orgId === undefined) {
+    throw new Error("A worker message needs a session that names its user and organization.");
+  }
+  const criteria = { worker, messageBoardId: boardId };
+  return {
+    sessionId: await deriveWorkerSessionId({ userId: identity.userId, orgId: identity.orgId, flow, criteria }),
+    flow,
+    state: criteriaState(criteria)
+  };
+}
+
+/**
+ * The board's window as `self` reads it: its own messages as `assistant`,
+ * everyone else's as `user`, named. A message that was refused or never
+ * delivered is left out, and so is `heard`, which the turn reads as its input.
+ */
+export function readBoardAs(self: string, rows: readonly WorkerMessageResourceState[], heard?: string): LLMMessage[] {
+  return rows
+    .filter((row) => row.id !== heard && row.status !== "refused" && row.status !== "undeliverable")
+    .map((row): LLMMessage => (row.from === self ? { role: "assistant", content: row.text } : { role: "user", content: `From ${row.from}: ${row.text}` }));
+}
+
+/**
+ * A turn's history in a worker's session on a message board: the board's
+ * window by perspective ({@link readBoardAs}), never the session's own items.
+ * `undefined` in any other session, where the turn reads its history as it
+ * always has.
+ *
+ * @param log The message log, as the running block declared it.
+ */
+export async function messageBoardHistory(
+  ctx: BlockContext,
+  log: ResourceCollectionRef<WorkerMessageResourceState>
+): Promise<LLMMessage[] | undefined> {
+  const boardId = messageBoardOfState(ctx.session.state);
+  const self = ctx.session.state?.[WORKER_ID_STATE_KEY];
+  if (boardId === undefined || typeof self !== "string") return undefined;
+  const board = (await messageBoardsOf(ctx).getOptional(boardId))?.state;
+  if (board === undefined) return [];
+  const rows = await Promise.all(board.window.map(async (id) => (await log.getOptional(id))?.state));
+  const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
+  return readBoardAs(
+    self,
+    rows.filter((row): row is WorkerMessageResourceState => row !== undefined),
+    typeof heard === "string" ? heard : undefined
+  );
+}

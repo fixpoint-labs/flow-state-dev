@@ -259,3 +259,13 @@ export const TASK_CHAIN_STATE_KEY = "taskChain";
  * Readonly, and set only by the hand-over.
  */
 export const TASK_FLOW_STATE_KEY = "taskFlow";
+
+// FIX-3318 D1.
+/**
+ * The session-state field that names the message board a worker session is
+ * on: the worker's own session on a board it shares with other workers, where
+ * a message between them lands and a turn reads the board's latest messages.
+ * Set only when a message's dispatch opens the session; readonly. **Pinned**:
+ * a criteria key, so the user's list of conversations leaves the session out.
+ */
+export const MESSAGE_BOARD_STATE_KEY = "messageBoardId";

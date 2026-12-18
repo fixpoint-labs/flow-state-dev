@@ -28,6 +28,7 @@ import { CONVERSATION_LEDGER_ID, conversationLedgerAt, sessionsHoldingTask } fro
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import { FILING_SESSION_STATE_KEY, TASK_ID_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { messageHearingOf } from "./received-mark";
+import { messageBoardOfState } from "./message-board";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
 /** A message's target: a worker by its id, a task by its id, or one of the user's conversations by its session id. */
@@ -37,6 +38,8 @@ export type MessageTarget = string | { readonly task: string } | { readonly sess
 export interface CheckedTarget {
   readonly sessionId: string;
   readonly worker: RosterWorker;
+  /** The message board the session is on, read off its own record: a message there goes on that board. */
+  readonly board?: string;
 }
 
 /** What a check came to: the target, or a refusal for the model. */
@@ -95,7 +98,8 @@ export async function checkTargetSession(
     }
   }
   if (sessionId === ctx.session.identity.id) return refuse("not_yourself: that is the session you're writing from.");
-  return { ok: true, target: { sessionId, worker } };
+  const board = messageBoardOfState(state);
+  return { ok: true, target: { sessionId, worker, ...(board === undefined ? {} : { board }) } };
 }
 
 /**

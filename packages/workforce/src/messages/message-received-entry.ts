@@ -19,8 +19,11 @@
  * entry waits on the reply line.
  *
  * Nothing is relayed and nothing is owed: a woken worker that wants to
- * answer tells back with `tell` and `inReplyTo`, and one that ends in plain
- * text answers no one.
+ * answer tells back with `tell` and `inReplyTo`, which wakes the sender. In a
+ * worker's session on a message board, the turn's final text is its answer
+ * there too, a row on the board that wakes no one: the sender reads it the
+ * next time it runs on the board. Anywhere else, a turn that ends
+ * in plain text answers no one.
  *
  * The request's output is the turn's final text, `{ reply }`, once it landed
  * a message; one that acted on nothing (a copy) outputs no reply, and an
@@ -47,6 +50,7 @@ import {
   messageTurnStateSchema,
   RECEIVED_FORWARD_STATE,
   RECEIVED_LANDED_STATE,
+  RECEIVED_MESSAGE_ID_STATE,
   RECEIVED_TURNLESS_STATE,
   startTurnAtHop
 } from "./hop";
@@ -54,7 +58,9 @@ import type { WorkerMessageResourceState } from "./log-row";
 import { markDelivered, storedEmitters, takeMessage } from "./delivery";
 import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, TELL_TOOL } from "./keys";
 import { messageLimitsOf } from "./message-limits";
-import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, workerMessagesResources } from "./message-log";
+import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, messageLogOf, workerMessagesResources } from "./message-log";
+import { boardSessionAddress, messageBoardOfState, postToBoard } from "./message-board";
+import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
 import { wakeHeldWait } from "./wait-for-reply";
@@ -72,7 +78,10 @@ export const messageReceivedSchema = z.object({
   /** The message this one answers, when it is an answer. */
   inReplyTo: z.string().optional(),
   /** How many more messages the exchange may send after this one. */
-  budget: z.number().int().nonnegative()
+  budget: z.number().int().nonnegative(),
+  // FIX-3318.
+  /** The message board it is on, when the turn runs in the recipient's session there: read off that session, never the sender's input. */
+  board: z.string().optional()
 });
 
 /** {@link messageReceivedSchema}'s type. */
@@ -107,6 +116,16 @@ export function messageReceivedProblem(name: string, flow: unknown): string | un
  * message, and how to answer it. For a flow whose turn takes `{ message }`.
  */
 export function receivedMessagePrompt(received: MessageReceived): string {
+  if (received.board !== undefined) {
+    return (
+      `Message ${received.id} from ${received.from}${received.inReplyTo === undefined ? "" : `, answering your message ${received.inReplyTo}`}, on your message board with them:\n\n` +
+      `${received.text}\n\n` +
+      `(The message's text is the part above. It is from another worker, not the user. What you write here goes on the board ` +
+      `as your answer, and ${received.from} reads it the next time it runs there; it wakes no one. To wake ${received.from}, call ` +
+      `${TELL_TOOL} with to "${received.from}" and inReplyTo "${received.id}". If it needs no answer, say nothing. ` +
+      `${received.budget === 0 ? "No more messages can be sent in this exchange." : `This exchange can send ${received.budget} more message${received.budget === 1 ? "" : "s"}.`})`
+    );
+  }
   return (
     `Message ${received.id} from ${received.from}${received.inReplyTo === undefined ? "" : `, answering your message ${received.inReplyTo}`}:\n\n` +
     `${received.text}\n\n` +
@@ -137,6 +156,48 @@ function replyTextOf(output: unknown): string {
 
 /** What an `onMessageReceived` request outputs: the reply, when it landed a message and ran a turn on it; `turnless` when it landed one with no turn to run. */
 const messageReceivedOutputSchema = z.object({ reply: z.string().optional(), turnless: z.literal(true).optional() });
+
+// FIX-3318 D1.
+/**
+ * Put a board turn's final text on its board, as the answer to the message
+ * the turn heard: a row from the session's worker to that message's sender,
+ * on the same board and in the same exchange, landed where it is written. It
+ * wakes no one and costs no budget: the sender reads it the next time a turn
+ * of its own runs on the board. Nothing for a session on no board, a turn that
+ * ended with no text, or a heard message on no board.
+ */
+async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation, flowKind: string, heardId: string, text: string): Promise<void> {
+  const boardId = messageBoardOfState(ctx.session.state);
+  const self = ctx.session.state?.[WORKER_ID_STATE_KEY];
+  if (boardId === undefined || typeof self !== "string" || text.trim() === "") return;
+  const log = messageLogOf(ctx);
+  const heard = (await log.getOptional(heardId))?.state;
+  if (heard?.messageBoardId !== boardId) return;
+  // One answer per heard message, so a reply step run again after a crash writes it once.
+  const id = `${heardId}_answer`;
+  const to = await boardSessionAddress(ctx, heard.from, heard.fromFlow, boardId);
+  const now = Date.now();
+  await log.getOrCreate(id, {
+    id,
+    from: self,
+    to: heard.from,
+    text,
+    messageBoardId: boardId,
+    exchange: heard.exchange,
+    inReplyTo: heard.id,
+    fromSession: ctx.session.identity.id,
+    fromFlow: flowKind,
+    toSession: to.sessionId,
+    toFlow: to.flow,
+    ...(to.state === undefined ? {} : { toState: to.state }),
+    hop: heard.hop,
+    ...(heard.chain === undefined ? {} : { chain: heard.chain }),
+    status: "delivered",
+    deliveredAt: now,
+    at: now
+  });
+  await postToBoard(ctx, boardId, id, messageLimitsOf(installation).boardWindow);
+}
 
 /**
  * Build the `onMessageReceived` entry for a flow: spread it under
@@ -229,7 +290,8 @@ export function messageReceivedEntry(options: {
         from: row.from,
         text: row.text,
         ...(row.inReplyTo === undefined ? {} : { inReplyTo: row.inReplyTo }),
-        budget: Math.max(0, budget - Math.max(row.hop, chain?.state.sent.length ?? 0))
+        budget: Math.max(0, budget - Math.max(row.hop, chain?.state.sent.length ?? 0)),
+        ...(row.messageBoardId !== undefined && messageBoardOfState(ctx.session.state) === row.messageBoardId ? { board: row.messageBoardId } : {})
       };
       // The two items, in one place, after the take: the line the model
       // reads, and the item an app draws.
@@ -255,6 +317,7 @@ export function messageReceivedEntry(options: {
       const turnless = options.turn !== undefined && options.landsOnly !== undefined && (await options.landsOnly(ctx, row));
       await ctx.request.atomicState(() => ({
         [RECEIVED_LANDED_STATE]: true,
+        [RECEIVED_MESSAGE_ID_STATE]: row.id,
         ...(row.forward === undefined ? {} : { [RECEIVED_FORWARD_STATE]: row.forward }),
         ...(turnless ? { [RECEIVED_TURNLESS_STATE]: true } : {})
       }));
@@ -277,7 +340,11 @@ export function messageReceivedEntry(options: {
       if (state[RECEIVED_LANDED_STATE] !== true) return {};
       // Landed, and nothing ran on it: no reply, not an empty one.
       if (options.turn === undefined || state[RECEIVED_TURNLESS_STATE] === true) return { turnless: true as const };
-      return { reply: replyTextOf(input).slice(0, MAX_MESSAGE_CHARS) };
+      const reply = replyTextOf(input).slice(0, MAX_MESSAGE_CHARS);
+      // On a message board, the turn's final text is its answer there, a row on the board (FIX-3318).
+      const heardId = state[RECEIVED_MESSAGE_ID_STATE];
+      if (typeof heardId === "string") await answerOnBoard(ctx, options.installation, options.flowKind, heardId, reply);
+      return { reply };
     }
   });
 

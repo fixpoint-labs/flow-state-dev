@@ -5,7 +5,9 @@
  * question: no task, no delegate, no result and no reply owed.
  *
  * Its input is strict (`to`, `text`, `inReplyTo`), so a tell can't name a
- * sender or a hop count, and a session only as a target the server checks.
+ * hop count, and a session only as a target the server checks. A key naming
+ * its sender (`from`, `sender`, `fromSession`) is refused by name.
+ * A tell to a worker by id goes on the pair's message board.
  * The reply request and the wait a message once took are refused by name,
  * pointing at a task for work. A teammate that wants to answer tells back,
  * which wakes this worker. Its description lists who the worker can tell,
@@ -33,6 +35,14 @@ const MAX_DESCRIPTION = 160;
 // FIX-3299.
 /** The options a tell once took, refused by name: a tell wants no reply, and nothing waits on it. */
 const RETIRED_TELL_OPTIONS = ["replyRequested", "wait", "deadline"] as const; // retired-name-refusal
+
+// FIX-3318.
+/**
+ * The keys that would name a message's sender, refused by name: the server
+ * says who sent it, from the session's own worker. Refused rather
+ * than dropped, so a model signing as someone else is told, and nothing is sent.
+ */
+const SENDER_KEYS = ["from", "sender", "fromSession"] as const;
 
 const tellFields = {
   to: z
@@ -62,7 +72,8 @@ export const tellInputSchema = z
   .object(tellFields)
   .passthrough()
   .superRefine((input, ctx) => {
-    const unknown = Object.keys(input).filter((key) => !(key in tellFields) && !(RETIRED_TELL_OPTIONS as readonly string[]).includes(key));
+    const named = [...RETIRED_TELL_OPTIONS, ...SENDER_KEYS] as readonly string[];
+    const unknown = Object.keys(input).filter((key) => !(key in tellFields) && !named.includes(key));
     if (unknown.length > 0) ctx.addIssue({ code: z.ZodIssueCode.unrecognized_keys, keys: unknown });
   });
 
@@ -77,11 +88,21 @@ function retiredOptionRefusal(input: Record<string, unknown>): string | undefine
   );
 }
 
+/** Why a tell naming its own sender is refused, or `undefined` when it names none. */
+function senderKeyRefusal(input: Record<string, unknown>): string | undefined {
+  const named = SENDER_KEYS.filter((key) => input[key] !== undefined);
+  if (named.length === 0) return undefined;
+  return (
+    `sender_is_the_server: ${TELL_TOOL} takes no ${named.join(" or ")}. The server says who sent a message: you, ` +
+    "from this session. Nothing was sent."
+  );
+}
+
 const tellOutputSchema = z.union([z.object({ sent: z.string() }), z.object({ ok: z.literal(false), error: z.string() })]);
 
 const BASE_DESCRIPTION =
-  "Tell another worker on your team something it should know: news, an FYI, a heads-up, a change of plan. It lands in " +
-  "that worker's conversation and wakes it. A tell wants no reply, and nothing waits on it: if the worker has something " +
+  "Tell another worker on your team something it should know: news, an FYI, a heads-up, a change of plan. It goes on " +
+  "the message board you share with that worker, where both of you read what each said, and wakes it. A tell wants no reply, and nothing waits on it: if the worker has something " +
   "to say back, it tells you, which wakes you. A tell never carries work. Anything a teammate can do (find a fact, look " +
   "something up, draft or tighten copy) is a task for them: file it with createTask, and its result comes back to you " +
   "when the task ends. Ask the user only what no teammate or tool can answer. To answer a message you were told, pass its " +
@@ -138,6 +159,8 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
         writeSentLine(ctx, { ...message, refused: error, ...(paused === undefined ? {} : { paused }) });
         return { ok: false as const, error };
       };
+      const forged = senderKeyRefusal(input);
+      if (forged !== undefined) return refuse(forged);
       const retired = retiredOptionRefusal(input);
       if (retired !== undefined) return refuse(retired);
       const refused = refuses?.(ctx);

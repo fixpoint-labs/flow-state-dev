@@ -75,6 +75,14 @@ export const workerMessageResourceStateSchema = z.object({
    */
   closes: z.object({ event: z.string().min(1), key: z.string().min(1), outcome: z.string().min(1).max(40).optional() }).strict().optional(),
   text: z.string(),
+  // FIX-3318 D2.
+  /**
+   * The message board the message is on: a pair's (`pair:<a>:<b>`), or the
+   * board a target session carries. Written by the send from the sender and
+   * the target the server checked, never from a tool's input. Absent on a
+   * message off any board (to a task, a conversation, a filer, a service's).
+   */
+  messageBoardId: z.string().min(1).optional(),
   /** The first message's id in this exchange: a message's own id, or the exchange of the message it answers. */
   exchange: z.string().min(1),
   /** The message this one answers. */

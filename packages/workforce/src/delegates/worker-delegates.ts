@@ -26,6 +26,7 @@
 import { defineMixin, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { DELEGATES_STATE } from "./delegate-keys";
+import { onMessageBoard } from "../messages/message-board";
 import { z } from "zod";
 import { filingSessionIdOf } from "../conversation-board/filing-session";
 import { turnConfigOf, verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
@@ -423,8 +424,11 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
     name: "delegateTools",
     presets: {
       tools: {
+        // A turn on a message board neither reads nor changes delegates (FIX-3318).
         controlTools: async (ctx) =>
-          turnEditsOwn(ctx)
+          onMessageBoard(ctx)
+            ? []
+            : turnEditsOwn(ctx)
             ? [listDelegatesTool, addDelegateTool, removeDelegateTool, setFallbackTool]
             : [listDelegatesTool]
       },

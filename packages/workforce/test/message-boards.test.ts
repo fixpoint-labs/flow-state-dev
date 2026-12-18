@@ -1,0 +1,290 @@
+/**
+ * Message boards (FIX-3318): two workers that tell each other things share
+ * one board, `pair:<a>:<b>`. Each message is a row in the user's message log
+ * carrying the board's id, and the board keeps its members and a window of
+ * its latest rows. Each member hears on the board in a session of its own,
+ * whose turn reads the window from its own side (its messages as
+ * `assistant`, the other's as `user`, named), files nothing, asks no one and
+ * keeps its flow's `tell`. Neither worker's long session gains the exchange,
+ * and the server, never a tool's input, says who sent a message.
+ *
+ * Read from the store and from what each model was handed, never from a
+ * tool's return alone.
+ */
+import { describe, expect, it } from "vitest";
+import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
+import type { WorkerManifest } from "../src";
+import { boardWorkers, bootBoardHost, type BoardHost } from "./conversation-board-harness";
+import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
+import { pairBoardId, readBoardAs } from "../src/messages/message-board";
+import type { WorkerMessageResourceState } from "../src/messages/log-row";
+import { deriveWorkerSessionId } from "../src/workers/derive-session-id";
+
+const ORG = "acme";
+
+/** A scripted model input as text, with its escapes dropped. */
+const textOf = (input: unknown) => JSON.stringify(input).replaceAll("\\", "");
+
+/** The first call whose input mentions `marker` calls `tell` with `args` once; later calls that mention it say `after`. */
+function tellOnce(marker: string, args: Record<string, unknown>, after = ""): MockGeneratorScriptEntry[] {
+  let called = false;
+  return [
+    { when: (input: unknown) => called && textOf(input).includes(marker), then: { text: after } },
+    {
+      when: (input: unknown) => {
+        if (called || !textOf(input).includes(marker)) return false;
+        called = true;
+        return true;
+      },
+      then: { toolCalls: [{ toolCallId: `call-${marker}`, toolName: "tell", args }] }
+    }
+  ];
+}
+
+const fallback: MockGeneratorScriptEntry = { when: () => true, then: { text: "" } };
+
+/** The board workers and two agent workers; helper-a has a delegate, so its long session files. */
+function workers(): WorkerManifest[] {
+  const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "You help.", skills: [] });
+  return [...boardWorkers(), worker("helper-a", { description: "Knows colours.", delegates: ["helper-b"] }), worker("helper-b", { description: "Knows numbers." })];
+}
+
+/** Every message row in alice's log, oldest first. */
+async function logRows(h: BoardHost): Promise<WorkerMessageResourceState[]> {
+  const runtime = await h.state.getRuntime();
+  const entries = await runtime.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, WORKER_MESSAGES_PATTERN.replace("*", ""));
+  return Object.values(entries)
+    .map((value) => value.state as WorkerMessageResourceState)
+    .sort((a, b) => a.at - b.at);
+}
+
+/** The board record `id` in alice's scope. */
+async function boardRecord(h: BoardHost, id: string): Promise<{ id: string; members: string[]; window: string[] } | undefined> {
+  const runtime = await h.state.getRuntime();
+  const entries = await runtime.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, "workforce/message-boards/");
+  return Object.values(entries).map((value) => value.state as { id: string; members: string[]; window: string[] }).find((board) => board.id === id);
+}
+
+/** The received-message items a session holds. */
+async function receivedIn(h: BoardHost, sessionId: string): Promise<unknown[]> {
+  return (await h.requestsOf(sessionId))
+    .flatMap((request) => (request as unknown as { items?: any[] }).items ?? [])
+    .filter((item) => item.type === "data" && item.dataType === "workforce:received");
+}
+
+/** `worker`'s own session on the board it shares with `other`. */
+const onBoard = (h: BoardHost, worker: string, other: string) => h.client("alice").findWorkerSession({ worker, messageBoardId: pairBoardId(worker, other) });
+
+describe("a pair's message board", () => {
+  it("holds both directions as rows under each sender, read from each side, and neither long session gains the exchange", async () => {
+    const agentAnswer = mockGenerator({
+      script: [
+        ...tellOnce("Tell helper-a the date", { to: "helper-a", text: "The launch moved to the 9th." }),
+        ...tellOnce("Tell otto the vendor", { to: "otto", text: "The vendor is Acme Boxes." }),
+        // helper-a's turn on the board, woken by otto's message, states it.
+        { when: (input) => textOf(input).includes("The launch moved to the 9th.") && !textOf(input).includes("Acme Boxes"), then: { text: "Noted: the 9th." } },
+        // otto's turn on the board, woken by helper-a's, reads its own earlier message there and states both.
+        { when: (input) => textOf(input).includes("Message msg_") && textOf(input).includes("Acme Boxes"), then: { text: "The 9th, and Acme Boxes." } },
+        fallback
+      ]
+    });
+    const h = bootBoardHost({ standard: workers(), agentAnswer });
+    try {
+      const alice = h.client("alice");
+      const ottoLong = await alice.ensureWorkerSession({ worker: "otto" });
+      const helperLong = await alice.ensureWorkerSession({ worker: "helper-a" });
+      await h.post("alice", ottoLong.id, "respond", { message: "Tell helper-a the date" }, "agent");
+      await h.settled();
+      await h.post("alice", helperLong.id, "respond", { message: "Tell otto the vendor" }, "agent");
+      await h.settled();
+
+      const board = pairBoardId("otto", "helper-a");
+      expect(board).toBe("pair:helper-a:otto");
+      const rows = await logRows(h);
+      expect(rows.map((row) => [row.from, row.text, row.messageBoardId])).toEqual([
+        ["otto", "The launch moved to the 9th.", board],
+        ["helper-a", "Noted: the 9th.", board],
+        ["helper-a", "The vendor is Acme Boxes.", board],
+        ["otto", "The 9th, and Acme Boxes.", board]
+      ]);
+      // The board keeps its members and the window, not the messages.
+      expect(await boardRecord(h, board)).toEqual({ id: board, members: ["helper-a", "otto"], window: rows.map((row) => row.id) });
+
+      // Each message landed in the recipient's own session on the board, never a long session.
+      const ottoOn = (await onBoard(h, "otto", "helper-a"))!;
+      const helperOn = (await onBoard(h, "helper-a", "otto"))!;
+      expect(rows[0]!.toSession).toBe(helperOn.id);
+      expect(rows[2]!.toSession).toBe(ottoOn.id);
+      expect(await receivedIn(h, ottoLong.id)).toEqual([]);
+      expect(await receivedIn(h, helperLong.id)).toEqual([]);
+      expect((await h.requestsOf(ottoLong.id)).map((request) => request.actionName)).toEqual(["respond"]);
+      expect((await h.requestsOf(helperLong.id)).map((request) => request.actionName)).toEqual(["respond"]);
+
+      // otto's turn there read the board from its side: its own message as assistant, helper-a's as user, named;
+      // the message it was woken by is its input, not a second copy in its history.
+      const ottoTurn = agentAnswer.calls.find((call) => textOf(call.input).includes("Message msg_") && textOf(call.input).includes("Acme Boxes"))!;
+      const history = (ottoTurn.input as Array<{ role: string; content: unknown }>).filter((m) => m.role !== "system");
+      expect(history.slice(0, 2)).toEqual([
+        { role: "assistant", content: "The launch moved to the 9th." },
+        { role: "user", content: "From helper-a: Noted: the 9th." }
+      ]);
+      expect(history.filter((m) => JSON.stringify(m.content).includes("Acme Boxes"))).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("gives a turn on the board tell and nothing that files, delegates or asks", async () => {
+    const offered: Array<{ session: string | undefined; names: string[] }> = [];
+    let session: string | undefined;
+    const h = bootBoardHost({
+      standard: workers(),
+      agentAnswer: mockGenerator({ script: [...tellOnce("Tell helper-a hello", { to: "helper-a", text: "Hello." }), fallback] }),
+      observeTools: (block, names) => {
+        if (block === "agent-answer") offered.push({ session, names });
+      }
+    });
+    try {
+      const alice = h.client("alice");
+      const helperLong = await alice.ensureWorkerSession({ worker: "helper-a" });
+      session = "helper-a long";
+      await h.post("alice", helperLong.id, "respond", { message: "Hi" }, "agent");
+      await h.settled();
+      const ottoLong = await alice.ensureWorkerSession({ worker: "otto" });
+      session = "board";
+      await h.post("alice", ottoLong.id, "respond", { message: "Tell helper-a hello" }, "agent");
+      await h.settled();
+
+      const long = offered.find((o) => o.session === "helper-a long")!.names;
+      expect(long, "helper-a's long session files for its delegate").toEqual(expect.arrayContaining(["createTask", "listDelegates", "tell"]));
+      // The last turn the model ran was helper-a's, on the board.
+      const onTheBoard = offered.at(-1)!.names;
+      expect(onTheBoard).toContain("tell");
+      expect(onTheBoard).not.toContain("createTask");
+      expect(onTheBoard).not.toContain("listDelegates");
+      expect(onTheBoard).not.toContain("suspendForUser");
+      expect(onTheBoard).not.toContain("holdTaskForUser");
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("keeps only the latest messages the host's window allows, while the log keeps every row", async () => {
+    const h = bootBoardHost({
+      standard: workers(),
+      hire: { messages: { boardWindow: 2 } },
+      agentAnswer: mockGenerator({
+        script: [
+          // Latest first: each turn's history holds the lines before it.
+          ...tellOnce("third", { to: "helper-a", text: "Three." }),
+          ...tellOnce("second", { to: "helper-a", text: "Two." }),
+          ...tellOnce("first", { to: "helper-a", text: "One." }),
+          fallback
+        ]
+      })
+    });
+    try {
+      const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
+      for (const line of ["first", "second", "third"]) {
+        await h.post("alice", otto.id, "respond", { message: line }, "agent");
+        await h.settled();
+      }
+      const rows = await logRows(h);
+      expect(rows.map((row) => row.text)).toEqual(["One.", "Two.", "Three."]);
+      expect((await boardRecord(h, "pair:helper-a:otto"))!.window).toEqual([rows[1]!.id, rows[2]!.id]);
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe("who sent a message", () => {
+  it.each([["from"], ["sender"], ["fromSession"]])("is the server's: a tell naming %s is refused by name, and nothing is written", async (key) => {
+    const h = bootBoardHost({
+      standard: workers(),
+      agentAnswer: mockGenerator({ script: [...tellOnce("Sign it", { to: "helper-a", text: "Signed as helper-b.", [key]: "helper-b" }), fallback] })
+    });
+    try {
+      const otto = await h.client("alice").ensureWorkerSession({ worker: "otto" });
+      await h.post("alice", otto.id, "respond", { message: "Sign it" }, "agent");
+      await h.settled();
+      expect(await logRows(h)).toEqual([]);
+      expect(await boardRecord(h, "pair:helper-a:helper-b")).toBeUndefined();
+      const outputs = (await h.requestsOf(otto.id))
+        .flatMap((request) => (request as unknown as { items?: any[] }).items ?? [])
+        .filter((item) => item.type === "tool_output")
+        .map((item) => JSON.stringify(item.output ?? item.error));
+      expect(outputs.some((output) => output.includes("sender_is_the_server") && output.includes(key))).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("can't be a worker off the board: a message into a member's session there from a third worker is refused by name", async () => {
+    const target = { session: "" };
+    const h = bootBoardHost({
+      standard: workers(),
+      agentAnswer: mockGenerator({
+        script: [...tellOnce("Tell helper-a hello", { to: "helper-a", text: "Hello." }), ...tellOnce("Post on their board", { to: target, text: "I'm otto." }), fallback]
+      })
+    });
+    try {
+      const alice = h.client("alice");
+      const otto = await alice.ensureWorkerSession({ worker: "otto" });
+      await h.post("alice", otto.id, "respond", { message: "Tell helper-a hello" }, "agent");
+      await h.settled();
+      target.session = (await onBoard(h, "helper-a", "otto"))!.id;
+      const before = await logRows(h);
+
+      const helperB = await alice.ensureWorkerSession({ worker: "helper-b" });
+      await h.post("alice", helperB.id, "respond", { message: "Post on their board" }, "agent");
+      await h.settled();
+      expect(await logRows(h)).toEqual(before);
+      const outputs = (await h.requestsOf(helperB.id))
+        .flatMap((request) => (request as unknown as { items?: any[] }).items ?? [])
+        .filter((item) => item.type === "tool_output")
+        .map((item) => JSON.stringify(item.output ?? item.error));
+      expect(outputs.some((output) => output.includes("not_a_member"))).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("opens a session on a board only through a message: a create naming a board is refused", async () => {
+    const h = bootBoardHost({ standard: workers() });
+    try {
+      const criteria = { worker: "otto", messageBoardId: "pair:helper-a:otto" };
+      const sessionId = await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "agent", criteria });
+      const verdict = await h.installation.createCheck({
+        principal: { userId: "alice", orgId: ORG },
+        sessionId,
+        flow: { kind: "agent", id: "agent" },
+        state: { workerId: "otto", messageBoardId: "pair:helper-a:otto" },
+        via: "http",
+        readCollectionResource: async () => undefined
+      } as never);
+      expect(verdict).toMatchObject({ ok: false, status: 400 });
+      expect((verdict as { message: string }).message).toMatch(/messageBoardId/);
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe("reading a board from one side", () => {
+  const row = (id: string, from: string, text: string, status: WorkerMessageResourceState["status"] = "delivered") =>
+    ({ id, from, text, status }) as WorkerMessageResourceState;
+
+  it("reads its own messages as assistant and everyone else's as user, named, leaving out the heard one and any that never landed", () => {
+    const rows = [row("m1", "otto", "Hi."), row("m2", "helper-a", "Hello."), row("m3", "helper-b", "Refused.", "refused"), row("m4", "helper-a", "Now.")];
+    expect(readBoardAs("otto", rows, "m4")).toEqual([
+      { role: "assistant", content: "Hi." },
+      { role: "user", content: "From helper-a: Hello." }
+    ]);
+    expect(readBoardAs("helper-a", rows)).toEqual([
+      { role: "user", content: "From otto: Hi." },
+      { role: "assistant", content: "Hello." },
+      { role: "assistant", content: "Now." }
+    ]);
+  });
+});

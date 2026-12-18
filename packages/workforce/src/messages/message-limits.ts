@@ -16,12 +16,18 @@ const DEFAULT_LOOP_CHECK_MODEL = "intent/utility";
 /** One turn sends at most this many messages, when the app sets none. */
 export const DEFAULT_MESSAGES_PER_TURN = 3;
 
+// FIX-3318 D2.
+/** How many of a message board's latest messages a turn on it reads, when the app sets none. */
+export const DEFAULT_MESSAGE_BOARD_WINDOW = 20;
+
 /** What `hireWorkforce`'s `messages` takes. */
 export interface MessageLimits {
   /** The most worker messages in a chain with no user's turn between them. Omitted, 60. */
   readonly budget?: number;
   /** The most messages one turn sends. Omitted, 3. */
   readonly perTurn?: number;
+  /** How many of a message board's latest messages a turn on it reads. Omitted, 20. */
+  readonly boardWindow?: number;
   /** The loop check, run on a send each time a chain fills a window of 6 (`./loop-check`). */
   readonly check?: {
     /** The model it runs on. Omitted, `intent/utility`. */
@@ -33,6 +39,7 @@ export interface MessageLimits {
 export interface ResolvedMessageLimits {
   readonly budget: number;
   readonly perTurn: number;
+  readonly boardWindow: number;
   readonly check: { readonly model: string };
 }
 
@@ -44,7 +51,7 @@ const limits = new WeakMap<object, ResolvedMessageLimits>();
  * @throws When a limit isn't a whole number of at least one.
  */
 export function setMessageLimits(installation: object, given: MessageLimits): void {
-  for (const key of ["budget", "perTurn"] as const) {
+  for (const key of ["budget", "perTurn", "boardWindow"] as const) {
     const value = given[key];
     if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
       throw new Error(`hireWorkforce: messages.${key} must be a whole number of at least 1; got ${String(value)}.`);
@@ -57,6 +64,7 @@ export function setMessageLimits(installation: object, given: MessageLimits): vo
   limits.set(installation, {
     budget: given.budget ?? DEFAULT_MESSAGE_BUDGET,
     perTurn: given.perTurn ?? DEFAULT_MESSAGES_PER_TURN,
+    boardWindow: given.boardWindow ?? DEFAULT_MESSAGE_BOARD_WINDOW,
     check: { model: model ?? DEFAULT_LOOP_CHECK_MODEL }
   });
 }
@@ -67,6 +75,7 @@ export function messageLimitsOf(installation: object): ResolvedMessageLimits {
     limits.get(installation) ?? {
       budget: DEFAULT_MESSAGE_BUDGET,
       perTurn: DEFAULT_MESSAGES_PER_TURN,
+      boardWindow: DEFAULT_MESSAGE_BOARD_WINDOW,
       check: { model: DEFAULT_LOOP_CHECK_MODEL }
     }
   );
