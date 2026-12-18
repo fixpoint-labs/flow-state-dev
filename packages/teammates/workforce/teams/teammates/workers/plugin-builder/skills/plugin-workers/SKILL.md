@@ -24,8 +24,6 @@ description: Says the time when asked, in the user's time zone.
 icon: dot
 color: iris
 tools: [sayTime]
-mixins:
-  timeTeller: [brief]
 ---
 
 You say the time. Call sayTime and answer with what it returns, in one line.
@@ -39,7 +37,8 @@ You say the time. Call sayTime and answer with what it returns, in one line.
 - `tools:` is a list, in brackets even for one, of exactly the tools it may call: this plugin's
   tools by their `handler` name, or Teammates' own. A name no plugin provides fails the start.
 - `mixins:` picks a mixin by name and the presets it wants: `[tools]` for its tools, a context
-  preset (such as `[brief]`) for text added to every turn. Tools named in `tools:` need no mixin
+  preset (such as `[brief]`) for text added to every turn. Pick only presets the mixin declares
+  in its `defineMixin` (`plugin-kit`): any other fails the start. Tools named in `tools:` need no mixin
   line.
 
 ## The instructions
