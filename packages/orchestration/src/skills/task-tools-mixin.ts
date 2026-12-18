@@ -21,7 +21,7 @@ import { defineMixin, FlowError, handler, SuspensionTimeoutError, type DefinedMi
 import type { ActionConfig, BlockContext, BlockDefinition, ViewRunContext } from "@flow-state-dev/core/types";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { discardAttachmentsForUser, keepAttachmentsForUser, runningSessionOf } from "@flow-state-dev/core/internal";
+import { discardAttachmentsForUser, keepAttachmentsForUser, requestHostOf, runningSessionOf } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import {
   ticketForClaim,
@@ -737,6 +737,16 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
 }
 
 /**
+ * Whether this host can stop a turn for the user. `ctx.suspend` is installed on every host and
+ * refuses when called where there is no durable execution, so it says nothing; the request host's
+ * `resumeWait` is present only with durable execution, and is the verb a board ends a stopped
+ * task turn with.
+ */
+function canStopTurn(ctx: BlockContext): boolean {
+  return ctx.suspend !== undefined && requestHostOf(ctx)?.resumeWait !== undefined;
+}
+
+/**
  * The worker's `askUser({ questions, deadline? })` tool, and when it is `offered`: a task turn
  * holding a running row, or a host that can stop a request for the user. How the turn waits is
  * the host's, never the model's:
@@ -789,7 +799,7 @@ export function createUserQuestionTool(options: TaskTurnToolOptions) {
       const questions = input.questions;
       const first = questions[0]!;
       const held = await claimedRowOf(options.resolve, ctx);
-      const canStop = ctx.suspend !== undefined;
+      const canStop = canStopTurn(ctx);
       if (held === undefined && first.kind === "approval" && first.onReject !== undefined) {
         return {
           ok: false as const,
@@ -846,7 +856,7 @@ export function createUserQuestionTool(options: TaskTurnToolOptions) {
     tool,
     /** Whether the running turn is offered the tool: a task turn holding a running row, or a host that can stop a request. */
     offered: async (ctx: BlockContext): Promise<boolean> => {
-      if (ctx.suspend !== undefined) return true;
+      if (canStopTurn(ctx)) return true;
       const held = await claimedRowOf(options.resolve, ctx);
       return held !== undefined && held.row?.status === "in_progress";
     },

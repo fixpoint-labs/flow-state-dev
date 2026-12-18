@@ -62,8 +62,10 @@ async function harness(
     workWriteFails?: () => string | undefined;
     /** What the background step of a later request throws, if anything (FIX-2088). */
     laterWriteFails?: () => string | undefined;
-    /** Give requests the host's waits, as a durable host's do: a later request reads its own request's status through them (FIX-2898). */
+    /** Give requests the host's waits and `resumeWait`, as a durable host's do: a later request reads its own request's status through them (FIX-2898), and askUser stops a turn only where `resumeWait` is (FIX-3300). */
     hostWaits?: boolean;
+    /** Run with no durability provider, as a host with `durable: false` or in-memory stores does: `ctx.suspend` is there but refuses. */
+    notDurable?: boolean;
   } = {}
 ) {
   const store = createFakeResourceCollection();
@@ -255,7 +257,7 @@ async function harness(
     leases: stores.leases,
   });
   const runtimeConfig = {
-    durabilityProvider: provider,
+    ...(options.notDurable === true ? {} : { durabilityProvider: provider }),
     ...(options.hostWaits === true
       ? {
           requestHost: {
@@ -955,7 +957,7 @@ describe("a task turn's model asks the user once per turn, with askUser (FIX-213
   const review = { questions: [{ kind: "review" as const, prompt: "Does this draft read right?", data: { draft: "v1" } }] };
 
   it("questions hold the task: the turn ends unsettled, and the answers owe one more turn on the same attempt", async () => {
-    const h = await harness();
+    const h = await harness({ hostWaits: true });
     const said: unknown[] = [];
     h.setBehaviour(async (ctx, ledger) => {
       said.push(await runForTest(askUser(ledger), { questions: [{ kind: "question", prompt: "Which region?" }, { kind: "question", prompt: "Which tier?" }] }, ctx));
@@ -985,7 +987,7 @@ describe("a task turn's model asks the user once per turn, with askUser (FIX-213
   });
 
   it("two calls in one step: the question, first, holds; the review is refused as a second wait, and the row has one source of holds", async () => {
-    const h = await harness();
+    const h = await harness({ hostWaits: true });
     const said: unknown[] = [];
     h.setBehaviour(async (ctx, ledger) => {
       const tool = askUser(ledger);
@@ -1003,7 +1005,7 @@ describe("a task turn's model asks the user once per turn, with askUser (FIX-213
   });
 
   it("two calls in one step: the review, first, stops the run; the question is refused, and no question is kept", async () => {
-    const h = await harness();
+    const h = await harness({ hostWaits: true });
     const said: unknown[] = [];
     h.setBehaviour(async (ctx, ledger) => {
       const tool = askUser(ledger);
@@ -1025,7 +1027,7 @@ describe("a task turn's model asks the user once per turn, with askUser (FIX-213
   });
 
   it("an approval stops the turn in place on a durable host, mirrored as the row's hold; a No cancels the task by default", async () => {
-    const h = await harness();
+    const h = await harness({ hostWaits: true });
     h.setBehaviour(async (ctx, ledger) => runForTest(askUser(ledger), { questions: [{ kind: "approval", prompt: "Drop the old rows?" }] }, ctx));
     const first = await h.run();
     expect(openHolds((await h.row())!).map((hold) => [hold.source.kind, hold.ask.kind])).toEqual([["suspension", "approval"]]);
@@ -1033,13 +1035,13 @@ describe("a task turn's model asks the user once per turn, with askUser (FIX-213
     expect(await h.row()).toMatchObject({ status: "cancelled", attempts: 1, error: expect.stringContaining('No to "Drop the old rows?"') });
   });
 
-  // FIX-3300 D2: a host that can't hold a stop holds the task on the approval instead.
-  it("on a host that can't stop, an approval is the task's own hold, its No set to cancel: the turn ends with the task held on it (the No's cancel is updateTask's, in questions-tools)", async () => {
-    const h = await harness();
+  // FIX-3300 D2: a host that can't hold a stop holds the task on the approval instead. A real
+  // non-durable host still installs `ctx.suspend` (it refuses when called), so this runs one.
+  it("on a host with no durable execution, an approval is the task's own hold, its No set to cancel: the turn ends with the task held on it (the No's cancel is updateTask's, in questions-tools)", async () => {
+    const h = await harness({ notDurable: true });
     const said: unknown[] = [];
     h.setBehaviour(async (ctx, ledger) => {
-      const cannotStop = Object.assign(Object.create(Object.getPrototypeOf(ctx)), ctx, { suspend: undefined });
-      said.push(await runForTest(askUser(ledger), { questions: [{ kind: "approval", prompt: "Drop the old rows?" }] }, cannotStop));
+      said.push(await runForTest(askUser(ledger), { questions: [{ kind: "approval", prompt: "Drop the old rows?" }] }, ctx));
       return "waiting on the yes";
     });
     await h.run();
@@ -1049,8 +1051,20 @@ describe("a task turn's model asks the user once per turn, with askUser (FIX-213
     expect(openHolds(held).map((hold) => hold.ask)).toEqual([{ kind: "approval", prompt: "Drop the old rows?", onReject: "cancel" }]);
   });
 
+  it("on a host with no durable execution, a review is refused by name and the task holds nothing", async () => {
+    const h = await harness({ notDurable: true });
+    const said: unknown[] = [];
+    h.setBehaviour(async (ctx, ledger) => {
+      said.push(await runForTest(askUser(ledger), review, ctx));
+      return "no review";
+    });
+    await h.run();
+    expect(said).toEqual([{ ok: false, error: expect.stringMatching(/^review_needs_a_stop:/) }]);
+    expect(openHolds((await h.row())!)).toEqual([]);
+  });
+
   it('an approval with onReject: "continue" goes on after a No: the turn reads the No and the task completes', async () => {
-    const h = await harness();
+    const h = await harness({ hostWaits: true });
     h.setBehaviour(async (ctx, ledger) => runForTest(askUser(ledger), { questions: [{ kind: "approval", prompt: "Drop the old rows?", onReject: "continue" }] }, ctx));
     const first = await h.run();
     await h.resume(first.requestId!, undefined, "reject");

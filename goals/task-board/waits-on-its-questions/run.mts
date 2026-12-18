@@ -698,7 +698,7 @@ async function legE(run: Run): Promise<void> {
   const t10 = await file(run, word("t10 Run the migration"), { askUser: [{ kind: "approval", prompt: "Run it against production?" }] });
   const t10Item = await itemOf(run, t10);
   if (t10Item?.holds[0]?.ask.kind !== "approval" || proofsOf(t10, "turn").length !== 0) run.failures.push(`e:t10-confirm — wanted one confirm item, unstarted; it shows ${show(t10Item?.holds)}`);
-  const yes = t10Item === undefined ? "no item" : await answer(run, t10, t10Item.holds[0]!.id, { done: true });
+  const yes = t10Item === undefined ? "no item" : await answer(run, t10, t10Item.holds[0]!.id, { approved: true });
   if (t10Item !== undefined) run.closed.push(t10Item.holds[0]!.id);
   await run.h.until(async () => (await run.h.byId(t10))?.status === "completed", 15_000);
   if (yes !== "ok" || proofsOf(t10, "turn").length !== 1 || !(proofsOf(t10, "turn")[0]?.message ?? "").includes("Yes, go ahead.")) {
@@ -707,7 +707,7 @@ async function legE(run: Run): Promise<void> {
   // t12: a confirm's No, the default (owner, 2026-10-25): the task is cancelled, never started, its item gone.
   const t12 = await file(run, word("t12 Drop the old table"), { askUser: [{ kind: "approval", prompt: "Drop it now?" }] });
   const t12Item = await itemOf(run, t12);
-  const no = t12Item === undefined ? "no item" : await answer(run, t12, t12Item.holds[0]!.id, { done: false, note: "keep it a week" });
+  const no = t12Item === undefined ? "no item" : await answer(run, t12, t12Item.holds[0]!.id, { approved: false, note: "keep it a week" });
   if (t12Item !== undefined) run.closed.push(t12Item.holds[0]!.id);
   await touch(run);
   const t12Read = await getTask(run, t12);
