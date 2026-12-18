@@ -2216,20 +2216,27 @@ export async function createExecutionContext<
       const rawPrefix = getPatternPrefix(config.pattern);
       const found = await Promise.all(
         [...cells].map(async (scopeId) => {
-          const keys = await findIndexedKeys(
-            {
-              store: stores.resourceState,
-              indexes,
-              scopeType: storageScopeOf(scope, scopeId),
-              scopeId,
-              collection: config.pattern,
-              keyPrefix: rawPrefix === "" ? "" : `${rawPrefix}/`
-            },
-            index,
-            value,
-            page
-          );
-          return keys.filter((key) => resolveResourceStorageScopeId(scope, key) === scopeId);
+          const target = {
+            store: stores.resourceState,
+            indexes,
+            scopeType: storageScopeOf(scope, scopeId),
+            scopeId,
+            collection: config.pattern,
+            keyPrefix: rawPrefix === "" ? "" : `${rawPrefix}/`
+          };
+          const owned = (keys: string[]) => keys.filter((key) => resolveResourceStorageScopeId(scope, key) === scopeId);
+          if (page === undefined) return owned(await findIndexedKeys(target, index, value));
+          // A cell's page can hold keys another cell owns; read on past them
+          // until the cell fills the page or runs out, so a short page means
+          // the end.
+          const kept: string[] = [];
+          let cursor = page;
+          for (;;) {
+            const keys = await findIndexedKeys(target, index, value, cursor);
+            kept.push(...owned(keys));
+            if (kept.length >= page.limit || keys.length < cursor.limit) return kept;
+            cursor = { ...cursor, after: keys[keys.length - 1]! };
+          }
         })
       );
       // Each cell answered at most one page; together they answer one.

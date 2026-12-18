@@ -345,6 +345,56 @@ export function createFindByConformanceTests(options: CreateFindByConformanceTes
       });
     });
 
+    it("fills a page past keys another cell answers, when a narrower collection keeps them elsewhere", async () => {
+      await withStores(async (raw) => {
+        // The shared cell holds draft keys another flow filed there, sorting
+        // ahead of this flow's public key. This flow keeps docs/drafts/* in
+        // its own cell, so those keys are not its rows: a page of them must
+        // not end the walk while a public match remains.
+        const docs = defineResourceCollection({
+          pattern: "docs/**",
+          scope: "org",
+          flowIsolation: false,
+          stateSchema: rowSchema,
+          indexes: { byTaskId: (_key, state) => state.id },
+        });
+        const drafts = defineResourceCollection({
+          pattern: "docs/drafts/*",
+          scope: "org",
+          flowIsolation: true,
+          stateSchema: rowSchema,
+        });
+        for (const key of ["a", "b", "c"]) await raw.resourceState.set("org", ORG, `docs/drafts/${key}`, { id: "t1" }, "any");
+        const file = handler({
+          name: "file",
+          inputSchema: fileInput,
+          outputSchema: z.object({}),
+          resources: { docs, drafts },
+          execute: async (input, ctx) => {
+            for (const row of input.rows) await ctx.resources.docs.upsert(row.key, { id: row.id });
+            return {};
+          },
+        });
+        const page = handler({
+          name: "page",
+          inputSchema: pageInput,
+          outputSchema: z.object({ rows: z.array(z.string()), next: z.string().optional() }),
+          resources: { docs, drafts },
+          execute: async (input, ctx) => {
+            const found = await ctx.resources.docs.findPage("byTaskId", input.value, {
+              limit: input.limit,
+              order: input.order,
+              ...(input.after !== undefined ? { after: input.after } : {}),
+            });
+            return { rows: found.entries.map((ref) => ref.path), ...(found.next !== undefined ? { next: found.next } : {}) };
+          },
+        });
+        const app = await boot(raw, defineFlow({ kind: "find-by-cell-pages", actions: { file, page } })());
+        await app.file([{ key: "public/x", id: "t1" }]);
+        expect((await app.page("t1", 2, "asc")).rows).toEqual(["docs/public/x"]);
+      });
+    });
+
     it("finds a row a single resource under the collection keeps in another cell, as list() shows it", async () => {
       await withStores(async (raw) => {
         // The collection is shared; the single at `docs/special` is isolated
