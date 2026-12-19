@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
 import { ArrowUpRightIcon, ChevronRightIcon, EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
@@ -32,7 +33,7 @@ import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "@flow-s
 import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
-import { TEAMMATES_KIT } from "./SidebarTabs";
+import { TEAMMATES_KIT } from "./SidebarSections";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
@@ -120,16 +121,19 @@ export function runSummaryLine({ files, commands, durationMs }: RunSummary): str
 }
 
 /** How a sent message stands. */
-export type AnswerStatus = "working" | "replied" | "no answer";
+export type AnswerStatus = "working" | "delivered" | "replied";
 
 /**
  * How a message stands, from the message log: `replied` by a reply message
- * (one a waited send took as its result is in the log too); `no answer` when
- * the reply is the framework's "no answer"; `working` until then.
+ * (one a waited send took as its result is in the log too); `delivered` once a
+ * message its sender doesn't wait on lands, since nothing answers it on its
+ * own; `working` until then.
  */
 export const answerIn = (talk: readonly WorkerMessageResourceState[], messageId: string): AnswerStatus => {
   const reply = talk.find((row) => row.inReplyTo === messageId);
-  if (reply !== undefined) return reply.noAnswer === true ? "no answer" : "replied";
+  if (reply !== undefined) return "replied";
+  const sent = talk.find((row) => row.id === messageId);
+  if (sent?.status === "delivered" && sent.deadlineAt === undefined) return "delivered";
   return "working";
 };
 
@@ -332,7 +336,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
           : { label: status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
   // Release, Retry and Re-run; Cancel is the header menu's Abandon task….
-  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} actions={actions} rerun={rerun} cancel={false} />;
+  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} held={waitsForRelease(task)} actions={actions} rerun={rerun} cancel={false} />;
   const answering =
     task && waiting === "review" ? (
       <ReviewFooter
@@ -497,7 +501,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
 }
 
 /** The board statuses a task can still be steered in. */
-const OPEN = new Set(["pending", "held", "in_progress"]);
+const OPEN = new Set(["queued", "running", "waiting"]);
 
 /** What Abandon task… asks before it cancels: what it stops, what it keeps, and what goes with it. */
 export const ABANDON_CONFIRM =
@@ -740,8 +744,17 @@ export const placeDecisions = (decisions: readonly Decision[], count: number): D
   return decisions.map((d) => ({ ...d, after: (at = Math.min(count, Math.max(at, d.after))) }));
 };
 
-/** "Accepted", or "Asked for changes: …" with the words sent. */
-const decisionLine = (answer: ReviewAnswer) => (answer.verdict === "accepted" ? "Accepted" : `Asked for changes: ${answer.words}`);
+/**
+ * "Accepted", naming the way to land when the accept asked for one ("Accepted: open pull request"), or
+ * "Asked for changes: …" with the words sent. The line records what was asked, not that it landed: a landing
+ * that fails asks again, so a retry reads as another attempt at that way, not a second approval.
+ */
+const decisionLine = (answer: ReviewAnswer) =>
+  answer.verdict !== "accepted"
+    ? `Asked for changes: ${answer.words}`
+    : answer.land === undefined
+      ? "Accepted"
+      : `Accepted: ${answer.land === "pull-request" ? "open pull request" : "merge locally"}`;
 
 /** A question the task's run asked you, with a box for your answer; the run goes on with it. */
 function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task: CodingBoardTask, answer: { text: string }) => Promise<void> }) {

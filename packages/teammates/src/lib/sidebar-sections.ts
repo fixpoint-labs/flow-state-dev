@@ -26,7 +26,8 @@ export function useSidebarSectionOpen(sectionId: string, defaultOpen = true): [b
   const toggle = useCallback(() => {
     setKept((before) => {
       const was = typeof before[sectionId] === "boolean" ? before[sectionId] : defaultOpen;
-      const next = { ...before, [sectionId]: !was };
+      // Merge into what is stored now, not this section's snapshot: another section may have folded since.
+      const next = { ...load(), [sectionId]: !was };
       try {
         window.localStorage.setItem(KEY, JSON.stringify(next));
       } catch {

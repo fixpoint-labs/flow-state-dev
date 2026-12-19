@@ -271,7 +271,7 @@ async function main(tell: Tell): Promise<{ failures: string[]; evidence: string 
     /** The row's open question: a row hold on a running row no steer answers yet. */
     const openQuestion = (row: BoardRow | undefined) => {
       const answered = new Set((row?.steers ?? []).flatMap((steer) => (steer.answers === undefined ? [] : [steer.answers])));
-      return row?.status === "in_progress" ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
+      return (row?.status === "running" || row?.status === "waiting") ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
     };
     const parked = await lab.waitForRow(
       (row) => String(row.goal).includes(piece.goal) && openQuestion(row) !== undefined,
@@ -298,7 +298,7 @@ async function main(tell: Tell): Promise<{ failures: string[]; evidence: string 
       const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
       await page.goto(served.origin, { waitUntil: "networkidle" });
       await openRun(page, parkLine.session);
-      const onScreen = await readTaskRow(page, parked.id, (cells) => cells.Status === "in_progress");
+      const onScreen = await readTaskRow(page, parked.id, (cells) => cells.Status === "waiting");
       await page.screenshot({ path: join(SHOTS, "row4-held.png") });
 
       if (onScreen === undefined) {
@@ -356,7 +356,7 @@ async function main(tell: Tell): Promise<{ failures: string[]; evidence: string 
       for (const width of onScreen?.cells.Reason === undefined ? [] : [1440, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         await page.waitForTimeout(300);
-        const narrow = await readTaskRow(page, parked.id, (cells) => cells.Status === "in_progress");
+        const narrow = await readTaskRow(page, parked.id, (cells) => cells.Status === "waiting");
         await page.screenshot({ path: join(SHOTS, `row4-held-${width}.png`) });
         notes.push(
           `at a ${width}px window ${Math.round(narrow?.reasonVisiblePx ?? 0)}px of the reason slot is visible` +

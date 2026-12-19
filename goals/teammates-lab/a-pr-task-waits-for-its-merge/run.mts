@@ -108,7 +108,7 @@ await runGoal(async (failures, tell) => {
     const filed = await act(CREATE_TASK, { assignee: fixture.coder, ...fixture.task });
     if (filed?.ok !== true || typeof filed.taskId !== "string") throw new Error(`setup: createTask refused: ${JSON.stringify(filed)}`);
     const id: string = filed.taskId;
-    const held = await until(id, (r) => reviewOf(r) !== undefined || !["pending", "in_progress"].includes(r.status));
+    const held = await until(id, (r) => reviewOf(r) !== undefined || !["queued", "running", "waiting"].includes(r.status));
     if (held === undefined || reviewOf(held) === undefined) throw new Error(`setup: the task never waited for its review: ${JSON.stringify({ status: held?.status, error: held?.error })}`);
     const runSession = held.run!.sessionId;
     const stops = (await itemsOf(fsd, runSession)).filter((item) => item.type === "suspension" && (item as { kind?: string }).kind === "review");
@@ -123,7 +123,7 @@ await runGoal(async (failures, tell) => {
       const hold = item?.holds.find((h) => h.ask.kind === "review") as InboxHold | undefined;
       if (hold === undefined) throw new Error(`the Inbox reads no review on ${row.id}`);
       await inbox.answerOne(hold, { value: { verdict: "accepted", land: "pull-request" } });
-      return await until(id, (r) => externalOf(r) !== undefined || !["pending", "in_progress"].includes(r.status) || (reviewOf(r) !== undefined && reviewOf(r)!.id !== hold.id));
+      return await until(id, (r) => externalOf(r) !== undefined || !["queued", "running", "waiting"].includes(r.status) || (reviewOf(r) !== undefined && reviewOf(r)!.id !== hold.id));
     };
     const runFlow = (await fsd.sessions.get(runSession)).flowId ?? (await fsd.sessions.get(runSession)).flowKind ?? null;
 
@@ -135,7 +135,7 @@ await runGoal(async (failures, tell) => {
     if (pr === undefined || !pushed.includes(pr.branch ?? "\0")) failures.push(`a:pushed: no pull request 7 opened from a branch pushed to the remote (stub: ${JSON.stringify(github.pullRequests())}; remote branches: ${pushed.trim()})`);
     const wait = externalOf(accepted);
     let waiting = false;
-    if (accepted?.status !== "in_progress" || wait === undefined) {
+    if (accepted?.status !== "waiting" || wait === undefined) {
       failures.push(`a:open: after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
     } else if (!(wait.source?.closedBy ?? []).some((r: any) => r.by === "event" && r.event === "pull-request" && String(r.key).endsWith("/7"))) {
       failures.push(`a:open: the wait names no pull request 7: ${JSON.stringify(wait.source)}`);
@@ -153,14 +153,14 @@ await runGoal(async (failures, tell) => {
       const branch = github.pullRequest(7)?.branch ?? "";
       const tipBefore = github.remoteTip(branch);
       await board.steer(id, fixture.steer);
-      const again = await until(id, (r) => r.status !== "in_progress" || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
+      const again = await until(id, (r) => r.status !== "waiting" || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
       const runs = (await runsIn(runSession)) - runsBefore;
       const hold = externalOf(again);
       const opened = Object.keys(github.pullRequests());
       if (reviewOf(again) !== undefined) {
         failures.push(`b:no-review: after the steer the run's commit came back for a review, though it is on open PR 7`);
         waiting = false;
-      } else if (again?.status !== "in_progress" || hold === undefined || !(hold.source?.closedBy ?? []).some((r: any) => String(r.key).endsWith("/7"))) {
+      } else if (again?.status !== "waiting" || hold === undefined || !(hold.source?.closedBy ?? []).some((r: any) => String(r.key).endsWith("/7"))) {
         failures.push(`b:waits-again: after the steer the row reads ${again?.status}${hold === undefined ? " with no external hold" : ""}, not waiting on PR 7`);
         waiting = false;
       } else {
@@ -182,16 +182,16 @@ await runGoal(async (failures, tell) => {
       github.set(7, "merged");
       const runsBefore = await runsIn(runSession);
       await board.steer(id, fixture.merged);
-      await until(id, (r) => r.status !== "in_progress");
+      await until(id, (r) => !["running", "waiting"].includes(r.status));
       await sleep(2_000);
       const task = (await act(GET_TASK, { id }))?.task as Row | undefined;
       const runs = (await runsIn(runSession)) - runsBefore;
-      if (task?.status !== "completed") failures.push(`c:completed: the row reads ${task?.status}, not completed`);
+      if (task?.status !== "done") failures.push(`c:completed: the row reads ${task?.status}, not completed`);
       else if (!((task.output?.pullRequests ?? []) as any[]).some((p) => p.number === 7 && p.state === "merged" && p.url === stubPullRequestUrl(7))) {
         failures.push(`c:completed: the output names no merged PR 7: ${JSON.stringify(task.output?.pullRequests)}`);
       }
       if (runs !== 0) failures.push(`c:no-run: ${runs} harness runs after the merge, not 0`);
-      if (task?.status === "completed" && runs === 0) notes.push(`c: completed with ${JSON.stringify(task.output?.pullRequests)}, no run`);
+      if (task?.status === "done" && runs === 0) notes.push(`c: completed with ${JSON.stringify(task.output?.pullRequests)}, no run`);
     } else failures.push("c: not reached, the task was not waiting");
 
     notes.push(`gh: ${github.ghCalls().length} calls, ssh: ${github.sshCalls().length}`);

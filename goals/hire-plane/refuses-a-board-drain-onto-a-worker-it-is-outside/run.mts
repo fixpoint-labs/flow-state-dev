@@ -218,7 +218,7 @@ await runGoal(async (failures) => {
       if (outcome !== "completed") fail(leg, `drain request ended ${outcome}`);
       for (let i = 0; i < 100; i++) {
         const rows = await Promise.all([ROWS.org, ROWS.private].map((id) => row(who, id)));
-        if (rows.every((r) => r?.status !== "in_progress" && r?.status !== "pending")) break;
+        if (rows.every((r) => r?.status !== "running" && r?.status !== "queued" && r?.status !== "waiting")) break;
         await new Promise((r) => setTimeout(r, 10));
       }
     };
@@ -226,7 +226,7 @@ await runGoal(async (failures) => {
     /** The row was refused before a seat ran it: errored, unheld, nothing minted, no marker. */
     const expectRefused = async (leg: string, who: Who, taskId: string, seat: string) => {
       const settled = await row(who, taskId);
-      if (settled?.status !== "errored") fail(leg, `${taskId} ended ${settled?.status}, not errored`);
+      if (settled?.status !== "failed") fail(leg, `${taskId} ended ${settled?.status}, not errored`);
       if (settled?.claimedBy !== undefined) fail(leg, `${taskId} is still claimed by ${JSON.stringify(settled.claimedBy)}`);
       const minted = await mintedOn(who, seat);
       if (minted > 0) fail(leg, `${minted} session(s) minted on ${seat} for ${who.user}@${who.org}`);
@@ -242,7 +242,7 @@ await runGoal(async (failures) => {
   await A.drain("a", owner);
   for (const id of [ROWS.org, ROWS.private]) {
     const settled = await A.row(owner, id);
-    if (settled?.status !== "completed") fail("a", `owner row ${id} ended ${settled?.status}`);
+    if (settled?.status !== "done") fail("a", `owner row ${id} ended ${settled?.status}`);
   }
   const ownerMarkers = await A.markers(owner);
   for (const seat of [fixture.orgWorker, fixture.privateSeat]) {
@@ -266,7 +266,7 @@ await runGoal(async (failures) => {
   const C = await boot();
   await C.drain("c", peer);
   await C.expectRefused("c", peer, ROWS.private, fixture.privateSeat);
-  if ((await C.row(peer, ROWS.org))?.status !== "completed") fail("c", "teammate's org-seat row did not complete");
+  if ((await C.row(peer, ROWS.org))?.status !== "done") fail("c", "teammate's org-seat row did not complete");
   if (!(await C.markers(peer)).some((m) => m.seat === fixture.orgWorker && m.marker === fixture.marker)) {
     fail("c", `${fixture.orgWorker} did not run for the teammate`);
   }

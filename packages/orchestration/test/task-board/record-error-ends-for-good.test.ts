@@ -41,7 +41,7 @@ describe("the error recorder and a failure no retry can change", () => {
 
     await runForTest(recorder(collection), new TaskEndsForGoodError("refused: names no project", { taskId: "t" }), ctx);
 
-    expect(collection.get("t")).toMatchObject({ status: "errored", attempts: 1, error: "refused: names no project" });
+    expect(collection.get("t")).toMatchObject({ status: "failed", attempts: 1, error: "refused: names no project" });
   });
 
   it("cancels the row instead when the worker asks for a cancel", async () => {
@@ -61,7 +61,7 @@ describe("the error recorder and a failure no retry can change", () => {
 
     await runForTest(recorder(collection), new Error("flaky"), ctx);
 
-    expect(collection.get("t")?.status).toBe("pending");
+    expect(collection.get("t")?.status).toBe("queued");
   });
 
   it("treats a marker naming another row as an ordinary failure", async () => {
@@ -69,7 +69,7 @@ describe("the error recorder and a failure no retry can change", () => {
 
     await runForTest(recorder(collection), new TaskEndsForGoodError("an inner row's verdict", { taskId: "inner" }), ctx);
 
-    expect(collection.get("t")?.status).toBe("pending");
+    expect(collection.get("t")?.status).toBe("queued");
   });
 
   // A store that throws on a declined transition instead of honouring

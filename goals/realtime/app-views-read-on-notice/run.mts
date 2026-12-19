@@ -139,7 +139,7 @@ function deskFlow(): FlowInstance {
     kind: "desk",
     resources: WRITES,
     actions: {
-      // A message from the Talk panel's worker, as `sendMessage` logs it: one it waits on a reply to, so it is open.
+      // A message from the Talk panel's worker that it waits on an answer to (`deadlineAt`), so it is open.
       logMessage: {
         block: handler({
           name: "log-message",
@@ -150,7 +150,7 @@ function deskFlow(): FlowInstance {
             const at = Date.now();
             await ctx.resources[WORKER_MESSAGES_RESOURCE].create(id, {
               id, exchange: id, from: TALK_WORKER, to: "writer", text: `line ${id}`, at,
-              fromSession: ctx.session.identity.id, fromFlow: "desk", toSession: ctx.session.identity.id, toFlow: "desk", hop: 1, status: "delivered", replyRequested: true,
+              fromSession: ctx.session.identity.id, fromFlow: "desk", toSession: ctx.session.identity.id, toFlow: "desk", hop: 1, status: "delivered", deadlineAt: at + 60_000,
             });
             return {};
           },

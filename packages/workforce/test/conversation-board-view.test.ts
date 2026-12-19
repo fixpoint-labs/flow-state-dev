@@ -54,7 +54,7 @@ describe("the conversation board view", () => {
       const other = await file(h, "alice", second, "Archive last quarter");
 
       const { output, hears } = await boardOf(h, "alice", first);
-      expect(output.map((task) => [task.id, task.goal, task.status, task.assignee])).toEqual([[mine, "Export the report as CSV", "held", "eng.tasker"]]);
+      expect(output.map((task) => [task.id, task.goal, task.status, task.assignee])).toEqual([[mine, "Export the report as CSV", "waiting", "eng.tasker"]]);
       // The same rows the board's own list answers on its session.
       const listed = await h.act("alice", first, "listTasks_tasks", {});
       expect(output).toEqual((listed.output as { tasks: unknown[] }).tasks);

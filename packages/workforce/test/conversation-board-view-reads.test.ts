@@ -39,15 +39,13 @@ describe("the board's list, run as a session view", () => {
       const answer = await runView({ flow: coordinator, viewName: LIST, input: {}, userId: "alice", orgId: ORG, sessionId: conv, stores: runtime.stores });
       expect(answer.output as unknown[]).toHaveLength(1);
 
-      // Nothing the run didn't reach: the task board and the plan board (the
-      // conversation's own, reached through the board's resolver), the roster,
+      // Nothing the run didn't reach: the task board (the conversation's own,
+      // reached through the board's resolver), the roster,
       // and the session's own state. Each board read through its task
       // collection is also a board read, heard on the board's notices in place
       // of the ledger's, on the conversation's own topic.
       expect(named(answer.reads)).toEqual([
-        "session:board:plan",
         "session:board:tasks",
-        "session:plan",
         "session:state",
         "session:tasks",
         "user:workforceWorkers"
@@ -58,7 +56,6 @@ describe("the board's list, run as a session view", () => {
         expect.arrayContaining([
           // The session's state only: a reply streaming in the conversation re-reads no board.
           { topic: { scope: "session", id: conv }, kinds: ["state"] },
-          { topic: { scope: "session", id: conv, resource: "plan" }, kinds: ["board"] },
           { topic: { scope: "session", id: conv, resource: "tasks" }, kinds: ["board"] },
           { topic: { scope: "user" }, kinds: ["resource"], paths: ["workforce/workers"] }
         ])

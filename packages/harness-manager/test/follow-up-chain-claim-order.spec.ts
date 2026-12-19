@@ -69,11 +69,11 @@ describe.each(orders)("%s and a follow-up chain", (_name, order) => {
     await tasks.createTask({ id: "root-f1", goal: "now also handle X", followUpOf: "root" });
 
     expect(await order().claim(tasks, "w2", bob), "the follow-up was claimed beside its running root").toBeNull();
-    expect(tasks.get("root-f1")).toMatchObject({ status: "pending", attempts: 0 });
+    expect(tasks.get("root-f1")).toMatchObject({ status: "queued", attempts: 0 });
 
     await tasks.complete("root", { done: true });
     expect((await order().claim(tasks, "w2", bob))?.id).toBe("root-f1");
-    expect(tasks.get("root-f1")).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(tasks.get("root-f1")).toMatchObject({ status: "running", attempts: 1 });
   });
 
   it("starts one of two follow-ups claimed at once, and the other after it, never both and never neither", async () => {
@@ -87,7 +87,7 @@ describe.each(orders)("%s and a follow-up chain", (_name, order) => {
     const [a, b] = await Promise.all([order().claim(tasks, "w1", bob), order().claim(tasks, "w2", bob)]);
     const started = [a, b].filter((task) => task !== null);
     expect(started.map((task) => task!.id)).toEqual(["root-f1"]);
-    expect(tasks.get("root-f2")).toMatchObject({ status: "pending", attempts: 0 });
+    expect(tasks.get("root-f2")).toMatchObject({ status: "queued", attempts: 0 });
 
     await tasks.complete("root-f1", { done: true });
     expect((await order().claim(tasks, "w1", bob))?.id).toBe("root-f2");
@@ -114,7 +114,7 @@ describe.each(orders)("%s and a follow-up chain", (_name, order) => {
 
     expect((await order().claim(tasks, "w2", bob))?.id, "the other-mode follow-up waited on a run it does not share").toBe("root-review");
     expect(await order().claim(tasks, "w3", bob), "the same-mode follow-up was claimed beside its running root").toBeNull();
-    expect(tasks.get("root-more")).toMatchObject({ status: "pending", attempts: 0 });
+    expect(tasks.get("root-more")).toMatchObject({ status: "queued", attempts: 0 });
 
     // A follow-up naming no mode runs as its manager's own, which may be the root's: it waits too.
     await tasks.createTask({ id: "root-plain", goal: "and Y", followUpOf: "root" });
@@ -153,6 +153,6 @@ describe.each(orders)("%s and a follow-up chain", (_name, order) => {
     expect(chainTaskRunning(tasks.get("root-f1")!, tasks.list())?.id, "the follow-up passed its lapsed root").toBe("root");
     expect((await order().claim(tasks, "w1", bob))?.id).toBe("root");
     expect(await order().claim(tasks, "w2", bob)).toBeNull();
-    expect(tasks.get("root-f1")).toMatchObject({ status: "pending", attempts: 0 });
+    expect(tasks.get("root-f1")).toMatchObject({ status: "queued", attempts: 0 });
   });
 });

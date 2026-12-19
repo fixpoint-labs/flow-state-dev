@@ -71,7 +71,7 @@ describe("a stranded job returns to the queue and gets done", () => {
     const collection = liveCollection("recovery", clock);
     await collection.createTask({ id: "t", goal: "finish the stranded job" });
     await collection.claim("worker-that-died", { leaseDurationMs: 1_000 });
-    expect(collection.get("t")?.status).toBe("in_progress");
+    expect(collection.get("t")?.status).toBe("running");
 
     // Nobody renewed it, so the lease lapses. The dead claimant has no driver,
     // so nothing races the clock: move it rather than wait.
@@ -102,7 +102,7 @@ describe("a stranded job returns to the queue and gets done", () => {
     // and carried it to completion.
     expect(ran).toEqual(["finish the stranded job"]);
     const settled = collection.get("t")!;
-    expect(settled.status).toBe("completed");
+    expect(settled.status).toBe("done");
     expect(settled.attempts).toBe(2);
     expect(settled.abandonments).toBe(1);
   }, 20_000);
@@ -148,7 +148,7 @@ describe("a live worker is never disturbed — the anti-vacuity guard", () => {
     expect(result.error).toBeNull();
     expect(ran).toEqual(["t"]);
     const settled = collection.get("t")!;
-    expect(settled.status).toBe("completed");
+    expect(settled.status).toBe("done");
     // One claim, no takeover: the counter never advanced past the first
     // attempt and nothing was ever recorded as abandoned.
     expect(settled.attempts).toBe(1);
@@ -253,7 +253,7 @@ describe("a worker that parks on a suspension stops holding its task", () => {
       (err: unknown) => err
     );
     expect(parked_escape).toBeInstanceOf(SuspensionError);
-    expect(collection.get("t")!.status).toBe("in_progress");
+    expect(collection.get("t")!.status).toBe("running");
 
     // Two full leases' worth of renewal opportunities. A live driver ticks six
     // times in this window; a stopped one lets the deadline pass.
@@ -286,7 +286,7 @@ describe("a worker that parks on a suspension stops holding its task", () => {
     expect(rescueRun.error).toBeNull();
     expect(ran).toEqual(["t"]);
     const settled = collection.get("t")!;
-    expect(settled.status).toBe("completed");
+    expect(settled.status).toBe("done");
     expect(settled.abandonments).toBe(1);
   }, 30_000);
 });

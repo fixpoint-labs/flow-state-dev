@@ -24,8 +24,8 @@ describe("the history summary's session resource", () => {
     expect(historySummaryResource).toMatchObject({ ref: "historySummary", scope: "session" });
   });
 
-  it("shows a screen the summary's mark and whether it is whole, never its words", () => {
-    expect(historySummaryResource.client).toEqual({ expose: ["throughRequestId", "complete", "folds"] });
+  it("shows a screen the summary's mark, whether it is whole and its folds by why each ran, never its words", () => {
+    expect(historySummaryResource.client).toEqual({ expose: ["throughRequestId", "complete", "folds", "foldsBy"] });
   });
 
   it("is a definition of its own under another name", () => {

@@ -45,7 +45,7 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
   if (stop !== undefined) return { requestId: stop.requestId };
   if (sessionTaskOf(ctx) === undefined) return null;
   const ledger = await ledgerFromBirthState(ctx);
-  const held = ledger === undefined ? undefined : tasksInSession(ledger, ctx.session.identity.id).find(hasOpenHold);
+  const held = ledger === undefined ? undefined : (await tasksInSession(ledger, ctx.session.identity.id)).find(hasOpenHold);
   return held === undefined ? null : { board: ledger!.collectionId, taskId: held.id };
 }
 
@@ -72,7 +72,7 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
   const key = `message:${row.id}`;
   const ledger = await ledgerFromBirthState(ctx);
   if (ledger?.answer === undefined) return false;
-  for (const task of tasksInSession(ledger, ctx.session.identity.id)) {
+  for (const task of await tasksInSession(ledger, ctx.session.identity.id)) {
     if ((task.steers ?? []).some((steer) => steer.id === key)) return true;
     const hold = externalHoldOf(task);
     if (hold === undefined) continue;
@@ -100,7 +100,7 @@ export async function releaseStopOnClose(ctx: BlockContext, message: Pick<Worker
   if (sessionTaskOf(ctx) === undefined) return false;
   const ledger = await ledgerFromBirthState(ctx);
   if (ledger === undefined) return false;
-  for (const task of tasksInSession(ledger, ctx.session.identity.id)) {
+  for (const task of await tasksInSession(ledger, ctx.session.identity.id)) {
     if ((await releaseUserStop(ctx, task, closes)) === "released") return true;
   }
   return false;
@@ -120,8 +120,8 @@ export async function closesEndedTask(ctx: BlockContext, message: Pick<WorkerMes
   const ledger = await ledgerFromBirthState(ctx);
   if (ledger === undefined) return false;
   // A chain's earlier tasks don't count: a completed root under a failed follow-up still wakes nothing.
-  const latest = tasksInSession(ledger, ctx.session.identity.id).reduce<Task | undefined>((newest, task) => (newest === undefined || task.createdAt > newest.createdAt ? task : newest), undefined);
-  return latest?.status === "errored" || latest?.status === "cancelled";
+  const latest = (await tasksInSession(ledger, ctx.session.identity.id)).reduce<Task | undefined>((newest, task) => (newest === undefined || task.createdAt > newest.createdAt ? task : newest), undefined);
+  return latest?.status === "failed" || latest?.status === "cancelled";
 }
 
 /**

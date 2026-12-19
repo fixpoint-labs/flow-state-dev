@@ -89,7 +89,7 @@ describe("ctx.fns.<board>.at({ session })", () => {
 
     // The launch chat's own read sees the settle; coder's own board holds nothing.
     const status = await env.inSession(launch, "chat", async (ctx) => (await ctx.fns.work.getTask("t1"))?.status);
-    expect(status).toEqual({ ok: "completed" });
+    expect(status).toEqual({ ok: "done" });
     const own = await env.inSession(coder, "coder-1", async (ctx) => (await ctx.fns.work.listTasks()).length);
     expect(own).toEqual({ ok: 0 });
   });

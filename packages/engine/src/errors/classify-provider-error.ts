@@ -6,7 +6,10 @@
  * timeout, an oversized prompt, or a provider outage. Consumers — retry
  * policy, monitoring, UI — need that distinction, so this module inspects the
  * error shape and re-maps it onto `RateLimitError` / `TimeoutError` /
- * `ContextLengthError` / `ProviderUnavailableError`.
+ * `ContextLengthError` / `ProviderUnavailableError`. `ContextLengthError` and
+ * its pattern are core's, where the generator raises the class at the model
+ * call; this reports the same class for a raw provider error that reached
+ * the request.
  *
  * Detection is structural (marker symbol + `name` tag + `statusCode`) rather
  * than `instanceof`, so it stays correct when the AI SDK arrives from a
@@ -14,8 +17,8 @@
  */
 import { FlowError } from "@flow-state-dev/core";
 import { stripAnsi } from "@flow-state-dev/core/helpers";
+import { contextLengthErrorFrom } from "@flow-state-dev/core/internal";
 import {
-  ContextLengthError,
   ProviderUnavailableError,
   RateLimitError,
   TimeoutError
@@ -31,9 +34,6 @@ export type ProviderErrorContext = {
   scope?: FlowError["scope"];
   details?: Record<string, unknown>;
 };
-
-const CONTEXT_LENGTH_PATTERN =
-  /context length|context_length|context window|maximum context|too many tokens|maximum.*tokens|reduce the (?:length|number of|prompt)/i;
 
 const TIMEOUT_PATTERN = /timed?\s?out|timeout|ETIMEDOUT/i;
 
@@ -61,13 +61,13 @@ export function classifyProviderError(
 ): FlowError | undefined {
   if (!isAiSdkError(error)) return undefined;
 
-  const options = {
+  const carried = {
     blockName: context.blockName,
     blockInstanceId: context.blockInstanceId,
     scope: context.scope,
-    cause: error,
     details: context.details
   };
+  const options = { ...carried, cause: error };
 
   const statusCode = getStatusCode(error);
   const message = stripAnsi(error.message);
@@ -78,9 +78,8 @@ export function classifyProviderError(
 
   // Context length is a 4xx that won't change on retry; check it before the
   // generic timeout/outage branches so a 400 isn't misread.
-  if (CONTEXT_LENGTH_PATTERN.test(message)) {
-    return new ContextLengthError(message, options);
-  }
+  const overflow = contextLengthErrorFrom(error, carried);
+  if (overflow !== undefined) return overflow;
 
   if (statusCode === 408 || statusCode === 504 || TIMEOUT_PATTERN.test(message)) {
     return new TimeoutError(message, options);

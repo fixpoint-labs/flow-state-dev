@@ -1,0 +1,15 @@
+{
+  // The goal's leg a: the worker flows compiled as an app compiles them, against
+  // the packages' public entry points (the base config maps each to its source).
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "files": ["flows.mts"]
+}

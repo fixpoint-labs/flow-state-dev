@@ -6,6 +6,7 @@
 import { handler, router, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import {
+  attemptOpen,
   renderSteers,
   runningTaskOf,
   takeRunningSteers,
@@ -95,7 +96,7 @@ const steerSessionTask = handler({
     const row = open.ledger.get(open.row.id);
     // In this session already: the turn runs on this flow. A line that answered
     // the task's last open question owes it its turn too (FIX-2133).
-    if (row?.keptOpenBy === "steer" || row?.turnOwed === true) await startOwedSteerTurn(ctx, row);
+    if (row?.turnOwed === true) await startOwedSteerTurn(ctx, row);
     return { steered: open.row.id };
   }
 });
@@ -141,7 +142,7 @@ export type SteerTurnEntryOptions = {
 /**
  * The internal entry for the turn a late steer is owed (D2). Spread it as
  * `internal: { actions: { onTaskSteered: steerTurnEntry({ ... }) } }`
- * on every flow whose `work` entry is a `workerTaskEntry`, with the same
+ * on every flow whose `onTaskReceived` entry is a `workerTaskEntry`, with the same
  * `turn` or `block`.
  *
  * A `turn` is handed the steers as its message; a `block` is handed the task
@@ -208,8 +209,8 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
       await afterTaskCheck(ctx, async () => {
         const ledger = await ledgerFromBirthState(ctx);
         const sessionId = ctx.session.identity.id;
-        const row = ledger?.list({ status: "in_progress" }).find((task) => task.run?.sessionId === sessionId);
-        if (row?.keptOpenBy === "steer" || row?.turnOwed === true) return;
+        const row = ledger?.list({ status: ["queued", "running", "waiting"] }).find((task) => task.run?.sessionId === sessionId && attemptOpen(task));
+        if (row?.turnOwed === true) return;
         const wakes = requestHostOf(ctx)?.wakes;
         const read = await wakes?.read(STEER_TURN_ENTRY);
         if (wakes !== undefined && read !== undefined) await wakes.settle(STEER_TURN_ENTRY, read, null);
@@ -220,12 +221,7 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
   return markEntryPiece({
     inputSchema: z.object({}).passthrough(),
     block: sequencer({ name, inputSchema: z.unknown() })
-      // One turn of a task at a time in its session (FIX-2113): while another
-      // request here waits on a step of its own plan, the admission admits
-      // nothing, so the take finds no task and this runs nothing, leaving the
-      // wake. That request's end checks the task, and owes this turn again for
-      // a steer it didn't take.
-      .tap(admitOwnTask(`${name}-admission`, true, { unlessAnotherTurnWaits: true }))
+      .tap(admitOwnTask(`${name}-admission`, true))
       // The steer lines and the reply are the admitted task's: a board steer never passes the door's stamp.
       .tap(markAdmittedTask(`${name}-mark-task`))
       .step(take as BlockDefinition<any, any>)
