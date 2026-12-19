@@ -84,9 +84,11 @@ import { doorTask, RESPOND_ACTION } from "./worker-door";
 import { markUserTurnFill } from "./standing-rules/user-turn";
 import { declareBuiltInRoles } from "./worker-roles";
 import { routedLinesStateSchema, routedTaskHistory } from "./coordinator/routed-brief";
+import { messageBoardHistory, onMessageBoard } from "./messages/message-board";
+import { messageLogOf } from "./messages/message-log";
 import { taskEndingReadsStateSchema, withTaskEndingReads } from "./conversation-board/task-ending-read";
 import { workerTaskEntry } from "./conversation-board/task-entry";
-import { defineSessionBoard, type SessionBoard } from "./conversation-board/session-board";
+import { defineWorkerTaskBoard, type WorkerTaskBoardParts } from "./conversation-board/worker-task-board";
 import { AFTER_REPLY_CONCURRENCY, REPLY_CONCURRENCY } from "./conversation-board/task-settled";
 import { finishedTasksAnswerAgain } from "./conversation-board/take-finished";
 import { workstreamOpenedEntry } from "./projects/workstream-lead";
@@ -108,7 +110,7 @@ import { turnConfigOf, verifiedWorkerOf } from "./workers/verified-worker";
 import { standingRulesMixin } from "./standing-rules/rules-mixin";
 import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rules-action";
 import { setWorkProjectAction } from "./projects/work-project";
-import { SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
+import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
 import type { WorkerInstallation } from "./workers/installation";
 import { doorFields, setSessionFieldsAction } from "./workers/session-fields";
 import { workerIdentityPrompt } from "./messages/worker-identity";
@@ -315,6 +317,14 @@ function refuseRetiredAgentOptions(options: object): void {
 /** What the app supplies. Everything else is a worker's own setting. */
 export interface AgentWorkerFlowOptions {
   /**
+   * The flow's name, and the `flow:` a worker file names to run on it.
+   * Default `agent`. Another name runs the same turn as a second worker flow
+   * beside the built-in, with its own `catalog` and `uses`: a worker file can
+   * add a mixin to its flow, never drop one, so workers that must go without
+   * one the `agent` flow carries (memory, say) run on a flow of their own.
+   */
+  workerFlow?: string;
+  /**
    * The tools workers may name in their `tools:` setting, by key. A worker
    * naming a key this catalog does not carry is refused at the mint.
    *
@@ -448,16 +458,14 @@ export interface AgentWorkerFlowOptions {
    *   `finishedTasksAnswerAgain({ message })`, or a sequencer of your own
    *   around `takeFinishedTasks`.
    *
-   * It feeds the one answer-again step the worker's plan already runs, so the
-   * answer after the plan and these count toward one cap,
+   * It is the source of the turn's answer-again step, under one cap,
    * {@link MAX_ANSWERS_AGAIN} answers again per request. The take hands
    * over nothing outside a turn a user's own message started, so in a
    * task's turn, or a turn a notice or another worker's message started,
    * results arrive after the turn as before. Only on an installation, where
    * the worker files tasks.
    *
-   * Omitted, a turn answers once (and again after its plan), and every
-   * result is heard after the turn.
+   * Omitted, a turn answers once, and every result is heard after the turn.
    */
   answerAgain?: true | BlockDefinition<any, any>;
   /**
@@ -893,13 +901,13 @@ function catalogDeclaredResources(
  * per hire or per request.
  *
  * @param options What only the app can supply — see {@link AgentWorkerFlowOptions}.
- * @returns A `defineFlow` result whose flow kind is `agent`, cardinality `collection`.
+ * @returns A `defineFlow` result named `workerFlow` (default `agent`), cardinality `collection`.
  */
 export function defineAgentWorkerFlow(given: AgentWorkerFlowOptions = {}) {
-  const turn = agentWorkerTurn(given);
-  const { options, settings, inputSchema, run, bound, mintProblems, board } = turn;
+  const turn = agentWorkerTurn(given, given.workerFlow === undefined ? AGENT_TURN : { ...AGENT_TURN, kind: given.workerFlow });
+  const { options, settings, inputSchema, run, bound, mintProblems, board, compact } = turn;
   const installation = options.installation;
-  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board);
+  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact, given.workerFlow ?? AGENT_FLOW);
 }
 
 /**
@@ -920,13 +928,13 @@ export interface AgentTurnShare {
   readonly extraTools?: readonly GeneratorTool[];
   // FIX-1802 S1.
   /**
-   * The session board the turn files through, when the sharing
+   * The task board the turn files through, when the sharing
    * flow builds its own: the coordinator does, to name the flows its routed
    * tasks reach. Omitted, a turn on an installation builds one for its flow. Its
    * task tools are composed once, here, so a turn carries one instance of
    * each, whatever skill is loaded.
    */
-  readonly board?: SessionBoard;
+  readonly board?: WorkerTaskBoardParts;
   /**
    * The answer's history, in place of {@link routedTaskHistory}: the
    * coordinator's says each delegate's answer as a line from that delegate.
@@ -1103,16 +1111,16 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // The session's task board, on an installation: a worker whose session
   // lists a delegate that takes a task files through it (FIX-1802 D1). Its
   // tools are one mixin instance on this turn, granted per call.
-  const board: SessionBoard | undefined =
+  const board: WorkerTaskBoardParts | undefined =
     share.board ??
     (options.installation !== undefined
-      ? defineSessionBoard({ installation: options.installation, flowKind: share.kind })
+      ? defineWorkerTaskBoard({ installation: options.installation, flowKind: share.kind })
       : undefined);
   const usesEntries = [
     ...(options.uses ?? []),
     standingRulesMixin,
     ...(workerMixinCatalog.size > 0 ? [workerMixins] : []),
-    ...(board !== undefined ? [board.tools, board.questions, board.progress, board.steers, board.delegateTools, board.messages] : [])
+    ...(board !== undefined ? [board.turnTools] : [])
   ];
 
   /**
@@ -1175,7 +1183,13 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
       // call only; on any other turn it is `history: true` unchanged. A
       // sharing flow may read it its own way (the coordinator's says who
       // wrote each delegate's answer).
-      history: share.history ?? routedTaskHistory,
+      // A worker's session on a message board reads the board's latest messages
+      // by perspective instead (FIX-3318), never its own items. Keyed on the
+      // session being on a board, not on this flow's task board; only a session
+      // on one reads the log, which a flow with no boards doesn't declare.
+      history: async (input, ctx) =>
+        (onMessageBoard(ctx) ? await messageBoardHistory(ctx, messageLogOf(ctx)) : undefined) ??
+        (await (share.history ?? routedTaskHistory)(input, ctx)),
       // What the app's catalog tools declare, declared here so `defineFlow`'s
       // static walk installs it — see `catalogDeclaredResources`. Omitted
       // entirely when the catalog declares nothing, so a flow built without one
@@ -1400,37 +1414,73 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier !== true, matcherWithoutClassifier)
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier === true, matcherWithClassifier)
     .tap(appendWorkerDefaults);
-  // The history summary's fold, on the same reader as its context half, so a
-  // worker that turned it off neither folds nor reads a summary.
-  const folded = summary !== undefined ? prepared.tapIf((_input, ctx) => summary.on(ctx), summary.fold) : prepared;
-  // After the default summary's fold, so an app's own fold on `answerStarted`
-  // runs where the default's would.
-  const answered = folded
+  // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
+  // and a second conditional step would have to be typed against the first
+  // one's result. A branch says what this is — one answer, built two ways —
+  // and the arms are exhaustive by negation, so the "no matching route"
+  // throw is unreachable.
+  const answerBranch = sequencer({ name: "agent-answer-branch", inputSchema }).branch({
+    plain: [(value) => value, (_value, ctx: BlockContext) => !activateToolOn(ctx), answer],
+    withActivateTool: [(value) => value, (_value, ctx: BlockContext) => activateToolOn(ctx), answerWithActivateTool]
+  });
+  // FIX-2174: with the default history summary on, the answer is wrapped in
+  // its `answering`, on the same reader as its context half: the fold runs
+  // beside the answer, and an overflow on the answer's first model call
+  // compacts and answers once more. Around the answer alone, so the steps
+  // after it run once, as they do on any turn. A worker that turned the
+  // summary off answers plain: no fold, no retry.
+  const summarized = (ctx: BlockContext): boolean => summary !== undefined && summary.on(ctx);
+  // The fold runs inside the answer's wrapper, so it starts after the
+  // `answerStarted` fills, an app's own fold among them.
+  const answered = prepared
     .tap(answerStarted.block)
-    // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
-    // and a second conditional step would have to be typed against the first
-    // one's result. A branch says what this is — one answer, built two ways —
-    // and the arms are exhaustive by negation, so the "no matching route"
-    // throw is unreachable.
     .branch({
-      plain: [(value) => value, (_value, ctx: BlockContext) => !activateToolOn(ctx), answer],
-      withActivateTool: [
-        (value) => value,
-        (_value, ctx: BlockContext) => activateToolOn(ctx),
-        answerWithActivateTool
-      ]
+      unsummarized: [(value) => value, (_value, ctx: BlockContext) => !summarized(ctx), answerBranch],
+      ...(summary === undefined
+        ? {}
+        : { summarized: [(value: unknown) => value, (_value: unknown, ctx: BlockContext) => summarized(ctx), summary.answering(answerBranch)] as const })
     });
 
   // Alongside: a fill must not change the answer, and its failure (a capture
   // call that times out, say) is not a conversation failure. In a task it
   // fails the attempt unless the task's result goes to the conversation.
   const answeredRun = answered.sideChain(answerCompletedKeepingTheAnswer);
-  // On an installation, every turn runs with its plan (FIX-2076 D1, D2): a
-  // step the worker files for itself is worked after the turn, in the same
-  // request, one turn of `answeredRun` each, and the worker answers once more.
-  // The app's `answerAgain` is the step's second source (FIX-2159).
+  // On an installation, a turn answers again while the app's `answerAgain`
+  // asks (FIX-2159). A step the worker files for itself is a task on its
+  // board, and its ending wakes the turn that answers with it (FIX-3302 D2).
   const answerAgain = options.answerAgain === true ? finishedTasksAnswerAgain() : options.answerAgain;
-  const run = board !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
+  const run = board !== undefined && answerAgain !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
+
+  // FIX-2174 D3.
+  /**
+   * The `compact` action's entry: folds every settled turn of the conversation
+   * into the default history summary, the caller's `instructions` handed to the
+   * summarizer, and returns the summary's view (`foldsBy.manual` counts it).
+   * Deferred on the reply line, so it runs once the turn in flight ends.
+   * Refused when the turn's worker turned the summary off, or the app brought
+   * its own, which this flow cannot compact.
+   */
+  const compactInput = z.object({ instructions: z.string().optional() }).strict();
+  const compactRefused = handler({
+    name: "agent-compact-refused",
+    inputSchema: z.unknown(),
+    execute: (_input, ctx) => {
+      if (summary === undefined) {
+        throw new Error("Refused: this flow's history summary is the app's own; compact it with that summary's `compact`.");
+      }
+      if (!summary.on(ctx)) {
+        throw new Error("Refused: this worker's history summary is off (`defaults: { historySummary: false }`), so there is nothing to compact.");
+      }
+    }
+  });
+  const compact = {
+    inputSchema: compactInput,
+    block:
+      summary === undefined
+        ? sequencer({ name: "agent-compact", inputSchema: compactInput }).step(compactRefused)
+        : sequencer({ name: "agent-compact", inputSchema: compactInput }).tap(compactRefused).step(summary.compact),
+    concurrency: AFTER_REPLY_CONCURRENCY
+  };
 
   // On an installation the copy declares every document a worker may be
   // granted, and each turn's model reaches only its worker's: the
@@ -1485,7 +1535,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     return problems.length > 0 ? problems.join(" ") : undefined;
   };
 
-  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized };
+  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized, compact };
 }
 
 /** What a flow on an installation declares to run the agent's turn. */
@@ -1505,7 +1555,9 @@ function defineAgentFlowAround(
   bound: AgentTurnBinding,
   mintProblems: ReturnType<typeof agentWorkerTurn>["mintProblems"],
   installation: WorkerInstallation | undefined,
-  board: SessionBoard | undefined
+  board: WorkerTaskBoardParts | undefined,
+  compact: ReturnType<typeof agentWorkerTurn>["compact"],
+  workerFlow: string
 ) {
   /**
    * A task as this worker takes it: one turn of `run`, the task as the
@@ -1529,8 +1581,8 @@ function defineAgentFlowAround(
   const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 
   const flow = defineFlow({
-    kind: AGENT_FLOW,
-    description: "The default worker flow: every worker without a flow of its own talks here, one session per conversation.",
+    kind: workerFlow,
+    description: "An agent worker flow: each worker on it talks here, one session per conversation.",
     // Required by contract C2. A plain singleton's workers mint and are then
     // refused at REGISTRATION, one by one — which is why the goal check for
     // this flow reaches the registry rather than stopping at the mint.
@@ -1555,6 +1607,8 @@ function defineAgentFlowAround(
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
+      // Fold the conversation into its history summary on request, once the turn in flight ends.
+      [COMPACT_ACTION]: compact,
       // The app's session fields, when it declares any. Deferred on the reply line: it runs once the turn in flight,
       // and any notice waiting ahead of it, has ended, so it never changes a running turn's.
       ...(installation === undefined || Object.keys(installation.sessionFields).length === 0
@@ -1575,7 +1629,7 @@ function defineAgentFlowAround(
         [WORKSTREAM_OPENED_ENTRY]: workstreamOpenedEntry(),
         // A filing's wake runs this session's board; a task it filed ended
         // wakes this worker's turn with the notice (FIX-1802).
-        ...(board?.entries(run) ?? {})
+        ...(board?.entries({ onMessageReceived: run, onTaskSettled: run, steerTurn: run }) ?? {})
       }
     },
     task: {

@@ -1,39 +1,32 @@
+// FIX-2239, FIX-2318; FIX-3300.
 /**
- * Waiting for a reply (FIX-2239, one contract with the reply request since
- * FIX-2318): `sendMessage({ to, text, wait: true })` is a message that asks
- * for a reply, whose sender waits for the answer in the same request, until
- * the answer or the deadline, on the engine's one wait gate. The answer is the
- * reply request's one answer (the recipient's turn's final text, or its own
- * `sendMessage({ inReplyTo })`), held for the wait: the tool's result, and no
- * message.
+ * `askSession`: a worker puts a quick question to another worker and waits
+ * for the answer in the same turn. The question goes on the pair's message
+ * board; the recipient answers in its own session there, in a turn offered no
+ * tool that files, delegates or puts a question to anyone, and its final text
+ * is the answer. The asking turn parks on the wait gate, never on a stop for
+ * the user, so the Inbox never lists it, and it always has a time limit.
  *
- * Why it matters: a worker that needs an answer before it can answer its user
- * had only a task and `getTask` to get one. A wait must not turn into a send
- * where it can't wait, must never wait past its deadline, must still get the
- * answer after its deadline (as a message, without sending again), and must
- * queue behind a recipient stopped for the user instead of running beside the
- * stop.
+ * Why it matters: a teammate's quick fact used to come back by a message that
+ * landed in both long sessions, or by a task. Neither long session may gain
+ * the exchange; a wait must never outlast its limit; an answering turn that
+ * could wait in turn would build chains and cycles of parked requests.
  *
  * The caller is the agent worker (Otto), driven step by step so its tool call
- * can park and resume. Everything is read from the store and each session's
- * items, not from the tool's return alone.
+ * can park and resume; the recipient is the coordinator `lead`. Everything is
+ * read from the store and each session's items, not from the tool's return alone.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { defineFlow, handler } from "@flow-state-dev/core";
 import type { GeneratorModel, GeneratorModelCallOptions } from "@flow-state-dev/core/types";
-import { disposeFlowApiRouter, inMemoryStores, type StoreAdapter, type StoreRegistry } from "@flow-state-dev/engine";
-import { mockGenerator } from "@flow-state-dev/testing";
-import { z } from "zod";
+import { mockGenerator, testBlock } from "@flow-state-dev/testing";
+import { defineSessionQuestionTool } from "../src/messages/session-question";
 import { boardWorkers, bootBoardHost, ORG, type BoardHost, type BoardHostOptions } from "./conversation-board-harness";
-import { workerConfigSchema } from "../src/worker-config";
-import { conversationLedgerResources } from "../src/conversation-board/ledger";
-import { REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
-import { MESSAGE_RECEIVED_ENTRY, SENT_MESSAGE_DATA_TYPE } from "../src/messages/keys";
-import { WORKER_MESSAGES_PATTERN, workerMessagesResources } from "../src/messages/message-log";
-import { messageReceivedEntry, messageReceivedSchema } from "../src/messages/message-received-entry";
-import { RECEIVED_MARK } from "../src/messages/received-mark";
+import { SENT_MESSAGE_DATA_TYPE } from "../src/messages/keys";
+import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, FILING_WORKER_STATE_KEY } from "../src/workers/keys";
+import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
+import { pairBoardId } from "../src/messages/message-board";
 import { deriveWorkerSessionId } from "../src/workers/derive-session-id";
-import { createWorkerInstallation, type WorkerInstallation } from "../src/workers/installation";
+import { createWorkerInstallation } from "../src/workers/installation";
 import { sendAndWaitForReply } from "../src/messages/wait-for-reply";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,89 +59,41 @@ type Step = Awaited<ReturnType<GeneratorModel["generateStep"]>>;
 
 /**
  * Otto's model, step by step: on a user line holding a key of `plans`, its
- * first step makes that plan's tool calls; once they answered, it says what
- * they returned. Every call is kept in `seen`.
+ * first step makes that plan's `askSession` calls; once they answered, it says
+ * what they returned. Every call's tool names are kept in `tools`.
  */
-function ottoModel(plans: Record<string, () => Array<{ args: Record<string, unknown> }>>) {
-  const seen: GeneratorModelCallOptions[] = [];
+function ottoModel(plans: Record<string, () => Array<Record<string, unknown>>>) {
+  const tools: string[][] = [];
   const model: GeneratorModel = {
     modelId: "otto-steps",
     async generate() {
       throw new Error("Otto is driven step by step");
     },
-    async generateStep(options): Promise<Step> {
-      seen.push(options);
+    async generateStep(options: GeneratorModelCallOptions): Promise<Step> {
+      const offered = (options as { tools?: unknown }).tools;
+      tools.push(Array.isArray(offered) ? offered.map((tool: { name?: string }) => String(tool.name)) : Object.keys((offered ?? {}) as object));
       const results = resultsSinceUser(options.messages);
-      const line = lastUserLine(options.messages);
-      const plan = Object.entries(plans).find(([key]) => line.includes(key))?.[1];
+      const plan = Object.entries(plans).find(([key]) => lastUserLine(options.messages).includes(key))?.[1];
       if (results.length === 0 && plan !== undefined) {
         return {
-          toolCalls: plan().map((call, i) => ({ toolCallId: `c${seen.length}-${i}`, toolName: "sendMessage", args: call.args })),
+          toolCalls: plan().map((args, i) => ({ toolCallId: `c${tools.length}-${i}`, toolName: "askSession", args })),
           finishReason: "tool-calls"
         } as Step;
       }
       return { text: `Otto says: ${results.join(" | ")}`, finishReason: "stop" } as Step;
     }
   };
-  return { model, seen };
+  return { model, tools };
 }
 
-/** The lead's judgment: a reply request's turn answers with the codename; anything else is quiet. */
+/** The lead's turn on the board: a question its sender waits on is answered with the codename; anything else is quiet. */
 function leadAnswers(reply = "The codename is Bluebird.") {
   return mockGenerator({
     script: [
-      { when: (input) => JSON.stringify(input).includes("they asked for a reply"), then: { text: reply } },
+      { when: (input) => JSON.stringify(input).includes("is waiting for your answer"), then: { text: reply } },
       { when: () => true, then: { text: "" } }
     ]
   });
-}
-
-/** A worker whose turn on a `[stop]` line waits for the user, and whose turn for a message answers it. */
-function stopperFlow(installation: WorkerInstallation) {
-  const door = handler({
-    name: "stopper-run",
-    inputSchema: z.object({ message: z.string() }),
-    execute: async (input, ctx) => {
-      if (!input.message.includes("[stop]")) return `heard: ${input.message}`;
-      const answer = await (ctx as unknown as { suspendForUser(options: unknown): Promise<unknown> }).suspendForUser({ kind: "input", prompt: "Go ahead?" });
-      return `went ahead: ${JSON.stringify(answer)}`;
-    }
-  });
-  const answer = handler({
-    name: "stopper-answer",
-    inputSchema: messageReceivedSchema,
-    execute: async (message) => `The codename is Bluebird (you asked: ${message.text})`
-  });
-  return defineFlow({
-    kind: "stopper",
-    configSchema: workerConfigSchema(),
-    session: installation.session(),
-    resources: { ...installation.resources, ...workerMessagesResources, ...conversationLedgerResources },
-    actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message, concurrency: REPLY_CONCURRENCY } },
-    internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "stopper", turn: answer }) } }
-  } as never);
-}
-
-/**
- * A worker whose `onMessageReceived` runs no turn: a message lands as its items
- * and nothing answers it. `unmarked` builds it as a copy of this package from
- * before the entry said so, which the sender can't read up front.
- */
-function quietFlow(installation: WorkerInstallation, unmarked = false) {
-  const entry = messageReceivedEntry({ installation, flowKind: "quiet" }) as Record<symbol, unknown>;
-  if (unmarked) {
-    const { runsTurn: _runsTurn, ...mark } = entry[RECEIVED_MARK] as Record<string, unknown>;
-    entry[RECEIVED_MARK] = mark;
-  }
-  const door = handler({ name: "quiet-run", inputSchema: z.object({ message: z.string() }), execute: async (input) => `heard: ${input.message}` });
-  return defineFlow({
-    kind: "quiet",
-    configSchema: workerConfigSchema(),
-    session: installation.session(),
-    resources: { ...installation.resources, ...workerMessagesResources, ...conversationLedgerResources },
-    actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message, concurrency: REPLY_CONCURRENCY } },
-    internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: entry } }
-  } as never);
 }
 
 let open: BoardHost | undefined;
@@ -158,29 +103,27 @@ afterEach(async () => {
 });
 
 async function boot(otto: GeneratorModel, options: BoardHostOptions = {}) {
-  const h = bootBoardHost({
-    durable: true,
-    agentModel: otto,
-    judgment: leadAnswers(),
-    standard: [...boardWorkers(), { id: "stopper", declared: { flow: "stopper", description: "Stops for its user." }, body: "", skills: [] }],
-    flows: (installation) => ({ stopper: { flow: stopperFlow(installation), roles: [] } }),
-    ...options
-  });
+  const h = bootBoardHost({ durable: true, agentModel: otto, judgment: leadAnswers(), standard: boardWorkers(), ...options });
   open = h;
   await h.state.getRouter();
   const created = await h.create("alice", "agent", { state: { workerId: "otto" } });
   return { h, otto: created.body.session!.id as string };
 }
 
-async function logRows(h: BoardHost) {
+async function logEntries(h: BoardHost) {
   const runtime = await h.state.getRuntime();
   const entries = await runtime.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, WORKER_MESSAGES_PATTERN.replace("*", ""));
-  return Object.values(entries).map((value) => value.state as Record<string, any>);
+  return Object.values(entries)
+    .map((value) => value.state as Record<string, any>)
+    .sort((a, b) => a.at - b.at);
+}
+
+async function itemsIn(h: BoardHost, sessionId: string): Promise<any[]> {
+  return (await h.requestsOf(sessionId)).flatMap((request) => (request as unknown as { items?: any[] }).items ?? []);
 }
 
 async function toolOutputs(h: BoardHost, sessionId: string): Promise<Array<Record<string, any>>> {
-  return (await h.requestsOf(sessionId))
-    .flatMap((request) => (request as unknown as { items?: any[] }).items ?? [])
+  return (await itemsIn(h, sessionId))
     // A parked call writes a tool output with nothing in it; its replay writes the answer.
     .filter((item) => item.type === "tool_output" && typeof item.output === "object" && item.output !== null)
     .map((item) => item.output as Record<string, any>);
@@ -200,115 +143,183 @@ async function ottoTurns(h: BoardHost, otto: string) {
   return (await h.requestsOf(otto)).filter((request) => (request as { actionName?: string }).actionName === "respond") as Array<Record<string, any>>;
 }
 
-/** The stopper's own conversation, with one `[stop]` turn parked on its user. Its parked request's id. */
-async function stoppedConversation(h: BoardHost) {
-  const sessionId = await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "stopper", criteria: { worker: "stopper" } });
-  await h.create("alice", "stopper", { sessionId, state: { workerId: "stopper" } });
-  const stopped = await h.post("alice", sessionId, "respond", { message: "Deploy it [stop]" }, "stopper");
-  expect(await until(async () => (await (await h.state.getRuntime()).stores.request.get(stopped))?.status === "suspended")).toBe(true);
-  return { sessionId, stopped };
-}
-
-/** Answer the stop `requestId` is parked on, as the user would. */
-async function answerStop(h: BoardHost, requestId: string) {
+/** The stops the user would see in the Inbox: every pending user suspension on the host. */
+async function personStops(h: BoardHost): Promise<unknown[]> {
   const runtime = await h.state.getRuntime();
-  const pending = await (runtime.runtimeConfig.requestHost as any).parkedStop.provider.listSuspended({ status: "pending" });
-  const gate = pending.find((g: { requestId: string }) => g.requestId === requestId);
-  const request = new Request(`http://localhost/api/flows/stopper/requests/${requestId}/resume`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-user": "alice" },
-    body: JSON.stringify({ suspensionId: gate.suspensionId, action: "submit", data: "yes" })
-  });
-  const res = await ((await h.state.getRouter()) as any).POST(request, { params: { path: ["stopper", "requests", requestId, "resume"] } });
-  if (res.status >= 300) throw new Error(`resume refused ${res.status}: ${await res.text()}`);
+  return (await (runtime.runtimeConfig.requestHost as any).parkedStop.provider.listSuspended({ status: "pending" })) as unknown[];
 }
 
-/** Every request `onMessageReceived` ran in `sessionId` that landed a message (it has a reply). */
-async function landedIn(h: BoardHost, sessionId: string) {
-  return (await h.requestsOf(sessionId)).filter(
-    (r: any) => r.actionName === MESSAGE_RECEIVED_ENTRY && r.status === "completed" && typeof r.result?.output?.reply === "string"
-  ) as any[];
-}
+const leadLong = () => deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "coordinator", criteria: { worker: "lead" } });
 
-/** The ids of the messages `sessionId` heard, as their received items say. */
-async function heardIn(h: BoardHost, sessionId: string): Promise<string[]> {
-  return (await h.requestsOf(sessionId))
-    .flatMap((request) => (request as unknown as { items?: any[] }).items ?? [])
-    .filter((item) => item.type === "data" && item.dataType === "workforce:received")
-    .map((item) => item.value?.id as string);
-}
-
-/** The asks in the log (the messages that answer nothing), and the answers to `id`. */
-async function asksAndAnswers(h: BoardHost, id?: string) {
-  const rows = await logRows(h);
-  return { asks: rows.filter((row) => row.inReplyTo === undefined), answers: rows.filter((row) => id !== undefined && row.inReplyTo === id) };
-}
-
-describe("a send that waits for its reply", { timeout: 40_000 }, () => {
-  it("gets the recipient's answer as its tool's result, in the same request, and no message lands in its conversation", async () => {
-    const { model } = ottoModel({ "Ask the lead": () => [{ args: { to: "lead", text: "What is the codename?", wait: true } }] });
+describe("askSession", { timeout: 40_000 }, () => {
+  it("gets the recipient's answer from the pair's message board as its result, in the same request, and neither long session gains the exchange", async () => {
+    const { model } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?" }] });
     const { h, otto } = await boot(model);
     await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
     expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
     await h.settled();
 
     const [output] = await toolOutputs(h, otto);
-    expect(output).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), reply: "The codename is Bluebird." });
-    // One request: the answer to Alice holds the reply.
+    expect(output).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), answer: "The codename is Bluebird." });
+    // One request: the answer to Alice holds it.
     const turns = await ottoTurns(h, otto);
     expect(turns).toHaveLength(1);
     expect(JSON.stringify(turns[0]!.result?.output)).toContain("Bluebird");
-    // The message is a reply request with a deadline, answered in time by the one answer row, held for the wait.
-    const { asks, answers } = await asksAndAnswers(h, output!.sent);
-    expect(asks).toHaveLength(1);
-    expect(asks[0]).toMatchObject({ id: output!.sent, replyRequested: true, status: "delivered", answeredBy: answers[0]?.id });
-    expect(asks[0]!.waitEndedAt).toBeUndefined();
-    expect(answers).toHaveLength(1);
-    expect(answers[0]).toMatchObject({ from: "lead", to: "otto", text: "The codename is Bluebird.", status: "delivered" });
-    expect(answers[0]!.at).toBeLessThanOrEqual(asks[0]!.deadlineAt);
-    expect(await heardIn(h, otto)).toEqual([]);
-    expect((await h.messages(otto)).some((m) => m.text.includes("From lead"))).toBe(false);
-    // FIX-2848 D1: the send's line, written waiting under its call's key, now says the answer.
-    const lines = (await h.requestsOf(otto))
-      .flatMap((request) => (request as unknown as { items?: any[] }).items ?? [])
-      .filter((item) => item.type === "data" && item.dataType === SENT_MESSAGE_DATA_TYPE);
+
+    // The board holds the question and the answer, each under its sender; the answer claims the question.
+    const board = pairBoardId("otto", "lead");
+    const entries = await logEntries(h);
+    expect(entries.map((entry) => [entry.from, entry.to, entry.text, entry.messageBoardId])).toEqual([
+      ["otto", "lead", "What is the codename?", board],
+      ["lead", "otto", "The codename is Bluebird.", board]
+    ]);
+    expect(entries[0]).toMatchObject({ id: output!.sent, status: "delivered", answeredBy: entries[1]!.id, deadlineAt: expect.any(Number) });
+    expect(entries[0]!.waitEndedAt).toBeUndefined();
+    expect(entries[1]).toMatchObject({ inReplyTo: output!.sent, status: "delivered" });
+
+    // The question landed in lead's own session on the board; its turn there was told the sender waits.
+    const leadOn = await h.client("alice").findWorkerSession({ worker: "lead", messageBoardId: board });
+    expect(entries[0]!.toSession).toBe(leadOn!.id);
+    // Neither long session gained a delivered message or a turn a message started.
+    expect((await itemsIn(h, otto)).filter((item) => item.dataType === "workforce:received")).toEqual([]);
+    expect((await h.requestsOf(otto)).map((request) => request.actionName)).toEqual(["respond"]);
+    expect(await h.requestsOf(await leadLong())).toEqual([]);
+    // The Inbox gained nothing: the wait is the gate's, never a stop for the user.
+    expect(await personStops(h)).toEqual([]);
+
+    // The call's sent line, written waiting under its call's key, now says the answer.
+    const lines = (await itemsIn(h, otto)).filter((item) => item.type === "data" && item.dataType === SENT_MESSAGE_DATA_TYPE);
     expect(new Set(lines.map((line) => line.key)).size).toBe(1);
-    expect(lines.at(-1)?.value).toEqual({
-      to: "lead",
-      text: "What is the codename?",
-      messageId: output!.sent,
-      wait: { status: "answered", reply: "The codename is Bluebird." }
-    });
+    expect(lines.at(-1)?.value).toEqual({ to: "lead", text: "What is the codename?", messageId: output!.sent, wait: { status: "answered", reply: "The codename is Bluebird." } });
   });
 
-  it("is refused before anything is written where the host can't hold a wait, and a send still lands there", async () => {
-    let first = true;
-    const { model } = ottoModel({
-      "Ask the lead": () => {
-        const args = first ? { to: "lead", text: "What is the codename?", wait: true } : { to: "lead", text: "What is the codename?" };
-        first = false;
-        return [{ args }];
+  // `tell` to the worker that filed this session's work lands in the filing conversation; a question
+  // must still go on the pair's board, where the answering turn claims it, or the sender never gets it.
+  it("puts a question to the worker that filed this session's work on the pair's board, not in the filing conversation", async () => {
+    const { model } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?", deadline: 5_000 }] });
+    const h = bootBoardHost({ durable: true, agentModel: model, judgment: leadAnswers(), standard: boardWorkers() });
+    open = h;
+    await h.state.getRouter();
+    const filing = await leadLong();
+    const created = await h.create("alice", "agent", { state: { workerId: "otto" } });
+    const otto = created.body.session!.id as string;
+    // Written straight to the store, as a hand-over from lead's conversation leaves it.
+    const runtime = await h.state.getRuntime();
+    const record = (await runtime.stores.session.get(otto))!;
+    const filedBy = { [FILING_WORKER_STATE_KEY]: "lead", [FILING_SESSION_STATE_KEY]: filing, [FILING_FLOW_STATE_KEY]: "coordinator" };
+    await runtime.stores.session.set(otto, { ...record, state: { ...(record.state as object), ...filedBy } } as never, "any" as never);
+    await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
+    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
+    await h.settled();
+    const [output] = await toolOutputs(h, otto);
+    expect(output).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), answer: "The codename is Bluebird." });
+    const question = (await logEntries(h)).find((entry) => entry.id === output!.sent)!;
+    expect(question.messageBoardId).toBe(pairBoardId("otto", "lead"));
+    expect(question.toSession).not.toBe(filing);
+  });
+
+  // A call that throws gives the turn's wait back, so the next call in the turn isn't refused for a
+  // wait that no longer stands.
+  it("gives the turn's wait back when the question throws, so the turn can ask again", async () => {
+    let calls = 0;
+    const model: GeneratorModel = {
+      modelId: "otto-retries",
+      async generate() {
+        throw new Error("Otto is driven step by step");
+      },
+      async generateStep(options: GeneratorModelCallOptions): Promise<Step> {
+        const results = resultsSinceUser(options.messages);
+        if (results.length < 2 && !results.some((r) => r.includes("answered"))) {
+          calls += 1;
+          return {
+            toolCalls: [{ toolCallId: `c${calls}`, toolName: "askSession", args: { to: "lead", prompt: "What is the codename?" } }],
+            finishReason: "tool-calls"
+          } as Step;
+        }
+        return { text: `Otto says: ${results.join(" | ")}`, finishReason: "stop" } as Step;
+      }
+    };
+    const { h, otto } = await boot(model);
+    // The first write of a message entry fails once.
+    const store = (await h.state.getRuntime()).stores.resourceState;
+    const set = store.set.bind(store);
+    let failed = false;
+    store.set = (async (...args: Parameters<typeof set>) => {
+      if (!failed && args[2].startsWith(WORKER_MESSAGES_PATTERN.replace("*", ""))) {
+        failed = true;
+        throw new Error("store unavailable");
+      }
+      return set(...args);
+    }) as typeof store.set;
+    await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
+    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
+    await h.settled();
+    expect(failed).toBe(true);
+    const outputs = await toolOutputs(h, otto);
+    expect(outputs.filter((o) => /one_wait_per_turn/.test(String(o.error)))).toEqual([]);
+    expect(outputs.at(-1)).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), answer: "The codename is Bluebird." });
+  });
+
+  it("is offered on a long session's turn and not on the answering turn, which also files and tells nothing", async () => {
+    const seen: Array<{ block: string | undefined; names: string[] }> = [];
+    const { model, tools } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?" }] });
+    const { h, otto } = await boot(model, { observeTools: (block, names) => seen.push({ block, names }) });
+    await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
+    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
+    await h.settled();
+    expect(tools[0]).toContain("askSession");
+    // lead's one model turn ran on the board, answering: no askSession, no task tool, no askUser, and no
+    // tell, since its final text is the answer and a tell besides it would start another exchange.
+    const answering = seen.filter((call) => call.block === "coordinator-judgment");
+    expect(answering.length).toBeGreaterThan(0);
+    for (const call of answering) {
+      expect(call.names).not.toContain("askSession");
+      expect(call.names).not.toContain("askUser");
+      expect(call.names.filter((name) => /Task\b|^createTask|Delegate/.test(name))).toEqual([]);
+      expect(call.names).not.toContain("tell");
+    }
+  });
+
+  it("answers no_answer at its deadline, stops nothing, and a later answer stays on the board instead of landing in the asking session", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let holding = true;
+    const { model } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?", deadline: 1_000 }] });
+    const { h, otto } = await boot(model, {
+      // lead's answering turn holds until the test lets it go.
+      afterModelCall: async (block) => {
+        if (block === "coordinator-judgment" && holding) {
+          holding = false;
+          await held;
+        }
       }
     });
-    // Not durable: no wait can be held.
-    const { h, otto } = await boot(model, { durable: false });
+    const asked = Date.now();
     await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
+    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
+    expect(Date.now() - asked).toBeGreaterThanOrEqual(1_000);
+    const [output] = await toolOutputs(h, otto);
+    expect(output).toEqual({ status: "no_answer", sent: expect.stringMatching(/^msg_/) });
+
+    release();
+    expect(await until(async () => (await logEntries(h)).some((entry) => entry.inReplyTo === output!.sent))).toBe(true);
     await h.settled();
-    const [refused] = await toolOutputs(h, otto);
-    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/^wait_unavailable/) });
-    expect(await logRows(h)).toEqual([]);
-    // Never turned into a send: a send is the model's own next call.
-    await h.post("alice", otto, "respond", { message: "Ask the lead again" }, "agent");
-    await h.settled();
-    expect((await toolOutputs(h, otto))[1]).toMatchObject({ sent: expect.stringMatching(/^msg_/) });
-    expect(await logRows(h)).toHaveLength(1);
+    const entries = await logEntries(h);
+    const question = entries.find((entry) => entry.id === output!.sent)!;
+    const answer = entries.find((entry) => entry.inReplyTo === output!.sent)!;
+    expect(question.waitEndedAt).toEqual(expect.any(Number));
+    expect(answer).toMatchObject({ from: "lead", text: "The codename is Bluebird.", messageBoardId: pairBoardId("otto", "lead") });
+    expect(answer.at).toBeGreaterThan(question.waitEndedAt);
+    // On the board for otto's next turn there; nothing landed in the long session, nothing ran there again.
+    expect((await itemsIn(h, otto)).filter((item) => item.dataType === "workforce:received")).toEqual([]);
+    expect((await ottoTurns(h, otto))).toHaveLength(1);
   });
 
-  it("takes one wait per model step: a second wait in the same step is refused before its row", async () => {
+  it("takes one wait per turn: a second askSession in the same step is refused before its entry", async () => {
     const { model } = ottoModel({
       "Ask twice": () => [
-        { args: { to: "lead", text: "What is the codename?", wait: true } },
-        { args: { to: "pm", text: "What is the plan?", wait: true } }
+        { to: "lead", prompt: "What is the codename?" },
+        { to: "pm", prompt: "What is the plan?" }
       ]
     });
     const { h, otto } = await boot(model);
@@ -317,161 +328,72 @@ describe("a send that waits for its reply", { timeout: 40_000 }, () => {
     await h.settled();
     const outputs = await toolOutputs(h, otto);
     expect(outputs.filter((o) => o.status === "answered")).toHaveLength(1);
-    expect(outputs.filter((o) => typeof o.error === "string" && o.error.startsWith("wait_already_pending"))).toHaveLength(1);
-    expect((await asksAndAnswers(h)).asks).toHaveLength(1);
+    expect(outputs.filter((o) => /^(one_wait_per_turn|wait_already_pending)/.test(String(o.error)))).toHaveLength(1);
+    expect((await logEntries(h)).filter((entry) => entry.from === "otto")).toHaveLength(1);
   });
 
-  it("refuses a deadline outside the host's bounds, writing nothing", async () => {
-    const { model } = ottoModel({
-      "Too long": () => [{ args: { to: "lead", text: "What is the codename?", wait: true, deadline: 999_999_999 } }]
-    });
-    const { h, otto } = await boot(model);
-    await h.post("alice", otto, "respond", { message: "Too long" }, "agent");
-    await h.settled();
-    const outputs = await toolOutputs(h, otto);
-    expect(outputs[0]).toMatchObject({ ok: false, error: expect.stringMatching(/^wait_deadline_out_of_range/) });
-    expect(await logRows(h)).toEqual([]);
-  });
-});
-
-describe("a wait on a worker that runs nothing on a message", { timeout: 40_000 }, () => {
-  const quiet = (unmarked = false): BoardHostOptions => ({
-    standard: [...boardWorkers(), { id: "quiet", declared: { flow: "quiet", description: "Takes messages, answers none." }, body: "", skills: [] }],
-    flows: (installation) => ({ quiet: { flow: quietFlow(installation, unmarked), roles: [] } })
-  });
-
-  // Silence passed off as an answer reads as "it said nothing": the wait must say no reply will ever come.
-  it("is refused no_reply before anything is written, and a plain send to it still lands", async () => {
-    let first = true;
-    const { model } = ottoModel({
-      "Ask the quiet one": () => {
-        const args = first ? { to: "quiet", text: "What is the codename?", wait: true } : { to: "quiet", text: "FYI: the codename is Bluebird." };
-        first = false;
-        return [{ args }];
-      }
-    });
-    const { h, otto } = await boot(model, quiet());
-    await h.post("alice", otto, "respond", { message: "Ask the quiet one" }, "agent");
-    await h.settled();
-    const [refused] = await toolOutputs(h, otto);
-    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/^no_reply: "quiet" takes messages but runs nothing on them/) });
-    expect(await logRows(h)).toEqual([]);
-
-    await h.post("alice", otto, "respond", { message: "Ask the quiet one again" }, "agent");
-    await h.settled();
-    expect((await toolOutputs(h, otto))[1]).toMatchObject({ sent: expect.stringMatching(/^msg_/) });
-    expect(await until(async () => (await logRows(h))[0]?.status === "delivered")).toBe(true);
-  });
-
-  it("is answered 'no answer' once it lands, where the sender couldn't tell up front", async () => {
-    const { model } = ottoModel({ "Ask the quiet one": () => [{ args: { to: "quiet", text: "What is the codename?", wait: true } }] });
-    const { h, otto } = await boot(model, quiet(true));
-    await h.post("alice", otto, "respond", { message: "Ask the quiet one" }, "agent");
-    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
-    await h.settled();
-    const [output] = await toolOutputs(h, otto);
-    // The reply request's own guarantee: one answer, the framework's "no answer", never silence.
-    expect(output).toEqual({
-      status: "answered",
-      sent: expect.stringMatching(/^msg_/),
-      reply: "No answer came back: this worker doesn't answer messages.",
-      noAnswer: true
-    });
-    const { asks, answers } = await asksAndAnswers(h, output!.sent);
-    expect(asks[0]).toMatchObject({ id: output!.sent, replyRequested: true, status: "delivered" });
-    expect(answers).toHaveLength(1);
-    expect(answers[0]).toMatchObject({ from: "quiet", noAnswer: true });
-    expect(await heardIn(h, otto)).toEqual([]);
-  });
-});
-
-describe("a wait into a session stopped for the user", { timeout: 60_000 }, () => {
-  it("queues behind the stop, answers running at its deadline saying so, and the answer comes later as a message, sent once", async () => {
-    const { model } = ottoModel({
-      "Ask the stopper": () => [
-        { args: { to: "stopper", text: "What is the codename?", wait: true, deadline: 1_000 } },
-        { args: { to: "stopper", text: "FYI: the deploy waits on you." } }
-      ]
-    });
-    const { h, otto } = await boot(model);
-    const { sessionId, stopped } = await stoppedConversation(h);
-
-    const asked = Date.now();
-    await h.post("alice", otto, "respond", { message: "Ask the stopper for the codename" }, "agent");
-    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
-    const outputs = await toolOutputs(h, otto);
-    const waited = outputs.find((o) => o.status !== undefined)!;
-    // The deadline came first: the sender goes on, told the recipient waits on the user.
-    expect(waited).toEqual({ status: "running", sent: expect.stringMatching(/^msg_/), recipient: "waiting_on_person" });
-    expect(Date.now() - asked).toBeGreaterThanOrEqual(1_000);
-    // Nothing landed while the stop is open: neither the waited message nor the plain one.
-    expect(await landedIn(h, sessionId)).toEqual([]);
-    const rows = await logRows(h);
-    expect(rows.every((row) => row.queuedBehind === "user" && row.status === "unconfirmed")).toBe(true);
-    // The wait ended on the message's row, so its answer won't be held for it.
-    expect(rows.find((row) => row.id === waited.sent)!.waitEndedAt).toEqual(expect.any(Number));
-    // The stopped request still waits on its user: the queued messages never touched it.
-    expect((await (await h.state.getRuntime()).stores.request.get(stopped))?.status).toBe("suspended");
-
-    // The user answers; the stopped request ends, and only then do the messages land.
-    await answerStop(h, stopped);
-    expect(await until(async () => (await landedIn(h, sessionId)).length === 2)).toBe(true);
-    // Landed after the stopped request ended, not when it merely resumed: the session was busy until then.
-    const stoppedEnd = (await (await h.state.getRuntime()).stores.request.get(stopped)) as any;
-    expect(stoppedEnd.status).toBe("completed");
-    const delivered = (await asksAndAnswers(h)).asks;
-    expect(delivered.every((row) => row.status === "delivered" && row.queuedBehind === undefined)).toBe(true);
-    for (const row of delivered) expect(row.deliveredAt).toBeGreaterThanOrEqual(stoppedEnd.completedAtMs);
-
-    // The answer reaches Otto as a message, like any reply, and nothing was sent again: one ask, one answer.
-    expect(await until(async () => (await asksAndAnswers(h, waited.sent)).answers.length === 1)).toBe(true);
-    const { answers } = await asksAndAnswers(h, waited.sent);
-    expect(answers[0]).toMatchObject({ from: "stopper", toSession: otto, text: "The codename is Bluebird (you asked: What is the codename?)" });
-    expect(await until(async () => (await heardIn(h, otto)).includes(answers[0]!.id))).toBe(true);
-    expect((await asksAndAnswers(h)).asks).toHaveLength(2);
-  });
-});
-
-describe("a wait into a busy recipient", { timeout: 60_000 }, () => {
-  it("queues behind the turn it is running, answers running at its deadline and stops nothing; the answer comes later as a message", async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let holding = true;
-    const { model } = ottoModel({
-      "Ask the lead": () => [{ args: { to: "lead", text: "What is the codename?", wait: true, deadline: 1_000 } }]
-    });
-    const { h, otto } = await boot(model, {
-      // The lead's own turn on Alice's line holds until the test lets it go.
-      afterModelCall: async (block) => {
-        if (block === "coordinator-judgment" && holding) {
-          holding = false;
-          await held;
-        }
-      }
-    });
-    const lead = await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "coordinator", criteria: { worker: "lead" } });
-    await h.create("alice", "coordinator", { sessionId: lead, state: { workerId: "lead" } });
-    const busy = await h.post("alice", lead, "respond", { message: "Plan the week" });
-    expect(await until(() => !holding)).toBe(true);
-
+  // The model is offered only what it can use: where the host can't hold a wait, every askSession would
+  // be refused `wait_unavailable`, so the turn gets `tell` and no askSession.
+  it("is not offered where the host can't hold a wait, and tell still is", async () => {
+    const { model, tools } = ottoModel({});
+    const { h, otto } = await boot(model, { durable: false });
     await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
-    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
-    const waited = (await toolOutputs(h, otto)).find((o) => o.status !== undefined)!;
-    // Busy, not waiting on the user: running, and nothing more said.
-    expect(waited).toEqual({ status: "running", sent: expect.stringMatching(/^msg_/) });
-    expect(await landedIn(h, lead)).toEqual([]);
-    // The deadline stopped nothing: the lead's turn runs on, then the waited message's turn after it.
-    release();
-    expect(await until(async () => (await landedIn(h, lead)).length === 1)).toBe(true);
-    expect((await (await h.state.getRuntime()).stores.request.get(busy))?.status).toBe("completed");
+    await h.settled();
+    expect(tools[0]).toContain("tell");
+    expect(tools[0]).not.toContain("askSession");
+    expect(await logEntries(h)).toEqual([]);
+  });
 
-    // Answered after the wait ended: the same answer, as a message that wakes Otto.
-    expect(await until(async () => (await asksAndAnswers(h, waited.sent)).answers.length === 1)).toBe(true);
-    const { asks, answers } = await asksAndAnswers(h, waited.sent);
-    expect(asks).toHaveLength(1);
-    expect(answers[0]).toMatchObject({ from: "lead", toSession: otto, text: "The codename is Bluebird." });
-    expect(answers[0]!.at).toBeGreaterThan(asks[0]!.waitEndedAt);
-    expect(await until(async () => (await heardIn(h, otto)).includes(answers[0]!.id))).toBe(true);
+  it("goes into a named session only when it is on a board and is the named worker's", async () => {
+    let to = "lead";
+    let into = "";
+    const { model } = ottoModel({
+      "Ask into": () => [{ to, prompt: "What is the codename?", into }],
+      "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?" }]
+    });
+    const { h, otto } = await boot(model);
+    const ask = async (line: string) => {
+      const before = (await toolOutputs(h, otto)).length;
+      await h.post("alice", otto, "respond", { message: line }, "agent");
+      expect(await until(async () => (await toolOutputs(h, otto)).length > before && (await ottoTurns(h, otto)).every((t) => t.status === "completed"))).toBe(true);
+      await h.settled();
+      return (await toolOutputs(h, otto))[before];
+    };
+    // lead's long session is on no board: refused, nothing written.
+    into = await leadLong();
+    await h.create("alice", "coordinator", { sessionId: into, state: { workerId: "lead" } });
+    expect(await ask("Ask into lead's conversation")).toMatchObject({ ok: false, error: expect.stringMatching(/^not_on_a_board: /) });
+    expect(await logEntries(h)).toEqual([]);
+
+    // A first question by name opens lead's session on the pair's board.
+    expect(await ask("Ask the lead for the codename")).toMatchObject({ status: "answered" });
+    const board = pairBoardId("otto", "lead");
+    const leadOn = (await h.client("alice").findWorkerSession({ worker: "lead", messageBoardId: board }))!;
+
+    // A session that isn't the named worker's: refused, nothing written.
+    into = leadOn.id;
+    to = "pm";
+    expect(await ask("Ask into the board, for pm")).toMatchObject({ ok: false, error: expect.stringMatching(/^not_that_worker: /) });
+    expect((await logEntries(h)).filter((entry) => entry.from === "otto")).toHaveLength(1);
+
+    // The named worker's session on a board: the question goes on that board and is answered.
+    to = "lead";
+    const answered = await ask("Ask into the board, for lead");
+    expect(answered).toMatchObject({ status: "answered", answer: "The codename is Bluebird." });
+    expect((await logEntries(h)).find((entry) => entry.id === answered!.sent)).toMatchObject({ toSession: leadOn.id, messageBoardId: board });
+  });
+});
+
+describe("askSession from a turn on a message board", () => {
+  // An answering turn that could wait in turn would chain parked requests, and two could wait on each other.
+  it("is refused by name before anything is written, so no chain or cycle of waits forms", async () => {
+    const installation = createWorkerInstallation({ standardWorkers: boardWorkers(), workerFlows: () => ({}) as never });
+    const result = await testBlock(defineSessionQuestionTool(installation, "agent"), {
+      input: { to: "lead", prompt: "What is the codename?" },
+      session: { state: { workerId: "otto", messageBoardId: pairBoardId("otto", "lead") } }
+    });
+    expect(result.output).toEqual({ ok: false, error: expect.stringMatching(/^answering_turn: /) });
+    expect(JSON.stringify(result.session ?? {})).not.toContain("msg_");
   });
 });
 
@@ -480,7 +402,7 @@ describe("a wait's depth", () => {
     const memo = new Map<string, unknown>();
     const written: unknown[] = [];
     const ctx = {
-      _blockIdentity: { blockName: "sendMessage", blockInstanceId: "req_1:root/agent-answer/tool[sendMessage][0%3Ac1]:0" },
+      _blockIdentity: { blockName: "wait", blockInstanceId: "req_1:root/agent-answer/tool[wait][0%3Ac1]:0" },
       requestHost: {
         resumeWait: async () => ({ ok: true }),
         hasWaitSweeper: true,
@@ -497,7 +419,7 @@ describe("a wait's depth", () => {
       request: { identity: { id: "req_1" }, state: {}, atomicState: async (m: unknown) => written.push(m) }
     };
     const installation = createWorkerInstallation({ standardWorkers: boardWorkers(), workerFlows: () => ({}) as never });
-    const outcome = await sendAndWaitForReply(ctx as never, installation, "agent", { to: "lead", text: "Hi?", wait: true } as never, "sendMessage");
+    const outcome = await sendAndWaitForReply(ctx as never, installation, "agent", { to: "lead", text: "Hi?" }, "wait");
     expect(outcome).toMatchObject({ ok: false, error: expect.stringMatching(/^wait_too_deep: waits nest at most 5 deep, and this one would make 6/) });
     expect(written).toEqual([]);
     // A wait refused for its depth doesn't hold the step: another wait in it may still go.
@@ -505,126 +427,9 @@ describe("a wait's depth", () => {
     // Five deep is allowed: the refusal is the sixth's.
     ctx.requestHost.waits.depth = async () => 5;
     memo.clear();
-    const allowed = await sendAndWaitForReply(ctx as never, installation, "agent", { to: "lead", text: "Hi?" } as never, "sendMessage").catch((error: unknown) => ({
+    const allowed = await sendAndWaitForReply(ctx as never, installation, "agent", { to: "lead", text: "Hi?" }, "wait").catch((error: unknown) => ({
       threw: String(error)
     }));
     expect(JSON.stringify(allowed)).not.toContain("wait_too_deep");
-  });
-});
-
-/**
- * `stores` as one host sees them, until `dies(method, args)` holds for a call:
- * that call lands, and from then on every call on every store never settles,
- * as a process killed right after that write would leave it. Another host on
- * `stores` itself sees exactly what landed.
- */
-function killableStores(stores: StoreAdapter, dies: (method: string, args: unknown[]) => boolean) {
-  let dead = false;
-  const never = new Promise<never>(() => {});
-  const wrap = <T extends object>(store: T): T =>
-    new Proxy(store, {
-      get(target, prop) {
-        const value = Reflect.get(target, prop, target);
-        if (typeof value !== "function") return value;
-        return (...args: unknown[]) => {
-          if (dead) return never;
-          const result = value.apply(target, args);
-          if (!dies(String(prop), args)) return result;
-          dead = true;
-          return Promise.resolve(result).then(() => never);
-        };
-      }
-    });
-  let registry: Promise<StoreRegistry> | undefined;
-  const resolve = () =>
-    (registry ??= stores.resolve().then(
-      (inner) =>
-        Object.fromEntries(
-          Object.entries(inner).map(([name, store]) => [name, store === undefined ? store : wrap(store as object)])
-        ) as StoreRegistry
-    ));
-  return { stores: { ...stores, resolve } as StoreAdapter, dead: () => dead };
-}
-
-/** The waiting request's write as it pays the send's budget, before its row. */
-const paysBudget = (method: string, args: unknown[]) =>
-  (method.startsWith("set") || method.startsWith("patch")) && JSON.stringify(args).includes('"workforceMessagesPaid":["msg_');
-
-/** The waited ask's row landing (the one row with a deadline), before its dispatch. */
-const writesWaitedRow = (method: string, args: unknown[]) => {
-  if (!method.startsWith("set")) return false;
-  const written = JSON.stringify(args);
-  return written.includes("workforce/messages/") && written.includes('"deadlineAt":');
-};
-
-/**
- * Otto waits on the lead on a host whose process dies at `dies`; a second host
- * on the same stores takes over. The request that asked, and the next host.
- */
-async function waitThenDie(dies: (method: string, args: unknown[]) => boolean, options: BoardHostOptions = {}) {
-  const { model } = ottoModel({ "Ask the lead": () => [{ args: { to: "lead", text: "What is the codename?", wait: true } }] });
-  const shared = inMemoryStores();
-  const killed = killableStores(shared, dies);
-  const staleSweep = { intervalMs: 100, thresholdMs: 500 };
-  const common = { durable: true, agentModel: model, standard: boardWorkers(), staleSweep, ...options } satisfies BoardHostOptions;
-  const first = bootBoardHost({ ...common, judgment: leadAnswers(), stores: killed.stores as never });
-  await first.state.getRouter();
-  const otto = (await first.create("alice", "agent", { state: { workerId: "otto" } })).body.session!.id as string;
-  const asked = await first.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
-  expect(await until(() => killed.dead())).toBe(true);
-  // The dead host is never disposed: its every store call hangs, as a dead process's would.
-
-  const next = bootBoardHost({ ...common, judgment: leadAnswers(), stores: shared as never });
-  // The dead host's request still owes its request-end hooks, and that debt is
-  // kept per process, which both hosts share here: the next host's shutdown
-  // would wait its whole drain budget for a run that never ends.
-  open = {
-    ...next,
-    dispose: async () => {
-      await disposeFlowApiRouter(await next.state.getRouter(), { drainMs: 100 });
-      await next.dispose();
-    }
-  };
-  await next.state.getRouter();
-  expect(await until(async () => (await (await shared.resolve()).request.get(asked))?.status === "completed", 30_000)).toBe(true);
-  await next.settled(20_000);
-  return { next, otto, asked };
-}
-
-describe("a wait whose process dies before it parks", { timeout: 60_000 }, () => {
-  // The dead host's request still owes its request-end hooks, and that debt is
-  // kept per process, which both hosts share here: the next host's shutdown
-  // would wait its whole drain budget for a run that never ends. Runs before
-  // the file's hook disposes `open`.
-  afterEach(async () => {
-    if (open !== undefined) await disposeFlowApiRouter(await open.state.getRouter(), { drainMs: 100 });
-  });
-
-  // The bug (FIX-2269): the caller's request was left `interrupted` behind no
-  // gate, so nothing continued it and the wait never answered its user, though
-  // the recipient could still have answered it.
-  it("is continued by the next host after its row: the same wait is answered in the same request, and its row is written once", async () => {
-    const { next, otto, asked } = await waitThenDie(writesWaitedRow);
-
-    // The request that asked is the one that answered: continued, not run again.
-    const turns = await ottoTurns(next, otto);
-    expect(turns.map((t) => t.id)).toEqual([asked]);
-    const outputs = await toolOutputs(next, otto);
-    expect(outputs).toEqual([{ status: "answered", sent: expect.stringMatching(/^msg_/), reply: "The codename is Bluebird." }]);
-    expect(JSON.stringify(turns[0]!.result?.output)).toContain("Bluebird");
-    // One ask, the row the first host wrote, delivered once and answered once.
-    const { asks, answers } = await asksAndAnswers(next, outputs[0]!.sent);
-    expect(asks).toHaveLength(1);
-    expect(asks[0]).toMatchObject({ id: outputs[0]!.sent, replyRequested: true, status: "delivered", answeredBy: answers[0]?.id });
-    expect(answers).toHaveLength(1);
-    expect(await landedIn(next, asks[0]!.toSession)).toHaveLength(1);
-  });
-
-  it("pays its budget once when it died after paying and before its row: one message a turn still sends it", async () => {
-    const { next, otto } = await waitThenDie(paysBudget, { hire: { messages: { perTurn: 1 } } });
-
-    const outputs = await toolOutputs(next, otto);
-    expect(outputs).toEqual([{ status: "answered", sent: expect.stringMatching(/^msg_/), reply: "The codename is Bluebird." }]);
-    expect((await asksAndAnswers(next)).asks).toHaveLength(1);
   });
 });

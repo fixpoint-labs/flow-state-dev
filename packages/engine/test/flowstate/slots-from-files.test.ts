@@ -521,3 +521,43 @@ describe("hooks/ files", () => {
     });
   });
 });
+
+// An authored list hands each entry on with who gave it, so a reader of the
+// list (a worker told what plugins added) can trust the label: it is the
+// merge's, never the entry's own claim.
+describe("an authored list slot", () => {
+  const lines = defineKit({
+    name: "lines",
+    slots: { lines: slot.list(z.object({ text: z.string() }), { files: "lines/*.txt", read: (file) => ({ text: file.text.trim() }), authored: true }) },
+    install: ({ slots }) => {
+      seenLines.value = slots.lines;
+      return { flows: [] };
+    },
+  });
+  const seenLines: { value?: readonly { author: string; value: { text: string } }[] } = {};
+  const adds = defineKit({ name: "adds", requires: [lines], contributes: () => ({ [lines.slots.lines]: [{ text: "from code" }] }), install: () => ({ flows: [] }) });
+
+  it("names a kit, a plugin, each scope folder and the app, whatever an entry says of itself", async () => {
+    const { repoPath, folders } = scopes(
+      { "lines/u.txt": "user line" },
+      { "lines/r.txt": "repo line", "plugins/p/lines/p.txt": "plugin line", "plugins/p/plugin.json": "{}" },
+    );
+    const hash = await treeHash(join(repoPath, "plugins", "p"));
+    await start([lines, adds], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }), {
+      [lines.slots.lines]: [{ text: "from the app", author: "plugin \"p\"" }],
+    });
+    const byText = Object.fromEntries((seenLines.value ?? []).map((entry) => [entry.value.text, entry.author]));
+    expect(byText).toEqual({
+      "from code": 'kit "adds"',
+      "user line": "the user folder",
+      "repo line": "the working folder",
+      "plugin line": 'plugin "p"',
+      // The schema strips what an entry claims: the app is still the app.
+      "from the app": "the app",
+    });
+  });
+
+  it("is refused on a keyed slot, which names its entries by key", () => {
+    expect(() => slot.keyed(z.string(), { authored: true })).toThrow(/`authored` is for a list slot/);
+  });
+});

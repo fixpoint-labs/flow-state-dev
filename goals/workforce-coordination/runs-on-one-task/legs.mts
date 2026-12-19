@@ -6,7 +6,6 @@
  * Every wait is on the store: until a row the leg is about ends, then until nothing runs, then
  * a grace for anything late (a second notice, a stray run).
  */
-import { DatabaseSync } from "node:sqlite";
 import { PEOPLE } from "../../workers/files-and-splits-down-the-chain/lab/people.mts";
 import { connect, quiet, type Acted, type Shipped } from "../../workers/files-and-splits-down-the-chain/scripted.mts";
 import { allTaskRows, type StoredTask } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
@@ -15,22 +14,7 @@ import { sleep } from "../../lib/time.mts";
 
 /** The wait after things go quiet, before the store is read. */
 export const GRACE_MS = 6_000;
-const TERMINAL = new Set(["completed", "errored", "cancelled"]);
-
-/** Every row on a session's plan ledger (`plan/<id>` in session scope), with the session whose board holds it. */
-export function planRows(file: string): Array<StoredTask & { session?: string; filedByTask?: string }> {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    db.exec("PRAGMA busy_timeout = 5000");
-    return (db.prepare("SELECT scope_id, state FROM resource_state WHERE scope_type = 'session' AND resource_key LIKE 'plan/%'").all() as Array<{ scope_id: string; state: string }>).map((row) => ({
-      ...(JSON.parse(row.state) as StoredTask),
-      // A tenant's session is stored under `<tenant>:<session>`.
-      board: row.scope_id.slice(row.scope_id.lastIndexOf(":") + 1),
-    }));
-  } finally {
-    db.close();
-  }
-}
+const TERMINAL = new Set(["done", "failed", "cancelled"]);
 
 /** Wait until the row `pick` finds is terminal, then until the store is quiet, then a grace. */
 export async function settled(store: string, pick: (rows: StoredTask[]) => StoredTask | undefined, timeoutMs = 420_000): Promise<StoredTask | undefined> {
@@ -78,7 +62,7 @@ export async function walkA(o: { origin: string; store: string; shipped: Shipped
   const turn = await a.act("coordinator", conv, "respond", { message: askFor(o.cast) });
   const listedAtOnce = await a.act("coordinator", conv, "listTasks_tasks", {});
   const routed = await settled(o.store, routedFor(turn.requestId, CAST.writer));
-  if (routed === undefined || routed.status !== "completed") return { conv, turn, listedAtOnce, routed, before: undefined, followUp: undefined, followUpRow: undefined, after: undefined, followUpRead: undefined };
+  if (routed === undefined || routed.status !== "done") return { conv, turn, listedAtOnce, routed, before: undefined, followUp: undefined, followUpRow: undefined, after: undefined, followUpRead: undefined };
   const before = await a.act("coordinator", conv, "getTask_tasks", { id: routed.id });
   o.say(`a: the follow-up of ${routed.id}`);
   const followUp = await a.act("coordinator", conv, "createTask_tasks", {
@@ -117,7 +101,7 @@ export async function journeyCoordinator(o: { origin: string; store: string; shi
     const rows = allTaskRows(o.store);
     const routed = routedFor(steerTurn.requestId, CAST.writer)(rows);
     if (routed === undefined || TERMINAL.has(routed.status)) continue;
-    if (!rows.some((r) => (r as { filedByTask?: string }).filedByTask === routed.id)) continue;
+    if (!rows.some((r) => (r as { parent?: string }).parent === routed.id)) continue;
     o.say(`j2: steering ${routed.id}`);
     steer = await a.act("coordinator", steerConv, "updateTask_tasks", { id: routed.id, message: `Also use the word "${o.cast.steerWord}".` });
   }

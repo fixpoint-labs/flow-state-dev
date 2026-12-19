@@ -226,9 +226,11 @@ export async function leg9(world: World, servers: Servers, subLegs: ReadonlySet<
       r.failures.push(`9:seen-once — setup: the late-copy fault never fired, so this sub-leg shows nothing`);
       return;
     }
-    // The copy's request: wait for it to end before reading what it left.
+    // The copy's request, in the session the message was delivered to (Helper B's on the pair's board):
+    // wait for it to end before reading what it left.
+    const landedIn = (await logOf(world.alice)).find((m) => m.id === copied.id)?.toSession ?? helperB().id;
     const copy = await until(async () => {
-      const found = (await requestsFor(world.alice, helperB().id, copied.id)).find((q) => senderOf(q).block === LATE_COPY_FROM);
+      const found = (await requestsFor(world.alice, landedIn, copied.id)).find((q) => senderOf(q).block === LATE_COPY_FROM);
       return found !== undefined && !["pending", "queued", "in_progress", "running"].includes(String(found.status)) ? found : undefined;
     }, 120_000);
     for (const id of ids.slice(0, 2)) {
@@ -237,10 +239,10 @@ export async function leg9(world: World, servers: Servers, subLegs: ReadonlySet<
       if (!t.ok) r.failures.push(`9:seen-once — ${id}: ${t.why}`);
     }
     if (copy === undefined) {
-      r.failures.push(`9:seen-once — the late copy of ${copied.id} has no ended request in Helper B's conversation`);
+      r.failures.push(`9:seen-once — the late copy of ${copied.id} has no ended request in the session it was delivered to (${landedIn})`);
       return;
     }
-    const itemsInCopy = (await receivedIn(world.alice, helperB().id)).filter((m) => m.requestId === copy.id).length + (await linesIn(world.alice, helperB().id)).filter((l) => l.requestId === copy.id).length;
+    const itemsInCopy = (await receivedIn(world.alice, landedIn)).filter((m) => m.requestId === copy.id).length + (await linesIn(world.alice, landedIn)).filter((l) => l.requestId === copy.id).length;
     r.notes.push(`9:seen-once copy of ${copied.id}: request ${copy.id} ${copy.status}, ${itemsInCopy} item(s)`);
     if (copy.status !== "completed" || itemsInCopy > 0) r.failures.push(`9:seen-once — the late copy of ${copied.id} (request ${copy.id}) ended ${copy.status} with ${itemsInCopy} item(s), not at the take with none`);
   });

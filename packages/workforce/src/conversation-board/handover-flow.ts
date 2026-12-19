@@ -1,7 +1,7 @@
 // FIX-2894.
 /**
  * The flow a hand-over gives a task to, read once per hand-over. A hand-over
- * asks twice: for the flow whose `work` entry it dispatches to (the
+ * asks twice: for the flow whose `onTaskReceived` entry it dispatches to (the
  * address's `flowKind`) and for the flow it writes on the session it opens
  * (`taskFlow`, in the address's `state`). Both now come from one read of the
  * session's delegates, keyed by the request, the task and its worker, so a

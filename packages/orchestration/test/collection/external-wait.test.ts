@@ -69,11 +69,11 @@ describe.each([
     return { ...made, ticket, outcome };
   }
 
-  it("holds the row as a midway question does: running, no lease, unclaimable, unsettleable by its turn", async () => {
+  it("holds the row as a midway question does: waiting, no lease, unclaimable, unsettleable by its turn", async () => {
     const { board, ticket, outcome } = await waiting();
     expect(outcome).toMatchObject({ outcome: "recorded" });
     const row = board.get("t")!;
-    expect(row).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(row).toMatchObject({ status: "waiting", attempts: 1 });
     expect(row.leaseUntil).toBeUndefined();
     expect(openHolds(row)).toEqual([
       {
@@ -90,7 +90,7 @@ describe.each([
     expect(await board.reclaim()).toBe(0);
     // The waiting turn can't complete the task over its own wait.
     expect(await board.complete("t", { done: true }, { claim: ticket })).toMatchObject({ outcome: "declined" });
-    expect(board.get("t")!.status).toBe("in_progress");
+    expect(board.get("t")!.status).toBe("waiting");
   });
 
   it("is the system's: the readers that say 'waiting on a user' don't say it, and the Inbox does not list it", async () => {
@@ -119,7 +119,7 @@ describe.each([
     expect(await board.steer!("t", { message: "fix the lint", from: "user", by: "alice" })).toMatchObject({ outcome: "recorded" });
     const row = board.get("t")!;
     expect(openHolds(row)).toEqual([]);
-    expect(row).toMatchObject({ status: "in_progress", turnOwed: true });
+    expect(row).toMatchObject({ status: "queued", turnOwed: true });
     expect(row.steers).toEqual([expect.objectContaining({ message: "fix the lint", from: "user", by: "alice", answers: outcome.questions![0] })]);
     expect(await board.claim("w", { leaseDurationMs: 10_000 })).toMatchObject({ id: "t", attempts: 1, turn: 2 });
   });
@@ -135,7 +135,7 @@ describe.each([
     const row = made.board.get("t")!;
     // Never stranded behind a wait only an event would end.
     expect(openHolds(row)).toEqual([]);
-    expect(row).toMatchObject({ status: "in_progress", turnOwed: true });
+    expect(row).toMatchObject({ status: "queued", turnOwed: true });
     expect(row.leaseUntil).toBeUndefined();
     expect(row.steers).toEqual([expect.objectContaining({ message: "fix the lint", answers: outcome.questions![0] })]);
     expect(await made.board.claim("w", { leaseDurationMs: 10_000 })).toMatchObject({ id: "t", attempts: 1, turn: 2 });

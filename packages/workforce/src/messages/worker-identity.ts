@@ -14,7 +14,7 @@ import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { DELEGATES_STATE } from "../delegates/delegate-keys";
 import { flowTakes } from "../delegates/delegate-check";
 import { currentDelegates } from "../delegates/delegate-list";
-import { SEND_MESSAGE_TOOL } from "./keys";
+import { TELL_TOOL } from "./keys";
 import { MAX_LISTED_RECIPIENTS, rosterDisplayName, rosterTeamName, workerRecipients } from "./recipients";
 
 /** The longest description the layer quotes for one worker. */
@@ -94,7 +94,7 @@ export async function workerIdentityPrompt(ctx: BlockContext, installation: Work
     "",
     messageable.length === 0
       ? "No other worker on your roster can be messaged now."
-      : `Your teammates, read from your roster this turn ${listNote}, whom you can message with ${SEND_MESSAGE_TOOL} by id:\n${messageable.map(teammate).join("\n")}`
+      : `Your teammates, read from your roster this turn ${listNote}, whom you can tell news with ${TELL_TOOL} by id:\n${messageable.map(teammate).join("\n")}`
   );
   if (messageable.some(takesYourTasks)) lines.push("", DELEGATE_RULE);
   const fileable = taskOnly.filter(isDelegate);

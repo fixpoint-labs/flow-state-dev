@@ -194,7 +194,7 @@ describe("a failed run", () => {
 
   it("draws the shared failed line with Retry while its task stands failed, and Retry runs the task again on its board", async () => {
     const retryTask = vi.fn(async () => undefined);
-    const held = Object.assign(task, { status: "failed", row: { id: "t1", status: "errored" }, retryTask });
+    const held = Object.assign(task, { status: "failed", row: { id: "t1", status: "failed" }, retryTask });
     try {
       render(<TaskSession />);
       await act(async () => feeds.at(-1)!.onRead({ items: [claim, step(1), failed], truncated: false }));
@@ -211,7 +211,7 @@ describe("a failed run", () => {
   });
 
   it("offers no Retry while the board still runs the task again on its own", async () => {
-    const held = Object.assign(task, { status: "failed", row: { id: "t1", status: "pending" }, retryTask: vi.fn() });
+    const held = Object.assign(task, { status: "failed", row: { id: "t1", status: "queued" }, retryTask: vi.fn() });
     try {
       render(<TaskSession />);
       await act(async () => feeds.at(-1)!.onRead({ items: [claim, step(1), failed], truncated: false }));

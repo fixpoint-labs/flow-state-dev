@@ -145,8 +145,8 @@ describe("FIX-951: task-board drain containment on a settled task", () => {
     expect(result.status).toBe("completed");
 
     const statuses = finalStatuses(result.items);
-    expect(statuses["sibling-a"]).toBe("completed");
-    expect(statuses["sibling-b"]).toBe("completed");
+    expect(statuses["sibling-a"]).toBe("done");
+    expect(statuses["sibling-b"]).toBe("done");
     // The settler's decision wins over the late worker result.
     expect(statuses["poison"]).toBe("cancelled");
 
@@ -371,8 +371,8 @@ describe("FIX-964: task-board drain containment on a custom store", () => {
     expect(result.status).toBe("completed");
 
     const statuses = finalStatuses(result.items, LEGACY_COLLECTION_ID);
-    expect(statuses["sibling-a"]).toBe("completed");
-    expect(statuses["sibling-b"]).toBe("completed");
+    expect(statuses["sibling-a"]).toBe("done");
+    expect(statuses["sibling-b"]).toBe("done");
     // Containment is not equivalence: the store still did the wrong thing, and
     // the cancel it failed to honour still stands.
     expect(statuses["poison"]).toBe("cancelled");

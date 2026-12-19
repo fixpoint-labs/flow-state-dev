@@ -23,7 +23,7 @@ import {
   locationFor,
   placeFor,
   provisionCheckout,
-  runBoardSegment,
+  runTaskBoardSegment,
   type RunLocation,
   type RunPrincipal,
   assertBranchPrefix,
@@ -1959,7 +1959,7 @@ describe("a run's name — short, readable, and its own", () => {
     "Cap Failed at five with Show all and Show fewer, and let failed tasks be cleared from the panel in one go";
   const deep: RunLocation = {
     principal: { tenantId: "tenant_acme", orgId: "org_2abcdefghijklmnopqrstuvwx", userId: "user_2zyxwvutsrqponmlkjihgfed" },
-    epic: runBoardSegment("tasks", "conv_01NczDiGjFZajtRSbPY8697x"),
+    epic: runTaskBoardSegment("tasks", "conv_01NczDiGjFZajtRSbPY8697x"),
     issue: taskIssueSegment("task_62b5f71c45ac40a8b049"),
     phase: "change",
     trackerIssue: "FIX-2657",
@@ -1985,7 +1985,7 @@ describe("a run's name — short, readable, and its own", () => {
       { ...deep, principal: { ...deep.principal, userId: "someone_else" } },
       { ...deep, principal: { ...deep.principal, orgId: "another_org" } },
       { ...deep, principal: { orgId: deep.principal.orgId, userId: deep.principal.userId } },
-      { ...deep, epic: runBoardSegment("tasks", "conv_other") },
+      { ...deep, epic: runTaskBoardSegment("tasks", "conv_other") },
     ];
     expect(new Set(names.map((location) => branchFor(location))).size).toBe(names.length);
     expect(new Set(names.map((location) => pathOf(config, location))).size).toBe(names.length);

@@ -313,6 +313,18 @@ export function keyedByScope(key: string, given: readonly FileFill[], problems: 
 export const NOT_PARSED: unique symbol = Symbol("not parsed");
 
 /**
+ * Who gave a list entry, as an authored list slot hands it on: the
+ * contribution's own label for code (`kit "<name>"`, `the app`), and for a
+ * file the plugin it came from, or the scope folder it sat in. Never what the
+ * entry says of itself.
+ */
+export function authorOf(from: string, origin: FileFill["origin"] | undefined): string {
+  if (origin === undefined) return from;
+  if (origin.plugin !== undefined) return `plugin "${origin.plugin}"`;
+  return origin.scope === "user" ? "the user folder" : "the working folder";
+}
+
+/**
  * One slot entry checked against its slot's schema: the entry as the schema
  * parsed it (defaults, coercions), or `NOT_PARSED` with the refusal, naming
  * who gave it, in `problems`. The one check an install and
@@ -364,9 +376,13 @@ export async function fillSlotsFromFiles(
       values[key] = into;
       continue;
     }
-    values[key] = given
-      .flatMap(({ from, value }) => (Array.isArray(value) ? value : [value]).map((entry) => checkEntry(declaration.schema, entry, { key, from, label: "an entry" }, problems)))
-      .filter((parsed) => parsed !== NOT_PARSED);
+    values[key] = given.flatMap(({ from, value, origin }) =>
+      (Array.isArray(value) ? value : [value]).flatMap((entry) => {
+        const parsed = checkEntry(declaration.schema, entry, { key, from, label: "an entry" }, problems);
+        if (parsed === NOT_PARSED) return [];
+        return [declaration.authored === true ? { author: authorOf(from, origin), value: parsed } : parsed];
+      }),
+    );
   }
   return { values, report: walked.report, problems };
 }

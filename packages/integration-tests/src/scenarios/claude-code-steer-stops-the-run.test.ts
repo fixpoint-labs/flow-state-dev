@@ -198,7 +198,7 @@ describe("a line typed into a running Claude Code task", () => {
       await h.running;
 
       expect((await h.act("steer", { message: "Use the v2 API instead." })).output).toEqual({ outcome: "recorded" });
-      const done = await h.until((t) => t.status === "completed", "the stopped run's next step to complete", 5_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the stopped run's next step to complete", 5_000 + STEER_POLL_MS);
 
       expect(h.calls).toHaveLength(2);
       expect(h.calls[0]!.prompt).not.toContain("Use the v2 API instead.");

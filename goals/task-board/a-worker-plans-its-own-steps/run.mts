@@ -1,75 +1,62 @@
 /**
- * Goal check, leg a of FIX-2076: a hired agent worker on a real model, handed
- * a task in steps, files each step for itself, and its task's own request
- * works them in order, each seeing the one before, with no session of its own
- * per step and no task handed to anyone; then it answers once, and that answer
- * is the task's result. The tree, the legs and what each must fail are in
- * goal.md.
+ * Goal check for FIX-3302 D2: a worker's own steps are tasks for `"self"` on
+ * its board. Filed from a task turn and from a conversation turn, each step is
+ * stored under the worker's id, started by the board once its deps end (a
+ * delegate's task among them), and run in a session of its own; a task's
+ * steps are its children, read back as a tree with `listTasks({ under })`,
+ * and the task ends after them; a conversation is woken by its last step's
+ * ending. The legs and what each must fail are in goal.md.
  *
  * Run: pnpm tsx goals/task-board/a-worker-plans-its-own-steps/run.mts
- * Legs: GOAL_LEGS=a1,a2 (default: both)
- * Control: GOAL_CONTROL=no-plan (today's main: no plan, a step for itself is a task session of itself)
+ * Legs: GOAL_LEGS=a,b,c (default: all)
+ * Control: GOAL_CONTROL=deps-across (today's main: a step may not depend on a delegate's task)
  */
-import { randomInt } from "node:crypto";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { defineFlow, handler } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
-import { createModelResolver } from "@flow-state-dev/core";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { defineAgentWorkerFlow, defineSessionBoard, sessionIdOfFiling, workerConfigSchema, workerFlow, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation, type WorkerTaskBoard } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import {
   RUN_STAMP,
-  runPatchedGoal,
-  gatewayModel,
-  goalAttempts,
-  goalModel,
-  goalTmpDir,
   actingAs,
-  keysServing,
-  loadFixture,
+  goalTmpDir,
   runGoal,
+  runPatchedGoal,
   silentLogger,
   type ModulePatch,
   workforceFolders,
+  workforceTree
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 
-const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const USER_ID = "u_plans_its_steps";
 const ORG_ID = "org_plans_its_steps";
 const SCRATCH = goalTmpDir("a-worker-plans-its-own-steps");
-const MODEL = gatewayModel(goalModel());
-const WRITER = "crew.writer";
 const DESK = "crew.desk";
-/** The ledger a worker's steps sit on, read by an app the way it reads `tasks`. */
-const PLAN_LEDGER = "plan";
-const QUIET_BUDGET_MS = 300_000;
-/** Tries per leg when the model files fewer steps than the brief has (`GOAL_ATTEMPTS` overrides). */
-const ATTEMPTS = goalAttempts();
+const WRITER = "crew.writer";
+const RESEARCHER = "crew.researcher";
+const QUIET_BUDGET_MS = 60_000;
+/** How long the researcher's turn takes: long enough that a step depending on it would start first if nothing held it. */
+const RESEARCH_MS = 1_500;
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const CONTROLS: Record<string, { patches: ModulePatch[]; assertions: string[] }> = {
-  // Today's main: the agent's turn runs without its plan, and a filing that
-  // names the worker is a task like any other, handed to a session of itself.
-  "no-plan": {
-    // `a1:no-child-session` goes red with it only when the model, planless, files for itself;
-    // since 2026-10-24 it mostly answers in one turn instead (4 of 4 runs), so it isn't required.
-    assertions: ["a1:steps-in-task-session"],
+  // Today's main: a step sits on a ledger of its own, and a step that depends on a
+  // task for a delegate is refused `deps_across_ledgers`.
+  "deps-across": {
+    assertions: ["a:dep-after-delegate", "b:dep-after-delegate"],
     patches: [
       {
-        module: "packages/workforce/src/agent-worker-flow.ts",
-        // The plan's second source (`answerAgain`, FIX-2159) rides along; the control drops both.
-        from: String.raw`const run = board !== undefined \? board\.planned\(answeredRun, answerAgain\) : answeredRun;`,
-        to: "const run = answeredRun;"
-      },
-      {
         module: "packages/workforce/src/conversation-board/board.ts",
-        from: String.raw`if \(self !== undefined && init\.assignee === self\) throw stepFromItsOwnTurn\(self\);`,
-        to: ""
+        from: String.raw`      return \{ \.\.\.init, assignee: ownSteps \};`,
+        to:
+          '      if ((init.deps ?? []).some((dep) => ref.get(dep)?.assignee !== ownSteps)) throw new TaskWriteRefusedError("deps_across_ledgers", "a step depends only on steps. Nothing was filed.");\n' +
+          "      return { ...init, assignee: ownSteps };"
       }
     ]
   }
@@ -83,61 +70,93 @@ if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
   process.exit(runPatchedGoal({ patches: control.patches, scratch: SCRATCH, label: `control ${CONTROL}:` }).status);
 }
 
-const legs = new Set((process.env.GOAL_LEGS ?? "a1,a2").split(",").map((s) => s.trim()).filter(Boolean));
+const legs = new Set((process.env.GOAL_LEGS ?? "a,b,c").split(",").map((s) => s.trim()).filter(Boolean));
 const say = (s: string) => console.error(`[plans-its-steps ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 600);
-const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value) ?? "");
+const word = (w: string) => `${w}-${RUN_STAMP}`;
 
-const { subjects } = loadFixture<{ subjects: string[] }>(import.meta.url, "briefs.json");
+/** A filing a turn makes: for the worker itself unless it names an assignee. `deps` name earlier filings by their `key`. */
+type Filing = { key: string; goal: string; assignee?: string; deps?: string[] };
 
-/** A brief in `count` steps about a subject picked at run time; the first step invents a codename only it holds. */
-function brief(count: 2 | 3): { goal: string; subject: string } {
-  const subject = subjects[randomInt(subjects.length)]!;
-  const steps = [
-    "1. Outline: invent a two-word codename for the product, never used before, and state it on its own line as `CODENAME: <two words>`, then a three-point outline.",
-    count === 3
-      ? "2. Draft: from the outline, write a one-paragraph announcement that uses the codename."
-      : "2. Write: from the outline, write a one-sentence announcement that uses the codename.",
-    ...(count === 3 ? ["3. Tighten: cut the draft to one or two sentences that keep the codename."] : [])
-  ];
-  return { subject, goal: `Write a short product announcement for ${subject}, in ${count} steps:\n${steps.join("\n")}` };
+/**
+ * What each turn files, by the goal of the task it works or the message that
+ * opened it. A turn files only on its first run; a turn an ending woke
+ * (`Task "..."`) answers FINAL with the endings it read.
+ */
+const SCRIPT = new Map<string, Filing[]>();
+/** Every turn, as it ran: the worker, its session, and the message it was given. */
+const TURNS: Array<{ worker: string; session: string; message: string }> = [];
+/** The ids each filing was stored under, by its key. */
+const FILED = new Map<string, string>();
+
+function scriptedFlow(installation: WorkerInstallation, taskBoard: WorkerTaskBoard) {
+  const doorInput = z.object({ message: z.string() });
+  const ran = new Set<string>();
+  const turn = handler({
+    name: "plans-its-steps-turn",
+    inputSchema: doorInput,
+    outputSchema: z.unknown(),
+    resources: { ...installation.resources },
+    execute: async (input, rawCtx) => {
+      const ctx = rawCtx as unknown as BlockContext;
+      const worker = String((ctx.session.state as Record<string, unknown>).workerId);
+      TURNS.push({ worker, session: ctx.session.identity.id, message: input.message });
+      if (input.message.startsWith('Task "')) return `FINAL after: ${input.message.slice(0, 200)}`;
+      if (worker === RESEARCHER) {
+        await sleep(RESEARCH_MS);
+        return `FACT ${RUN_STAMP}`;
+      }
+      const key = [...SCRIPT.keys()].find((k) => input.message.includes(k));
+      if (key === undefined || ran.has(key)) return `${input.message.slice(0, 80)}#done`;
+      ran.add(key);
+      const ref = await taskBoard.tasks(ctx as never);
+      for (const filing of SCRIPT.get(key)!) {
+        const deps = (filing.deps ?? []).map((dep) => FILED.get(dep)).filter((id): id is string => id !== undefined);
+        try {
+          const row = await ref!.createTask({ goal: filing.goal, assignee: filing.assignee ?? "self", ...(deps.length > 0 ? { deps } : {}) });
+          FILED.set(filing.key, row.id);
+        } catch (error) {
+          say(`${worker}'s filing of ${filing.key} was refused: ${errorText(error)}`);
+        }
+      }
+      return `${worker} filed ${SCRIPT.get(key)!.length}`;
+    }
+  });
+  const resolveWorker = handler({
+    name: "plans-its-steps-resolve-worker",
+    inputSchema: z.unknown(),
+    outputSchema: z.object({ worker: z.string() }),
+    resources: { ...installation.resources },
+    execute: async (_input, ctx) => ({ worker: (await installation.resolveWorker(ctx, "scripted")).id })
+  });
+  return ({
+    kind: "scripted",
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources },
+    request: { hooks: { requestStarted: [resolveWorker] } },
+    actions: {
+      respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }
+    },
+    onMessageReceived: turn,
+    onTaskSettled: turn,
+    onTaskReceived: workerTaskEntry({ name: "plans-its-steps-task", turn })
+  });
 }
 
-function startHost(db: string) {
-  // The kit reads the tree (a file it can't load stops the start) and hands this builder the installation it hired.
-  const deskOn = (installation: WorkerInstallation) => {
-    const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const deskTurn = handler({ name: "plans-its-steps-desk-turn", inputSchema: doorInput, execute: async () => "Noted." });
-    const desk = defineFlow({
-      kind: "desk",
-      configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
-      resources: { ...installation.resources, ...deskBoard.resources },
-      actions: {
-        respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (input: { message: string }) => input.message },
-        ...deskBoard.actions
-      },
-      internal: { actions: deskBoard.entries(deskTurn) }
-    } as never);
-    return desk;
-  };
+const TREE = workforceTree([
+  { id: DESK, declared: { flow: "scripted", description: "The person's desk.", delegates: [WRITER, RESEARCHER] }, body: "" },
+  { id: WRITER, declared: { flow: "scripted", description: "Writes, a step at a time.", delegates: [RESEARCHER] }, body: "" },
+  { id: RESEARCHER, declared: { flow: "scripted", description: "Finds facts." }, body: "" }
+]);
 
-  const real = createModelResolver() as unknown as (id: string, block?: string) => unknown;
-  const modelResolver = Object.assign((id: string, block?: string) => real(id === "goal/real" ? MODEL : id, block), {
-    resolveId: (id: string) => (id === "goal/real" ? MODEL : id)
-  });
+function startHost(db: string) {
   return createFlowState({
-    kits: [workforce()], folders: workforceFolders(TREE),
-    fill: {
-      [workforce.slots.workerFlows]: {
-        agent: workerFlow((installation) => defineAgentWorkerFlow({ installation })),
-        desk: workerFlow(deskOn, { roles: ["manager"] })
-      }
-    },
+    kits: [workforce()],
+    folders: workforceFolders(TREE),
+    fill: { [workforce.slots.workerFlows]: { scripted: workerFlow(scriptedFlow) } },
     stores: { default: { primary: sqliteStores({ filename: db }) } },
     logger: silentLogger,
-    modelResolver,
     resolvePrincipal: (context: any) => {
       const user = context.request?.headers.get("x-user");
       return typeof user === "string" ? { userId: user, orgId: ORG_ID } : null;
@@ -146,145 +165,149 @@ function startHost(db: string) {
 }
 
 type Host = ReturnType<typeof startHost>;
-/** A row, with the session whose board holds it. */
-type Row = Task & { board: string };
-
-async function storeOf(host: Host) {
-  const stores = (await host.getRuntime()).stores as any;
-  // Each session keeps its own board: read every one of the user's.
-  const read = async (prefix: string): Promise<Row[]> => {
-    const rows: Row[] = [];
-    for (const session of (await stores.session.list({ userId: USER_ID, orgId: ORG_ID, parentage: "all" })) as Array<{ id: string }>) {
-      for (const value of Object.values(await stores.resourceState.getByPrefix("session", session.id, prefix)) as any[]) rows.push({ ...(value.state as Task), board: session.id });
-    }
-    return rows.sort((a, b) => a.createdAt - b.createdAt);
-  };
-  return {
-    tasks: () => read("tasks/"),
-    steps: () => read("plan/"),
-    requests: async (sessionId: string): Promise<any[]> =>
-      ((await stores.request.list({ sessionId })) as any[]).sort((a, b) => a.createdAt - b.createdAt),
-    running: async (): Promise<number> => (await stores.request.list({ status: "in_progress", orderBy: "none", limit: 1 })).length
-  };
-}
 
 async function quiet(host: Host): Promise<boolean> {
-  const store = await storeOf(host);
-  for (const deadline = Date.now() + QUIET_BUDGET_MS; Date.now() < deadline; await sleep(250)) {
-    if ((await store.running()) === 0) {
-      await sleep(2_000);
-      if ((await store.running()) === 0) return true;
+  const stores = (await host.getRuntime()).stores as any;
+  const running = async () => (await stores.request.list({ status: "in_progress", orderBy: "none", limit: 1 })).length;
+  for (const deadline = Date.now() + QUIET_BUDGET_MS; Date.now() < deadline; await sleep(100)) {
+    if ((await running()) === 0) {
+      await sleep(1_500);
+      if ((await running()) === 0) return true;
     }
   }
   return false;
 }
 
 await runGoal(async (failures, tell) => {
-  const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
-  if (key === undefined) return { failures: [`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`], evidence: "" };
   const db = join(SCRATCH, `${RUN_STAMP}.sqlite`);
-  say(`store ${db}; model ${MODEL}; legs ${[...legs].join(", ")}`);
+  say(`store ${db}; legs ${[...legs].join(", ")}`);
   const host = startHost(db);
   const notes: string[] = [];
   try {
     const http = actingAs((await host.getRouter()) as any, USER_ID);
-    const conv = await http.open("desk", { workerId: DESK });
+    /** A board as the person's app reads it: the board's `listTasks_tasks`, its whole list or the tree under a task. */
+    const list = async (session: string, filter: Record<string, unknown> = {}): Promise<Task[]> =>
+      ((await http.act("scripted", session, "listTasks_tasks", filter)) as { tasks?: Task[] }).tasks ?? [];
+    const read = async (session: string, id: string | undefined): Promise<Task | undefined> => (await list(session)).find((row) => row.id === id);
 
-    /** Every task the person filed from the desk: the only rows the conversation ledger may hold. */
-    const deskTasks = new Set<string>();
-    for (const leg of ["a1", "a2"] as const) {
-      if (!legs.has(leg)) continue;
-      const count = leg === "a1" ? 3 : 2;
-      for (let attempt = 1; ; attempt += 1) {
-        const legFailures: string[] = [];
-        const { goal, subject } = brief(count);
-        say(`${leg} attempt ${attempt}: ${count} steps about ${subject}`);
-        const store = await storeOf(host);
-        const stepsBefore = new Set((await store.steps()).map((row) => row.id));
-        const filed = await http.act("desk", conv, "createTask_tasks", { goal, assignee: WRITER });
-        if (filed?.ok !== true) {
-          failures.push(`${leg}:filed — the desk's filing for ${WRITER} was refused: ${show(filed)}`);
-          break;
-        }
-        const taskId = filed.taskId as string;
-        deskTasks.add(taskId);
-        if (!(await quiet(host))) legFailures.push(`${leg}:quiet — the run didn't settle in ${QUIET_BUDGET_MS} ms`);
-
-        const tasks = await store.tasks();
-        const task = tasks.find((row) => row.id === taskId);
-        const taskSession = (task as { run?: { sessionId?: string } } | undefined)?.run?.sessionId;
-        const steps = (await store.steps()).filter((row) => !stepsBefore.has(row.id));
-        tell.over(`${leg} · the steps filed`, steps);
-
-        // In the task's own session, all the worker's, all ended completed.
-        const misplaced = steps.filter((row) => row.status !== "completed" || row.assignee !== WRITER || taskSession === undefined || row.board !== taskSession);
-        if (steps.length !== count || misplaced.length > 0) {
-          legFailures.push(
-            `${leg}:steps-in-task-session — wanted ${count} steps for ${WRITER}, completed, in its task session ${taskSession}; read ${show(steps.map((row) => [row.goal.slice(0, 40), row.status, row.assignee, row.board.slice(0, 30)]))}`
-          );
-        }
-        // Each started after the one before it ended.
-        for (let i = 1; i < steps.length; i += 1) {
-          if ((steps[i]!.startedAt ?? 0) < (steps[i - 1]!.completedAt ?? Number.POSITIVE_INFINITY)) {
-            legFailures.push(`${leg}:in-order — step ${i + 1} started before step ${i} ended`);
-          }
-        }
-        // The codename only the first step invented, carried by every later step and the result.
-        const codename = /CODENAME:\s*\**\s*([A-Za-z][A-Za-z-]*\s+[A-Za-z][A-Za-z-]*)/i.exec(text(steps[0]?.output))?.[1]?.trim();
-        const carries = (value: unknown) => codename !== undefined && text(value).toLowerCase().includes(codename.toLowerCase());
-        if (codename === undefined || steps.slice(1).some((row) => !carries(row.output))) {
-          legFailures.push(`${leg}:carries-forward — wanted step 1's codename in every later step's output; codename ${show(codename)}, outputs ${show(steps.map((row) => text(row.output).slice(0, 160)))}`);
-        }
-        // No task handed to anyone: the person's tasks are the only rows on the conversation ledger.
-        const delegated = tasks.filter((row) => !deskTasks.has(row.id));
-        if (delegated.length !== 0) {
-          legFailures.push(`${leg}:no-child-session — wanted no row handed to a session but the person's tasks; read ${show(delegated.map((row) => [row.goal.slice(0, 40), row.assignee, row.status]))}`);
-        }
-        // What the person's app reads (delegating-work.md, "Working in steps"): a worker with no
-        // delegate has no delegation board, so its `<tool>_tasks` actions answer
-        // `no_delegation_board`, and its steps are read from the `plan` ledger over the router.
-        if (taskSession !== undefined) {
-          const listed = await http.act("agent", taskSession, "listTasks_tasks", {});
-          if (listed?.ok !== false || listed?.error !== "no_delegation_board" || Object.keys(listed).length !== 2) {
-            legFailures.push(`${leg}:listed — wanted the task session's listTasks_tasks to answer { ok: false, error: "no_delegation_board" }; read ${show(listed)}`);
-          }
-          const read = await http.call("GET", ["sessions", taskSession, "resources", PLAN_LEDGER], undefined, "?limit=200");
-          const page = read.status === 200 ? (JSON.parse(read.text) as { items?: Array<{ topic: string; clientData?: { id?: string; assignee?: string } }>; nextCursor?: string }) : undefined;
-          // The read covers every session this person filed from; keep this task session's rows.
-          const planned = tell.over(
-            `${leg} · the plan ledger, read over the router`,
-            (page?.items ?? []).filter((row) => sessionIdOfFiling(decodeURIComponent(row.topic.split("/")[0]!)) === taskSession)
-          );
-          const plannedIds = new Set(planned.map((row) => row.clientData?.id));
-          const exact = plannedIds.size === planned.length && planned.length === steps.length && steps.every((row) => plannedIds.has(row.id));
-          if (page === undefined || page.nextCursor !== undefined || planned.length === 0 || !exact || planned.some((row) => row.clientData?.assignee !== WRITER)) {
-            legFailures.push(
-              `${leg}:listed — wanted the task session's plan ledger to list exactly its new steps, each assigned to ${WRITER}; read ${read.status} ${show(planned.map((row) => [row.clientData?.id, row.clientData?.assignee]))}, filed ${show(steps.map((row) => row.id))}`
-            );
-          }
-        }
-        // One answer, from the turn that saw every step end, as the task's result.
-        if (task?.status !== "completed" || typeof task.output !== "string" || !carries(task.output)) {
-          legFailures.push(`${leg}:result-is-the-answer — wanted the task completed with one answer naming the codename; it is ${task?.status ?? "missing"}, output ${show(task?.output)}`);
-        }
-        const requests = taskSession === undefined ? [] : await store.requests(taskSession);
-        notes.push(
-          `${leg} attempt ${attempt}: task ${task?.status}; ${steps.length} steps ${show(steps.map((row) => row.status))}; codename ${show(codename)}; requests in its session ${show(requests.map((r) => r.actionName))}; result ${show(text(task?.output).slice(0, 200))}`
-        );
-        // The model filing fewer steps than the brief has is the model's call, not the
-        // mechanism: every step it did file ran right. Only that case is tried again.
-        const underFiled =
-          steps.length > 0 &&
-          steps.length < count &&
-          misplaced.length === 0 &&
-          legFailures.every((f) => f.startsWith(`${leg}:steps-in-task-session `));
-        if (underFiled && attempt < ATTEMPTS) {
-          say(`${leg} attempt ${attempt}: the model filed ${steps.length} of ${count} steps; trying again`);
-          continue;
-        }
-        failures.push(...legFailures);
-        break;
+    /** The person's own steps' checks: stored under the worker, run once each in a session of their own. */
+    const claimedOnce = (leg: string, steps: Array<Task | undefined>, filer: string, filerSession: string) => {
+      const bad = steps.filter((row) => row === undefined || row.assignee !== filer || row.attempts !== 1 || row.run?.sessionId === undefined || row.run.sessionId === filerSession);
+      const sessions = new Set(steps.map((row) => row?.run?.sessionId));
+      if (steps.length === 0 || bad.length > 0 || sessions.size !== steps.length) {
+        failures.push(`${leg}:claimed-once — wanted each step for ${filer}, on attempt 1, in a session of its own; read ${show(steps.map((row) => row && [row.goal.slice(0, 30), row.assignee, row.attempts, row.run?.sessionId]))}`);
       }
+    };
+    const depAfterDelegate = (leg: string, step: Task | undefined, delegate: Task | undefined) => {
+      if (step?.status !== "done" || delegate?.status !== "done" || (step.startedAt ?? 0) < (delegate.completedAt ?? Number.POSITIVE_INFINITY)) {
+        failures.push(`${leg}:dep-after-delegate — wanted the dependent step to start after the delegate's task ended; step ${show(step && [step.status, step.startedAt])}, delegate's ${show(delegate && [delegate.status, delegate.completedAt])}`);
+      }
+    };
+
+    // ---- a. from a task turn: the steps are the task's children ---------------------------
+    if (legs.has("a")) {
+      const desk = await http.open("scripted", { workerId: DESK });
+      const task = word("a-write");
+      SCRIPT.set(task, [
+        { key: "a-research", goal: `${word("a-research")} find the fact`, assignee: RESEARCHER },
+        { key: "a-outline", goal: word("a-outline") },
+        { key: "a-draft", goal: word("a-draft"), deps: ["a-outline", "a-research"] }
+      ]);
+      // The outline's own turn files a step of its own: a third level.
+      SCRIPT.set(word("a-outline"), [{ key: "a-sub", goal: word("a-sub") }]);
+      const filed = await http.act("scripted", desk, "createTask_tasks", { goal: task, assignee: WRITER });
+      if (filed?.ok !== true) throw new Error(`the desk's filing was refused: ${show(filed)}`);
+      // The task's status while its children are open, sampled as the app reads it.
+      const seen = new Set<string>();
+      const sampling = (async () => {
+        for (let i = 0; i < 600; i += 1) {
+          const row = await read(desk, filed.taskId);
+          if (row !== undefined) seen.add(row.status);
+          if (row?.status === "done" || row?.status === "failed") return;
+          await sleep(50);
+        }
+      })();
+      if (!(await quiet(host))) failures.push(`a:quiet — the run didn't settle in ${QUIET_BUDGET_MS} ms`);
+      await sampling;
+      const top = await read(desk, filed.taskId);
+      const tree = tell.over("a · the tree under the task, as listTasks reads it", await list(desk, { under: filed.taskId }));
+      const byId = new Map(tree.map((row) => [row.id, row]));
+      const [research, outline, draft, sub] = ["a-research", "a-outline", "a-draft", "a-sub"].map((key) => byId.get(FILED.get(key) ?? ""));
+      const levels = (id: string | undefined): number => {
+        let depth = 0;
+        for (let at = id === undefined ? undefined : byId.get(id); at !== undefined; at = at.parent === undefined ? undefined : byId.get(at.parent)) depth += 1;
+        return depth;
+      };
+      const want = [research, outline, draft, sub].map((row) => row?.id);
+      if (tree.length !== 4 || want.some((id) => id === undefined || !byId.has(id)) || levels(FILED.get("a-sub")) !== 2 || outline?.parent !== filed.taskId) {
+        failures.push(`a:tree — wanted listTasks under the task to read its four rows, three levels with the task; read ${show(tree.map((row) => [row.goal.slice(0, 30), row.parent]))}`);
+      }
+      depAfterDelegate("a", draft, research);
+      claimedOnce("a", [outline, draft, sub], WRITER, top?.run?.sessionId ?? "");
+      const lastChild = Math.max(...[research, outline, draft, sub].map((row) => row?.completedAt ?? Number.POSITIVE_INFINITY));
+      if (!seen.has("waiting") || top?.status !== "done" || (top.completedAt ?? 0) < lastChild) {
+        failures.push(`a:parent-ends-last — wanted the task to read waiting on its children and end after the last; it read ${show([...seen])}, ended ${top?.status} at ${top?.completedAt}, last child ${lastChild}`);
+      }
+      const result = ((await http.act("scripted", desk, "getTask_tasks", { id: filed.taskId })) as { task?: Task }).task?.output;
+      if (typeof result !== "string" || !result.startsWith("FINAL")) {
+        failures.push(`a:answers — wanted the task's result to be the turn its children's ending woke; read ${show(result)}`);
+      }
+      notes.push(`a: tree ${tree.length} rows; draft started ${(draft?.startedAt ?? 0) - (research?.completedAt ?? 0)} ms after the research ended; task read ${[...seen].join("/")}; result ${show(result)}`);
+    }
+
+    // ---- b and c. from a conversation turn, with no parent task: the last step wakes it ----
+    const fromConversation = async (leg: "b" | "c", plan: Filing[], dependent: string, last: string, others: string[]) => {
+      const writer = await http.open("scripted", { workerId: WRITER });
+      const message = word(`${leg}-plan`);
+      SCRIPT.set(message, plan);
+      const before = TURNS.length;
+      await http.act("scripted", writer, "respond", { message });
+      if (!(await quiet(host))) failures.push(`${leg}:quiet — the run didn't settle in ${QUIET_BUDGET_MS} ms`);
+      const board = await list(writer);
+      const rows = plan.map((filing) => board.find((row) => row.id === FILED.get(filing.key)));
+      const of = (key: string) => rows[plan.findIndex((filing) => filing.key === key)];
+      const delegate = plan.find((filing) => filing.assignee !== undefined)!;
+      depAfterDelegate(leg, of(dependent), of(delegate.key));
+      const steps = plan.filter((filing) => filing.assignee === undefined).map((filing) => of(filing.key));
+      claimedOnce(leg, steps, WRITER, writer);
+      // Woken once by the last step's ending; another step's ending is a line. (A delegate's
+      // task's ending wakes the turn or not by the conversation's own policy, as it always has.)
+      const woken = tell.over(`${leg} · the turns its endings woke`, TURNS.slice(before).filter((t) => t.session === writer && t.message.startsWith('Task "')));
+      const lastId = FILED.get(last);
+      const othersWoke = woken.filter((t) => others.some((key) => FILED.get(key) !== undefined && t.message.includes(`(${FILED.get(key)})`)));
+      if (lastId === undefined || woken.filter((t) => t.message.includes(`(${lastId})`)).length !== 1 || othersWoke.length !== 0) {
+        failures.push(`${leg}:woken — wanted the conversation woken once, by its last step's ending; woken by ${show(woken.map((t) => t.message.slice(0, 80)))}`);
+      }
+      if (plan.some((filing) => of(filing.key)?.parent !== undefined)) failures.push(`${leg}:no-parent — a step filed from a conversation turn has a parent: ${show(rows.map((row) => row?.parent))}`);
+      notes.push(`${leg}: ${steps.length} steps, ${woken.length} woken turn(s); dependent started ${(of(dependent)?.startedAt ?? 0) - (of(delegate.key)?.completedAt ?? 0)} ms after the delegate's task ended`);
+    };
+    if (legs.has("b")) {
+      await fromConversation(
+        "b",
+        [
+          { key: "b-research", goal: `${word("b-research")} find the fact`, assignee: RESEARCHER },
+          { key: "b-outline", goal: word("b-outline") },
+          { key: "b-draft", goal: word("b-draft"), deps: ["b-outline", "b-research"] }
+        ],
+        "b-draft",
+        "b-draft",
+        ["b-outline"]
+      );
+    }
+    // A different shape: the delegate's task in the middle, and a step after both branches.
+    if (legs.has("c")) {
+      await fromConversation(
+        "c",
+        [
+          { key: "c-one", goal: word("c-one") },
+          { key: "c-research", goal: `${word("c-research")} find the fact`, assignee: RESEARCHER, deps: [] },
+          { key: "c-two", goal: word("c-two"), deps: ["c-research"] },
+          { key: "c-three", goal: word("c-three"), deps: ["c-one", "c-two"] }
+        ],
+        "c-two",
+        "c-three",
+        ["c-one", "c-two"]
+      );
     }
   } finally {
     await host.dispose();
@@ -297,5 +320,5 @@ await runGoal(async (failures, tell) => {
       failures.unshift(named ? `control ${CONTROL}: ${assertion} failed, as it must` : `control ${CONTROL}: ${assertion} did NOT fail, so the check can't see what the control removes`);
     }
   }
-  return { failures, evidence: `${MODEL}; ${notes.join(" | ")}` };
+  return { failures, evidence: `n/a (scripted); ${notes.join(" | ")}` };
 });

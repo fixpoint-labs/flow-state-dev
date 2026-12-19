@@ -68,7 +68,7 @@ const RUNS = join(CHECKOUT, "packages", "shift-manager", ".flow-state", "data", 
 const SCRATCH = goalTmpDir(SLUG);
 /** How long both items may take: Claude Code's ten-minute run, the turns before it, and margin. */
 const BUDGET_MS = 20 * 60_000;
-const SETTLED = new Set(["completed", "errored", "failed", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 /** DevTeam's test markers: its demo feature brief's and its commit-style skill's. Neither belongs in this repository's commits. */
 const DEMO_MARKERS = ["FEATURE-BRIEF-E61B8", "COMMIT-STYLE-F70C4"];
 /** The worker the dev profile's coding rows are filed for. */
@@ -261,12 +261,12 @@ await runGoal(async (failures) => {
     // ---- grade --------------------------------------------------------------
     for (const [leg, row] of Object.entries(rows)) console.log(`${leg}'s task: ${JSON.stringify(row).slice(0, 1500)}`);
     for (const [leg, row] of Object.entries(rows)) {
-      if (row.status === "completed" || row.run?.sessionId === undefined) continue;
+      if (row.status === "done" || row.run?.sessionId === undefined) continue;
       console.log(`${leg}'s run ended ${row.status}: ${JSON.stringify(await http.requests(String(row.run.sessionId))).slice(0, 2000)}`);
     }
     for (const leg of ["a", "b"]) {
       const row = rows[leg];
-      if (row?.status !== "completed") note(`${leg}:completed`, row === undefined ? "no task was filed for it" : `the task is ${row.status}: ${JSON.stringify(row).slice(0, 500)}`);
+      if (row?.status !== "done") note(`${leg}:completed`, row === undefined ? "no task was filed for it" : `the task is ${row.status}: ${JSON.stringify(row).slice(0, 500)}`);
     }
     const made = runWorktrees().filter((w) => !before.has(w.path));
     const commits = (branch: string) => own(branch, "--name-only", "--format=").split("\n").filter(Boolean);

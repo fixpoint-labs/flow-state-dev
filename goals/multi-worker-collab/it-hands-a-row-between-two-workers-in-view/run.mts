@@ -75,7 +75,7 @@ const EXPECTED: Record<string, readonly string[]> = {
  * `TaskStatus`, written out. **Pinned** — a later widening (for *handed-off*,
  * *notified* or *waiting on you*) must fail here rather than pass.
  */
-const TASK_STATUSES = ["pending", "in_progress", "held", "completed", "errored", "cancelled"];
+const TASK_STATUSES = ["queued", "running", "waiting", "done", "failed", "cancelled"];
 
 /** How long a second person's delivery gets to land before it is judged not to have. */
 const SECOND_PRINCIPAL_WINDOW_MS = 3_000;
@@ -307,7 +307,7 @@ async function main() {
     /** The row's open question: a row hold no steer answers yet. */
     const openQuestion = (row: BoardRow | undefined) => {
       const answered = new Set((row?.steers ?? []).flatMap((steer) => (steer.answers === undefined ? [] : [steer.answers])));
-      return row?.status === "in_progress" ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
+      return (row?.status === "running" || row?.status === "waiting") ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
     };
     const heldRow = await lab.waitForRow((row) => row.id === firstId && openQuestion(row) !== undefined);
     const askedLine = askedLines()[0];
@@ -376,7 +376,7 @@ async function main() {
       if (childSession !== askedLine.session) {
         fail("VB", `screen 2: the navigator opened ${childSession}, not ${askedLine.session}, where the row ran`);
       }
-      const screen2 = await taskRow(page, firstId, (cells) => cells.Status === "in_progress");
+      const screen2 = await taskRow(page, firstId, (cells) => cells.Status === "waiting");
       await page.screenshot({ path: join(SHOTS, "2a-task-session-held.png") });
       const expanded = await page.locator("main [data-task-id] button[aria-expanded='true']").count();
       if (expanded !== 0) fail("VB", `screen 2: ${expanded} row(s) open; the reason must be legible without opening one`);
@@ -443,7 +443,7 @@ async function main() {
     await lab.settled();
     const afterAnswer = lab.rows().find((row) => row.id === firstId);
     const finishedFirst = lab.workLines().filter((line) => line.taskId === firstId && line.event === "finished");
-    if (afterAnswer?.status !== "completed") fail("V3", `after the answer the first row is "${afterAnswer?.status}", not completed`);
+    if (afterAnswer?.status !== "done") fail("V3", `after the answer the first row is "${afterAnswer?.status}", not completed`);
     const answerOnRow = (afterAnswer?.steers ?? []).find((steer) => steer.answers === question.id)?.message;
     if (answerOnRow !== fixture.answer) fail("V3", `after the answer the row's question is answered with ${JSON.stringify(answerOnRow)}, not the answer`);
     if (askedLines().length !== 1) fail("V3", `the first row asked ${askedLines().length} times; the answered turn must finish, not ask again`);
@@ -504,7 +504,7 @@ async function main() {
       await page.screenshot({ path: join(SHOTS, "2b-task-session-answered.png") });
       if (screen2b === undefined) {
         fail("VB", `screen 2: after the answer the task session never showed the row as "${firstNow?.status}"`);
-      } else if (firstNow?.status === "completed" && screen2b.cells.Reason !== undefined && screen2b.cells.Reason === question.ask.prompt) {
+      } else if (firstNow?.status === "done" && screen2b.cells.Reason !== undefined && screen2b.cells.Reason === question.ask.prompt) {
         // Graded on a finished row only: one that asked again is V3's failure,
         // and on screen it rightly reads the new question.
         fail("VB", `screen 2: after the answer the row still reads its question ${JSON.stringify(screen2b.cells.Reason)} as what it waits for`);
@@ -524,7 +524,7 @@ async function main() {
       if (orphan.assignee !== undefined) fail("V1", `the row for nobody was filed for "${orphan.assignee}"`);
       await lab.settled();
       const settled = lab.rows().find((row) => row.id === orphan.id);
-      if (settled?.status !== "pending" || settled.run !== undefined || settled.attempts !== 0) {
+      if (settled?.status !== "queued" || settled.run !== undefined || settled.attempts !== 0) {
         fail("V1", `the row for nobody is "${settled?.status}" after ${settled?.attempts} attempt(s); with no assignee it must wait, handed to no worker`);
       }
       if (lab.workLines().some((line) => line.taskId === orphan.id)) fail("V1", `the row for nobody ran anyway`);
@@ -601,7 +601,7 @@ async function main() {
             fail("V5", `both rows ran on ${secondRan.worker}; one worker did the whole thing and nothing changed hands`);
           }
           if (secondRan.session === finishedFirstLine.session) fail("V5", `both rows ran in one session, ${secondRan.session}`);
-          if (secondRow.status !== "completed") fail("V5", `the follow-on row is "${secondRow.status}"`);
+          if (secondRow.status !== "done") fail("V5", `the follow-on row is "${secondRow.status}"`);
           // It waited: the board took it only once the row it follows was done.
           if (secondRow.startedAt === undefined || firstFinal?.completedAt === undefined || secondRow.startedAt < firstFinal.completedAt) {
             fail("V5", `the follow-on row started at ${secondRow.startedAt}, before the row it follows completed at ${firstFinal?.completedAt}`);

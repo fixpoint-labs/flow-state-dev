@@ -311,8 +311,8 @@ async function open(label: string, slot: (feeds: any) => HarnessBlock, reopen?: 
 
 /** The task's open approval: a hold of the run's own stop, asking for an approval. */
 const approvalOf = (task: Record<string, any> | undefined) =>
-  task?.status === "in_progress" ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "suspension" && hold.ask?.kind === "approval") : undefined;
-const isSettled = (task: Record<string, any> | undefined) => ["completed", "errored", "cancelled", "pending"].includes(task?.status);
+  (task?.status === "running" || task?.status === "waiting") ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "suspension" && hold.ask?.kind === "approval") : undefined;
+const isSettled = (task: Record<string, any> | undefined) => ["done", "failed", "cancelled", "queued"].includes(task?.status);
 const isWaiting = (task: Record<string, any> | undefined) => approvalOf(task) !== undefined || isSettled(task);
 /** An approval other than `than`'s, or the task settled. */
 const nextApproval = (than: Record<string, any> | undefined) => (task: Record<string, any> | undefined) =>
@@ -405,7 +405,7 @@ await runGoal(async (failures) => {
           if (forRun !== "ok") fail("b:answered", `the Inbox's Allow for this run was refused: ${forRun}`);
           const done = await host.until(host.task, isSettled, 30_000);
           // One try: the run that asked, the step each answer resumed, nothing more.
-          if (done?.status !== "completed" || done.attempts !== 1) fail("b:completed", `the task ended ${done?.status} on attempt ${done?.attempts}`);
+          if (done?.status !== "done" || done.attempts !== 1) fail("b:completed", `the task ended ${done?.status} on attempt ${done?.attempts}`);
           if (seen.prompts.length !== 3) fail("b:three-runs", `${seen.prompts.length} harness runs; the run that asked and one per answer is three`);
           const edited = seen.cwds.at(-1);
           if (edited === undefined || !existsSync(join(edited, fixture.edit))) fail("b:edit-ran", `the edit's file ${fixture.edit} isn't in the run's folder`);
@@ -439,7 +439,7 @@ await runGoal(async (failures) => {
           fail("d:never-ran", "the denied command ran");
         }
         if (!(seen.prompts[1] ?? "").includes(fixture.note)) fail("d:told", `the step after the Deny wasn't told the note: ${show(seen.prompts[1] ?? null)}`);
-        if (done?.status !== "completed" || done.attempts !== 1) fail("d:went-on", `the task ended ${done?.status} on attempt ${done?.attempts}`);
+        if (done?.status !== "done" || done.attempts !== 1) fail("d:went-on", `the task ended ${done?.status} on attempt ${done?.attempts}`);
         if (!failures.some((f) => f.startsWith("d:"))) evidence.push(`d: denied with a note, the command never ran, the session was told, and the run completed on attempt 1`);
       }
     } finally {

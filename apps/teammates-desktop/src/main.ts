@@ -23,6 +23,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { GOAL_CONTROL } from "./control.ts";
 import { DEFAULT_FOLDER } from "./default-folder.ts";
+import { badgeCount } from "./dock-badge.ts";
 import { willNavigate } from "./navigation.ts";
 import { PACK_EXTENSION, packName, packPath, packsInArgv, picked } from "./packs.ts";
 import { platformDecisions } from "./platform.ts";
@@ -152,7 +153,12 @@ function showWindow(): BrowserWindow {
   window = opened;
   guard(opened);
   opened.webContents.on("did-finish-load", () => sendPacks());
-  opened.on("closed", () => (window = undefined));
+  // The page counts the teammates that have something for you in its title; the Dock shows it too.
+  opened.on("page-title-updated", (_event, title) => app.setBadgeCount(badgeCount(title)));
+  opened.on("closed", () => {
+    window = undefined;
+    app.setBadgeCount(0);
+  });
   const page = pageOnOpen({ serverReady: serverState.status === "ready", folderSet: folder !== undefined });
   if (page === "teammates" && serverState.status === "ready") void opened.loadURL(serverState.url);
   else if (page !== "teammates") showPage(page);

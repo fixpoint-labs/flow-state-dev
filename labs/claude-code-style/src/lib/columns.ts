@@ -39,8 +39,8 @@ export function waitingOnYou(tasks: readonly CodingBoardTask[], dismissed: Reado
  */
 export function columnOf(task: CodingBoardTask, pinned: boolean, dismissed = false): Column {
   if (pinned) return "pinned";
-  if (task.status === "completed" || task.status === "cancelled") return "resolved";
-  if (task.status === "errored") return dismissed ? "resolved" : "waiting";
+  if (task.status === "done" || task.status === "cancelled") return "resolved";
+  if (task.status === "failed") return dismissed ? "resolved" : "waiting";
   const kind = task.asks[0]?.ask.kind;
   if (kind === "review") return "review";
   if (kind !== undefined) return "waiting";

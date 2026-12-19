@@ -4,17 +4,17 @@
  * Teammates plugin (browser half; server/pack/tool tests live in
  * `example-decision-log-plugin.test.ts`).
  *
- * Bundles every browser UI fill (`decisions-tab.tsx`, `ledger-item.tsx`,
- * `proposed-item.tsx`, `ledger-sheet.tsx`, `proposed-sheet.tsx`) through
+ * Bundles every browser UI fill (`decisions-tab.tsx`, `ledger-sheet.tsx`,
+ * `decision-sheet.tsx`) through
  * `bundleEntry` (platform: `"browser"`), evaluates the built ES modules against
  * the exact host libraries `provideHostLibraries` exposes on Teammates' page,
- * and exercises all five components live against the real `decision-log` flow
+ * and exercises all three components live against the real `decision-log` flow
  * (`kit/flow.ts`) AND inside Teammates' real `<App />`.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bundleEntry } from "@flow-state-dev/app/kit";
@@ -64,18 +64,22 @@ async function buildModule(entry: string, outDir: string): Promise<string> {
   return js;
 }
 
+/** What Teammates hands a panel tab, as the tab reads it. */
+type TabProps = {
+  openSheet: (key: string, item?: string) => void;
+  SheetItem: ComponentType<{ sheet: string; item: string; label?: string; children: ReactNode }>;
+};
+
 type BuiltPluginUi = {
-  readonly DecisionsTab: ComponentType<{ collapsed: boolean }>;
-  readonly LedgerItem: ComponentType<Record<string, never>>;
-  readonly ProposedItem: ComponentType<Record<string, never>>;
+  readonly DecisionsTab: ComponentType<TabProps>;
   readonly LedgerSheet: ComponentType<Record<string, never>>;
-  readonly ProposedSheet: ComponentType<Record<string, never>>;
+  readonly DecisionSheet: ComponentType<{ item?: string }>;
   readonly client: ReturnType<typeof createClient>;
   readonly fetcher: typeof fetch;
 };
 
 /**
- * Build and evaluate all five browser UI fills against Teammates' real host
+ * Build and evaluate all three browser UI fills against Teammates' real host
  * library table, and boot the plugin's real `decision-log` flow in memory.
  */
 async function bootBuiltPluginUi(config: { idPrefix?: string; defaultAuthor?: string } = {}): Promise<BuiltPluginUi> {
@@ -100,19 +104,17 @@ async function bootBuiltPluginUi(config: { idPrefix?: string; defaultAuthor?: st
   delete g[HOST_LIBRARIES_GLOBAL];
   provideHostLibraries({});
 
-  // 3. Build & evaluate all five real browser UI fills.
+  // 3. Build & evaluate all three real browser UI fills.
   const loadUi = async <P extends Record<string, unknown>>(file: string): Promise<ComponentType<P>> => {
     const js = await buildModule(join(PLUGIN_DIR, "ui", file), join(root, "ui", file));
     const mod = await evaluateBuiltModule(js);
     return mod.default as ComponentType<P>;
   };
 
-  const [DecisionsTab, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet] = await Promise.all([
-    loadUi<{ collapsed: boolean }>("decisions-tab.tsx"),
-    loadUi<Record<string, never>>("ledger-item.tsx"),
-    loadUi<Record<string, never>>("proposed-item.tsx"),
+  const [DecisionsTab, LedgerSheet, DecisionSheet] = await Promise.all([
+    loadUi<TabProps>("decisions-tab.tsx"),
     loadUi<Record<string, never>>("ledger-sheet.tsx"),
-    loadUi<Record<string, never>>("proposed-sheet.tsx"),
+    loadUi<{ item?: string }>("decision-sheet.tsx"),
   ]);
 
   // 4. Serve the real `decision-log` flow over `createInProcessFetch`.
@@ -127,64 +129,59 @@ async function bootBuiltPluginUi(config: { idPrefix?: string; defaultAuthor?: st
   const fetcher: typeof fetch = (input, init) => inProcess(input, init);
   const client = createClient({ userId: "alice", baseUrl: "", fetcher });
 
-  return { DecisionsTab, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet, client, fetcher };
+  return { DecisionsTab, LedgerSheet, DecisionSheet, client, fetcher };
+}
+
+/** Record one decision through the real flow's `record` action. */
+async function record(client: BuiltPluginUi["client"], input: Record<string, unknown>, sessionId: string): Promise<void> {
+  await (await client.flow("decision-log").send("record", input, { sessionId })).result();
 }
 
 describe("examples/plugins/decision-log: built browser UI fills against real decision-log flow", () => {
-  it("renders DecisionsTab (expanded and rail), LedgerItem, and ProposedItem with live counts", async () => {
-    const { DecisionsTab, LedgerItem, ProposedItem, client, fetcher } = await bootBuiltPluginUi();
+  it("lists decisions in the tab by status, each a card that opens its decision, and opens the log", async () => {
+    const { DecisionsTab, client, fetcher } = await bootBuiltPluginUi();
+    const opened: Array<[string, string | undefined]> = [];
+    // Teammates' own `SheetItem` is drawn in the App test below; here, a stand-in that records the item.
+    const SheetItem: TabProps["SheetItem"] = ({ sheet, item, label, children }) => (
+      <button type="button" aria-label={label} data-sheet={sheet} onClick={() => opened.push([sheet, item])}>
+        {children}
+      </button>
+    );
 
-    const { rerender } = render(
+    render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <DecisionsTab collapsed={false} />
-        <LedgerItem />
-        <ProposedItem />
+        <DecisionsTab openSheet={(key, item) => opened.push([key, item])} SheetItem={SheetItem} />
       </FlowProvider>,
     );
 
     await screen.findByText(/No decisions yet/i);
-    expect(screen.getByText("Open decision log")).toBeTruthy();
-    expect(screen.getByText("Review proposed")).toBeTruthy();
 
-    // Record a proposed decision through the real flow action -> UI updates live.
-    await (
-      await client.flow("decision-log").send(
-        "record",
-        {
-          title: "Use SQLite for local storage",
-          status: "proposed",
-          decision: "Keep local state in SQLite.",
-          tags: ["storage"],
-        },
-        { sessionId: "seed-1" },
-      )
-    ).result();
+    // Recorded through the real flow, the tab updates live: one section per status that has any.
+    await record(client, { title: "Use SQLite for local storage", status: "proposed", decision: "Keep local state in SQLite.", tags: ["storage"] }, "seed-1");
+    await record(client, { title: "Ship plugins as archives", status: "accepted", decision: "Pack .fsd-plugin tarballs." }, "seed-2");
+    await record(client, { title: "Use raw zips", status: "rejected", decision: "No." }, "seed-3");
 
-    await screen.findByText("DEC-001", {}, { timeout: 4_000 });
-    expect(screen.getByText("Use SQLite for local storage")).toBeTruthy();
+    const proposed = await screen.findByRole("list", { name: "Proposed" }, { timeout: 4_000 });
+    expect(within(proposed).getByRole("button", { name: "DEC-001 Use SQLite for local storage" })).toBeTruthy();
+    expect(within(proposed).getByText("#storage")).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Accepted" })).getByText("Ship plugins as archives")).toBeTruthy();
+    expect(screen.queryByText("No decisions yet", { exact: false })).toBeNull();
 
-    const proposedBadge = screen.getByText("Review proposed").closest(".dl-item")!.querySelector(".dl-badge")!;
-    await waitFor(() => expect(proposedBadge.getAttribute("data-attention")).toBe("true"), { timeout: 4_000 });
-    expect(proposedBadge.textContent).toBe("1");
+    // A decided-against decision is out of the way: its section starts closed, with its count.
+    const rejectedHead = screen.getByRole("button", { name: /Rejected/ });
+    expect(rejectedHead.getAttribute("aria-expanded")).toBe("false");
+    expect(rejectedHead.textContent).toContain("1");
+    expect(screen.queryByText("Use raw zips")).toBeNull();
+    fireEvent.click(rejectedHead);
+    expect(within(screen.getByRole("list", { name: "Rejected" })).getByText("Use raw zips")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Superseded/ })).toBeNull();
 
-    // Collapsed rail mode renders compact attention badge pill.
-    rerender(
-      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <DecisionsTab collapsed={true} />
-      </FlowProvider>,
-    );
-    const railPill = await screen.findByTitle(/1 proposed decision awaiting sign-off/i, {}, { timeout: 4_000 });
-    expect(railPill.querySelector(".dl-rail-pill")?.getAttribute("data-attention")).toBe("true");
-    expect(railPill.textContent).toBe("1");
-
-    // Accept the decision -> rail pill clears attention state.
-    await (
-      await client.flow("decision-log").send("update", { id: "DEC-001", status: "accepted" }, { sessionId: "seed-2" })
-    ).result();
-    await waitFor(
-      () => expect(screen.getByTitle(/1 recorded decision/i).querySelector(".dl-rail-pill")?.getAttribute("data-attention")).toBe("false"),
-      { timeout: 4_000 },
-    );
+    fireEvent.click(within(proposed).getByRole("button", { name: /DEC-001/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Open decision log/ }));
+    expect(opened).toEqual([
+      ["decision-log/decision", "DEC-001"],
+      ["decision-log/ledger", undefined],
+    ]);
   });
 
   it("supports creating, filtering, searching, accepting, copying ADR, reopening, and deleting in LedgerSheet", async () => {
@@ -266,61 +263,52 @@ describe("examples/plugins/decision-log: built browser UI fills against real dec
     expect(screen.getByText("ADR-002")).toBeTruthy();
   });
 
-  it("triages only proposed decisions in ProposedSheet and shows All caught up when cleared", async () => {
-    const { ProposedSheet, client, fetcher } = await bootBuiltPluginUi();
+  it("shows the one decision DecisionSheet is opened on, acts on it, and says so when it is gone", async () => {
+    const { DecisionSheet, client, fetcher } = await bootBuiltPluginUi();
+    await record(client, { title: "Pending proposal A", status: "proposed", decision: "Adopt X." }, "seed-p1");
+    await record(client, { title: "Pending proposal B", status: "proposed", decision: "Adopt Y." }, "seed-p2");
 
-    await (
-      await client.flow("decision-log").send(
-        "record",
-        { title: "Pending proposal A", status: "proposed", decision: "Adopt X." },
-        { sessionId: "seed-p1" },
-      )
-    ).result();
-    await (
-      await client.flow("decision-log").send(
-        "record",
-        { title: "Pending proposal B", status: "proposed", decision: "Adopt Y." },
-        { sessionId: "seed-p2" },
-      )
-    ).result();
-    await (
-      await client.flow("decision-log").send(
-        "record",
-        { title: "Already accepted", status: "accepted", decision: "Adopt Z." },
-        { sessionId: "seed-a1" },
-      )
-    ).result();
-
-    render(
+    const { rerender } = render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <ProposedSheet />
+        <DecisionSheet item="DEC-002" />
       </FlowProvider>,
     );
 
-    await screen.findByText("Pending proposal A");
-    expect(screen.getByText("Pending proposal B")).toBeTruthy();
-    expect(screen.queryByText("Already accepted")).toBeNull();
+    const card = (await screen.findByText("Pending proposal B")).closest("article")!;
+    expect(screen.queryByText("Pending proposal A")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(within(card).getByText("accepted")).toBeTruthy());
 
-    const cardA = screen.getByText("Pending proposal A").closest("article")!;
-    fireEvent.click(within(cardA).getByRole("button", { name: "Accept decision" }));
-    await waitFor(() => expect(screen.queryByText("Pending proposal A")).toBeNull());
+    fireEvent.click(within(card).getByRole("button", { name: "Delete" }));
+    await screen.findByText("No decision DEC-002");
 
-    const cardB = screen.getByText("Pending proposal B").closest("article")!;
-    fireEvent.click(within(cardB).getByRole("button", { name: "Reject" }));
-    await screen.findByText("All caught up");
+    rerender(
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <DecisionSheet item="DEC-001" />
+      </FlowProvider>,
+    );
+    expect(await screen.findByText("Pending proposal A")).toBeTruthy();
   });
 });
 
-describe("examples/plugins/decision-log: sidebar placement and sheet dialogs inside Teammates App", () => {
-  it("places Decisions between Team and Contributors and opens both plugin sheets", async () => {
-    const { DecisionsTab, LedgerItem, ProposedItem, LedgerSheet, ProposedSheet } = await bootBuiltPluginUi();
+describe("examples/plugins/decision-log: its right-panel tab and sheet dialogs inside Teammates App", () => {
+  it("adds a Decisions tab to the open teammate's right panel, leaves the left sidebar alone, and opens a decision and the log", async () => {
+    const { DecisionsTab, LedgerSheet, DecisionSheet, client, fetcher } = await bootBuiltPluginUi();
+    await record(client, { title: "Use SQLite for local storage", status: "proposed", decision: "Keep local state in SQLite." }, "seed-1");
 
+    // A host serves the plugin's flow beside its own; here the flow is in memory, so each fill reads it through its own provider.
+    const onFlow = <P extends object>(Fill: ComponentType<P>): ComponentType<P> =>
+      function OnFlow(props: P) {
+        return (
+          <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+            <Fill {...props} />
+          </FlowProvider>
+        );
+      };
     setUiFills([
-      { slot: "tabs", key: "decisions", title: "Decisions", fields: { order: 15 }, component: DecisionsTab },
-      { slot: "tabItems", key: "decisions/ledger", fields: { opens: "decision-log/ledger" }, component: LedgerItem },
-      { slot: "tabItems", key: "decisions/proposed", fields: { opens: "decision-log/proposed" }, component: ProposedItem },
-      { slot: "sheets", key: "decision-log/ledger", title: "Decision Log", component: LedgerSheet },
-      { slot: "sheets", key: "decision-log/proposed", title: "Proposed Decisions", component: ProposedSheet },
+      { slot: "panelTabs", key: "decisions", title: "Decisions", component: onFlow(DecisionsTab) },
+      { slot: "sheets", key: "decision-log/ledger", title: "Decision Log", component: onFlow(LedgerSheet) },
+      { slot: "sheets", key: "decision-log/decision", title: "Decision", component: onFlow(DecisionSheet) },
     ]);
 
     render(
@@ -332,15 +320,26 @@ describe("examples/plugins/decision-log: sidebar placement and sheet dialogs ins
     const sidebar = screen.getByRole("navigation", { name: "Workers" });
     await waitFor(() => {
       const keys = [...sidebar.querySelectorAll<HTMLElement>("[data-sidebar-section]")].map((el) => el.dataset.sidebarSection);
-      expect(keys).toEqual(["workers", "decisions", "contributors"]);
+      expect(keys).toEqual(["workers", "contributors"]);
     });
+    expect(screen.queryByRole("navigation", { name: "Rail" })).toBeNull();
 
-    fireEvent.click(await within(sidebar).findByRole("button", { name: /Open decision log/i }));
+    // The open teammate's panel gains the tab, after the built-in ones.
+    const panelRail = await screen.findByRole("tablist", { name: "Panel" });
+    fireEvent.click(await within(panelRail).findByRole("tab", { name: "Decisions" }));
+    const tab = await screen.findByRole("region", { name: "Decisions" });
+
+    // A decision's card is Teammates' own: it opens the decision's sheet, marked as the open one, and closes it again.
+    const decisionCard = await within(tab).findByRole("button", { name: "DEC-001 Use SQLite for local storage" }, { timeout: 4_000 });
+    fireEvent.click(decisionCard);
+    const decisionDialog = await screen.findByRole("dialog", { name: "Decision" });
+    expect(await within(decisionDialog).findByText("Keep local state in SQLite.")).toBeTruthy();
+    await waitFor(() => expect(decisionCard.getAttribute("aria-current")).toBe("true"));
+    fireEvent.click(decisionCard);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Decision" })).toBeNull());
+
+    fireEvent.click(within(tab).getByRole("button", { name: /Open decision log/i }));
     const ledgerDialog = await screen.findByRole("dialog", { name: "Decision Log" });
     expect(await within(ledgerDialog).findByRole("button", { name: "+ New decision" })).toBeTruthy();
-
-    fireEvent.click(within(sidebar).getByRole("button", { name: /Review proposed/i }));
-    const proposedDialog = await screen.findByRole("dialog", { name: "Proposed Decisions" });
-    expect(await within(proposedDialog).findByText("All caught up")).toBeTruthy();
   });
 });

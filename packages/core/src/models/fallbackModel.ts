@@ -147,12 +147,14 @@ function isPrepareFailure(error: unknown): boolean {
 /**
  * Every candidate failed. When each failed only because its messages couldn't
  * be prepared, the first such error is the answer (it names the file and why);
- * otherwise the group's summary of every failure.
+ * otherwise the group's summary of every failure, as an `AggregateError` that
+ * keeps each model's error, so what kind of failure it was can still be read
+ * off them (every model's prompt past its window is a `ContextLengthError`).
  */
 function exhausted(errors: Array<{ modelId: string; error: Error }>, label: string): Error {
   if (errors.length > 0 && errors.every((e) => isPrepareFailure(e.error))) return errors[0]!.error;
   const summary = errors.map((e) => `  ${e.modelId}: ${e.error.message}`).join("\n");
-  return new Error(`${label} failed:\n${summary}`);
+  return new AggregateError(errors.map((e) => e.error), `${label} failed:\n${summary}`);
 }
 
 async function executeWithFallback<T>(

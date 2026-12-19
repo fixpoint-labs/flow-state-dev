@@ -1,6 +1,7 @@
 /**
- * The task view: what a person sees of one task, the one
- * status and *waiting on you* vocabulary every workforce app draws from.
+ * The task view: what a person sees of one task. Its status is the stored
+ * one, in the words apps show; *waiting on you* is read from its holds
+ * (`hold`), never a second status word.
  *
  * It reads holds the way the Inbox does (`openUserHolds`), and spend the way
  * a board's reader does (`taskSpendView`); it builds no Inbox item and no
@@ -13,19 +14,6 @@ import type { Task } from "../tasks/schema/task";
 import { openUserHolds } from "./holds";
 import type { InboxHold, InboxTaskInput } from "./types";
 import { taskTitle } from "../tasks/derived-title";
-
-/**
- * What a person sees a task as.
- *
- * - `queued`: filed, waiting to start (`pending`, or a stored word this
- *   version doesn't know).
- * - `held`: filed, not to start until someone releases it.
- * - `running`: being worked, nothing waiting on the user.
- * - `waiting`: an open hold waits on the user, whatever the row's stored
- *   status, as long as it isn't terminal.
- * - `failed`, `done`, `cancelled`: its terminal statuses.
- */
-export type TaskViewStatus = "queued" | "held" | "running" | "waiting" | "failed" | "done" | "cancelled";
 
 /** A task as the view reads it: an Inbox row plus what a board publishes beside it. A `Task` on its board fits. */
 export type TaskViewInput = InboxTaskInput & {
@@ -46,15 +34,17 @@ export type TaskView<TDetail = unknown> = {
   readonly title: string;
   readonly goal: string | null;
   readonly assignee: string | null;
-  /** The status as stored. Kept even when it is a word {@link state} doesn't know. */
-  readonly status: string;
-  /** What a person sees it as. */
-  readonly state: TaskViewStatus;
+  /**
+   * The status as stored, which is what a person sees: `queued`, `running`,
+   * `waiting`, `done`, `failed` or `cancelled`. A word this version doesn't
+   * know is kept as stored.
+   */
+  readonly status: TaskStatus | (string & {});
   /**
    * Its oldest open user hold: what it asks (`ask.kind`, `ask.prompt`), where
    * the answer goes, whether it can be answered here, and what the reader
-   * found for it. `null` when nothing waits on the user. Set exactly when
-   * {@link state} is `waiting`.
+   * found for it. `null` when nothing waits on the user: a `waiting` task
+   * with a `hold` is *waiting on you*; one without waits on something else.
    */
   readonly hold: InboxHold<TDetail> | null;
   /** Every open user hold, oldest first. Empty on a terminal row. */
@@ -77,16 +67,6 @@ export type TaskView<TDetail = unknown> = {
   };
 };
 
-/** Stored status → what a person sees. `waiting` is the one override, for a non-terminal row with an open user hold. */
-const DISPLAY_STATE: Record<TaskStatus, Exclude<TaskViewStatus, "waiting">> = {
-  pending: "queued",
-  held: "held",
-  in_progress: "running",
-  completed: "done",
-  errored: "failed",
-  cancelled: "cancelled",
-};
-
 /**
  * A row's spend as a view. `listTasks` publishes it folded already, and that
  * is kept as it is (folding it again would read no requests and lose it); a
@@ -104,7 +84,7 @@ function spendOf(row: TaskViewInput, status: string): TaskSpendView | null {
 }
 
 /**
- * A task as a person sees it: one display state, what it waits on the
+ * A task as a person sees it: its stored status, what it waits on the
  * user for, its spend, its harness and its times.
  *
  * @param holds The row's holds from its Inbox item (`inboxItems`), when the
@@ -121,7 +101,6 @@ export function taskView<TDetail = unknown>(row: TaskViewInput, holds?: readonly
   const open = terminal
     ? []
     : [...(holds ?? openUserHolds<TDetail>({ ...row, status }, () => null))].sort((a, b) => a.openedAt - b.openedAt);
-  const state: TaskViewStatus = !terminal && open.length > 0 ? "waiting" : parsed.success ? DISPLAY_STATE[parsed.data] : "queued";
   const spend = spendOf(row, status);
   return {
     board: row.board,
@@ -130,7 +109,6 @@ export function taskView<TDetail = unknown>(row: TaskViewInput, holds?: readonly
     goal: row.goal ?? null,
     assignee: row.assignee ?? null,
     status,
-    state,
     hold: open[0] ?? null,
     holds: open,
     error: row.error ?? null,

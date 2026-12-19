@@ -18,7 +18,7 @@ import { sleep } from "./time.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A task status that has ended. */
-const ENDED = new Set(["completed", "errored", "failed", "cancelled"]);
+const ENDED = new Set(["done", "failed", "cancelled"]);
 
 /** One item, as a session's state lists it. */
 type Item = { type?: string; role?: string; requestId?: string; content?: unknown };

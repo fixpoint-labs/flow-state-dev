@@ -10,8 +10,12 @@
  *
  * One slot per file convention is filled from those folders by the engine's
  * shared walk (`workforceFileSlots`): `workers` (each `WORKER.md`), `teams`,
- * `skills`, `packages`, `resources`, `references`, and `code`, the files
- * `fsdev gen` registers, checked against `generated`. On one worker id, a
+ * `skills`, `packages`, `resources`, `references`, `instructionFills` (lines
+ * a kit or plugin adds to a slot a worker's `instructionSlots:` declares, each
+ * drawn after its instructions with who gave it; a file at
+ * `<worker folder>/slots/<slot>.md`, or `{ worker, slot, text }` in code, at
+ * most 250 characters), and `code`, the files `fsdev gen` registers, checked
+ * against `generated`. On one worker id, a
  * later scope's file wins, so the repo's folder wins over the user's. A file
  * under `workforce/` none of them reads is a line in the install report.
  *
