@@ -23,6 +23,7 @@ import type { CodingState } from "./server/coding-state.ts";
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam } from "./server/built-in-team.ts";
+import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
@@ -75,7 +76,7 @@ export interface TeammatesOptions {
   kits?: readonly KitInstance[];
   /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
   folders?: FolderSources;
-  /** The sidebar's built-in tabs. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.tabs, key)` withholds one. */
+  /** The default sidebar's built-in sections. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.sections, key)` withholds one. */
   sidebar?: KitInstance;
   /** Where the UI slots' fills are built at start, emptied first. Default `ui-fills` beside `runsRoot`. */
   uiFillsDir?: string;
@@ -136,11 +137,11 @@ export async function openTeammates(options: TeammatesOptions) {
         retiredSettings: ["harness"],
         model: options.model,
         catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, ...(coding.on ? [] : [codingOffMixin(coding)])],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
-      hire: { models },
+      hire: { models }, messages: { resolveSession: mainSessionResolver(() => installation) },
       github: { provider: github, poll: true },
     }),
     harnesses({

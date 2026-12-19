@@ -503,7 +503,7 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
       // A workstream's session works one routed task at a time (FIX-2083): b2's hand-off still open there
       // (its lead parked on a question, or waiting on work it filed) holds this one until it ends. The person
       // cancels it through the app first, so this step grades the new hand-off, not the order of two.
-      for (const open of conversationRecord(o.store, person.userId, pcSession[key]!).ledger.filter((d) => !["completed", "errored", "cancelled"].includes(d.rowStatus))) {
+      for (const open of conversationRecord(o.store, person.userId, pcSession[key]!).ledger.filter((d) => !["done", "failed", "cancelled"].includes(d.rowStatus))) {
         const cancelled = await act(who, COORDINATOR, pcSession[key]!, "updateTask_tasks", { id: open.taskId, status: "cancelled" });
         r.saw("b3", `${person.label} cancelled b2's still-open routed task \`${open.taskId}\` (${open.rowStatus}) first: ${cancelled.status}`);
       }
@@ -570,7 +570,7 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
     );
     for (const until = Date.now() + 300_000; Date.now() < until; await sleep(2_000)) {
       const rows = taskRows(o.store).filter((t) => convs.some((c) => c.task === t.id));
-      if (rows.length === convs.length && rows.every((t) => !["pending", "in_progress", "claimed"].includes(t.status))) break;
+      if (rows.length === convs.length && rows.every((t) => !["queued", "running", "waiting"].includes(t.status))) break;
     }
     const rows = taskRows(o.store);
     const runsIn = new Map<string, string>();
@@ -582,7 +582,7 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
         continue;
       }
       if (!row.partition.startsWith(c.id)) r.fail("b4", `task \`${row.id}\` from \`${c.id}\` sits in partition \`${row.partition}\`, not that conversation's`);
-      if (row.status !== "completed") r.fail("b4", `task \`${row.id}\` ended \`${row.status}\`${row.error === undefined ? "" : `: ${row.error}`}`);
+      if (row.status !== "done") r.fail("b4", `task \`${row.id}\` ended \`${row.status}\`${row.error === undefined ? "" : `: ${row.error}`}`);
       const session = sessionRows(o.store).find((s) => s.id === row.run?.sessionId || s.id.endsWith(`:${row.run?.sessionId}`));
       if (session === undefined || session.userId !== A.userId || before.has(session.id)) r.fail("b4", `task \`${row.id}\` ran in ${session === undefined ? "no stored session" : `\`${session.id}\` (${session.userId}${before.has(session.id) ? ", not new" : ""})`}`);
       else runsIn.set(row.id, session.id);
@@ -636,13 +636,13 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
           return input?.mode === "implement" && typeof input.issue === "string";
         });
         if (named.length !== filed.length) r.fail("b5", `a task names no mode and issue: ${show(filed.map((t) => t.input))}`);
-        const unsettled = filed.filter((t) => !["completed", "errored", "cancelled", "failed"].includes(t.status));
+        const unsettled = filed.filter((t) => !["done", "failed", "cancelled"].includes(t.status));
         if (unsettled.length > 0) r.fail("b5", `task(s) never ended: ${show(unsettled.map((t) => `${t.id}:${t.status}`))}`);
         // What the session heard: the notices sent into it, not the lead's own replies that name a task.
         const lines = emItems.filter((i) => i.type === "message" && (i as { provenance?: { blockName?: string } }).provenance?.blockName === "conversation-task-line");
         for (const t of filed) {
           const heard = new Set(lines.filter((i) => textOf(i).includes(t.id)).map((i) => i.requestId)).size;
-          if (heard !== 1 && !["pending"].includes(t.status)) r.fail("b5", `the EM's workstream session heard task \`${t.id}\` end ${heard} times, not once`);
+          if (heard !== 1 && !["queued"].includes(t.status)) r.fail("b5", `the EM's workstream session heard task \`${t.id}\` end ${heard} times, not once`);
         }
         const updates = emItems.filter((i) => i.type === "tool_output" && /updateWorkstream$/.test(String(i.toolCall?.name ?? "")));
         const at = (i: { ts?: number; createdAt?: number }) => i.ts ?? i.createdAt ?? 0;

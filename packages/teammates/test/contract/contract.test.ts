@@ -187,7 +187,7 @@ function appScript(failing: { next: boolean }): ModelResolver {
       "agent-answer": async ({ said, step, signal }) => {
         const who = worker(said);
         if (who === "Researcher") {
-          if (said.includes("Ask the user")) return step === 0 ? { call: { name: "holdTaskForUser", args: { question: QUESTION } } } : { text: "Fixed line 1." };
+          if (said.includes("Ask the user")) return step === 0 ? { call: { name: "askUser", args: { questions: [{ kind: "question", prompt: QUESTION }] } } } : { text: "Fixed line 1." };
           // A long task: it runs until it is cancelled.
           await waitFor(30_000, signal);
           if (signal?.aborted) throw new DOMException("The task was cancelled.", "AbortError");
@@ -454,7 +454,7 @@ describe.each([
             return result?.taskId === card.taskId && result.from === card.assignee && result.ending === "completed" && result.text.length > 0;
           }),
         );
-        await board.until((r) => r.some((t) => t.id === card.taskId && t.status === "completed"));
+        await board.until((r) => r.some((t) => t.id === card.taskId && t.status === "done"));
       });
     });
 
@@ -537,7 +537,7 @@ describe.each([
         const held = await board.until((r) => r.some((t) => t.asks[0]?.ask.kind === "question" && t.asks[0].unanswerable === null));
         const task = held.find((t) => t.asks[0]?.ask.kind === "question")!;
         expect(task.asks[0]).toMatchObject({ ask: { kind: "question", prompt: QUESTION }, unanswerable: null });
-        expect(task.status).toBe("in_progress");
+        expect(task.status).toBe("waiting");
         await createInboxClient(client).answerOne(task.asks[0]!, { text: "Only line 1." });
         await board.until((r) => r.some((t) => t.id === task.id && t.asks.length === 0));
       });
@@ -549,8 +549,10 @@ describe.each([
         const client = target!.client!;
         const board = tasks(client, id);
         await lab.send(id, ASK.long);
-        const running = await board.until((r) => r.some((t) => t.status === "in_progress"));
-        const task = running.find((t) => t.status === "in_progress")!;
+        // Started: running, or waiting on what its run stopped for.
+        const started = (t: { status: string }) => t.status === "running" || t.status === "waiting";
+        const running = await board.until((r) => r.some(started));
+        const task = running.find(started)!;
         await (await boardOf(client, id)).cancel(task.id);
         await board.until((r) => r.some((t) => t.id === task.id && t.status === "cancelled"));
         await waitFor(1_500);
@@ -598,7 +600,7 @@ describe.each([
         await lab.interrupt(id);
         await view.until((v) => !v.running && v.lines.some((e) => e.kind === "stopped"));
         // Stop stops the turn only: both tasks it filed still run, until their own end.
-        const rows = await board.until((r) => r.filter((t) => t.status === "in_progress").length === 2);
+        const rows = await board.until((r) => r.filter((t) => t.status === "running" || t.status === "waiting").length === 2);
         // Counted once both runs have started. Each task's run starts on its own, a moment apart, and this host has
         // no push: the view reads on its timer, so a read can land between the two and count one for a few seconds.
         await view.until((v) => v.backgroundRunning === 2, 30_000);

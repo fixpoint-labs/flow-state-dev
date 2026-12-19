@@ -113,7 +113,7 @@ await runGoal(async (failures, tell) => {
       else notes.push(`opens-from-result: "Work: ${finishedTitle}", address task=${named}`);
 
       // ── row-marked: the same task's row in the pane is shown and marked (it sits in Done).
-      const row = pane.locator(`[data-task-status="completed"]`).filter({ hasText: finishedTitle });
+      const row = pane.locator(`[data-task-status="done"]`).filter({ hasText: finishedTitle });
       const marked = await until(async () => ((await row.isVisible()) && (await row.getAttribute("aria-expanded")) === "true" ? true : undefined), 5_000, 250);
       if (marked === undefined) {
         const why = (await row.count()) === 0 ? "isn't in the pane" : `is ${(await row.isVisible()) ? "shown" : "hidden"}, aria-expanded=${await row.getAttribute("aria-expanded")}`;
@@ -134,7 +134,7 @@ await runGoal(async (failures, tell) => {
     await sheetOf(cancelledTitle).getByTestId("task-action-retry").click();
     const again = await until(async () => {
       const status = (await board.row(session, cancelled))?.status;
-      return status === "pending" || status === "in_progress" ? status : undefined;
+      return status === "queued" || status === "running" || status === "waiting" ? status : undefined;
     }, PAGE_BOUND_MS);
     if (again === undefined) throw new Error(`setup: Retry never ran the cancelled task again: ${JSON.stringify(await board.row(session, cancelled))}`);
     await closeSheet();

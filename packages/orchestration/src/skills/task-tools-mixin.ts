@@ -8,7 +8,7 @@
  * is a follow-up. Every refusal names the field, the state and the next move.
  *
  * Nothing here settles a task: it ends when its worker returns or throws. The worker's own tools
- * (`reportProgress`, `holdTaskForUser`, `suspendForUser`) act on the row the turn's claim holds,
+ * (`reportProgress`, `askUser`) act on the row the turn's claim holds,
  * never on an id from input.
  *
  * With no board resolvable, every tool returns `{ ok: false, error: "no_delegation_board" }`.
@@ -21,7 +21,7 @@ import { defineMixin, FlowError, handler, SuspensionTimeoutError, type DefinedMi
 import type { ActionConfig, BlockContext, BlockDefinition, ViewRunContext } from "@flow-state-dev/core/types";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { discardAttachmentsForUser, keepAttachmentsForUser, runningSessionOf } from "@flow-state-dev/core/internal";
+import { discardAttachmentsForUser, keepAttachmentsForUser, requestHostOf, runningSessionOf } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import {
   ticketForClaim,
@@ -57,8 +57,8 @@ import { currentWorkerClaim, currentWorkerTask } from "../task-board/flow-policy
 // Read without importing the task-board barrel, which imports this module's neighbours.
 import { boardResolverOf } from "../task-board/board-resolver";
 import { isTaskTurn } from "../task-board/task-turn";
-import { takeTurnWait } from "../task-board/turn-wait";
-import { askMidway } from "../task-board/task-request";
+import { releaseTurnWait, takeTurnWait } from "../task-board/turn-wait";
+import { askMidway, cancelFromTurn } from "../task-board/task-request";
 import {
   arrivesAsNoticeAnswer,
   canHoldWait,
@@ -70,12 +70,9 @@ import { cancelAndResume } from "../tasks/helpers/user-stop";
 import { taskToolSuffix } from "./task-tool-suffix";
 import { listedTaskSchema, listTasksOutputSchema, waitingShape } from "./task-listing";
 import { taskTitle } from "../tasks/derived-title";
+import { matchesFilter } from "../tasks/schema/task-init";
+import { tasksUnderOnBoard } from "../tasks/helpers/task-tree";
 import { errorText } from "@flow-state-dev/core/helpers";
-
-/** A filing's question as the board keeps it: a plain string is a question; a parsed object is kept as it is. */
-function askOf(question: string | QuestionInit): QuestionInit {
-  return typeof question === "string" ? { kind: "question", prompt: question } : question;
-}
 
 /**
  * Whether the running request's caller reaches `row`: same user, tenant (none matching none),
@@ -110,7 +107,7 @@ export const READ_OUTPUT_LIMIT = 20_000;
 function latestCompletedByRoot(rows: readonly Task[]): Map<string, Task> {
   const latest = new Map<string, Task>();
   for (const row of rows) {
-    if (row.followUpOf === undefined || row.status !== "completed") continue;
+    if (row.followUpOf === undefined || row.status !== "done") continue;
     const seen = latest.get(row.followUpOf);
     if (seen === undefined || laterThan(row, seen)) latest.set(row.followUpOf, row);
   }
@@ -146,13 +143,10 @@ export function readable(value: unknown): { value: unknown; cut: boolean } {
   return { value: text.slice(0, READ_OUTPUT_LIMIT), cut: true };
 }
 
-/** What a running task waits on while no worker holds it (`keptOpenBy`), and its open holds. */
+/** What a task waits on now: its open holds. */
 function waitingOf(t: Task) {
   const open = openHolds(t);
-  return {
-    ...(t.keptOpenBy != null && t.status === "in_progress" ? { keptOpenBy: t.keptOpenBy } : {}),
-    ...(open.length > 0 ? { holds: open } : {}),
-  };
+  return open.length > 0 ? { holds: open } : {};
 }
 
 /** A new row's id, in the board's own shape: twenty hex characters, unique across processes. */
@@ -213,7 +207,7 @@ export function readTaskView(t: Task, rows: readonly Task[]) {
     ...(t.error !== undefined ? { error: t.error } : {}),
     ...waitingOf(t),
     ...(t.followUpOf !== undefined ? { followUpOf: t.followUpOf } : {}),
-    ...(t.filedByTask !== undefined ? { filedByTask: t.filedByTask } : {}),
+    ...(t.parent !== undefined ? { parent: t.parent } : {}),
     ...(t.run != null ? { run: t.run } : {}),
     ...(t.completedAt != null ? { completedAt: t.completedAt } : {}),
     ...(t.steers !== undefined && t.steers.length > 0
@@ -289,13 +283,14 @@ const unknownAssigneeError = (assignee: string, roster: AssigneeRoster) => ({
 });
 
 /**
- * Who a model's new task with no assignee goes to; an unassigned task is filed only when
- * something will take it (actions don't ask: their caller names the owner later).
+ * Who a model's task with no assignee goes to, at its filing and at its release; an unassigned
+ * task is queued only when something will take it (actions don't ask: their caller names the
+ * owner later).
  *
- * - No roster, or {@link AssigneeRoster.claimsUnassigned}: `undefined`, filed unassigned.
- * - One worker ({@link AssigneeRoster.soleAssignee}): filed for it.
- * - A held task: `undefined`; the person who releases it names its owner.
- * - Otherwise: refused, listing who can take it, rather than leaving it pending with nothing to run it.
+ * - No roster, or {@link AssigneeRoster.claimsUnassigned}: `undefined`, left unassigned.
+ * - One worker ({@link AssigneeRoster.soleAssignee}): it goes to that worker.
+ * - A task filed held: `undefined`; its release applies this rule again.
+ * - Otherwise: refused, listing who can take it, rather than leaving it queued with nothing to run it.
  */
 function ownerForUnassigned(
   roster: AssigneeRoster | undefined,
@@ -311,6 +306,15 @@ function ownerForUnassigned(
       `assignee_required: nothing on this board starts a task with no assignee, so it would wait and never run. ` +
       `Name one of these as assignee: ${roster.describe()}. Nothing was filed.`,
   };
+}
+
+/** The refusal of a release nothing would run, by the filing rule ({@link ownerForUnassigned}): the rule, then the move. */
+function noTakerError(taskId: string, roster: AssigneeRoster): string {
+  return (
+    `no_taker: nothing on this board starts a task with no assignee, so released, task "${taskId}" would ` +
+    `wait and never run. Release it naming one of these as assignee: ${roster.describe()}. It stays waiting. ` +
+    `Nothing was written.`
+  );
 }
 
 /**
@@ -439,10 +443,12 @@ const followUpAssigneeError = (followUpOf: string) => ({
  * ran with a worker (there is a session to follow up in). A busy session doesn't refuse it: the
  * follow-up starts once the open task ends. Answers the root and its worker.
  */
-function resolveFollowUp(
+async function resolveFollowUp(
   collection: TaskCollectionRef,
   followUpOf: string,
-): { root: string; assignee: string | undefined; id: string } | { ok: false; error: string } {
+): Promise<{ root: string; assignee: string | undefined; id: string } | { ok: false; error: string }> {
+  // A durable board reads a finished task by id.
+  await collection.load?.([followUpOf]);
   const named = collection.get(followUpOf);
   if (named === undefined) {
     return {
@@ -451,6 +457,7 @@ function resolveFollowUp(
     };
   }
   const root = named.followUpOf ?? named.id;
+  await collection.load?.([root]);
   const rootTask = collection.get(root);
   // A follow-up runs in its root's session with that worker, so a root that never ran has none.
   if (rootTask === undefined || rootTask.assignee === undefined || rootTask.run === undefined) {
@@ -464,7 +471,11 @@ function resolveFollowUp(
   // The root's id with the lowest free number. Two concurrent follow-ups pick the same id; the
   // ledger takes it once and the loser files again.
   let number = 1;
-  while (collection.get(`${root}-f${number}`) !== undefined) number += 1;
+  for (;;) {
+    await collection.load?.([`${root}-f${number}`]);
+    if (collection.get(`${root}-f${number}`) === undefined) break;
+    number += 1;
+  }
   return { root, assignee: rootTask.assignee, id: `${root}-f${number}` };
 }
 
@@ -497,7 +508,7 @@ function followUpTakenError(id: string) {
   };
 }
 
-/** Where a task turn's own tools (`holdTaskForUser`, `reportProgress`) read the row the turn holds. */
+/** Where a task turn's own tools (`askUser`, `reportProgress`) read the row the turn holds. */
 export interface TaskTurnToolOptions {
   /** The ledger the task turn's row is on, or `undefined`. Resolve from server-set state only. */
   resolve: (ctx: BlockContext) => Promise<TaskCollectionRef | undefined>;
@@ -623,163 +634,257 @@ export function createReportProgress(options: ReportProgressOptions) {
     /** Whether the running turn is offered the tool: a task turn holding a running row. */
     offered: async (ctx: BlockContext): Promise<boolean> => {
       const held = await claimedRowOf(options.resolve, ctx);
-      return held !== undefined && held.row?.status === "in_progress";
+      return held !== undefined && held.row?.status === "running";
     },
   };
 }
 
-/** The longest question `holdTaskForUser` takes: what a row keeps (`MAX_QUESTION_PROMPT`). */
-const QUESTION_LIMIT = MAX_QUESTION_PROMPT;
+/** The fields every question to a person carries: what they are asked, and a short heading. */
+const promptFields = {
+  prompt: z.string().min(1).max(MAX_QUESTION_PROMPT).describe("What you ask the user, in full."),
+  title: z.string().min(1).optional().describe("A short heading, a few words, when the prompt is longer than one line."),
+};
 
 /**
- * The worker's `holdTaskForUser({ question })` tool for a task turn, and when it is `offered`.
- * On the row the turn holds, through `askMidway`: the question is kept as a hold, the lease is
- * dropped and the turn ends unsettled; the answer owes one more turn on the same attempt. One
- * wait per turn: refused after `suspendForUser`, and vice versa. Both take the wait at the same
- * point, before any write, so a durable replay decides as the first run did.
+ * What one `askUser` call asks, batched by the schema, never at run time: one or more questions,
+ * or exactly one approval, or exactly one review. A list, not the input's root, because a tool's
+ * input must be an object for the model's function call. The createTask `askUser` field takes
+ * the same list, so the tool and the field can't drift.
  */
-export function createHoldTaskForUser(options: TaskTurnToolOptions) {
-  const tool = handler({
-    name: "holdTaskForUser",
-    description:
-      "Ask the user a question about the task you are running that you can't go on without: " +
-      "which region, which account, whether you may delete something. The task waits for their " +
-      "answer, and your turn ends: after calling this, end your turn with a short note. Their " +
-      "answer starts your next turn on this task, with everything you did so far. Use it instead " +
-      "of guessing.",
-    inputSchema: z.object({ question: z.string().min(1).max(QUESTION_LIMIT) }),
-    outputSchema: z.union([
-      z.object({ ok: z.literal(true), taskId: z.string(), questionId: z.string() }),
-      z.object({ ok: z.literal(false), error: z.string() }),
-    ]),
-    execute: async (input, ctx) => {
-      const held = await claimedRowOf(options.resolve, ctx);
-      if (held === undefined) {
-        return {
-          ok: false as const,
-          error: "not_a_task_turn: this turn isn't running a task, so there is no task to ask about.",
-        };
-      }
-      const { claim, ledger } = held;
-      if (takeTurnWait(ctx, held, "holdTaskForUser") === "suspendForUser") {
-        return {
-          ok: false as const,
-          error:
-            `one_wait_per_turn: this turn already waits on the user with suspendForUser, so it can't ` +
-            `also ask a question. Ask it after they answer. Nothing was written.`,
-        };
-      }
-      const asked = await askMidway(ctx, ledger, [{ prompt: input.question }]);
-      if (asked.ok) return { ok: true as const, taskId: claim.taskId, questionId: asked.questions[0] ?? "" };
-      if (asked.reason === "steer-limit") {
-        return {
-          ok: false as const,
-          error:
-            `question_limit: task "${claim.taskId}" has no room left for another answer. Go on ` +
-            `with what you have. Nothing was written.`,
-        };
-      }
-      const status = ledger.get(claim.taskId)?.status ?? "unknown";
-      return {
-        ok: false as const,
-        error:
-          `ask_declined: task "${claim.taskId}" is ${status}, and this turn no longer holds it ` +
-          `(${asked.reason}), so it can't wait on your question. Nothing was written.`,
-      };
-    },
+const userQuestionsSchema = z.union([
+  z
+    .array(z.object({ kind: z.literal("question"), ...promptFields }))
+    .min(1)
+    .max(MAX_STEERS)
+    .describe("One or more questions, each its own answer."),
+  z
+    .array(
+      z.object({
+        kind: z.literal("approval"),
+        ...promptFields,
+        onReject: z
+          .enum(["cancel", "continue"])
+          .optional()
+          .describe('On a task, what a No does: "cancel" (the default) cancels the task; "continue" lets the work go on with the No in its brief. Only on a task.'),
+      }),
+    )
+    .length(1)
+    .describe("Exactly one approval: a yes or a no before you do something."),
+  z
+    .array(
+      z.object({
+        kind: z.literal("review"),
+        ...promptFields,
+        data: z.record(z.string(), z.unknown()).describe("The work the user looks at, shown beside the prompt."),
+      }),
+    )
+    .length(1)
+    .describe("Exactly one review: a verdict on work the user looks at."),
+]);
+
+/** What one `askUser` call asks ({@link userQuestionsSchema}). */
+type UserQuestions = z.infer<typeof userQuestionsSchema>;
+
+/** One own hold per question or approval, as a task keeps it; a review is never an own hold. */
+function ownQuestionsOf(questions: UserQuestions, deadline: number | undefined): QuestionInit[] {
+  const due = deadline !== undefined ? { deadline } : {};
+  return questions.flatMap((ask): QuestionInit[] => {
+    const title = ask.title !== undefined ? { title: ask.title } : {};
+    if (ask.kind === "question") return [{ kind: "question", prompt: ask.prompt, ...title, ...due }];
+    if (ask.kind === "approval") return [{ kind: "approval", prompt: ask.prompt, ...title, onReject: ask.onReject ?? "cancel", ...due }];
+    if (ask.kind === "review") return [];
+    const unhandled: never = ask;
+    return unhandled;
   });
-
-  return {
-    /** The tool, for a task turn's tool list. */
-    tool,
-    /** Whether the running turn is offered the tool: a task turn holding a running row. */
-    offered: async (ctx: BlockContext): Promise<boolean> => {
-      const held = await claimedRowOf(options.resolve, ctx);
-      return held !== undefined && held.row?.status === "in_progress";
-    },
-  };
 }
 
-/** What a model's `suspendForUser` asks for: an approval, a review or, on a turn with no task, input. */
-const WAIT_KINDS = ["approval", "review", "input"] as const;
+/** The answer to one question asked by a stop. */
+const stopAnswerSchema = z.union([
+  z.object({ prompt: z.string(), answered: z.literal(true), answer: z.unknown() }),
+  z.object({ prompt: z.string(), answered: z.literal(false), deadline: z.literal(true) }),
+]);
 
 /**
- * The model's `suspendForUser({ kind, prompt })` tool, and when it is `offered` (any host that
- * can stop a request, `ctx.suspend`). On a task turn: approvals and reviews, mirrored as the
- * row's suspension hold; `input` is refused there, pointing at `holdTaskForUser`. On a turn with
- * no task, a question is `input` and its answer is the result. The host's deadline applies; at
- * it the tool returns `answered: false, deadline: true` (an approval reads as no). One wait per
- * turn, read off the turn-asked fact, never the row's holds.
+ * Stop the turn for the user ({@link createUserQuestionTool}'s every question but a task's own):
+ * an approval, a review, or, with no task, each question in order, so each is its own Inbox
+ * entry. On a task, an approval's No applies its `onReject` here, the answer handler.
  */
-export function createSuspendForUserTool(options: TaskTurnToolOptions) {
+async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questions: UserQuestions, deadline: number | undefined) {
+  const wait = deadline !== undefined ? { deadline } : {};
+  const first = questions[0]!;
+  const words = (q: { prompt: string; title?: string }) => ({ prompt: q.prompt, ...(q.title !== undefined ? { title: q.title } : {}), ...wait });
+  if (first.kind === "approval") {
+    const answer = await ctx.suspendForUser({ kind: "approval", ...words(first) });
+    if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+    const said = {
+      ok: true as const,
+      kind: "approval" as const,
+      approved: answer.approved,
+      ...(!answer.approved && answer.deadline ? { deadline: true as const } : {}),
+      ...(answer.answer !== undefined ? { answer: answer.answer } : {}),
+    };
+    // The answer handler applies onReject on a task: a No cancels it unless the worker said continue.
+    // A deadline's No is nobody's answer, so it cancels nothing.
+    if (held === undefined || answer.approved || answer.deadline || (first.onReject ?? "cancel") === "continue") return said;
+    const cancelled = await cancelFromTurn(ctx, held.ledger, `No to "${first.prompt}"`);
+    return cancelled.outcome === "declined" ? said : { ...said, taskCancelled: true as const };
+  }
+  if (first.kind === "review") {
+    try {
+      const answer = await ctx.suspendForUser({ kind: "review", ...words(first), data: first.data });
+      if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+      return { ok: true as const, kind: "review" as const, answered: true as const, answer: answer.answer };
+    } catch (error) {
+      if (!(error instanceof SuspensionTimeoutError)) throw error;
+      return { ok: true as const, kind: "review" as const, answered: false as const, deadline: true as const };
+    }
+  }
+  // Questions with no task: one stop each, in order, so each is its own Inbox entry.
+  const answers: z.infer<typeof stopAnswerSchema>[] = [];
+  for (const ask of questions) {
+    try {
+      const answer = await ctx.suspendForUser({ kind: "input", ...words(ask) });
+      if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+      answers.push({ prompt: ask.prompt, answered: true as const, answer: answer.answer });
+    } catch (error) {
+      if (!(error instanceof SuspensionTimeoutError)) throw error;
+      answers.push({ prompt: ask.prompt, answered: false as const, deadline: true as const });
+    }
+  }
+  return { ok: true as const, kind: "question" as const, answers };
+}
+
+/**
+ * Whether this host can stop a turn for the user. `ctx.suspend` is installed on every host and
+ * refuses when called where there is no durable execution, so it says nothing; the request host's
+ * `resumeWait` is present only with durable execution, and is the verb a board ends a stopped
+ * task turn with.
+ */
+function canStopTurn(ctx: BlockContext): boolean {
+  return ctx.suspend !== undefined && requestHostOf(ctx)?.resumeWait !== undefined;
+}
+
+/**
+ * The worker's `askUser({ questions, deadline? })` tool, and when it is `offered`: a task turn
+ * holding a running row, or a host that can stop a request for the user. How the turn waits is
+ * the host's, never the model's:
+ *
+ * - **On a task turn**, questions are the task's own holds: the turn ends and the answers start
+ *   its next turn on the same attempt. An approval stops the turn in place where the host can
+ *   hold a stop (mirrored as the row's suspension hold), else it is an own hold too. Either way
+ *   its `onReject` (`"cancel"` by default) is applied by the answer handler: here, on a No, or
+ *   by `updateTask`'s answer for an own hold.
+ * - **With no task**, every kind stops the turn (`ctx.suspendForUser`); the Inbox lists it with
+ *   no task and the answer is the tool's result. `onReject` is refused by name: nothing to cancel.
+ * - **A review** always stops the turn, and is refused by name on a host that can't.
+ *
+ * One ask per turn ({@link takeTurnWait}), taken before any write, so a durable replay decides
+ * as the first run did. Its deadline is the call's, else the host's, else none.
+ */
+export function createUserQuestionTool(options: TaskTurnToolOptions) {
   const tool = handler({
-    name: "suspendForUser",
+    name: "askUser",
     description:
-      "Stop and wait for the user. kind approval asks a yes or a no before you do something; " +
-      "kind review asks them to look at work and give a verdict; kind input asks for a value you " +
-      "need, and is only for a turn that isn't running a task (on a task, use holdTaskForUser). The " +
-      "user's answer is this tool's result. It may come back with answered: false when nobody " +
-      "answered in time: then go on without it, or end your turn.",
+      "Ask the user something only they can answer, and wait for it. questions is one or more " +
+      '{ kind: "question", prompt }, or exactly one { kind: "approval", prompt } for a yes or a no ' +
+      'before you do something, or exactly one { kind: "review", prompt, data } for a verdict on work. ' +
+      "Ask every question you have in one call: a turn asks once. When you are running a task, a " +
+      "question ends your turn: end it with a short note, and the answers start your next turn on " +
+      "the task. Otherwise the answer is this tool's result. On a task, a No to an approval cancels " +
+      'the task and ends your turn unless you pass onReject: "continue". Use it instead of guessing. Ask the user only ' +
+      "what no teammate or tool can answer: anything one of your delegates can do (listDelegates " +
+      "says who does what) is a task for them, filed with createTask.",
     inputSchema: z.object({
-      kind: z.enum(WAIT_KINDS),
-      prompt: z.string().min(1),
-      title: z.string().min(1).optional(),
+      questions: userQuestionsSchema,
+      deadline: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("How long to wait, in milliseconds. Omit it to wait as long as the app allows."),
     }),
     outputSchema: z.union([
-      z.object({ ok: z.literal(true), kind: z.literal("approval"), approved: z.boolean(), deadline: z.literal(true).optional(), answer: z.unknown().optional() }),
-      z.object({ ok: z.literal(true), kind: z.enum(["review", "input"]), answered: z.literal(true), answer: z.unknown() }),
-      z.object({ ok: z.literal(true), kind: z.enum(["review", "input"]), answered: z.literal(false), deadline: z.literal(true) }),
+      // A task's own holds: the turn ends, and the answers start the next one.
+      z.object({ ok: z.literal(true), taskId: z.string(), held: z.literal(true), questionIds: z.array(z.string()) }),
+      z.object({ ok: z.literal(true), kind: z.literal("approval"), approved: z.boolean(), deadline: z.literal(true).optional(), answer: z.unknown().optional(), taskCancelled: z.literal(true).optional() }),
+      z.object({ ok: z.literal(true), kind: z.literal("review"), answered: z.literal(true), answer: z.unknown() }),
+      z.object({ ok: z.literal(true), kind: z.literal("review"), answered: z.literal(false), deadline: z.literal(true) }),
+      z.object({ ok: z.literal(true), kind: z.literal("question"), answers: z.array(stopAnswerSchema) }),
       z.object({ ok: z.literal(true), cancelled: z.literal(true) }),
       z.object({ ok: z.literal(false), error: z.string() }),
     ]),
     execute: async (input, ctx) => {
+      const questions = input.questions;
+      const first = questions[0]!;
       const held = await claimedRowOf(options.resolve, ctx);
-      if (held !== undefined) {
-        if (input.kind === "input") {
-          return {
-            ok: false as const,
-            error:
-              `input_is_a_question: you are running task "${held.claim.taskId}", so a question you ` +
-              `need answered keeps the task waiting: ask it with holdTaskForUser. Nothing was asked.`,
-          };
-        }
-        if (takeTurnWait(ctx, held, "suspendForUser") === "holdTaskForUser") {
-          return {
-            ok: false as const,
-            error:
-              `one_wait_per_turn: this turn already asked the user a question with holdTaskForUser, so ` +
-              `it can't also wait on them. End your turn; their answer starts the next one.`,
-          };
-        }
-      }
-      const wait = { prompt: input.prompt, ...(input.title !== undefined ? { title: input.title } : {}) };
-      if (input.kind === "approval") {
-        const answer = await ctx.suspendForUser({ kind: "approval", ...wait });
-        if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+      const canStop = canStopTurn(ctx);
+      // A No that cancelled the task ended the turn: it asks nobody again.
+      if (held?.row?.status === "cancelled") {
         return {
-          ok: true as const,
-          kind: "approval" as const,
-          approved: answer.approved,
-          ...(!answer.approved && answer.deadline ? { deadline: true as const } : {}),
-          ...(answer.answer !== undefined ? { answer: answer.answer } : {}),
+          ok: false as const,
+          error: `task_cancelled: task "${held.claim.taskId}" is cancelled, so this turn is over. End it with a short note. Nothing was asked.`,
         };
       }
-      try {
-        const answer = await ctx.suspendForUser({ kind: input.kind, ...wait });
-        if (answer.cancelled) return { ok: true as const, cancelled: true as const };
-        return { ok: true as const, kind: input.kind, answered: true as const, answer: answer.answer };
-      } catch (error) {
-        if (!(error instanceof SuspensionTimeoutError)) throw error;
-        return { ok: true as const, kind: input.kind, answered: false as const, deadline: true as const };
+      if (held === undefined && first.kind === "approval" && first.onReject !== undefined) {
+        return {
+          ok: false as const,
+          error: "on_reject_needs_a_task: onReject says what a No does to a task, and this turn isn't running one. Leave it out. Nothing was asked.",
+        };
       }
+      if (first.kind === "review" && !canStop) {
+        return {
+          ok: false as const,
+          error: "review_needs_a_stop: a review stops your turn until the user gives a verdict, and this app can't stop a turn. Nothing was asked.",
+        };
+      }
+      if (held === undefined && !canStop) {
+        return {
+          ok: false as const,
+          error: "nowhere_to_wait: this turn isn't running a task, and this app can't stop a turn for the user. Nothing was asked.",
+        };
+      }
+      if (takeTurnWait(ctx, held) !== undefined) {
+        return {
+          ok: false as const,
+          error: "one_wait_per_turn: this turn already waits on an answer. Put every question in one askUser call, and ask again after they answer. Nothing was asked.",
+        };
+      }
+      // A task's questions, and an approval on a host that can't stop, hold the task: the turn ends.
+      if (held !== undefined && (first.kind === "question" || (first.kind === "approval" && !canStop))) {
+        const { claim, ledger } = held;
+        const asked = await askMidway(ctx, ledger, ownQuestionsOf(questions, input.deadline));
+        if (asked.ok) return { ok: true as const, taskId: claim.taskId, held: true as const, questionIds: [...asked.questions] };
+        if (asked.reason === "steer-limit") {
+          return {
+            ok: false as const,
+            error: `question_limit: task "${claim.taskId}" has no room left for another answer. Go on with what you have. Nothing was asked.`,
+          };
+        }
+        const status = ledger.get(claim.taskId)?.status ?? "unknown";
+        return {
+          ok: false as const,
+          error:
+            `ask_declined: task "${claim.taskId}" is ${status}, and this turn no longer holds it ` +
+            `(${asked.reason}), so it can't wait on your question. Nothing was asked.`,
+        };
+      }
+      // Every other ask stops the turn. Answered, the turn's wait is given back; a stop that
+      // suspends ends the request, which gives it back too.
+      const answered = await stopForUser(ctx, held, questions, input.deadline);
+      releaseTurnWait(ctx);
+      return answered;
     },
   });
 
   return {
     /** The tool, for a turn's tool list. */
     tool,
-    /** Whether the running turn is offered the tool: a host that can stop a request for the user. */
-    offered: async (ctx: BlockContext): Promise<boolean> => ctx.suspend !== undefined,
+    /** Whether the running turn is offered the tool: a task turn holding a running row, or a host that can stop a request. */
+    offered: async (ctx: BlockContext): Promise<boolean> => {
+      if (canStopTurn(ctx)) return true;
+      const held = await claimedRowOf(options.resolve, ctx);
+      return held !== undefined && held.row?.status === "running";
+    },
   };
 }
 
@@ -811,26 +916,42 @@ interface BuildTaskToolsOptions {
 
 // `listTasks` and the task-list view share one code path, so a partial answer equals the whole row for row.
 export const LIST_TASKS_DESCRIPTION =
-  "List tasks on your delegation board, optionally filtered by status, assignee, or the task " +
-  "whose request filed them (filedByTask). Each listed task carries its status note, never its output: " +
+  "List tasks on your delegation board, optionally filtered by status or assignee, or the tree " +
+  "under one task (under: its id), at every level. Open tasks are listed with the newest finished " +
+  "ones; pass the answer's next as cursor for older finished tasks. Each listed task carries its status note and " +
+  "the task it is under (parent), never its output: " +
   "read one task's output with getTask. Don't list to wait for a task you filed to end: end " +
   "your turn, and its ending wakes you.";
 
 /** What `listTasks` and the board's task-list view take: optional filters. */
 export const listTasksInputSchema = z.object({
   status: z
-    .enum(["pending", "in_progress", "held", "completed", "errored", "cancelled"])
+    .enum(["queued", "running", "waiting", "done", "failed", "cancelled"])
     .optional(),
   assignee: z.string().optional(),
-  filedByTask: z.string().optional().describe("Only the tasks this task's request filed: its pieces."),
+  under: z.string().optional().describe("Only the tasks under this task, at every level: its tree, without the task itself. The tree comes whole, with no next."),
+  cursor: z.string().optional().describe("A previous answer's next: the next page of older finished tasks."),
 });
+
+/**
+ * Read one page of a durable board's finished tasks matching `filter` (the newest, or past
+ * `cursor`), so {@link TaskCollectionRef.list} answers them too. A board in memory already holds
+ * every task and reads none.
+ */
+async function readHistoryPage(
+  collection: TaskCollectionRef,
+  filter: TaskFilter | undefined,
+  cursor: string | undefined
+): Promise<{ tasks: Task[]; next?: string } | undefined> {
+  if (collection.listPage === undefined) return undefined;
+  return collection.listPage(filter, cursor !== undefined ? { cursor } : {});
+}
 
 /** The board's filter for a list input, or `undefined` for every row. */
 function taskListFilter(input: z.infer<typeof listTasksInputSchema>): TaskFilter | undefined {
   const filter = {
     ...(input.status !== undefined ? { status: input.status } : {}),
     ...(input.assignee !== undefined ? { assignee: input.assignee } : {}),
-    ...(input.filedByTask !== undefined ? { filedByTask: input.filedByTask } : {}),
   };
   return Object.keys(filter).length > 0 ? filter : undefined;
 }
@@ -849,7 +970,7 @@ function listedTaskEntries(tasks: readonly Task[], board: readonly Task[], claim
     ...(t.assignee !== undefined ? { assignee: t.assignee } : {}),
     attempts: t.attempts,
     ...(t.statusNote !== undefined ? { statusNote: t.statusNote } : {}),
-    ...(t.filedByTask !== undefined ? { filedByTask: t.filedByTask } : {}),
+    ...(t.parent !== undefined ? { parent: t.parent } : {}),
     ...(t.run != null ? { run: t.run } : {}),
     // A client's read, never a model's: the action carries it, the tool doesn't.
     ...(claimless ? { spend: taskSpendView(t), updatedAt: t.updatedAt, createdAt: t.createdAt } : {}),
@@ -894,26 +1015,67 @@ export function taskListEntriesOfBoard(board: readonly Task[]): z.infer<typeof t
 
 /**
  * One board's rows as its task-list view answers them, keyed by task id. A board notice on an
- * unfiltered list answers just the rows it touches (`view.partial`). Never a model's tool.
+ * unfiltered list, not one under a task, answers just the rows it touches (`view.partial`). Never a model's tool.
  */
-export function taskListEntriesFor(
+export async function taskListEntriesFor(
   collectionId: string,
   collection: TaskCollectionRef | undefined,
   input: z.infer<typeof listTasksInputSchema>,
   view: ViewRunContext | undefined
-): z.infer<typeof taskListOutputSchema> {
+): Promise<z.infer<typeof taskListOutputSchema>> {
   // The list's refusal (no board this session can file on) is the view's, by its own name.
   if (!collection) {
     throw new FlowError(`The task list can't be read here: ${noBoardError.error}`, { code: noBoardError.error, retryable: false });
   }
-  const board = collection.list();
   const filter = taskListFilter(input);
+  if (input.under !== undefined) {
+    const { tasks, board } = await listedUnder(collection, input.under, filter);
+    return listedTaskEntries(tasks, board, true);
+  }
+  // The tasks in play and the newest page of finished ones, or the page past `cursor`.
+  const page = await readHistoryPage(collection, filter, input.cursor);
+  if (input.cursor !== undefined && page !== undefined) return listedTaskEntries(page.tasks, collection.list(), true);
+  const board = collection.list();
   const changed = view?.changed;
+  // Only an unfiltered list: a filter is a set a touched row may not belong to.
   if (changed?.kind === "board" && changed.topic.resource === collectionId && filter === undefined) {
     const touched = tasksShowing(board, changed.ids);
     if (touched !== undefined) return view!.partial(listedTaskEntries(touched, board, true));
   }
   return listedTaskEntries(collection.list(filter), board, true);
+}
+
+/**
+ * The tasks under `id`, at every level: through the ref's own tree read where it has one (a board
+ * kept per session reads the boards a task's sessions filed on), else on its one board.
+ */
+async function tasksUnder(collection: TaskCollectionRef, id: string): Promise<Task[]> {
+  return collection.listUnder !== undefined ? collection.listUnder(id) : tasksUnderOnBoard(collection.list(), id);
+}
+
+/** `listed` tasks that are also in `tree`: a filter applied to a tree read. */
+function withinTree(listed: readonly Task[], tree: readonly Task[]): Task[] {
+  const ids = new Set(tree.map((t) => t.id));
+  return listed.filter((t) => ids.has(t.id));
+}
+
+/**
+ * The tasks under `id` matching `filter`, at every level, and the board they are listed against:
+ * the one read behind `listTasks({ under })` and the task-list view's. The tree read loads its
+ * finished tasks, however old, so the listing is taken after it. It can reach other boards: their
+ * tasks are listed as read, the filter applied to them too. A tree is answered whole, so it
+ * carries no history cursor.
+ */
+async function listedUnder(
+  collection: TaskCollectionRef,
+  id: string,
+  filter: TaskFilter | undefined
+): Promise<{ tasks: Task[]; board: Task[] }> {
+  const tree = await tasksUnder(collection, id);
+  const board = collection.list();
+  const local = new Set(board.map((t) => t.id));
+  const elsewhere = tree.filter((t) => !local.has(t.id) && matchesFilter(t, filter));
+  return { tasks: [...withinTree(collection.list(filter), tree), ...elsewhere], board: [...board, ...elsewhere] };
 }
 
 /**
@@ -941,11 +1103,12 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     : "";
   const createTaskDescription =
     "File a new task on your delegation board. Returns the new task id. " +
+    "Anything one of your delegates can do (find a fact, look something up, draft copy) is a task for them, " +
+    "filed here: never a question to the user, and never a message. " +
     "assignee names one of your delegates; leave it unset only when you have one delegate. " +
     "The task starts as its start setting says: at once; after deps, task ids on this board " +
     "that must finish first; or, with held: true, once you release it with updateTask " +
-    "({ id, status: \"pending\" }). with questions it waits until the user answers each one: plain questions, or " +
-    "{ kind: \"confirm\", prompt } for a yes or a no; the answers join its brief. " +
+    "({ id, status: \"queued\" }). With askUser it waits until the user answers each question first; the answers join its brief. " +
     "input is a structured payload for the worker. " +
     "maxAttempts is how many tries it gets in all. Every field can change with updateTask until " +
     "the task first starts; after that only a cancel. The board may bound how many tasks wait " +
@@ -988,25 +1151,12 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       .boolean()
       .optional()
       .describe("File the task held: it doesn't start until you release it with updateTask."),
-    questions: z
-      .array(
-        z.union([
-          z.string().min(1),
-          z.object({
-            kind: z.enum(["question", "confirm"]),
-            prompt: z.string().min(1),
-            onNo: z
-              .enum(["cancel", "continue"])
-              .optional()
-              .describe('A confirm\'s No: "cancel" (the default) cancels the task; "continue" lets it go on with the No in its brief.'),
-          }),
-        ]),
-      )
+    askUser: userQuestionsSchema
       .optional()
       .describe(
-        "Questions for the user, asked before the task starts: it waits until every one is answered, and each answer " +
-          'joins its brief. A plain string is a question; { kind: "confirm", prompt } asks for a yes or a no, and a No ' +
-          'cancels the task unless you pass onNo: "continue". Set only when filing.',
+        "What to ask the user before the task starts, as askUser takes it: one or more questions, or one approval. " +
+          'It waits until every one is answered, and each answer joins its brief. A No to an approval cancels the task unless you pass onReject: "continue". ' +
+          "Set only when filing.",
       ),
     session: z
       .enum(["new", "ongoing"])
@@ -1025,6 +1175,14 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           "The task runs in that workstream's session. Set only when filing.",
       ),
     maxAttempts: z.number().int().positive().optional().describe("How many tries the task gets in all."),
+    parent: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "The task on this board this one is under. Omitted, a task filed from a task's turn is under that task. " +
+          "A task ends after every task under it. Set only when filing.",
+      ),
     // Every field `updateTask` edits is one a filing sets, plus the filing-only keys above.
   } satisfies Record<TaskUpdateField, z.ZodTypeAny> & Record<string, z.ZodTypeAny>;
   type NewTaskInput = z.infer<z.ZodObject<typeof createTaskFields>>;
@@ -1099,6 +1257,14 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     input: NewTaskInput,
     memoize: boolean,
   ): Promise<{ init: TaskInit; followUp: FollowUp | undefined } | { ok: false; error: string }> {
+    if (input.askUser?.[0]?.kind === "review") {
+      return {
+        ok: false as const,
+        error:
+          "review_needs_a_turn: a review asks for a verdict on work, and a task being filed has done none. " +
+          "File it without the review; its worker asks for one with askUser. Nothing was filed.",
+      };
+    }
     let followUp: FollowUp | undefined;
     if (input.followUpOf !== undefined) {
       const followUpOf = input.followUpOf;
@@ -1140,9 +1306,17 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           })
         : null;
     if (open) return { ok: false as const, error: open };
-    // The task whose request files this one, claimed or not (a cancelled task's run is still its
-    // filer). Server-set. An action works none.
-    const filedByTask = claimless ? undefined : currentWorkerTask(ctx)?.taskId;
+    // The task this one is under: one on this board the filing names, else the task whose request
+    // files it, claimed or not (a cancelled task's run is still its filer), server-set. An action
+    // works none.
+    if (input.parent !== undefined) await collection.load?.([input.parent]);
+    if (input.parent !== undefined && collection.get(input.parent) === undefined) {
+      return {
+        ok: false as const,
+        error: `no_such_parent: there is no task "${input.parent}" on this board to file under. Name a task listTasks shows, or leave parent unset. Nothing was filed.`,
+      };
+    }
+    const parent = input.parent ?? (claimless ? undefined : currentWorkerTask(ctx)?.taskId);
     return {
       init: {
         goal: input.goal,
@@ -1157,13 +1331,12 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         // A caller's metadata never carries a notice marker, nor the call that filed a row.
         ...(input.metadata !== undefined ? { metadata: taskToolCallerMetadata(input.metadata) } : {}),
         ...(input.held === true ? { held: true } : {}),
-        // An empty list is no questions: smaller models send one when told to leave the field out.
-        ...(input.questions !== undefined && input.questions.length > 0 ? { questions: input.questions.map(askOf) } : {}),
+        ...(input.askUser !== undefined ? { askUser: ownQuestionsOf(input.askUser, undefined) } : {}),
         ...(input.session !== undefined ? { session: input.session } : {}),
         ...(input.resultTo !== undefined ? { resultTo: input.resultTo } : {}),
         ...(input.target !== undefined ? { target: input.target } : {}),
         ...(input.maxAttempts !== undefined ? { maxAttempts: input.maxAttempts } : {}),
-        ...(filedByTask !== undefined ? { filedByTask } : {}),
+        ...(parent !== undefined ? { parent } : {}),
       },
       followUp,
     };
@@ -1195,10 +1368,10 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   const createTask = defineTool({
     name: named("createTask"),
     description: createTaskDescription,
-    // Passthrough, so a retired wait field reaches `execute` to be refused by name.
+    // Passthrough, so a retired wait field or the old `questions` reaches `execute` to be refused by name.
     inputSchema: z.object(createTaskFields).passthrough(),
     outputSchema: z.union([
-      z.object({ ok: z.literal(true), taskId: z.string(), status: z.literal("held").optional() }),
+      z.object({ ok: z.literal(true), taskId: z.string(), status: z.literal("waiting").optional() }),
       z.object({ ok: z.literal(false), error: z.string() }),
     ]),
     execute: async (raw, ctx) => {
@@ -1213,6 +1386,15 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
               ? "To wait for its result, file it, then call getTask({ id, wait: true }) with the id it returns. "
               : "You can't wait on a task here: you hear when it ends. ") +
             "Nothing was filed.",
+        };
+      }
+      // The schema doesn't name the old field, so a parse would drop it and file a task that waits on nothing.
+      if (input.questions !== undefined) {
+        return {
+          ok: false as const,
+          error:
+            'questions_renamed: createTask\'s questions is now askUser, one or more { kind: "question", prompt } or ' +
+            'exactly one { kind: "approval", prompt }. Nothing was filed.',
         };
       }
       // A follow-up takes the task's worker: another worker is another
@@ -1239,7 +1421,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
             const filed = dispatches
               ? await fileReady(ctx, collection, init)
               : { ok: true as const, taskId: (await collection.createTask(init)).id };
-            return input.held === true ? { ...filed, status: "held" as const } : filed;
+            return input.held === true ? { ...filed, status: "waiting" as const } : filed;
           });
         // A call that kept files records its outcome (a refusal too, which drops the copies), so a
         // replay answers as the first call did instead of naming deleted files.
@@ -1292,6 +1474,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     // A minted id is this call's alone. A follow-up's id is picked from the board, so a row with it
     // is this call's only when it names this call; otherwise the add refuses it as taken.
     const picked = init.id !== undefined;
+    await collection.load?.([id]);
     const existing = collection.get(id);
     if (existing !== undefined && (!picked || existing.metadata?.[FILED_BY_CALL_KEY] === call.logicalId)) {
       return { ok: true as const, taskId: id };
@@ -1356,7 +1539,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     description:
       "Change a task you filed. Every field changes only before the task first starts: goal, " +
       "title, context, input, deps, priority, labels (the full list), metadata, assignee (one of " +
-      "your delegates) and maxAttempts; and status: \"held\" holds it, \"pending\" releases a held " +
+      "your delegates) and maxAttempts; and status: \"waiting\" holds it, \"queued\" releases a held " +
       "task. status: \"cancelled\" cancels it, any time until it finishes, and is sent alone. " +
       "message steers the task until it finishes, and is sent alone: the words join its brief, " +
       "and a running task's worker reads them before its next model call. It uses none of the " +
@@ -1368,7 +1551,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       .object({
         id: z.string(),
         ...updateFields,
-        status: z.enum(["held", "pending", "cancelled"]).optional(),
+        status: z.enum(["waiting", "queued", "cancelled"]).optional(),
         message: z
           .string()
           .min(1)
@@ -1384,7 +1567,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
               done: z
                 .boolean()
                 .optional()
-                .describe("A confirm's answer, with answers: true gives the go, false says no. message is an optional note."),
+                .describe("An approval's answer, with answers: true gives the go, false says no. message is an optional note."),
             }
           : {}),
       })
@@ -1446,6 +1629,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       }
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
+      await collection.load?.([input.id]);
       const current = collection.get(input.id);
       if (!current) return taskNotFoundError(input.id);
 
@@ -1471,6 +1655,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         const cancelledRow = collection.get(input.id);
         // By the board's own filer rule, the one the cascade suppressed their notices by.
         const filerOf = collection.filerOf?.bind(collection);
+        await collection.loadCancelledBy?.(input.id);
         const cancelled = cancelledRow === undefined ? [] : cancelledDependents(cancelledRow, collection.list(), filerOf);
         return cancelled.length > 0 ? { ok: true as const, cancelled } : { ok: true as const };
       }
@@ -1492,7 +1677,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         if (isTerminalStatus(current.status)) return lockedError(current, ["message"]);
         // Each open question reserves its answer's place under the cap; a message to a running task's
         // open external wait answers it in that place.
-        const answersWait = current.status === "in_progress" && externalHoldOf(current) !== undefined;
+        const answersWait = current.status === "waiting" && externalHoldOf(current) !== undefined;
         if (!answersWait && steerPlacesTaken(current) >= MAX_STEERS) return steerLimitError(input.id);
         if (collection.steer === undefined) {
           return {
@@ -1506,10 +1691,23 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         const bad = checkAssignee(input.assignee, await rosterFor(roster, ctx));
         if (bad) return bad;
       }
+      // A release follows the filing rule for its assignee: an unassigned task goes to the
+      // roster's one worker, and is refused where nothing would take it, so it never waits
+      // queued with nothing to run it. An action's caller names the owner itself.
+      let releasedTo: string | undefined;
+      if (input.status === "queued" && input.assignee === undefined && current.assignee === undefined && !claimless) {
+        const known = await rosterFor(roster, ctx);
+        const owner = ownerForUnassigned(known, false);
+        if (owner !== undefined && "error" in owner) {
+          return { ok: false as const, taskId: input.id, error: noTakerError(input.id, known!) };
+        }
+        releasedTo = owner?.assignee;
+      }
       if (fields.length > 0 || input.status !== undefined) {
         const patch: TaskSettingsPatch = {
-          ...(input.status === "held" ? { held: true } : {}),
-          ...(input.status === "pending" ? { held: false } : {}),
+          ...(input.status === "waiting" ? { held: true } : {}),
+          ...(input.status === "queued" ? { held: false } : {}),
+          ...(releasedTo !== undefined ? { assignee: releasedTo } : {}),
           ...Object.fromEntries(fields.map((field) => [field, input[field]])),
           // Nor can a patch forge, clear or settle a notice marker, or the call that filed the row.
           ...(input.metadata !== undefined ? { metadata: taskToolCallerMetadata(input.metadata) } : {}),
@@ -1555,7 +1753,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   });
 
   /**
-   * Answer a task's open question or confirm: kept as a steer carrying the hold's id; the last
+   * Answer a task's open question or approval: kept as a steer carrying the hold's id; the last
    * answer lets the work go on, in the same write. First checks the caller reaches the row; one it
    * doesn't is answered not found. Through the public action it answers any open hold, as the
    * user; through the filer's tool, only a midway question on a task not routed to a workstream.
@@ -1566,7 +1764,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   ) {
     const refuse = (error: string) => ({ ok: false as const, taskId: input.id, error: `${error} Nothing was written.` });
     if (input.answers === undefined) {
-      return refuse("done_without_answers: done answers a confirm, and names it with answers. Send both.");
+      return refuse("done_without_answers: done answers an approval, and names it with answers. Send both.");
     }
     if (input.fields.length > 0 || input.status !== undefined) {
       const sent = [...input.fields, ...(input.status !== undefined ? ["status"] : [])];
@@ -1595,14 +1793,14 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       );
     }
     let text: string;
-    if (hold.ask.kind === "confirm") {
+    if (hold.ask.kind === "approval") {
       if (typeof input.done !== "boolean") {
-        return refuse(`confirm_takes_done: "${input.answers}" asks for a yes or a no. Answer it with done: true or false, and a note in message if you like.`);
+        return refuse(`approval_takes_done: "${input.answers}" asks for a yes or a no. Answer it with done: true or false, and a note in message if you like.`);
       }
       text = `${input.done ? "Yes, go ahead." : "No."}${input.message !== undefined ? ` ${input.message}` : ""}`;
-      // A No on a confirm that cancels (the default): the one cancel path, before any answer is kept,
-      // so the release never starts it.
-      if (input.done === false && hold.ask.onNo !== "continue") return cancelOnNo(ctx, collection, row, hold, input.message);
+      // The answer handler applies the approval's onReject: a No that cancels (the default) takes
+      // the one cancel path, before any answer is kept, so the release never starts it.
+      if (input.done === false && hold.ask.onReject !== "continue") return cancelOnReject(ctx, collection, row, hold, input.message);
     } else {
       if (input.done !== undefined) return refuse(`question_takes_message: "${input.answers}" is a question. Answer it with message.`);
       if (input.message === undefined) return refuse(`question_takes_message: an answer to "${input.answers}" needs its words in message.`);
@@ -1631,17 +1829,17 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   }
 
   /**
-   * A No on a confirm whose No cancels: the ordinary cancel, as the user, with the No and its note
+   * A No on an approval whose No cancels: the ordinary cancel, as the user, with the No and its note
    * as the reason. A retried No after it landed succeeds.
    */
-  async function cancelOnNo(ctx: BlockContext, collection: TaskCollectionRef, row: Task, hold: OwnHold, note: string | undefined) {
+  async function cancelOnReject(ctx: BlockContext, collection: TaskCollectionRef, row: Task, hold: OwnHold, note: string | undefined) {
     const reason = `No to "${hold.ask.prompt}"${note !== undefined && note.trim().length > 0 ? `: ${note}` : ""}`;
     if (isTerminalStatus(row.status)) {
       return row.status === "cancelled" && row.error === reason ? { ok: true as const } : lockedError(row, ["message"]);
     }
     let outcome: TaskWriteOutcome | undefined;
     try {
-      // Fenced on the confirm still open, in the cancel's own write: a No after a yes, or racing one, can't cancel.
+      // Fenced on the approval still open, in the cancel's own write: a No after a yes, or racing one, can't cancel.
       outcome = await cancelAndResume(ctx, collection, row.id, reason, { via, whileHoldOpen: hold.id });
     } catch (err) {
       if (err instanceof TaskWriteRefusedError) return refusedError(err);
@@ -1675,7 +1873,17 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     execute: async (input, ctx) => {
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
-      return { ok: true as const, tasks: listedTaskEntries(collection.list(taskListFilter(input)), collection.list(), claimless) };
+      if (input.under !== undefined) {
+        const { tasks, board } = await listedUnder(collection, input.under, taskListFilter(input));
+        return { ok: true as const, tasks: listedTaskEntries(tasks, board, claimless) };
+      }
+      // The tasks in play and the newest page of finished ones, or the page past `cursor`.
+      const page = await readHistoryPage(collection, taskListFilter(input), input.cursor);
+      const next = page?.next !== undefined ? { next: page.next } : {};
+      if (input.cursor !== undefined && page !== undefined) {
+        return { ok: true as const, tasks: listedTaskEntries(page.tasks, collection.list(), claimless), ...next };
+      }
+      return { ok: true as const, tasks: listedTaskEntries(collection.list(taskListFilter(input)), collection.list(), claimless), ...next };
     },
   });
 
@@ -1753,7 +1961,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           error: z.string().optional(),
           ...waitingShape,
           followUpOf: z.string().optional(),
-          filedByTask: z.string().optional(),
+          parent: z.string().optional(),
           run: taskSchema.shape.run,
           completedAt: z.number().optional(),
           /**
@@ -1852,14 +2060,17 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       // This answer replaces the filer's notice of a failure or cancel, so it names the dependents
       // that ending cancelled. A touch first cancels any the ending's cascade missed.
       let cancelled: string[] = [];
-      if (delivered && (t.status === "errored" || t.status === "cancelled")) {
+      if (delivered && (t.status === "failed" || t.status === "cancelled")) {
         try {
           await collection.payOwedCascades?.();
         } catch {
           // What it cancelled before failing is named below; the rest waits for the next touch.
         }
+        await collection.loadCancelledBy?.(t.id);
         cancelled = cancelledDependents(t, collection.list(), collection.filerOf?.bind(collection));
       }
+      // The chain's latest result: a durable board reads its finished follow-ups by index.
+      await collection.loadFollowUpsOf?.(t.followUpOf ?? t.id);
       return {
         ok: true as const,
         task: readTaskView(t, collection.list()),
@@ -1889,6 +2100,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     execute: async (input, ctx) => {
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
+      await collection.load?.([input.id]);
       const current = collection.get(input.id);
       // A row the caller doesn't reach is answered as not found, with nothing written.
       if (current === undefined || !callerReaches(ctx, current)) return taskNotFoundError(input.id);
@@ -1916,18 +2128,18 @@ function retryDeclinedError(task: Task, reason: TaskWriteDeclineReason, lookup: 
   const refuse = (code: string, rule: string) => ({ ok: false as const, taskId: task.id, error: `${code}: ${rule} Nothing was written.` });
   switch (reason) {
     case "settling":
-      return refuse("settling", `task "${task.id}"'s ${task.status === "errored" ? "failure" : "cancel"} is still being passed on. Try again in a moment.`);
+      return refuse("settling", `task "${task.id}"'s ${task.status === "failed" ? "failure" : "cancel"} is still being passed on. Try again in a moment.`);
     case "dependency-ended": {
       const ended = (task.deps ?? []).filter((dep) => {
         const status = lookup(dep)?.status;
-        return status === "errored" || status === "cancelled";
+        return status === "failed" || status === "cancelled";
       });
       return refuse("dependency_ended", `task "${task.id}" waits on ${ended.map((dep) => `"${dep}"`).join(", ")}, which failed or was cancelled, so it could never start. Retry ${ended.length === 1 ? "it" : "them"} first.`);
     }
     case "retry-budget":
       return refuse("retry_budget_spent", `the board has spent its retry budget (maxTotalRetries), so task "${task.id}" stays ${task.status}.`);
     default:
-      if (task.status === "completed") {
+      if (task.status === "done") {
         return refuse("task_finished", `task "${task.id}" completed, and a completed task's output never changes. File a follow-up with createTask({ followUpOf: "${task.id}" }) for more work.`);
       }
       return refuse("not_finished", `task "${task.id}" is ${task.status}: only a task that failed or was cancelled is retried. Cancel it, or send it a message, while it is open.`);
@@ -2017,7 +2229,7 @@ export function taskToolsForTurn(
  * What {@link taskToolActions} reads off a board handle. Structural, so this
  * module does not import the task-board barrel.
  */
-export interface TaskToolActionsBoard {
+export interface TaskToolActionsTaskBoard {
   readonly collectionId: string;
   readonly backing: string;
   /** Composed by each action, so the board's ledger is installed with it. */
@@ -2042,7 +2254,7 @@ export interface TaskToolActionsBoard {
  *   request ends).
  */
 export function taskToolActions(
-  board: TaskToolActionsBoard,
+  board: TaskToolActionsTaskBoard,
   roster?: AssigneeRosterSource,
 ): Record<string, ActionConfig>;
 export function taskToolActions(
@@ -2052,7 +2264,7 @@ export function taskToolActions(
   options?: Pick<TaskToolsOptions, "dispatches">,
 ): Record<string, ActionConfig>;
 export function taskToolActions(
-  boardOrId: TaskToolActionsBoard | string,
+  boardOrId: TaskToolActionsTaskBoard | string,
   resolveOrRoster?: TaskCollectionResolver | AssigneeRosterSource,
   rosterForId?: AssigneeRosterSource,
   actionOptions: Pick<TaskToolsOptions, "dispatches"> = {},

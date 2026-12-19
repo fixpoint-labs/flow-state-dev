@@ -77,7 +77,7 @@ describe("the server going away", () => {
   });
 
   it("greys a running task's card and stops its pulse in the panel while the feed is stale", async () => {
-    const server = stubServer({ board: { "conversation:teammates.chief-of-staff": [codingTask({ id: "t-1", assignee: "teammates.researcher", title: "Check the beta numbers", status: "in_progress" })] } });
+    const server = stubServer({ board: { "conversation:teammates.chief-of-staff": [codingTask({ id: "t-1", assignee: "teammates.researcher", title: "Check the beta numbers", status: "running" })] } });
     const lab = scriptedServer({ speed: 0.05 });
     render(<TestProvider server={lab} client={server.client}><App /></TestProvider>);
     const panel = await screen.findByRole("complementary", { name: "Lead's panel" }, FIRST_DRAW);

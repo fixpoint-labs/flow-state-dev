@@ -241,7 +241,7 @@ await runGoal(async (failures) => {
     for (const deadline = Date.now() + DEFAULT_RUN_CAP_MS + 60_000; Date.now() < deadline; await sleep(250)) {
       for (const [pid, proc] of processesUnder(runsRoot)) if (!seen.has(pid)) seen.set(pid, proc);
       task = ((await act(LIST_TASKS_ACTION, {})).output as { tasks?: Array<Record<string, any>> } | undefined)?.tasks?.[0];
-      if (["completed", "errored", "cancelled", "failed"].includes(task?.status)) break;
+      if (["done", "failed", "cancelled"].includes(task?.status)) break;
     }
     console.log(`task ${task?.status ?? "never filed"}; ${seen.size} process(es) read in the run's places`);
     for (const [pid, proc] of seen) {

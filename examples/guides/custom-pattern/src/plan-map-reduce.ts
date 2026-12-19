@@ -93,7 +93,7 @@ export function planMapReduce<TResult>(
         collectionId,
       });
       const outputs = collection
-        .list({ status: "completed" })
+        .list({ status: "done" })
         .map((task: Task) => task.output);
       return config.reduce(outputs);
     },

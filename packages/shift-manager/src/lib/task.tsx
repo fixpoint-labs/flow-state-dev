@@ -37,6 +37,7 @@ import { useConversationTasks, type ConversationTask } from "./conversation-task
 import { useLab } from "./lab-data";
 import { useSessions } from "./directory";
 import { useBoardActions } from "./inbox";
+import { WORKER_TASK_BOARD_ID } from "@flow-state-dev/workforce/browser";
 import { failureOf, type ViewReadFailure } from "./failure";
 import { useWorkforce } from "./workforce";
 import { resolveRunFlow } from "./task-items";
@@ -53,7 +54,7 @@ export const MISSING_FOR_MS = 10_000;
 const STOP_TIMEOUT_MS = 30_000;
 
 /** The board id every conversation's board goes by: `<sessionId>.tasks` names it. */
-const CONVERSATION_BOARD = "tasks";
+const CONVERSATION_BOARD = WORKER_TASK_BOARD_ID;
 
 /** The session a board ref names as its holder: everything before its last dot. */
 function holderSessionOf(boardRef: string): string {
@@ -154,7 +155,7 @@ export function useTask(): TaskView {
 
 /** A row the board may still hand to a run: queued or running, not finished or failed. */
 function isOpen(row: OpenTask): boolean {
-  return row.status === "pending" || row.status === "in_progress";
+  return row.status === "queued" || row.status === "running" || row.status === "waiting";
 }
 
 /** Hold one open task. */
@@ -244,7 +245,7 @@ export function TaskProvider({ boardRef, taskId, devtoolUrl, children }: { board
 
   const linkSettled = status !== undefined && status !== "in_progress";
   const awaitingNextRun = row !== undefined && row.run !== null && linkSettled && isOpen(row);
-  const awaitingLink = row === undefined || (row.status === "in_progress" && row.run === null);
+  const awaitingLink = row === undefined || (row.status === "running" && row.run === null);
   const gaveUp = boardRead && missing && rowFailure === undefined && missedOut;
   // Until the view first answers, the screen waits for it too: nothing is known missing yet.
   const waiting = conversationBoard && (!boardRead || awaitingLink || awaitingNextRun) && rowFailure === undefined && !gaveUp;

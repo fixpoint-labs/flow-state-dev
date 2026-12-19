@@ -18,7 +18,7 @@ import { z } from "zod";
 import { handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema, type Harness, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "@flow-state-dev/harness-manager";
-import { filingConversationBoard } from "@flow-state-dev/workforce";
+import { filingTaskBoard } from "@flow-state-dev/workforce";
 import { teammatesApp } from "../../../packages/teammates/server/app.ts";
 import { openTeammatesFolder } from "../../../packages/teammates/server/kit.ts";
 import { signedInUser } from "../lab.mts";
@@ -46,7 +46,7 @@ const fileBelow = handler({
     for (const until = Date.now() + 120_000; !existsSync(need("GOAL_DELEGATE_GATE")); await new Promise((r) => setTimeout(r, 200))) {
       if (Date.now() > until) throw new Error("code-with lab: the delegate gate never opened");
     }
-    const board = await filingConversationBoard(ctx as never);
+    const board = await filingTaskBoard(ctx as never);
     if (board === undefined) throw new Error("code-with lab: the plan run found no board to file on");
     await board.tasks.createTask({ title: "Hand the change on", goal: need("GOAL_DELEGATE_ASK"), assignee: need("GOAL_DELEGATE_TO") });
     return {};

@@ -6,8 +6,8 @@
  * through the refs the page reads them by.
  *
  * Worker talk reads workforce's worker messages view, not the whole log: on
- * the lab's own host, the screen's three answers (pending, "Messaging …",
- * and a line's replied or no answer) are the ones the whole log gives.
+ * the lab's own host, the screen's two answers (pending, and a line's
+ * replied) are the ones the whole log gives.
  *
  * The lab-context view also answers under a second user and a second org, on a
  * router whose flow signs both in: what it answers is the host's settings, the
@@ -29,7 +29,7 @@ import { appContextView } from "../flows/lab-context-ref.mts";
 import { appContextViewOf } from "../flows/lab-context.mts";
 import { openTeammates } from "../host.mts";
 import { answerIn } from "../src/components/Popups";
-import { owedRepliesFrom, pendingFor } from "../src/lib/talk";
+import { pendingFor } from "../src/lib/talk";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -92,13 +92,13 @@ describe("worker talk", () => {
     logged("m01", 1, { from: RESEARCHER, to: LEAD, status: "unconfirmed" }), // on its way to Lead: pending
     logged("m02", 2, { from: WRITER, to: LEAD, status: "delivered" }), // landed: not pending
     logged("m03", 3, { from: WRITER, to: LEAD, status: "refused" }), // never lands
-    logged("m04", 4, { replyRequested: true }), // Lead waits on researcher's reply
-    logged("m05", 5, { to: WRITER, replyRequested: true, answeredBy: "m06" }), // answered
+    logged("m04", 4, { deadlineAt: 99 }), // Lead waits on researcher's answer
+    logged("m05", 5, { to: WRITER, deadlineAt: 99, answeredBy: "m06" }), // answered
     logged("m06", 6, { from: WRITER, to: LEAD, inReplyTo: "m05", exchange: "m05" }),
-    logged("m07", 7, { to: WRITER, replyRequested: true, answeredBy: "m08" }), // answered with no answer
-    logged("m08", 8, { from: WRITER, to: LEAD, inReplyTo: "m07", exchange: "m07", noAnswer: true }),
-    logged("m09", 9, { replyRequested: true, status: "undeliverable" }), // never landed: owes nothing
-    logged("m10", 10, {}), // a plain message: owes nothing
+    logged("m07", 7, { to: WRITER }), // a tell, told back
+    logged("m08", 8, { from: WRITER, to: LEAD, inReplyTo: "m07", exchange: "m07" }),
+    logged("m09", 9, { deadlineAt: 99, status: "undeliverable" }), // never landed: waited on by nothing
+    logged("m10", 10, {}), // a plain tell: owes nothing
     logged("m11", 11, { from: WRITER, to: RESEARCHER, status: "unconfirmed" }), // not Lead's
   ];
   // The lines Lead's conversation shows: what it sent, and what it read.
@@ -122,10 +122,8 @@ describe("worker talk", () => {
     const whole = log.filter((m) => m.from === LEAD || m.to === LEAD);
     expect(pendingFor(LEAD, onScreen, entries as never).map((m) => m.id)).toEqual(pendingFor(LEAD, whole, entries as never).map((m) => m.id));
     expect(pendingFor(LEAD, onScreen, entries as never).map((m) => m.id)).toEqual(["m01"]);
-    expect(owedRepliesFrom(LEAD, status)).toEqual(owedRepliesFrom(LEAD, whole));
-    expect(owedRepliesFrom(LEAD, status)).toEqual([RESEARCHER]);
     expect(sentIds.map((id) => answerIn(onScreen, id))).toEqual(sentIds.map((id) => answerIn(whole, id)));
-    expect(sentIds.map((id) => answerIn(onScreen, id))).toEqual(["working", "replied", "no answer", "working", "working"]);
+    expect(sentIds.map((id) => answerIn(onScreen, id))).toEqual(["working", "replied", "replied", "working", "delivered"]);
   });
 });
 

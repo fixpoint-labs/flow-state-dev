@@ -80,6 +80,7 @@ export function Conversation({
   harnesses,
   onRecheck,
   onViewTasks,
+  pin,
 }: {
   worker: RosterEntry;
   /** The roster as read: an empty conversation names the worker's delegates from it. */
@@ -102,6 +103,8 @@ export function Conversation({
   onPrefilled?: () => void;
   /** Show where this conversation's tasks are listed. */
   onViewTasks?: () => void;
+  /** Whether this teammate is pinned to the rail, and the header's Pin / Unpin; no button without it. */
+  pin?: { readonly pinned: boolean; readonly onToggle: () => void };
 }) {
   const calls = useConversationCalls();
   const followed = useConversation(sessionId);
@@ -308,6 +311,7 @@ export function Conversation({
           onRecheck={onRecheck}
           model={model}
           toggleRef={notchToggle}
+          pin={pin}
           actions={
             <>
                 <button type="button" onClick={() => setPanel("edit")} aria-haspopup="dialog" aria-label="Edit teammate" title="Edit teammate" className={HEADER_BUTTON}>

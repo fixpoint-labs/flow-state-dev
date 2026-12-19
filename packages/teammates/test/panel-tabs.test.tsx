@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { rosterEntry } from "./scripted-server";
 import { codingTask, hold, POPUP_READ, stubServer, TestProvider, type StubData } from "./stub-server";
 import { TeammatePanel } from "../src/components/TeammatePanel";
+import { usePanelFolded } from "../src/lib/rail";
 import type { Popup } from "../src/components/Popups";
 
 afterEach(() => {
@@ -30,13 +31,13 @@ const NOW = Date.now();
 const MIN = 60_000;
 
 const coding = (id: string, over: Partial<CodingBoardTask>, completedAt?: number): CodingBoardTask =>
-  codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: `Task ${id}`, status: "in_progress", startedAt: NOW - 10 * MIN, ...(completedAt === undefined ? {} : { completedAt }), ...over });
+  codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: `Task ${id}`, status: "running", startedAt: NOW - 10 * MIN, ...(completedAt === undefined ? {} : { completedAt }), ...over });
 
 const TASKS: CodingBoardTask[] = [
   coding("t-open", { run: { sessionId: "run-a", requestId: "q-a", attempt: 1 }, pullRequests: [7] }),
   coding("t-asks", { run: { sessionId: "run-b", requestId: "q-b", attempt: 1 }, asks: [hold("review", "Review the work", { taskId: "t-asks" })] }),
-  coding("t-merged", { status: "completed", run: { sessionId: "run-c", requestId: "q-c", attempt: 1 } }, NOW - 5 * MIN),
-  coding("t-none", { status: "completed" }, NOW - 50 * MIN),
+  coding("t-merged", { status: "done", run: { sessionId: "run-c", requestId: "q-c", attempt: 1 } }, NOW - 5 * MIN),
+  coding("t-none", { status: "done" }, NOW - 50 * MIN),
 ];
 
 const RECORDED: StubData["recorded"] = {
@@ -53,28 +54,58 @@ function renderPanel(data: StubData = { board: { s1: TASKS }, recorded: RECORDED
   const { client } = stubServer(data);
   return render(
     <TestProvider client={client}>
-      <TeammatePanel worker={rosterEntry({ id: workerId, name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={onOpen} />
+      <FoldablePanel workerId={workerId} onOpen={onOpen} />
     </TestProvider>,
   );
 }
 
+/** The panel with its fold kept as the page keeps it, in this browser. */
+function FoldablePanel({ workerId, onOpen }: { workerId: string; onOpen: (popup: Popup) => void }) {
+  const [folded, setFolded] = usePanelFolded();
+  return <TeammatePanel worker={rosterEntry({ id: workerId, name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={onOpen} folded={folded} onFold={setFolded} />;
+}
+
 const panelTabs = () => within(screen.getByRole("tablist", { name: "Panel" }));
 const top = (name: string) => panelTabs().getByRole("tab", { name: new RegExp(`^${name}`) });
-/** A tab's drawn label and count, without its waiting-on-you pill. */
-const shown = (tab: HTMLElement) => [...tab.childNodes].filter((n) => !(n instanceof HTMLElement && n.dataset.attention !== undefined)).map((n) => n.textContent).join("").replace(/\s+/g, "");
+/** A tab's name and count, as a screen reader and its tooltip have them: the rail draws only its icon and count. */
+const shown = (tab: HTMLElement) => tab.getAttribute("aria-label");
 const waitingPill = (tab: HTMLElement) => tab.querySelector<HTMLElement>("[data-attention]");
 
 describe("a teammate's panel tabs", () => {
+  it("heads the open tab with its name and count, so the panel says which tab it is on though the rail shows only icons", async () => {
+    renderPanel();
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
+    const header = () => within(screen.getByRole("tabpanel"));
+    expect(header().getByRole("heading", { level: 2 }).textContent).toBe("Tasks");
+    expect(screen.getByRole("tabpanel").querySelector("[data-panel-header]")?.textContent).toBe("Tasks2 active");
+    fireEvent.click(top("Pull requests"));
+    expect(header().getByRole("heading", { level: 2 }).textContent).toBe("Pull requests");
+    expect(screen.getByRole("tabpanel").querySelector("[data-panel-header]")?.textContent).toBe("Pull requests2 open");
+  });
+
+  it("previews a rail tab on hover: a card beside the rail with its name and what it holds, as the rail shows only icons", async () => {
+    renderPanel();
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(top("Pull requests"));
+    const tip = await screen.findByRole("tooltip");
+    expect(tip.textContent).toBe("Pull requestsThe pull requests this teammate's tasks opened");
+    // The open tab's preview also says a click folds the panel.
+    fireEvent.blur(top("Pull requests"));
+    fireEvent.focus(top("Tasks"));
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("TasksThis teammate's coding tasks, by where each standsClick to fold the panel"));
+  });
+
   it("draws Tasks, PRs and Routines in that order, each with its count (PRs counts the open ones), Tasks selected first", async () => {
     renderPanel();
     await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
     expect(panelTabs().getAllByRole("tab").map((t) => [shown(t), t.getAttribute("aria-selected")])).toEqual([
-      ["Tasks2", "true"],
-      ["PRs2", "false"],
-      ["Routines1", "false"],
+      ["Tasks 2", "true"],
+      ["Pull requests 2", "false"],
+      ["Routines 1", "false"],
     ]);
-    // Short on screen, whole to a screen reader and in the tooltip.
-    expect(top("Pull requests").getAttribute("title")).toBe("Pull requests");
+    // An icon on the rail, its whole name to a screen reader and in the tooltip, not a second browser one.
+    expect(top("Pull requests").getAttribute("title")).toBeNull();
     // Tasks is one list of sections: no second tab list inside it.
     expect(await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ)).toBeTruthy();
     expect(screen.queryByRole("tablist", { name: "Task status" })).toBeNull();
@@ -218,7 +249,7 @@ describe("a teammate's panel tabs", () => {
         s1: [
           ...TASKS,
           coding("t-two", { run: { sessionId: "run-two", requestId: "q", attempt: 1 } }),
-          coding("t-closed", { status: "completed", run: { sessionId: "run-closed", requestId: "q", attempt: 1 } }, NOW - 2 * MIN),
+          coding("t-closed", { status: "done", run: { sessionId: "run-closed", requestId: "q", attempt: 1 } }, NOW - 2 * MIN),
           // An older task whose run recorded #7 too: the newer task owns it, as the PRs tab says.
           coding("t-older", { run: { sessionId: "run-older", requestId: "q", attempt: 1 }, startedAt: NOW - 60 * MIN }),
         ],
@@ -252,14 +283,23 @@ describe("a teammate's panel tabs", () => {
   it("hides PRs while its tasks have opened none", async () => {
     renderPanel({ board: { s1: [TASKS[3]!] }, recorded: {}, routines: [] });
     await waitFor(() => expect(panelTabs().queryByRole("tab", { name: /^Pull requests/ })).toBeNull(), POPUP_READ);
-    expect(panelTabs().getAllByRole("tab").map((t) => t.textContent?.replace(/\s+/g, ""))).toEqual(["Tasks0", "Routines0"]);
+    expect(panelTabs().getAllByRole("tab").map(shown)).toEqual(["Tasks 0", "Routines 0"]);
   });
 
-  it("hides Tasks while it has none, leaving Routines as the one tab, still a tab bar", async () => {
+  it("hides Tasks while it has none, and with Routines the one tab, draws no rail: the header names it and folds the panel", async () => {
     renderPanel({ board: { s1: [] }, recorded: {}, routines: ROUTINES });
-    await waitFor(() => expect(panelTabs().getAllByRole("tab").map((t) => t.textContent?.replace(/\s+/g, ""))).toEqual(["Routines1"]), POPUP_READ);
-    expect(top("Routines").getAttribute("aria-selected")).toBe("true");
-    expect(await screen.findByRole("list", { name: "Lead's routines" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Lead's routines" }, POPUP_READ)).toBeTruthy();
+    // One tab: the rail has nothing to pick, so it isn't drawn; the panel is a region its header names.
+    await waitFor(() => expect(screen.queryByRole("tablist", { name: "Panel" })).toBeNull(), POPUP_READ);
+    const region = document.getElementById("panel-tabpanel")!;
+    expect(region.getAttribute("role")).toBe("region");
+    expect(within(region).getByRole("heading", { level: 2 }).textContent).toBe("Routines");
+    // Folded, the rail comes back with the one tab on it, the way back in.
+    fireEvent.click(within(region).getByRole("button", { name: "Fold the panel" }));
+    expect(top("Routines").getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(top("Routines"));
+    expect(document.getElementById("panel-tabpanel")!.hidden).toBe(false);
+    expect(screen.queryByRole("tablist", { name: "Panel" })).toBeNull();
   });
 
   it("falls back to the first visible tab when the remembered one is hidden, without forgetting it", async () => {
@@ -304,18 +344,18 @@ describe("a teammate's panel tabs", () => {
       coding("r1", {}),
       coding("r2", {}),
       coding("i1", { pullRequests: [7] }),
-      coding("d1", { status: "completed" }, NOW - MIN),
-      coding("d2", { status: "completed" }, NOW - 2 * MIN),
+      coding("d1", { status: "done" }, NOW - MIN),
+      coding("d2", { status: "done" }, NOW - 2 * MIN),
       coding("d3", { status: "cancelled" }, NOW - 3 * MIN),
-      coding("f1", { status: "errored" }, NOW - 4 * MIN),
+      coding("f1", { status: "failed" }, NOW - 4 * MIN),
     ];
     renderPanel({ board: { s1: board }, recorded: {}, routines: [] });
     await screen.findByRole("list", { name: "Idle" }, POPUP_READ);
-    expect(top("Tasks").textContent?.replace(/\s+/g, "")).toBe("Tasks3");
+    expect(shown(top("Tasks"))).toBe("Tasks 3");
     cleanup();
     renderPanel({ board: { s1: board.slice(3) }, recorded: {}, routines: [] });
     expect(await screen.findByRole("button", { name: /^Done\s*3$/ }, POPUP_READ)).toBeTruthy();
-    expect(top("Tasks").textContent?.replace(/\s+/g, "")).toBe("Tasks0");
+    expect(shown(top("Tasks"))).toBe("Tasks 0");
   });
 
   it("remembers the tab picked, per teammate", async () => {
@@ -327,5 +367,23 @@ describe("a teammate's panel tabs", () => {
     cleanup();
     renderPanel(undefined, undefined, "researcher");
     expect(top("Tasks").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("folds to its rail when the open tab is clicked, opens on any tab, and stays folded across a reload", async () => {
+    const first = renderPanel();
+    await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);
+    // The open tab, clicked: the lists go, the rail of tabs stays.
+    fireEvent.click(top("Tasks"));
+    expect(screen.getByRole("tabpanel", { hidden: true }).hidden).toBe(true);
+    expect(panelTabs().getAllByRole("tab").map(shown)).toEqual(["Tasks 2", "Pull requests 2", "Routines 1"]);
+    expect(top("Tasks").getAttribute("aria-expanded")).toBe("false");
+    first.unmount();
+    // A reload keeps it folded; another tab opens it on that tab.
+    renderPanel();
+    expect(screen.getByRole("tabpanel", { hidden: true }).hidden).toBe(true);
+    fireEvent.click(top("Routines"));
+    expect(screen.getByRole("tabpanel").hidden).toBe(false);
+    expect(top("Routines").getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByRole("list", { name: "Lead's routines" }, POPUP_READ)).toBeTruthy();
   });
 });

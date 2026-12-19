@@ -60,7 +60,7 @@ describe("the page's address", () => {
     const { client } = stubServer({
       board: {
         "conversation:teammates.chief-of-staff": [
-          codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo in the README's first line", status: "in_progress", detail: { answer: "Fixed the typo.", answerCut: false } }),
+          codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo in the README's first line", status: "running", detail: { answer: "Fixed the typo.", answerCut: false } }),
         ],
       },
     });
@@ -135,8 +135,8 @@ describe("the page's address", () => {
     // popup that judges one conversation's task by another's rows drops it.
     const { client } = stubServer({
       board: {
-        "session-a": [codingTask({ id: "task-a", assignee: "teammates.writer", title: "Draft the notes", status: "in_progress" })],
-        "session-b": [codingTask({ id: "task-b", assignee: "teammates.researcher", title: "Look it up", status: "in_progress" })],
+        "session-a": [codingTask({ id: "task-a", assignee: "teammates.writer", title: "Draft the notes", status: "running" })],
+        "session-b": [codingTask({ id: "task-b", assignee: "teammates.researcher", title: "Look it up", status: "running" })],
       },
     });
     const adapter = fast();

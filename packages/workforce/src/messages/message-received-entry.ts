@@ -1,4 +1,4 @@
-// FIX-1989, FIX-2238; FIX-2240; FIX-2310; FIX-2318; FIX-2578; FIX-2538.
+// FIX-1989, FIX-2238; FIX-2240; FIX-2318; FIX-2578; FIX-2538; FIX-3299; FIX-3300.
 /**
  * How a worker hears a message: the `onMessageReceived`
  * internal entry, on every worker flow. The hire refuses a worker flow
@@ -18,16 +18,14 @@
  * the middle of a turn hears it after that turn, as a task's notice does: the
  * entry waits on the reply line.
  *
- * Nothing is relayed: a woken worker that wants to answer sends one with
- * `sendMessage` and `inReplyTo`, and one that ends in plain text answers no one.
- *
- * Except a message that asks for a reply (`./owed-replies`): the turn
- * owes one answer. When the turn ends without one, the framework sends its
- * final text back through that same `sendMessage`, as this worker, or a "no
- * answer" when the turn said nothing, threw, or runs no turn. A sender that
- * waits for it (`wait: true`) parks on this request, and reads that
- * answer off the log once the request ends; the turn reads the same prompt
- * either way.
+ * Nothing is relayed and nothing is owed: a woken worker that wants to
+ * answer tells back with `tell` and `inReplyTo`, which wakes the sender. In a
+ * worker's session on a message board, the turn's final text is its answer
+ * there too, a row on the board that wakes no one: the sender reads it the
+ * next time it runs on the board. A question from `askSession`, whose
+ * sender waits in its turn, is answered the same way: that row is the
+ * answer, claimed on the question, and the sender's wait reads it once this
+ * request ends. Anywhere else, a turn that ends in plain text answers no one.
  *
  * The request's output is the turn's final text, `{ reply }`, once it landed
  * a message; one that acted on nothing (a copy) outputs no reply, and an
@@ -54,19 +52,23 @@ import {
   messageTurnStateSchema,
   RECEIVED_FORWARD_STATE,
   RECEIVED_LANDED_STATE,
-  RECEIVED_REPLY_OWED_STATE,
+  RECEIVED_MESSAGE_ID_STATE,
+  TURN_POSTED_ON_BOARD_STATE,
   RECEIVED_TURNLESS_STATE,
   startTurnAtHop
 } from "./hop";
 import type { WorkerMessageResourceState } from "./log-row";
-import { sendOwedReply, wantsReply, oweReply, type NoAnswerReason } from "./owed-replies";
-import { carriesPass, markDelivered, storedEmitters, takeMessage } from "./delivery";
-import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, SEND_MESSAGE_TOOL } from "./keys";
+import { markDelivered, storedEmitters, takeMessage } from "./delivery";
+import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, TELL_TOOL } from "./keys";
 import { messageLimitsOf } from "./message-limits";
-import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, workerMessagesResources } from "./message-log";
+import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, messageLogOf, workerMessagesResources } from "./message-log";
+import { boardSessionAddress, messageBoardOfState, postToBoard } from "./message-board";
+import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
+import { payPlace } from "./send-message";
 import { wakeHeldWait } from "./wait-for-reply";
+import { claimAnswer } from "./send-message";
 
 /** What the entry takes: the message's id, and nothing a sender could shape. */
 export const messageReceivedInputSchema = z.object({ messageId: z.string().min(1) }).strict();
@@ -78,17 +80,16 @@ export const messageReceivedSchema = z.object({
   /** The worker that sent it, as the server recorded it. */
   from: z.string(),
   text: z.string(),
-  // FIX-2310.
-  /**
-   * Whether the sender asked for a reply, waiting for it or not:
-   * the turn's final text goes back to it as this worker's answer, unless the
-   * turn answers with `sendMessage` itself. Absent reads as no.
-   */
-  replyRequested: z.boolean().optional(),
   /** The message this one answers, when it is an answer. */
   inReplyTo: z.string().optional(),
   /** How many more messages the exchange may send after this one. */
-  budget: z.number().int().nonnegative()
+  budget: z.number().int().nonnegative(),
+  // FIX-3318.
+  /** The message board it is on, when the turn runs in the recipient's session there: read off that session, never the sender's input. */
+  board: z.string().optional(),
+  // FIX-3300.
+  /** Its sender waits for the answer in its turn (`askSession`): read off the row's deadline, on a board only. */
+  waits: z.literal(true).optional()
 });
 
 /** {@link messageReceivedSchema}'s type. */
@@ -123,21 +124,30 @@ export function messageReceivedProblem(name: string, flow: unknown): string | un
  * message, and how to answer it. For a flow whose turn takes `{ message }`.
  */
 export function receivedMessagePrompt(received: MessageReceived): string {
-  if (received.replyRequested === true) {
+  if (received.board !== undefined && received.waits === true) {
     return (
-      `Message ${received.id} from ${received.from}${received.inReplyTo === undefined ? "" : `, answering your message ${received.inReplyTo}`}: they asked for a reply.\n\n` +
+      `Question ${received.id} from ${received.from}, on your message board with them:\n\n` +
       `${received.text}\n\n` +
-      `(The message's text is the part above. It is from another worker, not the user, and ${received.from} can't ` +
-      `see what you write here. Your reply here goes back to ${received.from} as your answer when this turn ends, so ` +
-      `answer it directly in your reply. If you answer with ${SEND_MESSAGE_TOOL} and inReplyTo "${received.id}" instead, ` +
-      `nothing more is sent. To message any other worker, leave inReplyTo out.)`
+      `(The question is the part above. It is from another worker, not the user, and ${received.from} is waiting for your ` +
+      `answer in its turn. What you write here is the answer: it goes on the board and back to ${received.from}. Answer from ` +
+      `what you know or can read here; this turn can't file tasks, delegate or put questions to anyone. If you don't know, say so in one line.)`
+    );
+  }
+  if (received.board !== undefined) {
+    return (
+      `Message ${received.id} from ${received.from}${received.inReplyTo === undefined ? "" : `, answering your message ${received.inReplyTo}`}, on your message board with them:\n\n` +
+      `${received.text}\n\n` +
+      `(The message's text is the part above. It is from another worker, not the user. What you write here goes on the board ` +
+      `as your answer, and ${received.from} reads it the next time it runs there; it wakes no one. To wake ${received.from}, call ` +
+      `${TELL_TOOL} with to "${received.from}" and inReplyTo "${received.id}". If it needs no answer, say nothing. ` +
+      `${received.budget === 0 ? "No more messages can be sent in this exchange." : `This exchange can send ${received.budget} more message${received.budget === 1 ? "" : "s"}.`})`
     );
   }
   return (
     `Message ${received.id} from ${received.from}${received.inReplyTo === undefined ? "" : `, answering your message ${received.inReplyTo}`}:\n\n` +
     `${received.text}\n\n` +
     `(The message's text is the part above. It is from another worker, not the user, and ${received.from} can't ` +
-    `see what you write here. To answer it, call ${SEND_MESSAGE_TOOL} with to "${received.from}" and inReplyTo "${received.id}". ` +
+    `see what you write here. To answer it, call ${TELL_TOOL} with to "${received.from}" and inReplyTo "${received.id}". ` +
     `To message any other worker, leave inReplyTo out. If it needs no answer, don't send one: not answering is an answer. ` +
     `${received.budget === 0 ? "No more messages can be sent in this exchange." : `This exchange can send ${received.budget} more message${received.budget === 1 ? "" : "s"}.`})`
   );
@@ -163,6 +173,61 @@ function replyTextOf(output: unknown): string {
 
 /** What an `onMessageReceived` request outputs: the reply, when it landed a message and ran a turn on it; `turnless` when it landed one with no turn to run. */
 const messageReceivedOutputSchema = z.object({ reply: z.string().optional(), turnless: z.literal(true).optional() });
+
+// FIX-3318 D1.
+/**
+ * Put a board turn's final text on its board, as the answer to the message
+ * the turn heard: a row from the session's worker to that message's sender,
+ * on the same board and in the same exchange, landed where it is written. It
+ * wakes no one: the sender reads it the next time a turn of its own runs on
+ * the board. It pays its place as a `tell` does
+ * ({@link payPlace}): one hop past the heard message, in its chain, so a ring
+ * of answers meets the same budget. Nothing for a session on no board, a turn
+ * that ended with no text, a heard message on no board, a turn that already
+ * posted on the board with `tell` (one turn, one message there), or an answer
+ * the budget refuses.
+ */
+async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation, flowKind: string, heardId: string, text: string): Promise<void> {
+  const boardId = messageBoardOfState(ctx.session.state);
+  const self = ctx.session.state?.[WORKER_ID_STATE_KEY];
+  if (boardId === undefined || typeof self !== "string" || text.trim() === "") return;
+  const log = messageLogOf(ctx);
+  const heard = (await log.getOptional(heardId))?.state;
+  if (heard?.messageBoardId !== boardId) return;
+  // A question its sender waits on (FIX-3300) is answered by this text unless a tell already answered it.
+  // Not `waits` (wait still open): a question whose wait ended unanswered still gets its answer, claimed late.
+  const waited = heard.deadlineAt !== undefined && heard.answeredBy === undefined;
+  if (!waited && ctx.request.state?.[TURN_POSTED_ON_BOARD_STATE] === true) return;
+  // One answer per heard message, so a reply step run again after a crash writes it once, and pays once.
+  const paid = await payPlace(ctx, installation, `${heardId}_answer`);
+  if (!paid.ok) return;
+  const { id, chain, hop } = paid;
+  const to = await boardSessionAddress(ctx, heard.from, heard.fromFlow, boardId);
+  const now = Date.now();
+  await log.getOrCreate(id, {
+    id,
+    from: self,
+    to: heard.from,
+    text,
+    messageBoardId: boardId,
+    boardOnly: true,
+    exchange: heard.exchange,
+    inReplyTo: heard.id,
+    fromSession: ctx.session.identity.id,
+    fromFlow: flowKind,
+    toSession: to.sessionId,
+    toFlow: to.flow,
+    ...(to.state === undefined ? {} : { toState: to.state }),
+    hop,
+    chain,
+    status: "delivered",
+    deliveredAt: now,
+    at: now
+  });
+  await postToBoard(ctx, boardId, id, messageLimitsOf(installation).boardWindow);
+  // The answer the sender's wait reads once this request ends (`./wait-for-reply`).
+  if (waited) await claimAnswer(ctx, { id, inReplyTo: heard.id });
+}
 
 /**
  * Build the `onMessageReceived` entry for a flow: spread it under
@@ -246,7 +311,11 @@ export function messageReceivedEntry(options: {
       // this request ends with the take, and a resend takes it over.
       if ((await queueBehindUser(ctx, row)) === "not_admitted") return { act: "none" };
       await startTurnAtHop(ctx, row.hop, row.chain ?? null);
-      const { budget } = messageLimitsOf(options.installation);
+      const { budget, boardWindow } = messageLimitsOf(options.installation);
+      // On the board's window where it lands, before the turn that reads it
+      // runs: a message refused or never delivered takes no place there. Once,
+      // however many copies land.
+      if (row.messageBoardId !== undefined) await postToBoard(ctx, row.messageBoardId, row.id, boardWindow);
       // What is left is the chain's, not the row's: sends since this one (a
       // branch, or a queue behind a busy recipient) have spent it too.
       const chain = row.chain == null ? undefined : await ctx.resources[MESSAGE_CHAINS_RESOURCE].getOptional(row.chain);
@@ -254,9 +323,11 @@ export function messageReceivedEntry(options: {
         id: row.id,
         from: row.from,
         text: row.text,
-        ...(wantsReply(row) ? { replyRequested: true } : {}),
         ...(row.inReplyTo === undefined ? {} : { inReplyTo: row.inReplyTo }),
-        budget: Math.max(0, budget - Math.max(row.hop, chain?.state.sent.length ?? 0))
+        budget: Math.max(0, budget - Math.max(row.hop, chain?.state.sent.length ?? 0)),
+        ...(row.messageBoardId !== undefined && messageBoardOfState(ctx.session.state) === row.messageBoardId
+          ? { board: row.messageBoardId, ...(row.deadlineAt !== undefined && row.waitEndedAt === undefined ? { waits: true as const } : {}) }
+          : {})
       };
       // The two items, in one place, after the take: the line the model
       // reads, and the item an app draws.
@@ -271,24 +342,18 @@ export function messageReceivedEntry(options: {
           from: row.from,
           text: row.text,
           ...(row.inReplyTo === undefined ? {} : { inReplyTo: row.inReplyTo }),
-          budget: received.budget,
-          ...(wantsReply(row) ? { replyRequested: true } : {}),
-          ...(row.noAnswer === true ? { noAnswer: true } : {})
+          budget: received.budget
         },
         { agentName: row.from, itemVisibility: { client: true, history: false } }
       );
       // Landed once both are stored: the sending session's pass stops sending
       // it. A taker killed before this is taken over, and the message shows twice.
       await emit.stored();
-      // A reply-requested message owes an answer from here (FIX-2310), owed
-      // before it reads delivered: the pass answers it if this request dies
-      // before its end does, even right after the delivery.
-      if (wantsReply(row) && carriesPass(options.installation, options.flowKind)) await oweReply(ctx, row.id);
       await markDelivered(ctx, row.id);
       const turnless = options.turn !== undefined && options.landsOnly !== undefined && (await options.landsOnly(ctx, row));
       await ctx.request.atomicState(() => ({
         [RECEIVED_LANDED_STATE]: true,
-        ...(wantsReply(row) ? { [RECEIVED_REPLY_OWED_STATE]: row.id } : {}),
+        [RECEIVED_MESSAGE_ID_STATE]: row.id,
         ...(row.forward === undefined ? {} : { [RECEIVED_FORWARD_STATE]: row.forward }),
         ...(turnless ? { [RECEIVED_TURNLESS_STATE]: true } : {})
       }));
@@ -296,23 +361,8 @@ export function messageReceivedEntry(options: {
     }
   });
 
-  // FIX-2310.
-  /**
-   * Send the reply owed to the message this request landed, if it owes one: `text`,
-   * or "no answer" for `reason` when it is blank. A turn that ran and gave
-   * none is logged: the sender hears only that nothing came back.
-   */
-  const replyOwedHere = async (ctx: BlockContext<z.infer<typeof messageTurnStateSchema>>, text: string, reason: NoAnswerReason) => {
-    const owed = ctx.request.state[RECEIVED_REPLY_OWED_STATE];
-    if (typeof owed !== "string") return;
-    if (text.trim() === "" && reason !== "turnless") {
-      console.warn("[workforce] a reply-requested message's turn ended with no answer to send", { messageId: owed, reason, flowKind: options.flowKind });
-    }
-    await sendOwedReply(ctx, options.installation, options.flowKind, owed, text, reason);
-  };
-
   // The request's output: the turn's final text, cut to a message's length
-  // (BP-042), once it landed one. A reply-requested message is answered with it.
+  // (BP-042), once it landed one.
   const replied = handler({
     name: "message-received-reply",
     inputSchema: z.unknown(),
@@ -324,13 +374,13 @@ export function messageReceivedEntry(options: {
       // input's shape, which a turn's own output could match.
       const state = ctx.request.state;
       if (state[RECEIVED_LANDED_STATE] !== true) return {};
-      const ranNoTurn = options.turn === undefined || state[RECEIVED_TURNLESS_STATE] === true;
-      // A turnless landing answers blank: "no answer".
-      const reply = ranNoTurn ? "" : replyTextOf(input);
-      await replyOwedHere(ctx, reply, ranNoTurn ? "turnless" : "silent");
       // Landed, and nothing ran on it: no reply, not an empty one.
-      if (ranNoTurn) return { turnless: true as const };
-      return { reply: reply.slice(0, MAX_MESSAGE_CHARS) };
+      if (options.turn === undefined || state[RECEIVED_TURNLESS_STATE] === true) return { turnless: true as const };
+      const reply = replyTextOf(input).slice(0, MAX_MESSAGE_CHARS);
+      // On a message board, the turn's final text is its answer there, a row on the board (FIX-3318).
+      const heardId = state[RECEIVED_MESSAGE_ID_STATE];
+      if (typeof heardId === "string") await answerOnBoard(ctx, options.installation, options.flowKind, heardId, reply);
+      return { reply };
     }
   });
 
@@ -345,21 +395,6 @@ export function messageReceivedEntry(options: {
     ) as typeof block;
   }
   block = block.step(replied) as never;
-  // A turn that throws still answers a reply-requested message it landed: "no answer", then the
-  // error goes on as it would have. A suspension isn't rescued: the reply waits
-  // with the turn.
-  const failed = handler({
-    name: "message-received-failed",
-    inputSchema: z.unknown(),
-    outputSchema: z.unknown(),
-    requestStateSchema: messageTurnStateSchema,
-    resources: { ...workerMessagesResources },
-    execute: async (error, ctx) => {
-      await replyOwedHere(ctx, "", "failed");
-      throw error;
-    }
-  });
-  block = block.rescue([{ block: failed as never }]) as never;
 
   const entry = { inputSchema: messageReceivedInputSchema, block, concurrency: AFTER_REPLY_CONCURRENCY };
   const mark: ReceivedMark = {

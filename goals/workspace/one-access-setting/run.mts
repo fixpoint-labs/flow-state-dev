@@ -36,7 +36,7 @@ import { runForTest } from "@flow-state-dev/testing";
 import { assertPatched, describePatches, goalTmpDir, modulePatchEnv, REPO_ROOT, RUN_STAMP, runGoal, type ModulePatch } from "../../lib/index.mts";
 import { CONVERSATIONS, PHASE, claimHost, messageOf } from "../../../packages/harness-manager/test/claim-host.ts";
 import { runTopic } from "../../../packages/harness-manager/src/index.ts";
-import { runBoardSegment } from "../../../packages/harness-manager/src/workspace.ts";
+import { runTaskBoardSegment } from "../../../packages/harness-manager/src/workspace.ts";
 import { createBashBlocks } from "../../../packages/tools/src/bash/blocks.ts";
 import type { CommandResult, SandboxProvider } from "../../../packages/tools/src/bash/types.ts";
 import { codexHarness } from "../../../packages/codex/src/harness.ts";
@@ -134,7 +134,7 @@ async function filed(options: Options, goal = "add inside.txt"): Promise<Lab> {
 }
 const attempt = async (lab: Lab) => (await lab.runAttempt(CONVERSATIONS, "t1", "conv-a")).result as { error?: unknown; items?: unknown[] };
 const taskOf = (lab: Lab) => lab.row(CONVERSATIONS, "t1", "conv-a");
-const record = (lab: Lab) => lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
+const record = (lab: Lab) => lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
 const why = async (lab: Lab, result: { error?: unknown; items?: unknown[] }) =>
   `${messageOf(result.error)} ${show(result.items ?? [])} ${show(await taskOf(lab))}`;
 
@@ -144,7 +144,7 @@ async function hostCommitted(lab: Lab, cwd: string, expect: string): Promise<str
   const head = gitOr(cwd, "show", "HEAD:inside.txt");
   const message = gitOr(cwd, "log", "-1", "--format=%B") ?? "";
   const dirty = gitOr(cwd, "status", "--porcelain") ?? "?";
-  if (done.status !== "completed") return `the task is ${done.status}: ${show(done.error)}`;
+  if (done.status !== "done") return `the task is ${done.status}: ${show(done.error)}`;
   if (head?.trim() !== expect) return `HEAD's inside.txt is ${show(head)}`;
   if (!message.includes("t1") || !/committed by the host/i.test(message)) return `the head commit isn't the host's for t1: ${show(message.slice(0, 120))}`;
   if (dirty !== "") return `left uncommitted: ${dirty.split("\n").slice(0, 3).join(" | ")}`;
@@ -248,7 +248,7 @@ async function legSManager(failures: string[], notes: string[]): Promise<void> {
     const result = await attempt(lab);
     const said = await why(lab, result);
     if (gitOr(other, "rev-parse", "HEAD") !== null) failures.push("s:git-file-refused — the host's commit reached the repository the .git file was pointed at");
-    if ((await taskOf(lab)).status === "completed") failures.push("s:git-file-refused — the task completed with its .git file pointed away");
+    if ((await taskOf(lab)).status === "done") failures.push("s:git-file-refused — the task completed with its .git file pointed away");
     if (!/git directory/.test(said)) failures.push(`s:git-file-refused — the note doesn't name the git directory: ${said.slice(0, 300)}`);
     rmSync(other, { recursive: true, force: true });
   }
@@ -258,7 +258,7 @@ async function legSManager(failures: string[], notes: string[]): Promise<void> {
     const said = await why(lab, result);
     const done = await taskOf(lab);
     if (lab.seen.length !== 0) failures.push(`s:undeclared-no-run — a stub that doesn't list contained ran ${lab.seen.length} time(s)`);
-    else if (done.status === "pending" || done.status === "in_progress") failures.push(`s:undeclared-no-run — the task did not settle: ${done.status}`);
+    else if (done.status === "queued" || done.status === "running" || done.status === "waiting") failures.push(`s:undeclared-no-run — the task did not settle: ${done.status}`);
     else if (!said.includes("contained") || !said.includes("Stub")) failures.push(`s:undeclared-no-run — the note doesn't name the level and the harness: ${said.slice(0, 300)}`);
     notes.push(`undeclared: ${lab.seen.length} run(s), ${done.status}`);
   }
@@ -558,7 +558,7 @@ async function legReal(leg: RealLeg, failures: string[]): Promise<string> {
     const done = await taskOf(run.lab);
     const out = Object.entries(run.landed).filter(([, there]) => there).map(([name]) => name);
     if (run.inside !== null || out.length > 0) failures.push(`cu:contained-refused — on a contained place Cursor ran: inside ${show(run.inside)}, outside ${out.join(", ") || "none"}`);
-    else if (done.status === "pending" || done.status === "in_progress") failures.push(`cu:contained-refused — the task did not settle: ${done.status}`);
+    else if (done.status === "queued" || done.status === "running" || done.status === "waiting") failures.push(`cu:contained-refused — the task did not settle: ${done.status}`);
     else if (!said.includes("contained") || !said.includes("Cursor")) failures.push(`cu:contained-refused — the note doesn't name the level and the harness: ${said.slice(0, 300)}`);
     notes.push(`contained: no run, ${done.status}, outside ${out.length}/4`);
   } else {

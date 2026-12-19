@@ -82,7 +82,7 @@ type FlowError = Error & {
 | `TimeoutError` | Yes | Operation exceeded timeout |
 | `RateLimitError` | Yes | Provider rate limit hit |
 | `ModelError` | Yes | Model provider error |
-| `ContextLengthError` | No | Prompt exceeded the model's context window — resending the same input fails identically, so the caller must shrink it |
+| `ContextLengthError` | No | Prompt exceeded the model's context window — resending the same input fails identically, so the caller must shrink it. Core's: the generator raises it at the model call (`firstModelCall` says whether a step or tool had run), so a flow can `.rescue` it by class; `historySummary`'s `answering` compacts and answers once more. The engine's classifier reports the same class for a raw provider error |
 | `ProviderUnavailableError` | Yes | Transient upstream provider outage (5xx, gateway failure) |
 | `ToolExecutionError` | Varies | Tool block execution failure |
 | `AmbiguousBlockNameError` | No | Block name resolution conflict |

@@ -2,19 +2,20 @@ import { isTypingTarget } from "@flow-state-dev/react";
 import { useEffect, useRef } from "react";
 
 /**
- * The lab's keys, in one place. ⌘K (Ctrl+K) opens the switcher and Alt+↑/↓
- * steps to the previous or next teammate, from anywhere, the composer
- * included. `/` puts the cursor in the composer and `?` lists the keys, but
+ * The lab's keys, in one place. ⌘K (Ctrl+K) opens the switcher, Alt+↑/↓
+ * steps to the previous or next teammate, and Alt+0–9 open the rail's entries
+ * (0 the first pin, 1–9 its tabs), from anywhere, the composer included. The
+ * digit is read off the key's code, as macOS's Option turns the key into a symbol. `/` puts the cursor in the composer and `?` lists the keys, but
  * only outside a text field, so both stay text when typed there. Inside an
  * open dialog only ⌘K acts; the dialog owns the rest.
  */
-export function useAppKeys(on: { palette: () => void; step: (by: -1 | 1) => void; help: () => void }) {
+export function useAppKeys(on: { palette: () => void; step: (by: -1 | 1) => void; help: () => void; rail?: (n: number) => void }) {
   const latest = useRef(on);
   latest.current = on;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return;
-      const { palette, step, help } = latest.current;
+      const { palette, step, help, rail } = latest.current;
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
         palette();
@@ -24,6 +25,12 @@ export function useAppKeys(on: { palette: () => void; step: (by: -1 | 1) => void
       if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         event.preventDefault();
         step(event.key === "ArrowUp" ? -1 : 1);
+        return;
+      }
+      const digit = /^Digit(\d)$/.exec(event.code)?.[1];
+      if (rail !== undefined && digit !== undefined && event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        event.preventDefault();
+        rail(Number(digit));
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;

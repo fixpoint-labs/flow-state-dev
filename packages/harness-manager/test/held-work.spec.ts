@@ -344,7 +344,7 @@ function lab(options: { script: Step[]; maxAttempts?: number; held?: "on" | "off
     const deadline = Date.now() + 60_000;
     for (;;) {
       const current = await row();
-      if (current !== undefined && current.status === "in_progress" && current.leaseUntil == null && openOwnHolds(current).length > 0) return current;
+      if (current !== undefined && current.status === "waiting" && current.leaseUntil == null && openOwnHolds(current).length > 0) return current;
       if (Date.now() > deadline) throw new Error(`timed out waiting for a held task; row is ${JSON.stringify(current)}`);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
@@ -394,7 +394,7 @@ describe("holding off is today's run (BR-28)", () => {
     const run = lab({ script: ["write"], held: "off" });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     const record = await run.record();
     expect(record.place).toBeNull();
@@ -409,7 +409,7 @@ describe("a run's work is held at every save point (BR-1, BR-6, Q1)", () => {
     const run = lab({ script: ["write"] });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     const record = await run.record();
     const keys = await run.keys();
@@ -423,7 +423,7 @@ describe("a run's work is held at every save point (BR-1, BR-6, Q1)", () => {
     run.duringVerdict.push(() => run.act("steer"));
     await run.act("seed");
     await run.act("drain");
-    const done = await run.settled("completed");
+    const done = await run.settled("done");
 
     expect(run.seen.map((s) => s.step)).toEqual(["write-session", "write-session"]);
     expect(done.steers).toEqual([expect.objectContaining({ takenBy: 1 })]);
@@ -447,7 +447,7 @@ describe("a run's work is held at every save point (BR-1, BR-6, Q1)", () => {
     const run = lab({ script: ["write-throw"] });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("errored");
+    await run.settled("failed");
     const keys = await run.keys();
     expect(keys).toHaveLength(1);
     expect((await run.record()).held?.key).toBe(keys[0]);
@@ -461,10 +461,10 @@ describe("a run's work is held at every save point (BR-1, BR-6, Q1)", () => {
     });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     const first = (await run.record()).held.key as string;
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
     const second = (await run.record()).held.key as string;
 
     expect(second).not.toBe(first);
@@ -480,10 +480,10 @@ describe("a run's work is held at every save point (BR-1, BR-6, Q1)", () => {
     const run = lab({ script: ["write-throw", "write"], maxAttempts: 2 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     run.faults.delete = true;
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     const record = await run.record();
     expect(record.held.error).toBeNull();
@@ -496,13 +496,13 @@ describe("a run's work is held at every save point (BR-1, BR-6, Q1)", () => {
     run.faults.put = true;
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     expect((await run.record()).held).toMatchObject({ error: expect.stringMatching(/unavailable/), key: null });
     expect(run.calls.filter((c) => c.startsWith("put")).length).toBeGreaterThanOrEqual(3);
 
     run.faults.put = false;
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
     expect((await run.record()).held).toMatchObject({ error: null, attempt: 2 });
   });
 });
@@ -512,12 +512,12 @@ describe("a run lost with its machine continues on another (BR-17, BR-18, BR-23,
     const run = lab({ script: ["write-throw", "read"], maxAttempts: 2 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     run.lose("A");
     run.use("B");
     run.placeStates.length = 0;
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     expect(run.seen[1]!.notes).toBe("turn 1\n");
     expect(run.seen[1]!.prompt).toMatch(/rebuilt on a new machine/);
@@ -530,11 +530,11 @@ describe("a run lost with its machine continues on another (BR-17, BR-18, BR-23,
     const run = lab({ script: ["write-throw", "read"], maxAttempts: 2 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     run.lose("A");
     run.use("B");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
     expect((await run.record()).place.host).toBe(run.hostId("B"));
   });
 });
@@ -543,7 +543,7 @@ describe("held work that cannot be used parks the run for its owner (BR-19, BR-2
   async function heldThenLost(run: ReturnType<typeof lab>) {
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     run.lose("A");
   }
 
@@ -592,7 +592,7 @@ describe("held work that cannot be used parks the run for its owner (BR-19, BR-2
     await run.act("answer");
     run.use("B");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     expect(run.seen[1]!.notes).toBeNull();
     expect(run.seen[1]!.prompt).toMatch(/beside the checkout/);
@@ -609,7 +609,7 @@ describe("after an answer, held work that still cannot be read (BR-20)", () => {
     const run = lab({ script: ["write-throw", "read"], maxAttempts: 4 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     run.lose("A");
     run.use("B");
     await run.rewriteRecord({ held: { ...(await run.record()).held, head: "0".repeat(40) } });
@@ -619,7 +619,7 @@ describe("after an answer, held work that still cannot be read (BR-20)", () => {
 
     await run.act("answer");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
     expect(run.seen[1]!.notes).toBeNull();
     expect(run.seen[1]!.prompt).toMatch(/no copy of it beside the checkout/);
     expect(run.heldDir("B")).toBeUndefined();
@@ -631,11 +631,11 @@ describe("the record's two roots (BR-24, BR-27)", () => {
     const run = lab({ script: ["write-throw", "write"], maxAttempts: 2 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     await run.rewriteRecord({ place: null });
 
     await run.act("drain").catch(() => undefined);
-    const row = await run.settled("errored");
+    const row = await run.settled("failed");
     expect(JSON.stringify(row)).toMatch(/corrupt/);
     expect(run.seen).toHaveLength(1);
   });
@@ -645,12 +645,12 @@ describe("the record's two roots (BR-24, BR-27)", () => {
     run.use("B-off");
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     expect((await run.record()).place).toBeNull();
 
     run.use("B");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
     expect(run.seen[1]!.notes).toBe("turn 1\n");
     expect(await run.record()).toMatchObject({ place: { state: "ready" }, held: { attempt: 2, error: null } });
   });

@@ -55,6 +55,13 @@ export interface ToolExecutorConfig {
    * at settle time to compute the persisted `tool_output.modelOutput`.
    */
   mapModelOutput?: (output: unknown, ctx: BlockContext) => unknown | Promise<unknown>;
+  // FIX-2174.
+  /**
+   * The calling generator's run, marked once this tool starts: an overflow
+   * after it must not answer again, or the tool would run twice. Set on the
+   * SDK-owned loop, where the generator sees no step boundary.
+   */
+  progress?: { pastFirstCall: boolean };
 }
 
 /**
@@ -104,6 +111,7 @@ export function buildToolExecutor(
     }
 
     const callTool = async (scopedCtx: BlockContext): Promise<unknown> => {
+      if (config.progress !== undefined) config.progress.pastFirstCall = true;
       const debugTools = typeof process !== "undefined" && process.env?.FSDEV_DEBUG_TOOLS === "1";
       const toolStartedAt = debugTools ? Date.now() : 0;
       // Counted only once the guard is taken, so a throw before that leaves it alone.

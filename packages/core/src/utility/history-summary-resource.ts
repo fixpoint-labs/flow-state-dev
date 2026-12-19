@@ -33,6 +33,19 @@ export const historySummaryStateSchema = z.object({
   complete: z.boolean().default(true),
   /** Folds written. */
   folds: z.number().int().default(0),
+  /**
+   * Folds written, by why each ran: the turn trigger (`turns`), the token
+   * budget (`tokens`), a compact after an answer overflowed the model's
+   * window (`overflow`), or a compact on request (`manual`).
+   */
+  foldsBy: z
+    .object({
+      turns: z.number().int().default(0),
+      tokens: z.number().int().default(0),
+      overflow: z.number().int().default(0),
+      manual: z.number().int().default(0),
+    })
+    .default({}),
   /** Folds tried, written or failed. */
   attempts: z.number().int().default(0),
   /**
@@ -64,7 +77,7 @@ export const historySummaryResourceNamed = (name: string) =>
     stateSchema: historySummaryStateSchema,
     default: HISTORY_SUMMARY_DEFAULT,
     writable: true,
-    client: { expose: ["throughRequestId", "complete", "folds"] },
+    client: { expose: ["throughRequestId", "complete", "folds", "foldsBy"] },
   });
 
 /**
@@ -72,6 +85,7 @@ export const historySummaryResourceNamed = (name: string) =>
  * every `historySummary(...)` without a `name` installs, so a screen reads the
  * same one (`useResource(historySummaryResource, { sessionId })`). Its public
  * face is the mark (`throughRequestId`), whether the summary is whole
- * (`complete`) and how many folds it took; never the summary's words.
+ * (`complete`) and how many folds it took, by why each ran; never the
+ * summary's words.
  */
 export const historySummaryResource = historySummaryResourceNamed(HISTORY_SUMMARY_NAME);

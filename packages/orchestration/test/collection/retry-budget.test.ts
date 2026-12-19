@@ -63,20 +63,20 @@ describe("retry budget — the storm the creation caps cannot see (FIX-948 repro
     while (cycles < 50) {
       const after = await claimAndFail(collection);
       cycles++;
-      if (after === null || after.status !== "pending") break;
+      if (after === null || after.status !== "queued") break;
     }
 
     const settled = collection.get(task.id);
     // The board stops retrying at the budget rather than looping to the
     // per-task ceiling: 3 authorized retries, then the 4th failure settles.
     expect(cycles).toBe(4);
-    expect(settled?.status).toBe("errored");
+    expect(settled?.status).toBe("failed");
     expect(settled?.error).toContain("retry budget");
 
     // The reason this bound had to be added: both creation caps are still
     // reporting the board is comfortably under its ceiling.
     expect(collection.count()).toBe(1);
-    expect(collection.count({ status: "pending" })).toBe(0);
+    expect(collection.count({ status: "queued" })).toBe(0);
   });
 
   it("is unbounded on this axis when the budget is `null` — today's behaviour exactly", async () => {
@@ -85,7 +85,7 @@ describe("retry budget — the storm the creation caps cannot see (FIX-948 repro
 
     for (let i = 0; i < 10; i++) await claimAndFail(collection);
 
-    expect(collection.get(task.id)?.status).toBe("pending");
+    expect(collection.get(task.id)?.status).toBe("queued");
   });
 });
 
@@ -107,7 +107,7 @@ describe("retry budget — what is counted", () => {
     await collection.claim("w1");
 
     await collection.fail(task.id, "first real failure");
-    expect(collection.get(task.id)?.status).toBe("pending");
+    expect(collection.get(task.id)?.status).toBe("queued");
   });
 
   it("keeps a grant spent when the retry is never claimed", async () => {
@@ -119,7 +119,7 @@ describe("retry budget — what is counted", () => {
     const abandoned = await collection.createTask({ goal: "abandoned", maxAttempts: 5 });
     await collection.claim("w1");
     await collection.fail(abandoned.id, "worker died mid-attempt");
-    expect(collection.get(abandoned.id)?.status).toBe("pending");
+    expect(collection.get(abandoned.id)?.status).toBe("queued");
 
     // The retry is never claimed; the lease reclaim re-pends it again without
     // touching the ledger.
@@ -129,7 +129,7 @@ describe("retry budget — what is counted", () => {
     const other = await collection.createTask({ goal: "other", maxAttempts: 5 });
     await collection.claim("w2", { eligibility: (t) => t.id === other.id });
     await collection.fail(other.id, "boom");
-    expect(collection.get(other.id)?.status).toBe("errored");
+    expect(collection.get(other.id)?.status).toBe("failed");
   });
 
   it("never refuses a first attempt, even at a budget of `0`", async () => {
@@ -145,8 +145,8 @@ describe("retry budget — what is counted", () => {
     // Both ran once; neither retries.
     await collection.fail(a.id, "boom");
     await collection.fail(b.id, "boom");
-    expect(collection.get(a.id)?.status).toBe("errored");
-    expect(collection.get(b.id)?.status).toBe("errored");
+    expect(collection.get(a.id)?.status).toBe("failed");
+    expect(collection.get(b.id)?.status).toBe("failed");
   });
 });
 
@@ -166,8 +166,8 @@ describe("retry budget — the boundary lands exactly the budget's worth", () =>
     await collection.fail(b.id, "boom");
 
     const statuses = [collection.get(a.id)?.status, collection.get(b.id)?.status];
-    expect(statuses.filter((s) => s === "pending")).toHaveLength(1);
-    expect(statuses.filter((s) => s === "errored")).toHaveLength(1);
+    expect(statuses.filter((s) => s === "queued")).toHaveLength(1);
+    expect(statuses.filter((s) => s === "failed")).toHaveLength(1);
   });
 
   it("admits exactly one retry across two CONCURRENT failures at a budget of 1", async () => {
@@ -180,8 +180,8 @@ describe("retry budget — the boundary lands exactly the budget's worth", () =>
     await Promise.all([collection.fail(a.id, "boom"), collection.fail(b.id, "boom")]);
 
     const statuses = [collection.get(a.id)?.status, collection.get(b.id)?.status];
-    expect(statuses.filter((s) => s === "pending")).toHaveLength(1);
-    expect(statuses.filter((s) => s === "errored")).toHaveLength(1);
+    expect(statuses.filter((s) => s === "queued")).toHaveLength(1);
+    expect(statuses.filter((s) => s === "failed")).toHaveLength(1);
   });
 });
 
@@ -201,7 +201,7 @@ describe("retry budget — the denial is scoped to attempt-owned failures", () =
    */
   async function boardAtBound(
     budget: 0 | "exhausted",
-    status: "pending" | "held",
+    status: "queued" | "waiting",
   ): Promise<{ collection: TaskCollectionRef; taskId: string }> {
     const collection = makeCollection({ maxTotalRetries: budget === 0 ? 0 : 1 });
     if (budget === "exhausted") {
@@ -210,23 +210,24 @@ describe("retry budget — the denial is scoped to attempt-owned failures", () =
       await collection.fail(spender.id, "spend the budget");
     }
     const task = await collection.createTask({ goal: "t", maxAttempts: 5 });
-    if (status === "held") await collection.hold(task.id);
+    if (status === "waiting") await collection.hold(task.id);
     return { collection, taskId: task.id };
   }
 
   for (const budget of [0, "exhausted"] as const) {
     it(`re-pends a \`pending\` task without throwing at a ${budget} budget`, async () => {
-      const { collection, taskId } = await boardAtBound(budget, "pending");
+      const { collection, taskId } = await boardAtBound(budget, "queued");
 
       await expect(collection.fail(taskId, "boom")).resolves.toBeDefined();
-      expect(collection.get(taskId)?.status).toBe("pending");
+      expect(collection.get(taskId)?.status).toBe("queued");
     });
 
     it(`refuses a failure on a \`held\` task at a ${budget} budget, leaving it held`, async () => {
-      const { collection, taskId } = await boardAtBound(budget, "held");
+      const { collection, taskId } = await boardAtBound(budget, "waiting");
 
-      await expect(collection.fail(taskId, "boom")).rejects.toThrow(/illegal status transition/);
-      expect(collection.get(taskId)?.status).toBe("held");
+      // Its release hold closes first: a held row settles only by cancel.
+      await expect(collection.fail(taskId, "boom")).resolves.toMatchObject({ outcome: "declined", reason: "open-question" });
+      expect(collection.get(taskId)?.status).toBe("waiting");
     });
   }
 
@@ -241,7 +242,7 @@ describe("retry budget — the denial is scoped to attempt-owned failures", () =
     await collection.claim("w1");
     await collection.claim("w2");
     await collection.fail(real.id, "boom");
-    expect(collection.get(real.id)?.status).toBe("pending");
+    expect(collection.get(real.id)?.status).toBe("queued");
   });
 });
 
@@ -253,7 +254,7 @@ describe("retry budget — the terminal settlement is honest", () => {
     await collection.fail(task.id, "worker exploded");
 
     const settled = collection.get(task.id);
-    expect(settled?.status).toBe("errored");
+    expect(settled?.status).toBe("failed");
     expect(settled?.error).toContain("retry budget");
     expect(settled?.error).toContain("worker exploded");
   });
@@ -293,7 +294,7 @@ describe("retry budget — a row with no ledger", () => {
     const legacy = {
       id: "legacy",
       goal: "old",
-      status: "in_progress",
+      status: "running",
       attempts: 7,
       maxAttempts: 100,
       createdAt: 1,
@@ -304,7 +305,7 @@ describe("retry budget — a row with no ledger", () => {
     // The row contributes zero, so this failure is granted rather than denied
     // by a `NaN` comparison.
     await collection.fail("legacy", "boom");
-    expect(collection.get("legacy")?.status).toBe("pending");
+    expect(collection.get("legacy")?.status).toBe("queued");
   });
 
   it("does not backfill the granted count from `attempts`", async () => {
@@ -313,7 +314,7 @@ describe("retry budget — a row with no ledger", () => {
     const legacy = {
       id: "legacy",
       goal: "old",
-      status: "in_progress",
+      status: "running",
       attempts: 9,
       maxAttempts: 100,
       createdAt: 1,
@@ -325,9 +326,9 @@ describe("retry budget — a row with no ledger", () => {
     await collection.claim("w1");
     await collection.fail("legacy", "boom");
     // Two grants consumed; the third is the one that is refused.
-    expect(collection.get("legacy")?.status).toBe("pending");
+    expect(collection.get("legacy")?.status).toBe("queued");
     await collection.claim("w1");
     await collection.fail("legacy", "boom");
-    expect(collection.get("legacy")?.status).toBe("errored");
+    expect(collection.get("legacy")?.status).toBe("failed");
   });
 });

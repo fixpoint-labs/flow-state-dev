@@ -77,6 +77,8 @@ export async function noteTaskEndingRead(
   standsFor?: string
 ): Promise<void> {
   const cancelled = notice.cancelled ?? [];
+  // As `getTask` reads it: the chain's latest result, its finished follow-ups read by index.
+  await ref.loadFollowUpsOf?.(row.followUpOf ?? row.id);
   const read: TaskEndingRead = {
     // One call per ending: the attempt and the ending tell two of one task apart.
     callId: `task-ending-${notice.taskId}-${notice.attempt}-${notice.ending}`,

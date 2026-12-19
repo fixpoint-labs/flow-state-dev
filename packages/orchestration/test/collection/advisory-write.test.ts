@@ -135,12 +135,12 @@ describe("transitionDeclineReason — which condition fired", () => {
 
   it("returns undefined with no options, so an unguarded caller still throws downstream", () => {
     expect(
-      transitionDeclineReason(task("pending"), "errored", undefined, BOARD, NOW),
+      transitionDeclineReason(task("queued"), "failed", undefined, BOARD, NOW),
     ).toBeUndefined();
   });
 
   it("reports terminal for a settled task", () => {
-    for (const status of ["completed", "errored", "cancelled"] as const) {
+    for (const status of ["done", "failed", "cancelled"] as const) {
       expect(transitionDeclineReason(task(status), "cancelled", ADVISORY, BOARD, NOW)).toBe(
         "terminal",
       );
@@ -150,10 +150,10 @@ describe("transitionDeclineReason — which condition fired", () => {
   it("reports disallowed for a NONTERMINAL illegal move", () => {
     // The reason a two-reason contract could not describe this surface: these
     // declines are live today and are not about terminality at all.
-    expect(transitionDeclineReason(task("pending"), "errored", ADVISORY, BOARD, NOW)).toBe(
+    expect(transitionDeclineReason(task("queued"), "failed", ADVISORY, BOARD, NOW)).toBe(
       "disallowed",
     );
-    expect(transitionDeclineReason(task("held"), "errored", ADVISORY, BOARD, NOW)).toBe(
+    expect(transitionDeclineReason(task("waiting"), "failed", ADVISORY, BOARD, NOW)).toBe(
       "disallowed",
     );
   });
@@ -162,7 +162,7 @@ describe("transitionDeclineReason — which condition fired", () => {
     // Legal transition, matching counter, but the task is back to `pending` —
     // ownership is the counter AND the status.
     expect(
-      transitionDeclineReason(task("pending"), "completed", { claim: mine }, BOARD, NOW),
+      transitionDeclineReason(task("queued"), "done", { claim: mine }, BOARD, NOW),
     ).toBe("lost-claim");
   });
 
@@ -171,8 +171,8 @@ describe("transitionDeclineReason — which condition fired", () => {
     // MATCHES the target's, exactly as two freshly claimed tasks do.
     expect(
       transitionDeclineReason(
-        task("in_progress"),
-        "completed",
+        task("running"),
+        "done",
         { claim: { ...mine, taskId: "somebody-elses" } },
         BOARD,
         NOW,
@@ -185,8 +185,8 @@ describe("transitionDeclineReason — which condition fired", () => {
     // the same id on both.
     expect(
       transitionDeclineReason(
-        task("in_progress"),
-        "completed",
+        task("running"),
+        "done",
         { claim: { ...mine, collectionId: "some-other-board" } },
         BOARD,
         NOW,
@@ -199,16 +199,16 @@ describe("transitionDeclineReason — which condition fired", () => {
     // recreate — so `attempt` alone would have to match a fresh claim's 1 and
     // the ONLY field that distinguishes the two tasks is `createdAt`. Drop it
     // from the ticket and this test is the one that goes red.
-    const recreated = task("in_progress", 1, 5_000);
+    const recreated = task("running", 1, 5_000);
     expect(
-      transitionDeclineReason(recreated, "completed", { claim: mine }, BOARD, NOW),
+      transitionDeclineReason(recreated, "done", { claim: mine }, BOARD, NOW),
     ).toBe("not-my-task");
   });
 
   it("reports terminal when terminal AND disallowed both hold — fixed precedence", () => {
     // `completed → errored` is both. Leaving the order undefined is what lets
     // two implementers emit two different messages for one refusal.
-    expect(transitionDeclineReason(task("completed"), "errored", ADVISORY, BOARD, NOW)).toBe(
+    expect(transitionDeclineReason(task("done"), "failed", ADVISORY, BOARD, NOW)).toBe(
       "terminal",
     );
   });
@@ -217,8 +217,8 @@ describe("transitionDeclineReason — which condition fired", () => {
     // attempts 2 vs the ticket's 1, on a settled task.
     expect(
       transitionDeclineReason(
-        task("completed", 2),
-        "completed",
+        task("done", 2),
+        "done",
         { ...ADVISORY, claim: mine },
         BOARD,
         NOW,
@@ -239,8 +239,8 @@ describe("transitionDeclineReason — which condition fired", () => {
     // programmatic caller can be built on that.
     expect(
       transitionDeclineReason(
-        task("pending"),
-        "completed",
+        task("queued"),
+        "done",
         { ...ADVISORY, claim: { ...mine, taskId: "somebody-elses" } },
         BOARD,
         NOW,
@@ -252,8 +252,8 @@ describe("transitionDeclineReason — which condition fired", () => {
     // one answer.
     expect(
       transitionDeclineReason(
-        task("in_progress"),
-        "completed",
+        task("running"),
+        "done",
         { ...ADVISORY, claim: { ...mine, taskId: "somebody-elses" } },
         BOARD,
         NOW,
@@ -264,8 +264,8 @@ describe("transitionDeclineReason — which condition fired", () => {
   it("permits the write when no guard fires", () => {
     expect(
       transitionDeclineReason(
-        task("in_progress"),
-        "completed",
+        task("running"),
+        "done",
         { ...ADVISORY, claim: mine },
         BOARD,
         NOW,
@@ -394,7 +394,7 @@ describe.each([
       await collection.fail("t", "and then it threw", ADVISORY);
 
       const task = collection.get("t");
-      expect(task?.status).toBe("completed");
+      expect(task?.status).toBe("done");
       expect(task?.output).toBe("self-recorded output");
       expect(events).toHaveLength(0);
     });
@@ -423,7 +423,7 @@ describe.each([
 
       await collection.complete("t", "ok", ADVISORY);
 
-      expect(collection.get("t")?.status).toBe("completed");
+      expect(collection.get("t")?.status).toBe("done");
       expect(collection.get("t")?.output).toBe("ok");
       expect(events.at(-1)?.kind).toBe("completed");
     });
@@ -434,13 +434,13 @@ describe.each([
       // illegally on the no-retry-budget branch.
       await claimed({ id: "p" });
       await collection.reclaim(Number.MAX_SAFE_INTEGER); // lease expiry → pending
-      expect(collection.get("p")?.status).toBe("pending");
+      expect(collection.get("p")?.status).toBe("queued");
       await collection.fail("p", "stale worker", ADVISORY);
-      expect(collection.get("p")?.status).toBe("pending");
+      expect(collection.get("p")?.status).toBe("queued");
 
       await collection.createTask({ id: "b", goal: "b", held: true });
       await collection.fail("b", "stale worker", ADVISORY);
-      expect(collection.get("b")?.status).toBe("held");
+      expect(collection.get("b")?.status).toBe("waiting");
       expect(collection.get("b")?.error).toBeUndefined();
     });
 
@@ -475,7 +475,7 @@ describe.each([
       });
 
       const task = collection.get("t");
-      expect(task?.status).toBe("in_progress");
+      expect(task?.status).toBe("running");
       expect(task?.output).toBeUndefined();
       expect(events).toHaveLength(0);
 
@@ -484,7 +484,7 @@ describe.each([
         ...ADVISORY,
         claim: ticket(a),
       });
-      expect(collection.get("t")?.status).toBe("in_progress");
+      expect(collection.get("t")?.status).toBe("running");
       expect(events).toHaveLength(0);
     });
 
@@ -515,7 +515,7 @@ describe.each([
 
       expect(outcome).toMatchObject({ outcome: "declined", reason: "lost-claim" });
       const task = collection.get("t");
-      expect(task?.status).toBe("pending");
+      expect(task?.status).toBe("queued");
       expect(task?.feedback).toBeUndefined();
       expect(events).toHaveLength(0);
     });
@@ -526,7 +526,7 @@ describe.each([
 
       await collection.complete("t", "ok", { ...ADVISORY, claim: ticket(a) });
 
-      expect(collection.get("t")?.status).toBe("completed");
+      expect(collection.get("t")?.status).toBe("done");
       expect(events.at(-1)?.kind).toBe("completed");
     });
 
@@ -538,7 +538,7 @@ describe.each([
       // write.
       await claimed({ id: "t" });
       await collection.complete("t", "ok", { ...ADVISORY, claim: undefined });
-      expect(collection.get("t")?.status).toBe("completed");
+      expect(collection.get("t")?.status).toBe("done");
     });
 
     it("declines a write to a task the caller does not hold, leaving it untouched", async () => {
@@ -559,12 +559,12 @@ describe.each([
       expect(outcome).toEqual({
         outcome: "declined",
         reason: "not-my-task",
-        status: "in_progress",
+        status: "running",
       });
       // Asserting the payload, not just the status: a write that landed on the
       // wrong task still produces a plausible-looking `completed`, and only the
       // output says who wrote it.
-      expect(collection.get("b")?.status).toBe("in_progress");
+      expect(collection.get("b")?.status).toBe("running");
       expect(collection.get("b")?.output).toBeUndefined();
       expect(events).toHaveLength(0);
 
@@ -581,7 +581,7 @@ describe.each([
       expect(
         await collection.complete("a", "cross-board write", { ...ADVISORY, claim: foreign }),
       ).toMatchObject({ outcome: "declined", reason: "not-my-task" });
-      expect(collection.get("a")?.status).toBe("in_progress");
+      expect(collection.get("a")?.status).toBe("running");
     });
 
     // The ABA case — a stale ticket matching a task recreated under a recycled
@@ -614,7 +614,7 @@ describe.each([
         outcome: "declined",
         reason: "not-my-task",
       });
-      expect(collection.get("b")?.status).toBe("in_progress");
+      expect(collection.get("b")?.status).toBe("running");
       expect(collection.get("b")?.error).toBeUndefined();
     });
 
@@ -673,14 +673,14 @@ describe.each([
   // -------------------------------------------------------------------------
 
   /** Settle `t` into each terminal status, from a fresh task each time. */
-  async function settledInto(status: "completed" | "errored" | "cancelled") {
+  async function settledInto(status: "done" | "failed" | "cancelled") {
     if (status === "cancelled") {
       await collection.createTask({ id: "t", goal: "t" });
       await collection.cancel("t", "no longer needed");
       return;
     }
     await claimed({ id: "t" });
-    if (status === "completed") await collection.complete("t", "done");
+    if (status === "done") await collection.complete("t", "done");
     else await collection.fail("t", "blew up");
   }
 
@@ -698,7 +698,7 @@ describe.each([
       expect(outcome).toEqual({
         outcome: "declined",
         reason: "terminal",
-        status: "completed",
+        status: "done",
       });
       // Byte-identical, not just same-status: the decline must not touch
       // `updatedAt`, `error`, or `completedAt` either.
@@ -709,7 +709,7 @@ describe.each([
     it("reports terminal, not disallowed, when both conditions hold", async () => {
       // `completed → cancelled` is terminal AND disallowed. Precedence is fixed
       // so two callers cannot render two messages for one refusal.
-      await settledInto("completed");
+      await settledInto("done");
       const outcome = await collection.cancel("t", "too late");
       expect(outcome).toMatchObject({ outcome: "declined", reason: "terminal" });
     });
@@ -723,7 +723,7 @@ describe.each([
   });
 
   describe("setAssignee — the one guarded patch operation", () => {
-    it.each(["completed", "errored", "cancelled"] as const)(
+    it.each(["done", "failed", "cancelled"] as const)(
       "declines on a %s task and leaves the assignee unwritten",
       async (status) => {
         await settledInto(status);
@@ -777,7 +777,7 @@ describe.each([
    * are unambiguously terminal.
    */
   describe("the four sibling patch methods stay writable on a terminal task", () => {
-    it.each(["completed", "errored", "cancelled"] as const)(
+    it.each(["done", "failed", "cancelled"] as const)(
       "addLabel records on a %s task and writes the label",
       async (status) => {
         await settledInto(status);
@@ -802,7 +802,7 @@ describe.each([
     });
 
     it("setPriority records on a terminal task", async () => {
-      await settledInto("errored");
+      await settledInto("failed");
 
       const outcome = await collection.setPriority("t", 9);
 
@@ -811,7 +811,7 @@ describe.each([
     });
 
     it("patchMetadata records on a terminal task", async () => {
-      await settledInto("completed");
+      await settledInto("done");
 
       const outcome = await collection.patchMetadata("t", { audited: true });
 
@@ -865,20 +865,20 @@ describe.each([
       // coordinator its live task is finished.
       await claimed({ id: "p" });
       await collection.reclaim(Number.MAX_SAFE_INTEGER); // lease expiry → pending
-      expect(collection.get("p")?.status).toBe("pending");
+      expect(collection.get("p")?.status).toBe("queued");
 
       const outcome = await collection.fail("p", "stale worker", ADVISORY);
 
-      expect(outcome).toEqual({ outcome: "declined", reason: "disallowed", status: "pending" });
-      expect(collection.get("p")?.status).toBe("pending");
+      expect(outcome).toEqual({ outcome: "declined", reason: "disallowed", status: "queued" });
+      expect(collection.get("p")?.status).toBe("queued");
     });
 
-    it("declines a fail from held with reason disallowed", async () => {
+    it("declines a fail on a held task as open-question: its release hold closes first", async () => {
       await collection.createTask({ id: "b", goal: "b", held: true });
 
       const outcome = await collection.fail("b", "stale worker", ADVISORY);
 
-      expect(outcome).toEqual({ outcome: "declined", reason: "disallowed", status: "held" });
+      expect(outcome).toEqual({ outcome: "declined", reason: "open-question", status: "waiting" });
     });
 
     it("declines a stale write with reason lost-claim on a legal transition", async () => {
@@ -898,7 +898,7 @@ describe.each([
       expect(outcome).toEqual({
         outcome: "declined",
         reason: "lost-claim",
-        status: "in_progress",
+        status: "running",
       });
       expect(events).toHaveLength(0);
     });
@@ -908,7 +908,7 @@ describe.each([
       expect(await collection.fail("hard", "no budget", ADVISORY)).toEqual({
         outcome: "recorded",
       });
-      expect(collection.get("hard")?.status).toBe("errored");
+      expect(collection.get("hard")?.status).toBe("failed");
 
       // The retry branch reports too — it is a different `transitionTo` call, and
       // threading the verdict into only the hard-fail branch would pass every
@@ -917,7 +917,7 @@ describe.each([
       expect(await collection.fail("soft", "flaky", ADVISORY)).toEqual({
         outcome: "recorded",
       });
-      expect(collection.get("soft")?.status).toBe("pending");
+      expect(collection.get("soft")?.status).toBe("queued");
       expect(collection.get("soft")?.feedback).toBe("flaky");
     });
 
@@ -1002,11 +1002,11 @@ describe("retry budget — a declined stale failure records nothing (FIX-948)", 
       expect(outcome).toEqual({
         outcome: "declined",
         reason: "lost-claim",
-        status: "in_progress",
+        status: "running",
       });
       const after = collection.get("subject");
       // 1. status unchanged
-      expect(after?.status).toBe("in_progress");
+      expect(after?.status).toBe("running");
       expect(after?.status).toBe(before?.status);
       // 2. grant count unchanged  3. denial flag unset
       expect(after?.retryLedger).toEqual(before?.retryLedger);
@@ -1027,7 +1027,7 @@ describe("retry budget — a declined stale failure records nothing (FIX-948)", 
     await collection.claim("w3", { eligibility: (t) => t.id === "later" });
     await collection.fail("later", "genuine failure");
 
-    expect(collection.get("later")?.status).toBe("pending");
+    expect(collection.get("later")?.status).toBe("queued");
     expect(collection.get("later")?.retryLedger).toEqual({
       granted: 1,
       deniedByBudget: false,
@@ -1123,7 +1123,7 @@ describe.each([
         advisoryComplete(dropsTheGuards(inner), "t", "late output", guarded(ticket))
       ).resolves.toMatchObject({ outcome: "declined" });
 
-      expect(inner.get("t")?.status).toBe("pending");
+      expect(inner.get("t")?.status).toBe("queued");
       expect(inner.get("t")?.output).toBeUndefined();
       expect(events).toHaveLength(0);
     });
@@ -1152,7 +1152,7 @@ describe.each([
         advisoryComplete(dropsTheGuards(inner), "t", "stale output", guarded(ticket))
       ).resolves.toMatchObject({ outcome: "recorded" });
 
-      expect(inner.get("t")?.status).toBe("completed");
+      expect(inner.get("t")?.status).toBe("done");
       expect(inner.get("t")?.output).toBe("stale output");
     });
 
@@ -1168,7 +1168,7 @@ describe.each([
         advisoryComplete(inner, "t", "stale output", guarded(ticket))
       ).resolves.toMatchObject({ outcome: "declined", reason: "lost-claim" });
 
-      expect(inner.get("t")?.status).toBe("in_progress");
+      expect(inner.get("t")?.status).toBe("running");
     });
   });
 
@@ -1225,7 +1225,7 @@ describe.each([
 
       // And it really had committed — which is what makes the throw
       // post-commit rather than a decline the seam should have absorbed.
-      expect(inner.get("t")?.status).toBe("completed");
+      expect(inner.get("t")?.status).toBe("done");
       expect(inner.get("t")?.output).toBe("output");
     });
 
@@ -1262,7 +1262,7 @@ describe.each([
       await expect(
         advisoryComplete(inner, "t", "output", guarded(ticket))
       ).resolves.toEqual({ outcome: "recorded" });
-      expect(inner.get("t")?.status).toBe("completed");
+      expect(inner.get("t")?.status).toBe("done");
       expect(inner.get("t")?.output).toBe("output");
       expect(events.filter((e) => e.kind === "completed")).toHaveLength(1);
     });
@@ -1279,7 +1279,7 @@ describe.each([
       ).resolves.toEqual({ outcome: "recorded" });
 
       const task = inner.get("t");
-      expect(task?.status).toBe("pending");
+      expect(task?.status).toBe("queued");
       expect(task?.feedback).toBe("transient");
       expect(events.map((e) => e.kind)).toEqual(["retried"]);
     });
@@ -1399,7 +1399,7 @@ describe("the seam judges the call by what was true WHEN IT RAN (FIX-964)", () =
     await expect(
       advisoryComplete(slowOutage, "t", "output", { ifAllowed: true, claim })
     ).rejects.toThrow("store unreachable");
-    expect(collection.get("t")?.status).toBe("in_progress");
+    expect(collection.get("t")?.status).toBe("running");
   });
 
   it("does not let a store edit the snapshot out from under the attribution", async () => {
@@ -1425,7 +1425,7 @@ describe("the seam judges the call by what was true WHEN IT RAN (FIX-964)", () =
         await collection.complete(id, output, options);
         // The commit lands, the store updates the object it already handed out,
         // and only then does something after the write fail.
-        live.status = "completed";
+        live.status = "done";
         throw new Error("onChange rejected after the commit");
       },
     };
@@ -1433,7 +1433,7 @@ describe("the seam judges the call by what was true WHEN IT RAN (FIX-964)", () =
     await expect(
       advisoryComplete(mutatesItsOwnView, "t", "output", { ifAllowed: true, claim })
     ).rejects.toThrow("onChange rejected after the commit");
-    expect(collection.get("t")?.status).toBe("completed");
+    expect(collection.get("t")?.status).toBe("done");
   });
 });
 
@@ -1469,7 +1469,7 @@ describe("a displacement inside the snapshot→write window (FIX-964)", () => {
     await expect(
       advisoryFail(reclaimedMidWrite, "t", "worker blew up", { ifAllowed: true, claim })
     ).resolves.toMatchObject({ outcome: "declined" });
-    expect(collection.get("t")?.status).toBe("pending");
+    expect(collection.get("t")?.status).toBe("queued");
   });
 
   it("still propagates an outage on a task that never moved", async () => {
@@ -1540,7 +1540,7 @@ describe("resolving fail's route against pre-write budget state (FIX-964)", () =
 
     // And the write really did land on the retry route — which is what makes
     // the post-error budget read misleading in the first place.
-    expect(collection.get("t")?.status).toBe("pending");
+    expect(collection.get("t")?.status).toBe("queued");
   });
 });
 
@@ -1600,6 +1600,6 @@ describe("fail's route is a prediction, not a fact (FIX-964)", () => {
 
     // The write really did route terminal, which is what the stale prediction
     // missed.
-    expect(collection.get("mine")?.status).toBe("errored");
+    expect(collection.get("mine")?.status).toBe("failed");
   });
 });

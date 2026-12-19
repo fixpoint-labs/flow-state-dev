@@ -19,7 +19,7 @@ import { TasksPanel } from "../src/components/TasksPanel";
 const VIEW_POLL_MS = 3_000;
 import { toWorker } from "../src/lib/workers";
 
-type StoredTask = { id: string; goal: string; title?: string; status: string; assignee?: string; attempts: number };
+type StoredTask = { id: string; goal: string; title?: string; status: string; assignee?: string; attempts: number; holds?: unknown[] };
 let rows: StoredTask[] = [];
 let refusal: string | null = null;
 const calls: string[] = [];
@@ -111,18 +111,31 @@ describe("the tasks panel (S11)", () => {
 
   it("lists what the conversation's own read answers: each task's goal, status and delegate", async () => {
     rows = [
-      { id: "t1", goal: "Audit the licenses", status: "completed", assignee: "licenses", attempts: 1 },
-      { id: "t2", goal: "Write the release notes", status: "pending", attempts: 0 },
+      { id: "t1", goal: "Audit the licenses", status: "done", assignee: "licenses", attempts: 1 },
+      { id: "t2", goal: "Write the release notes", status: "queued", attempts: 0 },
     ];
     render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
     await settle();
     expect(calls).toEqual(MOUNT);
     expect(shown()).toEqual([
-      { id: "t1", status: "completed", text: expect.stringContaining("Audit the licenses") },
-      { id: "t2", status: "pending", text: expect.stringContaining("Write the release notes") },
+      { id: "t1", status: "done", text: expect.stringContaining("Audit the licenses") },
+      { id: "t2", status: "queued", text: expect.stringContaining("Write the release notes") },
     ]);
     expect(shown()[0]!.text).toContain("licenses");
     expect(shown()[1]!.text).toContain("unassigned");
+  });
+
+  // A task held for its filer's release hasn't started: its square is QUEUED's, as on the Tasks board.
+  it("draws a task held for release as queued, and one waiting on anything else as running", async () => {
+    const hold = (asks: string) => ({ id: `board:${asks}`, actor: "system", openedAt: 1, source: { kind: "board" }, ask: { kind: asks, prompt: asks } });
+    rows = [
+      { id: "held", goal: "Wait for the go-ahead", status: "waiting", attempts: 0, holds: [hold("release")] },
+      { id: "parked", goal: "Wait on its pieces", status: "waiting", attempts: 1, holds: [hold("children")] },
+    ];
+    render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
+    await settle();
+    const squares = screen.queryAllByTestId("shift-coordinator-task").map((li) => li.querySelector("[data-state-square]")?.getAttribute("data-state-square"));
+    expect(squares).toEqual(["queued", "run"]);
   });
 
   it("says so when the conversation has filed nothing", async () => {
@@ -132,7 +145,7 @@ describe("the tasks panel (S11)", () => {
   });
 
   it("reads once more after it listens on the answer's topics, and not again on a rerender", async () => {
-    rows = [{ id: "t1", goal: "Audit the licenses", status: "completed", assignee: "licenses", attempts: 1 }];
+    rows = [{ id: "t1", goal: "Audit the licenses", status: "done", assignee: "licenses", attempts: 1 }];
     const view = render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
     await settle();
     view.rerender(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
@@ -141,7 +154,7 @@ describe("the tasks panel (S11)", () => {
   });
 
   it("never shows one conversation's tasks under another, but keeps its own list while reading it again", async () => {
-    rows = [{ id: "t1", goal: "Audit the licenses", status: "in_progress", assignee: "licenses", attempts: 1 }];
+    rows = [{ id: "t1", goal: "Audit the licenses", status: "running", assignee: "licenses", attempts: 1 }];
     const view = render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
     await settle();
     // Same conversation, drawn again: its list stays up.
@@ -149,7 +162,7 @@ describe("the tasks panel (S11)", () => {
     expect(shown().map((task) => task.id)).toEqual(["t1"]);
     await settle();
     // Another conversation: the first one's tasks are gone before its read answers.
-    rows = [{ id: "t2", goal: "Write the release notes", status: "pending", attempts: 0 }];
+    rows = [{ id: "t2", goal: "Write the release notes", status: "queued", attempts: 0 }];
     view.rerender(<TasksPanel worker={shiftCoordinator} sessionId="s2" />);
     expect(shown()).toEqual([]);
     expect(screen.getByTestId("shift-coordinator-tasks-reading")).toBeTruthy();
@@ -166,12 +179,12 @@ describe("the tasks panel (S11)", () => {
 
   describe("at the Shift Coordinator, whose conversation never ends (activeOnly)", () => {
     const mixed: StoredTask[] = [
-      { id: "t1", goal: "Audit the licenses", status: "completed", assignee: "licenses", attempts: 1 },
-      { id: "t2", goal: "Write the release notes", status: "in_progress", assignee: "notes", attempts: 1 },
-      { id: "t3", goal: "Rotate the keys", status: "errored", assignee: "keys", attempts: 2 },
+      { id: "t1", goal: "Audit the licenses", status: "done", assignee: "licenses", attempts: 1 },
+      { id: "t2", goal: "Write the release notes", status: "running", assignee: "notes", attempts: 1 },
+      { id: "t3", goal: "Rotate the keys", status: "failed", assignee: "keys", attempts: 2 },
       { id: "t4", goal: "Drop the old flag", status: "cancelled", attempts: 0 },
-      { id: "t5", goal: "Draft the launch post", status: "pending", attempts: 0 },
-      { id: "t6", goal: "Check the docs links", status: "completed", assignee: "docs", attempts: 1 },
+      { id: "t5", goal: "Draft the launch post", status: "queued", attempts: 0 },
+      { id: "t6", goal: "Check the docs links", status: "done", assignee: "docs", attempts: 1 },
     ];
     const group = (name: string) => screen.getAllByTestId("shift-coordinator-task-group").find((el) => el.getAttribute("data-group") === name);
 
@@ -181,15 +194,15 @@ describe("the tasks panel (S11)", () => {
       await settle();
       expect(shown().map((task) => task.id)).toEqual(["t2", "t5"]);
       expect(group("done")!.textContent).toContain("3 done");
-      expect(group("errored")!.textContent).toContain("1 errored");
-      act(() => group("errored")!.querySelector("button")!.click());
+      expect(group("failed")!.textContent).toContain("1 failed");
+      act(() => group("failed")!.querySelector("button")!.click());
       expect(shown().map((task) => task.id)).toEqual(["t2", "t5", "t3"]);
       act(() => group("done")!.querySelector("button")!.click());
       expect(shown().map((task) => task.id)).toEqual(["t2", "t5", "t1", "t4", "t6", "t3"]);
     });
 
     it("says no task is active when every task has ended, and draws no empty group", async () => {
-      rows = [{ id: "t1", goal: "Audit the licenses", status: "completed", assignee: "licenses", attempts: 1 }];
+      rows = [{ id: "t1", goal: "Audit the licenses", status: "done", assignee: "licenses", attempts: 1 }];
       render(<TasksPanel worker={shiftCoordinator} sessionId="s1" activeOnly />);
       await settle();
       expect(screen.getByTestId("shift-coordinator-tasks-none-active")).toBeTruthy();
@@ -214,36 +227,36 @@ describe("the tasks panel (S11)", () => {
     });
 
     it("reads again on a board notice, and leaves reloading the Lab to the snapshot's own subscription when a task moved", async () => {
-      rows = [{ id: "t1", goal: "Audit the licenses", status: "in_progress", assignee: "licenses", attempts: 1 }];
+      rows = [{ id: "t1", goal: "Audit the licenses", status: "running", assignee: "licenses", attempts: 1 }];
       render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
       await settle();
       expect(calls).toEqual(MOUNT);
-      rows = [{ id: "t1", goal: "Audit the licenses", status: "completed", assignee: "licenses", attempts: 1 }];
+      rows = [{ id: "t1", goal: "Audit the licenses", status: "done", assignee: "licenses", attempts: 1 }];
       await hear({ topic: { scope: "session", id: "s1", resource: "tasks" }, kind: "board" });
       expect(calls).toHaveLength(MOUNT.length + 1);
-      expect(shown()).toEqual([{ id: "t1", status: "completed", text: expect.stringContaining("Audit the licenses") }]);
+      expect(shown()).toEqual([{ id: "t1", status: "done", text: expect.stringContaining("Audit the licenses") }]);
       // The snapshot hears the same move itself (FIX-2409): a second read here would be a second way.
       expect(refreshes).toHaveLength(0);
     });
 
     it("reads on the view's own timer where push can miss a change, and still hears every notice", async () => {
-      rows = [{ id: "t1", goal: "Audit the licenses", status: "completed", assignee: "licenses", attempts: 1 }];
+      rows = [{ id: "t1", goal: "Audit the licenses", status: "done", assignee: "licenses", attempts: 1 }];
       render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
       await settle();
       expect(open().options.pollIntervalMs).toBe(VIEW_POLL_MS);
       expect(calls).toEqual(MOUNT);
-      rows = [...rows, { id: "t2", goal: "Write the release notes", status: "pending", attempts: 0 }];
+      rows = [...rows, { id: "t2", goal: "Write the release notes", status: "queued", attempts: 0 }];
       await hear({ topic: { scope: "session", id: "s1", resource: "tasks" }, kind: "board" });
       expect(shown().map((task) => task.id)).toEqual(["t1", "t2"]);
     });
 
     it("reloads nothing when it unmounts with a read still in flight", async () => {
-      rows = [{ id: "t1", goal: "Audit the licenses", status: "in_progress", assignee: "licenses", attempts: 1 }];
+      rows = [{ id: "t1", goal: "Audit the licenses", status: "running", assignee: "licenses", attempts: 1 }];
       const view = render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
       await settle();
       // A notice's read is in flight, and would show the task moved.
       holdReads = true;
-      rows = [{ id: "t1", goal: "Audit the licenses", status: "completed", assignee: "licenses", attempts: 1 }];
+      rows = [{ id: "t1", goal: "Audit the licenses", status: "done", assignee: "licenses", attempts: 1 }];
       await hear({ topic: { scope: "session", id: "s1", resource: "tasks" }, kind: "board" });
       expect(held.length).toBeGreaterThan(0);
       view.unmount();
@@ -258,7 +271,7 @@ describe("the tasks panel (S11)", () => {
 
 describe("opening a task from the panel", () => {
   it("each task opens its own session on the conversation's board", async () => {
-    rows = [{ id: "t1", goal: "Audit the licenses", status: "in_progress", assignee: "licenses", attempts: 1 }];
+    rows = [{ id: "t1", goal: "Audit the licenses", status: "running", assignee: "licenses", attempts: 1 }];
     window.history.pushState(null, "", "/");
     render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
     await settle();
@@ -268,7 +281,7 @@ describe("opening a task from the panel", () => {
   });
 
   it("opens a failed task from its errored group, so a failure is one click from its session", async () => {
-    rows = [{ id: "t3", goal: "Rotate the keys", status: "errored", assignee: "keys", attempts: 2 }];
+    rows = [{ id: "t3", goal: "Rotate the keys", status: "failed", assignee: "keys", attempts: 2 }];
     window.history.pushState(null, "", "/");
     render(<TasksPanel worker={shiftCoordinator} sessionId="s1" activeOnly />);
     await settle();
@@ -281,8 +294,8 @@ describe("opening a task from the panel", () => {
 describe("a task's label in the panel", () => {
   it("is its title when it has one, and its goal when it has none", async () => {
     rows = [
-      { id: "t1", goal: "Take a quick look at the flow state code in the repository and report back", title: "Look at flow state", status: "in_progress", attempts: 1 },
-      { id: "t2", goal: "Write the release notes", status: "pending", attempts: 0 },
+      { id: "t1", goal: "Take a quick look at the flow state code in the repository and report back", title: "Look at flow state", status: "running", attempts: 1 },
+      { id: "t2", goal: "Write the release notes", status: "queued", attempts: 0 },
     ];
     render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
     await settle();

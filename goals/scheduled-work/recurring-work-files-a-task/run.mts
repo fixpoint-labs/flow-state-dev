@@ -178,7 +178,7 @@ await runGoal(async (failures, tell) => {
   const first = a1Tasks[0];
   if (first !== undefined) {
     if (first.goal !== weekly.goal || first.assignee !== fixture.assignee) failures.push(`a:the-schedule's-task — wanted "${weekly.goal}" for ${fixture.assignee}, got ${JSON.stringify(first)}`);
-    if (first.status !== "completed") failures.push(`a:it-runs — the task ended ${first.status}`);
+    if (first.status !== "done") failures.push(`a:it-runs — the task ended ${first.status}`);
     const endings = tell.over("a · launch's ending requests", of(a1.results, "endings")[0]?.out as Array<{ taskId: string; ending: string }>);
     const heard = endings.filter((e) => e.taskId === first.id);
     if (heard.length !== 1) failures.push(`a:ending-heard-once — launch's conversation ran ${heard.length} ending requests for ${first.id}: ${JSON.stringify(endings)}`);

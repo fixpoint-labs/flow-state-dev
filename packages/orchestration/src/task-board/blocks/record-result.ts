@@ -172,7 +172,7 @@ async function writeRethrowingIfNothingSaved(params: {
 
 /**
  * Hand the row back when the board cannot tell whether its write landed, so it is not left
- * `in_progress` under a lease nobody renews. One fenced write covers both cases: if the original
+ * `running` under a lease nobody renews. One fenced write covers both cases: if the original
  * write committed, the fence declines this one; otherwise it settles or re-queues the row (never
  * re-queued under `noRetry`). Best-effort: a failed recovery must not displace the report.
  */

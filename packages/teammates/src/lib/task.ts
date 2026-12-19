@@ -15,7 +15,7 @@ import { harnessName } from "./harness";
 
 /** A task's status in the screen's words: `cancelled` is its own ending, since a task someone withdrew did not fail. */
 export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "done" | "failed" | "cancelled" {
-  return task.status === "completed" ? "done" : task.status === "errored" ? "failed" : task.status === "cancelled" ? "cancelled" : "running";
+  return task.status === "done" || task.status === "failed" || task.status === "cancelled" ? task.status : "running";
 }
 
 /**
@@ -24,7 +24,7 @@ export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "
  * The panel, the card and the popup all read *PR open* from this one fact.
  */
 export const waitsOnPullRequest = (task: Pick<CodingBoardTask, "status" | "pullRequests">): boolean =>
-  task.status === "in_progress" && task.pullRequests.length > 0;
+  task.status === "waiting" && task.pullRequests.length > 0;
 
 /**
  * Open, but doing nothing until its pull request merges or closes. Waiting on
@@ -94,7 +94,7 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
     return prompt === "" ? what : `${what}: ${prompt}`;
   }
   if (waitsOnPullRequest(task)) return `Waiting on ${pullRequestNames(task.pullRequests)}`;
-  if (task.status === "pending") return "Queued";
+  if (task.status === "queued") return "Queued";
   const note = plainLine(task.statusNote ?? "");
   return note === "" ? "Starting…" : note;
 }
@@ -116,7 +116,7 @@ export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt"
 export const runsNow = (task: Pick<CodingBoardTask, "status" | "leaseUntil">, now: number): boolean =>
   taskStatus(task) === "running" &&
   task.leaseUntil != null &&
-  !leaseLapsed({ status: "in_progress", leaseUntil: task.leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
+  !leaseLapsed({ status: "running", leaseUntil: task.leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
 
 /**
  * How long a still-active task may run before its card calls it
@@ -144,14 +144,14 @@ export function isLongRunning(task: Pick<CodingBoardTask, "status" | "asks" | "p
 }
 
 /**
- * A coding board row as the registry's `TaskTime` reads it: the view's
- * `state` and the row's times, and this attempt's run start and lease
+ * A coding board row as the registry's `TaskTime` reads it: its stored
+ * status and the row's times, and this attempt's run start and lease
  * deadline. The registry item takes orchestration's `TaskView` shape, which
  * the row doesn't carry whole.
  */
-export function timeSignalOf(task: Pick<CodingBoardTask, "state" | "updatedAt" | "completedAt" | "run" | "leaseUntil">): { view: TaskSignalView; run: TaskSignalRun } {
+export function timeSignalOf(task: Pick<CodingBoardTask, "status" | "updatedAt" | "completedAt" | "run" | "leaseUntil">): { view: TaskSignalView; run: TaskSignalRun } {
   return {
-    view: { state: task.state, times: { updatedAt: task.updatedAt ?? null, completedAt: task.completedAt ?? null } },
+    view: { status: task.status, times: { updatedAt: task.updatedAt ?? null, completedAt: task.completedAt ?? null } },
     run: { startedAt: task.run?.startedAt ?? null, leaseUntil: task.leaseUntil ?? null },
   };
 }

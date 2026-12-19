@@ -1,5 +1,5 @@
 /**
- * Sidebar tab item (`teammates.slots.tabItems` → `decisions/proposed`).
+ * Sidebar section item (`teammates.slots.sectionItems` → `decisions/proposed`).
  * Opens the `decision-log/proposed` triage sheet with a highlighted count
  * whenever proposals await sign-off.
  */
