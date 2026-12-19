@@ -292,7 +292,7 @@ await goal("teammates-lab › Plugin Manager changes Teammates", { model: "the l
   .control("shared-memory", {
     patches: [
       { module: "packages/teammates/server/built-in-team.ts", from: "const roster = assembleRoster\\(fills\\);", to: 'if (fills.workers["teammates.plugin-manager"] !== undefined) fills.workers["teammates.plugin-manager"] = { ...fills.workers["teammates.plugin-manager"], declared: { ...fills.workers["teammates.plugin-manager"].declared, flow: "agent" } }; const roster = assembleRoster(fills);' },
-      { module: "packages/teammates/server/built-in-team.ts", from: "const builder = pluginsMixin\\(\\{ folder: options\\.folder, holders: holders\\(PLUGINS_MIXIN\\) \\}\\);", to: "const builder = pluginsMixin({ folder: options.folder, holders: holders(PLUGINS_MIXIN) }); globalThis.__goalBuilderMixin = builder;" },
+      { module: "packages/teammates/server/built-in-team.ts", from: "const builder = pluginsMixin\\(\\{ folder: options\\.folder, holders: holders\\(PLUGINS_MIXIN\\), slots: \\(\\) => slots \\?\\? \\[\\] \\}\\);", to: "const builder = pluginsMixin({ folder: options.folder, holders: holders(PLUGINS_MIXIN), slots: () => slots ?? [] }); globalThis.__goalBuilderMixin = builder;" },
       { module: "packages/teammates/host.mts", from: "reviewers\\.mixin\\],\\n        maxSteps: 100,", to: "reviewers.mixin, globalThis.__goalBuilderMixin].filter(Boolean),\n        maxSteps: 100," },
     ],
     mustFail: ["c:confined"],

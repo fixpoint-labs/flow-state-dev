@@ -169,6 +169,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const fill = { ...team.fill, [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] };
   // Every UI slot's fills (the sidebar's tabs, items and sheets), built now and listed to the page by a view: a plugin's draws after a restart, with no page build.
   const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
+  team.listSlots(kits, fill, options.kits ?? []); // what Plugin Manager's slot tools list
   const state = createFlowState({
     kits: [...kits, ui.kit],
     folders,

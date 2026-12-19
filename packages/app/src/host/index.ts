@@ -18,6 +18,7 @@ export { readKeys, writeKey, writeKeys, launchEnv, FOLDER_ENV_REFUSED, type Read
 export { resolveTrust, grantTrust, enablePlugin, disablePlugin, readEnables, type PluginEnable, type TrustedKit } from "../trust";
 export type { SettingsScope, SettingsPrincipal, FolderTrust, Where, ReadFrom } from "../where";
 export { buildUiFills, serveUiFills, type UiFills, type BuildUiFillsOptions } from "./ui-fills";
+export { listSlots, type ListedSlot } from "./slots";
 // The admin flows (mechanism row app-admin): an app's settings and keys, for its operator only; restart and
 // the plugin changes behind the start secret too (FIX-3227).
 export { appAdmin, type AppAdmin, type AppAdminOptions } from "../admin/flow";

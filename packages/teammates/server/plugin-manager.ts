@@ -20,7 +20,7 @@
  * session state, never the input), and only on a trusted folder: on an untrusted one, or a server
  * running from no folder, every tool refuses and says why.
  */
-import { checkDraft } from "@flow-state-dev/app/host";
+import { checkDraft, type ListedSlot } from "@flow-state-dev/app/host";
 import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -64,6 +64,13 @@ export interface PluginsOptions {
   readonly folder: PluginsFolder | undefined;
   /** The workers whose own file picks the mixin: the only ones that may call its tools. */
   readonly holders: readonly string[];
+  /** Every slot this server's kits declare, Teammates' and its plugins'; read when a tool asks, once the server is built. */
+  readonly slots: () => readonly PluginSlot[];
+}
+
+/** One slot a plugin can fill, as the slot tools list it: `listSlots`' entry, and whether a plugin's kit declares it. */
+export interface PluginSlot extends ListedSlot {
+  readonly plugin: boolean;
 }
 
 /** A draft card's data, as `offerPluginDraft` emits it: the draft's name (its folder under `data/.plugin-drafts/`) and its scope. */
@@ -78,12 +85,17 @@ const MAX_LISTED = 200;
 const scopeSchema = z.enum(["user", "folder"]).describe('Where the plugin lands: "folder" (this folder, the default) or "user" (yours, in every folder).');
 const draftSchema = z.string().min(1).max(64).describe("The draft's name, which is the plugin's: lowercase letters, digits and single hyphens.");
 const pathSchema = z.string().min(1).max(500).describe("The file's path in the plugin, with / between names, such as kit/index.ts.");
+const slotSchema = z.string().min(1).max(200).describe("A slot's key, as listPluginSlots names it: <kit>.<slot>, such as teammates-sidebar.sections.");
 const pluginSchema = z.string().min(1).max(64).describe("An installed plugin's name.");
 
 /** One group of what a draft's code reaches, as the card lists it: `file:line what`, and how many more past the cap. */
 const reachGroup = z.object({ list: z.array(z.string()), more: z.number() });
 
 const capped = <T>(list: readonly T[]) => ({ list: list.slice(0, MAX_LISTED), more: Math.max(0, list.length - MAX_LISTED) });
+
+/** What fills a slot, with a keyed slot's keys capped like any listing. */
+const compactFilled = (filled: ListedSlot["filled"]) =>
+  "keys" in filled ? { keys: filled.keys.slice(0, MAX_LISTED) } : "entries" in filled ? { entries: filled.entries } : { points: { ...filled.points } };
 
 /** The drafts tools over `options.folder`, as the mixin `plugins`, for the workers in `options.holders`. */
 export function pluginsMixin(options: PluginsOptions) {
@@ -184,6 +196,32 @@ export function pluginsMixin(options: PluginsOptions) {
     z.object({ path: z.string(), content: z.string() }),
     ({ plugin, scope, path }, folder) => readInstalledFile(folder.scopes, scope, plugin, path),
   );
+  const filledSchema = z.union([z.object({ keys: z.array(z.string()) }), z.object({ entries: z.number() }), z.object({ points: z.record(z.number()) })]);
+  const listSlotsTool = tool(
+    "listPluginSlots",
+    "Every slot a plugin can fill here, read off the running server: Teammates' own and those other plugins declare. Each names its key (<kit>.<slot>, what a kit's `contributes` fills), the kit that declares it and whether that is a plugin, whether it is keyed, a list or hooks, whether the page draws its fills (ui), whether it must be filled, the file pattern that also fills it, a hooks slot's points, and what fills it now. readPluginSlot gives one slot's fill shape. Plan against these, never a guessed slot.",
+    z.object({}),
+    z.object({
+      slots: z.array(z.object({ slot: z.string(), kit: z.string(), plugin: z.boolean(), kind: z.string(), ui: z.boolean(), required: z.boolean(), files: z.string().nullable(), points: z.array(z.string()).nullable(), filled: filledSchema })),
+      more: z.number(),
+    }),
+    async () => {
+      const { list, more } = capped(options.slots());
+      return { slots: list.map(({ schema: _schema, ...rest }) => ({ ...rest, points: rest.points === null ? null : [...rest.points], filled: compactFilled(rest.filled) })), more };
+    },
+  );
+  const readSlotTool = tool(
+    "readPluginSlot",
+    "One slot, as listPluginSlots lists it, with the shape one fill takes as JSON Schema (null for a hooks slot, whose fill is a block on one of its points).",
+    z.object({ slot: slotSchema }),
+    z.object({ slot: z.string(), kit: z.string(), plugin: z.boolean(), kind: z.string(), ui: z.boolean(), required: z.boolean(), files: z.string().nullable(), points: z.array(z.string()).nullable(), filled: filledSchema, schema: z.string().nullable() }),
+    async ({ slot }) => {
+      const found = options.slots().find((each) => each.slot === slot);
+      if (found === undefined) throw new Error(`There is no slot ${slot} here: listPluginSlots says which there are.`);
+      // The schema as JSON text: a tool's output schema can't hold an open-ended object under strict mode.
+      return { ...found, points: found.points === null ? null : [...found.points], filled: compactFilled(found.filled), schema: found.schema === null ? null : JSON.stringify(found.schema) };
+    },
+  );
   const offerDraftTool = tool(
     "offerPluginDraft",
     "Put the draft's card in this conversation once its files are written. The operator presses Show the change on it to see the diff and what the code can reach, then Apply. It stages, shows and applies nothing itself.",
@@ -214,7 +252,7 @@ export function pluginsMixin(options: PluginsOptions) {
   );
 
   const source = frameworkSourceTools();
-  const reading = [listDraftsTool, readDraftTool, listInstalledTool, listInstalledFilesTool, readInstalledTool, source.glob, source.read, source.grep];
+  const reading = [listDraftsTool, readDraftTool, listInstalledTool, listInstalledFilesTool, readInstalledTool, listSlotsTool, readSlotTool, source.glob, source.read, source.grep];
   return defineMixin({
     name: PLUGINS_MIXIN,
     presets: {
