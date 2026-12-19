@@ -21,7 +21,7 @@ import type { TaskCollectionRef, TaskWorker } from "../../src/tasks";
 import { createStateBackedTaskCollection } from "../../src/tasks/collection/state-backed";
 import { taskBoard, taskWorkerInputSchema } from "../../src/task-board";
 import { createReportProgress } from "../../src/skills/task-tools-mixin";
-import { PROGRESS_NOTE_MS } from "../../src/skills/progress-note";
+import { PROGRESS_NOTE_MS, STATUS_NOTE_LIMIT } from "../../src/skills/progress-note";
 import { createFakeSequencerState } from "../helpers";
 
 type Kind = "added" | "updated" | "done";
@@ -127,6 +127,23 @@ describe("a task turn's activity on its row", () => {
       return "done";
     });
     expect(seen).toEqual(["Drafting the summary"]);
+  });
+
+  it("never stores a reportProgress note the tool would refuse as too long", async () => {
+    const collection = boardCollection("notes-overlong");
+    const seen: unknown[] = [];
+    await drainWith(collection, async (progress, request) => {
+      await progress.notesActivity(request.turn);
+      await flush();
+      request.call("readFile", { path: "README.md" });
+      // A model steered into a note past the limit: the tool throws, so the turn must not write it either.
+      request.call("reportProgress", { statusNote: "x".repeat(STATUS_NOTE_LIMIT + 1) });
+      await vi.advanceTimersByTimeAsync(PROGRESS_NOTE_MS);
+      seen.push(collection.get("mine")?.statusNote);
+      await request.end();
+      return "done";
+    });
+    expect(seen).toEqual(["Reading README.md"]);
   });
 
   it("hears a request once, and stops at the request's end", async () => {

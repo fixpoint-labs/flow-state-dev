@@ -684,11 +684,11 @@ export function createReportProgress(options: ReportProgressOptions) {
   };
 }
 
-/** The `statusNote` a `reportProgress` call's arguments carry, or `null` while they name none (or are still being written). */
+/** The `statusNote` a `reportProgress` call's arguments carry, or `null` while they name none, are still being written, or carry one the tool would refuse (over `STATUS_NOTE_LIMIT`). */
 function modelNoteOf(args: string): string | null {
   try {
     const note = (JSON.parse(args) as { statusNote?: unknown } | null)?.statusNote;
-    return typeof note === "string" && note.trim() !== "" ? note : null;
+    return typeof note === "string" && note.trim() !== "" && note.length <= STATUS_NOTE_LIMIT ? note : null;
   } catch {
     return null;
   }
