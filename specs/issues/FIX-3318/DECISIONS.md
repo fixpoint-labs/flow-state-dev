@@ -17,7 +17,7 @@ flowchart TD
   D2 -.->|"rejected"| X2["a record holding the messages · a second copy that grows"]
   I --> D3["D3 · a session with both boards · no tool names either"]
   D3 -.->|"rejected"| X3["ctx.fns.messageBoard beside the task board · a write that takes a sender"]
-  I --> D4["D4 · { session } plus an app's session resolver · Teammates' main:<id>"]
+  I --> D4["D4 · { session } plus an app's session resolver · Teammates' main:id"]
   D4 -.->|"rejected"| X4["userVisible and a picker · bloat; { main } · not foundational"]
 ```
 
