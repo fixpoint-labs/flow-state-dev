@@ -63,7 +63,7 @@ import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, messageLogOf, workerMessage
 import { boardSessionAddress, messageBoardOfState, postToBoard } from "./message-board";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose } from "./queue";
-import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
+import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type MessageSessionPicker, type ReceivedMark } from "./received-mark";
 import { payPlace } from "./send-message";
 import { wakeHeldWait } from "./wait-for-reply";
 
@@ -89,7 +89,7 @@ export const messageReceivedSchema = z.object({
 /** {@link messageReceivedSchema}'s type. */
 export type MessageReceived = z.infer<typeof messageReceivedSchema>;
 
-export type { MessageHearing } from "./received-mark";
+export type { MessageHearing, MessageSessionPicker } from "./received-mark";
 
 /**
  * Why `name`'s flow can't hear a message, or `undefined` when it can: its
@@ -217,12 +217,15 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
  * @param options.turn The flow's turn for a message ({@link MessageReceived}
  *   in). Absent, the message lands as its items and nothing runs.
  * @param options.hears Where the worker hears messages; see {@link MessageHearing}.
+ * @param options.messageSession Which of the worker's sessions a tell by name
+ *   lands in; see {@link MessageSessionPicker}. Absent, the default.
  */
 export function messageReceivedEntry(options: {
   readonly turn?: BlockDefinition<any, any>;
   readonly installation: WorkerInstallation;
   readonly flowKind: string;
   readonly hears?: MessageHearing;
+  readonly messageSession?: MessageSessionPicker;
   /**
    * Whether this landed message runs no turn: it lands as its items only, as
    * on a flow with no turn. Read after the take, from the message the server wrote.
@@ -377,7 +380,8 @@ export function messageReceivedEntry(options: {
   const entry = { inputSchema: messageReceivedInputSchema, block, concurrency: AFTER_REPLY_CONCURRENCY };
   const mark: ReceivedMark = {
     ...(options.hears === undefined ? {} : { hears: options.hears }),
-    runsTurn: options.turn !== undefined
+    runsTurn: options.turn !== undefined,
+    ...(options.messageSession === undefined ? {} : { messageSession: options.messageSession })
   };
   (entry as Record<symbol, unknown>)[RECEIVED_MARK] = mark;
   return entry;
