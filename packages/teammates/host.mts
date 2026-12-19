@@ -4,6 +4,7 @@ import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { KitInstance } from "@flow-state-dev/core";
 import { buildUiFills, serveUiFills } from "@flow-state-dev/app/host";
+import { itemRenderers } from "@flow-state-dev/app/kit";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
@@ -161,6 +162,7 @@ export async function openTeammates(options: TeammatesOptions) {
     }),
     teammates(),
     options.sidebar ?? teammatesSidebar(),
+    itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)
     ...(options.kits ?? []),
   ];
   // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.

@@ -1,6 +1,6 @@
 ---
 name: plugin-kit
-description: Write a plugin's kit/index.ts, one defineKit filling Teammates' slots with a tool, a hook, a sidebar, a sidebar section or a panel tab, importing only what the host resolves.
+description: Write a plugin's kit/index.ts, one defineKit filling Teammates' slots with a tool, a hook, a sidebar, a sidebar section, a panel tab or a card in the conversation, importing only what the host resolves.
 ---
 
 # kit/index.ts
@@ -55,11 +55,14 @@ What a plugin can fill, by the key it writes in `contributes`:
 | `teammates.sectionItems` | An item inside a section, keyed `<section>/<item>`: `{ opens?, entry }`, `opens` the sheet it opens |
 | `teammates.sheets` | A sheet an item or a panel tab opens, keyed `<plugin>/<sheet>`: `{ title, entry }`. Opened on one thing, its component gets it as `{ item }` |
 | `teammates.panelTabs` | A tab of every teammate's right panel, after Tasks, Pull requests and Routines: `{ "<key>": { title, order?, worker?, entry } }`, `worker` a worker's id to show it on that teammate's panel only. Its component gets `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: draw each thing it lists as `<SheetItem sheet item label>`, the card a task gets, which opens that thing's sheet beside the panel |
+| `item-renderers.renderers` | A card in the conversation, keyed `data:<plugin>:<card>`: `{ entry }`. A tool writes the card's data with `ctx.emit.data("<plugin>:<card>", value)`; the component draws it where the turn wrote it. Needs `{ kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } }` in `requires` |
 | `workforce.uses` | Mixins every teammate may pick: tools and context |
 | `workforce.hooks.requestStarted` · `workforce.hooks.requestFinished` · `workforce.hooks.taskSettled` | Blocks run on each turn's start, its finish, or a task's end |
 
 Pick `sections` for a list that sits beside the team, `sidebars` for a view that needs the whole
-sidebar, `panelTabs` for something to see beside a conversation. An `entry` is found from the kit's own file:
+sidebar, `panelTabs` for something to see beside a conversation, `item-renderers.renderers` for a card
+in the conversation itself. A card can only be added for the plugin's own data type: Teammates
+keeps its own lines. An `entry` is found from the kit's own file:
 `join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "<file>.tsx")`. Declare the slot keys
 inline, as above, so the kit imports nothing but the host libraries.
 
