@@ -31,8 +31,12 @@ import { messageHearingOf } from "./received-mark";
 import { messageBoardOfState } from "./message-board";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
-/** A message's target: a worker by its id, a task by its id, or one of the user's conversations by its session id. */
-export type MessageTarget = string | { readonly task: string } | { readonly session: string };
+/**
+ * A message's target: a worker by its id (on the pair's message board), a
+ * worker's main session by its id (its conversation with the user), a task by
+ * its id, or one of the user's conversations by its session id.
+ */
+export type MessageTarget = string | { readonly main: string } | { readonly task: string } | { readonly session: string };
 
 /** A target the check let through: the session it lands in, and the worker that runs it. */
 export interface CheckedTarget {
