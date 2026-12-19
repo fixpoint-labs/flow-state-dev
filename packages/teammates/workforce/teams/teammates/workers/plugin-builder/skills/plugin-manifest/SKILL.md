@@ -22,20 +22,7 @@ A plugin is a folder. Teammates reads it the way it reads its own `.flow-state/`
 which joins the team as `teammates.<id>`; its knowhow is a skill folder beside it. Reach for
 `kit/index.ts` only for what a file can't say: a tool that computes, a hook, a screen.
 
-**A `WORKER.md`** has frontmatter with a `description` (one line) and a `name`, and optionally an
-`icon` and a `color`; its body is its instructions, written to it as "you". A `tools:` line is a
-list of exactly the tools it may call, by name, in brackets even for one; a single name without
-them fails the start after Apply:
-
-```markdown
----
-name: Time Teller
-description: Says the time when asked.
-tools: [sayTime]
----
-
-You say the time. Call sayTime and answer with what it returns.
-```
+How to write a `WORKER.md` and its skills is `plugin-workers`.
 
 ## plugin.json
 

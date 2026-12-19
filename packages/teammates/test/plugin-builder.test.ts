@@ -32,6 +32,7 @@ import { type PluginBuilderFolder } from "../server/plugin-builder.ts";
 import { PLUGIN_BUILDER_WORKER } from "../src/lib/plugin-draft.ts";
 import { deleteDraftFile, installedPlugins, readDraftFile, readInstalledFile, startDraft, writeDraftFile, type PluginScope } from "../server/plugin-drafts.ts";
 import { PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
+import { BOT_FACES, TEAMMATE_COLORS } from "../src/lib/looks.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -338,9 +339,74 @@ describe("a builder turn", () => {
 describe("its files and its setting", () => {
   const WORKER_DIR = fileURLToPath(new URL("../workforce/teams/teammates/workers/plugin-builder", import.meta.url));
 
-  // The epic fixes the set: a fourth skill, or one renamed, is a decision, not a drive-by.
-  it("ships exactly its three skills", () => {
-    expect(readdirSync(join(WORKER_DIR, "skills")).sort()).toEqual(["plugin-kit", "plugin-manifest", "plugin-review"]);
+  const SKILLS = ["plugin-flow", "plugin-kit", "plugin-manifest", "plugin-plan", "plugin-review", "plugin-ui", "plugin-workers"];
+  const skillText = (name: string) => readFileSync(join(WORKER_DIR, "skills", name, "SKILL.md"), "utf8");
+
+  // The set is fixed: a skill added or renamed is a decision, and plugin-plan must route to it.
+  it("ships exactly its seven skills", () => {
+    expect(readdirSync(join(WORKER_DIR, "skills")).sort()).toEqual(SKILLS);
+  });
+
+  // The builder loads plugin-plan first and only what it names: a skill plugin-plan doesn't name is never loaded.
+  it("routes from plugin-plan to every other skill, and WORKER.md loads plugin-plan first", () => {
+    const plan = skillText("plugin-plan");
+    for (const skill of SKILLS.filter((name) => name !== "plugin-plan" && name !== "plugin-review")) expect(plan, skill).toContain(`\`${skill}\``);
+    const worker = readFileSync(join(WORKER_DIR, "WORKER.md"), "utf8");
+    expect(worker).toContain("`plugin-plan` first");
+    expect(worker).toContain("`plugin-review`");
+  });
+
+  // A shape's skills are the only ones loaded for it: every plugin has a plugin.json, and a flow
+  // or a UI fill is registered in kit/index.ts, so a shape that leaves those skills out builds a broken plugin.
+  it("lists every skill a shape needs on its own line of plugin-plan's table", () => {
+    // The table's lines below its header, less the installed-plugin line, which defers to the others.
+    const [, , ...shapes] = skillText("plugin-plan")
+      .split("\n")
+      .filter((line) => line.startsWith("|") && !line.includes("installed plugin"));
+    expect(shapes.length).toBeGreaterThan(0);
+    for (const shape of shapes) {
+      const skills = shape.split("|")[3] ?? "";
+      expect(skills, shape).toContain("`plugin-manifest`");
+      if (/`plugin-(flow|ui)`/.test(skills)) expect(skills, shape).toContain("`plugin-kit`");
+      if (skills.includes("`plugin-ui`")) expect(skills, shape).toContain("`plugin-flow`");
+    }
+  });
+
+  // A UI fill that imports a library the page doesn't supply fails to load; the list must be the page's own.
+  it("lets plugin-ui import exactly the libraries the page supplies, and never @flow-state-dev/core", () => {
+    const page = readFileSync(fileURLToPath(new URL("../../app/src/react/host-libraries.ts", import.meta.url)), "utf8");
+    const table = /table = \{([\s\S]*?)\};/.exec(page)?.[1];
+    expect(table, "the page's host library table").toBeDefined();
+    const supplied = [...table!.matchAll(/^\s*(?:"([^"]+)"|(\w+))\s*[:,]/gm)].map((m) => m[1] ?? m[2]!);
+    // jsx-runtime is what the build emits for JSX, never written by hand.
+    const offered = supplied.filter((name) => name !== "react/jsx-runtime");
+    const skill = skillText("plugin-ui");
+    const section = /## What a component may import\n([\s\S]*?)\n## /.exec(skill)?.[1] ?? "";
+    // Package names in the section's bullets; the hook names beside them are camelCase.
+    const bullets = [...section.matchAll(/^- (.*)$/gm)].map((m) => m[1]!).join(" ");
+    const listed = [...bullets.matchAll(/`([^`]+)`/g)].map((m) => m[1]!).filter((name) => /^(@[a-z-]+\/[a-z-]+|[a-z-]+)$/.test(name));
+    expect(listed.sort()).toEqual(offered.sort());
+    expect(section).toMatch(/\*\*Not\*\* `@flow-state-dev\/core`/);
+  });
+
+  // A colour plugin-ui names that Teammates doesn't define renders as nothing.
+  it("names only CSS variables Teammates defines in plugin-ui", () => {
+    const css = readdirSync(fileURLToPath(new URL("../src", import.meta.url)), { recursive: true })
+      .filter((file) => String(file).endsWith(".css"))
+      .map((file) => readFileSync(join(fileURLToPath(new URL("../src", import.meta.url)), String(file)), "utf8"))
+      .join("\n");
+    const named = [...skillText("plugin-ui").matchAll(/`(--[a-z0-9-]+)`/g)].map((m) => m[1]!);
+    expect(named.length).toBeGreaterThan(10);
+    for (const name of named) expect(css, name).toContain(`${name}:`);
+  });
+
+  // A face or colour the roster doesn't know falls back to a hashed pick: the worker isn't drawn as written.
+  it("lists exactly Teammates' faces and colours in plugin-workers", () => {
+    const skill = skillText("plugin-workers");
+    const icons = /`icon` is one of ([\s\S]*?), and/.exec(skill)?.[1] ?? "";
+    const colors = /`color` one of ([\s\S]*?)\./.exec(skill)?.[1] ?? "";
+    expect([...icons.matchAll(/`(\w+)`/g)].map((m) => m[1])).toEqual([...BOT_FACES]);
+    expect([...colors.matchAll(/`(\w+)`/g)].map((m) => m[1])).toEqual([...TEAMMATE_COLORS]);
   });
 
   // plugin-kit carries Teammates' slots as its reference: a slot it doesn't name is one the builder can't fill.
@@ -352,10 +418,10 @@ describe("its files and its setting", () => {
   });
 
   // A model copies the shape it is shown: a WORKER.md whose `tools:` isn't a list fails the start after Apply.
-  it("shows plugin-manifest's WORKER.md with its tools as a list, as the start reads a worker", () => {
-    const skill = readFileSync(join(WORKER_DIR, "skills", "plugin-manifest", "SKILL.md"), "utf8");
+  it("shows plugin-workers' WORKER.md with its tools as a list, as the start reads a worker", () => {
+    const skill = skillText("plugin-workers");
     const example = /```markdown\n([\s\S]*?)```/.exec(skill)?.[1];
-    expect(example, "plugin-manifest shows a WORKER.md").toBeDefined();
+    expect(example, "plugin-workers shows a WORKER.md").toBeDefined();
     // A list in either YAML form: `tools: [a, b]`, or `tools:` then `- a` lines.
     const tools = /^tools:(.*)$/m.exec(example!);
     expect(tools, "the example declares tools").not.toBeNull();

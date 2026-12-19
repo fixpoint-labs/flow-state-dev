@@ -11,6 +11,6 @@ Plugin Builder joins the built-in team: ask Teammates for a change to itself (a 
 - **No shared memory.** It runs on its own worker flow, `plugin-builder`, so its turns are not captured into the team's memory and recall none of it.
 - **Trusted folders only.** On a folder nobody trusted its tools refuse and say why.
 - **Off switch.** `teammates.pluginBuilder: false` in `.flow-state/settings.json` takes it off the team at the next restart. Only the built-in team may hold its tools: a folder or plugin worker that picks its mixin or runs on its flow stops the start, naming the file.
-- **Three skills** ship with it: `plugin-manifest`, `plugin-kit` and `plugin-review`.
+- **Seven skills** ship with it. `plugin-plan` comes first: it picks the plugin's shape, says the plan, and names which of `plugin-manifest`, `plugin-workers`, `plugin-kit`, `plugin-flow` and `plugin-ui` to load; `plugin-review` checks the draft before the card.
 - `@flow-state-dev/app/host` exports `pluginDraftsDir` and `PLUGIN_DRAFT_SOURCE_PREFIX`, so an app writes drafts where the stage reads them.
 - `@flow-state-dev/app/react` exports `usePluginChanges`, the Plugins screen's steps (stage a git address or a draft, preview into an install, Apply by hash, restart) for another place that approves a plugin. `PluginApproval` draws a draft's lines and reach and holds Approve until the reach is ticked, and it and `PluginManager` take `appName` for its wording.
