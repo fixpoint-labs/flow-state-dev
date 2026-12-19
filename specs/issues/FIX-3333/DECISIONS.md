@@ -24,6 +24,8 @@ Solid edges are what you sign. Dashed edges lost, and the label says why.
 <a name="d1"></a>
 ## D1 · Reuse the app kit's renderers slot, not a Teammates slot
 
+![D1 trade-off: the app kit renderers slot, chosen, beside a Teammates-only cards slot. Decides it: another app on the kit draws the same card](figures/d1-reuse-the-slot.svg)
+
 | | |
 |---|---|
 | **Instead of** | `teammates.slots.cards`, keyed by data type, declared beside `panelTabs` and `sheets` |
@@ -38,6 +40,8 @@ Then a Teammates wrapper over the same slot, still not a second slot.
 <a name="d2"></a>
 ## D2 · Teammates keeps the last word: a plugin adds cards, never replaces a Teammates line
 
+![D2 trade-off: Teammates keeps its line, chosen, beside the plugin renderer winning. Decides it: a plugin cannot break a line](figures/d2-teammates-wins.svg)
+
 | | |
 |---|---|
 | **Instead of** | The plugin's renderer over Teammates' own, so a plugin could restyle messages or task cards |
@@ -51,6 +55,8 @@ theme slot, not a renderer override.
 
 <a name="d3"></a>
 ## D3 · A card gets `{ item }` only; opening a sheet from a card is later
+
+![D3 trade-off: { item } only, chosen, beside the panel tab props. Decides it: the ask needs a card to look at](figures/d3-item-only.svg)
 
 | | |
 |---|---|
@@ -100,6 +106,6 @@ merged registry wherever a line is decided, not only where it is drawn.
 - Codex, round 1: no major issues.
 - Cursor, round 1: the followers sit outside each conversation's `FlowProvider`, so `UiRenderers` wraps the page, not the chat. Folded into SPEC → *The page*. The steps popup was in *Not done if* but not in the signal: dropped from *Not done if*; the popup draws through the same merged provider.
 - Cursor, round 1, for the implementer: shift-manager reads `useFlowContext().renderers` under a root `UiRenderers`, simpler than passing the registry by hand. Recorded; the implementer weighs it against Teammates' rule that `src/app/` does not grow.
-- Greptile, round 1: a before-and-after figure was missing (added, as mermaid), and *Analysis* had no date or objectives (added). It also asked for SVG trade-off figures for D1–D3. Not folded: each decision's trade-off is in its card, and the tree above shows what lost.
+- Greptile, round 1: a before-and-after figure was missing (added, as mermaid), and *Analysis* had no date or objectives (added). Round 2 asked again for SVG trade-off figures for D1–D3, one per signed decision; added under each card.
 
 **Open: none.**
