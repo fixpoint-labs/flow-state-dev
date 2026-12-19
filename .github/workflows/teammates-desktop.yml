@@ -116,10 +116,20 @@ jobs:
           done
       - name: Self-check (the packaged app)
         shell: bash
+        env:
+          # On a failed Quit the goal keeps the app's whole log here (FIX-3269).
+          GOAL_EVIDENCE_DIR: ${{ runner.temp }}/goal-evidence
         run: |
           run="pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts"
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a $run"; fi
           $run
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: goal-evidence-${{ matrix.name }}
+          path: ${{ runner.temp }}/goal-evidence
+          retention-days: 14
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:

@@ -13,7 +13,7 @@
  * See goal.md.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
@@ -406,11 +406,56 @@ function connections(port: number): string {
   }
 }
 
-/** The app's own log (the server's output and its Quit steps), last lines. */
+/** The app's own log (the server's output and its Quit steps): Linux keeps it in the app-data folder; macOS in the account's real ~/Library/Logs. */
+const appLogFile = (home: string) => [join(home, "app-data", "logs", "teammates.log"), join(userInfo().homedir, "Library", "Logs", "Teammates", "teammates.log")].find(existsSync);
+
+/** The app's own log, last lines. */
 function logTail(home: string, lines = 40): string {
-  // Linux keeps logs in the app-data folder; macOS in the account's real ~/Library/Logs.
-  const file = [join(home, "app-data", "logs", "teammates.log"), join(userInfo().homedir, "Library", "Logs", "Teammates", "teammates.log")].find(existsSync);
+  const file = appLogFile(home);
   return file === undefined ? "(no log)" : readFileSync(file, "utf8").split("\n").slice(-lines).join("\n");
+}
+
+/** Every line the app's main process wrote (`[desktop]`), with its timestamp: the Quit steps among them. */
+function desktopLines(home: string): string {
+  const file = appLogFile(home);
+  return file === undefined ? "(no log)" : readFileSync(file, "utf8").split("\n").filter((line) => line.startsWith("[desktop]")).join("\n");
+}
+
+/**
+ * What each process below the app is, read from `ps` before Quit: the app itself, Electron's own
+ * helpers, `start` (the restart parent) and the server it runs (the serving child).
+ */
+function rolesOf(appPid: number, pids: readonly number[]): Map<number, string> {
+  const roles = new Map<number, string>();
+  let rows: Array<{ pid: number; ppid: number; args: string }> = [];
+  try {
+    rows = execFileSync("ps", ["-o", "pid=,ppid=,args=", "-p", pids.join(",")], { encoding: "utf8" })
+      .trim()
+      .split("\n")
+      .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+      .filter((match): match is RegExpExecArray => match !== null)
+      .map((match) => ({ pid: Number(match[1]), ppid: Number(match[2]), args: match[3]! }));
+  } catch {
+    return roles;
+  }
+  const start = rows.find((row) => /teammates\.mjs start /.test(row.args))?.pid;
+  for (const row of rows) {
+    if (row.pid === appPid) roles.set(row.pid, "the app");
+    else if (row.pid === start) roles.set(row.pid, "start (the restart parent)");
+    else if (row.ppid === start) roles.set(row.pid, "the serving child");
+    else roles.set(row.pid, /--type=([\w-]+)/.exec(row.args)?.[1] ?? basename(row.args.split(" ")[0] ?? "?"));
+  }
+  return roles;
+}
+
+/** Keep the app's whole log, and what the run saw, where CI uploads them (`GOAL_EVIDENCE_DIR`). Never for a control run, which fails on purpose. */
+function keepEvidence(leg: string, home: string, seen: string): void {
+  const dir = process.env.GOAL_EVIDENCE_DIR;
+  if (dir === undefined || dir === "" || CONTROL !== "") return;
+  mkdirSync(dir, { recursive: true });
+  const file = appLogFile(home);
+  if (file !== undefined) cpSync(file, join(dir, `${leg}-teammates.log`));
+  writeFileSync(join(dir, `${leg}-quit.txt`), seen);
 }
 
 const alive = (pid: number) => {
@@ -477,8 +522,9 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
     const turn = packed === undefined ? "" : `; ${await turnLeg(failures, new URL(url).origin)}`;
     if (packed !== undefined) packed.evidence.push(await packLeg(failures, packed.tell, page, home, folder, new URL(url).origin, packed.pack));
     const pids = descendants(app.process().pid!);
-    const started = Date.now();
     pids.push(app.process().pid!);
+    const roles = rolesOf(app.process().pid!, pids);
+    const started = Date.now();
     const result = await quit(app, pids, port);
     if (result.left.length > 0) {
       failures.push(`${leg} e:no-process · still running ${result.ms} ms after Quit: ${result.left.join(", ")}`);
@@ -490,7 +536,12 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
         for (const pid of result.left) if (!gone.has(pid) && !alive(pid)) gone.set(pid, Date.now() - started);
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      process.stderr.write(`${leg}: exits after Quit (ms): ${result.left.map((pid) => `${pid}=${gone.get(pid) ?? "still running"}`).join(", ")}\n`);
+      // Which process held Quit, by role (the restart parent's and the serving child's exits among
+      // them), and every step the app's Quit logged, with its time (FIX-3269).
+      const exits = `${leg}: exits after Quit (ms): ${result.left.map((pid) => `${roles.get(pid) ?? "?"} ${pid}=${gone.get(pid) ?? "still running"}`).join(", ")}`;
+      const steps = `${leg}: Quit asked at ${new Date(started).toISOString()}; the app's own lines:\n${desktopLines(home)}`;
+      process.stderr.write(`${exits}\n${steps}\n`);
+      keepEvidence(leg, home, `${exits}\n${steps}\n`);
     }
     if (result.answers) failures.push(`${leg} e:port-closed · ${url} still answers ${result.ms} ms after Quit`);
     // Graded; now nothing the run started may outlive it (the leave-host control leaves them all).
