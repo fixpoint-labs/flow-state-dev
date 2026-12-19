@@ -11,7 +11,7 @@ import type {
   TaskWorkerInput,
 } from "../src/tasks";
 import { taskBoard } from "../src/task-board";
-import { createTaskBoardCapability } from "../src/task-board/capability";
+import { createTaskBoardMixin } from "../src/task-board/mixin";
 
 // TaskCollectionRef<TInput, TOutput> infers payload types through.
 declare const collection: TaskCollectionRef<{ q: string }, { a: number }>;
@@ -48,9 +48,9 @@ const _registry: Record<string, TaskWorker> = { w: myWorker };
 void _registry;
 
 // ---------------------------------------------------------------------------
-// Task board capability accessor propagates the board's TInput/TOutput
+// Task board mixin accessor propagates the board's TInput/TOutput
 // (FIX-908 §4.3): a mismatched createTask payload must be a compile error, both
-// through `taskBoard()` and through a direct `createTaskBoardCapability` call.
+// through `taskBoard()` and through a direct `createTaskBoardMixin` call.
 // ---------------------------------------------------------------------------
 
 async function checkBoardAccessorTypes() {
@@ -62,8 +62,8 @@ async function checkBoardAccessorTypes() {
     workers: myWorker,
   });
 
-  // The handle's capability carries the accessor generics.
-  const accessor = board.capability.fns!(undefined as never);
+  // The handle's mixin carries the accessor generics.
+  const accessor = board.mixin.fns!(undefined as never);
 
   // Correct payload — no error.
   const created: Task<{ q: string }, { a: number }> = await accessor.createTask({
@@ -81,28 +81,28 @@ async function checkBoardAccessorTypes() {
   // @ts-expect-error — input payload shape mismatch is rejected, not erased to unknown.
   await accessor.createTask({ goal: "g", input: { q: 123 } });
 
-  // Same guarantee through a direct createTaskBoardCapability call.
-  const directCap = createTaskBoardCapability<{ q: string }, { a: number }>({
+  // Same guarantee through a direct createTaskBoardMixin call.
+  const directMixin = createTaskBoardMixin<{ q: string }, { a: number }>({
     backing: "request",
     boardName: "direct",
     collectionId: "direct",
   });
-  const direct = directCap.fns!(undefined as never);
+  const direct = directMixin.fns!(undefined as never);
   // @ts-expect-error — mismatched payload rejected on the direct accessor too.
   await direct.createTask({ goal: "g", input: { q: 123 } });
 }
 
 void checkBoardAccessorTypes;
 
-// The board name is preserved as a string literal on the capability type, so
-// core's `InferCapabilities` exposes a precise `ctx.cap["research-desk"]` key
+// The board name is preserved as a string literal on the mixin type, so
+// core's `InferMixinFns` exposes a precise `ctx.fns["research-desk"]` key
 // rather than a `Record<string, …>` index signature (which would let
-// `ctx.cap.notTheBoard` type-check yet be `undefined` at runtime). This only
+// `ctx.fns.notTheBoard` type-check yet be `undefined` at runtime). This only
 // compiles if the literal survived — a widened `string` name would fail to
 // assign to the literal below.
 function checkBoardNameLiteral() {
   const board = taskBoard({ name: "research-desk", workers: myWorker });
-  const name: "research-desk" = board.capability.name;
+  const name: "research-desk" = board.mixin.name;
   void name;
 }
 void checkBoardNameLiteral;

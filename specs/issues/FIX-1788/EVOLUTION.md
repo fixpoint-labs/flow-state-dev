@@ -150,7 +150,7 @@ Original review: [#2812](https://github.com/fixpoint-labs/flow-state-dev/pull/28
 | D6's "an engine change beyond the epic's six", in its card, figure, tree and dropped table | **Amended** to seven | One count across the set | D6's call |
 | P4 | **Amended**: it builds the rule | The product owner's call | P2, merged as it was |
 
-**Rejected.** B, Workforce-only document tools that check grants: an app tool or capability
+**Rejected.** B, Workforce-only document tools that check grants: an app tool or mixin
 built on core's document tools would still see every document on the copy, a silent breach no
 test catches. C, a copy per worker for the workers that hold grants: it contradicts S10, one copy
 per flow, and keeps the per-worker minting P4 removes.

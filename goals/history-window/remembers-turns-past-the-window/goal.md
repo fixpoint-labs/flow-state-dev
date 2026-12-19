@@ -2,7 +2,7 @@
 
 **Issue:** FIX-1613 (with FIX-2154 G1)
 **Outcome:** A conversation longer than its history window still answers from what was said before the window. The person tells the chat something in turn 1, talks about other things until turn 1 has left the window, then asks for it back and gets it.
-**Input:** The goal's own chat flow: an answer generator with `history: true` that installs `utility.historySummary(...).capability` and runs its `fold` step first, with core's `summarizer` as the summarize block. SQLite store, no memory capability, a real model. The fact (a sailboat name of a colour, an animal and a number) is picked at run time and the filler questions are shuffled, from `fixtures/conversation.json`. Default window 8 and 14 turns; `GOAL_WINDOW=50 GOAL_TURNS=60` must pass too. Each conversation's host is disposed and started again on the same SQLite file the turn after the first fold.
+**Input:** The goal's own chat flow: an answer generator with `history: true` that installs `utility.historySummary(...).mixin` and runs its `fold` step first, with core's `summarizer` as the summarize block. SQLite store, no memory mixin, a real model. The fact (a sailboat name of a colour, an animal and a number) is picked at run time and the filler questions are shuffled, from `fixtures/conversation.json`. Default window 8 and 14 turns; `GOAL_WINDOW=50 GOAL_TURNS=60` must pass too. Each conversation's host is disposed and started again on the same SQLite file the turn after the first fold.
 **Signal:**
 - `w:answer` the last answer holds all three words of the fact, in every run (`GOAL_RUNS`, default 3).
 - `w:out-of-window` none of the user or assistant messages the answer model was sent on the last turn holds the fact; read from the model calls themselves, recorded by wrapping the model resolver.
@@ -12,7 +12,7 @@
 **Model:** real — openai/gpt-5.4-mini, through the AI Gateway (`goalModel`)
 **Run:** `pnpm tsx goals/history-window/remembers-turns-past-the-window/run.mts`
 **Controls:**
-- `GOAL_CONTROL=no-summary` builds the flow without the capability and the fold step (the flow as it was before). Must fail `w:answer`.
+- `GOAL_CONTROL=no-summary` builds the flow without the mixin and the fold step (the flow as it was before). Must fail `w:answer`.
 - `GOAL_CONTROL=no-mark` patches out the engine's `historyStart` write (main before this change). Must fail `w:mark`.
 
 The summarizer is configured with an objective that names its input: `summary` is the summary so far and `turns` the newer turns. Without it, `gpt-5.4-mini` sometimes summarized only the new turns and dropped the fact (2 of 8 conversations on 2026-10-28); with it, 6 of 6 kept it.

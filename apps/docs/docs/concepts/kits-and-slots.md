@@ -66,7 +66,7 @@ Beside flows, a kit can bring:
 
 - **Config.** The options your app passes when it calls the kit, checked at that call. The [Kits reference](../reference/kits.md) lists the checks.
 - **A folder.** `workforce` reads `workforce/`, one `WORKER.md` file per worker, when the app starts. Anything else left in that folder, such as a stray `notes.txt`, stops the app from starting and is named in the error; the [per-path rules](../reference/workforce-folder.md#paths-the-kit-reads) say which files count.
-- **Views.** A kit's flows bring their views, resources and capabilities with them. [Views](./views.md) shows what a screen reads.
+- **Views.** A kit's flows bring their views, resources and mixins with them. [Views](./views.md) shows what a screen reads.
 
 ## A slot
 
@@ -149,7 +149,7 @@ To drop what a kit contributes, call `without` on it: `harnesses({ workspace }).
 
 ## How it fits with the others
 
-A [capability](./capabilities.md) is a bundle of resources, state and helpers that a block pulls in with `uses`. If you're packaging something for other apps, ask what it is. Is it a piece several blocks share? Make it a capability. Does it serve its own flows, take config, read a folder or leave openings? Make it a kit. One flow on its own is a flow, listed in `flows`.
+A [mixin](./mixins.md) is a bundle of resources, state and helpers that a block pulls in with `uses`. If you're packaging something for other apps, ask what it is. Is it a piece several blocks share? Make it a mixin. Does it serve its own flows, take config, read a folder or leave openings? Make it a kit. One flow on its own is a flow, listed in `flows`.
 
 ## Next
 

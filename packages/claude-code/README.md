@@ -8,13 +8,13 @@ pnpm add @flow-state-dev/claude-code @anthropic-ai/claude-agent-sdk
 
 ```ts
 import { generator } from "@flow-state-dev/core";
-import { createClaudeCodeAgentCapability } from "@flow-state-dev/claude-code";
+import { createClaudeCodeAgentMixin } from "@flow-state-dev/claude-code";
 
 const orchestrator = generator({
   name: "orchestrator",
   model: "openai/gpt-6-luna",
   prompt: "Hand coding work in the repository to the Claude Code agent tool.",
-  uses: [createClaudeCodeAgentCapability()],
+  uses: [createClaudeCodeAgentMixin()],
 });
 ```
 

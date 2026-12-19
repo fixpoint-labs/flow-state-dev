@@ -276,7 +276,7 @@ await runGoal(async (failures) => {
       if (ran.length !== count) note(`${ran.length} of ${count} rows for ${worker} ran; a second row must not be dropped`);
       if (ranOn.size > 1) note(`rows for ${worker} ran as ${[...ranOn].join(" and ")}; a second row was re-routed`);
     }
-    const unsettled = finalRows.filter((row) => row.status !== "completed");
+    const unsettled = finalRows.filter((row) => row.status !== "done");
     if (unsettled.length > 0) {
       note(`${unsettled.length} row(s) did not complete: ${unsettled.map((row) => `${row.id} (${row.status})`).join(", ")}`);
     }
@@ -295,7 +295,7 @@ await runGoal(async (failures) => {
     if (afterF.some((row) => row.goal === "a piece for a stranger")) note(`the refused filing was stored anyway`);
     const waiting = afterF.find((row) => row.id === unassignedId);
     if (waiting === undefined) note(`the unassigned row was not stored: ${JSON.stringify(unassigned)}`);
-    else if (waiting.status !== "held" || waiting.assignee !== undefined) {
+    else if (waiting.status !== "waiting" || waiting.assignee !== undefined) {
       note(`the unassigned row is ${waiting.status} for ${waiting.assignee ?? "nobody"}; with three delegates it waits, unassigned`);
     }
     const ranAfterF = lab.workLines().slice(lines.length);

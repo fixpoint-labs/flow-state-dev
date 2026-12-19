@@ -14,7 +14,7 @@
 **Why now.** Shift Manager shipped: its shell and task view are Done and its closure is
 running. Its project level is drawn as named empty states that say "arrives with FIX-1650",
 and since #2423 it waits on this epic for what a workstream is too. Under it, the hire plane is
-finished (durable hire, plane isolation, the seat-hire capability), but nothing a person can
+finished (durable hire, plane isolation, the seat-hire mixin), but nothing a person can
 use rides on it. The spec work proceeds now; when the build runs is Jake's call
 ([PLAN.md](PLAN.md#timing)).
 
@@ -59,7 +59,7 @@ makes its PASS mean the person still holds the hard-to-undo direction.
 
 ## What's in the box
 
-![What's in the box: projects in Shift Manager as CoS-created org resource rows, each with a members-only room stored on it (FIX-1718, Q1 answered), the CoS org seat, hiring on its own and firing on approval (FIX-1719, Q2 answered) and orphan repair (FIX-1621, starts at the gate); composed from channels, boards, teams, org resource collections and their reactions, the inventory, durable hire, the seat-hire capability, plane isolation and the agent kind; owned elsewhere: board contents, attention, wake, channel admin beyond mint and join, the org subscription registry; the invent-kills fenced off below](figures/end-state.svg)
+![What's in the box: projects in Shift Manager as CoS-created org resource rows, each with a members-only room stored on it (FIX-1718, Q1 answered), the CoS org seat, hiring on its own and firing on approval (FIX-1719, Q2 answered) and orphan repair (FIX-1621, starts at the gate); composed from channels, boards, teams, org resource collections and their reactions, the inventory, durable hire, the seat-hire mixin, plane isolation and the agent kind; owned elsewhere: board contents, attention, wake, channel admin beyond mint and join, the org subscription registry; the invent-kills fenced off below](figures/end-state.svg)
 
 Jake has answered Q1 and Q2 and chose to ship the project slice here. The box shows the shared
 room the FIX-1729 spike recommends; building it now and keeping it members only are pending
@@ -106,7 +106,7 @@ its frame without waiting on it.
   The one runtime move is minting a project's talk session from a template ([D3](DECISIONS.md#d3)).
 - **Sessions stay user-bound.** No L1 session-access change; a talk session is one person's,
   and the shared room lives on the org side ([ER-21](BUSINESS-RULES.md#what-no-child-may-do)).
-- **The hire plane** (durable hire, plane isolation, the seat-hire capability) is composed, not
+- **The hire plane** (durable hire, plane isolation, the seat-hire mixin) is composed, not
   rebuilt; degrade-by-name at boot stays the default until FIX-1621 ships.
 - **Shift Manager's frame** stays FIX-1649's; this epic replaces only the gap entries it fills.
 - **Related, deliberately not children:** FIX-1715 and FIX-1716 (Workforce EM's tracks), FIX-1717

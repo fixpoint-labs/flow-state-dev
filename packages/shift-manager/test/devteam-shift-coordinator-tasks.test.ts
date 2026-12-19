@@ -26,10 +26,10 @@ import { handler, type GeneratorTool } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores, resolveUserStorageKey, runAction } from "@flow-state-dev/engine";
-import { runBoardSegment } from "@flow-state-dev/harness-manager";
+import { runTaskBoardSegment } from "@flow-state-dev/harness-manager";
 import { openOwnHolds } from "@flow-state-dev/orchestration/internal";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
-import { createTaskToolsCapability } from "@flow-state-dev/orchestration";
+import { createTaskToolsMixin } from "@flow-state-dev/orchestration";
 import { LIST_TASKS_ACTION } from "../src/lib/conversation-tasks";
 import { taskActionName } from "@flow-state-dev/orchestration/inbox";
 import { CONVERSATION_BOARD_COLLECTION } from "../src/lib/boards";
@@ -39,7 +39,7 @@ import { approveHires } from "./helpers/approve-hires";
 import { harnessStub, type HarnessStub, type HarnessStubOptions, type StubRun } from "@flow-state-dev/harness-manager";
 import { commitAll, createBareRemote } from "../teams/devteam/scratch-repo.mts";
 
-/** The capability's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
+/** The mixin's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
 const resolvedControlTools = (list: unknown): GeneratorTool[] =>
   (typeof list === "function" ? list({}) : (list ?? [])) as GeneratorTool[];
 
@@ -166,12 +166,12 @@ async function messages(lab: Lab, sessionId: string) {
     .map((item) => ({ agentName: item.agentName as string | undefined, text: textOf(item) }));
 }
 
-/** The task-board capability's own tool names, from a fresh instance: never a count. */
+/** The task-board mixin's own tool names, from a fresh instance: never a count. */
 function taskToolNames(): string[] {
-  const capability = createTaskToolsCapability(async () => undefined) as unknown as {
+  const mixin = createTaskToolsMixin(async () => undefined) as unknown as {
     __presetDefs?: { tools?: { controlTools?: unknown } };
   };
-  const names = resolvedControlTools(capability.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
+  const names = resolvedControlTools(mixin.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
   expect(names.length).toBeGreaterThan(0);
   return names;
 }
@@ -211,16 +211,16 @@ describe("the Shift Coordinator files tasks (FIX-1794 S11)", () => {
     // The conversation's own read, the one Shift Manager's TASKS panel makes: the task, completed by its delegate.
     const listed = await until(
       async () => (await act(lab, id, LIST_TASKS_ACTION, {})).output as { tasks: Array<Record<string, unknown>> },
-      (out) => out.tasks?.[0]?.status === "completed" || out.tasks?.[0]?.status === "errored",
+      (out) => out.tasks?.[0]?.status === "done" || out.tasks?.[0]?.status === "failed",
       "the filed task",
     );
-    expect(listed.tasks).toEqual([expect.objectContaining({ goal, assignee: "licenses", status: "completed", attempts: 1 })]);
+    expect(listed.tasks).toEqual([expect.objectContaining({ goal, assignee: "licenses", status: "done", attempts: 1 })]);
     const taskId = listed.tasks[0]!.id as string;
     await quiet(lab);
 
     // It ran in a session of its own: the user's, a child of the conversation, on `agent`, born naming its worker and task.
     const runtime = await lab.state.getRuntime();
-    const runs = (await runtime.stores.request.list({})).filter((r) => r.actionName === "work");
+    const runs = (await runtime.stores.request.list({})).filter((r) => r.actionName === "onTaskReceived");
     const taskSessions = [...new Set(runs.map((r) => r.sessionId!))];
     expect(taskSessions).toHaveLength(1);
     expect(await runtime.stores.session.get(taskSessions[0]!)).toMatchObject({
@@ -308,7 +308,7 @@ async function fileAndSettle(lab: Lab, message = "the coder should take a look a
   expect(filed.error).toBeUndefined();
   const listed = await until(
     async () => (await act(lab, id, LIST_TASKS_ACTION, {})).output as { tasks: Array<Record<string, any>> },
-    (out) => ["completed", "errored", "cancelled"].includes(out.tasks?.[0]?.status),
+    (out) => ["done", "failed", "cancelled"].includes(out.tasks?.[0]?.status),
     "the coder's task",
   );
   await quiet(lab);
@@ -344,7 +344,7 @@ async function heldOnQuestion(lab: Lab, id: string): Promise<{ taskId: string; q
   const taskId = listed.tasks[0]!.id as string;
   const held = await until(
     async () => storedTask(lab, taskId),
-    (task) => task?.status === "in_progress" && task.leaseUntil == null && openOwnHolds(task as never).length > 0,
+    (task) => task?.status === "waiting" && task.leaseUntil == null && openOwnHolds(task as never).length > 0,
     "the task held on a question",
   );
   expect(held).toMatchObject({ attempts: 1 });
@@ -366,7 +366,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
 
     const { id, task, taskId } = await fileAndSettle(lab);
 
-    expect(task).toMatchObject({ goal, assignee: CODER, status: "completed", attempts: 1 });
+    expect(task).toMatchObject({ goal, assignee: CODER, status: "done", attempts: 1 });
     // One run, in a checkout of its own, not in the project's repository.
     expect(stub.runs).toHaveLength(1);
     const [run] = stub.runs as [StubRun];
@@ -398,7 +398,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
       stub,
     );
     const { task } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "completed", attempts: 1 });
+    expect(task).toMatchObject({ status: "done", attempts: 1 });
     expect(stub.runs[0]!.cwd.endsWith("workspace")).toBe(true);
   });
 
@@ -412,13 +412,13 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at the repo", { project: STOREFRONT })]), stub);
     const { id, task, taskId } = await fileAndSettle(lab);
 
-    expect(task).toMatchObject({ status: "errored", attempts: 2 });
+    expect(task).toMatchObject({ status: "failed", attempts: 2 });
     expect(stub.runs).toHaveLength(2);
     // The second attempt in the same checkout, resuming the first's session.
     expect(stub.runs[1]!.cwd).toBe(stub.runs[0]!.cwd);
     expect(stub.runs[1]!.resume).toBe("sess_stub_1");
     const runtime = await lab.state.getRuntime();
-    const sessions = new Set((await runtime.stores.request.list({})).filter((r) => r.actionName === "work").map((r) => r.sessionId));
+    const sessions = new Set((await runtime.stores.request.list({})).filter((r) => r.actionName === "onTaskReceived").map((r) => r.sessionId));
     expect(sessions.size).toBe(1);
 
     const failed = (await coderLines(lab, id, taskId)).filter((m) => m.text.includes("failed for good"));
@@ -450,7 +450,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const stub = readsMarker();
     const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at our repo", { project: "storefront" })]), stub);
     const { id, task, taskId } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "errored", attempts: 1 });
+    expect(task).toMatchObject({ status: "failed", attempts: 1 });
     expect(stub.runs).toHaveLength(0);
     expect((await coderLines(lab, id, taskId)).map((m) => m.text).join("\n")).toContain("visibility and id");
   });
@@ -489,7 +489,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const input = { project: STOREFRONT, file: "README.md", location: "line 1", requestedChange: "Fix the typo" };
     const { lab } = await openCoderLab(scriptedCoder([fileForCoder("fix the README typo", input)]), stub);
     const { task } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "completed", attempts: 1 });
+    expect(task).toMatchObject({ status: "done", attempts: 1 });
     // The default mode was written in at filing.
     expect((await storedTask(lab, task.id as string))?.input).toMatchObject({ mode: "answer" });
     expect(stub.runs).toHaveLength(1);
@@ -500,7 +500,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     for (const stub of [readsMarker({ outcomeOf: () => "stopped-at-limit" }), harnessStub({ finalMessage: "   " })]) {
       const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at the repo", { project: STOREFRONT })]), stub);
       const { task } = await fileAndSettle(lab);
-      expect(task).toMatchObject({ status: "errored", attempts: 2 });
+      expect(task).toMatchObject({ status: "failed", attempts: 2 });
       expect(stub.runs).toHaveLength(2);
       await lab.dispose();
       opened = undefined;
@@ -530,7 +530,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     ]);
 
     expect((await act(lab, id, UPDATE_TASK, { id: taskId, answers: question.id, message: reply })).output).toMatchObject({ ok: true });
-    const done = await until(async () => storedTask(lab, taskId), (task) => task?.status === "completed", "the answered task");
+    const done = await until(async () => storedTask(lab, taskId), (task) => task?.status === "done", "the answered task");
     expect(done).toMatchObject({ attempts: 1 });
     expect(stub.runs[1]!.prompt).toContain(reply);
     expect(stub.runs[1]!.resume).toBe("sess_stub_1");
@@ -546,7 +546,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
       stub,
     );
     const { task } = await fileAndSettle(lab);
-    expect(task.status).toBe("errored");
+    expect(task.status).toBe("failed");
     expect(stub.runs.length).toBeGreaterThan(0);
     // Every attempt was the implement phase's: its prompt names the row and asks for a commit.
     for (const run of stub.runs) expect(run.prompt).toMatch(/\nTask task_\w+, mode implement, attempt \d/);
@@ -567,7 +567,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
       stub,
     );
     const { task } = await fileAndSettle(lab);
-    expect(task.status).toBe("completed");
+    expect(task.status).toBe("done");
     expect(stub.runs).toHaveLength(1);
   });
 
@@ -597,20 +597,20 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const feature = await until(
       async () => {
         const row = await lab.featureRow("greeting");
-        if (row === undefined || row.status === "pending") await lab.drain("eng.em");
+        if (row === undefined || row.status === "queued") await lab.drain("eng.em");
         return row;
       },
-      (row) => row?.status === "completed" || row?.status === "errored",
+      (row) => row?.status === "done" || row?.status === "failed",
       "the feature row",
     );
     release();
-    expect(feature?.status).toBe("completed");
+    expect(feature?.status).toBe("done");
     const listed = await until(
       async () => (await act(lab, id, LIST_TASKS_ACTION, {})).output as { tasks: Array<Record<string, any>> },
-      (out) => out.tasks?.[0]?.status === "completed",
+      (out) => out.tasks?.[0]?.status === "done",
       "the conversation's task",
     );
-    expect(listed.tasks[0]!.status).toBe("completed");
+    expect(listed.tasks[0]!.status).toBe("done");
     await quiet(lab);
     expect(stub.runs).toHaveLength(2);
     expect(stub.runs[0]!.cwd).not.toBe(stub.runs[1]!.cwd);
@@ -634,7 +634,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
         workspace: { root: mkdtempSync(join(tmpdir(), "devteam-coder-attached-")), remotes: { allow: ["file"] } },
         coderWorkerId: CODER,
       }),
-    ).rejects.toThrow(/task entry "work".*sessionStateSchema/);
+    ).rejects.toThrow(/task entry "onTaskReceived".*sessionStateSchema/);
   });
 
   it("takes a user's message into a running run as a steer: the same attempt resumes its session with it", async () => {
@@ -658,25 +658,25 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     await firstStarted;
 
     const runtime = await lab.state.getRuntime();
-    const taskSession = (await runtime.stores.request.list({})).find((r) => r.actionName === "work")!.sessionId!;
+    const taskSession = (await runtime.stores.request.list({})).find((r) => r.actionName === "onTaskReceived")!.sessionId!;
     // The door steers the open task and returns at once; the running step is not ended for it.
     const sent = await act(lab, taskSession, "respond", { message: said }, "coder");
     expect(sent.error).toBeUndefined();
     const taskId = (sent.output as { steered?: string }).steered;
     expect(taskId).toBeTypeOf("string");
     const steered = await storedTask(lab, taskId!);
-    expect(steered?.status).toBe("in_progress");
+    expect(steered?.status).toBe("running");
     expect(steered?.attempts).toBe(1);
     release();
 
-    await until(async () => (await storedTask(lab, taskId!))?.status, (status) => status === "completed", "the steered task");
+    await until(async () => (await storedTask(lab, taskId!))?.status, (status) => status === "done", "the steered task");
     // One attempt: the next step resumed the session the first confirmed, with the user's words.
     expect(stub.runs).toHaveLength(2);
     expect(stub.runs[0]!.prompt).not.toContain(said);
     expect(stub.runs[1]!.prompt).toContain(said);
     expect(stub.runs[1]!.resume).toBe("sess_stub_1");
     expect((await storedTask(lab, taskId!))?.attempts).toBe(1);
-    expect((await runtime.stores.request.list({})).filter((r) => r.actionName === "work")).toHaveLength(1);
+    expect((await runtime.stores.request.list({})).filter((r) => r.actionName === "onTaskReceived")).toHaveLength(1);
     await quiet(lab);
   });
 });

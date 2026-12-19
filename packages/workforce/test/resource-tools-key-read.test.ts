@@ -6,7 +6,7 @@
  * (`mcp-credentials/*`, at user scope) on its model block, so the key is there
  * to read. The collection isn't `llmReadable` and declares `value` secret, so
  * the model must not be handed it by any generic tool. The worker here picks
- * `readResource` from its catalog and holds `mcpCredentialsCapability`, the
+ * `readResource` from its catalog and holds `mcpCredentialsMixin`, the
  * keys collection a project-MCP worker holds; its model asks for the path a
  * key is stored at, and the tool's answer is what the test reads.
  */
@@ -17,13 +17,13 @@ import { executeBlock } from "@flow-state-dev/engine";
 import { createTestContext, mockGenerator } from "@flow-state-dev/testing";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { mintWorkers } from "../src/hire";
-import { MCP_CREDENTIALS_RESOURCE, mcpCredentialsCapability } from "../src/projects/mcp-credentials";
+import { MCP_CREDENTIALS_RESOURCE, mcpCredentialsMixin } from "../src/projects/mcp-credentials";
 
 const KEY = "lin_api_users_own_key";
 
 async function requestTheKey() {
   const { readResource } = resourceTools();
-  const flow = defineAgentWorkerFlow({ uses: [mcpCredentialsCapability], catalog: { readResource } });
+  const flow = defineAgentWorkerFlow({ uses: [mcpCredentialsMixin], catalog: { readResource } });
   const [worker] = mintWorkers([{ id: "desk.lead", declared: { tools: ["readResource"] }, body: "" }], {
     workerFlows: { [AGENT_FLOW]: flow }
   }) as FlowInstance[];

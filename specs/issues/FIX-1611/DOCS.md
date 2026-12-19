@@ -99,7 +99,7 @@ Headings are as they publish.
 >
 > #### Where the pieces come from
 >
-> Tools, blocks and capabilities come from files too: a file under `workforce/blocks/` or a
+> Tools, blocks and mixins come from files too: a file under `workforce/blocks/` or a
 > `resources/` folder becomes an entry in `workforce/workforce.gen.ts` when you run `fsdev gen`.
 > That module is committed, so the code an app can run is fixed when you run the command, which
 > is what lets a bundler see it. The roster is read at boot: `hireKitchenSinkWorkforce()` walks

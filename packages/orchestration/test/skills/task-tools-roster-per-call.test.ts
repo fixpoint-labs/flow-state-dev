@@ -20,7 +20,7 @@ import { z } from "zod";
 import {
   buildTaskTools,
   type AssigneeRoster,
-} from "../../src/skills/task-tools-capability";
+} from "../../src/skills/task-tools-mixin";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -70,7 +70,7 @@ describe("a roster read per call (T1)", () => {
     const tools = buildTaskTools(ownStateResolver, { roster: async () => rosterOf(team) });
     const { ctx } = buildDelegationCtx({
       self: false,
-      preTasks: { a: { id: "a", goal: "x", status: "pending", attempts: 0, createdAt: 1, updatedAt: 1 } },
+      preTasks: { a: { id: "a", goal: "x", status: "queued", attempts: 0, createdAt: 1, updatedAt: 1 } },
     });
     expect(
       await runForTest(toolNamed(tools, "updateTask"), { id: "a", assignee: "writer" }, ctx)

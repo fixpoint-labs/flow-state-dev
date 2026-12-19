@@ -170,8 +170,8 @@ export { harnessActivityOf, reportHarnessActivity, reportHarnessEvent } from "..
 export { formatRunDuration } from "../helpers/run-duration";
 /** A harness run's stop: the `AbortError` at the root of its stop errors, and the race against its signal. */
 export { harnessAbortRace, harnessStopCause } from "../helpers/harness-abort";
-/** The capability a harness package exports beside its agent block. */
-export { harnessAgentCapability } from "../helpers/harness-capability";
+/** The mixin a harness package exports beside its agent block. */
+export { harnessAgentMixin } from "../helpers/harness-mixin";
 /** The item scaffolding every harness emitter shares: provenance, base fields, text items, tool items and the error item. */
 export {
   appendHarnessText,

@@ -150,7 +150,7 @@ Each `ctx.emit.trace.*` call:
 - **Why not delete trace type names from public exports too?** First-party files import them by name. Keep them exported, just out of the union.
 - **Why not keep `step_error` and merge with `error` via a `severity` field?** Commit `8e0bd62b` deliberately moved away from a merged shape (a `recovered` flag on a single `error` type) toward separate types because TypeScript exhaustiveness on `item.type` is a UI safety property. Re-merging undoes that. Better to delete one of the two types.
 - **Why not move `step_error` to the trace channel instead of deleting it?** The failed `block_trace` already carries the same information. Two trace items for the same signal is duplication.
-- **Why public `ctx.emit.trace.*` instead of hidden `ctx._trace`?** Consistent with `ctx.cap.*`. `@internal` JSDoc on the namespace conveys intent without breaking the shape.
+- **Why public `ctx.emit.trace.*` instead of hidden `ctx._trace`?** Consistent with `ctx.fns.*`. `@internal` JSDoc on the namespace conveys intent without breaking the shape.
 
 ## 5. Sequencing
 

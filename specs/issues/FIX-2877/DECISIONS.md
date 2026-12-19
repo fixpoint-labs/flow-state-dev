@@ -93,7 +93,7 @@ It comes down to one default: a renamed setting is still the second one.
 
 - **The convergence point is the harness kit's `defaultHarness`.** Every reader passes through it:
   the coder flow's order (`worker.config.harness ?? defaultHarness`), the coding board's
-  `codingBoardView`, the capability's new line, and each app's context flow (Teammates'
+  `codingBoardView`, the mixin's new line, and each app's context flow (Teammates'
   `appContextFlow` reads the same host value it hands the kit). `DEVFORCE_LAB_HARNESS` and
   `TEAMMATES_HARNESS` only feed it; no other module reads them.
 - **One harness list in Shift Manager.** The scripted run, Claude Code, Codex and Cursor go in the
@@ -177,7 +177,7 @@ For the implementer; none changes the approach.
 ## How it got here
 
 - **Draft** — framed as the epic's one-flow, one-default prerequisite; Shift Manager moves onto
-  the kit's `coder` with three options, Lead reads the default from the kit's capability, the
+  the kit's `coder` with three options, Lead reads the default from the kit's mixin, the
   per-teammate setting goes. Builds on FIX-2627's shared flow and FIX-2391's readiness context.
 - **Review round 1** — D2 changed: with no pick, the server writes the assignee and ignores the
   model's, since a model's choice can be steered by text it reads (Cursor and Codex). The goal check

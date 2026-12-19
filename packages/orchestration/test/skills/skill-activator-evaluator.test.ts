@@ -149,7 +149,7 @@ function readTurn(response: ReturnType<typeof createResponseEmitter>) {
     .reduce<ActivatorDelta>((acc, i) => ({ ...acc, ...(i.delta as ActivatorDelta) }), {});
   /**
    * Whether the activator wrote the active-skills field at all, and what. The
-   * skills capability defaults the field to `[]`, so a turn that activates
+   * skills mixin defaults the field to `[]`, so a turn that activates
    * nothing may write nothing: "activates nothing" reads `activeSkills ?? []`.
    */
   const sessionWrite = stateChanges.find(

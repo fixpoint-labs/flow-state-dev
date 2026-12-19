@@ -10,7 +10,7 @@
 | **needs one more coder** | Edits a `WORKER.md` and restarts, or writes and guards a hire action | Asks CoS. CoS hires a seat of a kind the Lab allows, without asking, and the seat is still there after a restart |
 | **needs one fewer** | Edits files and restarts | Asks CoS. CoS raises the fire in Inbox; Approve removes the seat, Deny leaves it ([D2](DECISIONS.md#d2)) |
 | **is a seat that thinks the team needs help** | Has no way to ask | Messages CoS, and CoS decides whether to hire. No seat but CoS hires ([D3](DECISIONS.md#d3)) |
-| **builds a Lab and wants a CoS** | Writes `org/workers/chief-of-staff/WORKER.md` and gets no seat and no error | Adds that one file and installs the hire capability once. A Lab that doesn't add it has no CoS ([D1](DECISIONS.md#d1)) |
+| **builds a Lab and wants a CoS** | Writes `org/workers/chief-of-staff/WORKER.md` and gets no seat and no error | Adds that one file and installs the hire mixin once. A Lab that doesn't add it has no CoS ([D1](DECISIONS.md#d1)) |
 
 Jake answered the epic's Q2 on #2602: "For now, ops can just hire without asking." He has since
 dropped Ops as a seat: CoS holds hire, and other seats ask CoS (comment on #2613, pending his
@@ -70,7 +70,7 @@ The left half is today. On the right, the only new path is the approval in front
   const agent = defineAgentWorkerFlow({
     uses: [
       workforce,
-+     createSeatHireCapability({ kinds, register, unregister, askBefore: ["fire"] }),
++     createSeatHireMixin({ kinds, register, unregister, askBefore: ["fire"] }),
     ],
   });
 ```

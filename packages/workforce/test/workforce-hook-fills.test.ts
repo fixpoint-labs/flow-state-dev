@@ -56,6 +56,8 @@ describe("installation.session()", () => {
       ["requestFinished", "workforce-seed-routines"],
       ["orchestration.taskSettled", "workforce-report-task-failure"],
       ["orchestration.taskSettled", "workforce-end-task-subscriptions"],
+      ["orchestration.taskUndeliverable", "workforce-report-undeliverable"],
+      ["orchestration.midwayQuestionAsked", "workforce-tell-midway-question"],
       ["orchestration.taskSettled", "app-on-settled"]
     ]);
     expect(fills[0]!.hook).toBe(REQUEST_STARTED.hook);
@@ -155,7 +157,7 @@ describe("the user-turn mark fill", () => {
     await run("respond", onDoor);
     expect(onDoor.patches.some((patch) => patch[USER_TURN_STATE] === true)).toBe(true);
     const elsewhere = ctx();
-    await run("work", elsewhere);
+    await run("onTaskReceived", elsewhere);
     expect(elsewhere.patches).toEqual([]);
   });
 
@@ -176,20 +178,24 @@ describe("the routine seed fill", () => {
 });
 
 // The board's settle paths call neither the reporter nor subscriptions: those
-// are fills. One import of the reporter stays, as recorded debt (owner, Dec 7):
-// the board's `onUndeliverable` in `delivery.ts`, until the conversation ledger
-// is built per installation. Any other import, static or dynamic, is a regression.
+// are fills, the undeliverable report among them (FIX-3143, which paid the
+// debt recorded on Dec 7). Every relative import of every file under
+// `conversation-board/` is resolved, static, dynamic or re-export, however it
+// is spelled; any that lands in either is a regression.
 describe("the conversation board's imports", () => {
-  it("reach subscriptions nowhere, and the reporter only from delivery.ts's onUndeliverable", () => {
+  it("reach neither subscriptions nor the reporter", () => {
     const dir = join(SRC, "conversation-board");
     const found: string[] = [];
-    for (const file of readdirSync(dir).filter((name) => name.endsWith(".ts"))) {
+    for (const file of (readdirSync(dir, { recursive: true }) as string[]).filter((name) => name.endsWith(".ts"))) {
       const source = readFileSync(join(dir, file), "utf8");
-      for (const match of source.matchAll(/(?:from\s+|import\s*\(?\s*)["'](\.\.\/(?:error-reporter|subscriptions)\/[^"']+)["']/g)) {
-        found.push(`${file} -> ${match[1]}`);
+      for (const match of source.matchAll(/(?:from\s+|import\s*\(?\s*)["'](\.[^"']*)["']/g)) {
+        const target = join(dir, file, "..", match[1]!);
+        if (["error-reporter", "subscriptions"].some((area) => target === join(SRC, area) || target.startsWith(join(SRC, area) + "/"))) {
+          found.push(`${file} -> ${match[1]}`);
+        }
       }
     }
-    expect(found).toEqual(["delivery.ts -> ../error-reporter/report-owed"]);
+    expect(found).toEqual([]);
   });
 });
 

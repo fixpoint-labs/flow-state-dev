@@ -91,7 +91,7 @@ export const codingTask = (fields: Partial<CodingBoardTask> & { id: string }): C
     ...fields,
   };
   const seen = taskView({ ...task, board: "s1" }, task.asks);
-  return { ...task, title: fields.title ?? seen.title, state: fields.state ?? seen.state };
+  return { ...task, title: fields.title ?? seen.title };
 };
 
 /**
@@ -285,6 +285,8 @@ export function stubServer(data: StubData = {}) {
   };
   return {
     client,
+    /** The stand-in's fetch, as a connection's: react's own hooks under `FlowProvider` (an action, a view) reach the stand-in through it. */
+    fetcher,
     posts,
     board,
     boardReads,

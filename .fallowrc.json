@@ -33,7 +33,7 @@
     "packages/app/src/host/plugins/host-library-hooks.ts",
     // The host process the plugin tests run under plain node by path.
     "packages/app/test/fixtures/*.mts",
-    // Teammates' built-in sidebar tab fills: the teammatesSidebar kit names each by path as a
+    // Teammates' built-in sidebar section fills: the teammatesSidebar kit names each by path as a
     // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
     "packages/teammates/src/sidebar-fills/*.ts",
     // Each fixtures* directory is a project the CLI tests load by cwd.
@@ -117,6 +117,8 @@
     "spec-poc/**",
     "specs/**",
     "plugins/flow-state-dev/skills/install-fsd/templates/**",
+    // Example app plugins have no package.json of their own; their host libraries resolve from the host app at pack/runtime.
+    "examples/plugins/**",
     "scripts/packed-install/fixtures/**",
     // Files the docs brand lint reads to prove each rule can fail.
     "apps/docs/scripts/brand-lint-fixtures/**",
@@ -189,7 +191,10 @@
     { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageFiles"] },
     // Kitchen Sink's byte copy of the registry's message: it re-exports `MessageResponseProps`
     // so installs that typed it from `message` keep compiling; the app itself doesn't name the type.
-    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] }
+    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] },
+    // The desktop goal's controls and the signal each must fail: the workflow reads them by path
+    // (`.github/workflows/teammates-desktop.yml`), which no import reaches.
+    { "file": "apps/teammates-desktop/scripts/controls.mjs", "exports": ["CONTROL_SIGNALS"] }
   ],
 
   // Dead code fails `fallow audit` at its default severity. Complexity reports

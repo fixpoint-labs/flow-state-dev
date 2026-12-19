@@ -21,9 +21,9 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
 import type { TaskFilter, TaskInit } from "../schema/task-init";
 import { assertTransitionAllowed, isTerminalStatus } from "../schema/task-status";
-import type { TaskCollectionRef, TaskTransitionOptions, TaskWriteDeclineReason, TaskWriteOutcome } from "./types";
+import { tasksUnderOnBoard } from "../helpers/task-tree";
+import { pageLimit, type TaskCollectionRef, type TaskPageQuery, type TaskTransitionOptions, type TaskWriteDeclineReason, type TaskWriteOutcome } from "./types";
 import {
-  ATTEMPT_OWNED_STATUSES,
   applyAbandonmentSettlement,
   applyClaimToTask,
   applyTransition,
@@ -60,12 +60,12 @@ import {
   settingsWrite,
   sumGrantedRetries,
   transitionDeclineReason,
-  waitingOnPatch,
+  parkTurnPatch,
   type EndingRecording,
   type FilingStamp,
   type TaskSettingsPatch,
 } from "./internal";
-import { assertAskable, externalWaitProblem, hasOpenHold, holdWrite, holdsDue, newExternalHold, newOwnHolds, type HoldChange } from "./holds";
+import { assertAskable, attemptOpen, externalWaitProblem, hasOpenHold, holdWrite, holdsDue, newExternalHold, newOwnHolds, type HoldChange } from "./holds";
 import { stampWrite } from "../write-provenance";
 import { spendAfterWrite } from "../spend";
 import { ticketNamesIncarnation } from "../claim-ticket";
@@ -87,9 +87,9 @@ import {
 
 /** The board as a write reads it: the committed rows, inside the write where the storage has one. */
 export interface TaskBoardView {
-  /** One row by id, or `undefined` when the board has none. */
+  /** One row by id, or `undefined` when the board has none (or, on a durable board, hasn't read it). */
   row(id: string): Task | undefined;
-  /** Every row. */
+  /** Every row a request reads: on a durable board, the tasks in play (`./phase`). */
   rows(): readonly Task[];
 }
 
@@ -141,11 +141,31 @@ export interface TaskStorage {
   /** The board as this process reads it now. */
   readonly board: TaskBoardView;
   /**
+   * The tasks under a task, at every level, on every board its sessions filed on; `undefined`
+   * where the backing reads no other board. Absent: a tree is read on this board.
+   */
+  readTree?(id: string): Promise<Task[] | undefined>;
+  /**
    * Bring one row up to its committed state; a no-op for a row the board
    * doesn't hold. Absent where every read is already the committed one (the
    * state slot): then a decline is never re-read, and the ref has no `refresh`.
    */
   readCommitted?(id: string): Promise<void>;
+  /** Read the rows named that the board hasn't read, by id. Absent where the board is the store. */
+  readTasks?(ids: readonly string[]): Promise<void>;
+  /** Read the rows `id`'s ending cancelled, at every level. Absent where the board is the store. */
+  readCancelledBy?(id: string): Promise<void>;
+  /** Read the rows that ran in session `sessionId`. Absent where the board is the store. */
+  readRanIn?(sessionId: string): Promise<void>;
+  /** Read the follow-ups of task `id`. Absent where the board is the store. */
+  readFollowUpsOf?(id: string): Promise<void>;
+  /** Read the rows whose ids start with `prefix`. Absent where the board is the store. */
+  readIdsStartingWith?(prefix: string): Promise<void>;
+  /**
+   * One page of the board's finished rows, newest first, past `cursor`. Absent where the board
+   * is in memory and `rows()` already holds every row.
+   */
+  page?(query: { readonly limit: number; readonly cursor?: string }): Promise<{ readonly tasks: readonly Task[]; readonly next?: string }>;
   /**
    * Read the rows the store holds that this board hasn't read yet (another
    * process filed them), before a sweep over every row. Absent where the
@@ -224,6 +244,8 @@ interface DerivedTransition {
   /** `null` writes without publishing a `task-change` item (a lease renewal is no lifecycle change). */
   readonly kind: TaskChangeKind | null;
   readonly patch: (task: Task) => Partial<Task>;
+  /** Refuse the move, on the committed row and board this write read. */
+  readonly decline?: TaskWriteDeclineReason;
 }
 
 /** A field write's decision: refuse it, write `patch`, or (`undefined`) change nothing. */
@@ -232,6 +254,19 @@ type PatchDecision = { readonly decline: TaskWriteDeclineReason } | { readonly p
 /** A write rule's answer (`settingsWrite`, `retryWrite`, …) as a field write's decision. */
 function decided(rule: { patch: Partial<Task> } | { decline: TaskWriteDeclineReason } | "unchanged" | undefined): PatchDecision {
   return rule === undefined || rule === "unchanged" ? undefined : rule;
+}
+
+/**
+ * A page of a board in memory's finished rows, as a durable board's index pages them: newest id
+ * first, past `cursor`.
+ */
+function finishedPage(tasks: readonly Task[], query: { readonly limit: number; readonly cursor?: string }): { tasks: Task[]; next?: string } {
+  const cursor = query.cursor;
+  const page = tasks
+    .filter((task) => isTerminalStatus(task.status) && (cursor === undefined || task.id < cursor))
+    .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+    .slice(0, query.limit);
+  return { tasks: page, ...(page.length === query.limit ? { next: page[page.length - 1]!.id } : {}) };
 }
 
 /** Build a `TaskCollectionRef` whose every method is written over `options.storage`. */
@@ -285,8 +320,8 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   ): Promise<TaskWriteOutcome> {
     const around = delivery === undefined ? undefined : await delivery.beforeTransition(requireRow(id), targets, guards);
     const written = await storage.write<{ kind: TaskChangeKind | null; task: Task; prevStatus: TaskStatus }>(id, (task, view) => {
-      const { targetStatus, kind, patch } = derive(task, view);
-      const reason = transitionDeclineReason(task, targetStatus, guards, collectionId, now(), kind ?? undefined);
+      const { targetStatus, kind, patch, decline } = derive(task, view);
+      const reason = transitionDeclineReason(task, targetStatus, guards, collectionId, now(), kind ?? undefined) ?? decline;
       if (reason !== undefined) return { decline: reason };
       assertTransitionAllowed(task.status, targetStatus, id);
       // Stamped inside the write, off the row this invocation read, so a
@@ -364,11 +399,18 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     return write();
   }
 
-  /** Bring each outside row a batch depends on, and the task filing it, up to its committed state. */
-  async function refreshDeps(batch: readonly Pick<Task, "id" | "deps" | "filedByTask">[]): Promise<void> {
+  /**
+   * Bring each outside row a batch depends on, the task filing it and the task it follows up, up
+   * to its committed state: a durable board reads one it hasn't read by id.
+   */
+  async function refreshDeps(batch: readonly (Pick<Task, "deps" | "parent" | "followUpOf"> & { readonly id?: string })[]): Promise<void> {
     if (storage.readCommitted === undefined) return;
     const filed = new Set(batch.map((row) => row.id));
-    const read = batch.flatMap((row) => [...(row.deps ?? []), ...(row.filedByTask !== undefined ? [row.filedByTask] : [])]);
+    const read = batch.flatMap((row) => [
+      ...(row.deps ?? []),
+      ...(row.parent !== undefined ? [row.parent] : []),
+      ...(row.followUpOf !== undefined ? [row.followUpOf] : []),
+    ]);
     for (const id of new Set(read)) {
       if (!filed.has(id)) await storage.readCommitted(id);
     }
@@ -389,7 +431,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     if (row === undefined || isTerminalStatus(row.status)) return false;
     for (const depId of row.deps ?? []) {
       const dep = lookup(depId);
-      if (dep !== undefined && (dep.status === "errored" || dep.status === "cancelled")) {
+      if (dep !== undefined && (dep.status === "failed" || dep.status === "cancelled")) {
         await cascadeWrites.cancelDependent(id, dep);
         return true;
       }
@@ -398,11 +440,14 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   }
 
   /** The guarded settings write: `patchSettings`, and `hold` and `release` under their own names. */
-  function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
+  async function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
+    // New dependencies are checked against the board: one a durable board hasn't read (a finished
+    // task) is read first, as a filing reads its own.
+    if (settings.deps !== undefined) await refreshDeps([{ id, deps: settings.deps }]);
     return patch(
       id,
-      (prev, next) => settingsChangeKind(prev.status, next.status),
-      (task, view) => decided(settingsWrite(task, settings, view.row)),
+      (prev, next) => settingsChangeKind(prev, next),
+      (task, view) => decided(settingsWrite(task, settings, view.row, now())),
       { declineOnTerminal: true }
     );
   }
@@ -428,6 +473,13 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
    */
   async function file(inits: readonly TaskInit<TInput>[]): Promise<Task<TInput, TOutput>[]> {
     for (const init of inits) assertFilingSettings(init, options.settings, collectionId);
+    // A follow-up is placed by its root, read before the build: the task it follows up, then that one's root.
+    await refreshDeps(inits);
+    const roots = inits.flatMap((init) => {
+      const named = init.followUpOf === undefined ? undefined : lookup(init.followUpOf);
+      return named?.followUpOf !== undefined ? [{ followUpOf: named.followUpOf }] : [];
+    });
+    if (roots.length > 0) await refreshDeps(roots);
     // Built once, outside the write, so id and createdAt are stable across retries.
     const built = inits.map(
       (init) =>
@@ -440,7 +492,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
         ) as Task
     );
     if (built.length === 0) return [];
-    await refreshDeps(built);
     await storage.insert(
       built,
       (view) => {
@@ -524,7 +575,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
           ...(delivery !== undefined ? { before: (row: Task) => delivery.beforeClaim(row, leaseDurationMs) } : {}),
           committed: async (written) => {
             // A settlement owes its `task-change` too, or a streamed UI keeps
-            // showing `in_progress` on a row storage has ended.
+            // showing `running` on a row storage has ended.
             emit(written.kind, written.task, written.prevStatus);
             if (written.kind === "claimed") {
               claimed = written.task;
@@ -544,10 +595,11 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // Same-status, so it rides the transition path and takes every decline
       // arm, the lease fence among them. `updatedAt` moves with `leaseUntil`,
       // keeping the committed span. A held row renews no lease.
-      return transitionTo(id, "in_progress", null, () => ({ leaseUntil }), {
+      return transitionTo(id, "running", null, () => ({ leaseUntil }), {
         ...renewOptions,
         ifAllowed: true,
         refuseWithOpenHold: "any",
+        whileRunning: true,
       });
     },
 
@@ -564,21 +616,33 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async linkRun(id, run, linkOptions) {
       // The run naming itself on its task: renewal's guards, and a `run_linked` change.
-      return transitionTo(id, "in_progress", "run_linked", () => runLinkPatch(run), linkRunGuards(linkOptions));
+      // The row keeps its status: a resumed run links itself before its admission takes the turn up.
+      return transition(id, ["running"], (task) => ({ targetStatus: task.status, kind: "run_linked", patch: () => runLinkPatch(run) }), linkRunGuards(linkOptions));
     },
 
-    async setKeptOpenBy(id, keptOpenBy, waitOptions) {
+    async parkTurn(id, on, parkOptions) {
       requireClaimTicket(
-        waitOptions?.claim,
-        "setKeptOpenBy",
-        "of the attempt that waits. Only the request holding a task's claim records what it waits on."
+        parkOptions?.claim,
+        "parkTurn",
+        "of the attempt that parks. Only the request holding a task's claim parks its turn or takes one up."
       );
-      // Fenced like a run link; no `task-change`, as a renewal publishes none.
-      // A mirror of a run's stop is refused on a row a question holds.
-      return transitionTo(id, "in_progress", null, (task) => waitingOnPatch(task, keptOpenBy, waitOptions), {
-        ...linkRunGuards({ claim: waitOptions.claim }),
-        ...(waitOptions.hold !== undefined ? { refuseWithOpenHold: "task" as const } : {}),
-      });
+      // Fenced like a run link. A park or take-up that moves the status publishes `parked`, so a
+      // screen drawn from `task-change` items sees the wait; one that keeps it publishes nothing, as
+      // a renewal. A mirror of a run's stop is refused on a row a question holds.
+      return transition(
+        id,
+        [on === null ? "running" : on === "steer" ? "queued" : "waiting"],
+        (task) => {
+          // Built once per read: `transition` applies it to the same row it derived from.
+          const parked = parkTurnPatch(task, on, parkOptions);
+          const targetStatus: TaskStatus = parked.status ?? task.status;
+          return { targetStatus, kind: targetStatus !== task.status ? "parked" : null, patch: () => parked };
+        },
+        {
+          ...linkRunGuards({ claim: parkOptions.claim }),
+          ...(parkOptions.hold !== undefined ? { refuseWithOpenHold: "task" as const } : {}),
+        }
+      );
     },
 
     async ask(id, asks, askOptions) {
@@ -591,7 +655,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
         midway: true,
       });
       const outcome = await confirmed(id, () =>
-        writeHolds(id, "asked", { op: "ask", holds }, (task) => transitionDeclineReason(task, "in_progress", guards, collectionId, now()))
+        writeHolds(id, "asked", { op: "ask", holds }, (task) => transitionDeclineReason(task, "waiting", guards, collectionId, now()))
       );
       return outcome.outcome === "recorded" ? { ...outcome, questions: holds.map((hold) => hold.id) } : outcome;
     },
@@ -604,7 +668,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // Minted once, outside the write, so a retried write opens the same hold. One `ask` write opens every own hold.
       const hold = newExternalHold(wait, now());
       const outcome = await confirmed(id, () =>
-        writeHolds(id, "asked", { op: "ask", holds: [hold] }, (task) => transitionDeclineReason(task, "in_progress", guards, collectionId, now()))
+        writeHolds(id, "asked", { op: "ask", holds: [hold] }, (task) => transitionDeclineReason(task, "waiting", guards, collectionId, now()))
       );
       return outcome.outcome === "recorded" ? { ...outcome, questions: [hold.id] } : outcome;
     },
@@ -629,8 +693,19 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     async complete(id, output, completeOptions) {
-      // A checkpoint the worker reported stays the output.
-      return transitionTo(id, "completed", "completed", (task) => completionPatch(task, output, now()), completeOptions);
+      // A checkpoint the worker reported stays the output. A parent ends after its children: one
+      // still open under it on this board refuses the completion, read inside the write.
+      return transition(
+        id,
+        ["done"],
+        (_task, view) => ({
+          targetStatus: "done",
+          kind: "completed",
+          patch: (task) => completionPatch(task, output, now()),
+          ...(view.rows().some((child) => child.parent === id && !isTerminalStatus(child.status)) ? { decline: "children-open" as const } : {}),
+        }),
+        completeOptions
+      );
     },
 
     async reportProgress(id, progress, progressOptions) {
@@ -641,7 +716,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       );
       if (!reportsProgress(progress)) return { outcome: "unchanged" };
       // Fenced like a run link: a finished, recreated or reclaimed row declines.
-      return transitionTo(id, "in_progress", "progress_reported", () => progressPatch(progress), linkRunGuards(progressOptions));
+      return transitionTo(id, "running", "progress_reported", () => progressPatch(progress), { ...linkRunGuards(progressOptions), whileRunning: true });
     },
 
     async fail(id, error, failOptions) {
@@ -650,7 +725,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       // never denies.
       return transition(
         id,
-        ["pending", "errored"],
+        ["queued", "failed"],
         (task, view) => {
           // `noRetry`: a failure no retry can change ends the task here.
           const routing =
@@ -659,7 +734,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
               : routeFailure(task, () => sumGrantedRetries(view.rows() as Task[]), retryBudget);
           if (routing.action === "retry") {
             return {
-              targetStatus: "pending",
+              targetStatus: "queued",
               kind: "retried",
               patch: (current) => ({
                 feedback: error,
@@ -671,7 +746,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
             };
           }
           return {
-            targetStatus: "errored",
+            targetStatus: "failed",
             kind: "errored",
             patch: (current) => ({
               error: routing.deniedByBudget ? retryBudgetExhaustedError(error, routing.limit, collectionId) : error,
@@ -745,7 +820,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       let taken: string[] = [];
       const outcome = await patch(id, null, (task) => {
         // Fenced like a run link: a finished, recreated or reclaimed row declines.
-        const declined = transitionDeclineReason(task, "in_progress", guards, collectionId, now());
+        const declined = transitionDeclineReason(task, "running", { ...guards, whileRunning: true }, collectionId, now());
         if (declined !== undefined) return { decline: declined };
         taken = untakenSteers(task).map((steer) => steer.id);
         const taking = takeSteersPatch(task, takeOptions.takenIn, takeOptions.requestId);
@@ -766,9 +841,9 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async reclaim(nowOverride) {
       const at = nowOverride ?? now();
-      // A held row is never taken back: it holds no lease.
+      // A waiting row is never taken back: it holds no lease.
       const lapsed = (task: Task): boolean =>
-        task.status === "in_progress" && task.leaseUntil !== undefined && task.leaseUntil < at && !hasOpenHold(task);
+        task.status === "running" && task.leaseUntil !== undefined && task.leaseUntil < at && !hasOpenHold(task);
       let reclaimed = 0;
       await storage.writeEach<Task>(
         (view) => view.rows().filter(lapsed),
@@ -776,14 +851,14 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
           if (!lapsed(task)) return undefined;
           // `assignee` stays: it is the worker-registry routing key, not the
           // runtime worker identity, and re-dispatch needs it.
-          const reset = stampWrite(task, { ...task, status: "pending", leaseUntil: undefined, claimedBy: undefined, updatedAt: at });
+          const reset = stampWrite(task, { ...task, status: "queued", leaseUntil: undefined, claimedBy: undefined, updatedAt: at });
           return { row: reset, result: reset };
         },
         {
           committed: async (reset) => {
             reclaimed++;
-            // `resumed` is the one "back to pending" change a lifecycle UI reads.
-            emit("resumed", reset, "in_progress");
+            // `resumed` is the one "back to queued" change a lifecycle UI reads.
+            emit("resumed", reset, "running");
           },
         }
       );
@@ -800,7 +875,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
             id,
             "assignee_changed",
             (task) => {
-              if (options.immutableAssignee === true && ATTEMPT_OWNED_STATUSES.has(task.status)) return { decline: "immutable-assignee" };
+              if (options.immutableAssignee === true && attemptOpen(task)) return { decline: "immutable-assignee" };
               const refused = assigneeChangeDecline(task, assignee);
               if (refused !== undefined) return { decline: refused };
               return task.assignee === assignee ? undefined : { patch: { assignee } };
@@ -845,9 +920,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     ...(delivery !== undefined ? { filerOf: (row: Task) => delivery.hooks.filerOf(row) } : {}),
-    ...(delivery?.hooks.tellMidwayQuestions !== undefined
-      ? { tellMidwayQuestions: (row: Task) => delivery.hooks.tellMidwayQuestions!(row) }
-      : {}),
 
     async markWait(id, slot) {
       // One compare-and-set write: of two requests that read the slot free, one takes it.
@@ -880,6 +952,12 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       ? { refresh: async (id: string) => storage.readCommitted!(id) }
       : {}),
 
+    ...(storage.readTasks !== undefined ? { load: async (ids: readonly string[]) => storage.readTasks!(ids) } : {}),
+    ...(storage.readCancelledBy !== undefined ? { loadCancelledBy: async (id: string) => storage.readCancelledBy!(id) } : {}),
+    ...(storage.readRanIn !== undefined ? { loadRanIn: async (sessionId: string) => storage.readRanIn!(sessionId) } : {}),
+    ...(storage.readFollowUpsOf !== undefined ? { loadFollowUpsOf: async (id: string) => storage.readFollowUpsOf!(id) } : {}),
+    ...(storage.readIdsStartingWith !== undefined ? { loadIdsStartingWith: async (prefix: string) => storage.readIdsStartingWith!(prefix) } : {}),
+
     async payOwedCascades() {
       // Another process may have filed rows whose dependency has since ended:
       // read them first, so the sweep can cancel them.
@@ -894,15 +972,27 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async getCommitted(id) {
       // A request may read a resource as the snapshot it first took; a read
-      // that changes nothing brings it up to date. A state slot already is.
-      if (lookup(id) === undefined) return undefined;
+      // that changes nothing brings it up to date, and a durable board reads
+      // a row it hasn't read by id. A state slot already is.
       await storage.readCommitted?.(id);
-      const row = lookup(id);
-      return row === undefined ? undefined : wrap(row as Task<TInput, TOutput>);
+      const task = lookup(id);
+      return task === undefined ? undefined : wrap(task as Task<TInput, TOutput>);
     },
 
     list(filter?: TaskFilter) {
       return listTasks(board.rows() as Task<TInput, TOutput>[], filter).map(wrap);
+    },
+
+    async listPage(filter: TaskFilter | undefined, page: TaskPageQuery) {
+      const limit = pageLimit(page.limit);
+      const query = { limit, ...(page.cursor !== undefined ? { cursor: page.cursor } : {}) };
+      const found = storage.page !== undefined ? await storage.page(query) : finishedPage(board.rows(), query);
+      const tasks = listTasks(found.tasks as Task<TInput, TOutput>[], filter).map(wrap);
+      return { tasks, ...(found.next !== undefined ? { next: found.next } : {}) };
+    },
+
+    async listUnder(id: string) {
+      return (await storage.readTree?.(id)) ?? tasksUnderOnBoard(board.rows(), id);
     },
 
     // Counts without the per-task wrap: `shouldExit` predicates call `count()` every drain tick.

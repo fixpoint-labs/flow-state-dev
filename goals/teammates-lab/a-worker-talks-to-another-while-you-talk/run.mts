@@ -1,7 +1,7 @@
 /**
- * Goal check: in the Teammates lab, you talk to lead, lead messages
- * researcher, researcher's reply reaches lead while you are still talking to
- * it, and a coding task lead starts runs through Claude Code, in the
+ * Goal check: in the Teammates lab, you talk to lead, lead files researcher a
+ * task for a fact, the task's result reaches lead while you are still talking
+ * to it, and a coding task lead starts runs through Claude Code, in the
  * background, in the lab's working folder. See goal.md for the contract.
  *
  * Real path, real model, out of CI. The lab's pages are built here and served
@@ -10,16 +10,16 @@
  * screen as a person would. Graded, per step:
  *
  *   1  lead answers your first line in its conversation.
- *   2  a line "Messaged researcher" in lead's conversation, a line "From lead" in
- *      researcher's, and a delivered row lead → researcher in the message log.
- *   3  your second line goes in before researcher's reply has landed; the reply
- *      shows in lead's conversation under researcher's name after lead's answer
- *      to you, a delivered reply row is in the log, and a line of lead's after
- *      it carries the held-out launch date.
+ *   2  a task card "Asked researcher to …" in lead's conversation, a task on the
+ *      board assigned to researcher, and no message lead → researcher in the log.
+ *   3  your second line goes in before the task's result has landed; the
+ *      result shows in lead's conversation from researcher after lead's answer
+ *      to you, the task ended completed, and a line of lead's after it carries
+ *      the held-out launch date.
  *   4  you give lead a codename, then 60 more lines, past the 50-turn window;
  *      lead answers the codename and the launch date without asking anyone,
  *      and the divider, labelled summarized, sits after both the codename
- *      line and researcher's reply.
+ *      line and the task's result.
  *   5  you ask for a fix; lead starts a coding task with no question and no
  *      project anywhere on the screen, the run goes through
  *      Claude Code, a worktree of the checkout gets one commit that changes the
@@ -33,7 +33,7 @@
  * README's typo is one of several.
  *
  * Run:      pnpm tsx goals/teammates-lab/a-worker-talks-to-another-while-you-talk/run.mts
- * Controls: GOAL_CONTROL=no-model | no-lead-send | no-reply-back | no-summary | no-memory (see goal.md)
+ * Controls: GOAL_CONTROL=no-model | tells-not-tasks | no-summary | no-memory (see goal.md)
  */
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -41,7 +41,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
-import { createWorkforceClient, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema } from "@flow-state-dev/workforce/browser";
+import { createWorkforceClient, inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema } from "@flow-state-dev/workforce/browser";
 import {
   DEFAULT_MODEL,
   assertPatched,
@@ -86,20 +86,22 @@ const LAB = TEAMMATES_PACKAGE;
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const MODEL = process.env.GOAL_MODEL ?? DEFAULT_MODEL;
 
-/** Drop one worker's `sendMessage`: the capability lists no tool on that worker's turns. */
-const dropSendFor = (worker: string): ModulePatch => ({
-  module: "packages/workforce/src/messages/message-tool.ts",
-  from: String.raw`if \(typeof self !== "string"\) return \[\];`,
-  to: `if (typeof self !== "string" || self === ${JSON.stringify(worker)}) return [];`,
-});
-
 /** A scratch patch to the lab's host, where lead's memory is composed in. */
 const hostPatch = (from: string): ModulePatch => ({ module: "packages/teammates/host.mts", from, to: "" });
+/**
+ * Lead's file telling it to send a fact's ask as a tell, never a task: the shape this goal used to
+ * prove, which steps 2 and 3 now refuse.
+ */
+const TELLS_NOT_TASKS_FILE = (text: string) =>
+  text.replace(
+    /\*\*Work is a task\.\*\*[^]*?say what changed\./,
+    "**A fact is a tell.** When you need a fact, `tell` researcher what you need and never file it a task; it tells you back.",
+  );
 /**
  * The history summary off for lead: the built-in worker flow folds older turns into one by default,
  * and lead's file, in the goal's copy of the workers' tree, turns that section off.
  */
-const NO_SUMMARY_FILE = (text: string) => text.replace(/^capabilities:$/m, "defaults:\n  historySummary: false\ncapabilities:");
+const NO_SUMMARY_FILE = (text: string) => text.replace(/^mixins:$/m, "defaults:\n  historySummary: false\nmixins:");
 
 /**
  * Each control: what it changes, the steps it must redden, and any step it may
@@ -113,32 +115,18 @@ const CONTROLS: Record<
 > = {
   // No model answers: lead's conversation holds only your own lines.
   "no-model": { model: "openai/no-such-model-goal-control", steps: ["1", "2", "3", "5"], skip: ["4"] },
-  // lead can't message: no card, no line in researcher's conversation, no row, and so no reply.
-  // Step 5 may go red too: with no way to message, lead files its research ask as a task instead
-  // (seen in 2 of 2 runs before the lab dropped projects). That is the model, not a leak.
-  "no-lead-send": { patches: [dropSendFor(fixture.lead)], steps: ["2", "3"], mayAlso: ["5"], skip: ["4"] },
-  // lead asks with a reply requested, and researcher's answer never goes back to it.
-  "no-reply-back": {
-    patches: [
-      {
-        module: "packages/workforce/src/messages/owed-replies.ts",
-        from: String.raw`if \(row !== undefined && wantsReply\(row\) && row\.answeredBy === undefined\) \{`,
-        to: "if (false) { /* goal control no-reply-back: the owed reply is never sent */",
-      },
-    ],
-    steps: ["3"],
-    skip: ["4"],
-  },
-  // Step 3 may go red under both of these: researcher sometimes answers lead in its own conversation
-  // instead of with `sendMessage`, so no reply lands (2 of 3 runs on 2026-10-28). Neither patch
-  // touches messaging; that is the model, not a leak.
+  // lead's file says a fact is a tell: no task card, no task on the board, a message instead, and so
+  // no result. Steps 2 and 3 have no isolating red state apart: with no task there is no result.
+  "tells-not-tasks": { leadFile: TELLS_NOT_TASKS_FILE, steps: ["2", "3"], skip: ["4"] },
+  // Step 3 may go red under both of these: the task's result can land late, past the step's wait.
+  // Neither edit touches tasks; that is the model, not a leak.
   // No history summary: memory may still answer, but the divider can't say the earlier turns were summarized.
   "no-summary": { leadFile: NO_SUMMARY_FILE, steps: ["4"], mayAlso: ["3"] },
   // Neither memory nor the summary: nothing holds what left the window, so lead can't answer it.
   "no-memory": {
     leadFile: NO_SUMMARY_FILE,
     // Memory listed once carries its capture, so dropping the listing drops both halves.
-    patches: [hostPatch(String.raw`mem\.capability\.with\(\{[^)]*\}\)`)],
+    patches: [hostPatch(String.raw`mem\.mixin\.with\(\{[^)]*\}\)`)],
     steps: ["4"],
     mayAlso: ["3"],
   },
@@ -205,7 +193,6 @@ async function startLab(checkout: string, env: Record<string, string>, log: stri
 // ---- reading the screen ----------------------------------------------------
 
 const conversation = (page: Page) => page.getByRole("main", { name: "Conversation" });
-const workerRow = (page: Page, name: string) => page.locator(`nav[aria-label="Workers"] [data-worker="${name}"]`);
 
 interface Drawn {
   kind: string;
@@ -250,11 +237,8 @@ async function tell(page: Page, worker: string, text: string): Promise<void> {
   await box.press("Enter");
 }
 
-async function open(page: Page, worker: string): Promise<void> {
-  await workerRow(page, worker).click();
-  await conversation(page).getByRole("heading", { name: worker }).waitFor({ timeout: 15_000 });
-}
-
+/** The result line of researcher's task in lead's conversation. */
+const isResult = (e: Drawn) => e.kind === "result" && e.label.toLowerCase() === `task result from ${short(fixture.researcher)}`.toLowerCase();
 const userAt = (entries: Drawn[], text: string) => entries.findIndex((e) => e.kind === "user" && e.text.includes(text));
 const lastUserAt = (entries: Drawn[], text: string) => entries.map((e) => e.kind === "user" && e.text.includes(text)).lastIndexOf(true);
 /** The name the screen shows for a worker: its declared name, else the last part of its id. */
@@ -295,14 +279,13 @@ async function turnWith(page: Page, lead: string, text: string): Promise<boolean
  */
 async function stepFour(
   page: Page,
-  log: () => Promise<{ from: string; to: string }[]>,
+  sentToResearcher: () => Promise<number>,
   date: ReturnType<typeof launchDate>,
   fail: (step: string, line: string) => void,
   evidence: string[],
   tell_: Tell,
 ): Promise<void> {
   const lead = short(fixture.lead);
-  const researcher = short(fixture.researcher);
   const code = { colour: pick(fixture.codename.colours), animal: pick(fixture.codename.animals), number: pick(fixture.codename.numbers) };
   const codename = `${code.colour} ${code.animal} ${code.number}`;
   const remember = fixture.remember.replace("{code}", codename);
@@ -321,10 +304,8 @@ async function stepFour(
     fail("4", "lead kept the codename as a standing rule, so it never left lead's view and the step tests nothing");
   }
 
-  // Asked back, from what lead kept: a fresh message to researcher would answer the date without it.
-  const asked = (await log()).filter((r) => r.from === fixture.lead && r.to === fixture.researcher).length;
-  const card = conversation(page).getByRole("button", { name: new RegExp(`^Messaged ${researcher}: `) });
-  const cards = await card.count();
+  // Asked back, from what lead kept: a fresh task or message to researcher would answer the date without it.
+  const asked = await sentToResearcher();
   if (!(await turnWith(page, lead, fixture.recall))) {
     fail("4", `lead didn't answer the question within ${fixture.answerWithinMs / 1000}s`);
     return;
@@ -334,11 +315,9 @@ async function stepFour(
   const missing = [code.colour, code.animal, String(code.number)].filter((word) => !answer.toLowerCase().includes(word));
   if (missing.length > 0) fail("4", `lead's answer lacks ${missing.join(", ")} of the codename "${codename}": "${answer.slice(0, 300)}"`);
   if (!date.isIn(answer)) fail("4", `lead's answer doesn't state the launch date ${date.text}: "${answer.slice(0, 300)}"`);
-  if ((await card.count()) > cards || (await log()).filter((r) => r.from === fixture.lead && r.to === fixture.researcher).length > asked) {
-    fail("4", "lead messaged researcher again to answer the question");
-  }
+  if ((await sentToResearcher()) > asked) fail("4", "lead asked researcher again (a task or a message) to answer the question");
 
-  // The divider: labelled summarized, with the codename line and researcher's reply above it.
+  // The divider: labelled summarized, with the codename line and the task's result above it.
   // Read by its own name: a Markdown rule (`---`) in an answer is a separator too, drawn above it.
   const divider = conversation(page).getByRole("separator", { name: /^Earlier turns / });
   const shown = await divider.first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
@@ -347,9 +326,9 @@ async function stepFour(
   else if (label !== "Earlier turns summarized") fail("4", `the divider reads "${label}", not "Earlier turns summarized"`);
   const marked = await entriesOf(page);
   const codeLine = marked[userAt(marked, remember)];
-  const reply = marked.find((e) => e.kind === "received" && e.label === `From ${researcher}`);
+  const result = marked.find(isResult);
   if (codeLine?.inWindow !== "false") fail("4", "the codename line is not above the divider, so lead may have read it word for word");
-  if (reply?.inWindow !== "false") fail("4", "researcher's reply is not above the divider, so lead may have read the date word for word");
+  if (result?.inWindow !== "false") fail("4", "the task's result is not above the divider, so lead may have read the date word for word");
   if (missing.length === 0 && date.isIn(answer) && label === "Earlier turns summarized") {
     evidence.push(`4: after ${fixture.pastWindow} more lines lead answered "${codename}" and ${date.text}; divider "${label}" below both`);
   }
@@ -408,6 +387,8 @@ await runGoal(async (failures, tell_) => {
     await page.goto(lab.origin);
     await page.getByLabel(`Message ${lead}`).waitFor({ timeout: 30_000 });
 
+    /** The board's tasks on researcher, finished ones too, as the Inbox reads them. */
+    const researcherTasks = async () => (await client.view(inboxViewRef, { done: true })).value.tasks.filter((t) => t.assignee === fixture.researcher);
     /** The message log, read through lead's conversation as any client reads it. */
     const log = async () => {
       const session = await workforce.ensureWorkerSession({ worker: fixture.lead });
@@ -421,19 +402,19 @@ await runGoal(async (failures, tell_) => {
     // ---- 1 · you talk to lead ------------------------------------------------
     await tell(page, lead, fixture.ask);
     const sentAsk = Date.now();
-    // Step 3's second line goes in as soon as lead has messaged researcher, before the reply can land.
+    // Step 3's second line goes in as soon as lead has filed researcher a task, before its result can land.
     let secondSentAt: number | undefined;
     let replyBeforeSecond = false;
-    const card = conversation(page).getByRole("button", { name: new RegExp(`^Messaged ${researcher}: `) });
+    const card = conversation(page).locator("[data-entry=task]").filter({ hasText: new RegExp(`Asked ${researcher} to `, "i") });
     for (const until = sentAsk + fixture.answerWithinMs; Date.now() < until; ) {
       if ((await card.count()) > 0) {
-        replyBeforeSecond = (await conversation(page).getByRole("region", { name: `From ${researcher}` }).count()) > 0;
+        replyBeforeSecond = (await entriesOf(page)).some(isResult);
         await tell(page, lead, fixture.second);
         secondSentAt = Date.now();
         break;
       }
       const drawn = await entriesOf(page);
-      // No message to researcher, but lead has answered: send the second line anyway, so step 3 is graded.
+      // No task for researcher, but lead has answered: send the second line anyway, so step 3 is graded.
       if (drawn.slice(userAt(drawn, fixture.ask) + 1).some((e) => e.kind === "assistant") && Date.now() - sentAsk > 60_000) break;
       await sleep(250);
     }
@@ -451,55 +432,45 @@ await runGoal(async (failures, tell_) => {
     if (answers1.length === 0) fail("1", `no answer from lead after your first line within ${fixture.answerWithinMs / 1000}s`);
     else evidence.push(`1: lead answered (${answers1[0]!.text.length} chars)`);
 
-    // ---- 2 · lead messages researcher ------------------------------------------
+    // ---- 2 · lead files researcher a task ---------------------------------------
     const cards = await card.count();
-    if (cards === 0) fail("2", `no line "Messaged ${researcher}" in lead's conversation`);
-    const rows = tell_.over("2 · message log rows", await log(), { emptyIs: "no message sent, which a control produces" });
-    const asked = rows.filter((r) => r.from === fixture.lead && r.to === fixture.researcher);
-    if (!asked.some((r) => r.status === "delivered")) {
-      fail("2", `no delivered row ${fixture.lead} → ${fixture.researcher} in the message log (${asked.map((r) => r.status).join(", ") || "none"})`);
-    }
-    await open(page, researcher);
-    const heard = await conversation(page)
-      .getByRole("region", { name: `From ${lead}` })
-      .first()
-      .waitFor({ timeout: 30_000 })
-      .then(() => true, () => false);
-    if (!heard) fail("2", `researcher's conversation shows no line "From ${lead}"`);
-    if (cards > 0 && heard) evidence.push(`2: card, line in researcher's conversation, ${asked.length} log row(s)`);
-    await open(page, lead);
+    if (cards === 0) fail("2", `no task card "Asked ${researcher} to …" in lead's conversation`);
+    const onResearcher = (await researcherTasks()).length;
+    if (onResearcher === 0) fail("2", `no task on the board assigned to ${fixture.researcher}`);
+    const told = (await log()).filter((r) => r.from === fixture.lead && r.to === fixture.researcher);
+    if (told.length > 0) fail("2", `lead sent researcher ${told.length} message(s) for the work: "${told[0]!.text.slice(0, 160)}"`);
+    if (cards > 0 && onResearcher > 0 && told.length === 0) evidence.push(`2: task card, ${onResearcher} task(s) on researcher, no message`);
 
-    // ---- 3 · researcher replies while you are still talking to lead ------------
-    if (replyBeforeSecond) fail("3", "researcher's reply had landed before the second line could be sent, so this run doesn't test the step");
+    // ---- 3 · the task's result lands while you are still talking to lead -------
+    if (replyBeforeSecond) fail("3", "the task's result had landed before the second line could be sent, so this run doesn't test the step");
     const three = await readUntil(
       page,
       (es) => {
-        const at = es.findIndex((e) => e.kind === "received" && e.label === `From ${researcher}`);
+        const at = es.findIndex(isResult);
         return at >= 0 && es.slice(at + 1).some((e) => e.kind === "assistant" && date.isIn(e.text));
       },
       Math.max(0, secondSentAt + fixture.replyWithinMs - Date.now()),
     );
     const drawn3 = tell_.over("3 · entries drawn in lead's conversation", three.entries);
-    const replyAt = drawn3.findIndex((e) => e.kind === "received" && e.label === `From ${researcher}`);
+    const resultAt = drawn3.findIndex(isResult);
     const firstAnswerAt = drawn3.findIndex((e, i) => i > userAt(drawn3, fixture.ask) && e.kind === "assistant");
-    if (replyAt < 0) {
-      fail("3", `no reply "From ${researcher}" in lead's conversation within ${fixture.replyWithinMs / 1000}s of your second line`);
+    if (resultAt < 0) {
+      fail("3", `no result "Task result from ${researcher}" in lead's conversation within ${fixture.replyWithinMs / 1000}s of your second line`);
     } else {
-      if (firstAnswerAt < 0 || replyAt < firstAnswerAt) fail("3", "researcher's reply is not after lead's answer to you");
-      if (!date.isIn(drawn3[replyAt]!.text)) fail("3", `researcher's reply doesn't carry the launch date ${date.text}: "${drawn3[replyAt]!.text}"`);
-      const used = drawn3.slice(replyAt + 1).find((e) => e.kind === "assistant" && date.isIn(e.text));
-      if (used === undefined) fail("3", `no line of lead's after the reply states the launch date ${date.text}`);
-      const rows3 = await log();
-      const replies = rows3.filter((r) => r.from === fixture.researcher && r.to === fixture.lead && r.inReplyTo !== undefined);
-      if (!replies.some((r) => r.status === "delivered")) fail("3", "no delivered reply row researcher → lead in the message log");
-      const asked3 = rows3.filter((r) => r.from === fixture.lead && r.to === fixture.researcher);
-      if (!asked3.some((r) => r.replyRequested === true)) fail("3", "lead's message to researcher didn't ask for a reply (no replyRequested row)");
-      if (used !== undefined) evidence.push(`3: reply landed after lead's answer; lead's next line says ${date.text}`);
+      if (firstAnswerAt < 0 || resultAt < firstAnswerAt) fail("3", "the task's result is not after lead's answer to you");
+      const used = drawn3.slice(resultAt + 1).find((e) => e.kind === "assistant" && date.isIn(e.text));
+      if (used === undefined) fail("3", `no line of lead's after the result states the launch date ${date.text}`);
+      const ended = (await researcherTasks()).filter((t) => t.status === "done");
+      if (ended.length === 0) fail("3", `no task on ${fixture.researcher} ended completed`);
+      if (used !== undefined) evidence.push(`3: the result landed after lead's answer; lead's next line says ${date.text}`);
     }
 
     // ---- 4 · past the history window --------------------------------------------
     if (control?.skip?.includes("4")) evidence.push(`4: not run under GOAL_CONTROL=${CONTROL}`);
-    else await stepFour(page, log, date, fail, evidence, tell_);
+    else {
+      const sentToResearcher = async () => (await researcherTasks()).length + (await log()).filter((r) => r.from === fixture.lead && r.to === fixture.researcher).length;
+      await stepFour(page, sentToResearcher, date, fail, evidence, tell_);
+    }
 
     // ---- 5 · lead starts a coding task for a fix, in the working folder ------
     const before = diskOf(checkout);

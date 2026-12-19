@@ -31,7 +31,7 @@
  * `add` never builds or runs the plugin's code: it shows and enables bytes.
  */
 import { constants, existsSync } from "node:fs";
-import { copyFile, cp, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
@@ -221,13 +221,13 @@ export async function inspectPluginTree(
   at: { readonly workingRoot: string | undefined },
 ): Promise<{ files: readonly string[]; workingRootFiles: readonly string[]; hash: string; manifest: PluginManifest }> {
   const files = await pluginFiles(tree);
-  if (files.length > MAX_PLUGIN_FILES) throw new Error(`${label} holds ${files.length} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
+  if (files.length > MAX_PLUGIN_FILES) throw tooManyFiles(label, files.length);
   let read;
   try {
     read = await readPluginTree(tree, {
       files,
       ...(at.workingRoot === undefined ? {} : { workingRoot: at.workingRoot }),
-      cap: { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => new Error(`${label} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`) },
+      cap: { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge(label) },
     });
   } catch (error) {
     throw new Error(`${label}: ${(error as Error).message}`, { cause: error });
@@ -240,6 +240,29 @@ export async function inspectPluginTree(
     throw new Error(`${label} has a kit/ with no ${PLUGIN_BUNDLE}. add never builds a plugin: its author packs it, which builds the bundle.`);
   }
   return { files, workingRootFiles, hash, manifest };
+}
+
+/**
+ * Refuse `files` of `tree` past a plugin's file count or bytes, by their sizes alone: nothing is
+ * read, so a tree past the limits is refused before it is copied or built. `label` names it.
+ *
+ * @throws Error naming the limit the tree passes.
+ */
+export async function checkPluginLimits(tree: string, files: readonly string[], label: string): Promise<void> {
+  if (files.length > MAX_PLUGIN_FILES) throw tooManyFiles(label, files.length);
+  let bytes = 0;
+  for (const file of files) {
+    bytes += (await lstat(join(tree, file))).size;
+    if (bytes > PLUGIN_MAX_BYTES) throw tooLarge(label);
+  }
+}
+
+function tooManyFiles(label: string, count: number): Error {
+  return new Error(`${label} holds ${count} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
+}
+
+function tooLarge(label: string): Error {
+  return new Error(`${label} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
 }
 
 /** A source by its shape alone: an archive file, or a remote git may be handed. @throws Error for any other. */

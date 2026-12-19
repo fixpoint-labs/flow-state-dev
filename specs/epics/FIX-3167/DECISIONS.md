@@ -232,5 +232,18 @@ superseded, found the same rollback gap.
   entries come from a second copy taken after the old child exits and before the new child is
   spawned, so only writes during the
   failing child's life are undone, not legitimate grants made since the last ready.
+- **Amendment (Dec 15, the owner)** — Plugin Builder's approve view may be drawn on a card in the
+  conversation, not only on the Plugins screen: *"I think it should provide a custom card so that I
+  don't have to navigate to an additional screen."* ER-8 and D2 hold as long as it is the same
+  view (`PluginApproval`) and the same guarded stage and Apply, each pressed by the operator with
+  the start secret; "Plugin Builder's diff page" above reads as that card. The model's turn still
+  stages and applies nothing ([FIX-3161 D1](../../issues/FIX-3161/DECISIONS.md#d1)).
+- **Amendment (Dec 15, the owner)** — Plugin Builder's work gets a check that it built nothing
+  dubious: *"send data to a 3rd party or try to do something on the local machine that isn't
+  desired."* Teammates' host reads the staged draft's code at stage, without evaluating it (ER-1
+  holds), refuses code it can't read, and lists the rest on the approve view for a tick before
+  Apply. That check is the gate; `plugin-review`'s summary above reads as the builder's stated
+  intent beside it. The skill set stays three. Containment stays [open](#open-containment)
+  ([FIX-3161 D4](../../issues/FIX-3161/DECISIONS.md#d4)).
 
 **Open: one** — [reviewed and reversible, or contained](#open-containment).

@@ -22,7 +22,8 @@ import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { cutFromOriginDefault } from "./server/origin-base.ts";
 import { packageRoot } from "./server/package-root.ts";
-import { openBuiltInTeam } from "./server/built-in-team.ts";
+import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
+import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
@@ -72,10 +73,12 @@ export interface TeammatesOptions {
   kits?: readonly KitInstance[];
   /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
   folders?: FolderSources;
-  /** The sidebar's built-in tabs. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.tabs, key)` withholds one. */
+  /** The default sidebar's built-in sections. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.sections, key)` withholds one. */
   sidebar?: KitInstance;
   /** Where the UI slots' fills are built at start, emptied first. Default `ui-fills` beside `runsRoot`. */
   uiFillsDir?: string;
+  /** Plugin Manager: on unless the setting turns it off, and the folder it writes its drafts in. */
+  pluginManager?: PluginManagerHost;
 }
 
 /** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When it is missing or not a checkout. */
@@ -104,10 +107,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
   const folders: FolderSources = options.folders ?? { scopes: [] };
-  const team = await openBuiltInTeam(tree, folders);
-  // Who each worker hands work to, and who picks the reviewers' tool: the built-in team's alone, since no other worker may declare either.
-  const declared = team.roster.workers.map((w) => [w.id, w.declared.delegates, w.declared.capabilities] as const);
-  const delegates = Object.fromEntries(declared.filter(([, d]) => d === "all" || Array.isArray(d)).map(([id, d]) => [id, d])) as Record<string, "all" | string[]>;
+  const team = await openBuiltInTeam(tree, folders, { ...options.pluginManager, model: options.model });
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   const agents = codingAgents(options.agentGitHub);
   const workspace = cutFromOriginDefault(localRepoWorkspaceHost({ root: options.runsRoot, repo: workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...agents.workspace }), options.runsRoot, workdir);
@@ -125,7 +125,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const stubModels = (id: string) => [1, 2].map((n) => ({ id: `${id}-m${n}`, label: `${id} m${n}`, isDefault: n === 1 }));
   const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted!, reportsAs: id }).slot, readiness: async () => ({ ready: true }), pass: [], models: async () => ({ status: "models", models: stubModels(id) }) });
   const beside = (index: string) => options.store.replace(/(\.[^./\\]+)?$/, `-${index}$1`);
-  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? REVIEWERS_EDIT_MODEL, holders: declared.filter(([, , c]) => Object.hasOwn((c ?? {}) as object, "githubReviewers")).map(([id]) => id) });
+  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? REVIEWERS_EDIT_MODEL, holders: team.holders("githubReviewers") });
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
@@ -137,11 +137,11 @@ export async function openTeammates(options: TeammatesOptions) {
         retiredSettings: ["harness"],
         model: options.model,
         catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
-        uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
-      hire: { models },
+      hire: { models }, messages: { resolveSession: mainSessionResolver(() => installation) },
       github: { provider: github, poll: true },
     }),
     harnesses({
@@ -171,7 +171,7 @@ export async function openTeammates(options: TeammatesOptions) {
     kits: [...kits, ui.kit],
     folders,
     fill,
-    flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
+    flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates: team.delegates, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
     ...(options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot }),

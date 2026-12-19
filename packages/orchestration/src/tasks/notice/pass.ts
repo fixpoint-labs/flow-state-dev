@@ -27,7 +27,9 @@
  * The caller moves the pass's wake there, or clears it ({@link settlePassWake}).
  *
  * A debt still outstanding past the host's maximum age (`maxDebtAgeMs`,
- * counted from its due time) ends: a notice is settled undeliverable, a marker
+ * counted from its due time) ends: a notice is settled undeliverable (handed to
+ * the board's `onUndeliverable`, then raised as `orchestration.taskUndeliverable`
+ * on a ledger that carries it, naming this board), a marker
  * is cleared, a lapsed wait slot is no longer looked at (counted from its
  * lapse), and it is logged. So every wake clears.
  */
@@ -56,6 +58,7 @@ import {
   type TaskNotice
 } from "./task-notice";
 import { TASK_SETTLED_ENTRY, undeliverableRecord, type DeclaredDelivery } from "./delivery";
+import { raiseUndeliverable } from "./points";
 
 /** The default most a debt may stay outstanding past its due time, when the host names none: 24 hours. */
 const DEFAULT_MAX_DEBT_AGE_MS = 86_400_000;
@@ -149,7 +152,9 @@ export async function payBoardDebts(
   for (const row of rows) {
     const due = noticeDueAt(row);
     if (due === undefined || options.resend === false) continue;
-    const owed = owedNotices(row, ref.collectionId, rows, options.filerOf);
+    // A failure's or a cancel's notice names what it cancelled: read them before it is built.
+    if (row.status === "failed" || row.status === "cancelled") await ref.loadCancelledBy?.(row.id);
+    const owed = owedNotices(row, ref.collectionId, ref.list(), options.filerOf);
     const sendsNow = (notice: TaskNotice): boolean => {
       const heldFor = heldWhileRunning(row, notice);
       return heldFor !== undefined && released.has(heldFor);
@@ -165,6 +170,8 @@ export async function payBoardDebts(
         log("a notice past the maximum debt age was settled undeliverable", { taskId: row.id, ending: notice.ending });
         await ref.patchMetadata(row.id, { ...clearNotice(notice), ...undeliverableRecord(notice, detail, now) });
         await options.onUndeliverable?.(ctx, row, notice, detail);
+        const session = ref.session ?? ctx.session.identity.id;
+        await raiseUndeliverable(ctx, { notice, task: row, boardId: ref.collectionId, session });
         continue;
       }
       // Sent again lately: that copy is taken to be on its way.
@@ -210,7 +217,7 @@ export async function payBoardDebts(
     if (held !== undefined) owe(Math.max(held, now + NOTICE_DUE_MS));
     // A claimed row's lease: if its worker died, the lease lapses, and the
     // pass at its end reclaims the row.
-    if (options.leases !== false && row.status === "in_progress" && row.leaseUntil != null && !isTerminalStatus(row.status)) owe(row.leaseUntil);
+    if (options.leases !== false && row.status === "running" && row.leaseUntil != null && !isTerminalStatus(row.status)) owe(row.leaseUntil);
   }
   return { nextDue };
 }

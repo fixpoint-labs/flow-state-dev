@@ -22,7 +22,7 @@ import { handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { HarnessBlock, HarnessCallbackContext } from "@flow-state-dev/core/harness";
 import { inMemoryStores } from "@flow-state-dev/engine";
-import { mcpCredentialsCapability, projectWorkspaceCapability, type ProjectMcpServers } from "@flow-state-dev/workforce";
+import { mcpCredentialsMixin, projectWorkspaceMixin, type ProjectMcpServers } from "@flow-state-dev/workforce";
 import { commitScriptedWork, readyHarness, type HarnessFeeds } from "../teams/devteam/harness.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
 import { LAB_USER_ID, openLab, type Lab, type OpenLabOptions } from "../teams/devteam/host.mts";
@@ -91,7 +91,7 @@ function recordingHarness(runs: Relayed[]) {
       name: "recording-harness",
       inputSchema: harnessRunInputSchema,
       outputSchema: harnessRunHandleSchema,
-      ...(mcpTools === undefined ? {} : { uses: [projectWorkspaceCapability, mcpCredentialsCapability] }),
+      ...(mcpTools === undefined ? {} : { uses: [projectWorkspaceMixin, mcpCredentialsMixin] }),
       execute: async (input: { prompt: string }, ctx) => {
         const context = ctx as unknown as HarnessCallbackContext;
         const dir = await cwd(context);
@@ -159,7 +159,7 @@ async function fileOnBoard(lab: Lab, issue: string, project: string) {
   const filed = await lab.file("eng.em", { issue, goal: `Read the issue for ${project}.`, maxAttempts: 1, project: { visibility: "shared", id: project } });
   expect(filed.error).toBeUndefined();
   let row = await lab.featureRow(issue);
-  for (let i = 0; i < 100 && (row === undefined || row.status === "pending" || row.status === "in_progress"); i += 1) {
+  for (let i = 0; i < 100 && (row === undefined || row.status === "queued" || row.status === "running"); i += 1) {
     await lab.drain("eng.em");
     row = await lab.featureRow(issue);
   }
@@ -231,7 +231,7 @@ describe("a coding run on a project naming a server (BR-13, BR-21, BR-25)", () =
     mcp.keys.length = 0;
     mcp.calls.length = 0;
     const row = await fileOnBoard(lab, "read-abc-1", "notes");
-    expect(row?.status, JSON.stringify(row?.error ?? null)).toBe("completed");
+    expect(row?.status, JSON.stringify(row?.error ?? null)).toBe("done");
     expect(runs).toMatchObject([{ servers: { linear: ["get_issue"] }, answer: { content: [{ type: "text", text: "ABC-1: Make the build green" }] } }]);
     expect(mcp.calls).toEqual([{ name: "get_issue", arguments: { id: "ABC-1" } }]);
     expect(new Set(mcp.keys)).toEqual(new Set([SENTINEL]));
@@ -323,12 +323,12 @@ describe("the harness a Lab runs", () => {
   });
 
   it("says in its session that the scripted coder runs without the project's servers (BR-24)", async () => {
-    const stub = harnessStub({ duringRun: commitScriptedWork, finalMessage: "done", mcpUses: [projectWorkspaceCapability] });
+    const stub = harnessStub({ duringRun: commitScriptedWork, finalMessage: "done", mcpUses: [projectWorkspaceMixin] });
     const { lab } = await open({ slot: stub.slot });
     await lab.door("POST", "mcp-credentials/linear", { body: { value: SENTINEL } });
     mcp.keys.length = 0;
     const row = await fileOnBoard(lab, "stub-run", "notes");
-    expect(row?.status, JSON.stringify(row?.error ?? null)).toBe("completed");
+    expect(row?.status, JSON.stringify(row?.error ?? null)).toBe("done");
     expect(statusTexts(await allItems(lab)).join("\n")).toContain(
       "This run goes without MCP servers linear: the scripted coder takes no relayed tools.",
     );

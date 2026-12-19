@@ -17,16 +17,16 @@ Feature · kitchen-sink only · small · 1 PR · epic
 | **fires a seat through mara** | n/a | The address stops answering and `discover` stops listing it. Its inventory row stays behind ([FIX-1540](https://linear.app/fixpoint-labs/issue/FIX-1540), not fixed here) |
 | **asks `discover` who is around, from any agent seat** | No agent seat has `discover` | Sees seats hired at runtime in this organization. File-declared seats are not listed, because kitchen-sink writes no inventory rows for them |
 
-The package README shows the capability in a snippet, which isn't the same as a working app.
+The package README shows the mixin in a snippet, which isn't the same as a working app.
 Kitchen-sink is what people clone, so this is where a manager seat that hires has to exist. It
 is **not** the only proof: the package's own suite already shows a hire on `discover`
-(`seat-hire-capability.test.ts:334`).
+(`seat-hire-mixin.test.ts:334`).
 
 ## What changes
 
 ![Two panels over kitchen-sink's agent kind: today no seat can hire and only the operator's admin action does; after, the same kind also carries seat-hire and discover, a new seat mara names hire and fire, iris and otto are unchanged, and mara's hire passes an organization gate before writing the same org roster the boot reload reads plus an inventory row discover lists](figures/manager-seat.svg)
 
-Look at the kind box: the two new capabilities sit on the kind the other seats already run on,
+Look at the kind box: the two new mixins sit on the kind the other seats already run on,
 and only mara's own file names the tools. The red line is the finding that shapes this spec. A
 hire goes through only under a real organization, and kitchen-sink gets one with FIX-1500's
 PR-B.
@@ -48,9 +48,9 @@ built-in `agent` kind:
 the boot reload already share:
 
 ```diff
-- const agent = defineAgentWorkerFlow({ uses: capabilities, catalog: blocks });
+- const agent = defineAgentWorkerFlow({ uses: mixins, catalog: blocks });
 + const agent = defineAgentWorkerFlow({
-+   uses: [...capabilities, seatHire, discoverDoor],
++   uses: [...mixins, seatHire, discoverDoor],
 +   catalog: blocks,
 + });
 ```
@@ -76,7 +76,7 @@ organization, and the `named org` branch is what happens.
 
 ## What stays as it is
 
-- The capability. Its tools, inputs, refusals and exports are
+- The mixin. Its tools, inputs, refusals and exports are
   [FIX-1525](https://linear.app/fixpoint-labs/issue/FIX-1525)'s and
   [FIX-1526](https://linear.app/fixpoint-labs/issue/FIX-1526)'s. This issue composes them.
 - The operator's `workforce-admin` hire. It still writes a user-owned row. Mara writes
@@ -93,7 +93,7 @@ ship now ([DECISIONS.md → F1](DECISIONS.md#f1)). The owner has since chosen
 [FIX-1455 D9](../../epics/FIX-1455/DECISIONS.md#d9) as well: kitchen-sink will run as one named
 organization, so mara hires in the running app once FIX-1500's PR-B lands.
 
-1. **[D1](DECISIONS.md#d1) · Both capabilities go on the existing `agent` kind, and one new
+1. **[D1](DECISIONS.md#d1) · Both mixins go on the existing `agent` kind, and one new
    seat names `hire` and `fire`.** If wrong: every agent seat in the app, including any hired
    later, can be given hire by naming it, and iris and otto gain `discover`.
 2. **[D2](DECISIONS.md#d2) · Mara's hires go through the app's existing roster door.** If

@@ -1,4 +1,4 @@
-// FIX-3227 (ER-1, ER-2): stage, preview, Apply, and on, off, remove and export, for the guarded admin flow.
+// FIX-3227 (ER-1, ER-2): stage, preview, Apply, and on, off, remove and export, for the guarded admin flow. FIX-3161: a draft as a third stage source.
 /**
  * The plugin changes the app kit's guarded admin flow and its routes make.
  *
@@ -16,19 +16,33 @@
  * drops it, then deletes its folder. **Export** archives the enabled tree as it
  * is, through pack's archive step with no rebuild, and refuses a tree that no
  * longer matches its enable. A change applies on the restart the operator approves.
+ *
+ * A third source is a **draft** Plugin Builder wrote, `data/.plugin-drafts/<name>/`:
+ * staged by the operator's press, as an upload is. Its files are copied into a fresh slot, its kit
+ * built there with `bundleEntry` confined to the copy (never `pack`'s `buildKit`, which imports
+ * the bundle), and its code read for what it can reach (`plugin-reach`). Code the check can't read
+ * refuses the stage and leaves the slot as it was; a draft never replaces a staged pack or git
+ * plugin. Its preview shows each changed file's lines against the installed plugin of its name.
+ * `checkDraft` runs the same checks in a scratch folder and stages nothing, for Plugin Builder to
+ * fix a draft before its card is shown.
  */
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { constants, existsSync, readFileSync, rmSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DATA_DIR, FLOW_STATE_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { dirname, join } from "node:path";
+import { DATA_DIR, FLOW_STATE_DIR, PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
+import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
+import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
-import { addPlugin, admittedRemote, fetchPluginTree, inspectPluginTree } from "../host/plugins/add";
-import { archiveName, archivePlugin, escapeControls } from "../host/plugins/pack";
+import { addPlugin, admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/add";
+import { PLUGIN_BUNDLE, readPluginManifest } from "../host/plugins/manifest";
+import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
+import { bundleEntry } from "../ui/bundle-entry";
 import type { ReadFrom, SettingsScope } from "../where";
-import { PLUGIN_PACK_EXTENSION, type AppliedAnswer, type PreviewAnswer, type TurnOnAnswer } from "./contract";
+import { PLUGIN_PACK_EXTENSION, pluginReach, type AppliedAnswer, type DraftChange, type PluginReach, type PreviewAnswer, type TurnOnAnswer } from "./contract";
+import { checkPluginReach, UnreadablePluginCode } from "./plugin-reach";
 
 /** The preview slot's folder, under the folder scope's `data/`: a name no app's data folder can have. */
 const SLOT = ".plugin-stage";
@@ -36,6 +50,12 @@ const SLOT = ".plugin-stage";
 const TREE = "tree";
 /** Where in the slot the tree's source is noted, for its enable to record. */
 const SOURCE_FILE = "source.json";
+/** Where in the slot a staged draft's reach is written, beside its source. */
+const REACH_FILE = "reach.json";
+/** The drafts' folder, under the folder scope's `data/`: one folder per plugin Plugin Builder writes. */
+const DRAFTS = ".plugin-drafts";
+/** A draft's source, as its preview shows it and its enable records it: `plugin-builder:<name>`. */
+const PLUGIN_DRAFT_SOURCE_PREFIX = "plugin-builder:";
 
 /** Whether the host serves one person or many: `addPlugin` refuses the user scope on many. */
 type Principals = "single" | "multi";
@@ -117,14 +137,130 @@ export async function stageGit(workingRoot: string, remote: string): Promise<str
   }
 }
 
-/** What the slot holds: the tree and its source, or `undefined` when nothing is staged. */
-function staged(workingRoot: string): { tree: string; source: string } | undefined {
+/** The folder Plugin Builder's drafts are written in: `.flow-state/data/.plugin-drafts/`, outside `plugins/` and git. */
+export function pluginDraftsDir(workingRoot: string): string {
+  return join(workingRoot, FLOW_STATE_DIR, DATA_DIR, DRAFTS);
+}
+
+/**
+ * Stage draft `name` (`data/.plugin-drafts/<name>/`) for `scope`: copy its files into a fresh
+ * slot, build its kit there confined to the copy, and read its code for what it can reach. Nothing
+ * of it is imported. The slot changes only once all of that passes, and never while it holds a
+ * pack or a git plugin.
+ *
+ * @throws PluginChangeRefused 400 for a name no plugin can have, a manifest that doesn't read, a kit
+ *   that doesn't build or reaches outside the draft, or code the reach check can't read; 404 for no
+ *   such draft; 409 while a pack or a git plugin is staged.
+ */
+export async function stageDraft(workingRoot: string, name: string, scope: SettingsScope): Promise<string> {
+  const draft = draftDir(workingRoot, name);
+  const waiting = staged(workingRoot);
+  if (waiting !== undefined && waiting.draft === undefined) {
+    throw new PluginChangeRefused(`The plugin from ${waiting.source} is staged and waiting for its Apply on the Plugins screen, and a draft never replaces it. Apply it there, or restart to clear it, then show the change again.`, 409);
+  }
+  const source = `${PLUGIN_DRAFT_SOURCE_PREFIX}${name}`;
+  dataFolder(workingRoot);
+  const next = await mkdtemp(`${stageSlot(workingRoot)}-`);
+  try {
+    const reach = await buildDraft(draft, name, next);
+    await writeFile(join(next, REACH_FILE), JSON.stringify(reach));
+    await writeFile(join(next, SOURCE_FILE), JSON.stringify({ source, draft: name, scope }));
+    sweepStage(workingRoot);
+    await rename(next, stageSlot(workingRoot));
+    return source;
+  } finally {
+    await rm(next, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Run the checks {@link stageDraft} runs on draft `name`, in a scratch folder, and stage nothing:
+ * the slot, and any card's preview of it, are left as they were. Nothing of the draft is imported.
+ * What Plugin Builder calls before it ends a build, so a draft the stage would refuse is fixed
+ * before the operator presses Show the change.
+ *
+ * @returns What the draft's code can reach, as the card will list it.
+ * @throws PluginChangeRefused as {@link stageDraft} does, less its 409.
+ */
+export async function checkDraft(workingRoot: string, name: string): Promise<PluginReach> {
+  const draft = draftDir(workingRoot, name);
+  const scratch = await mkdtemp(join(tmpdir(), "fsd-plugin-draft-check-"));
+  try {
+    return await buildDraft(draft, name, scratch);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** Draft `name`'s folder. @throws PluginChangeRefused 400 for a name no plugin can have, 404 for no such draft. */
+function draftDir(workingRoot: string, name: string): string {
+  const problem = segmentNameProblem(name);
+  if (problem !== undefined) throw new PluginChangeRefused(`"${escapeControls(name)}" can't name a draft (${problem}).`, 400);
+  const draft = join(pluginDraftsDir(workingRoot), name);
+  if (!existsSync(draft)) throw new PluginChangeRefused(`No draft "${name}" is waiting: ask Plugin Builder for the change again.`, 404);
+  return draft;
+}
+
+/**
+ * Copy draft `name`'s files (at `draft`) into `into/tree`, check its manifest, build its kit
+ * there confined to the copy, and read its code for what it can reach. Nothing is imported.
+ *
+ * @throws PluginChangeRefused 400 naming the first check the draft fails.
+ */
+async function buildDraft(draft: string, name: string, into: string): Promise<PluginReach> {
+  const tree = join(into, TREE);
+  let files: readonly string[];
+  try {
+    files = (await pluginFiles(draft)).filter((file) => file !== PLUGIN_BUNDLE);
+    await checkPluginLimits(draft, files, `The draft "${name}"`);
+  } catch (error) {
+    throw new PluginChangeRefused(errorText(error).split(draft).join(`the draft "${name}"`), 400);
+  }
+  for (const file of files) await copyNoFollow(join(draft, file), join(tree, file));
+  const named = await readFile(join(tree, "plugin.json"), "utf8").then((text) => (JSON.parse(text) as { name?: unknown }).name, () => undefined);
+  if (named !== name) throw new PluginChangeRefused(`The draft "${name}" must name itself "${name}" in its plugin.json, so it can't stage over another plugin.`, 400);
+  try {
+    readPluginManifest(tree);
+  } catch (error) {
+    throw new PluginChangeRefused(`The draft's plugin.json: ${errorText(error).split(tree).join(`the draft "${name}"`)}`, 400);
+  }
+  let metafile;
+  if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
+    const out = join(into, "build");
+    const built = await bundleEntry({ entry: join(tree, PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir: out, confine: tree });
+    if (!built.ok) throw new PluginChangeRefused(`The draft's kit does not build: ${built.error}`, 400);
+    await copyFile(built.files.find((path) => path.endsWith(".js"))!, join(tree, PLUGIN_BUNDLE));
+    await rm(out, { recursive: true, force: true });
+    metafile = built.metafile;
+  }
+  try {
+    return await checkPluginReach(tree, files, metafile);
+  } catch (error) {
+    if (error instanceof UnreadablePluginCode) throw new PluginChangeRefused(error.message, 400);
+    throw error;
+  }
+}
+
+/** Copy `from` to `to` (its folders made), refusing a link at `from`'s end: the draft's listing refused links, and this holds while it is copied. */
+async function copyNoFollow(from: string, to: string): Promise<void> {
+  const handle = await open(from, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    await mkdir(dirname(to), { recursive: true });
+    await writeFile(to, await handle.readFile());
+  } finally {
+    await handle.close();
+  }
+}
+
+/** What the slot holds: the tree, its source, and for a draft its name and scope; `undefined` when nothing is staged. */
+function staged(workingRoot: string): { tree: string; source: string; draft?: string; scope?: SettingsScope } | undefined {
   const slot = stageSlot(workingRoot);
   const tree = join(slot, TREE);
   if (!existsSync(tree) || !existsSync(join(slot, SOURCE_FILE))) return undefined;
   try {
-    const { source } = JSON.parse(readFileSync(join(slot, SOURCE_FILE), "utf8")) as { source?: unknown };
-    return typeof source === "string" ? { tree, source } : undefined;
+    const { source, draft, scope } = JSON.parse(readFileSync(join(slot, SOURCE_FILE), "utf8")) as { source?: unknown; draft?: unknown; scope?: unknown };
+    if (typeof source !== "string") return undefined;
+    return typeof draft === "string" && (scope === "user" || scope === "folder") ? { tree, source, draft, scope } : { tree, source };
   } catch {
     return undefined;
   }
@@ -137,16 +273,78 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) return { ok: false, reason: NOTHING_STAGED };
   try {
-    // Previewed for the folder scope, where a plugin that reads working-root files is applied.
-    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin", { workingRoot: from.workingRoot });
+    // Previewed for the scope it is applied in: a draft's own, else the folder, where a plugin that reads working-root files is applied.
+    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin", workingRootFor(from, slot.scope ?? "folder"));
     const replaces: { user?: string; folder?: string } = {};
     for (const { path, scope } of resolveScopes(from)) {
       const enabled = (await readEnables(path))[manifest.name];
       if (enabled !== undefined) replaces[scope] = enabled.hash;
     }
-    return { ok: true, name: manifest.name, version: manifest.version, files: [...files], workingRootFiles: [...workingRootFiles], hash, source: slot.source, replaces };
+    const answer = { ok: true as const, name: manifest.name, version: manifest.version, files: [...files], workingRootFiles: [...workingRootFiles], hash, source: slot.source, replaces };
+    if (slot.draft === undefined || slot.scope === undefined) return answer;
+    const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
+    const scopePath = scopeFolderOf(from, slot.scope);
+    const baseDir = scopePath === undefined ? undefined : join(scopePath, PLUGINS_DIR, manifest.name);
+    const base = baseDir !== undefined && existsSync(baseDir) ? await inspectPluginTree(baseDir, `"${manifest.name}"`, workingRootFor(from, slot.scope)) : undefined;
+    const changes = await draftChanges(slot.tree, files, baseDir, base?.files ?? []);
+    return { ...answer, draft: { name: slot.draft, scope: slot.scope, base: base?.hash ?? null, changes, reach } };
   } catch (error) {
     return { ok: false, reason: errorText(error) };
+  }
+}
+
+/**
+ * Each file of the staged draft at `tree` that differs from the installed plugin at `baseDir`
+ * (`baseFiles` its files; none when nothing is installed): its unified diff from git on copies in
+ * a scratch folder, cut at the workspace's patch cap. Which files changed, and how, comes from
+ * git's `-z` name listing, so a binary or empty file is listed and a name is never quoted; the
+ * patches are read line by line, so no diff is too large to preview. The kit's bundle, which the
+ * host built, is folded: listed, marked, and its lines not drawn.
+ */
+async function draftChanges(tree: string, files: readonly string[], baseDir: string | undefined, baseFiles: readonly string[]): Promise<DraftChange[]> {
+  const root = await mkdtemp(join(tmpdir(), "fsd-plugin-draft-diff-"));
+  try {
+    const copy = async (dir: string, list: readonly string[], into: string) => {
+      await mkdir(join(root, into), { recursive: true });
+      for (const file of list) if (file !== PLUGIN_BUNDLE) await copyNoFollow(join(dir, file), join(root, into, file));
+    };
+    await copy(tree, files, "draft");
+    if (baseDir !== undefined) await copy(baseDir, baseFiles, "installed");
+    else await mkdir(join(root, "installed"));
+    const args = ["--no-prefix", "--", "installed", "draft"];
+    // `-z` name-status: `<A|D|M>\0<side>/<path>\0`, in the order the patches follow.
+    const fields = (await scratchDiff(root, ["--name-status", "-z", ...args])).split("\0");
+    const changes: DraftChange[] = [];
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      const named = fields[i + 1]!;
+      const status = fields[i] === "A" ? "added" : fields[i] === "D" ? "removed" : "modified";
+      changes.push({ path: named.slice(named.indexOf("/") + 1), status, patch: "", cut: false, builtHere: false });
+    }
+    let at = -1;
+    let inHunk = false;
+    await scratchDiff(root, args, (line) => {
+      if (line.startsWith("diff --git ")) {
+        at++;
+        inHunk = false;
+        return;
+      }
+      const change = changes[at];
+      if (change === undefined || change.cut) return;
+      if (!inHunk && line.startsWith("@@")) inHunk = true;
+      if (!inHunk && !line.startsWith("Binary files")) return;
+      const patch = change.patch === "" ? line : `${change.patch}\n${line}`;
+      changes[at] = patch.length > MAX_PATCH_CHARS ? { ...change, patch: patch.slice(0, MAX_PATCH_CHARS), cut: true } : { ...change, patch };
+    });
+    if (files.includes(PLUGIN_BUNDLE)) {
+      const before = baseDir !== undefined && baseFiles.includes(PLUGIN_BUNDLE) ? await readFile(join(baseDir, PLUGIN_BUNDLE)) : undefined;
+      const after = await readFile(join(tree, PLUGIN_BUNDLE));
+      if (before === undefined || !before.equals(after)) changes.push({ path: PLUGIN_BUNDLE, status: before === undefined ? "added" : "modified", patch: "", cut: false, builtHere: true });
+    } else if (baseFiles.includes(PLUGIN_BUNDLE)) {
+      changes.push({ path: PLUGIN_BUNDLE, status: "removed", patch: "", cut: false, builtHere: true });
+    }
+    return changes.sort((a, b) => a.path.localeCompare(b.path));
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 }
 

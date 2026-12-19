@@ -113,7 +113,7 @@ package whose options move. This issue publishes the epic's shared story.
 | [FIX-2900](../FIX-2900/SPEC.md): `HarnessAccess`, the `access` feed, `enforcesReadOnly`; in [#5803](https://github.com/fixpoint-labs/flow-state-dev/pull/5803), open | **Extends** with `contained`; the declaration becomes one list; its `full` turn answer is re-read as "narrow nothing" ([D2](DECISIONS.md#d2)). Starts after #5803 merges |
 | [FIX-2929](https://linear.app/fixpoint-labs/issue/FIX-2929): one home for access on core's harness type | **Builds on**; #5803 puts the type in core. Its plan-harness removal stays its own |
 | `claudeCodeContainmentSandbox`, Codex `sandboxMode`, Cursor `sandboxOptions` with `probeCursorSandbox` | **Reused** as the `contained` mappings |
-| The Claude Code workspace capability's `contain` | **Replaced** by `access`, default `contained`, as `contain: true` is today |
+| The Claude Code workspace mixin's `contain` | **Replaced** by `access`, default `contained`, as `contain: true` is today |
 | [FIX-2504](https://linear.app/fixpoint-labs/issue/FIX-2504): Codex can't commit under `workspace-write` | **Settled** by [D1](DECISIONS.md#d1) for every Codex coder in this repo |
 | Epic [D1](../../epics/FIX-2440/DECISIONS.md#d1), [D2](../../epics/FIX-2440/DECISIONS.md#d2), ER-1 to ER-4, ER-8 | **Builds on**. D2's *Locks in* is clarified by this set ([D2](DECISIONS.md#d2)) |
 | Anything else that composes levels | **None.** Searched `narrow`, `ceiling`, `HarnessAccess` across `packages/` |
@@ -128,7 +128,7 @@ package whose options move. This issue publishes the epic's shared story.
 
 | The debt | |
 |---|---|
-| **Removes** | Three vendor defaults outside a mapping, three app overrides, the coding lab's direct sandbox, the capability's `contain` |
+| **Removes** | Three vendor defaults outside a mapping, three app overrides, the coding lab's direct sandbox, the mixin's `contain` |
 | **Adds** | One level, a helper, the host's commit. A renamed declaration third-party harnesses must follow (pre-1.0, minor changeset) |
 | **Leaves** | The coding lab's Codex-only network and extra-directory knobs, outside the levels. FIX-2929's `claude-code-plan` id. Secrets, FIX-1930 |
 

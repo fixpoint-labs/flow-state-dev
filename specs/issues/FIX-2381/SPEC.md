@@ -104,7 +104,7 @@ engine. Workforce's board id.
 | `createInboxClient` and its `answerRowQuestion` loop | **Extends.** The loop becomes the shared routine; the client gains `board(at)` |
 | The task tools' `updateTask` and `createTask` actions | **Reuses.** No new board verb here; the helper only names and sends them |
 | Workforce's `CONVERSATION_BOARD_CLIENT_FIELDS` | **Extends** by one field, `context` |
-| `taskToolSuffix` in `task-tools-capability.ts` | **Moves** to a leaf module, re-exported where it is today |
+| `taskToolSuffix` in `task-tools-mixin.ts` | **Moves** to a leaf module, re-exported where it is today |
 | FIX-2383's retry verb | **Reuses**, as this issue's base branch |
 | Shift Manager's `UPDATE_TASK_ACTION`, the Claude Code-style lab's copy and `run` loop | **Replaced:** Shift Manager's here; the lab's in FIX-2382's lab stack, which owns that file in the wave |
 | The DevTool's own `task-actions.ts` suffix mirror | **Left.** The DevTool depends on client, core and react only, by design |

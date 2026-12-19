@@ -448,7 +448,7 @@ export function formatPerspectivePositions(ref: PerspectivePositionsRef): string
  * Format both observations and positions into a single context block.
  *
  * Returns an empty string when both resources are empty. Useful for the
- * `accumulated` capability preset that injects evolving state into
+ * `accumulated` mixin preset that injects evolving state into
  * generator prompts alongside the static perspective framing.
  */
 export function formatPerspectiveAccumulated(

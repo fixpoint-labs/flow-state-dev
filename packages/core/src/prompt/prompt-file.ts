@@ -57,7 +57,7 @@ const CachingConfigSchema = z
   .strict();
 
 /** Zod schema for prompt-file frontmatter. Metadata + scalar config only —
- * no schemas, no tools, no capabilities (those stay in TypeScript). */
+ * no schemas, no tools, no mixins (those stay in TypeScript). */
 export const PromptFileFrontmatter = z
   .object({
     name: z.string().min(1).optional(),
@@ -272,7 +272,7 @@ export function parsePromptFile(
   // `<system>`/`<user>` render under strictVariables so author typos in
   // `input` / `ctx` / `config` throw. The `<context>` block renders under a
   // lenient engine: it exists to reorder and conditionally include a dynamic,
-  // capability-contributed `config.context` map, and probing an absent key
+  // mixin-contributed `config.context` map, and probing an absent key
   // (`{% if config.context.foo %}`) must not throw. Both engines keep
   // strictFilters so an unknown filter still fails at parse.
   const partialFs = liquidPartialFs(partials);

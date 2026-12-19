@@ -12,7 +12,7 @@ Paths are from the repo root. Abbreviations:
 
 - `dd` = `apps/docs/docs/workforce/documents-on-disk.md`
 - `cd` = `apps/docs/docs/workforce/code-on-disk.md`
-- `cp` = `apps/docs/docs/workforce/capabilities-on-disk.md`
+- `cp` = `apps/docs/docs/workforce/mixins-on-disk.md`
 - `pk` = `apps/docs/docs/workforce/packages-on-disk.md`
 - `wd` = `apps/docs/docs/workforce/workers-on-disk.md`
 - `bw` = `apps/docs/docs/workforce/built-in-worker.md`
@@ -108,7 +108,7 @@ The claim list is `wff:48-59`. Each path a published page tells an author to wri
 | `teams/<team>/TEAM.md` | The team's description, and the instructions every worker on the team is told. | `wff:52`, `rtd:1-8`, `rtd:185-196`, `wd:94-127` |
 | `<LEVEL>/references/<name>.md` | A reference: a read-only document, read from the file. | `wff:55`, `rrd:137-170`, `rfr:12-13` |
 | `<LEVEL>/resources/<name>.md` | A document a worker can write; the file is its starting text. | `wff:54`, `rrd:100-131`, `rfd:75-80` |
-| `<LEVEL>/resources/<name>.ts` or `.tsx` | A capability, or a resource declared in code; found by `fsdev gen`. | `wff:54`, `drm:1-20`, `rmod:1-52` |
+| `<LEVEL>/resources/<name>.ts` or `.tsx` | A mixin, or a resource declared in code; found by `fsdev gen`. | `wff:54`, `drm:1-20`, `rmod:1-52` |
 | `<LEVEL>/skills/<name>/SKILL.md` and anything beside it in that folder | A skill the workers at that level hold. | `wff:56`, `rws:138-146`, `bw:130-153` |
 | `<LEVEL>/packages/<name>/PACKAGE.md` and `<LEVEL>/packages/<name>/blocks/<block>.ts` | A package: instructions, and the blocks that are its tools. | `wff:57`, `rpd:1-12`, `pk:10` |
 | `flows/workers/<name>.ts` or `.tsx` | A worker flow, named by a `WORKER.md`'s `flow:`. | `wff:50`, `disc:85-88`, `cd:22-26` |
@@ -156,7 +156,7 @@ One rule, applied to every name the tree reads. [table]
 | Windows device names | `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`. `com0` and `lpt0` are allowed. Refused though they match the pattern, and on a file whatever its extension. | `wrn:9-22` |
 
 - Checked in this order: too long, reserved, pattern, device name. `sn:46-54`. A name that fails two shows the first. [lookup]
-- What is a name: a team folder, a worker folder, a document file without `.md`, a skill folder, a package folder, a worker-flow file without its extension, a block file without its extension, and (through the same helper) a kit's own name and a capability or resource module's file name without its extension. `seg:37-43`, `sn:1-10`, `drm:211-216` (module name minted as a document ref's last segment), `wff` readers. [table]
+- What is a name: a team folder, a worker folder, a document file without `.md`, a skill folder, a package folder, a worker-flow file without its extension, a block file without its extension, and (through the same helper) a kit's own name and a mixin or resource module's file name without its extension. `seg:37-43`, `sn:1-10`, `drm:211-216` (module name minted as a document ref's last segment), `wff` readers. [table]
 - Why a dot is not allowed: `.` joins a team and a worker into an id, so a dotted name cannot be split back. `sn:16-20`. State as "no dots", without the reason. [cut: the reason]
 - `blocks/types.d.ts` is refused by `fsdev gen` as a block named `types.d`; `Foo.ts` as `Foo`; `x.test.ts` as `x.test`. **[run]**. [lookup]
 - `a.ts` beside `a.tsx` in one code folder: refused by `fsdev gen` as two files declaring one name. `disc:270-282`, `dwb:168-175`. **[run]** (`blocks/y.tsx` and `blocks/y.ts`). [lookup]
@@ -182,7 +182,7 @@ Where a refusal shows: a bad team, worker, document, reference, skill or package
 ## 4. Documents: `references/` and `resources/`
 
 - A document is a file `<name>.md` directly in `references/` or `resources/`. A directory there is reported: ``"<name>" is a directory. A resource is a file, not a folder — write the document as "<name>.md" in this references/ folder instead.`` `rrd:283-296`. **[run]**. [lookup]
-- A file that does not end in `.md` in a `references/` or `resources/` folder is not a document. In `resources/` a `.ts` or `.tsx` is a capability or resource module (section 6). Any other file there (`notes.txt`, `.md`-less names) is refused at startup as unused. `rrd:313-324`, `wff:54-55`. **[run]**. In `references/` a `.ts` is refused at startup too (`wff:55`).
+- A file that does not end in `.md` in a `references/` or `resources/` folder is not a document. In `resources/` a `.ts` or `.tsx` is a mixin or resource module (section 6). Any other file there (`notes.txt`, `.md`-less names) is refused at startup as unused. `rrd:313-324`, `wff:54-55`. **[run]**. In `references/` a `.ts` is refused at startup too (`wff:55`).
 - A document file starts with frontmatter; `description` is required and non-empty. No frontmatter, or no `description`: ``"<file>" has no frontmatter — a resource file needs at least a `description` `` / `"<file>" must declare a non-empty `description` ``. `rrd:370-388`, `dd:78-80`. [table]
 - Everything else in the frontmatter passes through to the resource as written. `rfd:95-108`, `dd:90`. Frontmatter never reaches a model; the body does. `dd:80`, `rfr:84-93`. [table]
 - Keys a `resources/` file may not declare, each refused by name: `scope`, `ref`, `stateSchema`, `default`, `content`, `contentFile`, `contentTemplate`, `contentTemplateRef`. `prefetchMode: lazy` is refused; `prefetchMode: eager` is accepted. `man:616-668`, `dd:86-88`. **[run]** (`scope`, `prefetchMode: lazy`). Message: ``"a.md" declares `scope:`, which is a setting the convention derives from where the file sits, not one a resource declares. Drop it, or declare this resource in code with defineResource() instead.`` [table]
@@ -256,7 +256,7 @@ Where a refusal shows: a bad team, worker, document, reference, skill or package
 - A symlinked folder, file, worker folder or package folder in a code walk is refused (`... — refused for safety`). `disc:236-245`, `dwb:127-130`. [lookup, one line]
 - Absent code folders are silent (an app may have no custom code of that kind); an unreadable one is refused. `disc:222-231`, `dwb:116-118`. [lookup]
 - The file's name is its registered name: basename without extension. Hyphens stay in the key and become underscores in the generated import binding. `disc:284-289`, `rnd:80-95`. [cut: bindings are mechanism]
-- What each code file default-exports: `flows/workers/`, a worker-flow entry (the docs form is a `workerFlow(...)` builder, which receives the installation; a flow or `{ flow, ... }` also fits the type); `blocks/` (any level, and a package's), a block; `resources/`, a capability or a resource. `cd:42-60`, `kit:153-156`, `rnd:42-50`, `rmod:20-52`. [table]
+- What each code file default-exports: `flows/workers/`, a worker-flow entry (the docs form is a `workerFlow(...)` builder, which receives the installation; a flow or `{ flow, ... }` also fits the type); `blocks/` (any level, and a package's), a block; `resources/`, a mixin or a resource. `cd:42-60`, `kit:153-156`, `rnd:42-50`, `rmod:20-52`. [table]
 - The file's value is not read by the walk. A file that exports the wrong shape fails the app's own typecheck against `workforce.gen.ts`, naming the file; a worker flow whose declared `kind` disagrees with the file's basename is refused at the hire, naming both. `rnd:35-50`, `cd:156`. [lookup]
 - A block's file basename, the map key and the block's own `name` must agree, or the hire refuses: ``This worker's own folder registers "fetch", and the block under that key calls itself "other". One tool has one name: the file's, the map key's and the block's own must agree. ...`` A block in a worker's own folder may read a store a flow declares and may not declare one. `wfs/hire.ts:528-538`, `cd:202-203`, `pk:32`. **[run]** (name mismatch). [lookup]
 - A package's block that shares a name with a block in the holding worker's own or team `blocks/`, or with a block in another package it holds, is refused at the hire, naming both sources. `wp:194-227`, `pk:113`. [lookup]
@@ -277,7 +277,7 @@ Where a refusal shows: a bad team, worker, document, reference, skill or package
 | --- | --- | --- |
 | `workerFlows` | One entry per file in `flows/workers/`, keyed by file name. | The worker flows the kit serves. A key also in the kit's `workerFlows` slot is refused. `kit:62-63`, `kit:199-206` |
 | `blocks` | One per file in `blocks/`. | The built-in `agent` flow's tool catalog, when the kit's `agent` config gives none. `kit:64-65`, `kit:233-241` |
-| `resourceModules` | One per `.ts` or `.tsx` in a `resources/` folder, keyed by ref. | Capabilities go to the `uses` of the `agent` and `coordinator` flows the kit builds; resources join the folder's documents. `kit:66-71`, `kit:221-231`, `kit:262` |
+| `resourceModules` | One per `.ts` or `.tsx` in a `resources/` folder, keyed by ref. | Mixins go to the `uses` of the `agent` and `coordinator` flows the kit builds; resources join the folder's documents. `kit:66-71`, `kit:221-231`, `kit:262` |
 | `workerBlocks` | Per team worker id, the blocks from its own `blocks/` and its team's. | The blocks a worker's `tools:` may name. `kit:72-73`, `kit:260` |
 | `packageBlocks` | Per package address (`teams/<team>/packages/<name>`), its `blocks/` files. | The tools of packages a worker holds. Leave it out and a held package brings instructions and no tools. `kit:74-75`, `kit:261`, `pk:90` |
 
@@ -287,18 +287,18 @@ Where a refusal shows: a bad team, worker, document, reference, skill or package
 - A worker flow in the generated module and in the kit's `workerFlows` slot under one name is refused: ``workforce: the generated module and `workerFlows` both hold "<name>". Keep one.`` One named `agent` or `coordinator` replaces the kit's own, and the kit's own `agent` config together with one named `agent` is refused. `kit:199-220`. [R-25 owns the flows; one clause here]
 - Commit the file. `fsdev gen --check` writes nothing and exits non-zero when the file and the tree disagree; give it its own CI step, not a place in the build script. `cd:127-139`, `gen:196`, `gen:216-232`. [cut here: R-35]
 - Nothing regenerates while the app runs. `cd:18`, `dw:164-172`. [reload table]
-- Under the kit, capabilities reach the agent and coordinator flows the kit builds; the app's own worker flows listed in `generated.workerFlows` get none from the file. `kit:224-231`, `kit:241`, `kit:252`. [lookup, one line] [verify against an app-owned flow: read from code]
+- Under the kit, mixins reach the agent and coordinator flows the kit builds; the app's own worker flows listed in `generated.workerFlows` get none from the file. `kit:224-231`, `kit:241`, `kit:252`. [lookup, one line] [verify against an app-owned flow: read from code]
 
-## 7. Capabilities
+## 7. Mixins
 
-- A `.ts` or `.tsx` file in a `resources/` folder is code: a capability (`defineCapability`) or a resource (`defineResource`), default-exported. `cp:10`, `cp:43`, `rmod:20-52`. [table]
+- A `.ts` or `.tsx` file in a `resources/` folder is code: a mixin (`defineMixin`) or a resource (`defineResource`), default-exported. `cp:10`, `cp:43`, `rmod:20-52`. [table]
 - Its ref, in `resourceModules`, is the ref a document of that name in that folder would get: the bare `<name>` at org level, `teams/<team>/<name>` in a team, `workers/<worker>/<name>` and `teams/<team>/workers/<worker>/<name>` in a worker's own folder. `cp:49-60`, `drm:211-216`, `rc:100-152`. **[run]**: `c2`, `teams/core/x`, `workers/boss/r`, `teams/core/workers/lead/cap` all registered. [table]
-- A capability lives at org level or in a team. In one worker's own `resources/` folder it is typed as a resource only, so the app's typecheck rejects a capability there, naming the file. Neither `fsdev gen` nor startup refuses it. `rmod:36-52`, `rnd:62-76`, `rnd:135-160`, `rms:38-52` (`@ts-expect-error a capability may not sit in one worker's own resources/ folder`). **[run]**: gen registered `teams/core/workers/lead/cap` without a refusal. A resource (not a capability) in a worker's folder is fine. `cp:45`. [table]
-- A module whose default export is neither fails the same typecheck; if it reaches the kit anyway the app refuses to start: `Resource module "<ref>" exports <value>, not a capability or a resource — a TypeScript file in a resources/ folder default-exports one or the other`. `rmod:34-58`, `wfs/split-resource-modules.ts:93-103`. [lookup]
+- A mixin lives at org level or in a team. In one worker's own `resources/` folder it is typed as a resource only, so the app's typecheck rejects a mixin there, naming the file. Neither `fsdev gen` nor startup refuses it. `rmod:36-52`, `rnd:62-76`, `rnd:135-160`, `rms:38-52` (`@ts-expect-error a mixin may not sit in one worker's own resources/ folder`). **[run]**: gen registered `teams/core/workers/lead/cap` without a refusal. A resource (not a mixin) in a worker's folder is fine. `cp:45`. [table]
+- A module whose default export is neither fails the same typecheck; if it reaches the kit anyway the app refuses to start: `Resource module "<ref>" exports <value>, not a mixin or a resource — a TypeScript file in a resources/ folder default-exports one or the other`. `rmod:34-58`, `wfs/split-resource-modules.ts:93-103`. [lookup]
 - A `.md` and a `.ts` of one name at one level: refused by `fsdev gen` (section 4). [lookup]
-- With the kit, capabilities go to the built-in `agent` and `coordinator` flows (`uses`); resources join the documents. Nothing is written in the app. `kit:221-231`, `kt:177-195`. [table]
-- A capability reaches every worker on the flow; each worker's `capabilities:` line picks presets (R-28). `cp:100-112`. [cut: R-28]
-- Goal evidence: two workers of one type, one naming a preset and one naming nothing, answer differently because of a capability file. `goals/workforce-conventions/capabilities-come-from-files-alone/goal.md`. [cut: proof, not cited]
+- With the kit, mixins go to the built-in `agent` and `coordinator` flows (`uses`); resources join the documents. Nothing is written in the app. `kit:221-231`, `kt:177-195`. [table]
+- A mixin reaches every worker on the flow; each worker's `mixins:` line picks presets (R-28). `cp:100-112`. [cut: R-28]
+- Goal evidence: two workers of one type, one naming a preset and one naming nothing, answer differently because of a mixin file. `goals/workforce-conventions/mixins-come-from-files-alone/goal.md`. [cut: proof, not cited]
 
 ### Stored data: code
 
@@ -306,7 +306,7 @@ Where a refusal shows: a bad team, worker, document, reference, skill or package
 | --- | --- | --- | --- | --- |
 | A worker flow file | The app. | Every worker whose `flow:` names it. `wd:275-277`. | Not stored: a static import in `workforce.gen.ts`. `cd:16`. | One registered copy, shared by every worker on it. `wd:275-277`. |
 | A block file | The app. | `workforce/blocks/`: every worker; `teams/<team>/blocks/`: every worker on the team; a worker's own: that worker. A worker calls it only if its `tools:` names it. `cd:162-168`. | Not stored. | One per file. |
-| A capability or resource module | The app. | Every worker on the flows the kit installs it on. `cp:100-112`, `kit:224-231`. | Not stored: a static import. | One per file. |
+| A mixin or resource module | The app. | Every worker on the flows the kit installs it on. `cp:100-112`, `kit:224-231`. | Not stored: a static import. | One per file. |
 | `workforce.gen.ts` | The app: written by the command, committed. `cd:129`. | The kit, as `generated`. | In the repository. | One. |
 
 ## 8. Packages
@@ -364,7 +364,7 @@ Where a refusal shows: a bad team, worker, document, reference, skill or package
 | The body of an existing `references/` document | The next request. A read already in flight keeps the body it started with. `rfr:12-13`, `rfr:52-56`, `rr:567-590`, `dd:253`, `dd:393`. |
 | Any other edit to a `WORKER.md`, `TEAM.md`, `resources/` document, `PACKAGE.md`, skill, or the frontmatter of a reference; a new or removed file of any of those | After a restart. The folder is read once, at startup. `dk:136-143`, `wd:956`, `dd:388`, `pk:145`. |
 | A `resources/` document that has been written | The stored body is the source; an edit to the file does not change it. `rr:567-575`, `dd:253`, `dd:344`. |
-| A code file (flow, block, capability, package block): added, renamed, removed | Run `fsdev gen`, then restart. Nothing regenerates while the app runs. `cd:18`, `cd:129`. |
+| A code file (flow, block, mixin, package block): added, renamed, removed | Run `fsdev gen`, then restart. Nothing regenerates while the app runs. `cd:18`, `cd:129`. |
 | Under `fsdev dev --watch` (loopback host only) | A save to any file under the config file's folder restarts the dev server, except dot entries, `node_modules`, database files and the app's pages; a new file there asks for a restart too. Plain `fsdev dev` does not. `dw:164-172`, `dw:164-230`, `packages/fsdev/src/commands/dev.ts:133`, `dev.ts:179-182`. [verify: read from code, not run] |
 
 - Nothing watches the folder. `dd:388`, `wd:956`, `cp:167`. [one row above]
@@ -378,7 +378,7 @@ Where a refusal shows: a bad team, worker, document, reference, skill or package
 
 ## 12. Not on the page (the page links; each has its home)
 
-- Every `WORKER.md` setting, the refusal list at hire, `tools:`, `packages:`, `references:`, `capabilities:` and the edit row: R-28, `reference/worker-md`.
+- Every `WORKER.md` setting, the refusal list at hire, `tools:`, `packages:`, `references:`, `mixins:` and the edit row: R-28, `reference/worker-md`.
 - Every `SKILL.md` key and the worker's skill settings: R-30, `reference/skill-md`.
 - The kit's engine rules (what a folder refusal says in general, symlinks, two kits on one folder): R-11, `reference/kits`.
 - The flows the kit serves, roster states, the `coordinator` and `agent` options: R-25, `reference/workforce`.
@@ -403,7 +403,7 @@ Twenty rows were moved to R-29 by other pages' depth passes. Each was checked ag
 | 5 | Folders each level takes, and the refused `tools/` folder with the message that names `blocks/` (the-workforce-folder) | Carried, corrected: the `blocks/` message is `fsdev gen`'s. At startup a `tools/` folder is refused as unused, with the generic message. | sections 2, "What each level takes" |
 | 6 | Name collision between `references/` and `resources/` (the-workforce-folder) | Carried, corrected: the refusal is at one level (one ref), by the loader, at startup. A `.ts` beside either is refused by `fsdev gen`, not at startup. | section 4 |
 | 7 | Code-folder rule: every `.ts`/`.tsx` is a declaration; a second dot is refused by `fsdev gen` (the-workforce-folder) | Carried, extended: also `.d.ts`, uppercase, a `.ts` beside a `.tsx` of one name, and a directory (refused at both). `.mts`/`.cts` are claimed by the kit and not registered. | sections 3, 6, flags 2, 3 |
-| 8 | Capability refs from path; a capability in a worker's own `resources/` is not refused by `fsdev gen` or startup, the typecheck rejects it (corrected by pass 5; the-workforce-folder) | Carried. Confirmed by running `fsdev gen` over a worker-level `.ts` and by `rms:38-52`. The four ref forms are in the table. | sections 4, 7 |
+| 8 | Mixin refs from path; a mixin in a worker's own `resources/` is not refused by `fsdev gen` or startup, the typecheck rejects it (corrected by pass 5; the-workforce-folder) | Carried. Confirmed by running `fsdev gen` over a worker-level `.ts` and by `rms:38-52`. The four ref forms are in the table. | sections 4, 7 |
 | 9 | Package holding rules: lookup order, unnamed packages reach nobody, no other team's library, rerun `fsdev gen` (the-workforce-folder) | Carried. Confirmed by running (team before org; an org worker cannot reach a team library). Added: hire refusals and the own-and-library clash. | section 8 |
 | 10 | Which check catches a bad code-file name: `fsdev gen`, not startup (the-workforce-folder) | Carried with the exception that a bad name on a team, worker, document, skill or package folder stops the app. | sections 3, flag 2 |
 | 11 | Reload table (the-workforce-folder) | Carried, corrected and extended: reference body per request; frontmatter and new files need a restart; a written `resources/` document ignores a file edit; `--watch` restarts. One part is read from code and marked [verify]. | section 10 |
@@ -424,7 +424,7 @@ Also related, not a row to this page by the grep but pointed here: kits-and-slot
 - A file `teams/core/tools/x.ts` is in the folder: what happens at startup, and what does `fsdev gen` say? (Startup: refused as unused, `teams/core/tools` named. Gen: ``"teams/core/tools" is a tools/ folder ... put the file in a `blocks/` folder``.)
 - `blocks/search-docs.test.ts` is next to `blocks/search-docs.ts`: does the app start, and what refuses it? (It starts; `fsdev gen` refuses the name `search-docs.test`.)
 - `references/handbook.md` and `resources/handbook.md` in one team: what happens? (The app does not start; both paths named.)
-- A worker's own `resources/` holds a `.ts` capability: who refuses it? (Neither `fsdev gen` nor startup; the app's typecheck on `workforce.gen.ts`.)
+- A worker's own `resources/` holds a `.ts` mixin: who refuses it? (Neither `fsdev gen` nor startup; the app's typecheck on `workforce.gen.ts`.)
 - A team has `skills/review/` and `org/skills/review/` exists: what happens to a worker on that team? (The app does not start; the message says there is no precedence rule.)
 - You edit the body of `teams/support/references/handbook.md` while the app runs: when does it apply? (The next request.) And `teams/support/TEAM.md`? (After a restart.)
 

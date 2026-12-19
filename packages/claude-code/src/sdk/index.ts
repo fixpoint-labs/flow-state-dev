@@ -1,10 +1,10 @@
 /**
  * Public surface of `@flow-state-dev/claude-code`: the in-process Agent SDK
- * handler block, its opt-in capability, the resolver seam, the start-time
+ * handler block, its opt-in mixin, the resolver seam, the start-time
  * account probe and model list, the environment pass-list a run needs, the
  * readiness check, the session-continuity provider, the removal hook that takes a removed
  * worktree's project folder, the two collections
- * the work recorder writes, the workspace capability, the types of the
+ * the work recorder writes, the workspace mixin, the types of the
  * tools `mcpTools` relays, handle and wire types, and typed errors.
  *
  * Every name here carries the package's name (`ClaudeCode`, `claudeCode`,
@@ -25,7 +25,7 @@ export {
   type ClaudeCodeMcpToolServer,
   type ClaudeCodeMcpTools,
 } from "./mcp-tools";
-export { createClaudeCodeAgentCapability } from "./capability";
+export { createClaudeCodeAgentMixin } from "./mixin";
 export {
   defaultResolveClaudeCodeAgent,
   createDefaultResolveClaudeCodeAgent,
@@ -88,9 +88,9 @@ export { CLAUDE_CODE_HARNESS, readClaudeCodeUsage, type ReadClaudeCodeUsageOptio
 // Claude Code as a harness value, for the harness kit's `harnesses` slot.
 export { claudeCodeHarness, type ClaudeCodeHarnessOptions } from "./harness";
 
-export { createClaudeCodeWorkspaceCapability } from "./workspace";
+export { createClaudeCodeWorkspaceMixin } from "./workspace";
 export type {
-  ClaudeCodeWorkspaceCapabilityOptions,
+  ClaudeCodeWorkspaceMixinOptions,
   ClaudeCodeWorkspaceCollectionSpec,
 } from "./workspace";
 export {

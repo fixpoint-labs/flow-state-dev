@@ -161,7 +161,7 @@ export async function checkFiling(run: FilingCheck): Promise<CheckedInput> {
 export type ClaimAuthority = Pick<ClaimInput, "runningFlow" | "recordedFlow" | "worker" | "workstream"> & { readonly task: Pick<Task, "assignee"> };
 
 /**
- * **At claim, the running entry is the authority**, for every `work` entry,
+ * **At claim, the running entry is the authority**, for every `onTaskReceived` entry,
  * one that declares its input or not: the flow the hand-over recorded and
  * the worker, read once for this claim, must both name the running entry's
  * flow, or the attempt fails and nothing runs.
@@ -192,14 +192,14 @@ export function assertClaimAuthority(run: ClaimAuthority): CheckedWorker {
 
 /**
  * What the claim parses a stored task with. **At claim, the running entry is
- * the authority:** the flow is the one whose `work` entry is executing, and
+ * the authority:** the flow is the one whose `onTaskReceived` entry is executing, and
  * every other fact must name that same flow.
  */
 export interface ClaimInput {
   readonly ctx: BlockContext;
   /** The running entry's declaration. */
   readonly declaration: TaskInputSchema;
-  /** The flow whose `work` entry is executing: the one fact a roster move mid-flight can't change. */
+  /** The flow whose `onTaskReceived` entry is executing: the one fact a roster move mid-flight can't change. */
   readonly runningFlow: string;
   /** The flow the hand-over recorded for this task session (`taskFlow`). Missing fails the claim, except in a workstream's session. */
   readonly recordedFlow?: string;

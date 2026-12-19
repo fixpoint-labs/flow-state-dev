@@ -157,7 +157,7 @@ event-to-item helper. **Net: up, on purpose.**
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** five chats, images and PDFs,
 named refusals, proved through a restart. If wrong: the harnesses stay blind.
 
-**[The set's debt](#whats-already-here-and-the-debt), net up:** one capability, one local
+**[The set's debt](#whats-already-here-and-the-debt), net up:** one mixin, one local
 adapter. If wrong: a hosted deploy waits on an adapter.
 
 1. **[D1](DECISIONS.md#d1) · Nine children and a closure: storage, images, then documents; the labs merged in the spec set; the attachments block added Nov 9.**

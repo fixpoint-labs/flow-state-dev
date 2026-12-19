@@ -121,9 +121,9 @@ function host(outcome: "completed" | "throws", onPullRequestRecorded?: PullReque
     name: "branch-prs-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["branch-prs-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["branch-prs-board"];
       await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 1 });
       return { id: TASK_ID };
     },
@@ -150,7 +150,7 @@ function host(outcome: "completed" | "throws", onPullRequestRecorded?: PullReque
     for (;;) {
       const rt = await runtime();
       const row = (await rt.stores.resourceState.get("org", ORG_ID, `${BOARD_ID}/${TASK_ID}`))?.state as Task | undefined;
-      if (row !== undefined && row.status !== "in_progress" && row.status !== "pending") return row;
+      if (row !== undefined && row.status !== "running" && row.status !== "queued" && row.status !== "waiting") return row;
       if (Date.now() > deadline) throw new Error(`the row never settled (${row?.status})`);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }

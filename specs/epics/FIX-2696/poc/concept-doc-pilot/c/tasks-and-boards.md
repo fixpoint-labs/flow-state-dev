@@ -46,9 +46,9 @@ export const fileLaunchTasks = handler({
   name: "file-launch-tasks",
   inputSchema: z.object({ topic: z.string() }),
   outputSchema: z.object({ filed: z.number() }),
-  uses: [launchBoard.capability],
+  uses: [launchBoard.mixin],
   execute: async (input, ctx) => {
-    await ctx.cap.launch.createTasks([
+    await ctx.fns.launch.createTasks([
       { id: "research", goal: `Research ${input.topic}`, assignee: "researcher" },
       { id: "draft", goal: "Draft the post", assignee: "writer", deps: ["research"] },
       { id: "polish", goal: "Polish the draft", assignee: "writer", deps: ["draft"], maxAttempts: 2 },

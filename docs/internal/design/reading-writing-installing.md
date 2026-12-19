@@ -31,7 +31,7 @@ resources of one shape, each under its own key.
 
 **A flow is the server code that changes things.** It does so through actions, and every action
 a client sends records a request: who sent it, when, and what happened. A flow is built from
-**blocks**, the steps of server code it runs; a **capability** is a bundle of tools and context a
+**blocks**, the steps of server code it runs; a **mixin** is a bundle of tools and context a
 block can use.
 
 **A client is the app's code acting as the signed-in user**, in a browser or anywhere else.
@@ -286,14 +286,14 @@ them needs another to exist.
 
 ### The kit system
 
-**A kit holds only pieces that already exist:** resources, views, flows, capabilities, blocks,
+**A kit holds only pieces that already exist:** resources, views, flows, mixins, blocks,
 workers, a client half, config and slots. It adds no new kind of thing inside itself.
 
 **A kit has two halves.**
 
 | | Library half | Owned folder |
 | -- | -- | -- |
-| What | Resources, views, blocks, capabilities, the flows the kit runs as it ships them, and its client half: the typed calls and hooks a screen uses | Starter files the app's authors change: workers, teams, the flows they configure |
+| What | Resources, views, blocks, mixins, the flows the kit runs as it ships them, and its client half: the typed calls and hooks a screen uses | Starter files the app's authors change: workers, teams, the flows they configure |
 | Where | In the kit's package, imported | In a folder in the app that the kit owns, such as `workforce/` |
 | Who changes it | The kit's authors, in a new version | The app, from the moment the files are scaffolded |
 | How it updates | With the kit's version | Never on its own |
@@ -348,7 +348,7 @@ and workforce picks it up at install.
   and can't reach anything that kit doesn't publish. The app can turn off what a kit contributes.
 - **Slots are few.** Each one is a public promise, hard to change once apps fill it.
 
-A block has slots too: the places its author fills with tools, capabilities or context. A kit's
+A block has slots too: the places its author fills with tools, mixins or context. A kit's
 slot is the same idea one level up: filled by other kits instead of a block's author.
 
 ### Workforce's schema
@@ -479,7 +479,7 @@ called a kit.
 
 | Sense | Who declares it | Who fills it |
 | -- | -- | -- |
-| A block's slot (tools, capabilities, context) | The framework, on every block | The block's author |
+| A block's slot (tools, mixins, context) | The framework, on every block | The block's author |
 | A kit's slot | Only the kit that owns the idea | Other kits, at install |
 
 **Decided: one word, two levels.** Same idea, one level up; nothing retires.
@@ -535,7 +535,7 @@ read); the worker flows callback (say slot).
 | Action | A call into a flow that may change things, and records a request | Runs in one session |
 | Request | The record of one action: who, when, what happened | One session |
 | Block | A step of server code a flow runs | |
-| Capability | A bundle of tools and context a block uses | |
+| Mixin | A bundle of tools and context a block uses | |
 | Host | The server program that runs the app's flows and verifies who is signed in | |
 | Snapshot | The session record a client loads, with the values a scope chose to show | One session |
 | Client | The app's code, acting as the signed-in user | One user |
@@ -548,7 +548,7 @@ read); the worker flows callback (say slot).
 | Write rule | A resource's own optional check on a write | |
 | Notice | A message that something a client watches changed, maybe with keys | Stored nowhere |
 | Kit | An installable feature: existing pieces, a config, and optionally an owned folder | Defined by its authors; configured by the app |
-| Library half | What a kit exports: resources, views, blocks, capabilities, the flows it runs as shipped, and its client half (typed calls and hooks) | The kit's authors |
+| Library half | What a kit exports: resources, views, blocks, mixins, the flows it runs as shipped, and its client half (typed calls and hooks) | The kit's authors |
 | Owned folder | The folder in an app a kit scaffolds once and reads at start | The app |
 | Shared reader | The one reader every kit's owned folder goes through: use or refuse every file | |
 | Slot | A typed place a kit declares, with a schema and a merge policy, which other kits fill | The declaring kit |

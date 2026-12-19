@@ -20,7 +20,7 @@ Checked against `packages/` on main (`d63b4e5c`) and the planned surface in `spe
 | 12 | A kit is a feature installed with one line | RIGHT | `define-kit.ts:4-5` |
 | 13 | `workforce` gives Markdown workers, conversations and a task board behind the conversation | RIGHT | conversation board, `workforce/src/conversation-board/board.ts` |
 | 14 | `harnesses` adds coding agents (Claude Code, Codex, Cursor) "as workers that can take a coding task" | **WRONG** | The harness kit contributes one coding worker *flow*, `coder`. A worker's `harness:` line picks the harness, and Claude Code comes from a separate `claudeCode()` kit (`FIX-2627/SPEC.md:13,40`, `DECISIONS.md:102-108`). Harnesses are slot values, not workers |
-| 15 | Kits carry flows, and their resources, views and capabilities ride on those flows | RIGHT | `define-kit.ts:9-10`. FIX-2626 D1: no `resources`/`views` field |
+| 15 | Kits carry flows, and their resources, views and mixins ride on those flows | RIGHT | `define-kit.ts:9-10`. FIX-2626 D1: no `resources`/`views` field |
 | 16 | Workforce reads worker files from `workforce/` | RIGHT (planned) | `FIX-2626/SPEC.md` sketch `directory: { path: "workforce" }` |
 | 17 | The kit scaffolds starter files once, and then you own them | RIGHT (planned) | `init` through the copy-in, never overwriting (`FIX-2626/DECISIONS.md`, "Decided, not asked" → `init`). Not on main yet: no `init` command in `fsdev/src/commands/` |
 | 18 | A file the kit can't use stops the app from starting, with the file named | RIGHT | `types.ts:133-135`; FIX-2626 D2 |
@@ -62,9 +62,9 @@ Checked against `packages/` on main (`d63b4e5c`) and the planned surface in `spe
 | 1 | A board is a stored list plus a loop; assignees take what's ready; it stops when everything is done or nothing can run | RIGHT | `orchestration/src/task-board/index.ts:475-481` |
 | 2 | Task fields `goal`, `assignee`, `deps`, `input`, `output`, `status` | RIGHT | `tasks/schema/task-init.ts:23-48` |
 | 3 | `assignee` is a key in the `workers` map, or a worker's id | RIGHT | `index.ts` `workers` registry; workforce board, `board.ts:1046-1051` |
-| 4 | Code files tasks at start, and any block can add more while the board runs | RIGHT | `initialTasks` `index.ts:489`; `board.capability` |
-| 5 | A model files tasks through four tools: `createTask`, `getTask`, `listTasks`, `updateTask` | RIGHT | `skills/task-tools-capability.ts:4-7, 2141` |
-| 6 | "A fifth, `reportProgress`, is offered only to the turn that is working a task" | **WRONG** (minor) | The working turn also gets `holdTaskForUser`, and `suspendForUser` where the host can suspend (`task-tools-capability.ts:18-23, 780-782`). The page itself names `holdTaskForUser` later. Actions also get a fifth filer tool, `retryTask` (`:2151, 2184`) |
+| 4 | Code files tasks at start, and any block can add more while the board runs | RIGHT | `initialTasks` `index.ts:489`; `board.mixin` |
+| 5 | A model files tasks through four tools: `createTask`, `getTask`, `listTasks`, `updateTask` | RIGHT | `skills/task-tools-mixin.ts:4-7, 2141` |
+| 6 | "A fifth, `reportProgress`, is offered only to the turn that is working a task" | **WRONG** (minor) | The working turn also gets `holdTaskForUser`, and `suspendForUser` where the host can suspend (`task-tools-mixin.ts:18-23, 780-782`). The page itself names `holdTaskForUser` later. Actions also get a fifth filer tool, `retryTask` (`:2151, 2184`) |
 | 7 | `taskBoard({ name, workers: { analyst, writer }, initialTasks })` example | RIGHT | `index.ts:668`; `taskWorkerInputSchema` `tasks/workers/types.ts:39` |
 | 8 | `board.drain` is a block, mountable as an action or a sequencer step | RIGHT | `index.ts:584` (`SequencerDefinition`) |
 | 9 | The writer reads its deps' outputs from `task.deps`, keyed by task id | RIGHT | `tasks/workers/types.ts:56-66` |
@@ -75,14 +75,14 @@ Checked against `packages/` on main (`d63b4e5c`) and the planned surface in `spe
 | 14 | The lease defaults to two minutes and is renewed while the work runs | RIGHT | `tasks/collection/internal.ts:1131`; `startLeaseRenewal` `index.ts:93` |
 | 15 | A dead process's lease lapses, and the next claim takes the task back | RIGHT | |
 | 16 | A takeback isn't charged against failure retries | RIGHT | `internal.ts:541-554` (abandonments discounted). The page omits that abandonments have their own budget of 3 (`internal.ts:524`) |
-| 17 | No tool finishes a task; it ends when its block returns or throws | RIGHT | `task-tools-capability.ts:17-18` |
+| 17 | No tool finishes a task; it ends when its block returns or throws | RIGHT | `task-tools-mixin.ts:17-18` |
 | 18 | A return becomes `output`, status `completed` | RIGHT | |
 | 19 | A throw ends `errored` unless `maxAttempts` is left; then it goes back to `pending` with feedback | RIGHT | `internal.ts:527-535` |
-| 20 | A filer or a person can cancel any time before it finishes | RIGHT | `task-tools-capability.ts:8-10` |
+| 20 | A filer or a person can cancel any time before it finishes | RIGHT | `task-tools-mixin.ts:8-10` |
 | 21 | Dependents of an errored or cancelled task are cancelled transitively and labelled `skipped` | RIGHT | `tasks/collection/cascade.ts:9-12, 31` |
-| 22 | `held: true` sits until released; it can still be cancelled or edited | RIGHT | `task-init.ts:64-68`; field rules `task-tools-capability.ts:7-9` |
+| 22 | `held: true` sits until released; it can still be cancelled or edited | RIGHT | `task-init.ts:64-68`; field rules `task-tools-mixin.ts:7-9` |
 | 23 | `questions` keep it `pending` until each is answered; answers join the brief | RIGHT | `task-init.ts:71-78` |
-| 24 | `holdTaskForUser` ends the turn, keeps the attempt, and the answer starts one more turn on the same attempt | RIGHT | `task-tools-capability.ts:762-778` |
+| 24 | `holdTaskForUser` ends the turn, keeps the attempt, and the answer starts one more turn on the same attempt | RIGHT | `task-tools-mixin.ts:762-778` |
 | 25 | `suspendForUser` keeps the task `in_progress`, puts the stop in `holds`, and resumes it | RIGHT | `tasks/collection/holds.ts:110-115` |
 | 26 | Answers come from an inbox, or a typed line answers the oldest open question | RIGHT | `orchestration/src/inbox/`; `tasks/steers.ts:155-199` |
 | 27 | Waiting on a person doesn't hold the board open; it stops `waiting-on-a-user` | RIGHT | `task-board/blocks/board-meta.ts:212-214, 229-230` |
@@ -91,7 +91,7 @@ Checked against `packages/` on main (`d63b4e5c`) and the planned surface in `spe
 | 30 | "It reports why: `all-completed`, `blocked-by-failures`, `waiting-on-a-user` or `retry-budget-exhausted`" | **WRONG** | Six reasons, not four: also `dispatched` and `waiting-on-an-event` (`board-meta.ts:209-217, 291-297`) |
 | 31 | `onIdle: "wait"` keeps the board open until a predicate says stop | RIGHT | `index.ts:485-486, 517` (`shouldExit`) |
 | 32 | The drain runs only while a request executes it | RIGHT | |
-| 33 | "Tasks added while nothing drains wait where they are, and adding one wakes nothing" | **WRONG** | On a dispatching board, the conversation board this page sends the reader to next, `createTask` hands a ready row over at once (`task-tools-capability.ts:26-29`). True only for a plain board |
+| 33 | "Tasks added while nothing drains wait where they are, and adding one wakes nothing" | **WRONG** | On a dispatching board, the conversation board this page sends the reader to next, `createTask` hands a ready row over at once (`task-tools-mixin.ts:26-29`). True only for a plain board |
 | 34 | By default tasks last for the request | RIGHT | `index.ts` `collection` default (request-backed) |
 | 35 | A session-, user- or org-scope collection outlives the request | RIGHT | `tasks/collection/define-task-collection.ts:114` |
 | 36 | A board is not a background queue | RIGHT | |

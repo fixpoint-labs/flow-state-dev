@@ -39,10 +39,10 @@ const ASKS: Record<string, string[]> = {
 };
 const WORKERS = (process.env.GOAL_WORKERS ?? "shift-coordinator,researcher").split(",").map((w) => w.trim()).filter(Boolean);
 
-/** The control: the capability's context entry returns nothing. Reads the same in the source and in tsx's output. */
+/** The control: the mixin's context entry returns nothing. Reads the same in the source and in tsx's output. */
 const CONTROL_PATCHES: ModulePatch[] = [
   {
-    module: "packages/workforce/src/standing-rules/rules-capability.ts",
+    module: "packages/workforce/src/standing-rules/rules-mixin.ts",
     from: "context: \\(_input, ctx\\) => rulesContext\\(ctx(?: as never)?\\)",
     to: "context: () => undefined",
   },

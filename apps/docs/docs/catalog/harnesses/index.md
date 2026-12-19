@@ -206,7 +206,7 @@ export default createFlowState({
 
 ## Slots it fills and views it serves
 
-The kit requires `workforce`. It fills four of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker runs; `flows` with the `harnesses` flow; `sessionFields` with `codeWith`, and `codingRun`, a field the server writes; and `uses` with a capability that tells a worker which agents are ready and which one coding work runs on.
+The kit requires `workforce`. It fills four of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker runs; `flows` with the `harnesses` flow; `sessionFields` with `codeWith`, and `codingRun`, a field the server writes; and `uses` with a mixin that tells a worker which agents are ready and which one coding work runs on.
 
 The `harnesses` flow holds the kit's views:
 

@@ -2,7 +2,7 @@
 "@flow-state-dev/claude-code": minor
 ---
 
-`claudeCodeAgent` and `createClaudeCodeAgentCapability` take `recordWork: true`,
+`claudeCodeAgent` and `createClaudeCodeAgentMixin` take `recordWork: true`,
 which records what a coding run **did** — the file operations its tools
 performed and the to-do list it kept — as resource collections you can read back
 over the resource route (LAB-134).

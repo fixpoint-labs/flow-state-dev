@@ -26,11 +26,11 @@ import type { DevtoolItem } from "./item-types";
  * boundary — pattern wrappers may extend the status vocabulary.
  */
 export type TaskStatus =
-  | "pending"
-  | "in_progress"
-  | "held"
-  | "completed"
-  | "errored"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "done"
+  | "failed"
   | "cancelled"
   | (string & {});
 
@@ -94,7 +94,7 @@ export type TaskHoldWire = {
   ask: { kind: string; prompt: string; title?: string };
 };
 
-const SETTLED: ReadonlySet<string> = new Set(["completed", "errored", "cancelled"]);
+const SETTLED: ReadonlySet<string> = new Set(["done", "failed", "cancelled"]);
 
 /**
  * What a running task waits on a person for, as the person was asked: the
@@ -111,11 +111,11 @@ export function waitPrompt(task: Pick<Task, "status" | "holds" | "steers">): str
 /** Counts payload on `task-board-meta` completion. */
 export type BoardCounts = {
   total: number;
-  pending: number;
-  in_progress: number;
-  held: number;
-  completed: number;
-  errored: number;
+  queued: number;
+  running: number;
+  waiting: number;
+  done: number;
+  failed: number;
   cancelled: number;
 };
 

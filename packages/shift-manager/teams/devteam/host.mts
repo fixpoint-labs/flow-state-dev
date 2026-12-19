@@ -51,7 +51,7 @@ import {
 } from "@flow-state-dev/engine";
 import { ensureSessionRecord, type PrincipalResolver } from "@flow-state-dev/engine/host";
 import { createSchedulerPrincipalResolver, ensureCronSecret } from "@flow-state-dev/engine/internal";
-import { defineCapability, readResourceContentTool, resourceSearchTools } from "@flow-state-dev/core";
+import { defineMixin, readResourceContentTool, resourceSearchTools } from "@flow-state-dev/core";
 import {
   type FlowInstance,
   type InitialSkill,
@@ -81,9 +81,9 @@ import {
   AGENT_FLOW,
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  hireWorkersCapability,
-  createRoutinesCapability,
-  createWorkforceCapability,
+  hireWorkersMixin,
+  createRoutinesMixin,
+  createWorkforceMixin,
   defineAgentWorkerFlow,
   githubTrustedReviewers,
   operatorGitHub,
@@ -104,6 +104,7 @@ import {
   type CreateProjectOutput,
   type HireOptions,
   type WorkerFlowEntry,
+  type WorkerFlowBuilder,
   type WorkerRole,
   workerFlow,
   type OpenWorkstreamInput,
@@ -1055,12 +1056,11 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // the lead's tool, which updates the workstream its session leads. A worker
   // that isn't one of its delegates is refused at the hand-over.
   const emFlow = defineEmWorkerFlow({
-    installation,
     coderWorker: options.coderWorkerId,
     resources,
     catalog: { updateWorkstream: workstreamBlocks.updateWorkstreamTool },
     // The EM is a worker you talk to, so it manages its routines too: its file names the four tools.
-    uses: [createRoutinesCapability(installation)],
+    uses: [createRoutinesMixin(installation)],
     ...(options.fileBeforeAsking === true ? { fileBeforeAsking: true } : {}),
   });
 
@@ -1069,7 +1069,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // worker holds hire, fire and the project writes only by naming them in
   // its `tools:`: in this tree the Shift Coordinator names them, and the project
   // coordinator names the writes to its own project. Hire and fire are
-  // Workforce's (`hireWorkersCapability`), and write the roster of the user
+  // Workforce's (`hireWorkersMixin`), and write the roster of the user
   // talking to it: a worker of their own, which runs on that user's turns only.
   // A hire lands at once, on the user's own turn only; a fire and a project's
   // repository wait for a user's Approve in Inbox, which needs durable
@@ -1106,30 +1106,30 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     },
     uses: [
       // The Error Reporter's history, read-only and filtered by caller. With no reporter in the Lab it has no record.
-      defineCapability({
+      defineMixin({
         name: "error-history",
         resources: { [ERROR_HISTORY_RESOURCE]: defineErrorHistoryCollection({ reporter }) },
       }),
       // The worker inventory, which the discovery door reads.
-      defineCapability({
+      defineMixin({
         name: "lab-inventory",
         resources: { workerInventory: defineWorkerInventoryCollection() },
       }),
-      createWorkforceCapability({
+      createWorkforceMixin({
         roster: { workers: installation.standardWorkers() },
         inventory: { workers: "workerInventory" },
       }),
       // List, save, pause and delete routines, on the `agent` flow and the coordinator's turn alike: a
       // worker names the four tools in its `tools:` line (each conversation worker here does).
-      createRoutinesCapability(installation),
+      createRoutinesMixin(installation),
       // Hire and fire (a fire on the user's Approve): only the Shift Coordinator's line names them.
-      hireWorkersCapability(installation),
+      hireWorkersMixin(installation),
     ],
   };
   const agentFlow = defineAgentWorkerFlow({ installation, ...agentTurn });
   const builtFlows: NonNullable<HireOptions["workerFlows"]> = {
     // The EM takes tasks (its coordinator's routed ones) and files the coder's.
-    [EM_FLOW]: { flow: emFlow as never, roles: ["contributor", "manager"] },
+    [EM_FLOW]: emFlow,
     [AGENT_FLOW]: agentFlow as never,
     // The Shift Coordinator's flow. A routed task reaches a delegate on any flow
     // that takes a conversation's tasks: here the Shift Coordinator hands feature
@@ -1218,6 +1218,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     workerFlow(
       (on) => {
         const entry = hired(on).builtFlows[name]! as { flow?: unknown; roles?: readonly WorkerRole[] };
+        // The EM's is a worker flow builder of its own: built here, it brings its task board.
+        if (name === EM_FLOW) return (entry as unknown as WorkerFlowBuilder).build(on);
         return typeof entry === "function" || entry.flow === undefined ? entry : entry.flow;
       },
       (() => {
@@ -1556,7 +1558,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const settled = async (timeoutMs: number): Promise<void> => {
     const deadline = Date.now() + timeoutMs;
     const busy = (rows: Record<string, Task>) =>
-      Object.values(rows).some((row) => row.status === "pending" || row.status === "in_progress");
+      Object.values(rows).some((row) => row.status === "queued" || row.status === "running");
     while (busy(await emRows()) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }

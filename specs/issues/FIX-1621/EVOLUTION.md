@@ -10,7 +10,7 @@
 | The inventory never deletes a row; `packages/workforce/src/inventory/open-inventory.ts` and `inventory/collections.ts` headers, `roster/collections.ts` header | **Amended in part**: the binder still never deletes; `fire` deletes one hired seat's own row | The binder's reason (a partial roster at one start) doesn't apply to a fire, which knows exactly which seat it removes | [D1](DECISIONS.md#d1); PLAN S8 | Declared seats' rows unchanged (BR-23) |
 | The issue's open walls: Ops as a shipped or documented template, delete-only or guided re-hire, banner or Ops seat; its Linear description, 2026-09-28 | **Amended** by the epic where Q2 reaches, **decided here** otherwise | [FIX-1650 → Decided in review](../../epics/FIX-1650/DECISIONS.md#decided-in-review-recorded-so-no-child-reopens-them) | Template and seat: FIX-1719. Re-hire: [D2](DECISIONS.md#d2). Banner: [D3](DECISIONS.md#d3) | None; nothing shipped |
 
-The seat-hire capability (FIX-1480) and plane isolation (FIX-1529) are dependencies, not replaced
+The seat-hire mixin (FIX-1480) and plane isolation (FIX-1529) are dependencies, not replaced
 designs. Before building, check these against current code: an approved intent is not a shipped one.
 
 <a name="amendment-after-merge-cross-spec-alignment"></a>

@@ -6,7 +6,7 @@
  * as a model would, with no model), and a GitHub service flow that routes
  * events. Two workers run on it: `eng.follower`, and `eng.watcher`, another
  * worker of the same user. Two scripted generators sit on it too: `chat` uses
- * the routines capability, `chat-plain` doesn't. The routines' providers are
+ * the routines mixin, `chat-plain` doesn't. The routines' providers are
  * the GitHub one, given to `hireWorkforce` as an app gives them.
  *
  * `route(event)` is what an ingestion does: it runs the service flow's routing
@@ -34,7 +34,7 @@ import {
 } from "../src/subscriptions";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { defineSubscriptionServiceFlow, followPullRequest, internalServiceFlow, type InternalServiceFlow, type InternalTopics, type SubscriptionServiceOptions } from "../src/service-flows";
-import { createRoutinesCapability } from "../src/routines";
+import { createRoutinesMixin } from "../src/routines";
 import { workerRoutineVerbs } from "../src/routines/routines";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
@@ -177,8 +177,8 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
             return "";
           }
         });
-  // A worker's turn on a model: one with the routines capability, one without.
-  const chat = generator({ name: "follower-chat", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, uses: [createRoutinesCapability(installation), ...(internal === undefined ? [] : [internal.capability])], user: (input) => input.message, itemVisibility: { client: true, history: true } });
+  // A worker's turn on a model: one with the routines mixin, one without.
+  const chat = generator({ name: "follower-chat", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, uses: [createRoutinesMixin(installation), ...(internal === undefined ? [] : [internal.mixin])], user: (input) => input.message, itemVisibility: { client: true, history: true } });
   const chatPlain = generator({ name: "follower-chat-plain", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, user: (input) => input.message, itemVisibility: { client: true, history: true } });
   // A coding session's follower, as a host hands harness-manager one (FIX-2535 D2).
   const follower = followerOf?.(installation) ?? followPullRequest({ providers: [github], installation });
@@ -242,7 +242,7 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
         })
       }
     },
-    task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
   });
 }
 

@@ -11,7 +11,7 @@
 | **wants a point to decide something** (a fill that can stop an answer going out) | Can't. Hooks are observe-only by rule | Gives the hook an `outputSchema`: `defineHook({ name, inputSchema, outputSchema })`. Every fill returns that shape, and the default block returns its fill's answer. A `.handler()` can combine or change the answers instead |
 | **has a fill that fails** | With no `rescue`, the step fails. With `rescue: "report"`, one line in the log | One line in the log and a failed node in the DevTool, always. With several fills, the others still run. With one fill, the hook block fails, and `.rescue` on the step can recover |
 | **reads a trace in the DevTool** | A sequencer's point has no node. Its fills sit among the steps | One node per placement, named for the hook, with its fills under it |
-| **fills a point** (an app's `hooks` option, a capability preset, a kit or plugin slot) | Fills reach the block that declares the point | Writes the same thing; fills arrive in the same order. `.at(name)` names the hook block |
+| **fills a point** (an app's `hooks` option, a mixin preset, a kit or plugin slot) | Fills reach the block that declares the point | Writes the same thing; fills arrive in the same order. `.at(name)` names the hook block |
 | **upgrades with the old forms** | n/a | `.hook()`, `declares` and `ctx.hook` are refused by name as the flow is built, each naming `h.block` or `h.handler()` |
 
 The sequencer already has verbs for "run these blocks here". This spec removes the hook's
@@ -122,7 +122,7 @@ can run a fill only through `hook()`, which uses the same child runner as a sequ
 
 - The engine-raised points (`requestStarted`, `requestFinished`, `actionErrored`,
   `blockCompleted`, `blockErrored`) and their failure rules.
-- Every way to fill a point: a block's `hooks` config, a capability preset in `uses`, a kit's
+- Every way to fill a point: a block's `hooks` config, a mixin preset in `uses`, a kit's
   `slots.hooks`, and plugin `hooks/` files through `SESSION_HOOK_FILLS`. Fill order is unchanged.
 - FIX-3185's refusal of a kit fill that no flow joins.
 - `defineHook({ name, inputSchema })` and the hook names. `outputSchema` is optional, and a hook

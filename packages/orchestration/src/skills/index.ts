@@ -58,23 +58,20 @@ export {
 } from "./active-skill-state";
 
 export {
-  createTaskToolsCapability,
+  createTaskToolsMixin,
   type TaskToolsOptions,
   type TaskCollectionResolver,
-  // Part of `createTaskToolsCapability`'s signature, so a caller supplying a
+  // Part of `createTaskToolsMixin`'s signature, so a caller supplying a
   // roster can name its type.
   type AssigneeRoster,
   // A roster fixed, or read per call from the running context.
   type AssigneeRosterSource,
-  // A task turn's question and a turn's stop for the user, and the rules for
-  // offering them.
-  createHoldTaskForUser,
-  createSuspendForUserTool,
+  // Where a task turn's own tools read the row the turn holds.
   type TaskTurnToolOptions,
   // A task turn's own progress report and the rule for offering it.
   createReportProgress,
   type ReportProgressOptions,
-} from "./task-tools-capability";
+} from "./task-tools-mixin";
 
 // Seeding writes a copy, so pulling a source edit onto a catalog that already
 // holds the skill is its own deliberate call.

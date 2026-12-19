@@ -35,10 +35,13 @@ export const APP_ADMIN_GUARDED_FLOW = "app-admin-guarded";
 /** The guarded action that asks the restart parent for a new server. Input `{}`. */
 export const APP_ADMIN_RESTART = "restart";
 /**
- * The guarded action that stages a plugin from a git address into the folder's one preview slot,
- * replacing what was staged. Input `{ git }`, an `https` or `ssh` remote. Only where the server is
- * this machine's own: loopback, one principal, no trusted proxy (the settings view's `canStageGit`).
- * Answers {@link stagedAnswer}.
+ * The guarded action that stages a plugin into the folder's one preview slot. Input `{ git }`, an
+ * `https` or `ssh` remote, replacing what was staged: only where the server is this machine's own
+ * (loopback, one principal, no trusted proxy; the settings view's `canStageGit`). Or `{ draft,
+ * scope? }`, a plugin Plugin Builder wrote under `data/.plugin-drafts/<draft>/`: its kit is built
+ * in the slot, confined to the draft, and its code read for what it can reach; code the check
+ * can't read is refused, and a draft never replaces a staged pack or git plugin. Answers
+ * {@link stagedAnswer}.
  */
 export const APP_PLUGIN_STAGE = "stagePlugin";
 /** The guarded action that shows what is staged: its files, hash and name, or why it can't be applied. Input `{}`. Answers {@link previewAnswer}. */
@@ -210,6 +213,50 @@ export type ListedKey = z.infer<typeof listedKey>;
 /** The keys view's answer. */
 export type KeysAnswer = z.infer<typeof keysAnswer>;
 
+/** One thing a plugin's code reaches outside the app, and where its code says so. */
+const reachFinding = z.object({
+  /** What it reaches, in a person's words: `calls fetch on api.example.com`, `reads OPENAI_API_KEY (a key or token)`. */
+  what: z.string(),
+  /** The plugin's file, as its tree lists it. */
+  file: z.string(),
+  line: z.number().int(),
+});
+
+/**
+ * What a staged draft's code can reach outside the app, read from its code without running it:
+ * the network (Node's network modules, `fetch`, sockets and every host the code names), the
+ * machine (programs, workers, files, the process, native add-ons), the environment variables it
+ * reads, and the host libraries it uses. Empty lists: it reaches nothing outside the app.
+ */
+export const pluginReach = z.object({
+  network: z.array(reachFinding),
+  machine: z.array(reachFinding),
+  env: z.array(reachFinding),
+  libraries: z.array(reachFinding),
+});
+
+/** One reach finding. */
+export type ReachFinding = z.infer<typeof reachFinding>;
+/** What a staged draft's code can reach. */
+export type PluginReach = z.infer<typeof pluginReach>;
+
+/**
+ * One file of a staged draft against the installed plugin of its name: its unified diff, cut at
+ * the workspace's patch cap. A bundle the host built is folded: `builtHere`, and no lines.
+ */
+const draftChange = z.object({
+  path: z.string(),
+  status: z.enum(["added", "modified", "removed"]),
+  patch: z.string(),
+  /** The patch was longer than the cap and was cut. */
+  cut: z.boolean(),
+  /** The host built this file from the draft (the kit's bundle): folded, its lines not shown. */
+  builtHere: z.boolean(),
+});
+
+/** One file of a staged draft against the installed plugin. */
+export type DraftChange = z.infer<typeof draftChange>;
+
 /** What staging answers: the slot holds a tree now, from `source`; preview it next. */
 export const stagedAnswer = z.object({ ok: z.literal(true), source: z.string() });
 
@@ -232,6 +279,20 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     source: z.string(),
     /** The hash enabled now under this name, by scope; absent where none is. */
     replaces: z.object({ user: z.string().optional(), folder: z.string().optional() }),
+    /**
+     * For a draft Plugin Builder wrote, and only then: the draft's name, the scope it lands in, the
+     * installed plugin's hash it is diffed against (`null`: none installed there, so every file is
+     * new), each changed file's lines, and what its code can reach. Uploads and git show files and a hash.
+     */
+    draft: z
+      .object({
+        name: z.string(),
+        scope: z.enum(["user", "folder"]),
+        base: z.string().nullable(),
+        changes: z.array(draftChange),
+        reach: pluginReach,
+      })
+      .optional(),
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
 ]);

@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { defineCapability, defineResourceCollection, handler } from "@flow-state-dev/core";
+import { defineMixin, defineResourceCollection, handler } from "@flow-state-dev/core";
 import { harnessRunInputSchema, harnessRunHandleSchema } from "@flow-state-dev/core/harness";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { defineTaskCollection } from "@flow-state-dev/orchestration/tasks";
@@ -202,30 +202,30 @@ describe("a phase's collections ride `uses`", () => {
     stateSchema: z.object({ text: z.string().nullable().default(null) }),
   });
 
-  const capabilityDeclaring = (accessor: string) =>
-    defineCapability({
+  const mixinDeclaring = (accessor: string) =>
+    defineMixin({
       name: `phase-cap-${accessor}`,
       resources: { [accessor]: notes },
     });
 
-  it("accepts a capability that brings a collection of its own", () => {
-    expect(() => build({ uses: [capabilityDeclaring("phase-notes")] })).not.toThrow();
+  it("accepts a mixin that brings a collection of its own", () => {
+    expect(() => build({ uses: [mixinDeclaring("phase-notes")] })).not.toThrow();
   });
 
-  it("refuses a capability claiming the run record", () => {
+  it("refuses a mixin claiming the run record", () => {
     // Overriding `runs` sends the manager's bookkeeping into a collection the
     // status surface never reads: the row is written, and every read of it
     // answers nothing.
-    expect(() => build({ uses: [capabilityDeclaring(RUNS)] })).toThrow(
+    expect(() => build({ uses: [mixinDeclaring(RUNS)] })).toThrow(
       /the manager owns/,
     );
   });
 
-  it("refuses a capability claiming the board ledger", () => {
+  it("refuses a mixin claiming the board ledger", () => {
     // The worst of the three: the live-claim fence would consult unrelated
     // rows, defeating the whole attempt-fence mechanism while every test that
     // does not stage two attempts still passes.
-    expect(() => build({ uses: [capabilityDeclaring(BOARD_ID)] })).toThrow(
+    expect(() => build({ uses: [mixinDeclaring(BOARD_ID)] })).toThrow(
       /the manager owns/,
     );
   });

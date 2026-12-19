@@ -1,8 +1,8 @@
 /**
- * `createClaudeCodeWorkspaceCapability` — a coding run whose files are resources.
+ * `createClaudeCodeWorkspaceMixin` — a coding run whose files are resources.
  *
  * The agent block on its own is handed a directory and left there: whatever it
- * writes stays on that disk, and nothing carries it back. This capability
+ * writes stays on that disk, and nothing carries it back. This mixin
  * closes both ends. Before the run, every mounted resource collection is laid
  * into the directory; after it, what changed is reconciled back, and the paths
  * that could not be settled are written where the caller can read them.
@@ -12,7 +12,7 @@
  */
 import { mkdirSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
+import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { harnessRunNamespace, type HarnessAccess, type HarnessResolver } from "@flow-state-dev/core/harness";
 import {
@@ -35,7 +35,7 @@ import { CLAUDE_CODE_WORKSPACE_OUTCOMES, claudeCodeWorkspaceResources, claudeCod
 /** A collection selection entry. A bare string is `{ key, writable: true }`. */
 export type ClaudeCodeWorkspaceCollectionSpec = string | { key: string; writable?: boolean };
 
-export interface ClaudeCodeWorkspaceCapabilityOptions
+export interface ClaudeCodeWorkspaceMixinOptions
   extends Omit<ClaudeCodeAgentOptions, "cwd" | "access"> {
   /**
    * Where the projection lands on disk, resolved once per run. Give each run
@@ -142,14 +142,14 @@ function physicalPath(root: string): string {
 }
 
 /**
- * Create the workspace-agent capability.
+ * Create the workspace-agent mixin.
  *
  * Every `claudeCodeAgent` option is forwarded except `cwd`, which this
- * capability owns: the directory is the projection's, and a caller setting it
+ * mixin owns: the directory is the projection's, and a caller setting it
  * would point the run at a tree the projection never filled.
  */
-export function createClaudeCodeWorkspaceCapability(
-  options: ClaudeCodeWorkspaceCapabilityOptions,
+export function createClaudeCodeWorkspaceMixin(
+  options: ClaudeCodeWorkspaceMixinOptions,
 ) {
   const {
     root: resolveRoot,
@@ -164,7 +164,7 @@ export function createClaudeCodeWorkspaceCapability(
     const root = ctx.sequencer?.state.root;
     if (typeof root !== "string" || root === "") {
       throw new Error(
-        "[workspace-agent] no workspace is open for this run — the agent block ran without its hydrate step. It is only usable inside the sequencer this capability builds.",
+        "[workspace-agent] no workspace is open for this run — the agent block ran without its hydrate step. It is only usable inside the sequencer this mixin builds.",
       );
     }
     return root;
@@ -275,7 +275,7 @@ export function createClaudeCodeWorkspaceCapability(
       ...agentOptions.hooks,
       blockErrored: [flushWorkspace, ...(agentOptions.hooks?.blockErrored ?? [])],
     },
-    // Owned by this capability: the directory is the projection's, and it is
+    // Owned by this mixin: the directory is the projection's, and it is
     // read from the sequencer state that hydrate wrote.
     cwd: rootFor,
     // The level is the agent's to hold: its mapping fences the run to `cwd`, the projection's root.
@@ -294,9 +294,9 @@ export function createClaudeCodeWorkspaceCapability(
     .step(agent)
     .tap(flushWorkspace);
 
-  return defineCapability({
+  return defineMixin({
     name,
-    // Declared HERE: a capability's `tools` carry no resources up (see `./capability`).
+    // Declared HERE: a mixin's `tools` carry no resources up (see `./mixin`).
     resources: claudeCodeWorkspaceResources,
     presets: {
       tools: { tools: [workspaceAgent] },

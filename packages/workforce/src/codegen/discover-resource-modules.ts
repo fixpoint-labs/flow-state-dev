@@ -19,7 +19,7 @@
  *
  * It reads the **tree**, never the modules in it, exactly as the locked-folder
  * walk beside it does. Whether a module exports something usable — and whether
- * a module at a worker's own root is a capability, which it may not be — is
+ * a module at a worker's own root is a mixin, which it may not be — is
  * caught by the app's own typecheck against the rendered map, because the
  * rendered map is typed. Opening a file to find out would put a TypeScript
  * runtime inside a published CLI, and would still answer for the source rather
@@ -65,8 +65,8 @@ export interface DiscoveredResourceModule {
    *
    * The one thing about a module's position the ref does not already carry, and
    * the one thing anything downstream asks: such a module may be a resource and
-   * may **not** be a capability, because every worker on a flow shares that flow's
-   * capabilities and one installed from a single worker's folder would quietly
+   * may **not** be a mixin, because every worker on a flow shares that flow's
+   * mixins and one installed from a single worker's folder would quietly
    * change every other worker.
    */
   atWorkerRoot: boolean;

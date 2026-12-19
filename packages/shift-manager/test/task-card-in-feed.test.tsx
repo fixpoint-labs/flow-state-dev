@@ -110,7 +110,7 @@ const filed = (requestId: string, id: string, title: string, assignee: string): 
     dataType: "task-change",
     requestId,
     status: "completed",
-    value: { collectionId: "tasks", taskId: id, kind: "added", task: { id, goal: `${title}, in full`, title, status: "in_progress", assignee } },
+    value: { collectionId: "tasks", taskId: id, kind: "added", task: { id, goal: `${title}, in full`, title, status: "running", assignee } },
   }) as unknown as OutputItem;
 
 const scope = (items: OutputItem[], requestIds: string[]) => (
@@ -132,12 +132,12 @@ describe("a delegated post's task in the feed", () => {
   it("is one card for the task its turn filed, not the conversation's list", async () => {
     const items = [filed("r1", "t1", "Post for eng.pm", "eng.pm"), filed("r2", "t2", "Post for eng.qa", "eng.qa")];
     rows = [
-      { id: "t1", goal: "Post for eng.pm, in full", title: "Post for eng.pm", status: "completed", assignee: "eng.pm", attempts: 1 },
-      { id: "t2", goal: "Post for eng.qa, in full", title: "Post for eng.qa", status: "in_progress", assignee: "eng.qa", attempts: 1 },
+      { id: "t1", goal: "Post for eng.pm, in full", title: "Post for eng.pm", status: "done", assignee: "eng.pm", attempts: 1 },
+      { id: "t2", goal: "Post for eng.qa, in full", title: "Post for eng.qa", status: "running", assignee: "eng.qa", attempts: 1 },
     ];
     render(scope(items, ["r2"]));
     await tick(0);
-    expect(cards()).toEqual([{ id: "t2", status: "in_progress", text: expect.stringContaining("Post for eng.qa") }]);
+    expect(cards()).toEqual([{ id: "t2", status: "running", text: expect.stringContaining("Post for eng.qa") }]);
     expect(cards()[0]!.text).toContain("eng.qa");
     expect(cards()[0]!.text).toContain("running");
     expect(screen.queryByText("Post for eng.pm")).toBeNull();
@@ -145,66 +145,66 @@ describe("a delegated post's task in the feed", () => {
   });
 
   it("shows a task that failed as failed, though the feed only holds it running", async () => {
-    rows = [{ id: "t1", goal: "Post for eng.pm, in full", title: "Post for eng.pm", status: "errored", assignee: "eng.pm", attempts: 1 }];
+    rows = [{ id: "t1", goal: "Post for eng.pm, in full", title: "Post for eng.pm", status: "failed", assignee: "eng.pm", attempts: 1 }];
     render(scope([filed("r1", "t1", "Post for eng.pm", "eng.pm")], ["r1"]));
     await tick(0);
-    expect(cards()).toEqual([{ id: "t1", status: "errored", text: expect.stringContaining("errored") }]);
+    expect(cards()).toEqual([{ id: "t1", status: "failed", text: expect.stringContaining("failed") }]);
     expect(document.querySelector(".animate-spin")).toBeNull();
   });
 
   it("names no topic: it listens, through the Lab's client, on the topics the view's answer named", async () => {
-    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "in_progress", assignee: "eng.pm", attempts: 1 }];
+    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "running", assignee: "eng.pm", attempts: 1 }];
     render(scope([filed("r1", "t1", "Post for eng.pm", "eng.pm")], ["r1"]));
     await tick(0);
     expect(open().topics).toEqual([{ scope: "session", id: "s1" }]);
   });
 
   it("follows the task as it moves on its board's notices, with no reload", async () => {
-    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "in_progress", assignee: "eng.pm", attempts: 1 }];
+    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "running", assignee: "eng.pm", attempts: 1 }];
     render(scope([filed("r1", "t1", "Post for eng.pm", "eng.pm")], ["r1"]));
     await tick(0);
-    expect(cards()[0]!.status).toBe("in_progress");
+    expect(cards()[0]!.status).toBe("running");
     // Where push can miss a change, the view's own timer.
     expect(open().options.pollIntervalMs).toBe(VIEW_POLL_MS);
-    rows = [{ ...rows[0]!, status: "completed" }];
+    rows = [{ ...rows[0]!, status: "done" }];
     await hear(boardNotice);
-    expect(cards()[0]).toMatchObject({ status: "completed", text: expect.stringContaining("completed") });
+    expect(cards()[0]).toMatchObject({ status: "done", text: expect.stringContaining("done") });
     // The task moved, and the card read nothing but its board's view: one way to keep it fresh.
     expect(new Set(calls)).toEqual(new Set([calls[0]]));
   });
 
   it("shows an ended task that took a message running again, on the view's own timer where push missed it", async () => {
-    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "completed", assignee: "eng.pm", attempts: 1 }];
+    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "done", assignee: "eng.pm", attempts: 1 }];
     render(scope([filed("r1", "t1", "Post for eng.pm", "eng.pm")], ["r1"]));
     await tick(0);
-    expect(cards()[0]!.status).toBe("completed");
-    rows = [{ ...rows[0]!, status: "in_progress" }];
+    expect(cards()[0]!.status).toBe("done");
+    rows = [{ ...rows[0]!, status: "running" }];
     // The subscription's timer, which the view asked for, ticks: no notice came.
     expect(open().options.pollIntervalMs).toBe(VIEW_POLL_MS);
     await hear(null);
-    expect(cards()[0]!.status).toBe("in_progress");
+    expect(cards()[0]!.status).toBe("running");
   });
 
   it("keeps its timer through a failed read, so a task that ended while the read failed still shows ended", async () => {
-    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "in_progress", assignee: "eng.pm", attempts: 1 }];
+    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "running", assignee: "eng.pm", attempts: 1 }];
     render(scope([filed("r1", "t1", "Post for eng.pm", "eng.pm")], ["r1"]));
     await tick(0);
     failing = true;
     await hear(null);
-    expect(cards()[0]!.status).toBe("in_progress");
+    expect(cards()[0]!.status).toBe("running");
     expect(open().options.pollIntervalMs).toBe(VIEW_POLL_MS);
     failing = false;
-    rows = [{ ...rows[0]!, status: "errored" }];
+    rows = [{ ...rows[0]!, status: "failed" }];
     await hear(null);
-    expect(cards()[0]!.status).toBe("errored");
+    expect(cards()[0]!.status).toBe("failed");
   });
 
   it("reloads nothing when it unmounts with a read still in flight", async () => {
-    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "in_progress", assignee: "eng.pm", attempts: 1 }];
+    rows = [{ id: "t1", goal: "g", title: "Post for eng.pm", status: "running", assignee: "eng.pm", attempts: 1 }];
     const view = render(scope([filed("r1", "t1", "Post for eng.pm", "eng.pm")], ["r1"]));
     await tick(0);
     holdReads = true;
-    rows = [{ ...rows[0]!, status: "completed" }];
+    rows = [{ ...rows[0]!, status: "done" }];
     await hear(boardNotice);
     expect(held.length).toBeGreaterThan(0);
     view.unmount();
@@ -217,8 +217,8 @@ describe("a delegated post's task in the feed", () => {
   it("reads one board for every card in the feed", async () => {
     const items = [filed("r1", "t1", "Post for eng.pm", "eng.pm"), filed("r2", "t2", "Post for eng.qa", "eng.qa")];
     rows = [
-      { id: "t1", goal: "g", title: "Post for eng.pm", status: "in_progress", assignee: "eng.pm", attempts: 1 },
-      { id: "t2", goal: "g", title: "Post for eng.qa", status: "in_progress", assignee: "eng.qa", attempts: 1 },
+      { id: "t1", goal: "g", title: "Post for eng.pm", status: "running", assignee: "eng.pm", attempts: 1 },
+      { id: "t2", goal: "g", title: "Post for eng.qa", status: "running", assignee: "eng.qa", attempts: 1 },
     ];
     render(scope(items, ["r1", "r2"]));
     await tick(0);
@@ -266,15 +266,15 @@ describe("a cancelled task's card", () => {
 
   it("isn't on a task that failed or finished: a failure is reported without asking", async () => {
     withReporter();
-    rows = [{ ...cancelledRow, status: "errored" }];
+    rows = [{ ...cancelledRow, status: "failed" }];
     const { rerender } = render(scope([filed("r1", "t1", "Post for eng.pm", "eng.pm")], ["r1"]));
     await tick(0);
     expect(screen.queryByTestId("task-cancelled-note")).toBeNull();
-    rows = [{ ...cancelledRow, status: "completed" }];
+    rows = [{ ...cancelledRow, status: "done" }];
     await hear(boardNotice);
     rerender(scope([filed("r1", "t1", "Post for eng.pm", "eng.pm")], ["r1"]));
     await tick(0);
-    expect(cards()[0]!.status).toBe("completed");
+    expect(cards()[0]!.status).toBe("done");
     expect(screen.queryByTestId("task-cancelled-note")).toBeNull();
   });
 });

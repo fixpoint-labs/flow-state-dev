@@ -91,7 +91,7 @@ Import from `@flow-state-dev/core`.
 |---|---|
 | `BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput>` | What the block factories return, the type of `typeof draftReply`. Parameters and defaults: [Blocks](./blocks.md). |
 | `BlockKind` | `"handler" \| "generator" \| "evaluator" \| "sequencer" \| "router"`, the type of `block.kind`. |
-| `BlockContext<...>` | The type of `ctx` inside `execute`. The state, resources and targets parameters default to open records or maps, so a typed `ctx` from any block is assignable to plain `BlockContext`, whatever state, resources, targets or capabilities the block declared. Parameters and defaults: [Blocks](./blocks.md). |
+| `BlockContext<...>` | The type of `ctx` inside `execute`. The state, resources and targets parameters default to open records or maps, so a typed `ctx` from any block is assignable to plain `BlockContext`, whatever state, resources, targets or mixins the block declared. Parameters and defaults: [Blocks](./blocks.md). |
 | `BlockResult<TOutput>` | The result of running a block, a union on `status`. Its four values: [Blocks](./blocks.md). |
 
 A helper that several blocks call with their own `ctx` takes the plain type. No cast is needed:
@@ -251,7 +251,7 @@ Defaults, the no-schema cases and `requiresConfig`: [Flows](./flows.md).
 
 What a view's block must declare, and how a keyed view uses `ViewElement`: [Views](./views.md).
 
-## Composition, capabilities and kits
+## Composition, mixins and kits
 
 Import all of these from `@flow-state-dev/core`, except `SchemaInput` and `SchemaOutput`.
 
@@ -259,38 +259,38 @@ Import all of these from `@flow-state-dev/core`, except `SchemaInput` and `Schem
 |---|---|---|
 | `ParallelStepOutput<TStep>` | The output type of one step in a sequencer's `.parallel({...})`. What each step contributes: [Sequencer methods](./sequencer-methods.md). | One parallel step. |
 | `FactoryConfig<TFactory>` | The parameter type of a block factory function. | `typeof createDraftReply`. |
-| `InferCapabilities<TUses>` | The helper namespaces `ctx.cap` carries, from the capabilities in a `uses` array. | A `uses` tuple. |
-| `ConfigArgOf<Self>` | The config half of a capability's `.with()` argument. `never` when it declares no `config`. | A defined capability. |
-| `WithArg<Self, Names, Presets>` | The whole `.with()` argument: config input and preset overrides. | A capability, its preset names and its presets. |
+| `InferMixinFns<TUses>` | The helper namespaces `ctx.fns` carries, from the mixins in a `uses` array. | A `uses` tuple. |
+| `ConfigArgOf<Self>` | The config half of a mixin's `.with()` argument. `never` when it declares no `config`. | A defined mixin. |
+| `WithArg<Self, Names, Presets>` | The whole `.with()` argument: config input and preset overrides. | A mixin, its preset names and its presets. |
 | `ConfigCarried` | The marker every `.with()` result carries. Type-only. | Nothing. |
 | `SlotValue<S>` | What a kit's `install` receives for a slot. Its shape per slot kind: [Kits and slots](./kits.md). | A slot declaration. |
 | `SchemaInput<T>` and `SchemaOutput<T>` | `T["_input"]` and `T["_output"]` of a Zod type. `never` for anything else. Import from `@flow-state-dev/core/types`. | A Zod schema. |
 
 ### What `uses` reflects into `ctx`
 
-A block's `ctx` is typed from the capabilities listed directly in its `uses`, from their top-level fields. `InferCapabilities` gives only the `ctx.cap` entry; the block's own types pick up the others without a helper.
+A block's `ctx` is typed from the mixins listed directly in its `uses`, from their top-level fields. `InferMixinFns` gives only the `ctx.fns` entry; the block's own types pick up the others without a helper.
 
-| Capability field | Appears as |
+| Mixin field | Appears as |
 |---|---|
 | `sessionStateSchema` | `ctx.session.state` |
 | `resources` | `ctx.resources.<key>` |
 | `targetStateSchemas` | `ctx.targets.<key>` |
 | `sequencerStateSchema` | `ctx.sequencer.state` |
 | `stateSchema` | `ctx.self.state` |
-| `fns` | `ctx.cap.<name>` |
+| `fns` | `ctx.fns.<name>` |
 
-The type-only fields `sessionStateType`, `resourcesType`, `targetStatesType`, `sequencerStateType` and `stateSchemaType` override the type their matching field gives. They carry no runtime value, and setting one without its schema or map is a compile error. They survive `.with()`, chained or not. The `ctx.cap` namespace is the intersection over the listed capabilities, keyed by `name`.
+The type-only fields `sessionStateType`, `resourcesType`, `targetStatesType`, `sequencerStateType` and `stateSchemaType` override the type their matching field gives. They carry no runtime value, and setting one without its schema or map is a compile error. They survive `.with()`, chained or not. The `ctx.fns` namespace is the intersection over the listed mixins, keyed by `name`.
 
 Limits:
 
-- A block state schema (`stateSchema`, `sequencerStateSchema`) supplied only through a preset or a config resolver merges at runtime and adds nothing to the types. Declare it at the capability's top level to type it. A scope state schema supplied there has no effect: see [What each part installs](./capabilities.md#what-each-part-installs).
+- A block state schema (`stateSchema`, `sequencerStateSchema`) supplied only through a preset or a config resolver merges at runtime and adds nothing to the types. Declare it at the mixin's top level to type it. A scope state schema supplied there has no effect: see [What each part installs](./mixins.md#what-each-part-installs).
 - Request, user and org state are never reflected.
-- A dependency's schemas install at runtime, including its `fns`, and contribute nothing to the block's types. Redeclare them on the outer capability to type them.
-- A dynamic entry contributes nothing: `InferCapabilities` of a dynamic-only list is `{}`.
-- A capability with no `fns` types as `Record<string, never>` at `ctx.cap.<name>`, but at runtime no such key exists and reading it gives `undefined`.
+- A dependency's schemas install at runtime, including its `fns`, and contribute nothing to the block's types. Redeclare them on the outer mixin to type them.
+- A dynamic entry contributes nothing: `InferMixinFns` of a dynamic-only list is `{}`.
+- A mixin with no `fns` types as `Record<string, never>` at `ctx.fns.<name>`, but at runtime no such key exists and reading it gives `undefined`.
 - A sequencer's `ctx` is not typed from its `uses`. Handler, generator, router and evaluator are.
 
-Everything else about capabilities, including what `.with()` refuses: [Capabilities](./capabilities.md).
+Everything else about mixins, including what `.with()` refuses: [Mixins](./mixins.md).
 
 ## In React
 

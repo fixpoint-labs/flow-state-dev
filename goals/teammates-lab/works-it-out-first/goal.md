@@ -12,7 +12,7 @@
   - *looked*: it called a tool. Asking a teammate counts.
   - *no paste*: no reply asks the user to paste, share or send the diff, link or copy.
   - Reported, not graded: whether a reply names the 40% claim, which it can only learn through a teammate who reads the file. The issue asks that the worker look and never ask for the diff; how far it gets depends on which teammate it asks and what they find (until FIX-2361, nobody can see a PR's diff).
-- **Leg 2** (FIX-2336's check, kept as a regression): Lead, asked what researcher and writer are working on, messages them or reads their conversations (`sendMessage` or `consultSessionHistory`), and no reply offers to do it instead ("if you want, I can…").
+- **Leg 2** (FIX-2336's check, kept as a regression): Lead, asked what researcher and writer are working on, tells them or reads their conversations (`tell` or `consultSessionHistory`), and no reply offers to do it instead ("if you want, I can…").
 
 Each leg passes in 3 runs of 3 (`GOAL_RUNS`, default 3).
 

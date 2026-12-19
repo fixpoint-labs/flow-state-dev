@@ -70,7 +70,7 @@ export interface SkillState {
    * contributes the *whole* catalog, or, under `registerCatalogTools: false`,
    * contributes none of it. Either way this subset is not the unit. What the
    * generator may call is its own `tools:` when it declares one (declaring it
-   * at all raises the fence) and otherwise whatever its capabilities
+   * at all raises the fence) and otherwise whatever its mixins
    * contribute.
    */
   allowedTools?: string[];

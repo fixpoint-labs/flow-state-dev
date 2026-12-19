@@ -16,6 +16,8 @@
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "@flow-state-dev/core";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
+import { TASK_LEDGER_INDEXES } from "../../src/tasks/collection/define-task-collection";
+import { taskIndexValues } from "../helpers";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 
 /**
@@ -65,7 +67,11 @@ function serializingCollection(rows: Map<string, string>): ResourceCollectionRef
   return {
     pattern: "tasks/{id}",
     scope: "session",
-    config: { pattern: "tasks/{id}", scope: "session" },
+    config: { pattern: "tasks/{id}", scope: "session", indexes: TASK_LEDGER_INDEXES },
+    // The ledger's index lookups, answered by a scan.
+    async findBy(index: string, value: string) {
+      return [...rows.keys()].filter((k) => taskIndexValues(index, k, read(k)).includes(value)).map(instanceRef);
+    },
     async get(key: string | Record<string, string>) {
       const k = typeof key === "string" ? key : Object.values(key).join("/");
       if (!rows.has(k)) throw new Error(`Resource instance "${k}" not found`);
@@ -118,7 +124,9 @@ describe("a durable board's completed-task output", () => {
       collection: serializingCollection(rows),
     });
 
-    expect(resumed.get("t1")?.status).toBe("completed");
-    expect(resumed.get("t1")?.output).toEqual({ ticker: "NVDA", sizePct: 4 });
+    // A finished task is read by id: a later request reads only the tasks in play until asked.
+    const read = await resumed.getCommitted!("t1");
+    expect(read?.status).toBe("done");
+    expect(read?.output).toEqual({ ticker: "NVDA", sizePct: 4 });
   });
 });

@@ -21,7 +21,7 @@ when Jake schedules it ([ER-17](../../epics/FIX-1650/BUSINESS-RULES.md#how-the-s
 | S9 | Docs | Publish [DOCS.md](DOCS.md) | — |
 | S10 | `goals/hire-plane/repairs-a-seat-whose-kind-was-cut/` | The goal check, with its control | The goal |
 
-Nothing is removed. The seat-hire capability's tool list is unchanged (D3).
+Nothing is removed. The seat-hire mixin's tool list is unchanged (D3).
 
 ## Sequence
 

@@ -168,8 +168,8 @@ await runGoal(async (failures) => {
   // ever running the worker.
   for (const id of fixture.siblingTasks) {
     const sibling = latest.get(id);
-    if (sibling?.status !== "completed") {
-      failures.push(`expected sibling "${id}" to reach completed, got "${sibling?.status}"`);
+    if (sibling?.status !== "done") {
+      failures.push(`expected sibling "${id}" to reach done, got "${sibling?.status}"`);
       continue;
     }
     if (sibling.receipt !== `${id}/${fixture.salt}`) {

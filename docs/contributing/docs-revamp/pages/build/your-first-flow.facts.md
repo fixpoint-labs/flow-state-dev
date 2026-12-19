@@ -85,7 +85,7 @@ generator({
 });
 ```
 
-- `generator({ name, model, prompt, inputSchema, history, user, itemVisibility })`. `prompt` is required. `model` is required unless a capability supplies one. `core/blocks/generator.ts:599,608,610,612,585`. [page]
+- `generator({ name, model, prompt, inputSchema, history, user, itemVisibility })`. `prompt` is required. `model` is required unless a mixin supplies one. `core/blocks/generator.ts:599,608,610,612,585`. [page]
 - `model` is a `provider/model-id` string. `openai/gpt-6-luna` is the small, fast example name the docs use. `core/blocks/generator.ts:599`; `apps/docs/docs/getting-started/setting-up-models.md:97-113`. An `intent/chat`-style name points at the app's model list and needs `models.intents`; it is the Models page's subject. [page: direct string only; link Models]
 - `prompt` is the system instruction, sent first on every model call. It may be a string or a function of the input. `old-bca:39`; `core/blocks/generator.ts:600-608` (doc comment: inline string, resolver function, array, prompt file). [page: string only]
 - `history: true` loads the session's earlier turns into the call, so the model remembers what was said. It reads persisted items, so it needs no wiring on the page. `core/blocks/generator.ts:359-362,779-789` (`true` calls `ctx.session.items.history()`); `hc/src/flows/hello-chat/flow.ts:42-43`. [page; ran: turn 2 of a session sent turn 1's user and assistant messages again, section 6]

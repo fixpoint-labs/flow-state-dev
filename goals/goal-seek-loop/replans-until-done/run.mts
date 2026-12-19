@@ -172,9 +172,9 @@ function buildLoop(): { board: TaskBoardHandle<any, any, any>; loop: ReturnType<
   const seed = handler({
     name: "gsl-seed",
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      await (ctx.cap as any)[board.capability.name].createTasks([
+      await (ctx.fns as any)[board.mixin.name].createTasks([
         { id: "covered", goal: `Research ${fx.coveredAspect} of ${fx.subject}.` },
       ]);
     },
@@ -189,19 +189,19 @@ function buildLoop(): { board: TaskBoardHandle<any, any, any>; loop: ReturnType<
   // `TaskCollectionRef` is a methods-bearing object that would not survive the
   // structured-clone boundary between steps. See the `judgeStep` comment in
   // `packages/orchestration/src/task-board/goal-seek-loop.ts`. So this is a
-  // capability-using handler, not a `.map()`.
+  // mixin-using handler, not a `.map()`.
   const renderForJudge = handler({
     name: "gsl-render-board",
     inputSchema: z.unknown(),
     outputSchema: z.object({ goal: z.string(), board: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_drainResult, ctx) => {
       // `.tasks()` is the accessor that yields the live `TaskCollectionRef` —
-      // the capability object itself only carries the write conveniences
+      // the mixin object itself only carries the write conveniences
       // (`createTasks`), not the query surface (`list`).
       const collection = await (
-        ctx.cap as Record<string, { tasks: () => Promise<TaskCollectionRef> }>
-      )[board.capability.name].tasks();
+        ctx.fns as Record<string, { tasks: () => Promise<TaskCollectionRef> }>
+      )[board.mixin.name].tasks();
       return { goal: fx.goal, board: renderBoard(collection) };
     },
   });

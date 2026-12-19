@@ -86,7 +86,7 @@ resolver, joins S3; after the build the checker's bypass class is empty.
 
 - Re-run `poc/cell-sites/check.mjs` first. A changed count means a site moved since `e337c7a2a`.
 - FIX-1541 (#2118) touches workforce's `roster/rows.ts`, not the key path. Rebase if it merges.
-- The coordinator is filing the duplicate hired-seat pin helper (`seat-hire-capability.ts` and
+- The coordinator is filing the duplicate hired-seat pin helper (`seat-hire-mixin.ts` and
   `roster/register-hired-seat.ts`) as its own cleanup. This change does not need either.
 - The registry's cross-flow schema check still compares a seat's shared user resources with
   unpinned flows', which no longer share a cell. Stricter than needed; leave it unless a real

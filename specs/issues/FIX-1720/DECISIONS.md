@@ -69,7 +69,7 @@ It comes down to what a person does: they ask once, so a retry grades a CoS nobo
 |---|---|
 | **Instead of** | (a) The closure worker adding CoS and a project template to the pentest Lab from these specs. (b) No journey: the DevTeam Lab already opted in |
 | **Because** | The epic's fourth team "declares one talk template for its projects and opts into CoS as one document". DevTeam's opt-in was written by the implementers, who read the specs; only a reader who has the docs alone tests what a Lab author gets. (a) proves what the implementers knew. (b) skips the team the closure rule says to walk |
-| **Locks in** | An isolated sub-agent sees only the published pages [DOCS.md](DOCS.md) lists, the pentest Lab's README, and a scratch copy of `goals/pentest-lab/lab/`. It writes the CoS document, the capability install, the project collection and template. Then the person asks CoS for a project and a seat in Shift Manager over that copy. A step no page covers is a failed step, reason *doc silent*, filed like any other. Nothing is committed |
+| **Locks in** | An isolated sub-agent sees only the published pages [DOCS.md](DOCS.md) lists, the pentest Lab's README, and a scratch copy of `goals/pentest-lab/lab/`. It writes the CoS document, the mixin install, the project collection and template. Then the person asks CoS for a project and a seat in Shift Manager over that copy. A step no page covers is a failed step, reason *doc silent*, filed like any other. Nothing is committed |
 
 **What would change my mind:** the docs naming a generator that adds CoS to a Lab. Then the writer
 runs it.

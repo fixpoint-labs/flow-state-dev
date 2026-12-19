@@ -1,5 +1,5 @@
 /**
- * `priorityClaimOrder` — picks the highest-`priority` `pending` task with
+ * `priorityClaimOrder` — picks the highest-`priority` `queued` task with
  * deps satisfied. Higher numeric priority wins; ties break on
  * ascending `createdAt`.
  *

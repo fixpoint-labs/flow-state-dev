@@ -49,7 +49,7 @@ const SURFACE = new RegExp(
   [
     "MAILBOX\\.md", "mailboxFlow", "defineMailboxFlow", "MAILBOX_KIND", "mailboxInstances", "openMailboxes",
     "readMailboxesDirectory", "MailboxManifest", "mailboxBoard", "mailboxTaskLists", "routeByPurpose",
-    "wakeMemberSeats", "MAILBOX_ROUTE", "mailbox-route", "mailboxPostCapability", "POST_TO_MAILBOX",
+    "wakeMemberSeats", "MAILBOX_ROUTE", "mailbox-route", "mailboxPostMixin", "POST_TO_MAILBOX",
     "post-to-mailbox", "postToMailbox", "mailboxKinds", "flows/mailboxes", "boardActions", "mintFor",
     "workstream-claims", "WORKSTREAM_CLAIMS", "[wW]orkstreamClaim", "setWorkstreams", "projectWritesMailboxInventory",
     "INVENTORY_REGISTER_MAILBOX", "INVENTORY_RETIRE_MAILBOXES", "inventoryMailbox", "MailboxPostLine", "MAILBOX_POST",
@@ -85,8 +85,8 @@ const REMOVED_EXPORTS = [
   "MailboxRoute", "MailboxRouting", "MailboxRouteRecord", "mailboxRouteRecordSchema",
   // S9 · best fit's mailbox wrapper, the wake, post-to-mailbox
   "routeByPurpose", "RouteByPurposeOptions", "wakeMemberSeats", "WakeMemberSeatsOptions", "hearingSeatsById", "reachableSeat",
-  "mailboxPostCapability", "MAILBOX_POST_CAPABILITY", "POST_TO_MAILBOX_TOOL", "PostToMailboxInput", "postToMailboxInputSchema",
-  "workerMailboxPostCapability",
+  "mailboxPostMixin", "MAILBOX_POST_MIXIN", "POST_TO_MAILBOX_TOOL", "PostToMailboxInput", "postToMailboxInputSchema",
+  "workerMailboxPostMixin",
   // S9 · the inventory's mailbox and membership rows, devtool's and Shift Manager's readers of them
   "MailboxInventoryRow", "mailboxInventoryRowSchema", "defineMailboxInventoryCollection", "membershipKey",
   "MailboxRow", "MembershipRow", "toMailboxRow", "mailboxesBySeat", "mailboxOf",
@@ -135,7 +135,7 @@ const KEPT_EXPORTS = {
   INVENTORY_REGISTER_SEATS: "the seats inventory stays",
   inventorySeatsRegisteredSchema: "the seats inventory stays",
   inventoryWriterActions: "the seats inventory stays",
-  workerIdOfTurn: "the agent flow's own; it moves out of mailbox-post-capability.ts when S9 removes that file",
+  workerIdOfTurn: "the agent flow's own; it moves out of mailbox-post-mixin.ts when S9 removes that file",
 };
 
 /** Where discovery's pinned domain list lives; `--after` requires it without `mailboxes` (S9). */
@@ -360,7 +360,7 @@ const FILE_CLASS = {
   "packages/shift-manager/teams/devteam/notify.mts": "C · S7 · the mailbox wake goes",
   "packages/shift-manager/teams/devteam/phase.mts": "E · S7 · a comment hands the mailbox its charter",
   "packages/shift-manager/teams/devteam/workforce/flows/workers/coder.mts": "C · S7 · reads its workstream, not a mailbox board",
-  "packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts": "C · S7 · leads the workstreams; its delegates take tasks, so it has the task tools: the generator block composes createTaskToolsCapability(resolver, roster), the flow spreads taskToolActions(<board id>, resolver, roster) into its actions",
+  "packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts": "C · S7 · leads the workstreams; its delegates take tasks, so it has the task tools: the generator block composes createTaskToolsMixin(resolver, roster), the flow spreads taskToolActions(<board id>, resolver, roster) into its actions",
   "packages/shift-manager/teams/devteam/workforce/org/workers/chief-of-staff/WORKER.md": "C · S7 · post-to-mailbox and setWorkstreams leave its tools",
   "packages/shift-manager/test/build-inputs.test.ts": "E · S8 · tests",
   "packages/shift-manager/test/chief-of-staff.test.ts": "E · S8 · workstreams as mailboxes in a fixture",
@@ -405,7 +405,7 @@ const FILE_CLASS = {
   "packages/workforce/src/loader/index.ts": "E · S1 · the loader's exports",
   "packages/workforce/src/loader/read-declared-roster.ts": "E · S1 · the roster has no mailboxes",
   "packages/workforce/src/loader/read-mailboxes-directory.ts": "R · S1 · nothing reads mailboxes/",
-  "packages/workforce/src/mailbox-post-capability.ts": "R · S9 · post-to-mailbox",
+  "packages/workforce/src/mailbox-post-mixin.ts": "R · S9 · post-to-mailbox",
   "packages/workforce/src/mailbox/index.ts": "R · S9 · the mailbox barrel",
   "packages/workforce/src/mailbox/mailbox-binder.ts": "R · S9 · the binder",
   "packages/workforce/src/mailbox/mailbox-board.ts": "R · S9 · org-scoped boards and mailboxTaskLists",
@@ -442,7 +442,7 @@ const FILE_CLASS = {
   "packages/workforce/test/mailbox-fan-out.test.ts": "R · S9 · tests of the mailbox flow",
   "packages/workforce/test/mailbox-flow.test.ts": "R · S9 · tests of the mailbox flow",
   "packages/workforce/test/mailbox-org-identity.test.ts": "R · S9 · tests of the mailbox flow; org identity is the coordinator's suite's",
-  "packages/workforce/test/mailbox-post-capability.test.ts": "R · S9 · tests of post-to-mailbox",
+  "packages/workforce/test/mailbox-post-mixin.test.ts": "R · S9 · tests of post-to-mailbox",
   "packages/workforce/test/mailbox-post-fences.test.ts": "R · S9 · tests of the mailbox flow",
   "packages/workforce/test/mailbox-post-items.test.ts": "R · S9 · tests of the mailbox flow",
   "packages/workforce/test/mailbox-rename-check.test.ts": "E · S3 · the rename guard's allow list",
@@ -464,7 +464,7 @@ const FILE_CLASS = {
   "packages/workforce/test/wake-member-seats.test-d.ts": "R · S9 · tests of the wake",
   "packages/workforce/test/wake-member-seats.test.ts": "R · S9 · tests of the wake",
   "packages/workforce/test/worker-task-hand-over.test.ts": "E · S9 · tests",
-  "packages/workforce/test/workforce-capability-removed-keys.test-d.ts": "E · S9 · the roster's mailboxes field",
+  "packages/workforce/test/workforce-mixin-removed-keys.test-d.ts": "E · S9 · the roster's mailboxes field",
 };
 
 /**
@@ -528,7 +528,7 @@ const GOALS = {
   "goals/vocabulary/one-word-per-thing": "GUARD · FIX-1876's vocabulary sweep; it names post-to-mailbox only as a retired name it fails on",
   "goals/workforce-coordination/runs-on-one-task": "GUARD · FIX-2087's closure; it names mailbox-left only as the control of this issue's goal check that it runs",
   "goals/workforce-conventions/a-mailbox-holds-the-work-a-seat-drains": "RETIRE · its subjects are gone (an unattended file board, a kind of its own, two boards on one mailbox); FIX-1791's and FIX-1794's goal checks and kitchen-sink-talk prove the rest",
-  "goals/workforce-conventions/capabilities-come-from-files-alone": "EDIT · a generated module's empty mailboxKinds",
+  "goals/workforce-conventions/mixins-come-from-files-alone": "EDIT · a generated module's empty mailboxKinds",
   "goals/workforce-conventions/code-comes-from-files-alone": "REWRITE · its flows/mailboxes leg goes with the slot",
   "goals/workforce-coordinators/a-fresh-host-wakes-its-member-agents": "CONVERT · routing: everyone",
   "goals/workforce-mailboxes/a-pre-rename-lab-is-refused-by-name": "RETIRE · the pre-rename refusal is removed (D2); none of its legs has a subject left",

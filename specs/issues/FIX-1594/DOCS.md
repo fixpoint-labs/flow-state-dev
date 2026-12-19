@@ -19,11 +19,11 @@ plainly that the name on a seat's line is still unverified.
 ## A seat answering in the channel
 
 Waking a seat runs it in its own conversation, so its answer stays there unless it posts it. To
-let an agent seat answer where the post was made, give its kind the channel-post capability and
+let an agent seat answer where the post was made, give its kind the channel-post mixin and
 name the tool in the seat's worker file:
 
 ```ts
-defineAgentWorkerFlow({ uses: [channelPost] }); // the capability from @flow-state-dev/workforce
+defineAgentWorkerFlow({ uses: [channelPost] }); // the mixin from @flow-state-dev/workforce
 ```
 
 ```md
@@ -60,7 +60,7 @@ Four limits:
 
 ### Posting to a channel from a seat
 
-The channel-post capability puts one tool, `post-to-channel`, on a worker kind's catalog. A seat
+The channel-post mixin puts one tool, `post-to-channel`, on a worker kind's catalog. A seat
 names it in `tools:` to use it. Its input is `{ channel, body }` and nothing else. The line is
 posted through the built-in channel kind's `post`, with the seat's `seatId` (its record id, as `members:` lists it) as `author`, so the
 channel's member check applies and the fan-out sees a seat's post. The tool returns once the post

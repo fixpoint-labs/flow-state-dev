@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D1, where a hook block's fills come from. Chosen: the block that places it, its hooks config then the capabilities in its uses, then kit fills. Instead of: fills carried on the hook block itself. It comes down to the first row: today's fillers, the app's hooks option, memory's capture preset and kit and plugin slots, keep working unchanged, while fills on the hook block would move every one of them and a capability in the sequencer's uses would fill nothing. The price is the second row: fills are looked up per placement, not per hook. The third row is a tie: kit fills reach both. Locks in: .at(name) names the hook block. Flips if: authors want fills next to the placement more than in the sequencer's config."
+<svg viewBox="0 0 940 420" role="img" aria-label="D1, where a hook block's fills come from. Chosen: the block that places it, its hooks config then the mixins in its uses, then kit fills. Instead of: fills carried on the hook block itself. It comes down to the first row: today's fillers, the app's hooks option, memory's capture preset and kit and plugin slots, keep working unchanged, while fills on the hook block would move every one of them and a mixin in the sequencer's uses would fill nothing. The price is the second row: fills are looked up per placement, not per hook. The third row is a tie: kit fills reach both. Locks in: .at(name) names the hook block. Flips if: authors want fills next to the placement more than in the sequencer's config."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -53,10 +53,10 @@
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
     <text class="t-b" x="248" y="161">Keep working, unchanged</text>
-    <text class="t-s" x="248" y="179">app hooks option · capability in uses · kit slot</text>
+    <text class="t-s" x="248" y="179">app hooks option · mixin in uses · kit slot</text>
     <text class="mark minus" x="592" y="162">−</text>
     <text class="t-b" x="612" y="161">Every filler moves</text>
-    <text class="t-s" x="612" y="179">a capability in the sequencer's uses fills nothing</text>
+    <text class="t-s" x="612" y="179">a mixin in the sequencer's uses fills nothing</text>
   </g>
   <g id="row-1">
     <text class="t-lbl" x="32" y="236">LOOKUP</text>

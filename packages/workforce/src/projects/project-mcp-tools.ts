@@ -109,8 +109,8 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 /**
  * Build the resolver for a coding harness's per-run MCP tools.
  *
- * The block that calls it must hold `projectWorkspaceCapability` and
- * `mcpCredentialsCapability`: the project read and the keys.
+ * The block that calls it must hold `projectWorkspaceMixin` and
+ * `mcpCredentialsMixin`: the project read and the keys.
  *
  * @param servers The servers the host offers, by name.
  * @param options `operator`, the user `seedEnv` stands in for.
@@ -121,7 +121,7 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
  *   message names the entry, never the address.
  * @example
  *   claudeCodeAgent({
- *     uses: [projectWorkspaceCapability, mcpCredentialsCapability],
+ *     uses: [projectWorkspaceMixin, mcpCredentialsMixin],
  *     mcpTools: projectMcpTools({ linear: { url: "https://mcp.linear.app/mcp" } }, { operator: "u_ops" }),
  *   });
  */
@@ -194,8 +194,8 @@ export interface ProjectMcpPlan {
  * pair each server the project names with the owner's key (or the
  * operator's `seedEnv`).
  *
- * The block asking must hold `projectWorkspaceCapability` and
- * `mcpCredentialsCapability`.
+ * The block asking must hold `projectWorkspaceMixin` and
+ * `mcpCredentialsMixin`.
  *
  * @returns The plan, or `undefined` when the lookup refuses or the project
  *   names no server: nothing to connect and nothing to say.
@@ -310,7 +310,7 @@ function scrub(reason: string | undefined, secrets: readonly (string | undefined
   return redactSecrets(reason ?? "no reason given", secrets);
 }
 
-/** The block resolving a run's tools lacks the keys: name the capability that installs them. */
+/** The block resolving a run's tools lacks the keys: name the mixin that installs them. */
 const missingKeys = (accessor: string) =>
   `projectMcpTools: the block resolving a run's MCP tools does not hold "${accessor}". ` +
-  `Pass mcpCredentialsCapability (and projectWorkspaceCapability) on its \`uses\`.`;
+  `Pass mcpCredentialsMixin (and projectWorkspaceMixin) on its \`uses\`.`;

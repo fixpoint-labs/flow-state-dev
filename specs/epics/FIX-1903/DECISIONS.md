@@ -82,7 +82,7 @@ you fetch it first.
 
 **What would change my mind:** a worker that doesn't code (the chief of staff, the EM) turns
 out to need Linear for the goal. Then those workers get the project's servers too, through the
-MCP capability (`createMcpCapability` in `packages/tools/src/mcp/capability.ts`), still read
+MCP mixin (`createMcpMixin` in `packages/tools/src/mcp/mixin.ts`), still read
 from the project.
 
 ![D4: how a project's MCP servers reach the worker that works the item. Chosen: the coding run reads them from its own project when it starts. Instead of: the coordinator attaches them when it hands work over. It comes down to the first row, which runs get them: every coding run for the project, against only runs a coordinator handed over. Second row, the price: FSD holds the connection per run and the harness gains a tools-only option. Third row: no dependency on dispatchTask, against waiting for it. Locks in MCP servers as a project setting, chosen by host alias, with no URL or credential on the row. Flips if a worker that doesn't code needs Linear for the goal](figures/d4-read-at-run-start.svg)

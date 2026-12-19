@@ -192,11 +192,11 @@ describe("the fsd profile", () => {
       const filed = await lab.file("eng.em", { issue, goal: "Add a line to the README.", maxAttempts: 1, project: { visibility, id: project.id } });
       expect(filed.error).toBeUndefined();
       let row = await lab.featureRow(issue);
-      for (let i = 0; i < 50 && (row === undefined || row.status === "pending" || row.status === "in_progress"); i += 1) {
+      for (let i = 0; i < 50 && (row === undefined || row.status === "queued" || row.status === "running"); i += 1) {
         await lab.drain("eng.em");
         row = await lab.featureRow(issue);
       }
-      expect(row?.status).toBe("errored");
+      expect(row?.status).toBe("failed");
       const said = JSON.stringify(row);
       expect(said).toContain("remote-not-allowed");
       expect(said).toContain("github.com");

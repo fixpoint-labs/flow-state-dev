@@ -383,9 +383,9 @@ describe("a row filed by a block run outside a request (FIX-2123)", () => {
     const file = handler({
       name: "outside-file",
       inputSchema: z.unknown(),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) => {
-        const tasks = await (ctx.cap as Record<string, { tasks: () => Promise<TaskCollectionRef> }>)["outside-run"].tasks();
+        const tasks = await (ctx.fns as Record<string, { tasks: () => Promise<TaskCollectionRef> }>)["outside-run"].tasks();
         await tasks.createTask({ goal: "work", assignee: "implement" });
         return {};
       }

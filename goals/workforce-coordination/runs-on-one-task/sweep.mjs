@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * FIX-2087 task-surface sweep: no task tool beyond the five (and the worker's `holdTaskForUser`
- * and `suspendForUser`, FIX-2131), nothing the epic's migration table removes is live,
+ * FIX-2087 task-surface sweep: no task tool beyond the five (and the worker's `askUser`,
+ * FIX-3300), nothing the epic's migration table removes is live,
  * nothing records a task's ending except the claim gate or the drain, and nothing but the
  * Inbox read builds a list of what waits on the user (FIX-2133). CI's Typecheck job runs
  * it, and again with `--control`; `run.mts` runs the same engine as the goal's sweep leg.
@@ -24,8 +24,8 @@ import { MIGRATION_TABLE, ROOTS, TOOLS_ALLOWED } from "./rules.mjs";
 const args = new Set(process.argv.slice(2));
 const repo = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 
-/** The capability's file, copied into plants so a planted tool is read the way the real ones are. */
-const CAPABILITY = "packages/orchestration/src/skills/task-tools-capability.ts";
+/** The mixin's file, copied into plants so a planted tool is read the way the real ones are. */
+const MIXIN = "packages/orchestration/src/skills/task-tools-mixin.ts";
 const COLLECTION = 'import type { TaskCollectionRef, TaskClaimTicket } from "@flow-state-dev/orchestration/tasks";\n';
 
 /**
@@ -34,21 +34,21 @@ const COLLECTION = 'import type { TaskCollectionRef, TaskClaimTicket } from "@fl
  * `cantTell` is how many CAN'T TELL lines a plant adds.
  */
 function plantsOf(root) {
-  const capability = readFileSync(join(root, CAPABILITY), "utf8");
+  const mixin = readFileSync(join(root, MIXIN), "utf8");
   const anchor = "  const createTask = defineTool({";
-  if (!capability.includes(anchor) || !capability.includes("const defineTool = ")) throw new Error(`the control can't plant: ${CAPABILITY} has no \`${anchor.trim()}\``);
-  // A copy of the capability with its local alias renamed, a sixth tool built with it, one with a
+  if (!mixin.includes(anchor) || !mixin.includes("const defineTool = ")) throw new Error(`the control can't plant: ${MIXIN} has no \`${anchor.trim()}\``);
+  // A copy of the mixin with its local alias renamed, a sixth tool built with it, one with a
   // template name, two built as a sequencer and a generator under renamed imports, and two tools
   // imported from sibling files: one through a renamed import of `handler`, one through a
   // namespace import.
   const copy =
     'import { nudge } from "./__planted_side_tool__";\nimport { prod } from "./__planted_namespace_tool__";\n' +
     'import { sequencer as seq2, generator as gen2 } from "@flow-state-dev/core";\nexport const seqTask = seq2({ name: "seqTask" } as any);\nexport const genTask = gen2({ name: "genTask" } as any);\n' +
-    capability
+    mixin
       .replace(anchor, '  const poke = defineTool({ name: named("pokeTask"), description: "Poke a task." } as any);\n  const twice = defineTool({ name: `poke${"Twice"}` } as any);\n' + anchor)
       .replaceAll("defineTool", "makeTool");
   return [
-    { rule: "tools", path: "packages/orchestration/src/skills/__planted_capability__.ts", text: copy, expect: 4 },
+    { rule: "tools", path: "packages/orchestration/src/skills/__planted_mixin__.ts", text: copy, expect: 4 },
     {
       rule: "tools",
       path: "packages/orchestration/src/skills/__planted_side_tool__.ts",
@@ -159,7 +159,7 @@ function plantsOf(root) {
 }
 
 /**
- * The floor's control: the real capability with `createTask` built by something other than
+ * The floor's control: the real mixin with `createTask` built by something other than
  * `handler`. The tools rule then can't read an allowed name, and must say it can't tell.
  */
 /**
@@ -215,10 +215,10 @@ function inboxPlants() {
 }
 
 function floorPlant(root) {
-  const capability = readFileSync(join(root, CAPABILITY), "utf8");
+  const mixin = readFileSync(join(root, MIXIN), "utf8");
   const anchor = "const createTask = defineTool({";
-  if (!capability.includes(anchor)) throw new Error(`the control can't plant: ${CAPABILITY} has no \`${anchor}\``);
-  return [{ path: CAPABILITY, text: capability.replace(anchor, "const createTask = ((config: any) => config)({") }];
+  if (!mixin.includes(anchor)) throw new Error(`the control can't plant: ${MIXIN} has no \`${anchor}\``);
+  return [{ path: MIXIN, text: mixin.replace(anchor, "const createTask = ((config: any) => config)({") }];
 }
 
 /**

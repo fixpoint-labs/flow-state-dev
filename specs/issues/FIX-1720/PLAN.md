@@ -79,7 +79,7 @@ fire path behind the same ask ([ER-19](../../epics/FIX-1650/BUSINESS-RULES.md#wh
 
 | ID | Team | Passes when |
 |---|---|---|
-| J4 | **Builds the next Lab** | [D3](DECISIONS.md#d3)'s writer, seeing only the pages [DOCS.md](DOCS.md) lists and S5, adds CoS, the hire capability with `askBefore: ["fire"]`, the `projects` collection with its template and the project tools. A step no page covers is a failed step, reason *doc silent* (QR-14). Shift Manager over S5's config boots with no problem; the person asks CoS for a project and a seat; PROJECTS lists the project with a room the person can post in, and TEAMS lists the seat. `labs/shift-manager` is untouched |
+| J4 | **Builds the next Lab** | [D3](DECISIONS.md#d3)'s writer, seeing only the pages [DOCS.md](DOCS.md) lists and S5, adds CoS, the hire mixin with `askBefore: ["fire"]`, the `projects` collection with its template and the project tools. A step no page covers is a failed step, reason *doc silent* (QR-14). Shift Manager over S5's config boots with no problem; the person asks CoS for a project and a seat; PROJECTS lists the project with a room the person can post in, and TEAMS lists the seat. `labs/shift-manager` is untouched |
 
 The epic's other three teams are legs a, b and c.
 

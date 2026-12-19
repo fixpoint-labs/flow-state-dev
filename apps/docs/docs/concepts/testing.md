@@ -144,7 +144,7 @@ it("adds one to the count", async () => {
 });
 ```
 
-A session, user or org field you leave out of the seed starts at the default its schema declares, whether the block, a block inside it or a capability it lists declared it. Without the seed above, the count ends at 1.
+A session, user or org field you leave out of the seed starts at the default its schema declares, whether the block, a block inside it or a mixin it lists declared it. Without the seed above, the count ends at 1.
 
 Sequencer state is seeded the same way, with `sequencer: { state }`, and read back from `result.state.sequencer`. For a block that isn't a sequencer, `testBlock` wraps it in one, so a handler that reads `ctx.sequencer` can be tested alone.
 

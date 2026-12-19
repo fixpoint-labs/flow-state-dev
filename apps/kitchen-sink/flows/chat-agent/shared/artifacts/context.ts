@@ -3,7 +3,7 @@
  *
  * Renders the artifact list (title + summary) so a generator knows what
  * artifacts exist without reading full content. Installed through the
- * capability's `inventory` preset — generators pick it up via `uses` rather
+ * mixin's `inventory` preset — generators pick it up via `uses` rather
  * than threading it into a `context` slot by hand.
  */
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";

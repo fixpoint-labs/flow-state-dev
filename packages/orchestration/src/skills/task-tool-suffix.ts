@@ -2,7 +2,7 @@
  * The qualifier on one board's task tool and action names, in a module of its
  * own: it imports nothing, so the browser-safe `./inbox` entry can name a
  * board's actions without reaching the task tools' runtime. Re-exported from
- * `task-tools-capability`, where it has always been exported.
+ * `task-tools-mixin`, where it has always been exported.
  */
 
 /**

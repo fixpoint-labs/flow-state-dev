@@ -53,20 +53,20 @@ export const CONTROLS: Record<string, Control> = {
     patches: [
       {
         module: "packages/workforce/src/conversation-board/board.ts",
-        from: String.raw`after\?\.keptOpenBy === "steer" && after\.assignee !== undefined`,
-        to: 'after?.status === "in_progress" && after.assignee !== undefined',
+        from: String.raw`after\?\.turnOwed === true && after\.assignee !== undefined`,
+        to: '(after?.turnOwed === true || after?.status === "waiting") && after.assignee !== undefined',
       },
     ],
   }),
-  // FIX-2241's: a board tells no filer its task's question.
+  // FIX-2241's: Workforce's midway question fill tells no filer its task's question.
   "no-question-message": control("no-question-message", {
     legs: ["j1"],
     mustFail: ["j1:filer-hears", "j1b:coder-heard"],
     patches: [
       {
-        module: "packages/workforce/src/conversation-board/delivery.ts",
-        from: String.raw`const tell = midwayQuestionTellerOf\(`,
-        to: "const tell = undefined && midwayQuestionTellerOf(",
+        module: "packages/workforce/src/messages/midway-question.ts",
+        from: String.raw`await sendQuestionToFiler\(ctx, \{ installation`,
+        to: "false && await sendQuestionToFiler(ctx, { installation",
       },
     ],
   }),

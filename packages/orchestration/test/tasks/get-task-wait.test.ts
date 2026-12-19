@@ -4,7 +4,7 @@
  * the read, which returns the task once it ends or as it stands at the
  * deadline. `createTask` never waits (FIX-2083).
  *
- * The waiting request is a generator holding the task tools capability over a
+ * The waiting request is a generator holding the task tools mixin over a
  * durable board, the shape a coordinator's turn has. "The colleague" is a
  * later request in the same session that claims and settles the row, and the
  * board touch is a request that calls `payOwedResumes`: in Workforce the board
@@ -15,7 +15,7 @@ import { defineFlow, generator, handler, sequencer } from "@flow-state-dev/core"
 import type { BlockContext, FlowInstance, GeneratorModelCallOptions } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { z } from "zod";
-import { createTaskToolsCapability } from "../../src";
+import { createTaskToolsMixin } from "../../src";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -41,7 +41,7 @@ const roster = { has: (name: string) => name === "researcher", describe: () => "
 /** The waiting flow: `run` is a turn holding the task tools; `settle`, `touch` and `list` as in the wait fixture. */
 function toolFlow(model: ReturnType<typeof stepModel>["model"], resumesWaits = true, claim?: TaskClaimTicket): FlowInstance {
   // This flow's `touch` action is its waker, so the board resumes waits.
-  const tools = createTaskToolsCapability(boardOf, roster, { resumesWaits, dispatches: true });
+  const tools = createTaskToolsMixin(boardOf, roster, { resumesWaits, dispatches: true });
   const settle = handler({
     name: "settle",
     inputSchema: z.object({ output: z.any() }),
@@ -195,7 +195,7 @@ describe("getTask waits on a task this session filed", () => {
       await until(state as never, parked.requestId!, "completed");
       const read = toolResults(seen[3]!.messages);
       expect(read).toContain(`"id":"${row!.id}"`);
-      expect(read).toContain('"status":"completed"');
+      expect(read).toContain('"status":"done"');
       expect(read).toContain("Yes, renewed 2026-08");
     } finally {
       await state.dispose();
@@ -289,10 +289,10 @@ describe("getTask waits on a task this session filed", () => {
 
       at(5 * 60_000 + 10_000);
       await until(state as never, parked.requestId!, "completed");
-      expect(toolResults(seen[2]!.messages)).toContain('"status":"pending"');
+      expect(toolResults(seen[2]!.messages)).toContain('"status":"queued"');
       // Nothing cancelled, and the slot lapsed; released when the request ended.
       const [row] = await listRows(state, flow);
-      expect(row).toMatchObject({ status: "pending" });
+      expect(row).toMatchObject({ status: "queued" });
       expect(row!.wait).toBeUndefined();
     } finally {
       await state.dispose();

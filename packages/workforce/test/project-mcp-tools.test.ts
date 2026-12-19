@@ -3,7 +3,7 @@
  * MCP servers a coding run on a project is relayed, and with whose key.
  *
  * Each delegate's turn calls the resolver the way a coding harness would,
- * holding `projectWorkspaceCapability` and `mcpCredentialsCapability`, and
+ * holding `projectWorkspaceMixin` and `mcpCredentialsMixin`, and
  * keeps what it was relayed, what its session was told and which key each
  * connection was opened with. The MCP client is scripted: no network.
  *
@@ -27,16 +27,16 @@ import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
   defineProjectBlocks,
-  defineSessionBoard,
   defineWorkstreamBlocks,
-  mcpCredentialsCapability,
+  mcpCredentialsMixin,
   projectChecks,
   projectMcpTools,
-  projectWorkspaceCapability,
+  projectWorkspaceMixin,
   type ProjectMcpServers,
   workerConfigSchema,
   workstreamOpenedEntry
 } from "../src/index";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
 import { PROJECT_ENTRY_RESOURCES } from "../src/projects/project-address";
@@ -66,7 +66,7 @@ type Relayed = {
 
 /** The filer's flow: it leads workstreams and files for its delegates. */
 function filerFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "filer" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "filer" });
   const door = handler({
     name: "filer-run",
     inputSchema: doorInput,
@@ -79,7 +79,7 @@ function filerFlow(installation: WorkerInstallation) {
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources, ...PROJECT_ENTRY_RESOURCES },
     actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: { ...board.entries(door), onWorkstreamOpened: workstreamOpenedEntry() } }
+    internal: { actions: { ...board.entries({ onMessageReceived: door, onTaskSettled: door, steerTurn: door }), onWorkstreamOpened: workstreamOpenedEntry() } }
   } as never);
 }
 
@@ -117,7 +117,7 @@ function takerFlow(installation: WorkerInstallation, runs: Relayed[], keys: Reco
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
-    uses: [projectWorkspaceCapability, mcpCredentialsCapability],
+    uses: [projectWorkspaceMixin, mcpCredentialsMixin],
     resources: { ...installation.resources },
     execute: async (_input, ctx) => {
       await installation.resolveWorker(ctx, "taker");
@@ -155,7 +155,7 @@ function takerFlow(installation: WorkerInstallation, runs: Relayed[], keys: Reco
     session: installation.session(),
     resources: { ...installation.resources },
     actions: { respond: { block: turn, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn }) } }
   } as never);
 }
 

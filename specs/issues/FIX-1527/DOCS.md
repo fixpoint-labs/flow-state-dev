@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · [Decisions](DECISIONS.md) · [Rules](BUSINESS-RULES.md) · [Plan](PLAN.md) · **Docs** · [Evolution](EVOLUTION.md)
 
 Kitchen-sink is a private app, and its README is where readers learn it. This issue adds no
-API, so `apps/docs` gets no change from it. The capability's own reference belongs to its
+API, so `apps/docs` gets no change from it. The mixin's own reference belongs to its
 package (see [PLAN.md → Follow-ups](PLAN.md#follow-ups)). The prose below is written for
 [F1](DECISIONS.md#f1), which was answered *ship now*. **The last paragraph of the new section
 depends on FIX-1500's PR-B.** If PR-B has landed when this publishes, use the replacement below
@@ -33,8 +33,8 @@ Replace the sentence that lists the seats:
 > ---
 > ```
 >
-> The tools come from `createSeatHireCapability`, which `workforce/hire.ts` adds to the
-> built-in agent kind next to the team's own capability. Adding it to a kind puts `hire` and
+> The tools come from `createSeatHireMixin`, which `workforce/hire.ts` adds to the
+> built-in agent kind next to the team's own mixin. Adding it to a kind puts `hire` and
 > `fire` in that kind's catalog, and a seat still has to name them. Iris and otto run the same
 > kind and can't hire, because their files don't ask for it. The same file also adds
 > `discover`, so any agent seat can ask which seats this organization has hired.

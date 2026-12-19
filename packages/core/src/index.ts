@@ -35,6 +35,8 @@ export type {
   EvictionPolicy,
   ResourceCollectionConfig,
   ResourceCollectionRef,
+  ResourceFindPage,
+  ResourceFoundPage,
 } from "./types/resource-collection";
 export type {
   ResourceIndexDeclaration,
@@ -99,7 +101,7 @@ export type {
   ResourceChangeKind,
 } from "./types/resource-change";
 
-export { defineCapability } from "./capability";
+export { defineMixin } from "./mixin";
 
 /** Hooks: a point any block declares and its config fills. Also at `@flow-state-dev/core/hooks`. */
 export { defineHook } from "./hooks";
@@ -167,20 +169,20 @@ export type {
   TaskTargetQuery
 } from "./types/dispatch";
 export type {
-  CapabilityPresetCtx,
-  CapabilityRef,
+  MixinPresetCtx,
+  MixinRef,
   ConfigArgOf,
   ConfigCarried,
-  ConfiguredCapability,
-  DefinedCapability,
-  InferCapabilities,
+  ConfiguredMixin,
+  DefinedMixin,
+  InferMixinFns,
   PresetContextEntry,
   PresetDef,
   PresetOverrides,
   UsesEntry,
   UsesSlot,
   WithArg,
-} from "./capability";
+} from "./mixin";
 export { contextFn } from "./context";
 export type { ContextFunction } from "./context";
 export { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
@@ -423,6 +425,7 @@ export type {
 
 export {
   FlowError,
+  ContextLengthError,
   OutputValidationError,
   StrictSchemaError,
   SequencerOutputSchemaError,

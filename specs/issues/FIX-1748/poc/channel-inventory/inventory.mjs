@@ -129,7 +129,7 @@ const WIRE = [
   ["item component + evaluator `channel-route`", /"channel-route"|CHANNEL_ROUTE_(COMPONENT|EVALUATOR)/],
   ["inventory collection `inventory/channels/`", /inventory\/channels/],
   ["membership row field `channelId`", /\bchannelId\b/],
-  ["capability key `channel-post`", /CHANNEL_POST_CAPABILITY|cap\["channel-post"\]/],
+  ["mixin key `channel-post`", /CHANNEL_POST_MIXIN|cap\["channel-post"\]/],
   ["tool `post-to-channel` (+ dispatch/line blocks)", /post-to-channel/],
   ["action `registerChannelInInventory`", /registerChannelInInventory|INVENTORY_REGISTER_CHANNEL/],
   ["seat state key `channelRoutedPost`", /channelRoutedPost|ROUTED_TURN_STATE/],

@@ -11,7 +11,7 @@ owns.
 | # | When | Then | Proved by |
 |---|---|---|---|
 | BR-1 | An app builds `system()` without an evaluator and captures a turn | Exactly today: one observer call on the new messages, the same writes, the same state afterwards. No evaluator step exists in the pipeline or the trace | CI, the existing memory suite unchanged plus a trace assertion · goal VG1 (the epic's leg (f)) |
-| BR-2 | An app uses `createMemoryCapability` | Unaffected. It has no capture and no evaluator option | Existing suite |
+| BR-2 | An app uses `createMemoryMixin` | Unaffected. It has no capture and no evaluator option | Existing suite |
 
 ## With an evaluator
 

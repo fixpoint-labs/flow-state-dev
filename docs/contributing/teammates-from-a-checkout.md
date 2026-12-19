@@ -322,7 +322,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 (`server/kit.ts`) and the variables above. What each piece is for:
 
 - **Lead, researcher and writer** run on the workforce kit's built-in `agent` flow, so each has
-  `sendMessage` and one conversation where messages land. Memory is listed once in `uses`:
+  `tell` and one conversation where messages land. Memory is listed once in `uses`:
   it reads, and its capture records each turn on the flow's `answerCompleted` point. What was said before the history window is kept by
   the built-in flow, which folds older turns into a summary by default, so the lab wires none of
   its own. The flow's tool catalog holds web search and fetch, and the working folder's source
@@ -351,7 +351,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 - **Teammates** you hire from the page are rows of your own roster, written through the workforce
   kit's roster flow; nothing restarts.
 - **Hiring from the conversation:** Lead holds workforce's `hire` and `fire` tools (the `hireWorkers`
-  capability), so you can ask it for a teammate or to let one go. They are the roster's own hire and
+  mixin), so you can ask it for a teammate or to let one go. They are the roster's own hire and
   fire, the same as the page's. A hire you ask for lands at once; a fire waits for your Approve in
   Inbox. Only your own message can start either. A hire's
   model must be one of `TEAMMATES_MODELS` with a key or gateway set, on the page's form too; a taken
@@ -366,7 +366,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   its default until it is first saved. A coding run follows its pull request through the list's
   follow, which hears a listed bot or a listed person who can push, and nobody else; the GitHub
   service trusts no bot of its own. The list's only writer is its `setGitHubReviewers` tool, which
-  Lead alone picks, through the `githubReviewers` capability rather than a `tools:` line, so it
+  Lead alone picks, through the `githubReviewers` mixin rather than a `tools:` line, so it
   keeps every tool it had. No HTTP action writes the list.
 - Every request is the lab's own user in the lab's own org, never a user the request names: the
   operator-only GitHub token is gated on it. `openTeammates`'s `user` option, which names the user
@@ -419,7 +419,7 @@ follower (`ConversationFollower`, in `src/app/conversations.ts`): its items on `
 | Busy status: the dot and the *Idle* age | workforce's worker sessions view (the default conversation, and whether a turn runs in it) and session turns view (when the last turn ended, else started) |
 | The context strip and the harness chips | the lab's `lab-context` view (`flows/lab-context.mts`) and the harness kit's readiness view; *Re-check* reads readiness again with `{ refresh: true }` |
 | A failed turn and *Retry* | the engine's `error` item for the turn, drawn by the UI registry's `request-recovery`, imported from `@flow-state-dev/ui`; Retry is the workforce client's `retryTurn`, on the newest turn only, and only for a turn the session turns view names as one the engine retries |
-| Workers messaging each other | `sendMessage`, the received-message item (`workforce:received`), and workforce's worker messages view: a worker's open messages, and the row and answer of each line on screen, found through the message log's indexes |
+| Workers telling each other news | `tell`, the received-message item (`workforce:received`), and workforce's worker messages view: a worker's open messages, and the row and answer of each line on screen, found through the message log's indexes |
 | Hiring, changing and firing your own teammates | the workforce client's `hire`, `edit`, `reset` and `fire`, on the roster flow |
 | Task lines | the conversation board's rows |
 | Stop, and the stopped line | the workforce client's `stopTurns`: each turn running when it reads them, and each line you sent before the press; a line you send after it runs on. The line is the UI registry's `request-recovery` stopped look, imported from `@flow-state-dev/ui`, after each turn the session turns view lists as `aborted`, with the session stream's unfinished runs as its count |

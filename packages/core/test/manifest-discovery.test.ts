@@ -40,10 +40,10 @@ describe("createManifestRegistry", () => {
   it("refuses two sources for one domain, naming both registration sites", () => {
     expect(() =>
       createManifestRegistry([
-        sourceOf("workers", [], "createWorkforceCapability"),
+        sourceOf("workers", [], "createWorkforceMixin"),
         sourceOf("workers", [], "myAppRoster"),
       ]),
-    ).toThrowError(/"workers".*createWorkforceCapability.*myAppRoster/s);
+    ).toThrowError(/"workers".*createWorkforceMixin.*myAppRoster/s);
   });
 
   it("names an unlabelled site rather than printing undefined", () => {

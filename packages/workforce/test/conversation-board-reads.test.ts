@@ -71,7 +71,7 @@ describe("the conversation board's listTasks view", () => {
       const listed = (acted.output as { ok: true; tasks: Array<{ id: string }> }).tasks;
       expect(answers[0]!.value).toEqual(listed);
       expect(answers[0]!.keys).toEqual(listed.map((task) => task.id));
-      expect(answers[0]!.value.map((task) => task.status).sort()).toEqual(["completed", "held"]);
+      expect(answers[0]!.value.map((task) => task.status).sort()).toEqual(["done", "waiting"]);
       expect(new Set(answers.map((answer) => JSON.stringify(answer.value))).size).toBe(1);
     } finally {
       await host.dispose();
@@ -101,18 +101,18 @@ describe("the conversation board's listTasks view", () => {
       // Released by a write that sent no wake: the row is startable, and owed a pass.
       const filing = await host.filingOf("alice", conv);
       const { partition: _partition, ...row } = (await host.row("alice", filing, held.taskId))!;
-      await host.writeRow("alice", filing, { ...(row as Task), status: "pending" } as Task);
+      await host.writeRow("alice", filing, { ...(row as Task), status: "queued", holds: undefined } as Task);
 
       const requestsBefore = (await requestCount(host));
-      expect((await read(host, "alice", conv)).tasks).toEqual([expect.objectContaining({ id: held.taskId, status: "pending" })]);
+      expect((await read(host, "alice", conv)).tasks).toEqual([expect.objectContaining({ id: held.taskId, status: "queued" })]);
       await host.settled();
       expect((await requestCount(host))).toBe(requestsBefore);
-      expect((await host.row("alice", filing, held.taskId))?.status).toBe("pending");
+      expect((await host.row("alice", filing, held.taskId))?.status).toBe("queued");
 
       // The action's touch does run it.
       expect((await host.act("alice", conv, LIST, {})).error).toBeUndefined();
       await host.settled();
-      expect((await host.row("alice", filing, held.taskId))?.status).toBe("completed");
+      expect((await host.row("alice", filing, held.taskId))?.status).toBe("done");
     } finally {
       await host.dispose();
     }

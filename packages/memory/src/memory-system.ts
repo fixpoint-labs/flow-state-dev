@@ -1,5 +1,5 @@
 import { defineResource } from '@flow-state-dev/core'
-import type { CapabilityRef } from '@flow-state-dev/core'
+import type { MixinRef } from '@flow-state-dev/core'
 import { z } from 'zod'
 import type { ZodTypeAny } from 'zod'
 import type {
@@ -64,7 +64,7 @@ import { digestRegenerate } from './digest-blocks'
 import { createMemoryContextFormatter } from './formatter'
 import { createRecallTool } from './tools/recall-tool'
 import type { createConnectTool } from './tools/connect-tool'
-import { buildMemoryCapability, type BuiltMemoryCapability, type MemoryCapability } from './memory-capability'
+import { buildMemoryMixin, type BuiltMemoryMixin, type MemoryMixin } from './memory-mixin'
 import type { RetrievalStrategy } from './tools/types'
 
 // ---------------------------------------------------------------------------
@@ -117,7 +117,7 @@ export const memorySystemResource = defineResource({
 // ---------------------------------------------------------------------------
 
 /**
- * Orthogonal section presets exposed on the composed memory capability.
+ * Orthogonal section presets exposed on the composed memory mixin.
  *
  * Each preset toggles one slice of the memory surface independently:
  *
@@ -145,7 +145,7 @@ export const memorySystemResource = defineResource({
  * non-default `topN` / `limit` values should bypass the preset and use
  * `createMemoryContextFormatter({...})` directly in `context: { memory: … }`.
  */
-export const MEMORY_CAPABILITY_PRESETS = [
+export const MEMORY_MIXIN_PRESETS = [
   'digest',
   'working',
   'semantic',
@@ -153,8 +153,8 @@ export const MEMORY_CAPABILITY_PRESETS = [
   'recall',
 ] as const
 
-/** Union of valid preset names on the composed memory capability. */
-export type MemoryCapabilityPreset = (typeof MEMORY_CAPABILITY_PRESETS)[number]
+/** Union of valid preset names on the composed memory mixin. */
+export type MemoryMixinPreset = (typeof MEMORY_MIXIN_PRESETS)[number]
 
 // ---------------------------------------------------------------------------
 // Default config constants
@@ -545,7 +545,7 @@ export interface MemorySystem {
   }
 
   /**
-   * Composed memory capability for all configured tiers.
+   * Composed memory mixin for all configured tiers.
    *
    * Use on generators to auto-install resources, context formatting, typed
    * helpers, and the agent-invocable recall tool. Five orthogonal section
@@ -565,20 +565,20 @@ export interface MemorySystem {
    *
    * ```ts
    * // Primary agent — default; digest + working + recall
-   * generator({ uses: [mem.capability] })
+   * generator({ uses: [mem.mixin] })
    *
    * // Worker — recall tool only, no memory injected into the prompt
    * generator({
-   *   uses: [mem.capability.with({ digest: false, working: false })],
+   *   uses: [mem.mixin.with({ digest: false, working: false })],
    * })
    *
    * // Add semantic facts alongside the defaults
-   * generator({ uses: [mem.capability.with({ semantic: true })] })
+   * generator({ uses: [mem.mixin.with({ semantic: true })] })
    *
    * // For non-default top-N / limit values, bypass presets and use the
    * // factory directly:
    * generator({
-   *   uses: [mem.capability.with({ digest: false, working: false })],
+   *   uses: [mem.mixin.with({ digest: false, working: false })],
    *   context: {
    *     memory: createMemoryContextFormatter({
    *       digest: true,
@@ -593,29 +593,29 @@ export interface MemorySystem {
    * helpers:
    * ```ts
    * handler({
-   *   uses: [mem.capability.with({
+   *   uses: [mem.mixin.with({
    *     digest: false, working: false, recall: false,
    *   })],
    *   execute: async (input, ctx) => {
-   *     const items = ctx.cap.memory.recall()
-   *     await ctx.cap.workingMemory.add({ content: '...', importance: 0.8 })
+   *     const items = ctx.fns.memory.recall()
+   *     await ctx.fns.workingMemory.add({ content: '...', importance: 0.8 })
    *   },
    * })
    * ```
    */
-  capability: CapabilityRef
+  mixin: MixinRef
 
-  /** Working memory capability. Available on all block kinds. */
-  workingMemoryCapability: CapabilityRef
+  /** Working memory mixin. Available on all block kinds. */
+  workingMemoryMixin: MixinRef
 
-  /** Episodic memory capability (when episodic configured). */
-  episodicMemoryCapability?: CapabilityRef
+  /** Episodic memory mixin (when episodic configured). */
+  episodicMemoryMixin?: MixinRef
 
-  /** Semantic memory capability (when semantic configured). */
-  semanticMemoryCapability?: CapabilityRef
+  /** Semantic memory mixin (when semantic configured). */
+  semanticMemoryMixin?: MixinRef
 
-  /** Digest memory capability (when digest configured). */
-  digestMemoryCapability?: CapabilityRef
+  /** Digest memory mixin (when digest configured). */
+  digestMemoryMixin?: MixinRef
 
   // FIX-409.
   /**
@@ -742,13 +742,13 @@ export function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
  * ```
  */
 export function system(config: MemorySystemConfig): MemorySystem {
-  // The lifecycle blocks' config, on the capability's own resolved tier
+  // The lifecycle blocks' config, on the mixin's own resolved tier
   // configs and defineResource() references (FIX-435: no divergent refs for
   // one accessor key).
   const blocksConfigOf = (
-    resolved: BuiltMemoryCapability['resolved'],
-    hygiene: BuiltMemoryCapability['hygiene'],
-    userResources: MemoryCapability['userResources'],
+    resolved: BuiltMemoryMixin['resolved'],
+    hygiene: BuiltMemoryMixin['hygiene'],
+    userResources: MemoryMixin['userResources'],
   ) => ({
     name: config.name,
     model: config.model,
@@ -764,14 +764,14 @@ export function system(config: MemorySystemConfig): MemorySystem {
     evaluator: config.evaluator,
   })
 
-  // Built inside the capability's construction, so its `capture` preset can
-  // carry `captureFromItems` and `mem.capability === memCap` still holds.
-  // `buildMemoryCapability` calls the callback exactly once, synchronously,
+  // Built inside the mixin's construction, so its `capture` preset can
+  // carry `captureFromItems` and `mem.mixin === memMixin` still holds.
+  // `buildMemoryMixin` calls the callback exactly once, synchronously,
   // before it returns, so the three below are assigned by the time they are read.
   let blocksConfig!: ReturnType<typeof blocksConfigOf>
   let capture!: ReturnType<typeof memorySystemCapture>
   let captureFromItems!: MemorySystem['captureFromItems']
-  const built = buildMemoryCapability(
+  const built = buildMemoryMixin(
     {
       model: config.model,
       working: config.working,
@@ -789,10 +789,10 @@ export function system(config: MemorySystemConfig): MemorySystem {
       return captureFromItems
     },
   )
-  const memCap = built.capability
+  const memMixin = built.mixin
 
-  // Reuse the resolved tier configs, hygiene, and recall helper the capability
-  // already produced — single resolution pass, no drift between the capability
+  // Reuse the resolved tier configs, hygiene, and recall helper the mixin
+  // already produced — single resolution pass, no drift between the mixin
   // and the lifecycle blocks below.
   const { episodicConfig, semanticConfig, digestConfig } = built.resolved
   const hygiene = built.hygiene
@@ -814,9 +814,9 @@ export function system(config: MemorySystemConfig): MemorySystem {
     )
   }
 
-  const episodicResource = memCap.userResources.episodicMemory
-  const semanticResource = memCap.userResources.semanticMemory
-  const digestResource = memCap.userResources.digestMemory
+  const episodicResource = memMixin.userResources.episodicMemory
+  const semanticResource = memMixin.userResources.semanticMemory
+  const digestResource = memMixin.userResources.digestMemory
 
   // Build the janitor block exposed as `mem.janitor` (manual scheduling /
   // direct invocation). Auto-wired pipelines (consolidation, capture) build
@@ -838,7 +838,7 @@ export function system(config: MemorySystemConfig): MemorySystem {
     : undefined
 
   // The bundled formatter retains the previous default behaviour (digest +
-  // working) for direct consumers of `mem.contextFormatter`. Capability
+  // working) for direct consumers of `mem.contextFormatter`. Mixin
   // presets register their own per-section entries below so each toggle is
   // truly independent.
   const contextFormatterFn = createMemoryContextFormatter({
@@ -867,16 +867,16 @@ export function system(config: MemorySystemConfig): MemorySystem {
       },
     },
     sessionResources: {
-      ...memCap.sessionResources,
+      ...memMixin.sessionResources,
       ...(janitorBlock ? { janitor: janitorResource } : {}),
     },
-    userResources: memCap.userResources,
-    capability: memCap,
-    workingMemoryCapability: memCap.tiers.working,
+    userResources: memMixin.userResources,
+    mixin: memMixin,
+    workingMemoryMixin: memMixin.tiers.working,
     tool: {
-      recall: () => memCap.recallToolBlock,
-      ...(memCap.connectToolBlock
-        ? { connect: () => memCap.connectToolBlock! }
+      recall: () => memMixin.recallToolBlock,
+      ...(memMixin.connectToolBlock
+        ? { connect: () => memMixin.connectToolBlock! }
         : {}),
     },
   }
@@ -905,8 +905,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     }
   }
 
-  if (memCap.tiers.episodic) {
-    result.episodicMemoryCapability = memCap.tiers.episodic
+  if (memMixin.tiers.episodic) {
+    result.episodicMemoryMixin = memMixin.tiers.episodic
   }
 
   if (semanticConfig && semanticResource) {
@@ -923,8 +923,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     }
   }
 
-  if (memCap.tiers.semantic) {
-    result.semanticMemoryCapability = memCap.tiers.semantic
+  if (memMixin.tiers.semantic) {
+    result.semanticMemoryMixin = memMixin.tiers.semantic
   }
 
   if (digestConfig && digestResource) {
@@ -942,8 +942,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     result.regenerateDigest = manualBlock.connectInput(() => ({ force: true })) as any
   }
 
-  if (memCap.tiers.digest) {
-    result.digestMemoryCapability = memCap.tiers.digest
+  if (memMixin.tiers.digest) {
+    result.digestMemoryMixin = memMixin.tiers.digest
   }
 
   return result

@@ -104,7 +104,7 @@ notice. **Not scored:** carry of earlier cycles' fixes. Cycles 33 and 34's propo
 | [#6248](https://github.com/fixpoint-labs/flow-state-dev/pull/6248) 3133 1/3 | 4 | 8 | 6 | Mechanism first cut (d). Changeset claimed a README edit (`docs-miss`, `overclaim`). BP-011 needed reconciling (`philosophy-drift`). The shared hand-built ctx was documented, not fixed | no |
 | [#6249](https://github.com/fixpoint-labs/flow-state-dev/pull/6249) 3133 3/3 | 2 | 2 | 4 | `runActionInternal` silently dropped `internalSeams` (Gitar and Codex, the same finding) | no |
 | [#6251](https://github.com/fixpoint-labs/flow-state-dev/pull/6251) 3133 2/3 | 3 | 3 | 5 | A flow copy's request override dropped sibling fills. The flow-defaults rebuild dropped authored tools. Dead `here()` (`nit`). Release-in-stack merge (c). Second look: two resolution paths (e) | no |
-| [#6254](https://github.com/fixpoint-labs/flow-state-dev/pull/6254) 3134 | 2 | 3 | 4 | `.asTool()` reinstalled fills. Transitive capabilities were not split. `hooks.md` named a helper the code doesn't have (`docs-miss`, `overclaim`). Stacked CI failure (c) | no |
+| [#6254](https://github.com/fixpoint-labs/flow-state-dev/pull/6254) 3134 | 2 | 3 | 4 | `.asTool()` reinstalled fills. Transitive mixins were not split. `hooks.md` named a helper the code doesn't have (`docs-miss`, `overclaim`). Stacked CI failure (c) | no |
 | [#6255](https://github.com/fixpoint-labs/flow-state-dev/pull/6255) 3135 | 1 | 2 | 4 | An agent flow with no installation lost the user-turn mark. A cast (`nit`). Second look: the layout-only import test (a), which led to the EM relaxation (b) | no |
 | [#6259](https://github.com/fixpoint-labs/flow-state-dev/pull/6259) 3136 closure | 3 | 4 | 5 | Goal grading that passed on too little, and the `GOAL_COMMIT` tree (a). Its live run found FIX-3145 | no |
 | [#6263](https://github.com/fixpoint-labs/flow-state-dev/pull/6263) 3145 | 0 | 0 | 3 | Tests and docs only; Cursor's three optional notes were declined | no |
@@ -129,15 +129,15 @@ replies: #6248's shared-ctx note and `Map` lookup, and #6259's three follow-ups 
 
 **Epic row:** `ways per job: attach a block at a named point in a turn 14→8 (goals/closure-hooks/count.mts,
 re-run here: --expect after PASS at f6d8ec2e, --expect before PASS at 9745fb55fb) · fill a declared
-point 0→3 (block config, capability preset, kit slot; approved at the epic gate, ER-2) · report a task's
+point 0→3 (block config, mixin preset, kit slot; approved at the epic gate, ER-2) · report a task's
 failure to the Error Reporter 3→2 (sendTaskReport callers: task-settled, refused-session, delivery →
 reportTaskFailure, shared by the taskSettled fill and the refused turn, and the board's onUndeliverable,
 debt FIX-3143; cleared by FIX-3135's spec) · carry an installation's flow-wide behaviour into the worker
 flows hire copies 1→2 (SESSION_REQUEST_END_HOOK, SESSION_HOOK_FILLS; audited, EM ruling in #6246,
 no owner keep-ask) · refuse a retired option by name 8→14 hand-written checks (cycle 28's count of 8,
 not recounted, plus the 6 this epic added; no shared helper before or after; audited, fold is
-FIX-2352) · place a capability's presets on the block that declares the point 0→1
-(splitHookCapabilities; cleared by FIX-3134's spec, which kept the sequencer guard) · run a fill as a
+FIX-2352) · place a mixin's presets on the block that declares the point 0→1
+(splitHookMixins; cleared by FIX-3134's spec, which kept the sequencer guard) · run a fill as a
 child of the raising block 1→1 (executeChildBlock re-exports sequencer.ts's executeBlock on
 core/internal).`
 
@@ -146,7 +146,7 @@ core/internal).`
   (#6248); `REQUEST_STARTED` … `BLOCK_ERRORED` on `core/internal` and the flow's `lifecycleFills`
   (#6251); `answerStarted` / `answerCompleted` (#6254); `taskSettledHook` on
   `orchestration/internal` (#6255): attach a block at a named point.
-- Block-config `hooks`, a capability preset's `hooks` (#6254), and `<kit>.slots.hooks` with `.at()`,
+- Block-config `hooks`, a mixin preset's `hooks` (#6254), and `<kit>.slots.hooks` with `.at()`,
   `parseHookSlotKey`, `HooksSlot` / `HookSlotFill` / `HookSlotKeys` (#6255): fill a declared point.
 - `hookIdentityOf`, `HookFills` (#6248): resolve a block's fills. One resolver; #6251's run-time
   fallback was removed in review (e).
@@ -158,7 +158,7 @@ core/internal).`
 - `REMOVED_TOOL_OBSERVERS` / `rejectToolObservers` and the `internalSeams` refusals in `executeBlock`
   and `runActionInternal` (#6249); `refuseRetired{Request,Entry,Block}Fields` and claude-code's
   `onErrored` refusal (#6251); `refuseRetiredAgentOptions` (#6254): refuse a retired option by name.
-- `splitHookCapabilities`, `presetFills`, `GENERATOR_ONLY_PRESET_KEYS` (#6254): place a capability's
+- `splitHookMixins`, `presetFills`, `GENERATOR_ONLY_PRESET_KEYS` (#6254): place a mixin's
   presets.
 - `markUserTurnFill` (#6255): a fill on `requestStarted`. It replaced a per-door tap, so no new job.
 - `goals/closure-hooks/` (#6259) and `filer-gone-report.test.ts`'s DELETE helper (#6263): goal and

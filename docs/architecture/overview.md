@@ -147,7 +147,7 @@ See [Resources and Client Data](./resources-and-client-data.md).
 
 ### Utility blocks — pre-built building blocks
 
-Utility blocks are factory functions that wrap `generator` or `handler` blocks into specialized, high-level capabilities: context reduction, memory extraction, task decomposition, summarization, analysis, and more. Each utility returns a standard `BlockDefinition` — composable in sequencers, routers, and flows like any other block.
+Utility blocks are factory functions that wrap `generator` or `handler` blocks into specialized, high-level mixins: context reduction, memory extraction, task decomposition, summarization, analysis, and more. Each utility returns a standard `BlockDefinition` — composable in sequencers, routers, and flows like any other block.
 
 ```ts
 const summarize = utility.summarizer({ name: "brief", granularity: "brief" });

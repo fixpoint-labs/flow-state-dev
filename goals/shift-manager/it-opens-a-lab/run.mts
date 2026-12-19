@@ -100,9 +100,9 @@ const LABS = {
 type LabName = keyof typeof LABS;
 
 /** Stored statuses a board row is finished in. Tasks leaves these out. */
-const DONE = new Set(["completed", "cancelled"]);
+const DONE = new Set(["done", "cancelled"]);
 /** Queued: open, and not running. A row waiting on a person is running, held on its question. Tasks hides these by default. */
-const QUEUED = (status: string) => !DONE.has(status) && status !== "in_progress" && status !== "errored";
+const QUEUED = (status: string) => !DONE.has(status) && status !== "running" && status !== "waiting" && status !== "failed";
 
 /**
  * What an Inbox with nothing pending says: the sessions still running, worked
@@ -111,7 +111,7 @@ const QUEUED = (status: string) => !DONE.has(status) && status !== "in_progress"
 function emptyInbox(store: Store): string {
   const rows = Object.values(store.rows).flat();
   // Sessions, not rows: running rows linked to one run session count once, and an unlinked running row is its own.
-  const live = rows.filter((r) => r.status === "in_progress");
+  const live = rows.filter((r) => r.status === "running");
   const running = new Set(live.flatMap((r) => (r.runSession === null ? [] : [r.runSession]))).size + live.filter((r) => r.runSession === null).length;
   const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
   return `Nothing needs you. ${n(running, "session is", "sessions are")} still running.`;
@@ -338,7 +338,7 @@ async function act(api: LabApi, flowId: string, sessionId: string, action: strin
 
 /** A stored row's open questions, by hold id: a row hold on a running row that no steer answers. */
 function openHolds(row: Record<string, any>): string[] {
-  if (row.status !== "in_progress" || !Array.isArray(row.holds)) return [];
+  if ((row.status !== "running" && row.status !== "waiting") || !Array.isArray(row.holds)) return [];
   const answered = new Set(((row.steers ?? []) as Array<{ answers?: string }>).flatMap((s) => (typeof s.answers === "string" ? [s.answers] : [])));
   return (row.holds as Array<{ id: string; source?: { kind?: string } }>).filter((h) => h.source?.kind === "task" && !answered.has(h.id)).map((h) => h.id);
 }
@@ -469,7 +469,7 @@ async function checkLab(name: LabName, pages: string, failures: string[], eviden
         userId,
       );
       if (followUp !== "completed") throw new Error(`${name}: filing the follow-up ended ${followUp}`);
-      if (!(await waitForRow(api, (r) => r.status === "pending" || r.status === "held", userId))) throw new Error(`${name}: the follow-up is not queued on the board`);
+      if (!(await waitForRow(api, (r) => r.status === "queued" || r.status === "waiting", userId))) throw new Error(`${name}: the follow-up is not queued on the board`);
       workstream = { project, id: WORKSTREAM, session, lead };
     }
 

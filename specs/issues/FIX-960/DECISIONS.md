@@ -48,7 +48,7 @@ most, this is the alternative to pick instead, and it keeps every stored slot ju
 
 | | |
 |---|---|
-| **Instead of** | Renaming the board's `collection: { backing }`, `TaskBoardBacking` and the board capability options in the same PR |
+| **Instead of** | Renaming the board's `collection: { backing }`, `TaskBoardBacking` and the board mixin options in the same PR |
 | **Because** | At the board layer the two arms are genuinely different, so there is nothing to fold: the sequencer spec is scoped to the board's own drain subtree and declares its state schema, while the request spec is reachable from sibling blocks and survives re-draining, and `goalSeekLoop` refuses one and accepts the other. The board layer's `"sequencer"` also names the board's real sequencer, so it does not lie. The issue scopes the rename to the collection factory |
 | **Locks in** | Two neighbouring vocabularies: a board says `"sequencer"`, the collection under it says `"state"`. Renaming the board's later is its own breaking change, with its own changeset |
 

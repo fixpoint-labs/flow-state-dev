@@ -1,6 +1,6 @@
 /**
  * Public surface of `@flow-state-dev/codex`: the Codex harness block, its
- * opt-in capability, the client seam, the usage read, the environment pass-list, the start-time account probe and its readiness check, the model list, the handle and wire types, and the
+ * opt-in mixin, the client seam, the usage read, the environment pass-list, the start-time account probe and its readiness check, the model list, the handle and wire types, and the
  * typed errors.
  *
  * A *harness* is a coding agent driven as a block — you hand it a prompt, it
@@ -12,7 +12,7 @@
 export { codexAgent, type CodexAgentOptions } from "./agent";
 export { CODEX_PASS } from "./env-pass";
 export { codexHarness, type CodexHarnessOptions } from "./harness";
-export { createCodexAgentCapability } from "./capability";
+export { createCodexAgentMixin } from "./mixin";
 export {
   createDefaultResolveCodexClient,
   type CodexSdkImporter,

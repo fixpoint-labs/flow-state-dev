@@ -33,7 +33,7 @@ function buildCtx(opts: {
     sequencer: { state: { skills: opts.matched } },
     signal: new AbortController().signal,
     response: { emit: async () => {} },
-    cap: {},
+    fns: {},
     getTarget: () => undefined,
     getBlockOutput: () => undefined,
     getBlockResult: () => ({ status: "not_started" as const }),

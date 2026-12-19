@@ -6,9 +6,9 @@
  * imports, into `kit/bundle.mjs` through `bundleEntry` (platform `node`, the
  * host libraries left out), so the bundle is part of the tree `add` shows,
  * hashes and enables, and `add` never builds or runs anything. It writes
- * `plugin.json`'s `config` from the kit's `configSchema`, as JSON Schema,
- * each `trustedOnly` field marked `"x-fsd-trustedOnly": true`, so a settings
- * page labels it without loading the plugin's code. Then it archives the
+ * `plugin.json`'s `config` from the kit's `configSchema` (`kitConfigJson`),
+ * and drops a `config` for a kit that takes none: the start refuses one that
+ * disagrees with its kit. Then it archives the
  * folder as `<name>-<version>.fsd-plugin`.
  */
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -17,14 +17,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { create } from "tar";
 import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
-import { inlinedJsonSchema } from "@flow-state-dev/core/internal";
 import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
-import { TRUSTED_ONLY_MARK } from "@flow-state-dev/contracts/types/suspension";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { bundleEntry } from "../../ui/bundle-entry";
-import { PLUGIN_BUNDLE, importKit, readPluginManifest } from "./manifest";
+import { PLUGIN_BUNDLE, importKit, kitConfigJson, readPluginManifest } from "./manifest";
 
 /** A plugin's own top-level entries that are never part of its tree: its repository, and installed packages. */
 export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
@@ -140,13 +138,13 @@ async function buildKit(dir: string, name: string): Promise<void> {
     await rm(outDir, { recursive: true, force: true });
   }
   const kit = await importKit(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
-  if (kit.configSchema === undefined) return;
   const manifestFile = join(dir, PLUGIN_MANIFEST);
   const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as Record<string, unknown>;
-  // Each field marked `trustedOnly` carries `"x-fsd-trustedOnly": true`, so a settings page labels it without loading the plugin's code.
-  const { $schema: _draft, ...config } = inlinedJsonSchema(kit.configSchema as never, {
-    extend: (def) => ((def as Record<string, unknown> | undefined)?.[TRUSTED_ONLY_MARK] === true ? { [TRUSTED_ONLY_MARK]: true } : undefined),
-  });
-  manifest.config = config;
+  // The start refuses a `config` that isn't the kit's, so a kit with none drops one written by hand.
+  const config = kitConfigJson(kit.configSchema);
+  if (config === undefined) {
+    if (!("config" in manifest)) return;
+    delete manifest.config;
+  } else manifest.config = config;
   await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
 }

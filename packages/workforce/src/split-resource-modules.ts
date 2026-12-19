@@ -1,6 +1,6 @@
 /**
  * The install half of the code door — the generated `resourceModules` map
- * becomes the two things an app already passes: the capabilities its worker
+ * becomes the two things an app already passes: the mixins its worker
  * flow `uses`, and the resources its flow declares.
  *
  * Sibling of `resources-from-docs.ts`, and pure and isomorphic for the same
@@ -10,8 +10,8 @@
  * resource map, and a module's plain resource lands in it beside a Markdown
  * document's.
  *
- * It splits rather than installs. A capability has to reach a flow through the
- * worker flow's `uses`, because that is where a capability's own resources,
+ * It splits rather than installs. A mixin has to reach a flow through the
+ * worker flow's `uses`, because that is where a mixin's own resources,
  * context and tools are resolved, while a plain resource reaches it through the
  * flow's resource map — two destinations, one folder. Returning both and
  * letting the app write the two lines keeps the wiring visible in the app's
@@ -30,31 +30,31 @@
  * app's own `tsc` rejects it at the call site that spreads the map. `defineFlow`
  * sits under that as a net rather than the backstop — it throws only on an
  * entry with no intrinsic scope at all, so an object carrying a bogus one would
- * pass it and fail later, where the first `stateSchema.safeParse` runs. And a capability written in one worker's own folder is
+ * pass it and fail later, where the first `stateSchema.safeParse` runs. And a mixin written in one worker's own folder is
  * the generated map's per-entry type to refuse, because saying so here would
  * mean re-deriving the ref grammar that `./loader/resource-convention` owns —
  * a second spelling of the one rule that names everything in this tree.
  */
 
-import type { DeclaredResources, DefinedCapability } from "@flow-state-dev/core";
+import type { DeclaredResources, DefinedMixin } from "@flow-state-dev/core";
 import { emptyMap } from "./empty-map";
 import type { ResourceModules } from "./resource-modules";
 
-/** The brand `defineCapability` stamps on what it returns. The one thing that tells the two halves apart at runtime. */
-const CAPABILITY_BRAND = "Capability";
+/** The brand `defineMixin` stamps on what it returns. The one thing that tells the two halves apart at runtime. */
+const MIXIN_BRAND = "Mixin";
 
 /** What a `resourceModules` map splits into — the two slots an app already has. */
 export interface ResourceModuleHalves {
   /**
-   * The capabilities, in the map's own order, for the worker flow's `uses`.
+   * The mixins, in the map's own order, for the worker flow's `uses`.
    *
-   * A list rather than a map: `uses` takes refs, and a capability is addressed
+   * A list rather than a map: `uses` takes refs, and a mixin is addressed
    * by its own `name` from there on. Duplicates and name collisions are core's
-   * to judge — it dedupes two paths to one capability and refuses two different
-   * capabilities sharing a name — and a second ruling here would be a second
+   * to judge — it dedupes two paths to one mixin and refuses two different
+   * mixins sharing a name — and a second ruling here would be a second
    * answer to one question.
    */
-  capabilities: DefinedCapability[];
+  mixins: DefinedMixin[];
   /**
    * The plain resources, keyed by ref, to merge into the flow's resource map.
    *
@@ -65,13 +65,13 @@ export interface ResourceModuleHalves {
 }
 
 /**
- * Split a generated `resourceModules` map into the capabilities a worker flow
+ * Split a generated `resourceModules` map into the mixins a worker flow
  * installs and the resources a flow declares.
  *
  * ```ts
- * const { capabilities, resources } = splitResourceModules(resourceModules);
+ * const { mixins, resources } = splitResourceModules(resourceModules);
  *
- * const workerFlow = defineAgentWorkerFlow({ uses: capabilities, ... });
+ * const workerFlow = defineAgentWorkerFlow({ uses: mixins, ... });
  * const flowResources = { ...resourcesFromDocs(documents), ...resources };
  * ```
  *
@@ -88,38 +88,38 @@ export interface ResourceModuleHalves {
  * building from what was read.
  *
  * @param modules The generated map, keyed by ref.
- * @returns The capabilities, in map order, and the resources, keyed by ref.
+ * @returns The mixins, in map order, and the resources, keyed by ref.
  */
 export function splitResourceModules(modules: ResourceModules): ResourceModuleHalves {
-  const capabilities: DefinedCapability[] = [];
+  const mixins: DefinedMixin[] = [];
   const resources: DeclaredResources = emptyMap();
 
   for (const [ref, value] of Object.entries(modules)) {
     if (typeof value !== "object" || value === null) {
       throw new Error(
-        `Resource module "${ref}" exports ${describe(value)}, not a capability or a resource — ` +
+        `Resource module "${ref}" exports ${describe(value)}, not a mixin or a resource — ` +
           `a TypeScript file in a resources/ folder default-exports one or the other`,
       );
     }
 
-    if (isCapability(value)) {
-      capabilities.push(value);
+    if (isMixin(value)) {
+      mixins.push(value);
       continue;
     }
 
     resources[ref] = value;
   }
 
-  return { capabilities, resources };
+  return { mixins, resources };
 }
 
 /**
- * Whether a module's export is a capability rather than a resource.
+ * Whether a module's export is a mixin rather than a resource.
  *
- * Read off the brand `defineCapability` stamps, and read **through the
+ * Read off the brand `defineMixin` stamps, and read **through the
  * prototype chain** on purpose: `.with()` returns a clone made with
- * `Object.create(base)`, so a capability an author configured before exporting
- * it carries the brand on its prototype and not as an own property. An own-property check would file such a capability as a
+ * `Object.create(base)`, so a mixin an author configured before exporting
+ * it carries the brand on its prototype and not as an own property. An own-property check would file such a mixin as a
  * resource, and the resource map would then hold a thing with no `ref` and no
  * `stateSchema`.
  *
@@ -129,11 +129,11 @@ export function splitResourceModules(modules: ResourceModules): ResourceModuleHa
  * be keyed by an undefined `name`.
  *
  * A plain resource has no brand of its own to test for — `defineResource`
- * returns the config it was given — so the capability side has to be the
+ * returns the config it was given — so the mixin side has to be the
  * positive case.
  */
-function isCapability(value: object): value is DefinedCapability {
-  return (value as { __brand?: unknown }).__brand === CAPABILITY_BRAND;
+function isMixin(value: object): value is DefinedMixin {
+  return (value as { __brand?: unknown }).__brand === MIXIN_BRAND;
 }
 
 /** What a non-object export is, for the refusal to name. */

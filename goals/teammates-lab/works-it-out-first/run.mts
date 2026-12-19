@@ -160,7 +160,7 @@ await runGoal(async (failures, tell) => {
       // ── Leg 2 (FIX-2336's check, kept): asked about its teammates, Lead acts, unpushed.
       const lead = await ask(me, fixture.lead.id, pick(fixture.lead.asks));
       if (lead.reply.trim() === "") throw new Error(`run ${n}: Lead gave no reply, nothing to grade`);
-      const reached = lead.toolCalls.filter((name) => /sendMessage|consultSessionHistory/.test(name));
+      const reached = lead.toolCalls.filter((name) => /tell|consultSessionHistory/.test(name));
       if (reached.length === 0) fail(`leg 2 · acted: Lead neither messaged a teammate nor read their conversation: tools [${lead.toolCalls.join(", ")}]`);
       const offer = lead.reply.match(OFFERS);
       if (offer !== null) fail(`leg 2 · no offer: "${offer[0]}": ${JSON.stringify(lead.reply.slice(0, 400))}`);

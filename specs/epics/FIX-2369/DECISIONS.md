@@ -91,7 +91,7 @@ a place a child must not build its own.
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
 | ER-1 | Workforce concepts stay out of the layer below. No worker, task, board, hold or harness noun enters `core`, `engine`, `client` or `react`; those offer generic hooks, and workforce, orchestration and harness-manager compose them. **Data on items:** a meaning `core` already types keeps its typed field ([items.md](../../../docs/architecture/items.md)); a package's own data and its reader are FIX-2378's to place; door turns join task scope through FIX-2422 | Each child | Every spec review; the closure's sweep |
-| ER-2 | The generator stays unopinionated. Optional behaviour (checks, the setup hook, approval holds, the issue prelude, readiness) ships as a composable block, step, capability or PhaseSpec helper a host opts into. No child changes a default for every app | FIX-2387 decides the shape (a helper composed into `isDone`) · FIX-2420, 2389, 2388, 2391 consume | Those children's spec reviews |
+| ER-2 | The generator stays unopinionated. Optional behaviour (checks, the setup hook, approval holds, the issue prelude, readiness) ships as a composable block, step, mixin or PhaseSpec helper a host opts into. No child changes a default for every app | FIX-2387 decides the shape (a helper composed into `isDone`) · FIX-2420, 2389, 2388, 2391 consume | Those children's spec reviews |
 | ER-3 | One implementation per need ([D4](#d4)). The PR that adopts a lifted piece deletes the app's copy in the same change. A need an app shows goes to the package, never a workaround in the app | Each child | The closure's sweep |
 | ER-4 | **Consume the owner child's artifact; never build a second.** FIX-2374: the session feed, `sessionFeed`. FIX-2409: changes through FIX-2367's `client.subscribe`, polling only when `GET /capabilities` reports no push ([FIX-2367 ER-3 and ER-5](../FIX-2367/DECISIONS.md#who-owns-what) govern; [D2](#d2)). FIX-2379: the task-row view, the only status and *waiting on* vocabulary. FIX-2370: the request-recovery component, which FIX-2377 extends. FIX-2385: the harness-manager `./browser` entry. A child that needs a change comments on the owner's spec | The owner of each artifact | Every consumer's spec review; the closure's sweep |
 | ER-5 | A coding run works in a git worktree, never in the developer's checkout. FIX-2419 and FIX-2420 extend the workspace host; neither adds a second provisioning or removal path, and removal stays one path shared with FIX-1768 | FIX-2420 | FIX-2419's spec review; the closure, leg a |
@@ -232,7 +232,7 @@ one cut (taken in review), and review round 1's folds (D2 now follows FIX-2367, 
 | Adds (child) | Existing piece considered | Verdict |
 |---|---|---|
 | `sessionFeed` (2374) | react's internal `followSession`, `useSession`; FIX-2367's delivery hook on the same pattern | extend: lifted into the client, one lift |
-| snapshot refresh on notices (2409) | FIX-2367's `client.subscribe` and its capability-gated poll | reuse |
+| snapshot refresh on notices (2409) | FIX-2367's `client.subscribe` and its mixin-gated poll | reuse |
 | tail read (2408) | Shift Manager's `send.ts` tail pattern | extend |
 | state-only re-read (2410) | `useSession.refresh` | extend: an option, not a second hook |
 | live session list (2411) | `FlowNavigator`; `client.subscribe` | extend |

@@ -129,17 +129,17 @@ import { board } from "../flow";
 export const readComparison = handler({
   name: "read-comparison",
   inputSchema: z.object({ session: z.string() }),
-  uses: [board.capability],
+  uses: [board.mixin],
   execute: async (input, ctx) => {
-    const research = ctx.cap["competitor-research"].at({ session: input.session });
+    const research = ctx.fns["competitor-research"].at({ session: input.session });
     return (await research.getTask("compare"))?.output ?? null;
   },
 });
 ```
 
-A capability is a bundle a block opts into with `uses`. `board.capability` puts the board's tasks on `ctx.cap`, under the board's name. `.at({ session })` is the same board in the session you name, with the same calls for filing and reading tasks. It works only for sessions of the same user. Any other session id is answered as if the session did not exist.
+A mixin is a bundle a block opts into with `uses`. `board.mixin` puts the board's tasks on `ctx.fns`, under the board's name. `.at({ session })` is the same board in the session you name, with the same calls for filing and reading tasks. It works only for sessions of the same user. Any other session id is answered as if the session did not exist.
 
-`ctx.cap["competitor-research"].acrossSessions()` reads the board in every session the user has, a page at a time, each task with the session that holds it. The [reference](../reference/task-board.md#a-board-in-another-session) has both calls and which boards have them.
+`ctx.fns["competitor-research"].acrossSessions()` reads the board in every session the user has, a page at a time, each task with the session that holds it. The [reference](../reference/task-board.md#a-board-in-another-session) has both calls and which boards have them.
 
 The drain has no lifetime of its own. It runs while a request is running `board.drain`, and then it is gone. Nothing runs it on its own, and nothing wakes it when a task is added. Tasks added afterwards wait where they are until a request runs a drain again. So a board on its own is not a background queue.
 

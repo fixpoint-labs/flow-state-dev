@@ -13,7 +13,7 @@ import {
   listTasksInputSchema,
   taskListOutputSchema,
   type TaskCollectionResolver
-} from "../task-tools-capability";
+} from "../task-tools-mixin";
 import { taskToolSuffix } from "../task-tool-suffix";
 import { taskActionName } from "../../inbox/client";
 

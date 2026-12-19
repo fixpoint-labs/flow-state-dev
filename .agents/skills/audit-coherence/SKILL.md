@@ -15,7 +15,7 @@ This skill hunts it directly.
 This is not a bug hunt, not a deepening pass, and not a per-feature retrospective:
 
 - **`improve-codebase-architecture`** finds *deepening* opportunities (shallow
-  modules, capability-shaped wiring). That's "could this be better?"
+  modules, mixin-shaped wiring). That's "could this be better?"
 - **`second-look`** re-examines *one* feature/PR for overbuild.
 - **This skill** asks "do the parts *agree with each other and with what we say we
   believe*?" — coherence, at the codebase scale.

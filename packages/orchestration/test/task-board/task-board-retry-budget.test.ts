@@ -145,11 +145,11 @@ describe("retry budget — where the knob comes from", () => {
     });
     const probe = handler({
       name: "rb-probe",
-      uses: [board.capability],
+      uses: [board.mixin],
       inputSchema: z.unknown(),
       outputSchema: z.object({ limit: z.number().nullable() }),
       execute: async (_input, ctx) => {
-        const accessor = (ctx.cap as Record<string, unknown>)[board.capability.name] as {
+        const accessor = (ctx.fns as Record<string, unknown>)[board.mixin.name] as {
           tasks: () => Promise<TaskCollectionRef>;
         };
         const collection = await accessor.tasks();
@@ -289,7 +289,7 @@ describe("retry budget — the request backing inherits the sequencer path", () 
     const settled = await claimAndFail(collection);
 
     expect(collection.maxTotalRetries).toBe(1);
-    expect(settled?.status).toBe("errored");
+    expect(settled?.status).toBe("failed");
     const report = await reportFor(collection);
     expect(report.counts.retries).toBe(1);
     expect(report.terminationReason).toBe("retry-budget-exhausted");
@@ -354,8 +354,8 @@ describe("retry budget — goal check on a real board drain", () => {
     expect(meta?.value?.counts?.retries).toBe(3);
     expect(meta?.value?.maxTotalRetries).toBe(3);
     // The task settled rather than being parked or left pending.
-    expect(meta?.value?.counts?.errored).toBe(1);
-    expect(meta?.value?.counts?.pending).toBe(0);
-    expect(meta?.value?.counts?.in_progress).toBe(0);
+    expect(meta?.value?.counts?.failed).toBe(1);
+    expect(meta?.value?.counts?.queued).toBe(0);
+    expect(meta?.value?.counts?.running).toBe(0);
   });
 });

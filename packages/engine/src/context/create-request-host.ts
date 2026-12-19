@@ -6,7 +6,7 @@
  * Constructed **once** per request in `createExecutionContext`; nested scopes
  * inherit the same object references, exactly as `stores` already does. Every
  * operation closes over the running request's server-derived identity, so a
- * capability supplies the *target* of an operation and never the *authority*
+ * mixin supplies the *target* of an operation and never the *authority*
  * for it.
  *
  * ## The dispatch seam

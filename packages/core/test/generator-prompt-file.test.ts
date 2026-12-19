@@ -86,7 +86,7 @@ describe("PromptFile generator — context override mode", () => {
     );
   });
 
-  it("drops capability-contributed keys the template does not render", async () => {
+  it("drops mixin-contributed keys the template does not render", async () => {
     const pf = parsePromptFile(
       `<system>S</system>
 <context>{% if config.context.kept %}<kept>{{ config.context.kept }}</kept>{% endif %}</context>`

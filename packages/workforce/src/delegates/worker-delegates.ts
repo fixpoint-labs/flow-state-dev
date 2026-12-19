@@ -6,7 +6,7 @@
  *
  * Any worker whose file lists `delegates:` has them, on any flow that carries
  * this module: the built-in `agent` flow, the coordinator, and an app's own
- * worker flow through `defineSessionBoard`. A coordinator routes its users'
+ * worker flow through `workerFlow`. A coordinator routes its users'
  * messages to them as tasks; any worker files tasks for the ones
  * that take one, and for no one else. Every add and every use runs the one check
  * (`./delegate-check`).
@@ -21,11 +21,12 @@
  * actions. A model gets `listDelegates` on every worker with a board, and
  * `addDelegate`, `removeDelegate` and `setFallback` only on a coordinator
  * whose file sets `editsOwnDelegates: true` ({@link
- * WorkerDelegates.toolsCapability}). Those three refuse at the call too.
+ * WorkerDelegates.toolsMixin}). Those three refuse at the call too.
  */
-import { defineCapability, defineView, handler } from "@flow-state-dev/core";
+import { defineMixin, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { DELEGATES_STATE } from "./delegate-keys";
+import { onMessageBoard } from "../messages/message-board";
 import { z } from "zod";
 import { filingSessionIdOf } from "../conversation-board/filing-session";
 import { turnConfigOf, verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
@@ -182,7 +183,8 @@ export async function withRoster(
  * @param options The installation, the flow's name, and the session's seed.
  */
 export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
-  const { installation, flowKind } = options;
+  // `options.flowKind` is read per call: a builder's flow is named once it is built.
+  const { installation } = options;
   const check = createDelegateCheck(installation);
   const resources = { ...installation.resources };
 
@@ -199,7 +201,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
 
   /** The session's worker's defaults, loaded now, with the seed. Refuses a session that names no worker. */
   const ownerDefaults = async (ctx: BlockContext): Promise<DelegateDefaults> =>
-    withRoster(installation, ctx, await seeded(ctx, delegateDefaultsOf((await installation.resolveWorker(ctx, flowKind)).config)));
+    withRoster(installation, ctx, await seeded(ctx, delegateDefaultsOf((await installation.resolveWorker(ctx, options.flowKind)).config)));
 
   /**
    * The defaults of the worker this turn runs as: the one its request loaded;
@@ -419,12 +421,15 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
    * read per call. `controlTools`, so a worker's `tools:` line doesn't fence
    * them out. Compose it once per turn.
    */
-  const toolsCapability = defineCapability({
+  const toolsMixin = defineMixin({
     name: "delegateTools",
     presets: {
       tools: {
+        // A turn on a message board neither reads nor changes delegates (FIX-3318).
         controlTools: async (ctx) =>
-          turnEditsOwn(ctx)
+          onMessageBoard(ctx)
+            ? []
+            : turnEditsOwn(ctx)
             ? [listDelegatesTool, addDelegateTool, removeDelegateTool, setFallbackTool]
             : [listDelegatesTool]
       },
@@ -465,7 +470,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
     /** The same four as tools: `listDelegates`, `addDelegate`, `removeDelegate`, `setFallback`. The three that change refuse unless the worker manages its own. */
     tools: [listDelegatesTool, addDelegateTool, removeDelegateTool, setFallbackTool] as const,
     /** The delegate tools a model's turn is offered, per call: `listDelegates`, and the three that change only where the worker manages its own. */
-    toolsCapability,
+    toolsMixin,
     /** The delegates as a session view, for the flow's `views` under `delegates` (`DELEGATES_VIEW`). */
     view
   };

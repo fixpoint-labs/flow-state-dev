@@ -13,7 +13,7 @@
 import { useView, type ItemLine } from "@flow-state-dev/react";
 import type { SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
-import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, sessionTurnsViewRef, workerSessionsViewRef, type ListedTurn, type ListedWorkerSession, type SentMessageValue, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, sessionTurnsViewRef, workerSessionsViewRef, type ListedTurn, type ListedWorkerSession, type SentMessageValue } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useConversation, useTasks } from "../app";
 import { knownToolVerbs, TOOL_VERB_MAP } from "@flow-state-dev/ui/components/tool-grouping.ts";
@@ -22,7 +22,6 @@ import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { activeCoding, attemptStartedAt, elapsedText, holdOf, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
 import type { BotStatus } from "./looks";
 import { taskPresentation } from "./task-presentation";
-import { owedRepliesFrom, useTalk } from "./talk";
 import { age, useNow } from "./use-watch";
 
 /** Everything the line is read from. */
@@ -31,7 +30,6 @@ export interface StatusInputs {
   activity: { running: boolean; lastActiveAt: number } | undefined;
   /** The conversation's lines. */
   lines: readonly ItemLine[];
-  talk: readonly WorkerMessageResourceState[];
   tasks: readonly CodingBoardTask[];
   now: number;
 }
@@ -95,7 +93,7 @@ export function freshEndings(tasks: readonly CodingBoardTask[], now: number, isC
   return tasks
     .flatMap((task) => {
       const at = endedAt(task);
-      return (task.status === "completed" || task.status === "errored") && isCoding(workerOf(task)) && at !== undefined && now - at < ENDING_SHOWN_MS ? [{ task, at }] : [];
+      return (task.status === "done" || task.status === "failed") && isCoding(workerOf(task)) && at !== undefined && now - at < ENDING_SHOWN_MS ? [{ task, at }] : [];
     })
     .sort((a, b) => b.at - a.at)
     .map(({ task }) => task);
@@ -108,10 +106,10 @@ export function freshEndings(tasks: readonly CodingBoardTask[], now: number, isC
  * "Running coding task: X", "Running 3 tasks · X" (X the newest; only while a
  * run holds its lease), "Waiting on its pull request: X", "Coding task
  * finished: X", "Coding task
- * failed: X", "Messaging writer", or "Idle".
+ * failed: X", or "Idle".
  */
 export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
-  const { activity, lines, talk, tasks, now } = inputs;
+  const { activity, lines, tasks, now } = inputs;
   const plain = (text: string, state: BotStatus): Status => ({ text, tone: PLAIN, needsYou: false, state });
   const needs = needsOf(inputs).length;
   // The bot keeps its own look: the yellow mark is the sidebar's *you* chip, never the avatar.
@@ -133,10 +131,8 @@ export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: stri
   if (ended) {
     const state = taskPresentation(ended);
     // A failed task leaves the bot idle (no done smile); the words and their red tone say it failed.
-    return { text: `Coding task ${ended.status === "errored" ? state.word : "finished"}: ${ended.title}`, tone: state.tone, needsYou: false, state: ended.status === "errored" ? "idle" : "done" };
+    return { text: `Coding task ${ended.status === "failed" ? state.word : "finished"}: ${ended.title}`, tone: state.tone, needsYou: false, state: ended.status === "failed" ? "idle" : "done" };
   }
-  const waiting = owedRepliesFrom(worker, [...talk]);
-  if (waiting.length > 0) return plain(`Messaging ${waiting.map(nameOf).join(", ")}`, "queued");
   if (activity === undefined) return plain("", "idle");
   return plain(activity.lastActiveAt > 0 ? `Idle · ${age(activity.lastActiveAt, now)}` : "Idle", "idle");
 }
@@ -150,7 +146,7 @@ const TARGET_MAX = 32;
  */
 const TARGETS: Record<string, { field: string; word: string }> = {
   createTask: { field: "assignee", word: "for" },
-  sendMessage: { field: "to", word: "to" },
+  tell: { field: "to", word: "to" },
   consultSessionHistory: { field: "of", word: "with" },
 };
 
@@ -197,10 +193,10 @@ function tailStep(last: ItemLine, nameOf: ((id: string) => string | undefined) |
   if (last.kind === "data" && last.item.dataType === SENT_MESSAGE_DATA_TYPE) {
     const value = last.item.value as Partial<SentMessageValue>;
     if (value.refused !== undefined) return decidingAfter("a step failed");
-    const target = targetOf("sendMessage", value, nameOf);
+    const target = targetOf("tell", value, nameOf);
     // A send that waits on its answer in this turn is still under way.
     const waits = value.wait?.status === "waiting" || value.wait?.status === "running";
-    return waits ? doing(`${TOOL_VERB_MAP.sendMessage!.present}${target}`) : decidingAfter(`${TOOL_VERB_MAP.sendMessage!.singular}${target}`);
+    return waits ? doing(`${TOOL_VERB_MAP.tell!.present}${target}`) : decidingAfter(`${TOOL_VERB_MAP.tell!.singular}${target}`);
   }
   // A turn that is over describes nothing now: a call still marked running there never finished.
   if (last.kind !== "steps" || last.ended === true) return THINKING;
@@ -290,8 +286,7 @@ export function useActivity(worker: string): StatusInputs["activity"] {
 export function useStatus(worker: string, sessionId: string | undefined, nameOf: (id: string) => string, isCoding: (id: string) => boolean, stale = false): Status {
   const now = useNow(undefined, !stale);
   const activity = useActivity(worker);
-  const talk = useTalk(worker) ?? [];
   const view = useConversation(sessionId)?.view;
   const tasks = useTasks(sessionId).value ?? [];
-  return statusOf(worker, { activity, lines: view?.lines ?? [], talk, tasks, now }, nameOf, isCoding);
+  return statusOf(worker, { activity, lines: view?.lines ?? [], tasks, now }, nameOf, isCoding);
 }

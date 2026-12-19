@@ -119,7 +119,7 @@ export const fixCodeGenerator = generator({
 /**
  * Personalize the text using user-scoped memories captured by chat-agent.
  *
- * `mem` (the memory capability) auto-installs the working/episodic/semantic
+ * `mem` (the memory mixin) auto-installs the working/episodic/semantic
  * memory resources and (via its default `context` preset) injects unified
  * recall output under a `<memory>` tag in the system context. The prompt
  * instructs the model to weave those facts in only where they naturally fit.

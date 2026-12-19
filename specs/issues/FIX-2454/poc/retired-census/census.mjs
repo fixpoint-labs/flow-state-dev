@@ -80,7 +80,7 @@ const ENTRIES = [
   { id: "skill-md-team", pkg: "orchestration", ext: ".js", live: /`agents:` must be a mapping/, expect: "published",
     sites: [["orchestration/src/skills/skill-md.ts", "was removed from skills"]] },
   { id: "wf-agents-catalog", pkg: "workforce", ext: ".d.ts", live: /agents: Agent|catalog\?: ToolCatalog/, expect: "published",
-    sites: [["workforce/src/workforce-capability.ts", "was removed"]] },
+    sites: [["workforce/src/workforce-mixin.ts", "was removed"]] },
 
   // ── Never published: no version on npm accepted or wrote it. Deleted.
   // Task-row shapes made and retired between orchestration 0.3.0 and 0.4.0.
@@ -114,7 +114,7 @@ const ENTRIES = [
   { id: "skill-md-context", pkg: "orchestration", ext: ".d.ts", live: /context\?: "(fork|pattern)"/, expect: "never",
     sites: [["orchestration/src/skills/skill-md.ts", "` was removed"], ["orchestration/src/skills/skill-md.ts", "`pattern:` was removed"], ["orchestration/src/skills/run-skill-tool.ts", "was removed"]] },
   { id: "task-wait-fields", pkg: "orchestration", ext: ".d.ts", live: /waitForResponse\?:/, expect: "never",
-    sites: [["orchestration/src/skills/task-tools-capability.ts", "waitForResponse"], ["orchestration/src/skills/task-tools-capability.ts", "retired-name-refusal: question"]] },
+    sites: [["orchestration/src/skills/task-tools-mixin.ts", "waitForResponse"], ["orchestration/src/skills/task-tools-mixin.ts", "retired-name-refusal: question"]] },
   { id: "wf-hop-limit", pkg: "workforce", ext: ".d.ts", live: /hopLimit\??:/, expect: "never",
     sites: [["workforce/src/messages/message-limits.ts", "hopLimit"]] },
   { id: "wf-hand-off-tool", pkg: "workforce", ext: ".js", live: /"handOff"/, expect: "never",

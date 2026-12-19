@@ -159,7 +159,7 @@ at build. After the set, one order and one default per app: all of it for coding
 | A model feed in `HarnessFeeds` (FIX-2878) | `HarnessSessionFeeds.model` and each agent's `model` resolver | **Extends** the same name and resolver onto the task path, widened to the harness's own model value |
 | Shift Manager's needs as `coder` options (FIX-2877) | `coderWorkerFlow`'s options, `codingPhase` and `PhaseSpec` | **Extends**, as FIX-2627 D1 locks in: the kit's `modes` option, each mode `{ instructions, doneWhen, workspace }` (`PhaseSpec`'s `buildPrompt` and `isDone`, renamed in `ModeSpec`; `codingPhase` becomes `codingMode`), today's single phase the `default` mode, and `defaultMode` ([ER-1](DECISIONS.md#who-owns-what)) |
 | Turn state on the default agent flow (FIX-2879) | The kit's `sessionFields` (server-written, inherited at hand-over) · agent-flow `settings` (never read) | **Extends** `sessionFields` into a keyed slot with a `written: "turn"` mode, not a new session-schema slot. The harness kit fills `codeWith`; the respond action takes optional `fields`; each turn writes its pick, and it stays for turns no user started |
-| One shared filing instruction (FIX-2879) | `READINESS_GUIDANCE` in the harness kit's capability | **Extends**: the same capability |
+| One shared filing instruction (FIX-2879) | `READINESS_GUIDANCE` in the harness kit's mixin | **Extends**: the same mixin |
 
 | The debt | |
 |---|---|

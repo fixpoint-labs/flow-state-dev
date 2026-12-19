@@ -67,7 +67,7 @@ export const workingMemoryResource = defineResource({
 /**
  * Pre-keyed resource declaration for working memory.
  *
- * Use this in a block or capability's `resources` to avoid hard-coding the
+ * Use this in a block or mixin's `resources` to avoid hard-coding the
  * resource key:
  *
  * ```ts

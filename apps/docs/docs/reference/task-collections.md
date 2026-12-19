@@ -206,7 +206,7 @@ Reads (`get`, `list`, `count`) are synchronous and read the latest committed vie
 | `get(id)`, `list(filter?)`, `count(filter?)` | `TaskHandle`, `TaskHandle[]`, `number` | Reads. |
 | `getCommitted?(id)` | `Promise<TaskHandle \| undefined>` | Optional. The task as stored at the time of the call, where `get` reads it as this request first did. |
 | `refresh?(id)` | `Promise<void>` | Optional, on the resource backing. Brings one task to its committed state. |
-| `collectionId`, `session`, `now`, `maxTotalRetries` | properties | The id that matches `data.collectionId` on emitted items; on a list kept per session, the session whose board this ref reads (the running one, or the one `ctx.cap.<name>.at` named), absent elsewhere; the clock that stamps and judges leases (compare leases against it, not `Date.now()`); the retry budget this ref enforces, `null` when none is in force. |
+| `collectionId`, `session`, `now`, `maxTotalRetries` | properties | The id that matches `data.collectionId` on emitted items; on a list kept per session, the session whose board this ref reads (the running one, or the one `ctx.fns.<name>.at` named), absent elsewhere; the clock that stamps and judges leases (compare leases against it, not `Date.now()`); the retry budget this ref enforces, `null` when none is in force. |
 
 The ref also carries optional wait and notice methods that a board uses for `getTask`'s `wait` and a filer's ending notice. Both built-in backings have them. A hand-written ref without them cannot host a wait.
 
@@ -283,7 +283,7 @@ Declares a resource collection `<id>/**` at `session`, `user` or `org` scope, va
 | `stateSchema` | Zod schema for each task's `input`. Default `z.unknown()`. |
 | `maxInstances` | A cap on rows retained. A capacity limit, not a lifetime ceiling: `delete` frees a slot. |
 
-The returned `DefinedTaskCollection<TScope, TShared>` carries the declared `scope` and `sharedToLineage` in its type. `PerSessionLedger` is `DefinedTaskCollection<"session", false>`, a session-scoped list not shared to a lineage. A board on one has `at`, `acrossSessions` and `task` on its capability, see [A board in another session](./task-board.md#a-board-in-another-session), and its claims name the session whose board holds the task.
+The returned `DefinedTaskCollection<TScope, TShared>` carries the declared `scope` and `sharedToLineage` in its type. `PerSessionLedger` is `DefinedTaskCollection<"session", false>`, a session-scoped list not shared to a lineage. A board on one has `at`, `acrossSessions` and `task` on its mixin, see [A board in another session](./task-board.md#a-board-in-another-session), and its claims name the session whose board holds the task.
 
 A `defineTaskCollection` value sets no `client` config, so a browser reads none of its rows until the declaring layer adds one (`client: { state: { read: true }, expose: [...] }`). While an attempt holds a task on a dispatching board, `setAssignee` declines `immutable-assignee` from every ref to that ledger. The rule belongs to the declaration, so a second flow that uses the same `defineTaskCollection` value gets it too, even when its board does not dispatch.
 
@@ -299,9 +299,9 @@ A `defineTaskCollection` value sets no `client` config, so a browser reads none 
 | `maxEnqueuedTasks` | `pending` count at creation. Refreshes as tasks leave `pending`. | 100, lowered to `maxTotalTasks` when that is smaller |
 | `maxTotalRetries` | See [Retry budgets](#retry-budgets). | 50 |
 
-Values are positive integers, or `null` for unbounded (`maxTotalRetries` may be `0`). An explicit `maxEnqueuedTasks` above the resolved `maxTotalTasks` throws. The defaults apply on `taskBoard`, the board capability and `eventActors`. A direct `getOrCreateTaskCollection({ backing: "state" })` applies none, so an omitted cap is unbounded. `eventActors` opts its retry budget out with `null`.
+Values are positive integers, or `null` for unbounded (`maxTotalRetries` may be `0`). An explicit `maxEnqueuedTasks` above the resolved `maxTotalTasks` throws. The defaults apply on `taskBoard`, the board mixin and `eventActors`. A direct `getOrCreateTaskCollection({ backing: "state" })` applies none, so an omitted cap is unbounded. `eventActors` opts its retry budget out with `null`.
 
-Each cap counts the ledger's rows when checked, so it lasts as long as the ledger. Every writer for a bounded board must resolve through the board's own factory or capability, or be handed `board.caps`; a ref built without them can insert past the bounds.
+Each cap counts the ledger's rows when checked, so it lasts as long as the ledger. Every writer for a bounded board must resolve through the board's own factory or mixin, or be handed `board.caps`; a ref built without them can insert past the bounds.
 
 ## Claim rules
 

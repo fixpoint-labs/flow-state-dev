@@ -23,9 +23,5 @@ export { isTaskTurn } from "./task-board/task-turn";
 
 // How a filer hears a delegated task end: the `onTaskSettled`
 // entry any flow that hands rows out declares.
-export {
-  taskSettledEntry,
-  taskSettledInputSchema,
-  type TaskSettledEntryOptions,
-  type TaskSettledInput
-} from "./tasks/notice/task-settled-entry";
+export { taskSettledEntry, type TaskSettledEntryOptions } from "./tasks/notice/task-settled-entry";
+export { taskSettledInputSchema, type TaskSettledInput } from "./tasks/notice/points";

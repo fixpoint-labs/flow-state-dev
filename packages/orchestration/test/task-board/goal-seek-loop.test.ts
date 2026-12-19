@@ -59,9 +59,9 @@ function seedTasks(name: string, board: TaskBoardHandle<any, any, any>, ids: str
   return handler({
     name: `${name}-seed`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      await (ctx.cap as any)[board.capability.name].createTasks(
+      await (ctx.fns as any)[board.mixin.name].createTasks(
         ids.map((id) => ({ id, goal: id })),
       );
     },
@@ -638,9 +638,9 @@ describe("goalSeekLoop - a task waiting on a person", () => {
     expect(judged).toBe(0);
     expect(finalized).toBe(0);
     expect(readTermination(result.items)).toMatchObject({ reason: "waiting-on-a-user", iterations: 0 });
-    // The loop's output is the board as the drain left it: the task still running, waiting.
+    // The loop's output is the board as the drain left it: the task waiting on its question.
     const row = (result.output as { tasks?: Array<{ id: string; status: string }> } | null)?.tasks?.find((t) => t.id === "a");
-    expect(row?.status).toBe("in_progress");
+    expect(row?.status).toBe("waiting");
   });
 });
 
@@ -747,7 +747,7 @@ describe("goalSeekLoop - an answer that lands as the drain returns", () => {
     const result = await testBlock(loop, { input: undefined });
 
     expect(result.error).toBeNull();
-    expect(judgedOn).toEqual(["completed"]);
+    expect(judgedOn).toEqual(["done"]);
     expect(turns).toBe(2);
     expect(readTermination(result.items)).toMatchObject({ reason: "converged", iterations: 1 });
   });
@@ -890,7 +890,7 @@ describe("goalSeekLoop - an answer that lands as the drain returns", () => {
     const result = await testBlock(loop, { input: undefined });
 
     expect(result.error).toBeNull();
-    expect(judgedOn).toEqual([["completed"]]);
+    expect(judgedOn).toEqual([["done"]]);
     expect(turns).toBe(2);
   });
 
@@ -948,7 +948,8 @@ describe("goalSeekLoop - an answer that lands as the drain returns", () => {
     expect(judged).toBe(0);
     expect(finalized).toBe(0);
     expect(readTermination(result.items)).toMatchObject({ reason: "waiting-on-a-user", iterations: 0 });
+    // Answered, so queued for the turn it still owes.
     const row = (result.output as { tasks?: Array<{ id: string; status: string }> } | null)?.tasks?.find((t) => t.id === "a");
-    expect(row?.status).toBe("in_progress");
+    expect(row?.status).toBe("queued");
   });
 });

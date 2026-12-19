@@ -9,7 +9,7 @@ layer as a line, not a second block". So D1 here is only the words.
 <a name="d1"></a>
 ## D1 · One rule in the default layer, replacing the one-line tool-use rule
 
-| | Replace the line (chosen) | Add a second line beside it | A capability apps add through `uses` | Each app's files |
+| | Replace the line (chosen) | Add a second line beside it | A mixin apps add through `uses` | Each app's files |
 |---|---|---|---|---|
 | Every app and every hired worker gets it | yes | yes | only apps that add it | no |
 | One place says how a worker uses its tools | yes | two overlapping rules | two ways in | many |

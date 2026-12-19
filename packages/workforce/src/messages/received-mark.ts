@@ -1,12 +1,10 @@
 // FIX-2241.
 /**
  * The mark `messageReceivedEntry` puts on the entry it builds, and its
- * readers. A leaf: the send, the target check and the conversation board read
- * a flow's mark here without importing the entry, whose own imports reach the
- * board (the board's delivery reads the mark for a task's midway question).
+ * readers. A leaf: the send, the target check and the midway question's fill
+ * read a flow's mark here without importing the entry, whose own imports
+ * reach the board.
  */
-import type { BlockContext } from "@flow-state-dev/core/types";
-import type { OwnHold, Task } from "@flow-state-dev/orchestration/tasks";
 import { MESSAGE_RECEIVED_ENTRY } from "./keys";
 
 /**
@@ -15,10 +13,6 @@ import { MESSAGE_RECEIVED_ENTRY } from "./keys";
  * (`task_sessions_only`). Absent: wherever a message lands.
  */
 export type MessageHearing = "task-sessions";
-
-// FIX-2241.
-/** Tell a task's filer its open midway questions, from the asking request. */
-export type MidwayQuestionTeller = (ctx: BlockContext, row: Task, questions: readonly OwnHold[]) => Promise<void>;
 
 /**
  * The mark `messageReceivedEntry` puts on what it builds.
@@ -32,8 +26,6 @@ export interface ReceivedMark {
   readonly hears?: MessageHearing;
   /** Whether the entry runs a turn on a message, so a message asking it for a reply gets one. Absent on a mark built before it said (read as unknown). */
   readonly runsTurn?: boolean;
-  /** How this flow's worker tells a task's filer its midway question, with the installation and flow it was built for. */
-  readonly tellMidwayQuestion?: MidwayQuestionTeller;
 }
 
 /** The mark on `flow`'s `onMessageReceived`, or `undefined` for a flow with no entry `messageReceivedEntry` built. */
@@ -66,23 +58,12 @@ export function runsMessageTurn(flow: unknown): boolean | undefined {
   return receivedMarkOf(flow)?.runsTurn;
 }
 
-// FIX-2310; FIX-2300.
+// FIX-2300.
 /**
- * Why a message asking `to` for a reply, waited on or not, can't
- * be answered: its flow runs nothing on a message. The send refuses
- * with it before anything is written where it can tell; where it learns only
- * once the message lands, the answer is the framework's "no answer".
+ * Why a message its sender waits on can't be answered: `to`'s flow runs
+ * nothing on a message. The send refuses with it before anything is written
+ * where it can tell.
  */
 export function noReplyError(to: string): string {
-  return `no_reply: "${to}" takes messages but runs nothing on them, so no reply comes back. Send without replyRequested or wait, or file it a task.`;
-}
-
-// FIX-2241.
-/**
- * How the running flow's worker tells a task's filer its midway question,
- * or `undefined` for a flow with no entry `messageReceivedEntry`
- * built: such a worker can't send, and the question is in the Inbox only.
- */
-export function midwayQuestionTellerOf(flow: unknown): MidwayQuestionTeller | undefined {
-  return receivedMarkOf(flow)?.tellMidwayQuestion;
+  return `no_reply: "${to}" takes messages but runs nothing on them, so no reply comes back. Tell it without waiting, or file it a task.`;
 }

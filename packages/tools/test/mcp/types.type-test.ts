@@ -1,11 +1,11 @@
 /**
- * Type-level tests for MCP capability composition.
+ * Type-level tests for MCP mixin composition.
  *
- * Confirms the `requestStateSchema` contributed by `createMcpCapability`
+ * Confirms the `requestStateSchema` contributed by `createMcpMixin`
  * merges into a flow's request state, giving `ctx.request.state.mcp.*` a
  * typed surface at consumption sites without casts.
  */
-import { createMcpCapability } from "../../src/mcp";
+import { createMcpMixin } from "../../src/mcp";
 import type { MCPServerConfig } from "../../src/mcp";
 
 const linear: MCPServerConfig = {
@@ -13,10 +13,10 @@ const linear: MCPServerConfig = {
   transport: { type: "http", url: "https://mcp.linear.app/mcp" },
 };
 
-const cap = createMcpCapability({ servers: [linear] });
+const mixin = createMcpMixin({ servers: [linear] });
 
-// The capability exposes a requestStateSchema at runtime.
-const _schema: NonNullable<typeof cap.requestStateSchema> = cap.requestStateSchema!;
+// The mixin exposes a requestStateSchema at runtime.
+const _schema: NonNullable<typeof mixin.requestStateSchema> = mixin.requestStateSchema!;
 
 // The schema parses the expected shape.
 const _parsed = _schema.parse({ mcp: { disabledTools: ["x"], disabledServers: ["y"] } });

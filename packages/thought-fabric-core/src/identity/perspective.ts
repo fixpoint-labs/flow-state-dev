@@ -307,7 +307,7 @@ export type PerspectivePositionsState = z.infer<typeof perspectivePositionsState
  *
  * Under FIX-435 each resource carries its scope intrinsically, so positions
  * — which can live at session, user, or org scope depending on the
- * capability/system configuration — must be created via this factory at the
+ * mixin/system configuration — must be created via this factory at the
  * scope the consumer intends.
  */
 export function createPerspectivePositionsResource(scope: 'session' | 'user' | 'org') {

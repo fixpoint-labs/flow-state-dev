@@ -40,7 +40,7 @@ Solid edges are what the closure does. Dashed edges lost, and the label says why
   between turns wakes the EM's turn through the board's notice entry, and the next reply sees it
   in history. So the leg grades the stamp, and for the ending, the line and `getTask` read in the
   user's own request. The Linear issue's "offered its rule tools" doesn't apply: the EM lists no
-  rules capability (`devteam/host.mts:1054-1062`).
+  rules mixin (`devteam/host.mts:1054-1062`).
 - **The take needs a step the EM didn't have; settled in the spec set.** `takeFinishedTasks`
   runs only through an answer-again step (`agent-worker-flow.ts` `answerAgain`), and the EM's
   `respond` action ran its generator directly (`em.mts:376-381`). A mark alone stamps links but

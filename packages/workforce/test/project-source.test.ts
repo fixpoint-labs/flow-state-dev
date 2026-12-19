@@ -1,5 +1,5 @@
 /**
- * `projectSourceCapability`: a worker reads its session's project with no
+ * `projectSourceMixin`: a worker reads its session's project with no
  * coding run, on the real engine, against a real `file://` repository and the
  * real local workspace host.
  *
@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@flow-state-dev/client";
 import { defineFlow, handler } from "@flow-state-dev/core";
-import { resolveActivePresets } from "@flow-state-dev/core/capability";
+import { resolveActivePresets } from "@flow-state-dev/core/mixin";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { executeBlock } from "@flow-state-dev/engine";
 import { createTestContext, mockGenerator } from "@flow-state-dev/testing";
@@ -31,9 +31,9 @@ import {
   defineProjectBlocks,
   defineProjectFilesCollection,
   defineWorkstreamBlocks,
-  projectSourceCapability,
+  projectSourceMixin,
   projectWorkspace,
-  projectWorkspaceCapability,
+  projectWorkspaceMixin,
   SET_WORK_PROJECT_ACTION,
   setWorkProjectAction,
   workerConfigSchema,
@@ -133,7 +133,7 @@ async function boot() {
     const turn = handler({
       name: "taker-turn",
       inputSchema: doorInput,
-      uses: [projectWorkspaceCapability],
+      uses: [projectWorkspaceMixin],
       resources: { ...installation.resources },
       execute: async (_input, ctx) => {
         await installation.resolveWorker(ctx, "taker");
@@ -147,7 +147,7 @@ async function boot() {
       session: installation.session(),
       resources: { ...installation.resources },
       actions: { respond: { block: turn, userMessage: (i: { message: string }) => i.message } },
-      task: { actions: { work: workerTaskEntry({ name: "taker-task", turn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn }) } }
     } as never);
   };
   const projects = defineProjectBlocks();
@@ -340,7 +340,7 @@ describe("each call's line says what it acted on and whether it worked", () => {
   }
 });
 
-describe("the capability", () => {
+describe("the mixin", () => {
   const stub = (reads: { count: number }): WorkspaceHost =>
     ({
       source: () => ({ kind: "refused", reason: "no-project", message: "none" }),
@@ -352,13 +352,13 @@ describe("the capability", () => {
 
   it("is refused when it is built over a host with no read view", () => {
     const host = { source: () => ({ kind: "refused", reason: "x", message: "x" }) } as unknown as WorkspaceHost;
-    expect(() => projectSourceCapability({ workspace: host })).toThrow(/no read view/);
+    expect(() => projectSourceMixin({ workspace: host })).toThrow(/no read view/);
   });
 
   it("offers exactly three read tools, in one preset that is off until a worker names it", () => {
-    const capability = projectSourceCapability({ workspace: stub({ count: 0 }) });
-    expect(resolveActivePresets(capability)).toEqual([]);
-    const presets = resolveActivePresets(capability.with({ read: true }));
+    const mixin = projectSourceMixin({ workspace: stub({ count: 0 }) });
+    expect(resolveActivePresets(mixin)).toEqual([]);
+    const presets = resolveActivePresets(mixin.with({ read: true }));
     expect(presets.map((p) => p.name)).toEqual(["read"]);
     const tools = (presets[0]!.preset.tools as Array<{ name: string }>).map((tool) => tool.name);
     // No tool writes: a change to the project's files is a coding run's job.
@@ -374,10 +374,10 @@ describe("the capability", () => {
       },
       readSource: async () => ({})
     } as unknown as WorkspaceHost;
-    const flow = defineAgentWorkerFlow({ uses: [projectSourceCapability({ workspace: host })] });
+    const flow = defineAgentWorkerFlow({ uses: [projectSourceMixin({ workspace: host })] });
     const workers = mintWorkers(
       [
-        { id: "desk.main", declared: { capabilities: { projectSource: ["read"] } }, body: "" },
+        { id: "desk.main", declared: { mixins: { projectSource: ["read"] } }, body: "" },
         { id: "desk.other", declared: {}, body: "" }
       ],
       { workerFlows: { [AGENT_FLOW]: flow } }

@@ -111,12 +111,12 @@ describe("a message a coordinator routes to the coder", () => {
 
     const routed = await eventually(async () => {
       const row = (Object.values(await lab.stored("sessions", "tasks/")) as any[]).find((r) => r.sealed?.messageRequestId !== undefined);
-      return ["completed", "failed", "errored", "cancelled"].includes(row?.status) ? row : undefined;
+      return ["done", "failed", "cancelled"].includes(row?.status) ? row : undefined;
     }, "the routed task to end");
     // The id the harness couldn't carry as it was.
     expect(routed.id).toMatch(/^routed:.*:eng\.coder$/);
     expect(routed.assignee).toBe(CODER);
-    expect(routed.status, JSON.stringify(routed.lastError ?? routed.error ?? null)).toBe("completed");
+    expect(routed.status, JSON.stringify(routed.lastError ?? routed.error ?? null)).toBe("done");
     expect(routed.output.answer).toBe(ANSWER);
     expect(stub.runs).toHaveLength(1);
     expect(stub.runs[0]!.prompt).toContain(ASK);

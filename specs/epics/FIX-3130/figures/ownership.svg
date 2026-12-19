@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 268" role="img" aria-label="Who owns what: six rules across FIX-3133, FIX-3134, FIX-3135 and the closure FIX-3136; each rule has exactly one owner. ER-1 One registry, checked in the build walk: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-2 One placement rule and one order, for all three ways in: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-3 The declaration says how a point runs: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-4 Points a capability fills live in core: owned by FIX-3133, used by FIX-3134. ER-5 Kit slots fill only points no capability sits under: owned by FIX-3135. ER-6 Deleted options refused by name: owned by FIX-3136, used by FIX-3133, FIX-3134, FIX-3135."
+<svg viewBox="0 0 940 268" role="img" aria-label="Who owns what: six rules across FIX-3133, FIX-3134, FIX-3135 and the closure FIX-3136; each rule has exactly one owner. ER-1 One registry, checked in the build walk: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-2 One placement rule and one order, for all three ways in: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-3 The declaration says how a point runs: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-4 Points a mixin fills live in core: owned by FIX-3133, used by FIX-3134. ER-5 Kit slots fill only points no mixin sits under: owned by FIX-3135. ER-6 Deleted options refused by name: owned by FIX-3136, used by FIX-3133, FIX-3134, FIX-3135."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --ink:#191C21; --ink-3:#7A828B; --rule:#D5D4CB;
@@ -23,7 +23,7 @@
     <text class="t-col" x="574" y="36" text-anchor="middle">3133</text>
     <text class="t-lbl" x="574" y="52" text-anchor="middle">hooks</text>
     <text class="t-col" x="670" y="36" text-anchor="middle">3134</text>
-    <text class="t-lbl" x="670" y="52" text-anchor="middle">capability</text>
+    <text class="t-lbl" x="670" y="52" text-anchor="middle">mixin</text>
     <text class="t-col" x="766" y="36" text-anchor="middle">3135</text>
     <text class="t-lbl" x="766" y="52" text-anchor="middle">kit</text>
     <text class="t-col" x="862" y="36" text-anchor="middle">3136</text>
@@ -66,7 +66,7 @@
   </g>
   <g id="er-4">
     <text class="t-id" x="16" y="178">ER-4</text>
-    <text class="t-b" x="62" y="178">Points a capability fills live in core</text>
+    <text class="t-b" x="62" y="178">Points a mixin fills live in core</text>
     <rect class="o" x="544" y="162" width="60" height="22" rx="3"/>
     <text class="t-o" x="574" y="177" text-anchor="middle">owns</text>
     <rect class="u" x="640" y="162" width="60" height="22" rx="3"/>
@@ -75,7 +75,7 @@
   </g>
   <g id="er-5">
     <text class="t-id" x="16" y="208">ER-5</text>
-    <text class="t-b" x="62" y="208">Kit slots fill only points no capability sits under</text>
+    <text class="t-b" x="62" y="208">Kit slots fill only points no mixin sits under</text>
     <rect class="o" x="736" y="192" width="60" height="22" rx="3"/>
     <text class="t-o" x="766" y="207" text-anchor="middle">owns</text>
     <line class="line" x1="16" y1="218" x2="924" y2="218"/>

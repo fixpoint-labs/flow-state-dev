@@ -27,19 +27,19 @@
  * **What a worker can call is decided by its own file, in one of two ways.** A
  * worker that WRITES a `tools:` line gets exactly that list: a hard runtime
  * fence, not a hint. An empty list means none, regardless of what else the
- * app's catalog carries or what a capability attached through `uses` would
+ * app's catalog carries or what a mixin attached through `uses` would
  * otherwise contribute. A worker that writes NO `tools:` line gets
- * the tools of every capability preset its own file picked under
- * `capabilities:` — picking is the choice. Presets the flow switches
+ * the tools of every mixin preset its own file picked under
+ * `mixins:` — picking is the choice. Presets the flow switches
  * on by default grant nothing a worker did not pick. The hire keeps an omitted
  * line omitted, never `[]`, so the two cases survive to the tools slot below;
  * either way the generator declares `tools:` and core's fence stays up. See
- * `docs/architecture/capabilities.md` → *The tools fence*. What the fence
+ * `docs/architecture/mixins.md` → *The tools fence*. What the fence
  * deliberately does NOT hold back is a framework
- * **control** a capability declares through `controlTools` — the skill loader
+ * **control** a mixin declares through `controlTools` — the skill loader
  * this worker switched on. A worker only holds those because its own config asked,
  * and they are built
- * inside their capability and never exported, so no `tools:` list could name
+ * inside their mixin and never exported, so no `tools:` list could name
  * one back in. The skills library is handed the
  * app's catalog with registration turned off (`registerCatalogTools: false`),
  * so a bound skill's `allowed-tools` are still validated against it — a typo
@@ -50,23 +50,23 @@
  * what `allowed-tools` a bound skill declares.
  *
  * {@link AgentWorkerFlowOptions.uses} is fenced by the framework too:
- * core drops a capability's catalog-granted tools when the block
+ * core drops a mixin's catalog-granted tools when the block
  * declares `tools:`, and this flow declares it on every worker. Catalog tools a
- * capability contributes are therefore copied onto this flow's catalog at
+ * mixin contributes are therefore copied onto this flow's catalog at
  * construction, so a worker can name them in `tools:` the same way it names an
  * app-passed tool. An empty list still means none. A worker with no `tools:`
  * line gets a preset's tools by picking the preset, which the tools slot adds
- * itself. What the fence does not touch is a capability's `controlTools` — see
+ * itself. What the fence does not touch is a mixin's `controlTools` — see
  * the paragraph above.
  */
 
 import { defineFlow, generator, handler, sequencer, MANIFEST_DOMAINS, SuspensionError } from "@flow-state-dev/core";
-import { answerCompleted, answerStarted, splitHookCapabilities } from "@flow-state-dev/core/internal";
-import { flattenCapabilities, getBaseCapability, resolveActivePresets } from "@flow-state-dev/core/capability";
+import { answerCompleted, answerStarted, splitHookMixins } from "@flow-state-dev/core/internal";
+import { flattenMixins, getBaseMixin, resolveActivePresets } from "@flow-state-dev/core/mixin";
 import { withOutcome } from "@flow-state-dev/core/helpers";
 import type {
   BlockDefinition,
-  CapabilityRef,
+  MixinRef,
   DeclaredResources,
   GeneratorTool,
   UsesSlot
@@ -84,31 +84,33 @@ import { doorTask, RESPOND_ACTION } from "./worker-door";
 import { markUserTurnFill } from "./standing-rules/user-turn";
 import { declareBuiltInRoles } from "./worker-roles";
 import { routedLinesStateSchema, routedTaskHistory } from "./coordinator/routed-brief";
+import { messageBoardHistory, onMessageBoard } from "./messages/message-board";
+import { messageLogOf } from "./messages/message-log";
 import { taskEndingReadsStateSchema, withTaskEndingReads } from "./conversation-board/task-ending-read";
 import { workerTaskEntry } from "./conversation-board/task-entry";
-import { defineSessionBoard, type SessionBoard } from "./conversation-board/session-board";
+import { defineWorkerTaskBoard, type WorkerTaskBoardParts } from "./conversation-board/worker-task-board";
 import { AFTER_REPLY_CONCURRENCY, REPLY_CONCURRENCY } from "./conversation-board/task-settled";
 import { finishedTasksAnswerAgain } from "./conversation-board/take-finished";
 import { workstreamOpenedEntry } from "./projects/workstream-lead";
 import { WORKSTREAM_OPENED_ENTRY } from "./projects/workstream-ref";
 import { WORKER_PACKAGES_KEY, WORKER_SKILLS_KEY, WORKER_TOOLS_KEY, oneNameMessage } from "./manifest";
 import {
-  catalogWorkerCapabilities,
-  resolveWorkerCapabilities,
+  catalogWorkerMixins,
+  resolveWorkerMixins,
   packageToolCollisions,
   pickedToolCollisions,
-  workerCapabilityProblems,
+  workerMixinProblems,
   selectedPresetTools,
-  type WorkerCapabilityCatalog,
-  type WorkerCapabilitySelection
-} from "./worker-capabilities";
+  type WorkerMixinCatalog,
+  type WorkerMixinSelection
+} from "./worker-mixins";
 import { WORKER_DISCOVER_KEY } from "./worker-discovery";
 import { workerSkillSchema, workerConfigSchema } from "./worker-config";
 import { turnConfigOf, verifiedWorkerOf } from "./workers/verified-worker";
-import { standingRulesCapability } from "./standing-rules/rules-capability";
+import { standingRulesMixin } from "./standing-rules/rules-mixin";
 import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rules-action";
 import { setWorkProjectAction } from "./projects/work-project";
-import { SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
+import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
 import type { WorkerInstallation } from "./workers/installation";
 import { doorFields, setSessionFieldsAction } from "./workers/session-fields";
 import { workerIdentityPrompt } from "./messages/worker-identity";
@@ -169,7 +171,7 @@ interface WorkerConfig {
   skills: { active: string[]; activateTool?: boolean; enableLlmClassifier: boolean };
   /** Which default-layer sections the worker turned off. */
   defaults?: WorkerDefaults;
-  capabilities: WorkerCapabilitySelection;
+  mixins: WorkerMixinSelection;
   /**
    * The worker's own instructions — its file's body. Optional: a bodyless worker
    * is a weak worker, not a failed hire, so the key is absent rather than empty.
@@ -250,7 +252,7 @@ function workerSkillsOf(ctx: BlockContext): InitialSkill[] {
  * fails a task attempt as any background step's failure does; in a
  * conversation turn the point runs alongside, so it never fails the turn.
  * A `.handler()`, not `answerCompleted.block`, so the rule holds however many
- * fills the app and its capabilities add.
+ * fills the app and its mixins add.
  */
 const answerCompletedKeepingTheAnswer = answerCompleted.handler({
   execute: async (answer, ctx, { fills, hook }) => {
@@ -306,7 +308,7 @@ function refuseRetiredAgentOptions(options: object): void {
     if ((options as Record<string, unknown>)[option] !== undefined) {
       throw new Error(
         `The agent flow's ${option} option was removed. Use ${replacement}. ` +
-          "A capability that carries its own fill (memory's capture) needs neither: list it in uses."
+          "A mixin that carries its own fill (memory's capture) needs neither: list it in uses."
       );
     }
   }
@@ -314,6 +316,14 @@ function refuseRetiredAgentOptions(options: object): void {
 
 /** What the app supplies. Everything else is a worker's own setting. */
 export interface AgentWorkerFlowOptions {
+  /**
+   * The flow's name, and the `flow:` a worker file names to run on it.
+   * Default `agent`. Another name runs the same turn as a second worker flow
+   * beside the built-in, with its own `catalog` and `uses`: a worker file can
+   * add a mixin to its flow, never drop one, so workers that must go without
+   * one the `agent` flow carries (memory, say) run on a flow of their own.
+   */
+  workerFlow?: string;
   /**
    * The tools workers may name in their `tools:` setting, by key. A worker
    * naming a key this catalog does not carry is refused at the mint.
@@ -354,36 +364,36 @@ export interface AgentWorkerFlowOptions {
   confidenceThreshold?: number;
   // FIX-1393.
   /**
-   * Capabilities every worker on this flow carries, composed onto the answer
+   * Mixins every worker on this flow carries, composed onto the answer
    * generator beside the skills library — which stays first and is never
    * displaced.
    *
    * Deliberately generic. This is the door an app composes memory through
-   * (`uses: [mem.capability.with({ ... })]`); it is not a memory option,
+   * (`uses: [mem.mixin.with({ ... })]`); it is not a memory option,
    * and this package knows nothing about memory.
    *
    * **A STATIC entry's resources reach the flow on their own**, through the
-   * generator's `declaredResources` and `defineFlow`'s merge — so a capability
+   * generator's `declaredResources` and `defineFlow`'s merge — so a mixin
    * passed as a plain ref needs nothing declared alongside it.
    *
    * **A DYNAMIC entry (`(ctx) => refs`) does not.** `UsesSlot` accepts both,
    * and a resolver function contributes context, tools and control tools only:
    * resources have to exist before the block runs, so they must be declared
-   * statically somewhere (see `UsesEntry` in `@flow-state-dev/core`). Pass a capability
+   * statically somewhere (see `UsesEntry` in `@flow-state-dev/core`). Pass a mixin
    * dynamically and its stores are *not* installed by that entry alone.
    *
    * **A worker picks presets from what this option installs.** A worker file's
-   * `capabilities:` key names a capability listed here and the presets that
+   * `mixins:` key names a mixin listed here and the presets that
    * worker wants; a name that is not a top-level static entry of this array is
    * refused at the mint. Selecting only ever ADDS to what the entry already
-   * carries — see `./worker-capabilities`.
+   * carries — see `./worker-mixins`.
    *
-   * **Tool-carrying presets ARE fenced**. Core drops a capability's
+   * **Tool-carrying presets ARE fenced**. Core drops a mixin's
    * catalog-granted tools when the consuming block declares `tools:`, and this
    * flow declares it on every worker — so a preset that ships a tool reaches a
    * worker only when that worker's own file picks the preset and writes no
    * `tools:` line, or names the tool in its line. A preset switched on here by
-   * default grants no worker anything it did not pick. A capability's
+   * default grants no worker anything it did not pick. A mixin's
    * `controlTools` are exempt by design.
    */
   uses?: UsesSlot;
@@ -408,12 +418,12 @@ export interface AgentWorkerFlowOptions {
   // FIX-2088, FIX-3134.
   /**
    * Blocks run at the agent's two answer points, filled in order after any a
-   * capability in {@link uses} carries:
+   * mixin in {@link uses} carries:
    *
    * - `answerStarted`, before the worker answers, with the turn's input. A
    *   fill that throws fails the turn when it is the only fill; with several,
    *   it is logged and the next runs. An app's own history summary puts its
-   *   fold here (`answerStarted: [earlier.fold]`, with `earlier.capability`
+   *   fold here (`answerStarted: [earlier.fold]`, with `earlier.mixin`
    *   in {@link uses}), and it replaces the default.
    * - `answerCompleted`, alongside, after the worker answers, with the answer
    *   text as a string. A fill cannot change the answer and never fails a
@@ -448,16 +458,14 @@ export interface AgentWorkerFlowOptions {
    *   `finishedTasksAnswerAgain({ message })`, or a sequencer of your own
    *   around `takeFinishedTasks`.
    *
-   * It feeds the one answer-again step the worker's plan already runs, so the
-   * answer after the plan and these count toward one cap,
+   * It is the source of the turn's answer-again step, under one cap,
    * {@link MAX_ANSWERS_AGAIN} answers again per request. The take hands
    * over nothing outside a turn a user's own message started, so in a
    * task's turn, or a turn a notice or another worker's message started,
    * results arrive after the turn as before. Only on an installation, where
    * the worker files tasks.
    *
-   * Omitted, a turn answers once (and again after its plan), and every
-   * result is heard after the turn.
+   * Omitted, a turn answers once, and every result is heard after the turn.
    */
   answerAgain?: true | BlockDefinition<any, any>;
   /**
@@ -490,7 +498,7 @@ export interface AgentWorkerFlowOptions {
  */
 function settingsSchema(
   options: AgentWorkerFlowOptions,
-  workerCapabilities: WorkerCapabilityCatalog
+  workerMixins: WorkerMixinCatalog
 ) {
   const catalog = options.catalog ?? {};
   const appSkillNames = new Set((options.skills ?? []).map((skill) => skill.name));
@@ -615,32 +623,32 @@ function settingsSchema(
       .default({}),
 
     /**
-     * The capabilities this worker picks up from what its worker flow carries, and the
+     * The mixins this worker picks up from what its worker flow carries, and the
      * presets it wants from each.
      *
      * ```yaml
-     * capabilities:
+     * mixins:
      *   research: [briefing]
      * ```
      *
-     * **Default empty**, which carries every installed capability's own
+     * **Default empty**, which carries every installed mixin's own
      * defaults — what every worker gets today. Naming presets ADDS to that; a
      * worker has no way to switch one off, because what a workforce may do is
      * the app's call and a worker file is not where it is reversed.
      *
-     * Refused **at the mint**, by name: an unknown capability, an undeclared
+     * Refused **at the mint**, by name: an unknown mixin, an undeclared
      * preset, and the three presets that cannot travel the per-worker path (one
-     * the app turned off, one on a capability with open config, and one whose
+     * the app turned off, one on a mixin with open config, and one whose
      * surface has to exist before a request runs). The whole selection is
      * validated before a worker answers anything, because a typo surfacing as a
      * failed turn in front of a user is worse than the silence this key
      * closes.
      */
-    capabilities: z
+    mixins: z
       .record(z.string(), z.array(z.string()))
       .default({})
       .superRefine((selection, ctx) => {
-        for (const message of workerCapabilityProblems(workerCapabilities, selection)) {
+        for (const message of workerMixinProblems(workerMixins, selection)) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, message });
         }
       }),
@@ -665,7 +673,7 @@ function settingsSchema(
      * the scope does not carry is NOT a refusal: it is the add-never-widen rule
      * doing its job, and the worker simply sees nothing for it.
      *
-     * Read per turn by `createWorkforceCapability`'s door — see
+     * Read per turn by `createWorkforceMixin`'s door — see
      * `./worker-discovery`.
      */
     [WORKER_DISCOVER_KEY]: z.array(z.enum(MANIFEST_DOMAINS)).optional()
@@ -730,7 +738,7 @@ function assertHeldSkills(names: string[], held: InitialSkill[], appSkills: Init
  */
 // FIX-1393.
 /**
- * Catalog tools a worker flow's `uses` already grants — capability tools fill the
+ * Catalog tools a worker flow's `uses` already grants — mixin tools fill the
  * flow's catalog so a worker can name them in `tools:`.
  *
  * Not the only route a preset's tool reaches a worker: a worker with no `tools:`
@@ -738,22 +746,22 @@ function assertHeldSkills(names: string[], held: InitialSkill[], appSkills: Init
  * fill is how a worker that WRITES a line names a tool from a preset the flow has
  * on by default.
  *
- * Core drops a capability's catalog tools when the consuming block declares
+ * Core drops a mixin's catalog tools when the consuming block declares
  * `tools:`. This flow always declares that slot, so a grant that
- * stayed only on the capability would be a name no worker could call. Filling
+ * stayed only on the mixin would be a name no worker could call. Filling
  * the catalog is what makes "the flow installs via `uses`, worker names the tool"
  * one path rather than two.
  *
  * Static arrays only. A preset whose `tools` is a function cannot be named
- * at flow construction, and is left for the capability merge to contribute
+ * at flow construction, and is left for the mixin merge to contribute
  * when the fence is down.
  */
 function catalogToolsFromUses(uses: UsesSlot | undefined): ToolCatalog {
   const filled: ToolCatalog = {};
   if (!uses) return filled;
 
-  const topLevel = uses.filter((entry): entry is CapabilityRef => typeof entry !== "function");
-  for (const entry of flattenCapabilities(topLevel)) {
+  const topLevel = uses.filter((entry): entry is MixinRef => typeof entry !== "function");
+  for (const entry of flattenMixins(topLevel)) {
     for (const { preset } of resolveActivePresets(entry)) {
       if (!Array.isArray(preset.tools)) continue;
       for (const tool of preset.tools) {
@@ -762,8 +770,8 @@ function catalogToolsFromUses(uses: UsesSlot | undefined): ToolCatalog {
         const existing = filled[toolName];
         if (existing !== undefined && existing !== tool) {
           throw new Error(
-            `defineAgentWorkerFlow refused catalog key "${toolName}": two capabilities in ` +
-              `\`uses\` contribute different tools under that name (${getBaseCapability(entry).name} ` +
+            `defineAgentWorkerFlow refused catalog key "${toolName}": two mixins in ` +
+              `\`uses\` contribute different tools under that name (${getBaseMixin(entry).name} ` +
               `and another). One name is one tool.`
           );
         }
@@ -775,7 +783,7 @@ function catalogToolsFromUses(uses: UsesSlot | undefined): ToolCatalog {
 }
 
 /**
- * The worker flow's catalog: capability grants first, the app's map on top only when
+ * The worker flow's catalog: mixin grants first, the app's map on top only when
  * the two agree. A collision of different instances is a construction error
  * rather than a silent overlay — the worker's `tools:` would otherwise name
  * one tool and call the other.
@@ -791,8 +799,8 @@ function mergeFlowCatalog(
     if (granted !== undefined && granted !== tool) {
       throw new Error(
         `defineAgentWorkerFlow refused catalog key "${name}": the app's catalog and a ` +
-          `capability in \`uses\` both contribute that name, as different tools. ` +
-          `Drop one, or pass the capability's own tool under that key.`
+          `mixin in \`uses\` both contribute that name, as different tools. ` +
+          `Drop one, or pass the mixin's own tool under that key.`
       );
     }
   }
@@ -839,15 +847,15 @@ function assertOneNamePerCatalogEntry(catalog: ToolCatalog): void {
  */
 function catalogDeclaredResources(
   catalog: ToolCatalog,
-  workerCapabilities: WorkerCapabilityCatalog
+  workerMixins: WorkerMixinCatalog
 ): DeclaredResources | undefined {
   const merged: DeclaredResources = {};
   /** Accessor key → the catalog key that claimed it, so a clash can name both. */
   const claimedBy: Record<string, string> = {};
 
   const entries: Array<[string, unknown]> = Object.entries(catalog);
-  for (const capability of workerCapabilities.values()) {
-    for (const tools of capability.presetTools.values()) {
+  for (const mixin of workerMixins.values()) {
+    for (const tools of mixin.presetTools.values()) {
       if (!Array.isArray(tools)) continue;
       for (const tool of tools) {
         entries.push([String((tool as { name?: unknown }).name), tool]);
@@ -893,13 +901,13 @@ function catalogDeclaredResources(
  * per hire or per request.
  *
  * @param options What only the app can supply — see {@link AgentWorkerFlowOptions}.
- * @returns A `defineFlow` result whose flow kind is `agent`, cardinality `collection`.
+ * @returns A `defineFlow` result named `workerFlow` (default `agent`), cardinality `collection`.
  */
 export function defineAgentWorkerFlow(given: AgentWorkerFlowOptions = {}) {
-  const turn = agentWorkerTurn(given);
-  const { options, settings, inputSchema, run, bound, mintProblems, board } = turn;
+  const turn = agentWorkerTurn(given, given.workerFlow === undefined ? AGENT_TURN : { ...AGENT_TURN, kind: given.workerFlow });
+  const { options, settings, inputSchema, run, bound, mintProblems, board, compact } = turn;
   const installation = options.installation;
-  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board);
+  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact, given.workerFlow ?? AGENT_FLOW);
 }
 
 /**
@@ -920,13 +928,13 @@ export interface AgentTurnShare {
   readonly extraTools?: readonly GeneratorTool[];
   // FIX-1802 S1.
   /**
-   * The session board the turn files through, when the sharing
+   * The task board the turn files through, when the sharing
    * flow builds its own: the coordinator does, to name the flows its routed
    * tasks reach. Omitted, a turn on an installation builds one for its flow. Its
    * task tools are composed once, here, so a turn carries one instance of
    * each, whatever skill is loaded.
    */
-  readonly board?: SessionBoard;
+  readonly board?: WorkerTaskBoardParts;
   /**
    * The answer's history, in place of {@link routedTaskHistory}: the
    * coordinator's says each delegate's answer as a line from that delegate.
@@ -954,7 +962,7 @@ const AGENT_TURN: AgentTurnShare = { kind: AGENT_FLOW, answerName: "agent-answer
  * same turn for its judgment, with {@link AgentTurnShare.extraTools}, so a
  * fix to the agent's turn reaches both.
  *
- * @param given The agent worker flow's options: the app's catalog, capabilities, skills and models.
+ * @param given The agent worker flow's options: the app's catalog, mixins, skills and models.
  * @param share The sharing flow's name, answer name and extra tools.
  */
 export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: AgentTurnShare = AGENT_TURN) {
@@ -965,15 +973,15 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // block's own name would hand the model a tool no worker's `tools:` can
   // authorize, and the flow is the door that holds the map.
   assertOneNamePerCatalogEntry(catalog);
-  // Read once, here: it is what a worker's `capabilities:` is validated against
+  // Read once, here: it is what a worker's `mixins:` is validated against
   // at the mint AND what the per-worker entry below resolves through, and two
   // readings of one `uses` array is how the two halves drift apart.
-  const workerCapabilityCatalog = catalogWorkerCapabilities(options.uses);
+  const workerMixinCatalog = catalogWorkerMixins(options.uses);
   // What the catalog's own blocks and pickable presets' tools need, so the
   // flow installs it. See the function's note: without this a tool that
   // declares a store is advertised with nothing behind it.
-  const catalogResources = catalogDeclaredResources(catalog, workerCapabilityCatalog);
-  const settings = settingsSchema({ ...options, catalog }, workerCapabilityCatalog);
+  const catalogResources = catalogDeclaredResources(catalog, workerMixinCatalog);
+  const settings = settingsSchema({ ...options, catalog }, workerMixinCatalog);
   /**
    * The settings this turn runs with: the configuration of the worker the
    * turn resolved, or the copy's own config on a copy minted for one worker.
@@ -1068,7 +1076,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // ---------------------------------------------------------------------
   //
   // The cast is contained here on purpose: `createSkillsLibrary` declares its
-  // return as a bare `DefinedCapability`, which erases the binding-config type,
+  // return as a bare `DefinedMixin`, which erases the binding-config type,
   // so `.with()`'s typed surface admits only preset flags. Both keys below are
   // its own `bindingConfigSchema`'s and are validated at build time — the
   // erased return type is an upstream gap, not a looser contract here.
@@ -1081,12 +1089,12 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   } as never);
 
   /**
-   * What THIS worker's own file added on top of the flow's capabilities — the
+   * What THIS worker's own file added on top of the flow's mixins — the
    * presets it named that the flow does not already carry.
    *
    * A dynamic entry because it is the only `uses` slot that can see a worker: a
    * worker flow is built once and hired many times, so a static entry is resolved
-   * before any worker exists. It carries the DELTA only; every capability stays
+   * before any worker exists. It carries the DELTA only; every mixin stays
    * on its own static entry, which is what keeps a preset from being resolved
    * on both paths (the framework merges the two independently and dedupes
    * across neither).
@@ -1095,24 +1103,24 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
    * passes no `uses` builds exactly the block it built before this key existed
    * rather than one carrying an inert dynamic resolver.
    */
-  const workerCapabilities = (ctx: BlockContext) =>
-    resolveWorkerCapabilities(
-      workerCapabilityCatalog,
-      (turnConfigOf(ctx) as Partial<WorkerConfig>).capabilities
+  const workerMixins = (ctx: BlockContext) =>
+    resolveWorkerMixins(
+      workerMixinCatalog,
+      (turnConfigOf(ctx) as Partial<WorkerConfig>).mixins
     );
   // The session's task board, on an installation: a worker whose session
   // lists a delegate that takes a task files through it (FIX-1802 D1). Its
-  // tools are one capability instance on this turn, granted per call.
-  const board: SessionBoard | undefined =
+  // tools are one mixin instance on this turn, granted per call.
+  const board: WorkerTaskBoardParts | undefined =
     share.board ??
     (options.installation !== undefined
-      ? defineSessionBoard({ installation: options.installation, flowKind: share.kind })
+      ? defineWorkerTaskBoard({ installation: options.installation, flowKind: share.kind })
       : undefined);
   const usesEntries = [
     ...(options.uses ?? []),
-    standingRulesCapability,
-    ...(workerCapabilityCatalog.size > 0 ? [workerCapabilities] : []),
-    ...(board !== undefined ? [board.tools, board.questions, board.progress, board.steers, board.delegateTools, board.messages] : [])
+    standingRulesMixin,
+    ...(workerMixinCatalog.size > 0 ? [workerMixins] : []),
+    ...(board !== undefined ? [board.turnTools] : [])
   ];
 
   /**
@@ -1127,7 +1135,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // The default layer's sections after the worker's text (FIX-2498): the
   // skills line, printed only beside the library's own listing, and the date;
   // and the history summary (FIX-2500), unless the app brought its own.
-  const appSummary = bringsHistorySummary(workerCapabilityCatalog);
+  const appSummary = bringsHistorySummary(workerMixinCatalog);
   const defaultLayer = workerDefaultLayer({
     configOf: turnConfig,
     loaderOn: activateToolOn,
@@ -1140,7 +1148,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   /**
    * Whether this turn's history starts after a summary's mark: the default
    * summary's own reader, or always, for a summary the app brought (its
-   * capability is static). A flow that matches its history back to the
+   * mixin is static). A flow that matches its history back to the
    * session's items reads this, so it leaves folded turns out only when the
    * history did.
    */
@@ -1149,13 +1157,13 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   const answerResources =
     summary === undefined ? catalogResources : { ...(catalogResources ?? {}), ...summary.resources };
 
-  // Each preset of a capability that carries fills lands on one block: its
+  // Each preset of a mixin that carries fills lands on one block: its
   // hooks presets on `agent-run`, which declares the answer points, and its
   // generator surface on the answering generators, which declare none. The
   // app lists it once; the split is the one writer of both copies.
   // The history summary rides the same pass for placement only: it carries no
   // fills today, so it stays whole on the generator, where its context belongs.
-  const split = splitHookCapabilities([...usesEntries, ...(summary !== undefined ? [summary.uses] : [])]);
+  const split = splitHookMixins([...usesEntries, ...(summary !== undefined ? [summary.uses] : [])]);
 
   const answerWith = (binding: ReturnType<typeof skills.with>, name: string) =>
     generator({
@@ -1175,14 +1183,20 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
       // call only; on any other turn it is `history: true` unchanged. A
       // sharing flow may read it its own way (the coordinator's says who
       // wrote each delegate's answer).
-      history: share.history ?? routedTaskHistory,
+      // A worker's session on a message board reads the board's latest messages
+      // by perspective instead (FIX-3318), never its own items. Keyed on the
+      // session being on a board, not on this flow's task board; only a session
+      // on one reads the log, which a flow with no boards doesn't declare.
+      history: async (input, ctx) =>
+        (onMessageBoard(ctx) ? await messageBoardHistory(ctx, messageLogOf(ctx)) : undefined) ??
+        (await (share.history ?? routedTaskHistory)(input, ctx)),
       // What the app's catalog tools declare, declared here so `defineFlow`'s
       // static walk installs it — see `catalogDeclaredResources`. Omitted
       // entirely when the catalog declares nothing, so a flow built without one
       // is byte-for-byte the block it was before this existed.
       ...(answerResources !== undefined ? { resources: answerResources } : {}),
       // The skills binding stays FIRST and is never displaced: an app's own
-      // capabilities compose beside it. That is what the `uses` option is for.
+      // mixins compose beside it. That is what the `uses` option is for.
       // The history summary's context and mark, per turn, after the app's own.
       uses: [binding, ...split.answering],
       // The prompt seam — A MARKED INSERTION POINT, NOT AN ABSTRACTION.
@@ -1233,7 +1247,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
         (_input, ctx) => packageInstructionsOf(turnConfig(ctx)[WORKER_PACKAGES_KEY])
       ],
       // The default layer's sections, as tagged context after the prompt: the
-      // skills line joins the library's `skills` tag, and an app's capability
+      // skills line joins the library's `skills` tag, and an app's mixin
       // that writes under `date` joins the date block.
       context: defaultLayer.context,
       model: (_input, ctx) => turnConfig(ctx).model,
@@ -1259,7 +1273,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
         const named =
           listed === undefined
             ? [
-                ...(await selectedPresetTools(workerCapabilityCatalog, config.capabilities, ctx)),
+                ...(await selectedPresetTools(workerMixinCatalog, config.mixins, ctx)),
                 ...(config[WORKER_PACKAGES_KEY] ?? []).flatMap((held) => held.tools)
               ]
             : listed.map((toolName) => catalog[toolName] as GeneratorTool);
@@ -1389,7 +1403,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   });
 
   // `agent-run` places both answer points. Their fills: the app's `hooks`
-  // first, then the capabilities that carry fills, in `uses` order.
+  // first, then the mixins that carry fills, in `uses` order.
   const prepared = sequencer({
     name: "agent-run",
     inputSchema,
@@ -1400,37 +1414,73 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier !== true, matcherWithoutClassifier)
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier === true, matcherWithClassifier)
     .tap(appendWorkerDefaults);
-  // The history summary's fold, on the same reader as its context half, so a
-  // worker that turned it off neither folds nor reads a summary.
-  const folded = summary !== undefined ? prepared.tapIf((_input, ctx) => summary.on(ctx), summary.fold) : prepared;
-  // After the default summary's fold, so an app's own fold on `answerStarted`
-  // runs where the default's would.
-  const answered = folded
+  // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
+  // and a second conditional step would have to be typed against the first
+  // one's result. A branch says what this is — one answer, built two ways —
+  // and the arms are exhaustive by negation, so the "no matching route"
+  // throw is unreachable.
+  const answerBranch = sequencer({ name: "agent-answer-branch", inputSchema }).branch({
+    plain: [(value) => value, (_value, ctx: BlockContext) => !activateToolOn(ctx), answer],
+    withActivateTool: [(value) => value, (_value, ctx: BlockContext) => activateToolOn(ctx), answerWithActivateTool]
+  });
+  // FIX-2174: with the default history summary on, the answer is wrapped in
+  // its `answering`, on the same reader as its context half: the fold runs
+  // beside the answer, and an overflow on the answer's first model call
+  // compacts and answers once more. Around the answer alone, so the steps
+  // after it run once, as they do on any turn. A worker that turned the
+  // summary off answers plain: no fold, no retry.
+  const summarized = (ctx: BlockContext): boolean => summary !== undefined && summary.on(ctx);
+  // The fold runs inside the answer's wrapper, so it starts after the
+  // `answerStarted` fills, an app's own fold among them.
+  const answered = prepared
     .tap(answerStarted.block)
-    // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
-    // and a second conditional step would have to be typed against the first
-    // one's result. A branch says what this is — one answer, built two ways —
-    // and the arms are exhaustive by negation, so the "no matching route"
-    // throw is unreachable.
     .branch({
-      plain: [(value) => value, (_value, ctx: BlockContext) => !activateToolOn(ctx), answer],
-      withActivateTool: [
-        (value) => value,
-        (_value, ctx: BlockContext) => activateToolOn(ctx),
-        answerWithActivateTool
-      ]
+      unsummarized: [(value) => value, (_value, ctx: BlockContext) => !summarized(ctx), answerBranch],
+      ...(summary === undefined
+        ? {}
+        : { summarized: [(value: unknown) => value, (_value: unknown, ctx: BlockContext) => summarized(ctx), summary.answering(answerBranch)] as const })
     });
 
   // Alongside: a fill must not change the answer, and its failure (a capture
   // call that times out, say) is not a conversation failure. In a task it
   // fails the attempt unless the task's result goes to the conversation.
   const answeredRun = answered.sideChain(answerCompletedKeepingTheAnswer);
-  // On an installation, every turn runs with its plan (FIX-2076 D1, D2): a
-  // step the worker files for itself is worked after the turn, in the same
-  // request, one turn of `answeredRun` each, and the worker answers once more.
-  // The app's `answerAgain` is the step's second source (FIX-2159).
+  // On an installation, a turn answers again while the app's `answerAgain`
+  // asks (FIX-2159). A step the worker files for itself is a task on its
+  // board, and its ending wakes the turn that answers with it (FIX-3302 D2).
   const answerAgain = options.answerAgain === true ? finishedTasksAnswerAgain() : options.answerAgain;
-  const run = board !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
+  const run = board !== undefined && answerAgain !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
+
+  // FIX-2174 D3.
+  /**
+   * The `compact` action's entry: folds every settled turn of the conversation
+   * into the default history summary, the caller's `instructions` handed to the
+   * summarizer, and returns the summary's view (`foldsBy.manual` counts it).
+   * Deferred on the reply line, so it runs once the turn in flight ends.
+   * Refused when the turn's worker turned the summary off, or the app brought
+   * its own, which this flow cannot compact.
+   */
+  const compactInput = z.object({ instructions: z.string().optional() }).strict();
+  const compactRefused = handler({
+    name: "agent-compact-refused",
+    inputSchema: z.unknown(),
+    execute: (_input, ctx) => {
+      if (summary === undefined) {
+        throw new Error("Refused: this flow's history summary is the app's own; compact it with that summary's `compact`.");
+      }
+      if (!summary.on(ctx)) {
+        throw new Error("Refused: this worker's history summary is off (`defaults: { historySummary: false }`), so there is nothing to compact.");
+      }
+    }
+  });
+  const compact = {
+    inputSchema: compactInput,
+    block:
+      summary === undefined
+        ? sequencer({ name: "agent-compact", inputSchema: compactInput }).step(compactRefused)
+        : sequencer({ name: "agent-compact", inputSchema: compactInput }).tap(compactRefused).step(summary.compact),
+    concurrency: AFTER_REPLY_CONCURRENCY
+  };
 
   // On an installation the copy declares every document a worker may be
   // granted, and each turn's model reaches only its worker's: the
@@ -1472,8 +1522,8 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     // Unset is no line even when the key is present, as the per-turn tools slot reads it.
     if (config.tools === undefined) {
       const problems = [
-        ...pickedToolCollisions(workerCapabilityCatalog, config.capabilities),
-        ...packageToolCollisions(workerCapabilityCatalog, config.capabilities, config[WORKER_PACKAGES_KEY] ?? [])
+        ...pickedToolCollisions(workerMixinCatalog, config.mixins),
+        ...packageToolCollisions(workerMixinCatalog, config.mixins, config[WORKER_PACKAGES_KEY] ?? [])
       ];
       return problems.length > 0 ? `This worker writes no \`tools:\` line, and it ${problems.join(" It also ")}` : undefined;
     }
@@ -1485,7 +1535,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     return problems.length > 0 ? problems.join(" ") : undefined;
   };
 
-  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized };
+  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized, compact };
 }
 
 /** What a flow on an installation declares to run the agent's turn. */
@@ -1505,7 +1555,9 @@ function defineAgentFlowAround(
   bound: AgentTurnBinding,
   mintProblems: ReturnType<typeof agentWorkerTurn>["mintProblems"],
   installation: WorkerInstallation | undefined,
-  board: SessionBoard | undefined
+  board: WorkerTaskBoardParts | undefined,
+  compact: ReturnType<typeof agentWorkerTurn>["compact"],
+  workerFlow: string
 ) {
   /**
    * A task as this worker takes it: one turn of `run`, the task as the
@@ -1529,8 +1581,8 @@ function defineAgentFlowAround(
   const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 
   const flow = defineFlow({
-    kind: AGENT_FLOW,
-    description: "The default worker flow: every worker without a flow of its own talks here, one session per conversation.",
+    kind: workerFlow,
+    description: "An agent worker flow: each worker on it talks here, one session per conversation.",
     // Required by contract C2. A plain singleton's workers mint and are then
     // refused at REGISTRATION, one by one — which is why the goal check for
     // this flow reaches the registry rather than stopping at the mint.
@@ -1555,6 +1607,8 @@ function defineAgentFlowAround(
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
+      // Fold the conversation into its history summary on request, once the turn in flight ends.
+      [COMPACT_ACTION]: compact,
       // The app's session fields, when it declares any. Deferred on the reply line: it runs once the turn in flight,
       // and any notice waiting ahead of it, has ended, so it never changes a running turn's.
       ...(installation === undefined || Object.keys(installation.sessionFields).length === 0
@@ -1575,7 +1629,7 @@ function defineAgentFlowAround(
         [WORKSTREAM_OPENED_ENTRY]: workstreamOpenedEntry(),
         // A filing's wake runs this session's board; a task it filed ended
         // wakes this worker's turn with the notice (FIX-1802).
-        ...(board?.entries(run) ?? {})
+        ...(board?.entries({ onMessageReceived: run, onTaskSettled: run, steerTurn: run }) ?? {})
       }
     },
     task: {
