@@ -24,7 +24,8 @@ Check each rule, fix what breaks it, and read the file again:
 Then call `checkPluginDraft`. It runs what Teammates runs when the operator presses Show the change:
 the `plugin.json`, the kit's build, and the code check. When it answers a problem, fix the file and
 line it names and call it again. Never end the task while it refuses: the operator would see the
-same refusal on the card. When it answers ok, its `reaches` is what the card will list.
+same refusal on the card. When it answers ok, its `reaches` is what the card will list: `network`,
+`machine` and `env` are what your summary must name, and `libraries` the host libraries it uses.
 
 Then end the task with this summary as your answer, in plain words. Plugin Manager offers the
 card with it:

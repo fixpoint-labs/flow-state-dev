@@ -457,7 +457,11 @@ describe("a builder turn", () => {
     expect(checks[0]).toContain('"ok":false');
     expect(checks[0]).toContain("does not build");
     expect(checks[1]).toContain('"ok":true');
-    expect(checks[1]).toContain("kit/index.ts:2 calls fetch on time.example");
+    const ok = (JSON.parse(checks[1]!) as Array<{ output: { value: { reaches: Record<string, { list: string[]; more: number }> } } }>)[0]!.output.value.reaches;
+    expect(ok.network.list).toContain("kit/index.ts:2 calls fetch on time.example");
+    // Every group the card shows, each on its own, so many network lines never hide another group.
+    expect(Object.keys(ok).sort()).toEqual(["env", "libraries", "machine", "network"]);
+    expect(ok.libraries.list).toEqual(["kit/index.ts:1 uses @flow-state-dev/core"]);
     // Nothing staged and no bundle written into the draft: the check builds in a scratch folder.
     expect(existsSync(join(s.repo, ".flow-state", "data", ".plugin-stage"))).toBe(false);
     expect(existsSync(join(s.drafts, "time-teller", "kit", "bundle.mjs"))).toBe(false);

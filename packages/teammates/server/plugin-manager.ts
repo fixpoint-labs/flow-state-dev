@@ -80,6 +80,9 @@ const draftSchema = z.string().min(1).max(64).describe("The draft's name, which 
 const pathSchema = z.string().min(1).max(500).describe("The file's path in the plugin, with / between names, such as kit/index.ts.");
 const pluginSchema = z.string().min(1).max(64).describe("An installed plugin's name.");
 
+/** One group of what a draft's code reaches, as the card lists it: `file:line what`, and how many more past the cap. */
+const reachGroup = z.object({ list: z.array(z.string()), more: z.number() });
+
 const capped = <T>(list: readonly T[]) => ({ list: list.slice(0, MAX_LISTED), more: Math.max(0, list.length - MAX_LISTED) });
 
 /** The drafts tools over `options.folder`, as the mixin `plugins`, for the workers in `options.holders`. */
@@ -140,14 +143,15 @@ export function pluginsMixin(options: PluginsOptions) {
   );
   const checkDraftTool = tool(
     "checkPluginDraft",
-    "Run the checks Teammates runs when the operator presses Show the change: the plugin.json, the kit's build and the code check. It stages, shows and runs nothing. Answers ok with what the code reaches, or the problem to fix, naming the file and line where it can.",
+    "Run the checks Teammates runs when the operator presses Show the change: the plugin.json, the kit's build and the code check. It stages, shows and runs nothing. Answers ok with what the code reaches, in the card's four groups (network, machine, env, libraries), or the problem to fix, naming the file and line where it can.",
     z.object({ draft: draftSchema }),
-    z.union([z.object({ ok: z.literal(true), reaches: z.array(z.string()) }), z.object({ ok: z.literal(false), problem: z.string() })]),
+    z.union([z.object({ ok: z.literal(true), reaches: z.object({ network: reachGroup, machine: reachGroup, env: reachGroup, libraries: reachGroup }) }), z.object({ ok: z.literal(false), problem: z.string() })]),
     async ({ draft }, folder) => {
       try {
         const reach = await checkDraft(folder.workingRoot, draft);
-        const found = [...reach.network, ...reach.machine, ...reach.env].map((finding) => `${finding.file}:${finding.line} ${finding.what}`);
-        return { ok: true as const, reaches: found.slice(0, MAX_LISTED) };
+        // Each of the card's four groups, capped on its own, so a long one never hides another.
+        const group = (findings: readonly { file: string; line: number; what: string }[]) => capped(findings.map((finding) => `${finding.file}:${finding.line} ${finding.what}`));
+        return { ok: true as const, reaches: { network: group(reach.network), machine: group(reach.machine), env: group(reach.env), libraries: group(reach.libraries) } };
       } catch (error) {
         return { ok: false as const, problem: errorText(error) };
       }
