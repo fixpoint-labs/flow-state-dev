@@ -251,7 +251,7 @@ function workerFlowOn(kind: "desk" | "doer", installation: WorkerInstallation, t
       onTaskSettled: turn as never,
       onTaskReceived: workerTaskEntry({ name: `summary-${kind}-task`, turn: turn as never }),
     });
-  return kind === "desk" ? flowOf(taskBoard.planned(deskTurn)) : flowOf(doerTurn);
+  return kind === "desk" ? flowOf(deskTurn) : flowOf(doerTurn);
 }
 
 async function buildHost(stores: StoreAdapter): Promise<{ state: FlowState; flows: Record<string, unknown>; open: () => Promise<void> }> {
