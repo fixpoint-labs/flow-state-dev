@@ -205,15 +205,19 @@ async function workerSessionAddress(ctx: BlockContext, flow: string, criteria: W
  * the pair's message board otherwise. A pick is criteria, never an address:
  * the session is derived here for the sending user and the recipient on its
  * flow, and a pick on a board goes there only if the sender is on it.
+ *
+ * @param waited Its sender waits on the answer: always the pair's board, with
+ *   no pick, since the answering turn there is what answers it.
  */
 async function landingByName(
   ctx: BlockContext,
   installation: WorkerInstallation,
   sender: string,
   recipient: RosterWorker,
-  userVisible: boolean
+  userVisible: boolean,
+  waited: boolean
 ): Promise<{ readonly destination: MessageAddress; readonly messageBoardId?: string } | { readonly error: string }> {
-  const picked = await messageSessionOf(installation.workerFlows()[recipient.flow]?.flow)?.(ctx, { from: sender, userVisible });
+  const picked = waited ? undefined : await messageSessionOf(installation.workerFlows()[recipient.flow]?.flow)?.(ctx, { from: sender, userVisible });
   if (picked !== undefined) {
     const criteria: WorkerSessionCriteria = { ...picked, worker: recipient.id };
     const board = criteria.messageBoardId;
@@ -223,7 +227,7 @@ async function landingByName(
     }
     return { destination: await workerSessionAddress(ctx, recipient.flow, criteria), ...(board === undefined ? {} : { messageBoardId: board }) };
   }
-  if (userVisible) return { destination: await conversationAddress(ctx, installation, recipient.id, recipient.flow, ctx.session.state) };
+  if (userVisible && !waited) return { destination: await conversationAddress(ctx, installation, recipient.id, recipient.flow, ctx.session.state) };
   const pair = await openPairBoard(ctx, sender, recipient.id);
   if ("error" in pair) return pair;
   return { destination: await boardSessionAddress(ctx, recipient.id, recipient.flow, pair.id), messageBoardId: pair.id };
@@ -347,7 +351,8 @@ interface HopAt {
  * @param options.waitUntil The sender waits for the answer until then (epoch
  *   ms, `./wait-for-reply`): the row's `deadlineAt`, and the dispatch says the
  *   sender waits on it. A waited message to a worker by name goes on the pair's
- *   board even to the worker that filed this session's work. Set by server code,
+ *   board even to the worker that filed this session's work, and whatever
+ *   session the recipient's flow would pick. Set by server code,
  *   never by a model.
  */
 export async function sendMessage(
@@ -416,7 +421,7 @@ export async function sendMessage(
       const filing = options.waitUntil === undefined ? filingSessionFor(state, to) : undefined;
       if (filing !== undefined) destination = filing;
       else {
-        const landing = await landingByName(ctx, installation, sender, named, input.userVisible === true);
+        const landing = await landingByName(ctx, installation, sender, named, input.userVisible === true, options.waitUntil !== undefined);
         if ("error" in landing) return refuse(landing.error);
         destination = landing.destination;
         messageBoardId = landing.messageBoardId;
