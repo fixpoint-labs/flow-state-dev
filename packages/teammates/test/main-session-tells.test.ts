@@ -1,6 +1,6 @@
 /**
- * Telling a teammate something the user should be part of: the team's
- * instructions say to tell `{ session: "main:<id>" }`, and Teammates' session
+ * Telling a teammate something the user should be part of: every
+ * teammate's prompt says to tell `{ session: "main:<id>" }`, and Teammates' session
  * resolver reads that as the teammate's main session, its one conversation
  * with the user (the one the page opens), where the user reads it. A tell to a
  * bare id still goes on the pair's message board, out of the user's list.
@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@flow-state-dev/client";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
@@ -45,6 +46,7 @@ const isLead = (messages: Message[]) => messages.some((m) => m.role === "system"
  */
 async function openHost(tellArgs: (prompt: string) => Record<string, unknown>) {
   const leadPrompts: string[] = [];
+  const prompts: string[] = [];
   const data = mkdtempSync(join(tmpdir(), "teammates-main-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const repo = join(data, "repo");
@@ -54,8 +56,9 @@ async function openHost(tellArgs: (prompt: string) => Record<string, unknown>) {
   let told = false;
   const answer = (block: string | undefined, o: { messages?: Message[] }) => {
     const messages = o.messages ?? [];
-    if (block !== "agent-answer" || !isLead(messages)) return { text: "ok", finishReason: "stop" as const };
     const prompt = JSON.stringify(messages).replaceAll("\\n", "\n").replaceAll('\\"', '"');
+    if (block === "agent-answer") prompts.push(prompt);
+    if (block !== "agent-answer" || !isLead(messages)) return { text: "ok", finishReason: "stop" as const };
     leadPrompts.push(prompt);
     if (told || messages.some((m) => m.role === "tool")) return { text: "ok", finishReason: "stop" as const };
     told = true;
@@ -104,24 +107,47 @@ async function openHost(tellArgs: (prompt: string) => Record<string, unknown>) {
     const items = (await runtime.stores.request.list({ sessionId: id, withItems: true })).flatMap((request) => request.items ?? []);
     return items.filter((item) => item.type === "data" && item.dataType === "workforce:received").map((item) => item.data?.text ?? item.value?.text);
   };
-  /** Say `message` to Lead and wait until the tell it makes has a row. */
-  const sayToLead = async (message: string) => {
-    const session = await workforce.ensureWorkerSession({ worker: LEAD });
+  /** Say `message` to `worker` in its conversation with the user, as the page does. */
+  const say = async (worker: string, message: string) => {
+    const session = await workforce.ensureWorkerSession({ worker });
     await loopback(`/api/flows/${session.flowKind}/actions/respond`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ userId: "alice", sessionId: session.id, input: { message } })
     });
+  };
+  /** Say `message` to Lead and wait until the tell it makes has a row. */
+  const sayToLead = async (message: string) => {
+    await say(LEAD, message);
     await until(async () => (await messages()).some((m) => m.status === "delivered") || leadPrompts.length > 1);
   };
-  return { workforce, sayToLead, messages, boards, receivedIn, leadPrompts };
+  /** Hire `id` through the roster flow's `hire` action, as the page's form does, and wait for it to land. */
+  const hire = async (id: string) => {
+    await loopback(`/api/flows/workforce-roster/actions/hire`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: oneOffSessionId(), userId: "alice", input: { id, description: "Hired from the page." } })
+    });
+    await until(async () => (await workforce.roster()).some((entry) => entry.id === id));
+  };
+  return { workforce, say, sayToLead, hire, messages, boards, receivedIn, leadPrompts, prompts };
 }
 
 describe("a tell the user should be part of, in Teammates", () => {
-  it("says in the team's instructions, which Lead's turn reads, to send it to the teammate's main session by name", async () => {
+  it("says in Lead's prompt to send it to the teammate's main session by name", async () => {
     const host = await openHost(() => ({ to: RESEARCHER, text: "FYI." }));
     await host.sayToLead("Hi.");
     expect(host.leadPrompts[0]).toContain('{ session: "main:<id>" }');
+  });
+
+  it("says it to a teammate the user hired too, whose prompt the team's instructions don't reach", async () => {
+    const host = await openHost(() => ({ to: RESEARCHER, text: "FYI." }));
+    await host.hire("analyst");
+    const before = host.prompts.length;
+    await host.say("analyst", "Hi.");
+    await until(() => host.prompts.length > before);
+    expect(host.prompts.at(-1)).toContain("analyst");
+    expect(host.prompts.at(-1)).toContain('{ session: "main:<id>" }');
   });
 
   it("lands a tell to `main:<id>` in the conversation the page shows for that teammate, on no board", async () => {
