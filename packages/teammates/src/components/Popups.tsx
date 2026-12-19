@@ -33,9 +33,9 @@ import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "@flow-s
 import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
-import { TEAMMATES_KIT } from "./SidebarSections";
+import { TEAMMATES_KIT } from "../lib/plugin-fills";
 import { RunningChanges } from "./RunningChanges";
-import { useTaskAnchored } from "./task-anchors";
+import { useSheetAnchored, useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
 import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, ReviewSkeleton, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
@@ -48,14 +48,15 @@ import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * What a popup shows: a task one conversation filed, one message a worker sent, or a sheet a
- * sidebar tab's item opens (a fill of the `teammates` kit's `sheets` slot, by its key).
+ * sidebar item or a plugin's panel tab opens (a fill of the `teammates` kit's `sheets` slot, by
+ * its key), for one of its items when a panel tab's `SheetItem` opened it.
  * A task popup docks beside the panel while the panel shows a card or row for its task
  * (`task-anchors`), and floats centred over the conversation otherwise, whatever opened it.
  */
 export type Popup =
   | { kind: "task"; sessionId: string; taskId: string }
   | { kind: "message"; from: string; to: string; messageId: string; text: string }
-  | { kind: "sheet"; sheet: string };
+  | { kind: "sheet"; sheet: string; item?: string };
 
 /** A failed or cancelled task's reason, its first line only; the popup has the whole. */
 export function reasonLine(task: Pick<CodingBoardTask, "error">): string | undefined {
@@ -167,8 +168,8 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp
   /** Open another popup in this one's place: an earlier task of the same run, from its line. */
   onOpen?: (next: Popup) => void;
 }) {
-  // Keyed by sheet: another sheet never inherits this one's error boundary.
-  if (popup.kind === "sheet") return <SheetPopup key={popup.sheet} sheet={popup.sheet} onClose={onClose} />;
+  // Keyed by sheet and item: another never inherits this one's error boundary or state.
+  if (popup.kind === "sheet") return <SheetPopup key={JSON.stringify([popup.sheet, popup.item])} sheet={popup.sheet} item={popup.item} onClose={onClose} />;
   return popup.kind === "task" ? (
     // Keyed by conversation: a switch never judges the task against the last conversation's rows.
     <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses} followUp={followUp} onClose={onClose} onMissing={onMissing} onOpen={onOpen} />
@@ -177,15 +178,21 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp
   );
 }
 
-/** A sheet a sidebar item opens, drawn as a task's sheet is: over the conversation, which blurs behind it. */
-function SheetPopup({ sheet, onClose }: { sheet: string; onClose: () => void }) {
+/**
+ * A plugin's sheet, drawn as a task's sheet is: over the conversation, which blurs behind it, and
+ * docked beside the panel while the panel shows the `SheetItem` that opened it for `item`. The
+ * fill is drawn with `{ item }` (`TeammatesSheetProps`).
+ */
+function SheetPopup({ sheet, item, onClose }: { sheet: string; item: string | undefined; onClose: () => void }) {
   const { settled, fills } = useUiSlot(TEAMMATES_KIT, "sheets");
+  const anchored = useSheetAnchored(sheet, item);
+  const props = useMemo(() => (item === undefined ? {} : { item }), [item]);
   const fill = fills.find((f) => f.key === sheet);
   const title = fill?.title ?? sheet;
   return (
-    <SessionOverlay variant="sheet" label={title} title={title} onClose={onClose}>
+    <SessionOverlay variant="sheet" docked={anchored} label={title} title={title} onClose={onClose}>
       {fill !== undefined ? (
-        <UiFill fill={fill} where={`${TEAMMATES_KIT}.sheets`} />
+        <UiFill fill={fill} where={`${TEAMMATES_KIT}.sheets`} props={props} />
       ) : settled ? (
         <p className="text-sm text-muted-foreground">No sheet "{sheet}" is installed.</p>
       ) : null}

@@ -4,7 +4,9 @@
  * `conversation-lines` and `workforce-lines` components draw it, configured by
  * the screen's line context. The lab keeps only what is its own: your lines
  * and the worker's answers as bubbles (a task's brief folded over them), and
- * a filed task as its live card, from the board's task once that is read.
+ * a filed task as its live card, from the board's task once that is read,
+ * and Plugin Manager's draft card, where its turn offers it and under the
+ * card of the task the conversation filed for it.
  *
  * A teammate shows by its name and avatar; the worker coding tasks run on
  * shows as a coding task, under a gear ({@link linesNames}). Outside a
@@ -15,7 +17,7 @@ import { createContext, memo, useContext, useMemo, useState, type MouseEvent, ty
 import type { DataItem, FileContent, MessageItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { ItemsRenderer, useFlowContext, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
+import { ItemsRenderer, useFlowContext, useSessionFeed, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
 import {
   FILED_TASK_DATA_TYPE,
   RECEIVED_MESSAGE_DATA_TYPE,
@@ -29,6 +31,7 @@ import {
 // The provider and not the app's index: the read model draws its lines with this registry.
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
+import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
@@ -38,6 +41,8 @@ import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, 
 import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { FoldTrigger, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
+import { PluginChangeCard } from "./PluginChangeCard";
+import { PluginDraftCard } from "./PluginDraftCard";
 import { TaskCard } from "./TaskCard";
 import { CompactReport } from "./TaskReview";
 import {
@@ -416,11 +421,21 @@ function placeholderOf(item: DataItem, value: Partial<FiledTaskValue>): CodingBo
   return task;
 }
 
+/** Only the session's `data` items are read for a task's draft cards. */
+const DATA_ITEMS = ["data"];
+
 /**
  * A task the worker filed, as the lab's live card: from the filing until the
  * board's task arrives, then from that task, in the same place. The board's
  * tasks are the conversation's (the session its `FlowProvider` names), and
  * whether the task is a coding task is the roster's.
+ *
+ * A task for Plugin Manager runs in a session of its own, and the plugin
+ * card its turn offers (a draft, or a turn-off or remove) lands there. The
+ * conversation that filed it, the one the user is in, draws that card under
+ * the task's: read from the task's run
+ * session, its own items only (by the task, or by its run's request). No
+ * other worker's run is read.
  */
 function TaskLine({ item }: { item: DataItem }) {
   const { nameOf = (id: string) => id, avatarOf, openTask } = useLineContext();
@@ -433,7 +448,36 @@ function TaskLine({ item }: { item: DataItem }) {
   const coderOf = (id: string) => roster.find((w) => w.id === id && takesTasks(w));
   const task = tasks.find((t) => t.id === value.taskId) ?? placeholderOf(item, value);
   const worker = workerOf(task);
-  return <TaskCard task={task} nameOf={nameOf} avatar={avatarOf?.(worker)} coding={coderOf(worker) !== undefined} onOpen={openTask ?? (() => undefined)} />;
+  const offers = !useContext(InPopup);
+  const run = worker === PLUGIN_MANAGER_WORKER ? (task.run ?? null) : null;
+  const feed = useSessionFeed(run?.sessionId ?? null, { client, itemTypes: DATA_ITEMS });
+  const cards = (feed?.items ?? []).filter(
+    (kept): kept is DataItem =>
+      kept.type === "data" && PLUGIN_CARDS.includes((kept as DataItem).dataType) && (kept.taskId === task.id || kept.requestId === run?.requestId),
+  );
+  const card = <TaskCard task={task} nameOf={nameOf} avatar={avatarOf?.(worker)} coding={coderOf(worker) !== undefined} onOpen={openTask ?? (() => undefined)} />;
+  if (cards.length === 0) return card;
+  return (
+    <div className="flex w-full flex-col gap-2">
+      {card}
+      {cards.map((kept) =>
+        kept.dataType === PLUGIN_CHANGE_DATA_TYPE ? <PluginChangeCard key={kept.id} item={kept} offers={offers} /> : <PluginDraftCard key={kept.id} item={kept} offers={offers} />,
+      )}
+    </div>
+  );
+}
+
+/** The cards Plugin Manager's turn offers, drawn under the task that asked it as where it offered them. */
+const PLUGIN_CARDS: readonly string[] = [PLUGIN_DRAFT_DATA_TYPE, PLUGIN_CHANGE_DATA_TYPE];
+
+/** Plugin Manager's draft card where its turn offered it: offering nothing in a popup. */
+function DraftLine({ item }: { item: DataItem }) {
+  return <PluginDraftCard item={item} offers={!useContext(InPopup)} />;
+}
+
+/** Plugin Manager's change card where its turn offered it: offering nothing in a popup. */
+function ChangeLine({ item }: { item: DataItem }) {
+  return <PluginChangeCard item={item} offers={!useContext(InPopup)} />;
 }
 
 /**
@@ -633,7 +677,14 @@ export const teammatesRenderers: RendererRegistry = {
   status: false,
   source: false,
   block_trace: false,
-  data: { ...workforceLineRenderers, [FILED_TASK_DATA_TYPE]: TaskLine, [RECEIVED_MESSAGE_DATA_TYPE]: ReportLine, [TASK_RESULT_DATA_TYPE]: ResultReportLine },
+  data: {
+    ...workforceLineRenderers,
+    [FILED_TASK_DATA_TYPE]: TaskLine,
+    [RECEIVED_MESSAGE_DATA_TYPE]: ReportLine,
+    [TASK_RESULT_DATA_TYPE]: ResultReportLine,
+    [PLUGIN_DRAFT_DATA_TYPE]: DraftLine,
+    [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
+  },
 };
 
 /**
