@@ -25,8 +25,8 @@ export type ReceivedMessageValue = {
   budget: number;
 };
 
-/** Who a sent message went to: a worker's id, a worker's main session, the session that works a task, or one of the user's conversations. */
-export type SentMessageTarget = string | { main: string } | { task: string } | { session: string };
+/** Who a sent message went to: a worker's id, the session that works a task, or one of the user's conversations. */
+export type SentMessageTarget = string | { task: string } | { session: string };
 
 // FIX-3299: no tool waits now; kept for FIX-3300's.
 /** How a waited send stands (`./wait-for-reply`): `waiting` until the answer or the deadline, then the call's result; `error` says why a `failed` one got no answer. */
