@@ -688,9 +688,8 @@ export async function createExecutionContext<
 
   // The request-host seam (FIX-999) is built further down, once the session
   // and org bindings have been RESOLVED — see "the request-host seam" below.
-  // It cannot be built here: `options.orgId` may be absent on a request
-  // against an org-bound session, so it would be read before the authoritative
-  // value exists.
+  // It cannot be built here: `options.orgId` has not been checked against the
+  // session's authoritative org yet, so it would read an unverified value.
   const transientStateChanges = !shouldPersistScopeChange(flow);
   // Per-mutation budget for in-memory state writes (target / sequencer /
   // any scope without a `persist` callback). Plumbed through to those
@@ -826,7 +825,9 @@ export async function createExecutionContext<
   const userKey = isValidOrgId(optionsOrgId)
     ? resolveUserStorageKey(userId, optionsOrgId, flow)
     : undefined;
-  const optionsOrgKey = resolveOrgStorageKey(optionsOrgId, flow);
+  const optionsOrgKey = isValidOrgId(optionsOrgId)
+    ? resolveOrgStorageKey(optionsOrgId, flow)
+    : undefined;
 
   // Window the cross-turn history load to the most recent N completed
   // requests (FIX-685). This bounds the store read and the default
@@ -1228,11 +1229,11 @@ export async function createExecutionContext<
   //
   //  - `sessionId` is the session the run named (required for every run), so
   //    the seam is present whenever the host wired it.
-  //  - `resolvedOrgId` is the session's authoritative org. A dispatch against an
-  //    org-bound session may omit `orgId` (only a *differing* value is
-  //    rejected, above), so capturing `options.orgId` left the host unbound and
-  //    the dispatch seam created children outside the parent's org, contrary to
-  //    its inheritance contract.
+  //  - `resolvedOrgId` is the session's authoritative org. A request against an
+  //    org-bound session must supply the same `orgId` (a differing or omitted
+  //    value is rejected, above), and a new session's org comes from
+  //    `options.orgId`; using the resolved value keeps the seam on the admitted
+  //    org.
   //
   // `userId` and `tenantId` need no such resolution: both are validated to be
   // equal to the loaded record's above (`UserBindingMismatchError`, and

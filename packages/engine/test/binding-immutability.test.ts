@@ -225,6 +225,34 @@ describe("createExecutionContext binding immutability", () => {
       ).rejects.toThrow(/org_a/);
     });
 
+    it("rejects a request that omits orgId for an org-bound session with OrgBindingMismatchError", async () => {
+      const flow = createTestFlow();
+      const stores = createInMemoryStores();
+
+      await createExecutionContext({
+        flow,
+        actionName: "run",
+        requestId: "req_init",
+        sessionId: "sess_org_missing",
+        userId: "alice",
+        orgId: "org_a",
+        stores
+      });
+
+      await expect(
+        createExecutionContext({
+          flow,
+          actionName: "run",
+          requestId: "req_missing_org",
+          sessionId: "sess_org_missing",
+          userId: "alice",
+          // Untyped callers can reach this path with no orgId at runtime.
+          orgId: undefined as unknown as string,
+          stores
+        })
+      ).rejects.toBeInstanceOf(OrgBindingMismatchError);
+    });
+
     it("still admits a later request that names the session's own organization", async () => {
       const flow = createTestFlow();
       const stores = createInMemoryStores();
