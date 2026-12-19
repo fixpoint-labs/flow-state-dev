@@ -40,13 +40,14 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
 ### BP-006: Keep planning/tracking labels out of code and tests
 
 - Status: Active
-- Date: 2026-02-16 (updated 2026-06-28: generalized to all tracking labels; 2026-11-07: a pointer's one home is a `//` comment)
+- Date: 2026-02-16 (updated 2026-06-28: generalized to all tracking labels; 2026-11-07: a pointer's one home is a `//` comment; 2026-12-08: no pointer in any comment but `TODO(FIX-NNN)`)
 - Scope: Code & test hygiene.
 - Rule:
   - Don't use planning/tracking labels (milestone names, spec IDs, Linear refs) as **identifiers in code or test logic** — no variable, type, function, or test title named after a milestone or ticket.
-  - A `FIX-NNN` reference is fine as a **provenance or TODO pointer in a `//` or `/* */` comment** (e.g. a cleanup marker). Never in JSDoc (`/**` becomes the adopter's editor hover), a string, template or JSX text (errors, logs, UI copy, conformance test titles), or a file an adopter copies whole (`packages/ui/registry/**`, `examples/**`), comments included. Write what the code does there, and put the pointer on a `//` line above the block.
-  - `pnpm lint` enforces this in every published package's `src` (`fsd/no-tracker-ids`, `scripts/eslint-rules/no-tracker-ids.mjs`) for `FIX`, `LAB`, `FLC`, `TL`, `BP` and `BR` ids. A sample key in public text uses a neutral one (`ENG-142`).
-- Why: Tracking labels as identifiers couple runtime artifacts to transient planning state and rot; as comment pointers they add useful provenance. An adopter reads hovers, errors and copied files, and cannot open our tracker.
+  - No tracker id in a comment either: JSDoc, `//` or `/* */`. Write what the code does; provenance lives in the commit and the spec. The one exception is an open follow-up, written `TODO(FIX-NNN)`: only the id inside `TODO(...)` is allowed, and a second id in that comment is not. A file an adopter copies whole (`packages/ui/registry/**`, `examples/**`) takes no exception.
+  - No tracker id in a string, template or JSX text (errors, logs, UI copy, conformance test titles).
+  - `pnpm lint` enforces this in every published package's `src` (`scripts/eslint-rules/no-tracker-ids.mjs`) for `FIX`, `LAB`, `FLC`, `TL`, `BP` and `BR` ids: `fsd/no-tracker-ids` for what an adopter reads, `fsd/no-tracker-id-comments` for `//` and `/* */` comments. The comment rule's sites that predate it are held in `eslint-suppressions.json`; a sweep removes sites and runs `pnpm lint --prune-suppressions`, and nothing adds a suppression. A sample key in public text uses a neutral one (`ENG-142`).
+- Why: Tracking labels as identifiers couple runtime artifacts to transient planning state and rot. A comment pointer rots too and tells the reader nothing the code should not say itself. An adopter reads hovers, errors and copied files, and cannot open our tracker.
 
 ### BP-008: Keep README onboarding-first and current
 
