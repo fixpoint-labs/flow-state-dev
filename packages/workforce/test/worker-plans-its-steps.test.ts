@@ -93,7 +93,6 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
       return `${worker} planned`;
     }
   });
-  const planned = board.planned(turn);
   const resolveWorker = handler({
     name: "stepper-resolve-worker",
     inputSchema: z.unknown(),
@@ -109,12 +108,12 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       // A reply holds the conversation: an ending's notice waits for it, as in the shipped flows.
-      respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (input: { message: string }) => input.message, concurrency: REPLY_CONCURRENCY },
+      respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (input: { message: string }) => input.message, concurrency: REPLY_CONCURRENCY },
       ...board.actions
     },
     views: board.views,
-    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned, endingWakes: () => controls.endingsWake !== false }) },
-    task: { actions: { onTaskReceived: workerTaskEntry({ name: "stepper-task", turn: planned }) } }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn, endingWakes: () => controls.endingsWake !== false }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "stepper-task", turn }) } }
   } as never);
 }
 
