@@ -28,6 +28,13 @@ import { pairBoardId } from "../src/messages/message-board";
 import { deriveWorkerSessionId } from "../src/workers/derive-session-id";
 import { createWorkerInstallation } from "../src/workers/installation";
 import { sendAndWaitForReply } from "../src/messages/wait-for-reply";
+import { defineFlow, handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { workerConfigSchema } from "../src";
+import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
+import { workerMessagesResources } from "../src/messages/message-log";
+import { messageReceivedEntry, messageReceivedSchema } from "../src/messages/message-received-entry";
+import type { WorkerInstallation } from "../src/workers/installation";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -94,6 +101,24 @@ function leadAnswers(reply = "The codename is Bluebird.") {
       { when: () => true, then: { text: "" } }
     ]
   });
+}
+
+/** A worker flow whose turn answers the codename, and whose picker keeps every tell in its conversation, noting each pick in `asked`. */
+function pickyFlow(installation: WorkerInstallation, asked: unknown[]) {
+  const answer = handler({ name: "picky-answer", inputSchema: messageReceivedSchema, outputSchema: z.string(), execute: async () => "The codename is Bluebird." });
+  const respond = handler({ name: "picky-respond", inputSchema: z.object({ message: z.string() }), outputSchema: z.unknown(), execute: async () => "ok" });
+  const messageSession = (_ctx: unknown, message: unknown) => {
+    asked.push(message);
+    return {};
+  };
+  return defineFlow({
+    kind: "picky",
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources, ...workerMessagesResources },
+    internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ turn: answer, installation, flowKind: "picky", messageSession }) } },
+    actions: { respond: { block: respond, userMessage: (i: { message: string }) => i.message } }
+  } as never);
 }
 
 let open: BoardHost | undefined;
@@ -216,6 +241,26 @@ describe("askSession", { timeout: 40_000 }, () => {
     const question = (await logEntries(h)).find((entry) => entry.id === output!.sent)!;
     expect(question.messageBoardId).toBe(pairBoardId("otto", "lead"));
     expect(question.toSession).not.toBe(filing);
+  });
+
+  // FIX-3318 D4: a recipient's flow may pick where a tell lands, but a question its sender waits on
+  // is answered by the turn on the board, so it never goes where the flow would pick.
+  it("goes on the pair's board even to a worker whose flow picks its conversation for a tell", async () => {
+    const asked: unknown[] = [];
+    const { model } = ottoModel({ "Ask picky": () => [{ to: "picky", prompt: "What is the codename?", deadline: 5_000 }] });
+    const { h, otto } = await boot(model, {
+      standard: [...boardWorkers(), { id: "picky", declared: { flow: "picky" }, body: "", skills: [] }],
+      flows: (installation) => ({ picky: { flow: pickyFlow(installation, asked), roles: [] } })
+    });
+    await h.post("alice", otto, "respond", { message: "Ask picky for the codename" }, "agent");
+    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
+    await h.settled();
+    const [output] = await toolOutputs(h, otto);
+    expect(output).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), answer: "The codename is Bluebird." });
+    const board = pairBoardId("otto", "picky");
+    const pickyOn = await h.client("alice").findWorkerSession({ worker: "picky", messageBoardId: board });
+    expect((await logEntries(h)).find((entry) => entry.id === output!.sent)).toMatchObject({ messageBoardId: board, toSession: pickyOn!.id });
+    expect(asked).toEqual([]);
   });
 
   // A call that throws gives the turn's wait back, so the next call in the turn isn't refused for a
