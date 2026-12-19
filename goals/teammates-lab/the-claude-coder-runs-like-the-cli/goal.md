@@ -25,7 +25,8 @@ straight on the coder's board through the public client; one real Claude Code ru
 **Anti-game:** Every assertion reads what the run did: its answer, what its shell printed, and the
 line and steps in the feed. Never `settingSources`, the `effort` option or the env Teammates built.
 The code word, skill name and keys are new every run. A missing line or shell output fails the leg
-that reads it.
+that reads it. The feed is read in its drawn order, and a line that is not one line ahead of the run's
+first answer and step counts as missing.
 
 **Model:** real — Claude Code's own default model, on an Anthropic key (`MY_ANTHROPIC_API_KEY`,
 handed to the run as `ANTHROPIC_API_KEY`).

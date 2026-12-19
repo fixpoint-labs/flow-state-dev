@@ -64,7 +64,7 @@ export interface TeammatesOptions {
   /** The evaluation model the trusted reviewers' edit check runs on. Default the gateway's `typesafe-ai/jev`. */
   judgeModel?: string;
   githubApiUrl?: string;
-  agentGitHub?: GitHubAccount; pass?: readonly string[];
+  agentGitHub?: GitHubAccount; /** Names of the server's keys every coding run gets (`teammates.pass` / `TEAMMATES_PASS`). */ pass?: readonly string[];
   /** Flows served beside the lab's own: an app folder's admin flow. */
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */

@@ -1070,14 +1070,11 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                 }
               }
 
-              // What the run loaded: asked of the run once, on init (`./loaded-report`).
+              // On init: what the run loaded, asked of the run once (`./loaded-report`),
+              // and the spend's model. Spend so far then follows each message's usage.
               if (message.type === "system" && message.subtype === "init") {
                 await loadedReport.init(message, running);
                 if (ctx.signal.aborted) return;
-              }
-
-              // Spend so far: the model from init, then each message's usage.
-              if (message.type === "system" && message.subtype === "init") {
                 if (typeof message.model === "string" && message.model !== "") spendModel = message.model;
                 reportSpend();
               } else if (message.type === "assistant" && message.message?.usage != null) {

@@ -123,6 +123,18 @@ describe("listClaudeCodeModels, scripted", () => {
     });
   });
 
+  // The default row's levels fill in only for a row that says nothing: a model whose own row says it takes no effort must not be offered one.
+  it("gives the default model no effort variants when its own row says it takes none", async () => {
+    const list = await listClaudeCodeModels({
+      env: {},
+      importSdk: scriptedSdk(async () => [
+        { value: "default", resolvedModel: "claude-old-1", supportsEffort: true, supportedEffortLevels: ["low", "high"] },
+        { value: "claude-old-1", displayName: "Old", supportsEffort: false },
+      ]).importSdk,
+    });
+    expect(list).toEqual({ status: "models", models: [{ id: "claude-old-1", label: "Old", isDefault: true }] });
+  });
+
   it("fails with a reason, never a throw: an error, an empty list, no answer in time, no SDK", async () => {
     const thrown = await listClaudeCodeModels({ env: {}, importSdk: scriptedSdk(async () => Promise.reject(new Error("boom"))).importSdk });
     expect(thrown).toEqual({ status: "failed", reason: "Claude Code could not be asked for its models: boom" });

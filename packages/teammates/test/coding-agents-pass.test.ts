@@ -50,11 +50,10 @@ describe("Teammates' coding agents", () => {
     for (const [coder, env] of Object.entries(envs(["GH_TOKEN"], account))) expect(env.GH_TOKEN, coder).toBe("the-agents");
   });
 
-  it("run Claude Code at high effort unless the model names another", async () => {
+  // A model's own effort winning over this default is claude-code's to pin.
+  it("run Claude Code at high effort by default", () => {
     const claude = codingAgents(undefined, []).harnesses().find((harness) => harness.id === "claude-code")!;
     claude.agent(feeds);
     expect(seen.claude.effort).toBe("high");
-    claude.agent({ ...(feeds as object), model: () => ({ id: "m", params: { effort: "max" } }) } as never);
-    expect(await seen.claude.effort({})).toBe("max");
   });
 });

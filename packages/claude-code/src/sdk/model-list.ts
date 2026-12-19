@@ -93,12 +93,14 @@ export async function listClaudeCodeModels(options: ListClaudeCodeModelsOptions)
  * (recommended)" names no model). A row with no id to pin is dropped: one the
  * SDK doesn't resolve whose value is an alias (the default row included), since
  * a stored alias would follow Claude Code to another model. Each model's
- * effort levels are its own row's, else the default row's.
+ * effort levels are its own row's, else the default row's, unless its own row
+ * says it takes no effort.
  */
 function toModels(rows: readonly SdkModelEntry[]): ClaudeCodeModelInfo[] {
   const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
   const byId = new Map<string, ClaudeCodeModelInfo>();
   let defaultId: string | undefined;
+  const takesNoEffort = new Set<string>();
   for (const row of rows) {
     const value = text(row.value);
     const resolved = text(row.resolvedModel);
@@ -109,6 +111,7 @@ function toModels(rows: readonly SdkModelEntry[]): ClaudeCodeModelInfo[] {
     const id = resolved ?? (value !== undefined && !isAlias(value) ? value : undefined);
     if (id === undefined || byId.has(id)) continue;
     const description = text(row.description);
+    if (row.supportsEffort === false) takesNoEffort.add(id);
     byId.set(id, { id, label: text(row.displayName) ?? id, ...(description === undefined ? {} : { description }), isDefault: false, ...effortVariants(row) });
   }
   if (defaultId !== undefined) {
@@ -117,7 +120,7 @@ function toModels(rows: readonly SdkModelEntry[]): ClaudeCodeModelInfo[] {
     byId.delete(defaultId);
     const description = text(row?.description);
     const first: ClaudeCodeModelInfo = named
-      ? { ...effortVariants(row ?? {}), ...named, isDefault: true }
+      ? { ...(takesNoEffort.has(defaultId) ? {} : effortVariants(row ?? {})), ...named, isDefault: true }
       : { id: defaultId, label: defaultId, ...(description === undefined ? {} : { description }), isDefault: true, ...effortVariants(row ?? {}) };
     return [first, ...byId.values()];
   }

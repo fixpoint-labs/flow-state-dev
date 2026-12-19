@@ -16,7 +16,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createClient } from "@flow-state-dev/client";
+import { compareItemOrder, createClient } from "@flow-state-dev/client";
 import { CLAUDE_CODE_LOADED, readClaudeCodeLoaded, type ClaudeCodeLoaded } from "@flow-state-dev/claude-code/browser";
 import { taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 // ui is private and not a dependency here: the feed's step naming, read from its file.
@@ -78,12 +78,17 @@ async function runTask(origin: string, prompt: string, skill: string): Promise<R
     const ended = items.some((item) => item.type === "message" && item.role === "assistant" && words(item).includes("ALL-DONE"));
     if (ended || row.status === "failed" || row.status === "done") break;
   }
+  // In the order the feed draws them, so a line that sank below the run's answer is caught.
+  items = [...items].sort((a, b) => compareItemOrder(a as Parameters<typeof compareItemOrder>[0], b as Parameters<typeof compareItemOrder>[0]));
   const loaded = items.filter((item) => item.type === "data" && (item as { dataType?: string }).dataType === CLAUDE_CODE_LOADED);
+  const firstWork = items.findIndex((item) => item.type === "tool_output" || (item.type === "message" && item.role === "assistant"));
+  // One line, ahead of the run's first answer or step: the feed's first line, updated in place.
+  const lineFirst = loaded.length === 1 && (firstWork === -1 || items.indexOf(loaded[0]!) < firstWork);
   const calls = items.filter((item): item is Call => item.type === "tool_output");
   const firstTool = items.findIndex((item) => item.type === "tool_output");
   const before = firstTool === -1 ? items : items.slice(0, firstTool);
   return {
-    line: readClaudeCodeLoaded((loaded.at(-1) as { value?: unknown } | undefined)?.value),
+    line: lineFirst ? readClaudeCodeLoaded((loaded[0] as { value?: unknown }).value) : undefined,
     firstAnswer: before.filter((item) => item.type === "message" && item.role === "assistant").map(words).join(" "),
     shell: calls.filter((call) => call.toolCall?.name === "Bash").map((call) => outputText(call.output)).join("\n"),
     // Each step as the feed names it (ui's `toolSubject`), for the steps that name the skill.
