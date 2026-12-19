@@ -36,7 +36,7 @@ import { workerMessagesResources } from "../messages/message-log";
 import { defineTellMixin } from "../messages/message-tool";
 import { MESSAGE_RECEIVED_ENTRY } from "../messages/keys";
 import { messageDeliveryStateShape, payMessageDebts } from "../messages/delivery";
-import { messageReceivedEntry, promptedMessageTurn } from "../messages/message-received-entry";
+import { messageReceivedEntry, promptedMessageTurn, type MessageSessionPicker } from "../messages/message-received-entry";
 import { recheckRecipient } from "../messages/send-message";
 import { fileScheduledTaskEntry } from "../schedules/file-scheduled-task";
 import { FILE_SCHEDULED_TASK_ENTRY } from "../schedules/keys";
@@ -145,6 +145,8 @@ function inferredConfirmPrompt(goal: string, url: string): string {
 export interface WorkerTaskBoardTurns {
   /** A worker's message arrived: the turn it wakes. Absent, the flow hears no message. */
   readonly onMessageReceived?: BlockDefinition<any, any>;
+  /** Which of the worker's sessions a tell by name lands in ({@link MessageSessionPicker}). Absent, the default. */
+  readonly messageSession?: MessageSessionPicker;
   /**
    * A task this flow filed ended: the turn it wakes, with the ending read as a
    * `getTask` call. Absent, an ending lands as a line, and wakes no turn. The
@@ -343,6 +345,7 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
                 turn: promptedMessageTurn(turns.onMessageReceived),
                 installation: options.installation,
                 flowKind: options.flowKind,
+                ...(turns.messageSession === undefined ? {} : { messageSession: turns.messageSession }),
                 // `off`: an inferred forward lands as a line, and no model runs on it.
                 landsOnly: (ctx, message) => message.forward?.as === "inferred" && (options.inferredWork?.(ctx) ?? "observe") === "off"
               })
