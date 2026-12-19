@@ -25,6 +25,24 @@ async function refusalOf(code: string): Promise<string[]> {
 }
 
 describe("checkPluginReach", () => {
+  // esbuild maps a line's indentation to where the line before it ended: the operator is pointed at
+  // the line that holds the call, not the one above it.
+  it("puts a call inside an object literal on its own line, not the line before it", async () => {
+    const reach = await reachOf(
+      [
+        `const weather = {`,
+        `  description: "The weather now.",`,
+        `  execute: async () => (await fetch("https://api.weather.example/v1/now")).text(),`,
+        `};`,
+        `export default weather;`,
+      ].join("\n"),
+    );
+    expect(reach.network).toEqual([
+      { what: "calls fetch on api.weather.example", file: "kit/index.ts", line: 3 },
+      { what: "names api.weather.example", file: "kit/index.ts", line: 3 },
+    ]);
+  });
+
   it("lists programs, files and environment variables with the line the TypeScript source has them on", async () => {
     const reach = await reachOf(
       [

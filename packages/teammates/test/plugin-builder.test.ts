@@ -351,6 +351,18 @@ describe("its files and its setting", () => {
     for (const slot of slots) expect(skill, slot).toContain(`\`${slot}\``);
   });
 
+  // A model copies the shape it is shown: a WORKER.md whose `tools:` isn't a list fails the start after Apply.
+  it("shows plugin-manifest's WORKER.md with its tools as a list, as the start reads a worker", () => {
+    const skill = readFileSync(join(WORKER_DIR, "skills", "plugin-manifest", "SKILL.md"), "utf8");
+    const example = /```markdown\n([\s\S]*?)```/.exec(skill)?.[1];
+    expect(example, "plugin-manifest shows a WORKER.md").toBeDefined();
+    // A list in either YAML form: `tools: [a, b]`, or `tools:` then `- a` lines.
+    const tools = /^tools:(.*)$/m.exec(example!);
+    expect(tools, "the example declares tools").not.toBeNull();
+    const listed = /^\s*\[.*\]\s*$/.test(tools![1]!) || (tools![1]!.trim() === "" && /^tools:\n\s+- /m.test(example!));
+    expect(listed, `tools:${tools![1]}`).toBe(true);
+  });
+
   it("is where the team's lead routes a change to Teammates", () => {
     const leadId = "teammates.chief-of-staff";
     const lead = readFileSync(fileURLToPath(new URL(`../workforce/teams/teammates/workers/${leadId.split(".")[1]}/WORKER.md`, import.meta.url)), "utf8");
