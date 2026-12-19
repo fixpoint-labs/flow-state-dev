@@ -5,6 +5,8 @@
  * read a flow's mark here without importing the entry, whose own imports
  * reach the board.
  */
+import type { BlockContext } from "@flow-state-dev/core/types";
+import type { WorkerSessionCriteria } from "../workers/derive-session-id";
 import { MESSAGE_RECEIVED_ENTRY } from "./keys";
 
 /**
@@ -13,6 +15,22 @@ import { MESSAGE_RECEIVED_ENTRY } from "./keys";
  * (`task_sessions_only`). Absent: wherever a message lands.
  */
 export type MessageHearing = "task-sessions";
+
+// FIX-3318.
+/**
+ * Which of the recipient's sessions a tell by name lands in, picked by the
+ * recipient's flow: the session's criteria beside the worker (`{}` is its
+ * conversation with the user, `{ messageBoardId }` its session on a board), or
+ * `undefined` for the default (the conversation when `userVisible`, the pair's
+ * board otherwise). Run in the sending turn. The server derives the session
+ * from the pick, for the sending user and the recipient, so a pick reaches no
+ * other user's or worker's session; one on a board the sender isn't on is
+ * refused.
+ */
+export type MessageSessionPicker = (
+  ctx: BlockContext,
+  message: { readonly from: string; readonly userVisible: boolean }
+) => Omit<WorkerSessionCriteria, "worker"> | undefined | Promise<Omit<WorkerSessionCriteria, "worker"> | undefined>;
 
 /**
  * The mark `messageReceivedEntry` puts on what it builds.
@@ -26,6 +44,8 @@ export interface ReceivedMark {
   readonly hears?: MessageHearing;
   /** Whether the entry runs a turn on a message, so a message asking it for a reply gets one. Absent on a mark built before it said (read as unknown). */
   readonly runsTurn?: boolean;
+  /** Which of its sessions a tell by name lands in; absent, the default. */
+  readonly messageSession?: MessageSessionPicker;
 }
 
 /** The mark on `flow`'s `onMessageReceived`, or `undefined` for a flow with no entry `messageReceivedEntry` built. */
@@ -45,6 +65,11 @@ export function messageHearingOf(flow: unknown): MessageHearing | "anywhere" | u
   const mark = receivedMarkOf(flow);
   if (mark === undefined) return undefined;
   return mark.hears ?? "anywhere";
+}
+
+/** The session picker `flow`'s `onMessageReceived` declares, or `undefined` for the default landing. */
+export function messageSessionOf(flow: unknown): MessageSessionPicker | undefined {
+  return receivedMarkOf(flow)?.messageSession;
 }
 
 /**

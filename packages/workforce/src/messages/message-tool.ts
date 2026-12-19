@@ -4,10 +4,12 @@
  * with, as one mixin a worker turn composes. News, not work and not a
  * question: no task, no delegate, no result and no reply owed.
  *
- * Its input is strict (`to`, `text`, `inReplyTo`), so a tell can't name a
+ * Its input is strict (`to`, `text`, `inReplyTo`, `userVisible`), so a tell can't name a
  * hop count, and a session only as a target the server checks. A key naming
  * its sender (`from`, `sender`, `fromSession`) is refused by name.
- * A tell to a worker by id goes on the pair's message board.
+ * A tell to a worker by id goes where the recipient's flow picks: by default
+ * its conversation with the user when `userVisible`, the pair's message board
+ * otherwise.
  * The reply request and the wait a message once took are refused by name,
  * pointing at a task for work. A teammate that wants to answer tells back,
  * which wakes this worker. Its description lists who the worker can tell,
@@ -61,7 +63,15 @@ const tellFields = {
     .string()
     .min(1)
     .optional()
-    .describe("When this answers a message you were told, that message's id (it starts msg_). Leave it out to start a new one.")
+    .describe("When this answers a message you were told, that message's id (it starts msg_). Leave it out to start a new one."),
+  userVisible: z
+    .boolean()
+    .optional()
+    .describe(
+      "true when the user should see this: work the worker must take up with the user (\"plan this with the user\"), or " +
+        "anything it needs the user for. It lands in that worker's conversation with the user instead of your board. Only for " +
+        "a worker by id; leave it out for news between workers."
+    )
 };
 
 /**
@@ -102,7 +112,8 @@ const tellOutputSchema = z.union([z.object({ sent: z.string() }), z.object({ ok:
 
 const BASE_DESCRIPTION =
   "Tell another worker on your team something it should know: news, an FYI, a heads-up, a change of plan. It goes on " +
-  "the message board you share with that worker, where both of you read what each said, and wakes it. A tell wants no reply, and nothing waits on it: if the worker has something " +
+  "the message board you share with that worker, where both of you read what each said, and wakes it. When the user " +
+  "should see it (work to plan or do with the user), set userVisible: it lands in that worker's conversation with the user. A tell wants no reply, and nothing waits on it: if the worker has something " +
   "to say back, it tells you, which wakes you. A tell never carries work. Anything a teammate can do (find a fact, look " +
   "something up, draft or tighten copy) is a task for them: file it with createTask, and its result comes back to you " +
   "when the task ends. Ask the user only what no teammate or tool can answer. To answer a message you were told, pass its " +
@@ -152,7 +163,7 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
     // The conversation ledger finds a `{ task }` target's row by id (FIX-2160).
     resources: { ...installation.resources, ...workerMessagesResources, ...conversationLedgerResources },
     execute: async (input, ctx) => {
-      const { to, text, inReplyTo } = input;
+      const { to, text, inReplyTo, userVisible } = input;
       const message = { to, text, ...(inReplyTo === undefined ? {} : { inReplyTo }) };
       // The send's line, refused ones included (FIX-2848 D1).
       const refuse = (error: string, paused?: ChainPause) => {
@@ -165,7 +176,7 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
       if (retired !== undefined) return refuse(retired);
       const refused = refuses?.(ctx);
       if (refused !== undefined) return refuse(refused);
-      const sent = await sendMessage(ctx, installation, flowKind, message, TELL_TOOL);
+      const sent = await sendMessage(ctx, installation, flowKind, { ...message, ...(userVisible === undefined ? {} : { userVisible }) }, TELL_TOOL);
       if (!sent.ok) return refuse(sent.error, sent.paused);
       writeSentLine(ctx, { ...message, messageId: sent.id });
       return { sent: sent.id };
