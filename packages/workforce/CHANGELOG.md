@@ -1,5 +1,214 @@
 # @flow-state-dev/workforce
 
+## 2.1.0
+
+### Minor Changes
+
+- 858493a: A hook is placed as a block (FIX-3196). Place a point with the verbs any block uses, `.tap(h.block)`, `.sideChain(h.block)` or `.step(h.block)`, or with `h.handler({ execute(input, ctx, { fills, hook }) })` for a placement that decides; `hook(fill, value)` runs one of the placement's fills as a traced child of the hook block. Fills still come from the placing block's `hooks` config, then its `uses` mixins, then kits, in that order; `.at(name)` now names the hook block (`h.block.as({ name })`, or `name` on `.handler()`).
+
+  - **`outputSchema` on `defineHook`.** A hook whose fills answer: every fill's output is checked against it, and `h.block` returns its one fill's answer, or `outputSchema.parse({})` when nothing fills it. Two fills on that default block, or none with a schema that can't parse `{}`, are refused as the flow is built.
+  - **A failed fill** writes one `warn` to the request's logger and its own trace node shows failed. With several fills the rest still run and the hook block succeeds; with one, the hook block fails, and `.rescue()` on the step recovers it.
+  - **Removed, each refused by name:** a sequencer's `.hook()` and its `alongside` and `rescue` options, a handler's `declares`, `ctx.hook()`, and the `HookDeclarationOptions`, `HookRescue` and `HookDeclarationInput` types. Move `.hook(h)` to `.tap(h.block)`, `.hook(h, { alongside: true })` to `.sideChain(h.block)`, and a handler that called `ctx.hook(h, value)` to `h.handler()`.
+  - **New types** on `@flow-state-dev/core` (and `/hooks`): `HookDefinition` (now with `outputSchema`, `block` and `handler`), `HookInput`, `HookPoint` (a hook's identity and schemas, as a kit's `HookSlotFill` carries it), `HookBlock`, `HookPlacement` (the `{ fills, hook }` an `execute` gets), `HookAnswer`, `HookHandlerConfig` and `HookHandlerBuilder`.
+  - Workforce's `answerStarted` fills follow the default rule: with several fills, one that throws is logged and no longer fails the turn. A request suspended before this change runs its hook fills again on resume.
+
+  Docs: packages/core/README.md gains the hook types above. The hooks page (FIX-3133's, written at release) describes placing a hook as a block, `h.handler()`, `outputSchema` and the failure rule; the Mixins reference's `hooks` preset field says "places" for "declares".
+
+- 9576300: A kit fills hooks: a `hooks` slot puts blocks on named points in every flow the kit installs (FIX-3135).
+
+  - **`slot.hooks({ point: hook, ... })`** declares a kit slot of hook fills. The kit's factory gives one slot key per point (`workforce.slots.hooks.taskSettled`), and `.at("<block>")` before the point narrows a fill to the one declaring block with that name (`workforce.slots.hooks.at("task-settled").taskSettled`). An app fills it with `fill: { [workforce.slots.hooks.taskSettled]: [notify] }`; another kit through `contributes`. Each point's fills run in install order, the app's last, after the declaring block's own fills. A fill of a point the slot doesn't take, or of the slot whole, is refused at construction, naming it. `.at(name)` that matches no declaring block in a flow, or more than one (block names can repeat), is refused as the flow is built, naming the blocks; `.at()` on `requestStarted` or `requestFinished` is refused, since the request raises them, not a block. `HooksSlot`, `HookSlotFill` and `HookSlotKeys` are exported.
+  - **`orchestration.taskSettled`**: a filer is hearing a task's ending, and its notice is being settled. An app fills it through a kit's hooks slot by its key (`workforce.slots.hooks.taskSettled`); the hook object is framework-internal. `taskSettledEntry` raises it after the notice is taken and before the flow's block, with `{ notice, task, board }`, in a step named `task-settled`. Its fills wait, and one that throws fails the step, so the notice stays owed and is sent again. An ending no conversation hears raises nothing: it reaches the board's `onUndeliverable`.
+  - **The workforce kit's `hooks` slot** takes `requestStarted`, `requestFinished` and `taskSettled`, on every worker flow, built-in or the app's own (any flow that spreads `installation.session()`). Workforce's own fills run first on each point: a user's message on a worker's `respond` door is marked a user's turn, the app's declared routines are seeded when a worker request ends, and a task that failed for good is reported to the Error Reporter and its subscriptions end as its conversation settles the notice. A custom worker flow no longer marks its door: its `respond` door is marked for it, and a door tapped with the old mark step should drop the tap. An answer point is not in this slot: add a mixin to `workforce.slots.uses` instead.
+  - **The devteam EM** takes the tasks that finished while it answered in the same request as a user's line, as the built-in agent flow does.
+
+  Docs: packages/workforce/README.md (the kit's `hooks` slot: its three points, what Workforce's own fills do on each, `.at()`, and that a custom worker flow's door is marked for it) and the kits reference page in apps/docs (the `hooks` slot, `slot.hooks`, `.at()` before the point and its refusals), beside the hooks story FIX-3133's changeset carries; the orchestration page that documents `taskSettledEntry` gains `orchestration.taskSettled`, the `{ notice, task, board }` a fill takes, and that it is filled through a kit's hooks slot.
+
+- 1e37284: The agent flow's answer options are hooks, and memory needs no second half (FIX-3134).
+
+  - **Breaking: `afterAnswer` and `beforeAnswer` are removed**, and refused by name. Use `hooks: { answerCompleted: [block] }` and `hooks: { answerStarted: [block] }` on the agent options (`defineAgentWorkerFlow`, `workforce({ agent })`, `coordinator.agent`). They run where the old options ran: `answerStarted` before the answer, waited for, with the turn's input; `answerCompleted` after it, alongside, with the answer text, never failing a conversation turn, and failing a task attempt unless the task's result goes to the conversation. An app's own history summary goes on `hooks: { answerStarted: [earlier.fold] }`.
+  - **Memory is listed once.** `uses: [mem.mixin.with({ ... })]` reads and records each answer; drop `afterAnswer: mem.captureFromItems`. `.with({ capture: false })` keeps memory read-only.
+  - **A worker file naming a preset that carries hooks** (memory's `capture`) is refused at the mint: the app turns it on or off where it lists the mixin.
+
+  Docs: _Workforce_ (the memory section: list memory once, no `afterAnswer`, "stays empty" no longer applies) and the Workforce reference's agent options (`hooks` in place of `afterAnswer` and `beforeAnswer`).
+
+- fd020fa: A worker can put one quick question to a teammate with `askSession({ to, prompt, into?, deadline? })` and get the answer back as the tool's result in the same turn (FIX-3300). The question and its answer stay on the message board the two workers share, so neither worker's conversation fills up and the Inbox never lists it. If no answer comes before the deadline, the result is `{ status: "no_answer" }`. The tool is offered only where the host can hold a wait, never on the turn that is answering a question, and a turn waits on one question at a time, whether it comes from `askUser` or `askSession`.
+
+  Docs: apps/docs/docs/reference/worker-messaging.md
+
+- f069470: A worker asks the user with one tool, `askUser` (FIX-3300). Work is a task, news is a tell, and a question that blocks is asked: `askUser` to the user, and `askSession` to a teammate.
+
+  - **`askUser({ questions, deadline? })` replaces `holdTaskForUser` and the `suspendForUser` tool.** `questions` is one or more `{ kind: "question", prompt, title? }`, or exactly one `{ kind: "approval", prompt, title?, onReject? }`, or exactly one `{ kind: "review", prompt, title?, data }`; any other mix is refused by the tool's schema. The model never picks how the turn waits:
+    - On a task, questions are the task's own holds: the turn ends, and the answers start its next turn on the same attempt. An approval stops the turn in place where the host has durable execution (mirrored as the task's hold), and is the task's own hold where it doesn't. A No cancels the task unless `onReject: "continue"`; a deadline is never a No.
+    - With no task, a question, an approval and a review all stop the turn (`ctx.suspendForUser`): the Inbox lists it with no task, and the answer is the tool's result. Several questions stop one after another, each its own Inbox entry. `onReject` there is refused by name, `on_reject_needs_a_task`.
+    - A review always stops the turn, and is refused by name (`review_needs_a_stop`) on a host without durable execution.
+    - A turn waits with one call at a time: a second `askUser` in the same step is refused, `one_wait_per_turn`. Once a stop is answered the turn may ask again.
+    - `deadline` is how long it waits, in milliseconds; omitted, the host's `userDeadlineMs` applies, else none.
+  - **`createTask`'s `questions` is now `askUser`**, on the tool and on `TaskInit` both, taking the same list: one or more questions, or one approval, held before the task starts. A filing that still names `questions` is refused by name, `questions_renamed`, and files nothing. A review at filing is refused by name, `review_needs_a_turn`. An empty list is refused by the schema.
+  - **The `confirm` hold is now `approval`, and its `onNo` is `onReject`.** A task's own hold reads `{ kind: "approval", prompt, onReject }`; `updateTask`'s answer to one still takes `done`, refused as `approval_takes_done` without it. A stored row with a `confirm` hold is not read: before 1.0 an old record is abandoned. The Inbox's own-hold answer for an approval is `{ approved, note? }` (was `{ done, note? }`), and the Inbox no longer lists a `"confirm"`.
+  - `createHoldTaskForUser` and `createSuspendForUserTool` leave the orchestration root; the one tool's factory is internal. A worker flow's turn gets it in `taskBoard.tools`, beside the task tools. A question asked midway can be an approval as well.
+  - **Teammates'** coordinator asks with `askUser`, every question in one call. **Shift Manager's** Inbox answers a task's approval with a yes or a no.
+
+  Docs: the task-board and task-collections reference pages, the delegating-work and human-in-the-loop pages name `askUser` in place of `holdTaskForUser` and the `suspendForUser` tool (`ctx.suspendForUser` is unchanged), `createTask`'s `askUser` field in place of `questions`, and an `approval` with `onReject` in place of a `confirm` with `onNo`; the glossary's _Ask_ entry becomes the umbrella, a blocking question with two tools.
+
+- ec17d9d: **Breaking: capabilities are now mixins (FIX-3256).** `defineCapability` is `defineMixin`, and a block reads a mixin's fns at `ctx.fns.<name>` instead of `ctx.cap.<name>`. Nothing else changes: blocks still list mixins in `uses`, configure them with `.with()`, and a mixin's helpers are still declared under `fns`. There is no alias, so update every import and call:
+
+  - `defineCapability` → `defineMixin`; `@flow-state-dev/core/capability` → `@flow-state-dev/core/mixin`.
+  - Types: `DefinedCapability`, `ConfiguredCapability`, `CapabilityRef` → `DefinedMixin`, `ConfiguredMixin`, `MixinRef`, and every other `Capability` type the same way (`CapabilityConfig` → `MixinConfig`, `InferCapabilitySessionState` → `InferMixinSessionState`, …). The type of `ctx.fns` is `InferMixinFns`.
+  - Shipped mixins drop `Capability` for `Mixin`: `createMemoryCapability` → `createMemoryMixin`, `workingMemoryCapability` → `workingMemoryMixin`, `createBashCapability` → `createBashMixin`, `createMcpCapability` → `createMcpMixin`, `createTaskBoardCapability` → `createTaskBoardMixin`, `createWorkforceCapability` → `createWorkforceMixin`, `attachmentsCapability` → `attachmentsMixin`, `createClaudeCodeAgentCapability` → `createClaudeCodeAgentMixin`, `createCodexAgentCapability` → `createCodexAgentMixin`, `createCursorAgentCapability` → `createCursorAgentMixin`, and the rest, with their option types (`*CapabilityOptions` → `*MixinOptions`).
+  - The renamed root exports, by package: memory `createWorkingMemoryMixin`, `workingMemoryMixin`, `createEpisodicMemoryMixin`, `episodicMemoryMixin`, `createSemanticMemoryMixin`, `semanticMemoryMixin`, `createDigestMemoryMixin`, `digestMemoryMixin`, `EpisodicMemoryMixinConfig`, `SemanticMemoryMixinConfig`, `DigestMemoryMixinConfig`, `MEMORY_MIXIN_PRESETS`, `MemoryMixinPreset`; orchestration `createTaskToolsMixin`; workforce `createWorkforceMixin`, `WorkforceMixinOptions`, `createRoutinesMixin`, `consultSessionsMixin`, `CONSULT_SESSIONS_MIXIN`, `hireWorkersMixin`, `sourceReadMixin`, `SourceReadMixinOptions`, `mcpCredentialsMixin`, `projectMcpMixin`, `PROJECT_MCP_MIXIN`, `ProjectMcpMixinOptions`, `projectWorkspaceMixin`, `PROJECT_SOURCE_MIXIN`, `WorkerMixinSelection`; harness-manager `harnessReadinessMixin`; claude-code `createClaudeCodeWorkspaceMixin`, `ClaudeCodeWorkspaceMixinOptions`; codex `createCodexAgentMixin`; cursor `createCursorAgentMixin`.
+  - A board's and a memory system's handle is `.mixin`, not `.capability`: `uses: [board.mixin]`, `uses: [mem.mixin.with({ recall: false })]`.
+  - A worker file picks presets under `mixins:` instead of `capabilities:`, and a stored worker's settings carry `mixins`.
+
+  Store adapters keep their `capabilities` slots, and `GET /capabilities` and `PushCapability` are unchanged.
+
+  Docs: every page that shows `defineCapability`, `ctx.cap`, a `*Capability` export or a worker's `capabilities:` key; the Capabilities concept, reference and "write a capability" pages become Mixins pages; packages/memory/README.md, packages/orchestration/README.md, packages/workforce/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md
+
+- b184af8: Kits and plugins add short, signed lines to a worker's instructions through slots its `WORKER.md` declares (FIX-3329).
+
+  - **`instructionSlots:` in `WORKER.md`.** A map of slot name to a one-line title: `instructionSlots: { workers: "Workers your plugins add" }`. Teammates' coordinator declares `workers`.
+  - **Filling a slot.** A plugin adds a file at its worker's path plus `slots/<slot>.md` (`workforce/teams/<team>/workers/<worker>/slots/<slot>.md`); a kit fills `workforce.slots.instructionFills` with `{ worker, slot, text }`. At most 250 characters, folded to one line; a longer or empty fill stops the start, naming who gave it. A fill for a slot the worker doesn't declare stops the start too; a fill for a worker the app doesn't have is skipped with one warning line.
+  - **What the worker reads.** Each filled slot, after the worker's own instructions and before the user's additional instructions: the slot's title as a heading, one line saying the lines come from installed kits and plugins, then `- From <author>: <text>` per fill. A slot nothing fills draws nothing, so the prompt is unchanged.
+  - **The author is the slot merge's.** `slot.list(schema, { authored: true })` hands each entry to the kit's install as `{ author, value }`: `kit "<name>"` for a kit's `contributes`, `the app` for the app's `fill`, `plugin "<name>"` for a plugin's file, and `the user folder` or `the working folder` for a scope folder's own file. An entry can't name its own author. `AuthoredEntry` and `AuthoredListSlot` are exported from `@flow-state-dev/core`. `authored` on a keyed slot is refused.
+
+  Docs: the worker-file page gains `instructionSlots:` and the `slots/` file; the plugins guide gains filling the Teammates coordinator's slot; the kits reference gains `authored` on `slot.list`.
+
+- c1d353a: Message boards (FIX-3318): two workers that tell each other things share one board, and each reads it from its own side.
+
+  - **A `tell` to a worker by id goes on the pair's message board**, created on first use. It lands in the recipient's own session on the board (a worker session whose readonly `messageBoardId` names it, at a derived id, opened by the message), never in either worker's long session. An answer to a message on a board goes on that board. `to: { task }`, a `{ session }` on no board, and a task session's message to the worker that filed it land where they did. A `{ session }` that is on a board takes the message onto that board, from a worker on it only (`not_a_member` otherwise).
+  - **Its messages are the message log's rows.** Each row gains `messageBoardId`, and an answer posted only on the board is marked `boardOnly`. A turn on the board reads the board's latest messages; `hireWorkforce`'s `messages.boardWindow` sets how many, 20 by default.
+  - **A turn on the board reads the window from its side**: its own messages as the assistant's, everyone else's as the user's, named `From <worker>:`; the message it was woken by is its input. Its final text goes on the board as its answer, a row that wakes no one. The session keeps its tool calls to itself. The turn keeps its flow's `uses` and `tell` (a turn answering a question its sender waits on gets no `tell`), and gets no task tools, delegate tools, `askUser` or `askSession`. `MessageReceived` gains `board`, and `receivedMessagePrompt` says the reply goes on the board.
+  - **An app can name its own sessions.** `hireWorkforce`'s `messages.resolveSession(ctx, session)` (the workforce kit's `messages` too) turns the session a `{ session }` target names into an id, so a model can use the app's word for a session instead of an id; the default returns it as given. What it returns is checked as any `{ session }` is, so a name it doesn't know is refused (`no_session`). `SessionResolver` is its type.
+  - **The sender is the server's.** `tell` refuses `from`, `sender` and `fromSession` by name (`sender_is_the_server`), and nothing is sent.
+  - **`WorkerSessionCriteria` gains `messageBoardId`.** A session on a board is one of its worker's sessions but not one of the user's conversations: `workerConversations` and the worker sessions view leave it out. A create naming `messageBoardId` is refused; only a message's dispatch opens one.
+
+  Docs: the Workforce messaging page says a tell between workers goes on their message board and how each reads it, adds `sender_is_the_server` and `not_a_member` to the refusals and `messages.boardWindow` to the limits; the glossary page adds _Message board_, _A session's message board_ and _Board_ (task board or message board, always qualified).
+
+- a9a7178: A task that isn't moving says so one way: its status is `waiting`, and its holds say on what (FIX-3301). A task stores its status in the words apps show, `queued`, `running`, `waiting`, `done`, `failed` and `cancelled`, with no second word beside it.
+
+  - **The stored words change.** `pending` is `queued`, `in_progress` is `running`, `completed` is `done` and `errored` is `failed`. `held` is gone as a status: a task filed with `held: true` is `waiting` on its release, and a release puts it `queued`. `listTasks`' status filter, `updateTask`'s `status` (`"waiting"` holds a filed task, `"queued"` releases it) and `TaskBoardCounts`' keys take the new words. The change kinds and a notice's endings (`completed`, `errored`, `held`, `released`, …) keep theirs.
+  - **`keptOpenBy` is gone.** A task whose turn ended on work it filed is `waiting` on a `children` hold; one whose request stopped is `waiting` on that stop's hold; one owed a turn for a steer is `queued`, and the next claim takes it, so it is never left open with nothing to run it. A collection's `setKeptOpenBy` is `parkTurn(id, on)`, and a park or take-up that moves the status publishes a `task-change` item with `kind: "parked"`. Every `waiting` task has at least one open hold; the board's own (`release`, `children`, `suspended`) have `source.kind: "board"` and never reach the Inbox. A filing that asks for `status: "waiting"` with no hold is refused. `waitsForRelease(task)` from `@flow-state-dev/orchestration/tasks` says whether a task waits on its filer's release.
+  - **The task view reads the stored status.** `TaskView.state` and `TaskViewStatus` are gone: a view's `status` is the stored one, and _waiting on you_ is its `hold`. Harness Manager's coding board rows and Teammates' task signals read `status` too.
+  - **A model's release follows the filing rule.** `updateTask({ id, status: "queued" })` on a held task with no assignee gives it to the board's one worker, or is refused `no_taker` naming who can take it, and the task stays `waiting`. An action's caller releases as before.
+  - **A row stored under an old word is refused by that word** (`unknown-status`): nothing claims it and every write declines. Boards written before this change start fresh.
+
+  Docs: the items and task-collections references list `parked` among a `task-change` item's `kind` values; the task-board page's status table and the _Hold_ glossary entry take the six words and the holds that say why; `keptOpenBy` leaves the task-board, background-work and task-collections reference pages.
+
+- f2f4217: A task filed from another task's turn names that task in `parent`, which replaces `filedByTask`, and `listTasks({ under: id })` lists the whole tree below a task (FIX-3302). A worker's own steps are now tasks filed for `"self"` on its board, replacing the `plan` ledger: rename `filedByTask` reads to `parent`, and file a step with `createTask({ assignee: "self", ... })`. `planned(turn, answerAgain)` now requires its answer-again source; a flow with none mounts its turn as it is, in place of `planned(turn)`. A Workforce task's brief carries the results of the tasks it depends on. In the engine, a same-value write against a row another request keeps writing no longer fails with `concurrent_modification`.
+
+  Docs: apps/docs/docs/concepts/tasks-and-boards.md
+
+- 32cb32c: A worker's conversation keeps going past the model's context limit, and can be compacted on request (FIX-2174).
+
+  - **The default history summary folds by size too.** Once the summary and the turns after its mark pass 100,000 tokens, by the token estimate, the oldest turns fold into the summary, so a few turns carrying large documents no longer fill the model's context before the 50-turn window would fold them.
+  - **The fold runs beside the answer.** A folding turn's answer starts at once instead of waiting for the summary call; the request ends once its fold has. The default fold now starts after the `answerStarted` hooks rather than before them, so an app's own fold on `answerStarted` runs first.
+  - **An overflow is recovered.** When the answer's first model call passes the model's context limit, every earlier settled turn is folded into the summary and the answer runs once more. An overflow after a tool ran, or on that second run, fails the turn with `context_length_error`, so no tool runs twice.
+  - **A `compact` action** on the agent and coordinator worker flows (`COMPACT_ACTION`), input `{ instructions?: string }`. It folds every settled turn into the summary, hands the instructions to the summarizer, and returns the summary's view (`throughRequestId`, `complete`, `folds`, `foldsBy`). It runs once the turn in flight ends. Stored items are never deleted.
+  - **`defaults: { historySummary: false }` turns all of it off**: no budget fold, no retry, and `compact` is refused, saying the summary is off. A worker flow whose app brought its own summary refuses `compact` too.
+
+  Docs: reference/workforce.md → _Conversation window_ (the 100,000-token default, the fold beside the answer, the overflow retry, the `compact` action), reference/worker-md.md (`defaults.historySummary` also turns these off), and the workforce README (`packages/workforce/README.md`: `COMPACT_ACTION`).
+
+- 5083980: A worker flow declares three entry points, and `workerFlow` installs its task board (FIX-3303).
+
+  - **Three entry points.** A `workerFlow` build gets `(installation, taskBoard)` and returns the flow's definition with `onMessageReceived` (another worker's message), `onTaskReceived` (a task for this worker, a turn or an entry `workerTaskEntry` built) and `onTaskSettled` (a task this flow filed ended) beside its actions. `workerFlow` defines it with the session's task board installed: the task actions, the board's views, its internal entries and the task entry. The flow's turns compose `taskBoard.tools`; its own blocks reach the board with `taskBoard.tasks(ctx)`, `taskBoard.planned` and `taskBoard.triggerPass`. With no `onTaskSettled`, an ending lands as a line and wakes no turn. Its roles are read from what it declares, so `roles` beside a definition is refused. A misspelled entry point, an `onTaskReceived` under `task.actions`, or a piece the board installs declared by hand is refused by name.
+  - **`work` is now `onTaskReceived`.** The task entry's old name is refused by name at hire.
+  - **Removed:** `defineSessionBoard`, `SessionBoard` and `SessionBoardOptions` (declare the entry points instead), and orchestration's notice policy (`decideNotice`, `NoticePolicy`, `NoticeDecision`). A retried ending still runs the board, and a waited-on ending still resumes its filer.
+  - **Registration refuses a worker whose `delegates:` names no worker that takes tasks**, on a flow that runs a task board, naming the worker and the list.
+  - **The entry points, by name:** `WORKER_ENTRY_POINTS` lists them, `WorkerEntryPoint` is one of them, and `WorkerFlowEntryPoints` types a definition's three. `WorkerTaskBoard` is what a build's `taskBoard` holds.
+  - **One board name:** `WORKER_TASK_BOARD_ID` (`"tasks"`), from `@flow-state-dev/workforce` and `/browser`, replaces the literal.
+  - **Renamed so a public name says which board:** `filingConversationBoard` → `filingTaskBoard`; orchestration's `createCheckBoard` → `createCheckTaskBoard` and `TaskToolActionsBoard` → `TaskToolActionsTaskBoard`; harness-manager's `SessionDoorBoard` → `SessionDoorTaskBoard`, `runBoardSegment` → `runTaskBoardSegment`, and the session door's `board` option → `taskBoard` (the old option is refused by name).
+
+  Docs: packages/workforce/README.md (`workerFlow((installation, taskBoard) => ({ ... }))` with its three entry points, `WORKER_ENTRY_POINTS`, `WorkerEntryPoint`, `WorkerFlowEntryPoints`, `WorkerTaskBoard`, `WORKER_TASK_BOARD_ID`, `filingTaskBoard` for `filingConversationBoard`, and `defineAgentWorkerFlow`, which builds the built-in `agent` flow for an app that registers its own copy under `workerFlows`) and packages/harness-manager/README.md (`SessionDoorTaskBoard`, `runTaskBoardSegment` and the session door's `taskBoard` option, for their old names); the workers guide's custom worker flow page takes the three entry points and `workerFlow((installation, taskBoard) => ({ ... }))` in place of `defineSessionBoard` and its spreads; the reference tables for worker roles and task tools drop `defineSessionBoard` and name `workerFlow`, `onTaskReceived` and `WORKER_TASK_BOARD_ID`; the task-collections reference drops the notice policy.
+
+- e3bfe8e: A chain of worker messages is checked for loops instead of stopping at 6 (FIX-3159).
+
+  - **The loop check.** Each time a chain of worker messages with no user in between fills a window of 6, the next `sendMessage` call (plain or `wait: true`) first asks a cheap model whether those 6 messages make progress: new information, a decision, a question or a result. Progress, and the workers go on. No progress, and the chain pauses: that send and every later one in the chain is refused `paused: …` until the user writes. A check that fails or answers nothing usable lets the send go. Each verdict and its one-line reason is kept on the chain's record and logged as `[workforce] loop check`. A `publish` never runs the check, but a chain it paused refuses it too.
+  - **`messages.check: { model }`** on `hireWorkforce` and the workforce kit: the model the check runs on. Omitted, `intent/utility`.
+  - **`messages.budget` defaults to 60**, up from 6. It stays the hard backstop: a chain stops there whatever the check says.
+  - **A paused send's line** (`workforce:sent`) carries `paused: "no_progress" | "limit"` beside `refused`, and the refusal the model reads tells it the user sees a notice and not to repeat it.
+  - **`conversationLines`** (react) reads a tool call as the line it wrote also when a block the tool runs inside it wrote that line, keyed by the call: a tool that is a sequencer.
+
+  Docs: the worker messaging reference ("budget" and "When a message is refused") gains the loop check, `messages.check`, the new budget default and the `paused` code; the workforce README's `messages` options gain `check`.
+
+- e0e1f98: Workers have three verbs (FIX-3299): **tell** a teammate news, file a **task** for work a teammate can do, and **ask** a question that blocks: the user only what is theirs to answer, a teammate only a quick one.
+
+  - **`sendMessage` is now `tell`.** The model's tool is named `tell`. It takes `to`, `text` and `inReplyTo`; delivery, the message log, the `workforce:sent` and `workforce:received` lines and the loop check are unchanged. A tell wants no reply and nothing waits on it. `SEND_MESSAGE_TOOL` and `sendMessageInputSchema` leave the package root with no replacement there; `TELL_TOOL` is on the browser entry.
+  - **No reply request, no wait.** `replyRequested` and `wait` (with its `deadline`) are gone from the tool. A tell that passes either is refused by name, `tell_wants_no_reply`, and the refusal points at `createTask`: nothing is sent. The framework no longer sends an answer on a recipient's behalf when its turn ends, so a message log row has no `replyRequested` or `noAnswer`, and `MessageReceived` no longer carries `replyRequested`. A row's `deadlineAt` is set only for a sender that waits, which only `askSession` does.
+  - **The task tools say who does what.** `createTask`'s description says a delegate's work (a fact, a lookup, copy) is a task for them; `askUser` says to ask the user only what no teammate or tool can answer, naming `listDelegates`.
+  - **Teammates** files tasks: its lead worker files a fact or a lookup on researcher and copy on writer, tells only news, and asks the user with `askUser`, in their Inbox, only for what is theirs (a preference, a decision, a fact nobody on the team can reach). A message no longer shows a reply-requested chip.
+  - **Shift Manager's** Messages surface notes a waited message by its `deadlineAt`.
+
+  Docs: the Workforce messaging page and the worker messaging reference name `tell` and drop `replyRequested`, `wait`, the tell's "no answer" texts and its `reply_to_waiting` and `wait_unavailable` refusals (a tell never waits), adding `tell_wants_no_reply`; the page's "three ways to send" becomes tell, task and ask, and its figure of two ways to ask goes. The Teammates starter page says work is a task and a tell is news.
+
+- 0fbd956: Workforce reads its folder from every folder an app names, and no kit owns a folder (FIX-3172).
+
+  - **`directory` is gone, with no alias.** `defineKit` no longer takes `directory`, a kit's install is no longer handed `folder`, and `KitFolder` is removed. `workforce({ directory })` is a type error, and at runtime it is refused as unknown config. An app names its folders once instead: `createFlowState({ kits: [workforce()], folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot } })`, where `appRoot` is the folder that holds `workforce/`. With no `folders`, the kit reads no files.
+  - **Many folders, one roster.** The workforce kit reads `workforce/` in every scope: the user's `~/.flow-state/`, the repo's `.flow-state/`, each enabled plugin, and the app's own folder. On one worker id the later scope wins (the repo over the user). A worker's skills and packages come from the folder its `WORKER.md` is in.
+  - **A stray file no longer stops the app.** The claim pass that refused every unread file in a kit's folder is removed. A file under `workforce/` that no convention reads is now a line in the install report (stderr, and `getRuntime().installReport`), grouped by folder, and the app starts. Before, it stopped the app. A file that fails to load still stops it, named. A file in a worker's folder with no `WORKER.md` beside it stops it too.
+  - **`createFlowState({ root })` is refused by name.** It only told a kit's own folder where to resolve, and no kit owns a folder now. Passing it throws, naming `folders`. Delete the line; a folder kits read goes in `folders.scopes`.
+  - **One scope of each kind.** `folders.scopes` holding two scopes of one kind (two `folder` scopes) is refused at start, naming both paths.
+  - **An app's own folder is read only where a slot reaches** (`workforce/`, for Workforce). The rest of the app is never walked. A `.flow-state/` folder and its plugins are read whole.
+  - **New slots on the workforce kit**, one per convention: `workers`, `teams`, `skills`, `packages`, `resources`, `references`, and `code`. Each is filled from files and can be filled from code. When the app hands the kit its `generated` module, a code file `fsdev gen` registers that the module doesn't hold stops the app, saying "run `fsdev gen`".
+  - **`@flow-state-dev/workforce/loader`** now exports `workforceFileSlots`, `assembleRoster` and `readWorkforceRoster(folders)`, which reads the roster with nothing hired. These replace `readWorkforceFolder`.
+  - **A reference is served from the text read at start.** `ResourceDoc.filePath` becomes `text`, and an edit to a `references/` file reaches the app on its next start, not on the next request.
+  - **`readSkillsDirectory` and `importSkillsDirectory` are removed from `@flow-state-dev/orchestration`.** They are replaced by `skillsFromFiles(files)`, which builds skills from files and reads no disk. To load a skills folder, list it with `listFiles` from `@flow-state-dev/engine/folder`, then pass the files to `skillsFromFiles`.
+
+  Docs: the Workforce folder reference and the kits pages lose `directory`, and show `folders`. The stray-file rule changes from "stops the app" to "a report line". The skills guide swaps `readSkillsDirectory` for `listFiles` + `skillsFromFiles`.
+
+### Patch Changes
+
+- e5237cf: The worker flows, the roster flow and the error reporter attach their lifecycle work as hooks (FIX-3133): a worker flow loads its worker in `request.hooks.requestStarted`, the error reporter releases its claim from the report entry's `hooks.actionErrored`, and the harness manager's review step discards its screenshots from `blockCompleted` / `blockErrored` fills. Behaviour is unchanged, except that a failed claim release or screenshot discard is now reported on the request's logger. The message for a turn that loaded no worker names `request.hooks.requestStarted`.
+
+  Docs: none beyond the hooks pages in the core changeset.
+
+- e332eaa: `defineAgentWorkerFlow({ workerFlow })` runs the agent's turn as a worker flow of another name, beside the built-in `agent`, with its own catalog and mixins. A worker file names it in `flow:`. A worker file can add a mixin to its flow but never drop one, so workers that must go without one the `agent` flow carries, such as memory, run on a flow of their own (FIX-3161).
+- 08247ca: `sourceReadTools(read, wording)` is exported from the package root: the glob, read and grep tools over any read function, named and described by `wording`, for an app that reads code outside a project workspace (FIX-3321).
+- 6488ec2: A zod schema made by another copy of zod is accepted wherever a schema is checked (FIX-3157, part of FIX-3152). An npm install can give each package its own copy of zod: `@anthropic-ai/claude-agent-sdk` asks for zod 4 as a peer, npm puts it at the top of `node_modules`, and each `@flow-state-dev` package then gets a nested zod 3. A schema from one copy is not an instance of another copy's classes, so an app installing `@flow-state-dev/claude-code` beside `@flow-state-dev/workforce` refused its own session fields at start. Workforce's session fields, the harnesses kit's `worker.settings`, a resource's or collection's `edges`, and the goal-seek loop's `stateSchema` now recognise a schema by its shape.
+
+  - `@flow-state-dev/core/helpers` exports `isZodSchema(value)`, which says whether a value is a zod schema from any copy. `isZodObject` now narrows its argument to a zod object.
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [ffe148d]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [57c5dfa]
+- Updated dependencies [fd020fa]
+- Updated dependencies [f069470]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [ae65366]
+- Updated dependencies [ae65366]
+- Updated dependencies [fde45a5]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [ea7871c]
+- Updated dependencies [a9a7178]
+- Updated dependencies [0f58984]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [f2f4217]
+- Updated dependencies [7b69b87]
+- Updated dependencies [b63162a]
+- Updated dependencies [5083980]
+- Updated dependencies [e3bfe8e]
+- Updated dependencies [e0e1f98]
+- Updated dependencies [0fbd956]
+- Updated dependencies [187964b]
+- Updated dependencies [b513c6a]
+- Updated dependencies [08247ca]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/engine@0.8.0
+  - @flow-state-dev/orchestration@0.9.0
+  - @flow-state-dev/tools@0.5.0
+  - @flow-state-dev/workspace@0.7.0
+  - @flow-state-dev/react@0.7.1
+  - @flow-state-dev/client@0.7.1
+  - @flow-state-dev/scheduled@0.5.1
+
 ## 2.0.0
 
 ### Minor Changes

@@ -1,5 +1,123 @@
 # @flow-state-dev/harness-manager
 
+## 0.8.0
+
+### Minor Changes
+
+- cbd536e: `.fsdev/` is replaced by `.flow-state/data/<app>/`, and a coding run's files stay out of git with no `.gitignore` line (FIX-3177).
+
+  - **One data folder per app.** `createFlowState({ dataRoot })` names it; `createAppCli` passes `dataDir(workingRoot, app)`. A durable profile's default attachments go under `<dataRoot>/blobs/<profile>`, and every block reads the folder as `ctx.dataRoot`. An app that names none uses `<cwd>/.flow-state/data/app/` (`flowStateDataPath(cwd, "app")` from `@flow-state-dev/core/flow-state-dir`).
+  - **fsdev** keeps its local store in `.flow-state/data/fsdev/` (`fsdev.db`, or the JSON files with `--store filesystem`); `fsdev dev --app` names the folder for the app it serves.
+  - **Bash workspaces** sit under `<dataRoot>/workspaces/`, read from `ctx.dataRoot`. The sweep of dead `run` folders runs on a tool's first use, per data root, not when the tools are built. The keep marker is `.flow-state-keep`. `workspacesRoot(root)` is `<root>/workspaces`: pass the data root.
+  - **`.fsdev/` is refused by name** where a host starts (`fsdev run`, `dev`, `chat`, `serve`, an app's `init`, `start` and `doctor`, `createFlowState` with no `dataRoot`, and a coding run's checkout). Nothing reads, moves or migrates it: move what you keep and delete it. `OLD_LAYOUT` and `oldLayoutProblem` are exported from `@flow-state-dev/core/flow-state-dir`, and `createAppCli({ oldLayout })` adds an app's own old paths to the list.
+  - **Coding runs need no `.gitignore` line.** A run's question and reply files live in `<checkout>/.flow-state/data/harness-manager/`. The host writes `/.flow-state/data/harness-manager` into the repository's `info/exclude` before it provisions and before it commits a contained turn (`commitTurn({ exclude })`). A branch with any commit of the run's own that touches `.flow-state/` (each commit read, after the completion check's commands ran; changes the base made don't count) is refused when the run settles, and landing lands only the commit that check passed: `LandTarget.checkedCommit`, refused `moved-since-check` when the branch moved since. A repository is still refused when it tracks a run file, or when its own `.gitignore` un-ignores the folder. `checkRepository` counts the host's line. The rule's export is removed from `@flow-state-dev/harness-manager`: no repository needs the line any more. A landing a check passed carries that commit through the merge or push, so a commit made since never lands.
+
+  Docs: the app kit's folder story (FIX-3176's) says `data/<app>/` holds the store, attachments and bash workspaces, and that `.fsdev/` is refused by name. The harness-manager and coding-run pages drop the `.gitignore` line target repositories needed, and say what settlement refuses. The fsdev reference names `.flow-state/data/fsdev/` as the local store.
+
+- ec17d9d: **Breaking: capabilities are now mixins (FIX-3256).** `defineCapability` is `defineMixin`, and a block reads a mixin's fns at `ctx.fns.<name>` instead of `ctx.cap.<name>`. Nothing else changes: blocks still list mixins in `uses`, configure them with `.with()`, and a mixin's helpers are still declared under `fns`. There is no alias, so update every import and call:
+
+  - `defineCapability` → `defineMixin`; `@flow-state-dev/core/capability` → `@flow-state-dev/core/mixin`.
+  - Types: `DefinedCapability`, `ConfiguredCapability`, `CapabilityRef` → `DefinedMixin`, `ConfiguredMixin`, `MixinRef`, and every other `Capability` type the same way (`CapabilityConfig` → `MixinConfig`, `InferCapabilitySessionState` → `InferMixinSessionState`, …). The type of `ctx.fns` is `InferMixinFns`.
+  - Shipped mixins drop `Capability` for `Mixin`: `createMemoryCapability` → `createMemoryMixin`, `workingMemoryCapability` → `workingMemoryMixin`, `createBashCapability` → `createBashMixin`, `createMcpCapability` → `createMcpMixin`, `createTaskBoardCapability` → `createTaskBoardMixin`, `createWorkforceCapability` → `createWorkforceMixin`, `attachmentsCapability` → `attachmentsMixin`, `createClaudeCodeAgentCapability` → `createClaudeCodeAgentMixin`, `createCodexAgentCapability` → `createCodexAgentMixin`, `createCursorAgentCapability` → `createCursorAgentMixin`, and the rest, with their option types (`*CapabilityOptions` → `*MixinOptions`).
+  - The renamed root exports, by package: memory `createWorkingMemoryMixin`, `workingMemoryMixin`, `createEpisodicMemoryMixin`, `episodicMemoryMixin`, `createSemanticMemoryMixin`, `semanticMemoryMixin`, `createDigestMemoryMixin`, `digestMemoryMixin`, `EpisodicMemoryMixinConfig`, `SemanticMemoryMixinConfig`, `DigestMemoryMixinConfig`, `MEMORY_MIXIN_PRESETS`, `MemoryMixinPreset`; orchestration `createTaskToolsMixin`; workforce `createWorkforceMixin`, `WorkforceMixinOptions`, `createRoutinesMixin`, `consultSessionsMixin`, `CONSULT_SESSIONS_MIXIN`, `hireWorkersMixin`, `sourceReadMixin`, `SourceReadMixinOptions`, `mcpCredentialsMixin`, `projectMcpMixin`, `PROJECT_MCP_MIXIN`, `ProjectMcpMixinOptions`, `projectWorkspaceMixin`, `PROJECT_SOURCE_MIXIN`, `WorkerMixinSelection`; harness-manager `harnessReadinessMixin`; claude-code `createClaudeCodeWorkspaceMixin`, `ClaudeCodeWorkspaceMixinOptions`; codex `createCodexAgentMixin`; cursor `createCursorAgentMixin`.
+  - A board's and a memory system's handle is `.mixin`, not `.capability`: `uses: [board.mixin]`, `uses: [mem.mixin.with({ recall: false })]`.
+  - A worker file picks presets under `mixins:` instead of `capabilities:`, and a stored worker's settings carry `mixins`.
+
+  Store adapters keep their `capabilities` slots, and `GET /capabilities` and `PushCapability` are unchanged.
+
+  Docs: every page that shows `defineCapability`, `ctx.cap`, a `*Capability` export or a worker's `capabilities:` key; the Capabilities concept, reference and "write a capability" pages become Mixins pages; packages/memory/README.md, packages/orchestration/README.md, packages/workforce/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md
+
+- a9a7178: A task that isn't moving says so one way: its status is `waiting`, and its holds say on what (FIX-3301). A task stores its status in the words apps show, `queued`, `running`, `waiting`, `done`, `failed` and `cancelled`, with no second word beside it.
+
+  - **The stored words change.** `pending` is `queued`, `in_progress` is `running`, `completed` is `done` and `errored` is `failed`. `held` is gone as a status: a task filed with `held: true` is `waiting` on its release, and a release puts it `queued`. `listTasks`' status filter, `updateTask`'s `status` (`"waiting"` holds a filed task, `"queued"` releases it) and `TaskBoardCounts`' keys take the new words. The change kinds and a notice's endings (`completed`, `errored`, `held`, `released`, …) keep theirs.
+  - **`keptOpenBy` is gone.** A task whose turn ended on work it filed is `waiting` on a `children` hold; one whose request stopped is `waiting` on that stop's hold; one owed a turn for a steer is `queued`, and the next claim takes it, so it is never left open with nothing to run it. A collection's `setKeptOpenBy` is `parkTurn(id, on)`, and a park or take-up that moves the status publishes a `task-change` item with `kind: "parked"`. Every `waiting` task has at least one open hold; the board's own (`release`, `children`, `suspended`) have `source.kind: "board"` and never reach the Inbox. A filing that asks for `status: "waiting"` with no hold is refused. `waitsForRelease(task)` from `@flow-state-dev/orchestration/tasks` says whether a task waits on its filer's release.
+  - **The task view reads the stored status.** `TaskView.state` and `TaskViewStatus` are gone: a view's `status` is the stored one, and _waiting on you_ is its `hold`. Harness Manager's coding board rows and Teammates' task signals read `status` too.
+  - **A model's release follows the filing rule.** `updateTask({ id, status: "queued" })` on a held task with no assignee gives it to the board's one worker, or is refused `no_taker` naming who can take it, and the task stays `waiting`. An action's caller releases as before.
+  - **A row stored under an old word is refused by that word** (`unknown-status`): nothing claims it and every write declines. Boards written before this change start fresh.
+
+  Docs: the items and task-collections references list `parked` among a `task-change` item's `kind` values; the task-board page's status table and the _Hold_ glossary entry take the six words and the holds that say why; `keptOpenBy` leaves the task-board, background-work and task-collections reference pages.
+
+- 5083980: A worker flow declares three entry points, and `workerFlow` installs its task board (FIX-3303).
+
+  - **Three entry points.** A `workerFlow` build gets `(installation, taskBoard)` and returns the flow's definition with `onMessageReceived` (another worker's message), `onTaskReceived` (a task for this worker, a turn or an entry `workerTaskEntry` built) and `onTaskSettled` (a task this flow filed ended) beside its actions. `workerFlow` defines it with the session's task board installed: the task actions, the board's views, its internal entries and the task entry. The flow's turns compose `taskBoard.tools`; its own blocks reach the board with `taskBoard.tasks(ctx)`, `taskBoard.planned` and `taskBoard.triggerPass`. With no `onTaskSettled`, an ending lands as a line and wakes no turn. Its roles are read from what it declares, so `roles` beside a definition is refused. A misspelled entry point, an `onTaskReceived` under `task.actions`, or a piece the board installs declared by hand is refused by name.
+  - **`work` is now `onTaskReceived`.** The task entry's old name is refused by name at hire.
+  - **Removed:** `defineSessionBoard`, `SessionBoard` and `SessionBoardOptions` (declare the entry points instead), and orchestration's notice policy (`decideNotice`, `NoticePolicy`, `NoticeDecision`). A retried ending still runs the board, and a waited-on ending still resumes its filer.
+  - **Registration refuses a worker whose `delegates:` names no worker that takes tasks**, on a flow that runs a task board, naming the worker and the list.
+  - **The entry points, by name:** `WORKER_ENTRY_POINTS` lists them, `WorkerEntryPoint` is one of them, and `WorkerFlowEntryPoints` types a definition's three. `WorkerTaskBoard` is what a build's `taskBoard` holds.
+  - **One board name:** `WORKER_TASK_BOARD_ID` (`"tasks"`), from `@flow-state-dev/workforce` and `/browser`, replaces the literal.
+  - **Renamed so a public name says which board:** `filingConversationBoard` → `filingTaskBoard`; orchestration's `createCheckBoard` → `createCheckTaskBoard` and `TaskToolActionsBoard` → `TaskToolActionsTaskBoard`; harness-manager's `SessionDoorBoard` → `SessionDoorTaskBoard`, `runBoardSegment` → `runTaskBoardSegment`, and the session door's `board` option → `taskBoard` (the old option is refused by name).
+
+  Docs: packages/workforce/README.md (`workerFlow((installation, taskBoard) => ({ ... }))` with its three entry points, `WORKER_ENTRY_POINTS`, `WorkerEntryPoint`, `WorkerFlowEntryPoints`, `WorkerTaskBoard`, `WORKER_TASK_BOARD_ID`, `filingTaskBoard` for `filingConversationBoard`, and `defineAgentWorkerFlow`, which builds the built-in `agent` flow for an app that registers its own copy under `workerFlows`) and packages/harness-manager/README.md (`SessionDoorTaskBoard`, `runTaskBoardSegment` and the session door's `taskBoard` option, for their old names); the workers guide's custom worker flow page takes the three entry points and `workerFlow((installation, taskBoard) => ({ ... }))` in place of `defineSessionBoard` and its spreads; the reference tables for worker roles and task tools drop `defineSessionBoard` and name `workerFlow`, `onTaskReceived` and `WORKER_TASK_BOARD_ID`; the task-collections reference drops the notice policy.
+
+### Patch Changes
+
+- 92085d2: A task a user files from the board for a coder locked to a harness (as a hire locks it) now runs on that harness (FIX-3142), over the conversation's _Code with_ pick and the kit's default. Before, the filing carried the default and was refused with `harness_locked`, so a hired coder on another harness could not be given work from the board. A task a model files is unchanged: the filler decides its harness, and a coder locked to another one still refuses it by name. A coder with no lock is unchanged too. The lock is the only thing that makes the assignment a pick.
+
+  Docs: the harness kit reference's run settings and worker `lock:` sections.
+
+- fde45a5: `atomicWriteFile` is exported from `@flow-state-dev/engine/host`, for a store or host that keeps state in files (FIX-3152). It writes through a temporary file and a rename, so a crash leaves the old file whole; `{ mode: 0o600 }` makes a new file readable by its owner only, and `{ fsync: true }` syncs before the rename.
+
+  Docs: packages/harness-manager/README.md names `assertPositiveInt` among the guards a host runs at its own door: it refuses a timer setting (`runTimeoutMs`, `maxAttempts`, `workspace.provisionTimeoutMs`) that is not a whole number from 1 to `MAX_TIMER_MS`, before any task is claimed.
+
+- e5237cf: The worker flows, the roster flow and the error reporter attach their lifecycle work as hooks (FIX-3133): a worker flow loads its worker in `request.hooks.requestStarted`, the error reporter releases its claim from the report entry's `hooks.actionErrored`, and the harness manager's review step discards its screenshots from `blockCompleted` / `blockErrored` fills. Behaviour is unchanged, except that a failed claim release or screenshot discard is now reported on the request's logger. The message for a turn that loaded no worker names `request.hooks.requestStarted`.
+
+  Docs: none beyond the hooks pages in the core changeset.
+
+- a382ce4: Stopping an app ends the coding-harness readiness checks it started (FIX-3236).
+
+  - **`KitStartedHost.signal`** (optional). A kit's `onStarted` gets an `AbortSignal` that aborts as `dispose()` begins; the engine always passes it. A kit whose work starts a process, or waits on one, ends it then, so it never outlives the app. `dispose()` still gives start-up work up to five seconds before the stores close. Code that builds a `KitStartedHost` itself, a test double for instance, can pass a `signal`; without one, its kits get no stop notice.
+  - **The harness kit ends every readiness check when the app stops**, whichever read started it: the start log, the readiness view, or a task's check. Claude Code's check no longer keeps running, and writing under `$HOME`, after the host stops.
+  - **`harnesses({ logReadiness: true })` checks once the app serves**, as the kit's start-up work, not while the kit installs, so `dispose()` waits for it. A process that only resolves the runtime (`fsdev run`, chat) no longer prints the table. A stopped app prints no table.
+  - **Claude Code's check closes its login probe when stopped.** Under `prefer-login` with `ANTHROPIC_API_KEY` set, the check first asks Claude Code whether a login works without the key. That probe now hears the check's `signal` too (`applyClaudeCodeAuthPreference(env, { signal })`), so a stop closes it instead of leaving it running for up to ten seconds. A stopped probe answers unknown: the key is kept and nothing is remembered.
+  - **`harnessReadiness(slots, { signal })`**: the host's stop. Once it aborts, every running check is aborted and reads as unanswered; a check started after it reads that way at once.
+
+  Docs: the harness kit's `logReadiness` option says the checks run once the app serves and end when it stops. The kit reference's `onStarted` host gains `signal`.
+
+- 6488ec2: A zod schema made by another copy of zod is accepted wherever a schema is checked (FIX-3157, part of FIX-3152). An npm install can give each package its own copy of zod: `@anthropic-ai/claude-agent-sdk` asks for zod 4 as a peer, npm puts it at the top of `node_modules`, and each `@flow-state-dev` package then gets a nested zod 3. A schema from one copy is not an instance of another copy's classes, so an app installing `@flow-state-dev/claude-code` beside `@flow-state-dev/workforce` refused its own session fields at start. Workforce's session fields, the harnesses kit's `worker.settings`, a resource's or collection's `edges`, and the goal-seek loop's `stateSchema` now recognise a schema by its shape.
+
+  - `@flow-state-dev/core/helpers` exports `isZodSchema(value)`, which says whether a value is a zod schema from any copy. `isZodObject` now narrows its argument to a zod object.
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [1e37284]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [fd020fa]
+- Updated dependencies [f069470]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [e5237cf]
+- Updated dependencies [b184af8]
+- Updated dependencies [c1d353a]
+- Updated dependencies [ea7871c]
+- Updated dependencies [a9a7178]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [f2f4217]
+- Updated dependencies [7b69b87]
+- Updated dependencies [b63162a]
+- Updated dependencies [32cb32c]
+- Updated dependencies [5083980]
+- Updated dependencies [e3bfe8e]
+- Updated dependencies [e0e1f98]
+- Updated dependencies [e332eaa]
+- Updated dependencies [0fbd956]
+- Updated dependencies [08247ca]
+- Updated dependencies [187964b]
+- Updated dependencies [b513c6a]
+- Updated dependencies [08247ca]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/workforce@2.1.0
+  - @flow-state-dev/orchestration@0.9.0
+  - @flow-state-dev/workspace@0.7.0
+  - @flow-state-dev/client@0.7.1
+
 ## 0.7.0
 
 ### Minor Changes
