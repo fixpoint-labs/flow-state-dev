@@ -3,9 +3,11 @@
  * The limits on worker messages an app sets through `hireWorkforce`'s
  * `messages`: how many messages a chain may pass with no user in between
  * (`budget`, the backstop), how many one turn may send (`perTurn`), and the
- * model the loop check runs on (`check`). A leaf module, so the session
- * factory reads them without importing the installation.
+ * model the loop check runs on (`check`), and how a session a message names
+ * is read (`resolveSession`). A leaf module, so the session factory reads them
+ * without importing the installation.
  */
+import type { BlockContext } from "@flow-state-dev/core/types";
 
 /** A chain of worker messages with no user in between stops after this many, when the app sets none. */
 export const DEFAULT_MESSAGE_BUDGET = 60;
@@ -33,7 +35,22 @@ export interface MessageLimits {
     /** The model it runs on. Omitted, `intent/utility`. */
     readonly model?: string;
   };
+  // FIX-3318 D4.
+  /**
+   * The session id a message to `{ session }` names, from what the sender
+   * wrote: an app's own word for a session (Teammates' `main:<worker>`), or the
+   * id as given. Run in the sending turn; what it returns is checked on its
+   * own record as any `{ session }` is, so a name it doesn't know is refused.
+   * Omitted, the id as given.
+   */
+  readonly resolveSession?: SessionResolver;
 }
+
+/** {@link MessageLimits.resolveSession}. */
+export type SessionResolver = (ctx: BlockContext, session: string) => string | Promise<string>;
+
+/** The session as the sender wrote it. */
+const asGiven: SessionResolver = (_ctx, session) => session;
 
 /** The limits as a send reads them, every one set. */
 export interface ResolvedMessageLimits {
@@ -41,6 +58,7 @@ export interface ResolvedMessageLimits {
   readonly perTurn: number;
   readonly boardWindow: number;
   readonly check: { readonly model: string };
+  readonly resolveSession: SessionResolver;
 }
 
 const limits = new WeakMap<object, ResolvedMessageLimits>();
@@ -65,7 +83,8 @@ export function setMessageLimits(installation: object, given: MessageLimits): vo
     budget: given.budget ?? DEFAULT_MESSAGE_BUDGET,
     perTurn: given.perTurn ?? DEFAULT_MESSAGES_PER_TURN,
     boardWindow: given.boardWindow ?? DEFAULT_MESSAGE_BOARD_WINDOW,
-    check: { model: model ?? DEFAULT_LOOP_CHECK_MODEL }
+    check: { model: model ?? DEFAULT_LOOP_CHECK_MODEL },
+    resolveSession: given.resolveSession ?? asGiven
   });
 }
 
@@ -76,7 +95,8 @@ export function messageLimitsOf(installation: object): ResolvedMessageLimits {
       budget: DEFAULT_MESSAGE_BUDGET,
       perTurn: DEFAULT_MESSAGES_PER_TURN,
       boardWindow: DEFAULT_MESSAGE_BOARD_WINDOW,
-      check: { model: DEFAULT_LOOP_CHECK_MODEL }
+      check: { model: DEFAULT_LOOP_CHECK_MODEL },
+      resolveSession: asGiven
     }
   );
 }
