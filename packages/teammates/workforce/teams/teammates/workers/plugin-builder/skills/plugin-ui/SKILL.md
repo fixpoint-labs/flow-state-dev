@@ -1,6 +1,6 @@
 ---
 name: plugin-ui
-description: Write a plugin's UI fills, the React components a panel tab, sidebar, section, item or sheet draws, reading a flow's views and calling its actions with only the page's libraries.
+description: Write a plugin's UI fills, the React components a panel tab, sidebar, section, item, sheet or conversation card draws, reading a flow's views and calling its actions with only the page's libraries.
 ---
 
 # UI fills
@@ -27,6 +27,7 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 | `panelTabs` | `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: the open teammate, its conversation |
 | `sheets` | `{ item? }`: the thing it was opened on, when it was |
 | `sidebars`, `sections`, `sectionItems` | none |
+| `item-renderers.renderers` (a card in the conversation) | `{ item }`: the data item the tool wrote; what it carries is `item.value` |
 
 Write the props you use as a local type: the component can't import Teammates' own.
 
