@@ -36,7 +36,7 @@ type Kind = "fact" | "lookup" | "copy" | "person" | "quick";
 type Request = { id: string; kind: Kind; text: string; answers?: string; to?: string };
 type Pool = { assignees: Record<"fact" | "lookup" | "copy", string>; perKind: number; pool: Request[] };
 const POOL = process.env.GOAL_POOL ?? "";
-if (!["", "closure", "closure-2", "closure-3"].includes(POOL)) throw new Error(`unknown GOAL_POOL "${POOL}"; known: closure, closure-2, closure-3`);
+if (!["", "closure-3"].includes(POOL)) throw new Error(`unknown GOAL_POOL "${POOL}"; known: closure-3`);
 const INSTALL = process.env.GOAL_INSTALL ?? "";
 if (!["", "packed"].includes(INSTALL)) throw new Error(`unknown GOAL_INSTALL "${INSTALL}"; known: packed`);
 const fixture = loadFixture<Pool & {
@@ -48,9 +48,9 @@ const fixture = loadFixture<Pool & {
   personAnswer: string;
 }>(import.meta.url);
 /**
- * The requests drawn from: the development pool, or one of the closure's sealed ones (FIX-3317 D1),
- * `fixtures/<pool>-pool.json`. Each is spent by its first run, which led to a prompt change;
- * `closure-3`, written after the last one, is the pool no prompt was tuned on.
+ * The requests drawn from: the development pool, or the closure's sealed one (FIX-3317 D1),
+ * `fixtures/<pool>-pool.json`. `closure-3`, written after the pools before it were spent by a
+ * prompt change, is the pool no prompt was tuned on.
  */
 const pool: Pool = POOL === "" ? fixture : loadFixture<Pool>(import.meta.url, `${POOL}-pool.json`);
 

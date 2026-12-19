@@ -1449,7 +1449,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // asks (FIX-2159). A step the worker files for itself is a task on its
   // board, and its ending wakes the turn that answers with it (FIX-3302 D2).
   const answerAgain = options.answerAgain === true ? finishedTasksAnswerAgain() : options.answerAgain;
-  const run = board !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
+  const run = board !== undefined && answerAgain !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
 
   // FIX-2174 D3.
   /**
