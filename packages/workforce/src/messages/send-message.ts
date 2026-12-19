@@ -31,7 +31,10 @@
  * `onMessageReceived` where it lands: an answer
  * in the session that sent the original, even after its task ended; a message
  * from a task's session (or a delegate's) to the worker that filed it, in the
- * session that filed it; any other on the pair's message board, in the
+ * session that filed it; any other by name in the session the recipient's
+ * flow picks (`messageSession`, `./received-mark`), by default its
+ * conversation with the user when the sender says the user should see it
+ * (`userVisible`), and otherwise on the pair's message board, in the
  * recipient's own session there (its derived address, opened by the dispatch
  * when absent), never either worker's long session. An answer to a
  * message on a board goes on that board; a message to a session on a board,
@@ -57,7 +60,7 @@ import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, FILING_WORKER_STATE_KE
 import { newChainId, TURN_CHAIN_STATE, TURN_PAID_STATE, TURN_POSTED_ON_BOARD_STATE, TURN_SENT_STATE, turnChainOf, turnHopOf } from "./hop";
 import { carriesPass, dispatchMessage, dropOwed, endMessage, isFinalRefusal, oweMessage } from "./delivery";
 import { messageLimitsOf } from "./message-limits";
-import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
+import { messageHearingOf, messageSessionOf, noReplyError, runsMessageTurn } from "./received-mark";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
 import { boardPostRefusal, boardSessionAddress, messageBoardOfState, openPairMessageBoard } from "./message-board";
 import {
@@ -76,6 +79,14 @@ export interface SendMessageInput {
   readonly to: MessageTarget;
   readonly text: string;
   readonly inReplyTo?: string;
+  // FIX-3318.
+  /**
+   * The user should see the exchange: a tell by name lands, by default, in the
+   * recipient's conversation with them, not on the pair's board. Read only for
+   * a new message by name: a task, a session or an answer lands where it is
+   * addressed.
+   */
+  readonly userVisible?: boolean;
 }
 
 /** What a send came to. */
@@ -169,17 +180,57 @@ export async function conversationAddress(
   flow: string,
   state: unknown
 ): Promise<MessageAddress> {
+  const project = installation.projectCoordinator()?.worker === worker ? filingProjectAddressOf(state) : undefined;
+  return workerSessionAddress(ctx, flow, { worker, ...(project === undefined ? {} : { projectId: project }) });
+}
+
+/** The running session's user's worker session for `criteria` on `flow`: its derived address, and the state it is opened with. */
+async function workerSessionAddress(ctx: BlockContext, flow: string, criteria: WorkerSessionCriteria): Promise<MessageAddress> {
   const identity = ctx.session.identity as { userId?: string; orgId?: string };
   if (identity.userId === undefined || identity.orgId === undefined) {
     throw new Error("A worker message needs a session that names its user and organization.");
   }
-  const project = installation.projectCoordinator()?.worker === worker ? filingProjectAddressOf(state) : undefined;
-  const criteria: WorkerSessionCriteria = { worker, ...(project === undefined ? {} : { projectId: project }) };
   return {
     sessionId: await deriveWorkerSessionId({ userId: identity.userId, orgId: identity.orgId, flow, criteria }),
     flow,
     state: criteriaState(criteria)
   };
+}
+
+// FIX-3318.
+/**
+ * Where a new message by name to `recipient` lands, when it isn't to the
+ * worker that filed this session's work: the session the recipient's flow
+ * picks, or by default its conversation with the user when `userVisible`, and
+ * the pair's message board otherwise. A pick is criteria, never an address:
+ * the session is derived here for the sending user and the recipient on its
+ * flow, and a pick on a board goes there only if the sender is on it.
+ *
+ * @param waited Its sender waits on the answer: always the pair's board, with
+ *   no pick, since the answering turn there is what answers it.
+ */
+async function landingByName(
+  ctx: BlockContext,
+  installation: WorkerInstallation,
+  sender: string,
+  recipient: RosterWorker,
+  userVisible: boolean,
+  waited: boolean
+): Promise<{ readonly destination: MessageAddress; readonly messageBoardId?: string } | { readonly error: string }> {
+  const picked = waited ? undefined : await messageSessionOf(installation.workerFlows()[recipient.flow]?.flow)?.(ctx, { from: sender, userVisible });
+  if (picked !== undefined) {
+    const criteria: WorkerSessionCriteria = { ...picked, worker: recipient.id };
+    const board = criteria.messageBoardId;
+    if (board !== undefined) {
+      const refused = await boardPostRefusal(ctx, board, sender);
+      if (refused !== undefined) return { error: refused };
+    }
+    return { destination: await workerSessionAddress(ctx, recipient.flow, criteria), ...(board === undefined ? {} : { messageBoardId: board }) };
+  }
+  if (userVisible && !waited) return { destination: await conversationAddress(ctx, installation, recipient.id, recipient.flow, ctx.session.state) };
+  const pair = await openPairMessageBoard(ctx, sender, recipient.id);
+  if ("error" in pair) return pair;
+  return { destination: await boardSessionAddress(ctx, recipient.id, recipient.flow, pair.id), messageBoardId: pair.id };
 }
 
 /**
@@ -300,7 +351,8 @@ interface HopAt {
  * @param options.waitUntil The sender waits for the answer until then (epoch
  *   ms, `./wait-for-reply`): the row's `deadlineAt`, and the dispatch says the
  *   sender waits on it. A waited message to a worker by name goes on the pair's
- *   board even to the worker that filed this session's work. Set by server code,
+ *   board even to the worker that filed this session's work, and whatever
+ *   session the recipient's flow would pick. Set by server code,
  *   never by a model.
  */
 export async function sendMessage(
@@ -364,15 +416,15 @@ export async function sendMessage(
       }
     } else {
       // To the worker that filed this session's work: in the session that filed it. Any other
-      // worker by name: on the pair's message board, in the recipient's own session there (FIX-3318).
+      // worker by name: where its flow picks, by default its conversation or the pair's board (FIX-3318).
       // A question its sender waits on always goes on the board, where the answering turn claims it (FIX-3300).
       const filing = options.waitUntil === undefined ? filingSessionFor(state, to) : undefined;
       if (filing !== undefined) destination = filing;
       else {
-        const pair = await openPairMessageBoard(ctx, sender, to);
-        if ("error" in pair) return refuse(pair.error);
-        messageBoardId = pair.id;
-        destination = await boardSessionAddress(ctx, to, named.flow, messageBoardId);
+        const landing = await landingByName(ctx, installation, sender, named, input.userVisible === true, options.waitUntil !== undefined);
+        if ("error" in landing) return refuse(landing.error);
+        destination = landing.destination;
+        messageBoardId = landing.messageBoardId;
       }
     }
   }
