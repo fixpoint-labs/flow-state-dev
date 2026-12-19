@@ -7,8 +7,7 @@
  * Its input is strict (`to`, `text`, `inReplyTo`), so a tell can't name a
  * hop count, and a session only as a target the server checks. A key naming
  * its sender (`from`, `sender`, `fromSession`) is refused by name.
- * A tell to a worker by id goes on the pair's message board; to `{ main: id }`,
- * in that worker's main session, its conversation with the user.
+ * A tell to a worker by id goes on the pair's message board.
  * The reply request and the wait a message once took are refused by name,
  * pointing at a task for work. A teammate that wants to answer tells back,
  * which wakes this worker. Its description lists who the worker can tell,
@@ -49,14 +48,12 @@ const tellFields = {
   to: z
     .union([
       z.string().min(1),
-      z.object({ main: z.string().min(1) }).strict(),
       z.object({ task: z.string().min(1) }).strict(),
       z.object({ session: z.string().min(1) }).strict()
     ])
     .describe(
-      "Who to tell: a worker's id, as the list below names it; { main: id } for that worker's main session, its conversation " +
-        "with the user; { task: id } for the session that works a task; " +
-        "or { session: id } for one of the user's conversations, when the user gives you its id."
+      "Who to tell: a worker's id, as the list below names it; { task: id } for the session that works a task; " +
+        "or { session: id } for one of the user's conversations, when you are given its id or a name for it."
     ),
   // Something other than blank space: the send refuses a blank message too.
   text: z.string().max(MAX_MESSAGE_CHARS).regex(/\S/, "say something").describe("What to tell them."),
@@ -105,9 +102,7 @@ const tellOutputSchema = z.union([z.object({ sent: z.string() }), z.object({ ok:
 
 const BASE_DESCRIPTION =
   "Tell another worker on your team something it should know: news, an FYI, a heads-up, a change of plan. It goes on " +
-  "the message board you share with that worker, where both of you read what each said, and wakes it. When the worker " +
-  "must take it up with the user (\"plan this with the user\"), send to { main: id } instead: it lands in that worker's main " +
-  "session, its conversation with the user. A tell wants no reply, and nothing waits on it: if the worker has something " +
+  "the message board you share with that worker, where both of you read what each said, and wakes it. A tell wants no reply, and nothing waits on it: if the worker has something " +
   "to say back, it tells you, which wakes you. A tell never carries work. Anything a teammate can do (find a fact, look " +
   "something up, draft or tighten copy) is a task for them: file it with createTask, and its result comes back to you " +
   "when the task ends. Ask the user only what no teammate or tool can answer. To answer a message you were told, pass its " +
