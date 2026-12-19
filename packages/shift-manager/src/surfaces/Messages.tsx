@@ -14,7 +14,15 @@ import { firstLine, exchangesOf, useMessages, type WorkerMessageResourceState } 
 import { RouteLink } from "../components/RouteLink";
 import { clockTime } from "../lib/shell";
 
-function Side({ worker, sessionId, testId }: { worker: string; sessionId: string; testId: string }) {
+function Side({ worker, sessionId, testId }: { worker: string; sessionId: string | undefined; testId: string }) {
+  // A board answer reached no session: its recipient is named, not linked.
+  if (sessionId === undefined) {
+    return (
+      <span className="font-mono text-xs font-medium" data-testid={testId}>
+        {workerLabel(worker)}
+      </span>
+    );
+  }
   return (
     <RouteLink
       className="font-mono text-xs font-medium underline-offset-2 hover:underline"
@@ -35,9 +43,9 @@ function statusNote(row: WorkerMessageResourceState): string | null {
   return null;
 }
 
-/** Where a reply request's answer is, or `null` for a plain message or one that ended undelivered. */
+/** Where a waited message's answer is, or `null` for a plain message or one that ended undelivered. */
 function replyNote(row: WorkerMessageResourceState): string | null {
-  if (row.replyRequested !== true || row.status === "refused" || row.status === "undeliverable") return null;
+  if (row.deadlineAt === undefined || row.status === "refused" || row.status === "undeliverable") return null;
   if (row.answeredBy === undefined) return row.queuedBehind === "user" ? "reply · waiting on the user" : "reply · waiting";
   return row.waitEndedAt !== undefined ? "reply · answered late" : "reply · answered";
 }
@@ -62,7 +70,7 @@ function MessageLine({ row }: { row: WorkerMessageResourceState }) {
         <span className="text-muted-foreground" aria-hidden>
           →
         </span>
-        <Side worker={row.to} sessionId={row.toSession} testId="message-to" />
+        <Side worker={row.to} sessionId={row.boardOnly === true ? undefined : row.toSession} testId="message-to" />
       </span>
       <span className="min-w-0 truncate text-sm" data-testid="message-text" title={row.text}>
         {firstLine(row.text)}

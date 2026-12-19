@@ -95,7 +95,7 @@ function plant(control: string): () => void {
   return () => writeFileSync(path, before);
 }
 
-const OPEN = new Set(["pending", "in_progress", "held"]);
+const OPEN = new Set(["queued", "running", "waiting"]);
 
 /** One attempt: a fresh lab, a fresh project, the six steps. */
 async function attempt(n: number, failures: string[], notes: string[], tell: Tell): Promise<"retry" | "graded"> {
@@ -218,7 +218,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       filed = (await rowsOf(sessionId)).filter((task) => task.assignee === THREAD);
       const sessions = new Set(filed.map((task) => task.run?.sessionId).filter(Boolean));
       // Side by side: three open at once, none waiting in line, each in a run session of its own.
-      if (filed.length >= 3 && filed.every((task) => OPEN.has(task.status) && task.status !== "pending") && sessions.size === filed.length) together = filed;
+      if (filed.length >= 3 && filed.every((task) => OPEN.has(task.status) && task.status !== "queued") && sessions.size === filed.length) together = filed;
     }
     tell.over("page polls while the threads start", timeline);
     const last = await snapshot(page);
@@ -290,7 +290,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
 
     // ── Signal 5: Resolve on its card moves it under Resolved, and the task completes.
     await cardFor(asked.id).getByRole("button", { name: "Resolve" }).click();
-    const completed = await until(async () => ((await taskOf(sessionId, asked.id))?.status === "completed" ? true : undefined), 3 * 60_000);
+    const completed = await until(async () => ((await taskOf(sessionId, asked.id))?.status === "done" ? true : undefined), 3 * 60_000);
     if (completed === undefined) failures.push(`5: "${asked.title}" never read completed after Resolve`);
     const resolvedColumn = await until(async () => ((await columnOf(asked.id)) === "resolved" ? true : undefined), 30_000, 2_000);
     if (resolvedColumn === undefined) failures.push(`5: "${asked.title}" never showed under Resolved`);
@@ -354,7 +354,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
         const read = await taskOf(sessionId, coding.id);
         return read !== undefined && !OPEN.has(read.status) ? read : undefined;
       }, 5 * 60_000);
-      if (done?.status !== "completed") failures.push(`6: after Merge locally the coding thread reads ${done?.status ?? "still open"}`);
+      if (done?.status !== "done") failures.push(`6: after Merge locally the coding thread reads ${done?.status ?? "still open"}`);
       else if (done.output?.review !== "accepted") failures.push(`6: the coding thread completed with review ${JSON.stringify(done.output?.review)}, not accepted`);
       else if (done.output?.landed?.kind !== "merge") failures.push(`6: the coding thread completed without a local merge: ${JSON.stringify(done.output?.landed ?? null)}`);
       else merged = true;

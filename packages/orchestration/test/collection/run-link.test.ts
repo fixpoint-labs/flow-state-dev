@@ -117,7 +117,7 @@ describe.each([
     // The published row carries the link, and still not the claim's coordinate.
     expect(toEmittedTask(item.task).run).toEqual(run);
     // Writes one field: status, attempt and lease are untouched.
-    expect(collection.get("t")?.status).toBe("in_progress");
+    expect(collection.get("t")?.status).toBe("running");
     expect(collection.get("t")?.attempts).toBe(1);
   });
 
@@ -137,7 +137,7 @@ describe.each([
     expect(await collection.linkRun("t", runOf(1), { claim })).toEqual({
       outcome: "declined",
       reason: "terminal",
-      status: "completed",
+      status: "done",
     });
     expect(collection.get("t")?.run).toBeUndefined();
   });
@@ -195,14 +195,14 @@ describe.each([
   it("keeps the link when the task fails terminally", async () => {
     const { collection, claim, run } = await linked();
     await collection.fail("t", "boom", { claim });
-    expect(collection.get("t")?.status).toBe("errored");
+    expect(collection.get("t")?.status).toBe("failed");
     expect(collection.get("t")?.run).toEqual(run);
   });
 
   it("keeps the failed run's link while the task waits to retry", async () => {
     const { collection, claim, run } = await linked({ maxAttempts: 3 });
     await collection.fail("t", "transient", { claim });
-    expect(collection.get("t")?.status).toBe("pending");
+    expect(collection.get("t")?.status).toBe("queued");
     expect(collection.get("t")?.run).toEqual(run);
   });
 
@@ -252,7 +252,7 @@ describe.each([
       clock += 1001;
     }
 
-    expect(collection.get("t")?.status).toBe("errored");
+    expect(collection.get("t")?.status).toBe("failed");
     expect(collection.get("t")?.run).toEqual(last);
   });
 
@@ -286,7 +286,7 @@ describe("the run link on the durable envelope", () => {
   const row = {
     id: "t",
     goal: "t",
-    status: "in_progress",
+    status: "running",
     attempts: 2,
     createdAt: 1,
     updatedAt: 1,
@@ -305,7 +305,7 @@ describe("the run link on the durable envelope", () => {
   });
 
   it("applyClaimToTask never inherits the previous attempt's link", () => {
-    const next = applyClaimToTask({ ...(row as Task), status: "pending", run }, 5000, 1000);
+    const next = applyClaimToTask({ ...(row as Task), status: "queued", run }, 5000, 1000);
     expect(next).toHaveProperty("run", undefined);
     expect(next.attempts).toBe(3);
   });

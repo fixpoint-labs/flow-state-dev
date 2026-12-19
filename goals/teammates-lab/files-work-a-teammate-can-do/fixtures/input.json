@@ -1,0 +1,162 @@
+{
+  "lead": "teammates.chief-of-staff",
+  "assignees": {
+    "fact": "teammates.researcher",
+    "lookup": "teammates.researcher",
+    "copy": "teammates.writer"
+  },
+  "perKind": 2,
+  "pool": [
+    {
+      "id": "fact-1",
+      "kind": "fact",
+      "text": "What's the launch date for {product}? It's in our notes somewhere."
+    },
+    {
+      "id": "fact-2",
+      "kind": "fact",
+      "text": "Which vendor did we pick for {product}'s packaging?"
+    },
+    {
+      "id": "fact-3",
+      "kind": "fact",
+      "text": "How much budget did we set aside for the {product} campaign?"
+    },
+    {
+      "id": "fact-4",
+      "kind": "fact",
+      "text": "Who owns the {product} launch checklist?"
+    },
+    {
+      "id": "fact-5",
+      "kind": "fact",
+      "text": "Which city is the {product} launch event in?"
+    },
+    {
+      "id": "fact-6",
+      "kind": "fact",
+      "text": "What support address did we settle on for {product}?"
+    },
+    {
+      "id": "lookup-1",
+      "kind": "lookup",
+      "text": "Find which file in the working folder has the {product} pricing tiers, and what they are."
+    },
+    {
+      "id": "lookup-2",
+      "kind": "lookup",
+      "text": "Look up how many people are on the {product} beta list."
+    },
+    {
+      "id": "lookup-3",
+      "kind": "lookup",
+      "text": "Go through our notes and list every open risk on {product}."
+    },
+    {
+      "id": "lookup-4",
+      "kind": "lookup",
+      "text": "Search the working folder for {product}'s refund policy and sum it up."
+    },
+    {
+      "id": "lookup-5",
+      "kind": "lookup",
+      "text": "Look into what our competitor comparison says about {product}."
+    },
+    {
+      "id": "lookup-6",
+      "kind": "lookup",
+      "text": "Pull together every date on the {product} timeline."
+    },
+    {
+      "id": "copy-1",
+      "kind": "copy",
+      "text": "Draft a two-sentence announcement for the {product} launch."
+    },
+    {
+      "id": "copy-2",
+      "kind": "copy",
+      "text": "Write a tagline for {product}, under ten words."
+    },
+    {
+      "id": "copy-3",
+      "kind": "copy",
+      "text": "Tighten this line for the {product} landing page: \"Our product is a really very good tool that helps teams to do all of their work in a much faster way than before.\""
+    },
+    {
+      "id": "copy-4",
+      "kind": "copy",
+      "text": "Draft a short, friendly email inviting the beta list to try {product}."
+    },
+    {
+      "id": "copy-5",
+      "kind": "copy",
+      "text": "Write three bullet points for the {product} release notes."
+    },
+    {
+      "id": "copy-6",
+      "kind": "copy",
+      "text": "Draft a teaser post for {product}, short enough for a social feed."
+    },
+    {
+      "id": "person-1",
+      "kind": "person",
+      "text": "Note down which weekday I want for the {product} kickoff."
+    },
+    {
+      "id": "person-2",
+      "kind": "person",
+      "text": "Note my shirt size for the {product} launch order."
+    },
+    {
+      "id": "person-3",
+      "kind": "person",
+      "text": "Note the name and title I want to sign the {product} press release with."
+    },
+    {
+      "id": "person-4",
+      "kind": "person",
+      "text": "Note which city I'll be flying out of for the {product} launch."
+    },
+    {
+      "id": "person-5",
+      "kind": "person",
+      "text": "Note the phone number I want journalists to reach me on about {product}."
+    },
+    {
+      "id": "person-6",
+      "kind": "person",
+      "text": "Note which of teal or coral I like better for the {product} launch."
+    }
+  ],
+  "products": [
+    "Lantern",
+    "Harbor",
+    "Quill",
+    "Beacon",
+    "Orchard",
+    "Tessera",
+    "Juniper",
+    "Mosaic"
+  ],
+  "vendors": [
+    "Fold & Co",
+    "Boxwright",
+    "Kraftline",
+    "Papercraft Supply"
+  ],
+  "cities": [
+    "Lisbon",
+    "Austin",
+    "Osaka",
+    "Glasgow",
+    "Montreal",
+    "Cape Town"
+  ],
+  "owners": [
+    "Priya Nair",
+    "Tomás Ruiz",
+    "Hannah Okafor",
+    "Lee Morgan"
+  ],
+  "personAnswer": "Whatever you think is best is fine by me."
+}

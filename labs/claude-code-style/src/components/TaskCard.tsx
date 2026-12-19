@@ -29,7 +29,7 @@ export function TaskCard({ task, selected, onOpen, now, stale = false }: { task:
       className={cn("flex w-full items-start gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-accent", selected && "border-primary")}
       data-task-status={task.status}
     >
-      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", status.dot, task.status === "in_progress" && "animate-pulse")} />
+      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", status.dot, task.status === "running" && "animate-pulse")} />
       <span className="min-w-0">
         <span className="block truncate text-sm font-semibold" data-task-title>
           {task.title}

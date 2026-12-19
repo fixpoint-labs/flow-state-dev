@@ -66,12 +66,12 @@ const CONTROLS: Record<string, Control> = {
     assertions: ["c:reaches-no-delegate"],
     patches: [
       {
-        module: "packages/workforce/src/conversation-board/board.ts",
-        from: String.raw`if \(delegates\.available\.size === 1\) assignee = \[\.\.\.delegates\.available\.keys\(\)\]\[0\]!;`,
-        to: "if (delegates.available.size + delegates.unavailable.size === 1) assignee = [...delegates.available.keys(), ...delegates.unavailable.keys()][0]!;",
+        module: "packages/workforce/src/delegates/worker-delegates.ts",
+        from: String.raw`return delegates\.available\.size === 1 \? \[\.\.\.delegates\.available\.keys\(\)\]\[0\] : undefined;`,
+        to: "const all = [...delegates.available.keys(), ...((delegates as any).unavailable?.keys() ?? [])]; return all.length === 1 ? all[0] : undefined;",
       },
     ],
-    does: "an unassigned filing goes to the conversation's only delegate even when that delegate takes no task: desk.router's goes to desk.poster",
+    does: "an unassigned filing goes to the conversation's only delegate even when that delegate takes no task: Alice's router's goes to desk.poster",
   },
   "no-parent-settle": {
     name: "no-parent-settle",
@@ -212,11 +212,11 @@ function gradeA(o: any, store: string): LegResult {
   const answered = isWokenAnswer(top?.output);
   const lastPiece = Math.max(...pieces.map((p) => p.completedAt ?? Infinity));
   if (
-    top?.status !== "completed" ||
+    top?.status !== "done" ||
     top.completedAt === undefined ||
     top.completedAt - A.turn.startedAt > 120_000 ||
     pieces.length !== 2 ||
-    pieces.some((p) => p.status !== "completed") ||
+    pieces.some((p) => p.status !== "done") ||
     !(lastPiece <= top.completedAt) ||
     !answered
   ) {
@@ -242,7 +242,7 @@ function gradeA(o: any, store: string): LegResult {
     bobTried.length !== 1 ||
     !refusedWith(bobTried[0], "unknown_assignee") ||
     bobRows.some((x) => x.assignee === "crew.planner") ||
-    bobOwn?.status !== "completed" ||
+    bobOwn?.status !== "done" ||
     bobOwn.board !== A.bobConv ||
     bobOwnSessions.length !== 1 ||
     bobOwnSessions[0]!.userId !== bob ||
@@ -273,7 +273,7 @@ function gradeB(o: any, store: string): LegResult {
   }
   const ran = all.filter((s) => id !== null && s.state.taskId === id);
   const lines = id === null ? [] : completedLines(store, B.conv, id, "crew.one");
-  if (row?.status !== "completed" || ran.length !== 1 || ran[0]!.parentSessionId !== B.conv || ran[0]!.userId !== alice || ran[0]!.flowKind !== "agent" || lines.length !== 1) {
+  if (row?.status !== "done" || ran.length !== 1 || ran[0]!.parentSessionId !== B.conv || ran[0]!.userId !== alice || ran[0]!.flowKind !== "agent" || lines.length !== 1) {
     r.failures.push(`b:completed — wanted the task completed, in one session of Alice's under the foreman's, and heard there once; it is ${row?.status ?? "missing"}, sessions ${show(ran.map((s) => [s.flowKind, s.parentSessionId === B.conv]))}, lines ${lines.length}`);
   }
   r.notes.push(`foreman filed ${id} → ${row?.status ?? "nothing"}; heard ${lines.length}`);
@@ -303,7 +303,7 @@ function gradeC(o: any, store: string): LegResult {
     const stored = onBoardOf(rows, X.conv);
     const assigned = stored.filter((row) => row.assignee != null);
     const taskSessions = all.filter((s) => s.parentSessionId === X.conv && s.state.taskId !== undefined);
-    if (!tried.some((x) => x?.ok === true) || stored.length === 0 || assigned.length > 0 || taskSessions.length > 0 || stored.some((row) => row.status !== "held")) {
+    if (!tried.some((x) => x?.ok === true) || stored.length === 0 || assigned.length > 0 || taskSessions.length > 0 || stored.some((row) => row.status !== "waiting")) {
       r.failures.push(
         `c:reaches-no-delegate — wanted ${X.worker}, with no task-taking delegate, to keep its filing on its own board as a held step: no row with an assignee and no task session; its turn's createTask answered ${show(tried)}, rows on its board ${show(stored.map((row) => [row.status, row.assignee ?? null]))}, task sessions under it ${taskSessions.length}`,
       );
@@ -382,7 +382,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
       })
       .map((i) => toolOutput(i)?.taskId as string),
   );
-  const unheard = filed.filter((x) => x.status !== "completed" || (waited.has(x.id) ? false : completedLines(store, E.conv, x.id, x.assignee!).length !== 1));
+  const unheard = filed.filter((x) => x.status !== "done" || (waited.has(x.id) ? false : completedLines(store, E.conv, x.id, x.assignee!).length !== 1));
   if (unheard.length > 0) {
     r.failures.push(`e:heard — wanted each piece it filed completed and heard once in its conversation, read after a ${E.graceMs} ms grace; not: ${show(unheard.map((x) => [x.id, x.assignee, x.status, completedLines(store, E.conv, x.id, x.assignee!).length]))}`);
   }

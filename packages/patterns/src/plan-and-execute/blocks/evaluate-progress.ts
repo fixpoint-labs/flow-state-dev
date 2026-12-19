@@ -88,13 +88,13 @@ function hasExecutableWork(tasks: readonly Task[]): boolean {
   const satisfied = new Set(
     tasks
       .filter(
-        (t) => t.status === "completed" || t.status === "cancelled",
+        (t) => t.status === "done" || t.status === "cancelled",
       )
       .map((t) => t.id),
   );
   return tasks.some(
     (t) =>
-      (t.status === "pending" || t.status === "in_progress") &&
+      (t.status === "queued" || t.status === "running") &&
       (t.deps ?? []).every((d) => satisfied.has(d)),
   );
 }

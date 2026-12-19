@@ -35,6 +35,8 @@ export type {
   EvictionPolicy,
   ResourceCollectionConfig,
   ResourceCollectionRef,
+  ResourceFindPage,
+  ResourceFoundPage,
 } from "./types/resource-collection";
 export type {
   ResourceIndexDeclaration,
@@ -423,6 +425,7 @@ export type {
 
 export {
   FlowError,
+  ContextLengthError,
   OutputValidationError,
   StrictSchemaError,
   SequencerOutputSchemaError,

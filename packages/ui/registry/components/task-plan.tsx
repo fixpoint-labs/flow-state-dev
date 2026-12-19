@@ -73,33 +73,33 @@ export type StatusConfig = {
 };
 
 /**
- * Default rendering config for the substrate's seven canonical statuses plus
+ * Default rendering config for the substrate's six canonical statuses plus
  * a fallback. Open-ended statuses from pattern wrappers fall through to
  * `unknown` and render as a neutral row rather than throwing.
  */
 const DEFAULT_STATUS_CONFIG: Record<string, StatusConfig> = {
-  pending: {
+  queued: {
     icon: CircleIcon,
     iconClassName: "text-muted-foreground",
-    label: "Pending",
+    label: "Queued",
   },
-  in_progress: {
+  running: {
     icon: Loader2Icon,
     iconClassName: "text-info animate-spin",
-    label: "In progress",
+    label: "Running",
   },
-  held: {
+  waiting: {
     icon: PauseCircleIcon,
     iconClassName: "text-warning",
-    label: "Held",
+    label: "Waiting",
   },
-  completed: {
+  done: {
     icon: CheckCircle2Icon,
     iconClassName: "text-success",
     goalClassName: "text-muted-foreground line-through",
-    label: "Completed",
+    label: "Done",
   },
-  errored: {
+  failed: {
     icon: XCircleIcon,
     iconClassName: "text-destructive",
     goalClassName: "text-destructive",
@@ -272,9 +272,9 @@ export function TaskPlan({
     if (state.boardMeta.status !== "completed") return false;
     return state.tasks.every(
       (entry) =>
-        entry.task.status !== "pending" &&
-        entry.task.status !== "in_progress" &&
-        entry.task.status !== "held"
+        entry.task.status !== "queued" &&
+        entry.task.status !== "running" &&
+        entry.task.status !== "waiting"
     );
   }, [state.boardMeta.status, state.tasks]);
 
@@ -332,8 +332,8 @@ export function TaskPlan({
   // tasks that might not appear in the visible set), otherwise from the
   // visible groups.
   const completedCount =
-    state.boardMeta.counts?.completed ??
-    groups.find((g) => g.status === "completed")?.entries.length ??
+    state.boardMeta.counts?.done ??
+    groups.find((g) => g.status === "done")?.entries.length ??
     0;
   const totalCount = state.boardMeta.counts?.total ?? totalVisible;
 
@@ -572,13 +572,13 @@ function TaskPlanRow({
       </span>
     ) : null;
 
-  const showError = task.status === "errored" && task.error !== undefined;
+  const showError = task.status === "failed" && task.error !== undefined;
   const showFeedback =
     task.feedback !== undefined &&
-    (task.status === "held" || entry.kind === "retried");
+    (task.status === "waiting" || entry.kind === "retried");
   const deps = formatDeps(task);
 
-  const isActive = task.status === "in_progress";
+  const isActive = task.status === "running";
   const outputText = useMemo(() => extractTaskOutputText(task), [task]);
   const hasWindow =
     (windowItems?.length ?? 0) > 0 || outputText !== null;
@@ -591,7 +591,7 @@ function TaskPlanRow({
   useEffect(() => {
     if (lastStatusRef.current !== task.status) {
       lastStatusRef.current = task.status;
-      setOpen(task.status === "in_progress");
+      setOpen(task.status === "running");
     }
   }, [task.status]);
 

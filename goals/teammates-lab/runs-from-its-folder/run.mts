@@ -180,13 +180,13 @@ async function codingTask(origin: string): Promise<Row | undefined> {
   let row: Row | undefined;
   for (const until = Date.now() + 5 * 60_000; Date.now() < until; await sleep(1_500)) {
     row = ((await me.view(taskListViewRef(flow, "tasks"), {}, { sessionId: session.id })).value as Row[]).find((r) => r.id === out.taskId);
-    if (row !== undefined && (["completed", "errored", "cancelled"].includes(row.status) || (row.holds ?? []).some((h) => h.ask.kind === "review"))) return row;
+    if (row !== undefined && (["done", "failed", "cancelled"].includes(row.status) || (row.holds ?? []).some((h) => h.ask.kind === "review"))) return row;
   }
   return row;
 }
 
 const settledText = (row: Row | undefined) => JSON.stringify({ status: row?.status, holds: row?.holds?.map((h) => h.ask.kind), error: row?.error });
-const settled = (row: Row | undefined) => row !== undefined && (row.status === "completed" || (row.holds ?? []).some((h) => h.ask.kind === "review"));
+const settled = (row: Row | undefined) => row !== undefined && (row.status === "done" || (row.holds ?? []).some((h) => h.ask.kind === "review"));
 
 /** The scripted model's calls since `from`, that carried the goal's key. */
 const modelCallsSince = (from: number) => stub.calls.slice(from).filter((c) => c.key === MODEL_KEY);

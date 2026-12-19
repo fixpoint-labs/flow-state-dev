@@ -307,9 +307,11 @@ await runGoal(async (failures) => {
     }
     return row;
   };
-  /** A row's status, with a running row held on a question read as `held`. */
-  const stateOf = (row: Task): string => (row.status === "in_progress" && openOwnHolds(row).length > 0 ? "held" : row.status);
-  const SETTLED = ["held", "completed", "errored", "failed", "cancelled"] as const;
+  /** The stored `waiting` status on the row's own question's hold, told apart from a wait on anything else. */
+  const ON_ITS_QUESTION = "waiting on its question";
+  /** A row's status, with a row `waiting` on its own question read as {@link ON_ITS_QUESTION}. */
+  const stateOf = (row: Task): string => (row.status === "waiting" && openOwnHolds(row).length > 0 ? ON_ITS_QUESTION : row.status);
+  const SETTLED = [ON_ITS_QUESTION, "done", "failed", "cancelled"] as const;
   /** File `issue` for `assignee` in `orgId`, drain, and wait until it settles. */
   const runRow = async (orgId: string, issue: string, assignee: "shared" | "private") => {
     await mustAct(orgId, "seed", { issue, assignee });
@@ -353,7 +355,7 @@ await runGoal(async (failures) => {
     if (stored !== hashContent(NOTE.body) || status.includes(NOTE.path)) {
       note("a:note-saved", `project-files/${PROJECT}/${NOTE.path} holds ${JSON.stringify(stored)}${status.includes(NOTE.path) ? ", and git status shows the note" : ""}`);
     }
-    if (a === undefined || stateOf(a) !== "held") say(`a: the row ended ${a?.status ?? "unfiled"}, not held on its question`);
+    if (a === undefined || stateOf(a) !== ON_ITS_QUESTION) say(`a: the row ended ${a?.status ?? "unfiled"}, not waiting on its question`);
     if (!failures.some((f) => f.startsWith("a:"))) {
       evidence.push(
         `a: the run worked in ${a1!.cwd} (listed by git worktree list in the checkout) on ${a1!.branch}, installed and built there, and its note is saved, absent from git status`,
@@ -378,14 +380,14 @@ await runGoal(async (failures) => {
     }
 
     // ---- (c) the settled run continues in place --------------------------
-    if (a1 === undefined || a === undefined || stateOf(a) !== "held") {
+    if (a1 === undefined || a === undefined || stateOf(a) !== ON_ITS_QUESTION) {
       note("c:continues", `leg a's run never settled on its question (row ${a?.status ?? "unfiled"}), so there is no turn to continue`);
     } else {
       if (control === "detach") git(a1.cwd, "switch", "--quiet", "--detach");
       await mustAct(ORG_A, "answer", { issue: issueA });
       await act(ORG_A, "drain", {});
-      // Settled, or back to pending for a retry the second turn's failure earned.
-      const c = await rowWhen(ORG_A, issueA, ["completed", "errored", "failed", "cancelled", "pending"]);
+      // Settled, or back to queued for a retry the second turn's failure earned.
+      const c = await rowWhen(ORG_A, issueA, ["done", "failed", "cancelled", "queued"]);
       const a2 = attempts.filter((t) => t.issue === issueA)[1];
       const wrong: string[] = [];
       const why = c?.error ?? c?.feedback;
@@ -396,7 +398,7 @@ await runGoal(async (failures) => {
         if (a2.wip !== WIP.body) wrong.push(`the first turn's uncommitted ${WIP.path} was ${a2.wip === null ? "gone" : "changed"}`);
         if (a2.note !== NOTE.body) wrong.push(`project/${NOTE.path} was ${a2.note === null ? "gone" : "changed"}`);
       }
-      if (c?.status !== "completed") wrong.push(`the row ended ${c?.status ?? "?"}, not completed`);
+      if (c?.status !== "done") wrong.push(`the row ended ${c?.status ?? "?"}, not completed`);
       if (wrong.length > 0) note("c:continues", wrong.join("; "));
       else evidence.push(`c: the second turn ran in ${a2!.cwd} on ${a2!.branch}, with its uncommitted work and its note, and the row completed`);
     }

@@ -5,13 +5,12 @@
  * `kind`, and its workers file exactly as an `agent` worker does.
  */
 import { describe, expect, it } from "vitest";
-import { defineFlow, generator, handler } from "@flow-state-dev/core";
+import { generator, handler } from "@flow-state-dev/core";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { createTaskToolsMixin } from "@flow-state-dev/orchestration";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { defineSessionBoard, workerConfigSchema, type WorkerManifest } from "../src";
-import type { WorkerInstallation } from "../src/workers/installation";
+import { workerConfigSchema, workerFlow, type WorkerManifest } from "../src";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 
 /** The mixin's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
@@ -27,9 +26,8 @@ const TASK_TOOLS = (() => {
 
 const doorInput = z.object({ message: z.string() });
 
-/** An app's worker flow, `em`, carrying the session board: its own `kind` and its own settings. */
-function emFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "em" });
+/** An app's worker flow, `em`, declaring its entry points: its own `kind` and its own settings. */
+const emFlow = workerFlow((installation, taskBoard) => {
   const resolveWorker = handler({
     name: "em-resolve-worker",
     inputSchema: z.unknown(),
@@ -41,22 +39,22 @@ function emFlow(installation: WorkerInstallation) {
     name: "em-answer",
     model: "scripted/em",
     inputSchema: doorInput,
-    uses: [board.tools],
+    uses: [taskBoard.tools],
     user: (input) => input.message
   });
-  return defineFlow({
+  return {
     kind: "em",
     configSchema: workerConfigSchema().extend({ document: z.string().optional() }),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...board.resources },
+    session: installation.session(),
+    resources: { ...installation.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
-      respond: { inputSchema: doorInput.strict(), block: answer, userMessage: (input: { message: string }) => input.message },
-      ...board.actions
+      respond: { inputSchema: doorInput.strict(), block: answer, userMessage: (input: { message: string }) => input.message }
     },
-    internal: { actions: board.entries(answer) }
-  } as never);
-}
+    onMessageReceived: answer,
+    onTaskSettled: answer
+  };
+});
 
 const worker = (id: string, declared: Record<string, unknown>, body = ""): WorkerManifest => ({
   id,
@@ -75,7 +73,7 @@ function host(script = [{ when: () => true, then: { text: "OK." } }] as never[])
       worker("lone.em", { flow: "em" }, "Works alone.")
     ],
     agentAnswer: mockGenerator({ script: [{ when: () => true, then: { text: "otto did it." } }] }),
-    flows: (installation) => ({ em: { flow: emFlow(installation), roles: ["manager"] } }),
+    flows: () => ({ em: emFlow }),
     generators: { "em-answer": emAnswer },
     observeTools: (block, names, input) => {
       if (block === "em-answer") seen.push({ names, input: JSON.stringify(input) });
@@ -105,7 +103,7 @@ describe("a worker on an app's own flow files for its delegates (S1, the goal's 
       expect(filed).toMatchObject({ ok: true });
       await h.settled();
       expect((await h.rows("alice")).map((row) => [row.goal, row.assignee, row.status])).toEqual([
-        ["Write the release notes", "otto", "completed"]
+        ["Write the release notes", "otto", "done"]
       ]);
       const heard = (await h.requestsOf(talk)).filter((request) => request.actionName === "onTaskSettled");
       expect(heard.map((request) => request.status)).toEqual(["completed"]);
@@ -137,7 +135,7 @@ describe("a worker on an app's own flow files for its delegates (S1, the goal's 
       await h.settled();
       const [first] = h.seen;
       for (const tool of TASK_TOOLS) expect(first!.names.filter((name) => name === tool), tool).toHaveLength(1);
-      expect((await h.rows("alice")).map((row) => [row.goal, row.status])).toEqual([["Ship the build", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.goal, row.status])).toEqual([["Ship the build", "done"]]);
     } finally {
       await h.dispose();
     }

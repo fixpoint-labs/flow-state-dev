@@ -226,7 +226,7 @@ describe.each(STORES)("getTask names the dependents a failure it delivers cancel
       const run = await act(state as never, flow, "run");
       await until(state as never, run.requestId!, "completed");
       const [research, dependent] = filedIds(seen, 2);
-      expect(lastAnswer(seen, 4)).toMatchObject({ ok: true, task: { id: research, status: "errored" }, cancelled: [dependent] });
+      expect(lastAnswer(seen, 4)).toMatchObject({ ok: true, task: { id: research, status: "failed" }, cancelled: [dependent] });
       await pastNoticeDue();
       expect(heard).toEqual([]);
     } finally {
@@ -251,7 +251,7 @@ describe.each(STORES)("getTask names the dependents a failure it delivers cancel
       await act(state as never, flow, "touch");
       await until(state as never, parked.requestId!, "completed");
       const [research, dependent] = filedIds(seen, 2);
-      expect(lastAnswer(seen, 4)).toMatchObject({ ok: true, task: { id: research, status: "errored" }, cancelled: [dependent] });
+      expect(lastAnswer(seen, 4)).toMatchObject({ ok: true, task: { id: research, status: "failed" }, cancelled: [dependent] });
       await pastNoticeDue();
       expect(heard).toEqual([]);
     } finally {
@@ -283,8 +283,8 @@ describe.each(STORES)("getTask names the dependents a failure it delivers cancel
       const run = await act(state as never, flow, "run");
       await until(state as never, run.requestId!, "completed", 10_000);
       const [research, dependent] = filedIds(seen, 2);
-      expect(lastAnswer(seen, 3)).toMatchObject({ ok: true, task: { id: research, status: "pending" } });
-      expect(lastAnswer(seen, 5)).toMatchObject({ ok: true, task: { id: research, status: "errored" }, cancelled: [dependent] });
+      expect(lastAnswer(seen, 3)).toMatchObject({ ok: true, task: { id: research, status: "queued" } });
+      expect(lastAnswer(seen, 5)).toMatchObject({ ok: true, task: { id: research, status: "failed" }, cancelled: [dependent] });
       await pastNoticeDue();
       expect(heard).toEqual([]);
     } finally {
@@ -316,9 +316,9 @@ describe.each(STORES)("getTask names the dependents a failure it delivers cancel
       await act(state as never, flow, "touch");
       await until(state as never, parked.requestId!, "completed");
       const [research, dependent] = filedIds(seen, 2);
-      expect(lastAnswer(seen, 4)).toMatchObject({ ok: true, task: { id: research, status: "errored" }, cancelled: [dependent] });
+      expect(lastAnswer(seen, 4)).toMatchObject({ ok: true, task: { id: research, status: "failed" }, cancelled: [dependent] });
       const again = lastAnswer(seen, 5);
-      expect(again).toMatchObject({ ok: true, task: { id: research, status: "errored" } });
+      expect(again).toMatchObject({ ok: true, task: { id: research, status: "failed" } });
       expect(again.cancelled).toBeUndefined();
     } finally {
       await state.dispose();
@@ -373,7 +373,7 @@ describe.each(STORES)("getTask names the dependents a failure it delivers cancel
       await failedYet;
       await until(state as never, run.requestId!, "completed");
       const [research, dependent] = filedIds(seen, 3);
-      expect(lastAnswer(seen, 5)).toMatchObject({ ok: true, task: { id: research, status: "errored" }, cancelled: [dependent] });
+      expect(lastAnswer(seen, 5)).toMatchObject({ ok: true, task: { id: research, status: "failed" }, cancelled: [dependent] });
       await pastNoticeDue();
       expect(heard.filter((notice) => notice.taskId === research || notice.taskId === dependent)).toEqual([]);
     } finally {
@@ -400,7 +400,7 @@ describe.each(STORES)("getTask names the dependents a failure it delivers cancel
       const [research, dependent] = filedIds(seen, 2);
       expect(heard).toEqual([expect.objectContaining({ taskId: research, ending: "errored", cancelled: [dependent] })]);
       const answer = lastAnswer(seen, 4);
-      expect(answer).toMatchObject({ ok: true, task: { id: research, status: "errored" } });
+      expect(answer).toMatchObject({ ok: true, task: { id: research, status: "failed" } });
       expect(answer.cancelled).toBeUndefined();
     } finally {
       await state.dispose();

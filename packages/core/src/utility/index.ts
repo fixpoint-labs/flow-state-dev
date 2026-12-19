@@ -57,9 +57,11 @@ export {
 } from "./history-summary";
 
 export type {
+  HistorySummaryFoldReason,
   HistorySummaryInput,
   HistorySummaryOptions,
-  HistorySummaryState
+  HistorySummaryState,
+  HistorySummaryView
 } from "./history-summary";
 
 export {

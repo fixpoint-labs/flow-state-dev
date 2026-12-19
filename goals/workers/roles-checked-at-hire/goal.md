@@ -6,8 +6,8 @@
 
 **Input:** built in `run.mts`, through the public `@flow-state-dev/workforce` surface, on a real engine with deterministic turns (handlers, no generator):
 
-- **leg a**, six worker flows with one fault each, each one only the hire's role or door check can refuse: a contributor without `work`; a `work` gated by another board, not built by `workerTaskEntry`; a manager whose `dispatch` is its own, not the board's; a `workerTaskEntry` on a flow that doesn't declare `contributor`; the manager kit spread with its `onTaskSettled` but neither `dispatch` nor `roles`; a door named `run`. Each is hired alone through `hireWorkforce`. None declares a manager without `onTaskSettled`: the board's build check refuses that one first.
-- **leg b**, a flow wired only from `workerTaskEntry`, `defineSessionBoard` and a `respond` door, registered `{ flow, roles: ["contributor", "manager"] }`, with two workers on it: a lead whose `delegates:` names the other.
+- **leg a**, five worker flows with one fault each, each one only the hire's role or door check can refuse: a contributor without `onTaskReceived`; an `onTaskReceived` gated by another board, not built by `workerTaskEntry`; a manager whose `dispatch` is its own, not its task board's; a `workerTaskEntry` on a flow that doesn't declare `contributor`; a door named `run`. Each is hired alone through `hireWorkforce`. Since FIX-3303 an app can't spread part of the manager kit: `workerFlow` installs the whole task board, so the sixth fault (the kit spread with its `onTaskSettled` but neither `dispatch` nor `roles`) can't be written.
+- **leg b**, a flow `workerFlow` builds from a `respond` door and its three entry points (`onMessageReceived`, `onTaskReceived` from `workerTaskEntry`, `onTaskSettled`), its roles read from them, with two workers on it: a lead whose `delegates:` names the other.
 - **leg c**, the repo's worker flows: the built-in `agent` and `coordinator` on an installation, and Shift Manager's devteam host (`openLab`, with a stub harness).
 
 Held out: the flows' names, the task's goal and the workers' ids are arbitrary; the check reads the hire's refusal, the engine's request store and the registered copies, never the flows' source.
@@ -21,7 +21,7 @@ Held out: the flows' names, the task's goal and the workers' ids are arbitrary; 
 - `b:filed` · the lead's conversation files a task for the other worker through `createTask_tasks`.
 - `b:dispatch` · the conversation's request store holds a completed `dispatch`, and no `runTaskBoard`.
 - `b:settled` · the task's ending arrives on the conversation's `onTaskSettled`, completed.
-- `b:worked` · a `work` request completed in a task session of its own.
+- `b:worked` · an `onTaskReceived` request completed in a task session of its own.
 - `b:completed` · the stored row is completed.
 - `c:hired` / `c:registered` · each host's worker flows hire and are registered.
 - `c:respond` / `c:no-run` · every registered worker flow has `respond` and no `run`.
@@ -33,7 +33,7 @@ Held out: the flows' names, the task's goal and the workers' ids are arbitrary; 
 
 **Run:** `pnpm tsx goals/workers/roles-checked-at-hire/run.mts`
 
-**Controls:** `GOAL_CONTROL=no-role-check` removes the role check from the hire (a scratch patch to `worker-flow-contract.ts` applied as the process loads, `goals/lib/module-patch.mts`). It must fail **`a:refused`** for the five role faults; the door named `run` is still refused, by the door check, which the control leaves on. Today's `main` (before this change) has no roles, no `respond` and no `dispatch`, so it must fail all three legs.
+**Controls:** `GOAL_CONTROL=no-role-check` removes the role check from the hire (a scratch patch to `worker-flow-contract.ts` applied as the process loads, `goals/lib/module-patch.mts`). It must fail **`a:refused`** for the four role faults; the door named `run` is still refused, by the door check, which the control leaves on. Today's `main` (before this change) has no roles, no `respond` and no `dispatch`, so it must fail all three legs.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

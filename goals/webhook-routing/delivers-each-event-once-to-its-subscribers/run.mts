@@ -134,7 +134,7 @@ const follower = workerFlow(
       },
       // No turn: a message lands as its items and nothing runs.
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
     });
   },
   { roles: ["contributor"] }

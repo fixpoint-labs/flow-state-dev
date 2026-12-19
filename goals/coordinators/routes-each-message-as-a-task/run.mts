@@ -181,7 +181,7 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   const busy = heard.filter((h) => h.worker === third && h.message.includes(w.busy));
   const [ha, hb] = [busy.find((h) => h.message.endsWith(`${w.busy} first`)), busy.find((h) => h.message.endsWith(`${w.busy} second`))];
   const listedB = (one.listedWaiting as Array<{ id: string; status: string }>).find((t) => t.id.includes(one.b.requestId));
-  if (one.waiting?.b !== "pending" || listedB?.status !== "pending" || ha === undefined || hb === undefined || hb.at < ha.at + o.slowMs * 0.9 || hb.sessionId !== ha.sessionId) {
+  if (one.waiting?.b !== "queued" || listedB?.status !== "queued" || ha === undefined || hb === undefined || hb.at < ha.at + o.slowMs * 0.9 || hb.sessionId !== ha.sessionId) {
     fail("a:waits", `a second message to ${third}, busy on the first for ${o.slowMs} ms, should wait pending in Alice's list and start after the first ends, in the same session; waiting ${show(one.waiting)}, listed ${show(listedB)}, heard ${show(busy.map((h) => [h.message.slice(-14), h.sessionId.slice(-6), h.at - (ha?.at ?? 0)]))}`);
   } else notes.push(`a busy delegate: the second message waited pending in Alice's list and started ${hb.at - ha.at} ms after the first, in the same session`);
   const cRow = rows(one.sessionId).find((r) => r.messageRequestId === one.c.requestId);
@@ -220,9 +220,9 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   // Each failed task says, once, that it couldn't answer and why (FIX-1872 BR-9 as amended), never an
   // answer carrying the word. Round 1 hands it the other's answer, which carries its fail mark, so it fails twice.
   const failedLines = (o.read.fails.lines as Line[]).filter((l) => l.agentName === third).map((l) => l.text);
-  const failedTasks = rows(fails.sessionId).filter((r) => r.messageRequestId === fails.post.requestId && r.delegate.worker === third && r.rowStatus === "errored").length;
+  const failedTasks = rows(fails.sessionId).filter((r) => r.messageRequestId === fails.post.requestId && r.delegate.worker === third && r.rowStatus === "failed").length;
   const failedSays = `${third} couldn't answer: ${third} fails on this message`;
-  if (failedRow?.rowStatus !== "errored" || failedLines.length !== failedTasks || failedLines.some((text: string) => text !== failedSays)) {
+  if (failedRow?.rowStatus !== "failed" || failedLines.length !== failedTasks || failedLines.some((text: string) => text !== failedSays)) {
     fail("b:failed", `${third} fails the message; wanted its task errored and one line by it per failed task (${failedTasks}), "${failedSays}"; task ${show(failedRow?.rowStatus)}, lines ${show(failedLines)}`);
   }
   if (fails.closedAt === null || fails.deadlineAt === null || fails.closedAt >= fails.deadlineAt) {
@@ -232,7 +232,7 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   // ---- b: a late delegate -------------------------------------------------------
   const late = o.b.late;
   const atClose = late.atDeadline as { closedAt: number | null; lateRowStatus: string | null };
-  if (late.deadlineAt === null || atClose.closedAt === null || atClose.closedAt - late.deadlineAt > CLOSE_WITHIN_MS || atClose.closedAt < late.deadlineAt || !["in_progress", "pending"].includes(atClose.lateRowStatus ?? "")) {
+  if (late.deadlineAt === null || atClose.closedAt === null || atClose.closedAt - late.deadlineAt > CLOSE_WITHIN_MS || atClose.closedAt < late.deadlineAt || !["running", "waiting", "queued"].includes(atClose.lateRowStatus ?? "")) {
     fail("b:late", `wanted round 0 closed at its deadline (within ${CLOSE_WITHIN_MS} ms) while ${second} still worked; deadline ${show(late.deadlineAt)}, closed ${show(atClose.closedAt)}, ${second}'s task then ${show(atClose.lateRowStatus)}`);
   }
   // Its answer to the person's message, not to the other delegate's answer in round 1.
@@ -249,8 +249,8 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   const piece = stored.find((r) => r.assignee === first && typeof r.goal === "string" && r.goal.includes(w.write));
   if (writerLines.length !== 1 || !writerLines[0]!.text.includes(`${first} answers:`) || !writerLines[0]!.text.includes(w.write)) {
     fail("c:after", `wanted one line under ${o.writer}'s name, carrying the result of the task it filed; its lines ${show(writerLines.map((l) => l.text))}`);
-  } else if (piece === undefined || routedToWriter === undefined || piece.status !== "completed" || routedToWriter.completedAt < piece.completedAt || (piece.filedByTask !== undefined && piece.filedByTask !== routedToWriter.id)) {
-    fail("c:after", `wanted ${o.writer}'s task to end after the task it filed; its task ${show(routedToWriter && [routedToWriter.status, routedToWriter.completedAt])}, the filed one ${show(piece && [piece.status, piece.completedAt, piece.filedByTask])}`);
+  } else if (piece === undefined || routedToWriter === undefined || piece.status !== "done" || routedToWriter.completedAt < piece.completedAt || (piece.parent !== undefined && piece.parent !== routedToWriter.id)) {
+    fail("c:after", `wanted ${o.writer}'s task to end after the task it filed; its task ${show(routedToWriter && [routedToWriter.status, routedToWriter.completedAt])}, the filed one ${show(piece && [piece.status, piece.completedAt, piece.parent])}`);
   } else notes.push(`${o.writer} filed a piece and ended its turn; its one line, "${writerLines[0]!.text.slice(0, 80)}", landed after the piece ended, ${routedToWriter.completedAt - piece.completedAt} ms later`);
 
   // ---- d: the judgment delegate reads the message as written ------------------

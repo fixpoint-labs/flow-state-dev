@@ -28,7 +28,8 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
-import { defineSessionBoard, filingConversationBoard, taskInputSchema, workerConfigSchema, workerFlow, type WorkerManifest } from "../src";
+import { filingTaskBoard, taskInputSchema, workerConfigSchema, workerFlow, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry, type WorkerTaskBlockInput } from "../src/conversation-board/task-entry";
 import { conversationLedgerResources } from "../src/conversation-board/ledger";
 import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
@@ -119,7 +120,7 @@ function declaredFlow(installation: WorkerInstallation, flowName: string, input:
     resources: { ...installation.resources, ...conversationLedgerResources, ...workerMessagesResources },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: door, userMessage: (i: { message: string }) => i.message } },
     internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: flowName, hears: "task-sessions" }) } },
-    task: { actions: { work: workerTaskEntry({ name: `${flowName}-work`, block, inputSchema: input }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: `${flowName}-work`, block, inputSchema: input }) } }
   } as never);
 }
 
@@ -131,7 +132,7 @@ function rawFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources },
     execute: async (_task: unknown, ctx) => {
       await installation.resolveWorker(ctx as never, "rawfiler");
-      const filed = await filingConversationBoard(ctx as never);
+      const filed = await filingTaskBoard(ctx as never);
       for (const write of raw.writes.splice(0)) {
         try {
           const said = await (write as unknown as (tasks: unknown) => Promise<unknown>)(filed!.tasks);
@@ -151,7 +152,7 @@ function rawFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources, ...conversationLedgerResources, ...workerMessagesResources },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: door, userMessage: (i: { message: string }) => i.message } },
     internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "rawfiler", hears: "task-sessions" }) } },
-    task: { actions: { work: workerTaskEntry({ name: "rawfiler-work", block }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "rawfiler-work", block }) } }
   } as never);
 }
 
@@ -160,13 +161,13 @@ const planner: { steps: Array<Record<string, unknown>>; outcomes: unknown[] } = 
 
 /** A worker whose own turn files steps for itself, `session: "new"`, through its declared `work` entry. */
 function plannerFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "planner" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "planner" });
   const turn = handler({
     name: "planner-turn",
     inputSchema: z.object({ message: z.string() }),
     resources: { ...installation.resources, ...board.resources },
     execute: async (input, ctx) => {
-      if (input.message.startsWith("You are working a step") || input.message.startsWith("The steps you filed")) return "done";
+      if (input.message.startsWith('Task "')) return "done";
       const ref = await board.board.turnResolver(ctx as never);
       for (const step of planner.steps.splice(0)) {
         try {
@@ -179,7 +180,6 @@ function plannerFlow(installation: WorkerInstallation) {
       return "planned";
     }
   });
-  const planned = board.planned(turn);
   const resolveWorker = handler({
     name: "planner-resolve-worker",
     inputSchema: z.unknown(),
@@ -196,15 +196,15 @@ function plannerFlow(installation: WorkerInstallation) {
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
-    actions: { respond: { inputSchema: z.object({ message: z.string() }), block: planned, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "planner-work", turn: planned, inputSchema: triage }) } }
+    actions: { respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "planner-work", turn, inputSchema: triage }) } }
   } as never);
 }
 
 /** The filing conversation: a session board whose actions are the task tools, and a batch filing. */
 function filerFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "filer" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "filer" });
   const turn = handler({ name: "filer-turn", inputSchema: z.object({ message: z.string() }), execute: () => "noted" });
   const batch = handler({
     name: "filer-batch",
@@ -255,7 +255,7 @@ function filerFlow(installation: WorkerInstallation) {
       ...board.actions,
       ...board.delegates.actions
     },
-    internal: { actions: board.entries(turn) }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) }
   } as never);
 }
 
@@ -481,7 +481,7 @@ describe("the claim", () => {
     const filed = await file(h, id, { assignee: "ops.triager", goal: "g", input, held: true });
     const stored = (await h.row("jane", partition, filed.taskId!))!;
     await h.writeRow("jane", partition, rewrite(stored));
-    expect(await update(h, id, { id: filed.taskId, status: "pending" })).toMatchObject({ ok: true });
+    expect(await update(h, id, { id: filed.taskId, status: "queued" })).toMatchObject({ ok: true });
     await h.settled();
     return { taskId: filed.taskId!, stored: await h.row("jane", partition, filed.taskId!) };
   }
@@ -506,7 +506,7 @@ describe("the claim", () => {
     host = boot();
     const { stored } = await claimAfter(host, (filed) => ({ ...filed, input: { ...filed.input, ticket: 9 } }));
     expect(seen).toEqual([]);
-    expect(stored?.status).toBe("errored");
+    expect(stored?.status).toBe("failed");
     expect(JSON.stringify(stored?.error)).toContain('input_refused: this task\'s input no longer fits what flow \\"triage\\" takes: at \\"ticket\\", expected string, received number. Nothing ran.');
   });
 });
@@ -543,7 +543,7 @@ describe("a stamp nothing checked is never trusted", () => {
     const edited = await update(host, id, { id: filed.taskId, input: { ticket: "ENG-5", requestedBy: "u_admin", audit: { by: "u_admin" } } });
     expect(edited).toMatchObject({ ok: false, error: expect.stringMatching(/^input_unchecked: /) });
     expect((await host.act("jane", id, "addDelegate", { worker: "ops.triager" }, "filer")).error).toBeUndefined();
-    expect(await update(host, id, { id: filed.taskId, status: "pending" })).toMatchObject({ ok: true });
+    expect(await update(host, id, { id: filed.taskId, status: "queued" })).toMatchObject({ ok: true });
     await host.settled();
     expect(seen).toEqual([{ flow: "triage", taskId: filed.taskId, input: { ticket: "ENG-5", severity: "low", requestedBy: "u_jane", audit: { by: "filing" } } }]);
     expect((await host.row("jane", partition, filed.taskId!))?.input).toMatchObject({ requestedBy: "u_jane" });
@@ -635,7 +635,7 @@ describe("the worker a task is checked for is the worker it is stored for", () =
   async function completedRoot(h: Host, conv: string, partition: string) {
     const filed = await file(h, conv, { assignee: "ops.triager", goal: "root", input: { ticket: "ENG-10" } });
     await h.settled();
-    expect((await h.row("jane", partition, filed.taskId!))?.status).toBe("completed");
+    expect((await h.row("jane", partition, filed.taskId!))?.status).toBe("done");
     return filed.taskId!;
   }
 

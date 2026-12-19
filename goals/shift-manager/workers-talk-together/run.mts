@@ -19,7 +19,7 @@ import { buildShiftManagerPages, openShiftManager, personPage, startShiftManager
 import { checkoutFor } from "../../lib/checkout.mts";
 import { faultPatches, type FaultName } from "../workers-message-each-other/faults.mts";
 import type { Servers } from "../workers-message-each-other/legs-delivery.mts";
-import { connect, hireTeam, loadShipped, openConversations, quiet, word, HELPER_A, RESEARCHER, type LegResult, type Person, type World } from "../workers-message-each-other/legs.mts";
+import { connect, hireTeam, loadShipped, openConversations, pairBoard, quiet, word, HELPER_A, RESEARCHER, type LegResult, type Person, type World } from "../workers-message-each-other/legs.mts";
 import { CONTROL_NAMES, CONTROLS, SCENES, type Control, type Scene } from "./controls.mts";
 import { hireRing, sceneAC, sceneB, sceneED, RING_ONE, RING_TWO, type Walked } from "./scenes.mts";
 
@@ -33,9 +33,7 @@ const ASSERTIONS = [
   "a:one-place",
   "a:no-relay",
   "e:filer-hears",
-  "e:heard-while-calling",
   "e:steer-releases",
-  "e:kept-once",
   "d:per-request",
   "d:seventh-refused",
   "b:in-task-session",
@@ -48,8 +46,8 @@ const ASSERTIONS = [
 
 /** Which of the other four teams' *after* each leg walks (plan row 2). */
 const TEAMS = [
-  "builds a worker that talks to others → a (a call across a crash returns its answer, once, to the request that asked)",
-  "builds a worker that files work → e (hears its task's question while its own call waits, steers, the task goes on)",
+  "builds a worker that talks to others → a (a question across a crash returns its answer, once, to the request that asked)",
+  "builds a worker that files work → e (hears its task's question, steers, the task goes on)",
   "runs Workforce in production → c and d (lands once across a crash; a ring stops in one typed message's budget)",
   "maintains Workforce → sweep (CI fails a PR that brings a removed name back)",
   "uses Shift Manager, like Alice → j1 (in a browser)",
@@ -126,20 +124,18 @@ async function journey(origin: string, alice: Person, world: World, walked: Walk
       await page.waitForFunction(() => document.querySelectorAll("[data-testid=session-item]").length > 0, undefined, { timeout: 30_000 });
     };
 
-    // j1:own-item — the crashed call shows once in Researcher's conversation, as its own item, with its sender and its call mark.
-    if (walked.crashedCall === undefined) {
-      r.failures.push(`j1:own-item — setup: scene ac left no call to look for`);
+    // j1:own-item — the crashed question shows once in Researcher's session on the pair's board (FIX-3300), as its own item, with its sender.
+    const researcherOn = await world.alice.workforce.findWorkerSession({ worker: RESEARCHER, messageBoardId: pairBoard(HELPER_A, RESEARCHER) });
+    if (walked.crashedCall === undefined || researcherOn === undefined) {
+      r.failures.push(`j1:own-item — setup: scene ac left no question to look for, or Researcher has no session on the board`);
     } else {
-      await conversation(researcher.id);
+      await conversation(researcherOn.id);
       const shown = page.locator(`[data-line=received][data-message-id="${walked.crashedCall}"]`);
       const count = await shown.count();
       const from = count === 1 ? await shown.getAttribute("data-from") : null;
-      const marked = count === 1 ? (await shown.getAttribute("data-reply-requested")) === "true" ? 1 : 0 : 0;
-      r.notes.push(`j1: Researcher's conversation draws call ${walked.crashedCall} ${count} time(s), from ${from}, with ${marked} call mark(s)`);
-      if (count !== 1 || from !== HELPER_A) r.failures.push(`j1:own-item — Researcher's conversation draws call ${walked.crashedCall} ${count} time(s), from ${from}, not once from ${HELPER_A}`);
-      else if (marked !== 1) r.failures.push(`j1:own-item — Researcher's conversation draws call ${walked.crashedCall} from ${HELPER_A} with no mark saying it asks for a reply`);
-      // Helper A's side: the call's tool line answered with the reply, never its answer again as a received item (FIX-2318).
-      // Leg e's answer comes after its deadline, so it does land there as a message: only the crashed call's answer is graded.
+      r.notes.push(`j1: Researcher's session on the board draws question ${walked.crashedCall} ${count} time(s), from ${from}`);
+      if (count !== 1 || from !== HELPER_A) r.failures.push(`j1:own-item — Researcher's session on the board draws question ${walked.crashedCall} ${count} time(s), from ${from}, not once from ${HELPER_A}`);
+      // Helper A's side: the question's tool line answered, never its answer again as a received item.
       await conversation(helperA.id);
       // A sent line is one row: its answer unfolds under it (FIX-3164).
       for (const fold of await page.locator(`[data-line=sent][data-to="${RESEARCHER}"] button[aria-expanded=false]`).all()) await fold.click();
@@ -149,7 +145,7 @@ async function journey(origin: string, alice: Person, world: World, walked: Walk
       if (answered === 0 || received > 0) r.failures.push(`j1:own-item — Helper A's conversation draws ${answered} answered call line(s) to Researcher and ${received} received item(s) from it`);
     }
 
-    // j1:states — the Messages view: the crashed call once, delivered; the parked call answered; the ring's six, and no seventh.
+    // j1:states — the Messages view: the crashed question once, delivered; the ring's six, and no seventh.
     await openShiftManager(page, origin, "/messages");
     await page.getByTestId("messages").waitFor();
     await page.waitForFunction(() => document.querySelector("[data-testid=messages-reading]") === null, undefined, { timeout: 30_000 });
@@ -164,11 +160,9 @@ async function journey(origin: string, alice: Person, world: World, walked: Walk
       })),
     );
     const crashed = listed.filter((m) => m.id === walked.crashedCall);
-    const parked = listed.filter((m) => m.id === walked.parkedCall);
     const ring = listed.filter((m) => m.id !== null && (walked.ringIds ?? []).includes(m.id));
-    r.notes.push(`j1: the view lists ${listed.length} message(s); crashed ${JSON.stringify(crashed)}; parked ${JSON.stringify(parked)}; ${ring.length} ring message(s)`);
+    r.notes.push(`j1: the view lists ${listed.length} message(s); crashed ${JSON.stringify(crashed)}; ${ring.length} ring message(s)`);
     if (crashed.length !== 1 || crashed[0]!.status !== "delivered") r.failures.push(`j1:states — the crashed call is listed ${crashed.length} time(s), ${crashed[0]?.status ?? "-"}, not once delivered`);
-    if (parked.length !== 1 || !/answered/.test(parked[0]!.call ?? "")) r.failures.push(`j1:states — the parked call is listed ${parked.length} time(s), reading "${parked[0]?.call ?? ""}", not once answered`);
     if (ring.length !== 6 || ring.some((m) => m.status !== "delivered")) r.failures.push(`j1:states — the view lists ${ring.length} ring message(s) (${ring.map((m) => m.status).join(", ")}), not the six it passed`);
 
     // j1:opens-side — each side's link of the crashed call opens its session.
@@ -179,7 +173,7 @@ async function journey(origin: string, alice: Person, world: World, walked: Walk
       await row.getByTestId("message-to").click();
       await page.waitForURL(`**/s/${encodeURIComponent(toSession ?? "")}`);
       const opened = await page.getByTestId("session-conversation").getAttribute("data-session-id");
-      if (opened !== researcher.id) r.failures.push(`j1:opens-side — the recipient's link opened ${opened}, not Researcher's conversation ${researcher.id}`);
+      if (opened !== researcherOn?.id) r.failures.push(`j1:opens-side — the recipient's link opened ${opened}, not Researcher's session on the board ${researcherOn?.id}`);
       await page.goBack();
       await page.getByTestId("messages").waitFor();
       await page.locator(`[data-testid=message][data-message-id="${walked.crashedCall}"]`).getByTestId("message-from").click();

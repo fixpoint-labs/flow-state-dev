@@ -192,14 +192,14 @@ describe("a running coding task says how it's doing", () => {
       await h.activityReported;
       // `moves`: the note is on the row while the run is still working.
       const running = await h.until((t) => t.statusNote === "Editing src/a.ts", "the first note");
-      expect(running).toMatchObject({ status: "in_progress", statusNote: "Editing src/a.ts" });
+      expect(running).toMatchObject({ status: "running", statusNote: "Editing src/a.ts" });
       // `bounded`: none of the 50 calls after it was written in this window.
       await settle();
       expect((await h.row()).statusNote).toBe("Editing src/a.ts");
 
       finish.open();
       // The run's ending speaks now: the note stays as the last thing it did, its completion check, beside its status.
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(done.statusNote).toBe("Checking the work…");
     } finally {
       // A failed check must not leave the run waiting, or the flow state never closes.
@@ -235,7 +235,7 @@ describe("a running coding task says how it's doing", () => {
     try {
       await h.act("seed");
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       // `quiet`: nothing made up for the run, only the manager's own last phase.
       expect(done.statusNote).toBe("Checking the work…");
     } finally {
@@ -263,8 +263,8 @@ describe("a run whose worktree another holder's lock still names", () => {
     try {
       await h.act("seed");
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
-      expect(done.status).toBe("completed");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
+      expect(done.status).toBe("done");
     } finally {
       await h.dispose();
     }
@@ -285,9 +285,9 @@ describe("a run whose worktree another holder's lock still names", () => {
       await h.act("seed");
       void h.act("drain");
       const waiting = await h.until((t) => t.statusNote?.startsWith("Waiting for the worktree") === true, "the wait note");
-      expect(waiting).toMatchObject({ status: "in_progress", statusNote: "Waiting for the worktree, held by FIX-1--implement#1" });
+      expect(waiting).toMatchObject({ status: "running", statusNote: "Waiting for the worktree, held by FIX-1--implement#1" });
       releaseLock(holder!);
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(done.statusNote).toBe("Checking the work…");
     } finally {
       if (holder !== undefined) releaseLock(holder);
