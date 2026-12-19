@@ -38,8 +38,6 @@ import {
 export const PLUGIN_BUILDER_MIXIN = "pluginBuilder";
 /** The worker flow Plugin Builder runs on, as its file names it: `flow: plugin-builder`. */
 export const PLUGIN_BUILDER_FLOW = "plugin-builder";
-/** Plugin Builder's worker id on the built-in team. */
-export const PLUGIN_BUILDER_WORKER = "teammates.plugin-builder";
 
 /** The folder the tools change: where `teammates` was started, whether it is trusted, and its plugin scopes. */
 export interface PluginBuilderFolder {
