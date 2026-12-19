@@ -1,5 +1,5 @@
-<svg viewBox="0 0 940 502" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="The arc of the Teammates and plugins project, Dec 1 2026 to Feb 1 2027. 1.0 is three epics, all done. Lane one, FIX-3151, Teammates 1.0: done, a closed bar from Dec 8 to Dec 13. Lane two, FIX-3165, the app kit: done, a closed bar from Dec 10 to Dec 15, six known gaps carried outside it. Lane three, FIX-3166, plugins and slots filled from files: done, a closed bar from Dec 10 to Dec 15, its gaps carried to owners. Lane four, FIX-3167, Plugin Builder: in flight since Dec 13, FIX-3227 done, FIX-3161 in review. Lane five, FIX-3249, one security model: filed Dec 14, not started, an empty lane. Lane six, FIX-3307, the workstream kit: filed Dec 16, epic spec in review, an empty lane. Lane seven, FIX-3298, a smaller task API: filed Dec 16, epic spec in review, an empty lane. Lane eight, FIX-3271, the workstation layout: filed Dec 16, Backlog in Linear, an empty lane, its first child FIX-3272 merged. Lane nine, dashed, FIX-3168, multi-session conversations: a backlog issue, not an epic, after 1.0, no bar. A now line at Dec 17.">
+<svg viewBox="0 0 940 550" role="img" xmlns="http://www.w3.org/2000/svg"
+     aria-label="The arc of the Teammates and plugins project, Dec 1 2026 to Feb 1 2027. Four epics are done. Lane one, FIX-3151, Teammates 1.0: done, a closed bar from Dec 8 to Dec 13. Lane two, FIX-3165, the app kit: done, a closed bar from Dec 10 to Dec 15, six known gaps carried outside it. Lane three, FIX-3166, plugins and slots filled from files: done, a closed bar from Dec 10 to Dec 15, its gaps carried to owners. Lane four, FIX-3167, Plugin Builder: in flight since Dec 13, a bar running to now, FIX-3227 and FIX-3320 done, FIX-3161 and FIX-3321 merged. Lane five, FIX-3249, one security model: filed Dec 14, not started, an empty lane. Lane six, FIX-3307, the workstream kit: filed Dec 16, epic spec in review, an empty lane. Lane seven, FIX-3298, a smaller task API: done, a closed bar from Dec 17 to Dec 19. Lane eight, FIX-3271, the workstation layout: filed Dec 16, Backlog in Linear, an empty lane, FIX-3272 merged and FIX-3319 done. Lane nine, FIX-3327, a coordinator that only routes: filed Dec 18, not started, an empty lane. Lane ten, dashed, FIX-3168, multi-session conversations: a backlog issue, not an epic, after 1.0, no bar. A now line at Dec 19.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -24,15 +24,15 @@
 
   <!-- x = 220 + day * 700/62, day 0 = Dec 1 2026 -->
   <g id="axis">
-    <path class="axis" d="M220 474 H920"/>
-    <path class="tick" d="M378 30 V474"/>
-    <path class="tick" d="M570 30 V474"/>
-    <path class="tick" d="M728 30 V474"/>
-    <text class="t-s" x="220" y="490">Dec 1</text>
-    <text class="t-s" x="364" y="490">Dec 15</text>
-    <text class="t-s" x="558" y="490">Jan 1</text>
-    <text class="t-s" x="714" y="490">Jan 15</text>
-    <text class="t-s" x="887" y="490">Feb 1</text>
+    <path class="axis" d="M220 522 H920"/>
+    <path class="tick" d="M378 30 V522"/>
+    <path class="tick" d="M570 30 V522"/>
+    <path class="tick" d="M728 30 V522"/>
+    <text class="t-s" x="220" y="538">Dec 1</text>
+    <text class="t-s" x="364" y="538">Dec 15</text>
+    <text class="t-s" x="558" y="538">Jan 1</text>
+    <text class="t-s" x="714" y="538">Jan 15</text>
+    <text class="t-s" x="887" y="538">Feb 1</text>
   </g>
 
   <g id="lane-fix-3151">
@@ -40,7 +40,7 @@
     <text class="t-b" x="28" y="58">FIX-3151</text>
     <text class="t-s" x="28" y="72">Teammates 1.0</text>
     <rect class="done" x="299" y="48" width="57" height="24" rx="3"/>
-    <text class="t-bar" x="412" y="64">done · Dec 8 to Dec 13</text>
+    <text class="t-bar" x="436" y="64">done · Dec 8 to Dec 13</text>
   </g>
 
   <g id="lane-fix-3165">
@@ -48,7 +48,7 @@
     <text class="t-b" x="28" y="106">FIX-3165</text>
     <text class="t-s" x="28" y="120">app kit</text>
     <rect class="done" x="322" y="96" width="56" height="24" rx="3"/>
-    <text class="t-bar" x="412" y="112">done · Dec 10 to Dec 15 · six known gaps carried</text>
+    <text class="t-bar" x="436" y="112">done · Dec 10 to Dec 15 · six known gaps carried</text>
   </g>
 
   <g id="lane-fix-3166">
@@ -56,54 +56,62 @@
     <text class="t-b" x="28" y="154">FIX-3166</text>
     <text class="t-s" x="28" y="168">plugins, slots from files</text>
     <rect class="done" x="322" y="144" width="56" height="24" rx="3"/>
-    <text class="t-bar" x="412" y="160">done · Dec 10 to Dec 15 · gaps carried</text>
+    <text class="t-bar" x="436" y="160">done · Dec 10 to Dec 15 · gaps carried</text>
   </g>
 
   <g id="lane-fix-3167">
     <rect class="lane" x="16" y="184" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="202">FIX-3167</text>
     <text class="t-s" x="28" y="216">Plugin Builder</text>
-    <rect class="flight" x="356" y="192" width="45" height="24" rx="3"/>
-    <text class="t-bar" x="412" y="208">in flight · since Dec 13 · FIX-3227 done · FIX-3161 in review</text>
+    <rect class="flight" x="356" y="192" width="67" height="24" rx="3"/>
+    <text class="t-bar" x="436" y="208">in flight · since Dec 13 · FIX-3227, FIX-3320 done · FIX-3161, FIX-3321 merged</text>
   </g>
 
   <g id="lane-fix-3249">
     <rect class="lane" x="16" y="232" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="250">FIX-3249</text>
     <text class="t-s" x="28" y="264">one security model</text>
-    <text class="t-s" x="412" y="256">not started · filed Dec 14 · plugins' security findings carried here</text>
+    <text class="t-s" x="436" y="256">not started · filed Dec 14 · plugins' security findings carried here</text>
   </g>
 
   <g id="lane-fix-3307">
     <rect class="lane" x="16" y="280" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="298">FIX-3307</text>
     <text class="t-s" x="28" y="312">the workstream kit</text>
-    <text class="t-s" x="412" y="304">spec in review · filed Dec 16 · #6614 draft</text>
+    <text class="t-s" x="436" y="304">spec in review · filed Dec 16 · #6614 draft</text>
   </g>
 
   <g id="lane-fix-3298">
     <rect class="lane" x="16" y="328" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="346">FIX-3298</text>
     <text class="t-s" x="28" y="360">a smaller task API</text>
-    <text class="t-s" x="412" y="352">spec in review · filed Dec 16 · #6618 draft</text>
+    <rect class="done" x="401" y="336" width="22" height="24" rx="3"/>
+    <text class="t-bar" x="436" y="352">done · Dec 17 to Dec 19 · miss F8 carried to FIX-3327</text>
   </g>
 
   <g id="lane-fix-3271">
     <rect class="lane" x="16" y="376" width="904" height="40" rx="4"/>
     <text class="t-b" x="28" y="394">FIX-3271</text>
     <text class="t-s" x="28" y="408">the workstation layout</text>
-    <text class="t-s" x="412" y="400">Backlog in Linear · filed Dec 16 · first child FIX-3272 merged</text>
+    <text class="t-s" x="436" y="400">Backlog in Linear · filed Dec 16 · FIX-3272 merged · FIX-3319 done</text>
+  </g>
+
+  <g id="lane-fix-3327">
+    <rect class="lane" x="16" y="424" width="904" height="40" rx="4"/>
+    <text class="t-b" x="28" y="442">FIX-3327</text>
+    <text class="t-s" x="28" y="456">a coordinator that only routes</text>
+    <text class="t-s" x="436" y="448">not started · filed Dec 18 · from FIX-3298's closure</text>
   </g>
 
   <g id="lane-fix-3168">
-    <rect class="lane-x" x="16" y="424" width="904" height="40" rx="4"/>
-    <text class="t-mute" x="28" y="442">FIX-3168 · not an epic</text>
-    <text class="t-s" x="28" y="456">multi-session conversations</text>
-    <text class="t-s" x="412" y="448">backlog · after 1.0</text>
+    <rect class="lane-x" x="16" y="472" width="904" height="40" rx="4"/>
+    <text class="t-mute" x="28" y="490">FIX-3168 · not an epic</text>
+    <text class="t-s" x="28" y="504">multi-session conversations</text>
+    <text class="t-s" x="436" y="496">backlog · after 1.0</text>
   </g>
 
   <g id="now">
-    <path class="now" d="M401 26 V474"/>
-    <text class="t-now" x="407" y="24">now · Dec 17</text>
+    <path class="now" d="M423 26 V522"/>
+    <text class="t-now" x="429" y="24">now · Dec 19</text>
   </g>
 </svg>

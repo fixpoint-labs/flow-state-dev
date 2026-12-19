@@ -185,6 +185,29 @@ its report; Teammates 1.0 owns refusing its own old layout.
   done: teammates install, export and manage plugins from inside the app, and
   `?screen=settings&plugins=preview` is the entry point the desktop app (FIX-3156) opens after
   staging a dropped pack. FIX-3161 is next.
+- **A worker has four verbs, one meaning each** (settled as FIX-3298 wrapped, 2026-12-19, in
+  [its D2 and D3](https://github.com/fixpoint-labs/flow-state-dev/blob/main/specs/epics/FIX-3298/DECISIONS.md#d2)).
+  `tell` wants no reply. A task (`createTask`) is work, and nobody blocks on it. `askUser` asks a
+  person, through the Inbox, as `questions: [...]` of kind `question`, `approval` or `review`.
+  `askSession` asks a worker's session: it blocks, has a deadline, and always goes on the pair's
+  message board. Binds every epic whose workers file work or ask anything: FIX-3307, FIX-3327,
+  Plugin Builder and Teammates.
+- **"Board" is never said alone**: it is a `taskBoard` or a `messageBoard`. A pair board is a
+  `messageBoard` with two members, its id the sorted pair. A workgroup is a `messageBoard` with N
+  members: FIX-3311, in the workstream kit, owns it, on FIX-3318's mechanism.
+- **The sender of a message is stamped by the server**, never taken from the caller (BP-031).
+- **A `tell` goes to a worker id, `{ task }` or `{ session: string }`.** An app resolves a session
+  name through the workforce slot `messages.resolveSession(ctx, session)`, identity by default,
+  and the result is still checked. Teammates maps `main:<workerId>` to that worker's conversation.
+  A `tell` to a session never opened is refused with `no_session`; the owner chose to keep that
+  refusal.
+- **A worker's own steps are tasks for the assignee `"self"`**, and a worker flow's entry points are
+  `onMessageReceived`, `onTaskReceived` and `onTaskSettled`.
+- **The workstream kit asks a person only through `askUser`**, in its no-task `question` kind
+  (FIX-3300). It adds no ask API of its own (FIX-3307, [#6614](https://github.com/fixpoint-labs/flow-state-dev/pull/6614)).
+- **The Teammates chief of staff moves onto Workforce's coordinator flow**, in the follow-up epic
+  FIX-3327. FIX-3298's closure found it writing work itself in one request of sixteen (F8), and
+  prompt fixes only moved the miss.
 - **After 1.0**: multi-session conversations (FIX-3168). The owner moved FIX-3236, FIX-3224 and
   FIX-3242 out of Teammates 1.0 on 2026-12-13.
 
