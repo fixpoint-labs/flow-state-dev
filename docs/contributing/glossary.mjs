@@ -965,6 +965,12 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Instruction slot",
+    means: "A named place a worker's `WORKER.md` declares (`instructionSlots:`, name to a one-line title) where kits and plugins add lines of at most 250 characters, each shown to the worker after its own instructions under the slot's title with who gave it. Filled through workforce's `instructionFills` slot, or a plugin's `<worker folder>/slots/<slot>.md`. Not a kit slot: the worker declares it, as a kit declares its own.",
+    decision: "Owner, 2026-12-18 (FIX-3329)",
+    retires: [],
+  },
+  {
     term: "Harness",
     means: "A coding agent a run drives as a block (Claude Code, Codex, Cursor): handed a prompt, it runs its own loop in a working folder and returns a run handle. As a value (`Harness`, from `@flow-state-dev/core/harness`) it is what fills the harness kit's `harnesses` slot: `{ id, label?, agent, readiness, pass, usage?, models?, defaultModel? }`. A coding task's run settings name one by `id`, and so does a worker's `harness:` line, which a task carrying none runs on. Its `defaultModel` is the model a task naming none freezes at its first claim.",
     decision: "Owner, 2026-11-11 (epic FIX-2618 O1, the harness shape); FIX-2627; FIX-2878 (a task's run settings name it)",

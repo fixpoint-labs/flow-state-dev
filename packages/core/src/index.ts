@@ -115,6 +115,8 @@ export type {
   HookFileFill,
   HookSlotFill,
   HookSlotKeys,
+  AuthoredEntry,
+  AuthoredListSlot,
   KeyedSlot,
   KitDefinition,
   KitFactory,
