@@ -1,0 +1,29 @@
+# D+entry. Phased boards, publishing an entry
+  started a session whose board is phased as project
+  [phased board] asks owner: session-90:objective-agreed
+> project view: project @ objective-set
+> Jake agrees the objective
+  started a session whose board is phased as issue
+  started a session whose board is phased as pull-request
+  [agent] task "Push the branch and open a draft PR": pushed fix/sidebar-width, opened draft #6501
+  [agent] task "Mark ready and request review": marked #6501 ready, asked matt
+> Matt reviews with 2 comments
+  [agent] task "Answer review thread 1": answered and resolved thread 1
+  [agent] task "Answer review thread 2": answered and resolved thread 2
+> CI goes red
+  [agent] task "Fix the failing check": pushed a CI fix to #6501
+  [agent] task "Rerun flaky e2e" started (slow)
+> mid-way: Jake sees pull-request @ ci; Alice sees pull-request @ ci
+> Matt adds a comment while the PR is in CI, with the e2e rerun still running
+  [agent] task "Answer review thread 3": answered and resolved thread 3
+> in flight: "Rerun flaky e2e" (phase ci) kept running: the real transition table has no in_progress -> held, so a reopened phase can only let it finish or cancel it. It finished, and counted toward ci closing later
+  slow task "Rerun flaky e2e" finished
+> CI goes green
+> agent says PR is done before merge: refused by the board: its run's board is not done (not merged)
+> agent says Project is done early: refused by the board: its run's board is not done (0/1 children done)
+> a person merges the PR
+  [phased board] asks owner: session-90:objective-met
+> before owner confirms: Jake sees project @ objective-met; Alice sees project @ objective-met
+> Jake confirms the objective is met
+> final: project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)
+> PR history: pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE

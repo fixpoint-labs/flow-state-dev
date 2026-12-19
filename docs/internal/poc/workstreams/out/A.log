@@ -1,0 +1,30 @@
+# A. Resource plus a driver
+  opened project as resource workstreams/sidebar/~jake/ws-2, driven by a project-driver session
+  [project-driver]   asks owner: workstreams/sidebar/~jake/ws-2:objective-agreed
+> project view: project @ objective-set
+> Jake agrees the objective
+  opened issue as resource workstreams/sidebar/~jake/ws-4, driven by a issue-driver session
+  opened pull-request as resource workstreams/sidebar/~jake/ws-7, driven by a pull-request-driver session
+  [pull-request-driver] task "Push the branch and open a draft PR": pushed fix/sidebar-width, opened draft #6501
+  [pull-request-driver] task "Mark ready and request review": marked #6501 ready, asked matt
+> Matt reviews with 2 comments
+  [pull-request-driver] task "Answer review thread 1": answered and resolved thread 1
+  [pull-request-driver] task "Answer review thread 2": answered and resolved thread 2
+> CI goes red
+  [pull-request-driver] task "Fix the failing check": pushed a CI fix to #6501
+  [pull-request-driver] task "Rerun flaky e2e" started (slow)
+> mid-way: Jake sees pull-request @ ci; Alice sees pull-request @ ci
+> Matt adds a comment while the PR is in CI, with the e2e rerun still running
+  [pull-request-driver] task "Answer review thread 3": answered and resolved thread 3
+> in flight: e2e rerun kept running; the driver's board has no phases, so nothing reacts to it
+  slow task "Rerun flaky e2e" finished
+> CI goes green
+> agent says PR is done before merge: refused: not merged
+> agent says Project is done early: refused: children not done or objective not confirmed
+> a person merges the PR
+  [project-driver]   asks owner: workstreams/sidebar/~jake/ws-2:objective-met
+  [project-driver]   asks owner: workstreams/sidebar/~jake/ws-2:objective-met
+> before owner confirms: Jake sees project @ objective-met; Alice sees project @ objective-met
+> Jake confirms the objective is met
+> final: project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)
+> PR history: pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE

@@ -1,0 +1,20 @@
+{
+  "name": "@flow-state-dev/workstreams-lab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Private lab, not for merge: option B with declared types, running on the real engine. One workstream flow runs any type declared as data; each workstream is a session of it, and it publishes an entry project members read.",
+  "scripts": {
+    "test": "vitest run --root .",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@flow-state-dev/core": "workspace:*",
+    "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/orchestration": "workspace:*",
+    "@flow-state-dev/testing": "workspace:*",
+    "@types/node": "^22.0.0",
+    "vitest": "^3.2.4",
+    "zod": "^3.25.76"
+  }
+}

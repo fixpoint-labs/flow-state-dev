@@ -1,0 +1,454 @@
+{
+  "A": {
+    "checks": [
+      {
+        "name": "PR walks its phases, with both back-moves",
+        "pass": true,
+        "detail": "pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE"
+      },
+      {
+        "name": "Done is checked, not declared",
+        "pass": true,
+        "detail": "PR: refused: not merged; Project: refused: children not done or objective not confirmed"
+      },
+      {
+        "name": "Project waits for the owner after its children finish",
+        "pass": true,
+        "detail": "project @ objective-met"
+      },
+      {
+        "name": "Nesting rolls up to done",
+        "pass": true,
+        "detail": "project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)"
+      },
+      {
+        "name": "Parent's task for the PR closes when the PR is done",
+        "pass": true,
+        "detail": "\"Land a PR for: Sidebar overflows at narrow widths\" completed"
+      },
+      {
+        "name": "Alice (project member, not owner) reads the PR's phase",
+        "pass": true,
+        "detail": "Jake: pull-request @ ci; Alice: pull-request @ ci"
+      },
+      {
+        "name": "Alice reads the Project's state late on",
+        "pass": true,
+        "detail": "Alice: project @ objective-met"
+      }
+    ],
+    "stats": {
+      "sessions": 3,
+      "workers": [
+        "project-driver",
+        "issue-driver",
+        "pull-request-driver"
+      ],
+      "resourceWrites": 24,
+      "resources": [
+        "workstreams/sidebar/~jake/ws-2",
+        "workstreams/sidebar/~jake/ws-4",
+        "workstreams/sidebar/~jake/ws-7"
+      ],
+      "tasks": 9,
+      "newNouns": [
+        "A driver worker per type",
+        "A typed workstream resource (phase, history, done) beside FIX-1793's entry"
+      ],
+      "frameworkChanges": [
+        "A write rule narrower than FIX-1793's owner-writes: only the driver may write phase and done",
+        "A driver session per workstream for its work board (so A also carries B's sessions)"
+      ],
+      "perTypeCode": "A hand-written phase machine per type, plus a driver flow per type",
+      "peerReadPath": "Direct: project members read the resource",
+      "notes": [
+        "A direct owner write of done:true to workstreams/sidebar/~jake/ws-7 was accepted by the store; only the driver's own action checks",
+        "A direct owner write of done:true to workstreams/sidebar/~jake/ws-2 was accepted by the store; only the driver's own action checks"
+      ]
+    }
+  },
+  "B": {
+    "checks": [
+      {
+        "name": "PR walks its phases, with both back-moves",
+        "pass": true,
+        "detail": "pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE"
+      },
+      {
+        "name": "Done is checked, not declared",
+        "pass": true,
+        "detail": "PR: refused: not merged; Project: refused: children not done or objective not confirmed"
+      },
+      {
+        "name": "Project waits for the owner after its children finish",
+        "pass": true,
+        "detail": "project @ objective-met"
+      },
+      {
+        "name": "Nesting rolls up to done",
+        "pass": true,
+        "detail": "project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)"
+      },
+      {
+        "name": "Parent's task for the PR closes when the PR is done",
+        "pass": true,
+        "detail": "\"Land a PR for: Sidebar overflows at narrow widths\" completed"
+      },
+      {
+        "name": "Alice (project member, not owner) reads the PR's phase",
+        "pass": false,
+        "detail": "Jake: pull-request @ ci; Alice: DENIED (session session-19 is private to jake)"
+      },
+      {
+        "name": "Alice reads the Project's state late on",
+        "pass": false,
+        "detail": "Alice: DENIED (session session-16 is private to jake)"
+      }
+    ],
+    "stats": {
+      "sessions": 3,
+      "workers": [
+        "project-worker",
+        "issue-worker",
+        "pull-request-worker"
+      ],
+      "resourceWrites": 0,
+      "resources": [],
+      "tasks": 9,
+      "newNouns": [
+        "A worker per type (pull-request-worker, issue-worker, project-worker)"
+      ],
+      "frameworkChanges": [
+        "None in orchestration: a worker flow per type, built on today's session board",
+        "FIX-3168 (several sessions per teammate) to list a worker's workstream sessions"
+      ],
+      "perTypeCode": "A hand-written phase machine per type, plus a worker flow per type",
+      "peerReadPath": "None: session state is private to its owner. A shared project needs a mirror (which is B-declared)",
+      "notes": []
+    }
+  },
+  "B+": {
+    "checks": [
+      {
+        "name": "PR walks its phases, with both back-moves",
+        "pass": true,
+        "detail": "pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE"
+      },
+      {
+        "name": "Done is checked, not declared",
+        "pass": true,
+        "detail": "PR: refused: not merged; Project: refused: 0/1 children done"
+      },
+      {
+        "name": "Project waits for the owner after its children finish",
+        "pass": true,
+        "detail": "project @ objective-met"
+      },
+      {
+        "name": "Nesting rolls up to done",
+        "pass": true,
+        "detail": "project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)"
+      },
+      {
+        "name": "Parent's task for the PR closes when the PR is done",
+        "pass": true,
+        "detail": "\"Land a PR for: Sidebar overflows at narrow widths\" completed"
+      },
+      {
+        "name": "Alice (project member, not owner) reads the PR's phase",
+        "pass": true,
+        "detail": "Jake: pull-request @ ci; Alice: pull-request @ ci"
+      },
+      {
+        "name": "Alice reads the Project's state late on",
+        "pass": true,
+        "detail": "Alice: project @ objective-met"
+      }
+    ],
+    "stats": {
+      "sessions": 3,
+      "workers": [
+        "workstream"
+      ],
+      "resourceWrites": 21,
+      "resources": [
+        "workstreams/sidebar/~jake/ws-29",
+        "workstreams/sidebar/~jake/ws-31",
+        "workstreams/sidebar/~jake/ws-34"
+      ],
+      "tasks": 9,
+      "newNouns": [
+        "A declared workstream type (data: phases, gates, done, back-moves)"
+      ],
+      "frameworkChanges": [
+        "One workstream worker flow that runs a declared type (the type runtime lives here)",
+        "FIX-1793's entry gains type, phase, done; the session publishes it each turn",
+        "FIX-3168 (several sessions per teammate) to list a worker's workstream sessions"
+      ],
+      "perTypeCode": "One data declaration per type",
+      "peerReadPath": "The entry resource, a report the session publishes; it can lag the session",
+      "notes": [
+        "A false done written to the entry workstreams/sidebar/~jake/ws-34 was accepted; it lasts until the session's next publish overwrites it. The session's own state never moved",
+        "A false done written to the entry workstreams/sidebar/~jake/ws-29 was accepted; it lasts until the session's next publish overwrites it. The session's own state never moved"
+      ]
+    }
+  },
+  "C": {
+    "checks": [
+      {
+        "name": "PR walks its phases, with both back-moves",
+        "pass": true,
+        "detail": "pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE"
+      },
+      {
+        "name": "Done is checked, not declared",
+        "pass": true,
+        "detail": "PR: refused by the board: not merged; Project: refused by the board: 0/1 children done"
+      },
+      {
+        "name": "Project waits for the owner after its children finish",
+        "pass": true,
+        "detail": "project @ objective-met"
+      },
+      {
+        "name": "Nesting rolls up to done",
+        "pass": true,
+        "detail": "project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)"
+      },
+      {
+        "name": "Parent's task for the PR closes when the PR is done",
+        "pass": true,
+        "detail": "\"Land a PR for: Sidebar overflows at narrow widths\" completed"
+      },
+      {
+        "name": "Alice (project member, not owner) reads the PR's phase",
+        "pass": false,
+        "detail": "Jake: pull-request @ ci; Alice: DENIED (the task row is on session session-47 is private to jake)"
+      },
+      {
+        "name": "Alice reads the Project's state late on",
+        "pass": false,
+        "detail": "Alice: DENIED (the task row is on session session-43 is private to jake)"
+      }
+    ],
+    "stats": {
+      "sessions": 4,
+      "workers": [
+        "coordinator",
+        "agent"
+      ],
+      "resourceWrites": 0,
+      "resources": [],
+      "tasks": 10,
+      "newNouns": [
+        "None: a task may carry an optional type"
+      ],
+      "frameworkChanges": [
+        "Task schema: optional type, phase, gate results, history",
+        "The type runtime, run by the session working a typed task",
+        "Board: refuse completed on a typed task until its done check passes (a guard the real board lacks)"
+      ],
+      "perTypeCode": "One data declaration per type",
+      "peerReadPath": "None by default: rows live on private session boards. Needs a published entry, as B-declared does",
+      "notes": [
+        "Found while building: the board's ordinary worker claimed a typed task as plain work and completed it. Typed tasks need their own claim path, so the generic worker must skip them"
+      ]
+    }
+  },
+  "D": {
+    "checks": [
+      {
+        "name": "PR walks its phases, with both back-moves",
+        "pass": true,
+        "detail": "pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE"
+      },
+      {
+        "name": "Done is checked, not declared",
+        "pass": true,
+        "detail": "PR: refused by the board: its run's board is not done (not merged); Project: refused by the board: its run's board is not done (0/1 children done)"
+      },
+      {
+        "name": "Project waits for the owner after its children finish",
+        "pass": true,
+        "detail": "project @ objective-met"
+      },
+      {
+        "name": "Nesting rolls up to done",
+        "pass": true,
+        "detail": "project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)"
+      },
+      {
+        "name": "Parent's task for the PR closes when the PR is done",
+        "pass": true,
+        "detail": "\"Land a PR for: Sidebar overflows at narrow widths\" completed"
+      },
+      {
+        "name": "Alice (project member, not owner) reads the PR's phase",
+        "pass": false,
+        "detail": "Jake: pull-request @ ci; Alice: DENIED (the phases live on session session-63 is private to jake)"
+      },
+      {
+        "name": "Alice reads the Project's state late on",
+        "pass": false,
+        "detail": "Alice: DENIED (the phases live on session session-59 is private to jake)"
+      }
+    ],
+    "stats": {
+      "sessions": 4,
+      "workers": [
+        "coordinator",
+        "agent"
+      ],
+      "resourceWrites": 0,
+      "resources": [],
+      "tasks": 10,
+      "newNouns": [
+        "None: a board may carry an optional phase set"
+      ],
+      "frameworkChanges": [
+        "Board: optional phase set, active phase, gate results",
+        "Task schema: optional phase; claim skips tasks of an inactive phase",
+        "The type runtime, run by the board's session at each turn",
+        "Board: a task whose run is a phased session completes only when that board's done check passes"
+      ],
+      "perTypeCode": "One data declaration per type (a phase set)",
+      "peerReadPath": "None by default: phases live on private session boards. Needs a published entry, as B-declared does",
+      "notes": [
+        "Found while building: with the page's Project and Issue phases, the child's task was filed into the phase that planned it (planned, fixing). The phase then closed on its gate (child filed) and the task, now in an inactive phase, never ran. D needs the type to say which phase work runs in (`into`), and a child link holds its phase open until the child is done"
+      ]
+    }
+  },
+  "C+entry": {
+    "checks": [
+      {
+        "name": "PR walks its phases, with both back-moves",
+        "pass": true,
+        "detail": "pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE"
+      },
+      {
+        "name": "Done is checked, not declared",
+        "pass": true,
+        "detail": "PR: refused by the board: not merged; Project: refused by the board: 0/1 children done"
+      },
+      {
+        "name": "Project waits for the owner after its children finish",
+        "pass": true,
+        "detail": "project @ objective-met"
+      },
+      {
+        "name": "Nesting rolls up to done",
+        "pass": true,
+        "detail": "project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)"
+      },
+      {
+        "name": "Parent's task for the PR closes when the PR is done",
+        "pass": true,
+        "detail": "\"Land a PR for: Sidebar overflows at narrow widths\" completed"
+      },
+      {
+        "name": "Alice (project member, not owner) reads the PR's phase",
+        "pass": true,
+        "detail": "Jake: pull-request @ ci; Alice: pull-request @ ci"
+      },
+      {
+        "name": "Alice reads the Project's state late on",
+        "pass": true,
+        "detail": "Alice: project @ objective-met"
+      }
+    ],
+    "stats": {
+      "sessions": 4,
+      "workers": [
+        "coordinator",
+        "agent"
+      ],
+      "resourceWrites": 15,
+      "resources": [
+        "workstreams/sidebar/~jake/ws-74",
+        "workstreams/sidebar/~jake/ws-78",
+        "workstreams/sidebar/~jake/ws-81"
+      ],
+      "tasks": 10,
+      "newNouns": [
+        "None: a task may carry an optional type"
+      ],
+      "frameworkChanges": [
+        "Task schema: optional type, phase, gate results, history",
+        "The type runtime, run by the session working a typed task",
+        "Board: refuse completed on a typed task until its done check passes (a guard the real board lacks)"
+      ],
+      "perTypeCode": "One data declaration per type",
+      "peerReadPath": "The entry resource the run publishes each turn (same mechanism and lag as B-declared)",
+      "notes": [
+        "Found while building: the board's ordinary worker claimed a typed task as plain work and completed it. Typed tasks need their own claim path, so the generic worker must skip them"
+      ]
+    }
+  },
+  "D+entry": {
+    "checks": [
+      {
+        "name": "PR walks its phases, with both back-moves",
+        "pass": true,
+        "detail": "pushed → in-review → feedback → ci → <-ci → <-feedback → ci → merged → DONE"
+      },
+      {
+        "name": "Done is checked, not declared",
+        "pass": true,
+        "detail": "PR: refused by the board: its run's board is not done (not merged); Project: refused by the board: its run's board is not done (0/1 children done)"
+      },
+      {
+        "name": "Project waits for the owner after its children finish",
+        "pass": true,
+        "detail": "project @ objective-met"
+      },
+      {
+        "name": "Nesting rolls up to done",
+        "pass": true,
+        "detail": "project @ objective-met (done) | issue @ verified (done) | pull-request @ merged (done)"
+      },
+      {
+        "name": "Parent's task for the PR closes when the PR is done",
+        "pass": true,
+        "detail": "\"Land a PR for: Sidebar overflows at narrow widths\" completed"
+      },
+      {
+        "name": "Alice (project member, not owner) reads the PR's phase",
+        "pass": true,
+        "detail": "Jake: pull-request @ ci; Alice: pull-request @ ci"
+      },
+      {
+        "name": "Alice reads the Project's state late on",
+        "pass": true,
+        "detail": "Alice: project @ objective-met"
+      }
+    ],
+    "stats": {
+      "sessions": 4,
+      "workers": [
+        "coordinator",
+        "agent"
+      ],
+      "resourceWrites": 15,
+      "resources": [
+        "workstreams/sidebar/~jake/ws-92",
+        "workstreams/sidebar/~jake/ws-95",
+        "workstreams/sidebar/~jake/ws-99"
+      ],
+      "tasks": 10,
+      "newNouns": [
+        "None: a board may carry an optional phase set"
+      ],
+      "frameworkChanges": [
+        "Board: optional phase set, active phase, gate results",
+        "Task schema: optional phase; claim skips tasks of an inactive phase",
+        "The type runtime, run by the board's session at each turn",
+        "Board: a task whose run is a phased session completes only when that board's done check passes"
+      ],
+      "perTypeCode": "One data declaration per type (a phase set)",
+      "peerReadPath": "The entry resource the session publishes each turn (same mechanism and lag as B-declared)",
+      "notes": [
+        "Found while building: with the page's Project and Issue phases, the child's task was filed into the phase that planned it (planned, fixing). The phase then closed on its gate (child filed) and the task, now in an inactive phase, never ran. D needs the type to say which phase work runs in (`into`), and a child link holds its phase open until the child is done"
+      ]
+    }
+  }
+}
