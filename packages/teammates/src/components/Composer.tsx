@@ -48,6 +48,7 @@ import { shortModelName } from "./TeammateForms";
  * sent with no new pick carries no field. When the coder shown can't run
  * here, a warning under the box says why before you send and offers the ones
  * that can; nothing is blocked, since most lines ask for no coding at all.
+ * With coding off there is no *Code with*: a line under the box says why.
  */
 export function Composer({
   sessionId,
@@ -67,7 +68,10 @@ export function Composer({
   codeWith,
   readModels,
   replyModel,
+  codingOff,
 }: {
+  /** Coding is off here (the app context's `coding`): no *Code with*, and a line under the box says why and what to do. */
+  codingOff?: { readonly reason: string; readonly remedy: string };
   /** Which coding harnesses can run here, or `undefined` while the first read is out. No rows: no harness picker. */
   harnesses?: readonly HarnessReadinessChipRow[];
   /** The harness a coding task runs on when none is picked (the lab's default). */
@@ -107,7 +111,7 @@ export function Composer({
   const picked = pick?.sessionId === sessionId ? pick.value : undefined;
   const choose = (value: CodeWith) => setPick({ sessionId, value });
   const coding = picked ?? codeWith ?? (defaultHarness === undefined ? undefined : { harness: defaultHarness });
-  const warning = harnessWarning(harnesses, coding?.harness);
+  const warning = codingOff === undefined ? harnessWarning(harnesses, coding?.harness) : undefined;
   const labelId = useId();
   const { text, setText, sending: busy, failure: error, submit, canSend } = useDraftSend("teammates:draft", sessionId, attachments);
   const current = useRef(text);
@@ -213,7 +217,7 @@ export function Composer({
               <AtSignIcon aria-hidden className="size-3.5" />
               Mention
             </button>
-            {harnesses !== undefined && harnesses.length > 0 ? (
+            {codingOff === undefined && harnesses !== undefined && harnesses.length > 0 ? (
               <HarnessPicker rows={harnesses} current={coding} fallback={defaultHarness} onPick={choose} readModels={readModels} workerName={workerName} replyModel={replyModel} />
             ) : null}
             <span aria-hidden className="flex-1" />
@@ -241,6 +245,11 @@ export function Composer({
             </button>
           </div>
         </div>
+        {codingOff === undefined ? null : (
+          <p data-testid="coding-off" className="mt-1.5 text-xs text-muted-foreground">
+            Coding is off: {codingOff.reason}. {codingOff.remedy}
+          </p>
+        )}
         {warning === undefined ? null : (
           <p role="status" data-testid="harness-warning" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-danger">
             <span>

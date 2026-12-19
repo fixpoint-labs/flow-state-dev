@@ -5,7 +5,7 @@
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { handle } from "../../../scripts/packed-install/fixtures/stub-model.mjs";
+import { handle, type StubToolCall } from "../../../scripts/packed-install/fixtures/stub-model.mjs";
 
 /** One request the stub answered: the model asked for and the bearer key sent. */
 export interface StubCall {
@@ -17,10 +17,13 @@ export interface StubCall {
 /** The line every turn answers, for `model`. */
 export const stubAnswer = (model: string) => `Stub answer from ${model}.`;
 
-/** Start the stub. `base` is the `OPENAI_BASE_URL` to hand the app. */
-export async function startStubModel(): Promise<{ base: string; calls: StubCall[]; close: () => Promise<void> }> {
+/**
+ * Start the stub. `base` is the `OPENAI_BASE_URL` to hand the app. `toolCall`, when given, picks the
+ * steps that call a tool instead of answering (`handle`'s).
+ */
+export async function startStubModel(toolCall?: (body: Record<string, unknown>) => StubToolCall | undefined): Promise<{ base: string; calls: StubCall[]; close: () => Promise<void> }> {
   const calls: StubCall[] = [];
-  const server = createServer((req, res) => handle(req, res, ({ path, model, key }) => calls.push({ path, model, key }), stubAnswer));
+  const server = createServer((req, res) => handle(req, res, ({ path, model, key }) => calls.push({ path, model, key }), stubAnswer, toolCall));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, calls, close: () => new Promise((resolve) => server.close(() => resolve())) };
 }
