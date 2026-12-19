@@ -22,7 +22,7 @@ import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { cutFromOriginDefault } from "./server/origin-base.ts";
 import { packageRoot } from "./server/package-root.ts";
-import { openBuiltInTeam, type PluginBuilderHost } from "./server/built-in-team.ts";
+import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { teammates, teammatesSidebar } from "./kit.mts";
 
@@ -77,8 +77,8 @@ export interface TeammatesOptions {
   sidebar?: KitInstance;
   /** Where the UI slots' fills are built at start, emptied first. Default `ui-fills` beside `runsRoot`. */
   uiFillsDir?: string;
-  /** Plugin Builder: on unless the setting turns it off, and the folder it writes its drafts in. */
-  pluginBuilder?: PluginBuilderHost;
+  /** Plugin Manager: on unless the setting turns it off, and the folder it writes its drafts in. */
+  pluginManager?: PluginManagerHost;
 }
 
 /** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When it is missing or not a checkout. */
@@ -107,7 +107,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
   const folders: FolderSources = options.folders ?? { scopes: [] };
-  const team = await openBuiltInTeam(tree, folders, { ...options.pluginBuilder, model: options.model });
+  const team = await openBuiltInTeam(tree, folders, { ...options.pluginManager, model: options.model });
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   const agents = codingAgents(options.agentGitHub);
   const workspace = cutFromOriginDefault(localRepoWorkspaceHost({ root: options.runsRoot, repo: workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...agents.workspace }), options.runsRoot, workdir);

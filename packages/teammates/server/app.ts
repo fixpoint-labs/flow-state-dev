@@ -96,8 +96,8 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
     ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),
     ...(overrides.moreHarnesses === undefined ? {} : { moreHarnesses: overrides.moreHarnesses }),
-    // Plugin Builder writes its drafts under this folder's data, and only once the folder is trusted.
-    pluginBuilder: { on: settings.pluginBuilder, folder: { workingRoot: opened.workingRoot, trusted: opened.trust.trusted, scopes: resolveScopes(where) } },
+    // Plugin Manager writes its drafts under this folder's data, and only once the folder is trusted.
+    pluginManager: { on: settings.pluginManager, folder: { workingRoot: opened.workingRoot, trusted: opened.trust.trusted, scopes: resolveScopes(where) } },
     store: join(opened.dataRoot, "teammates.sqlite"),
     model: settings.model,
     models: settings.models,

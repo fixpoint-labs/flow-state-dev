@@ -1,5 +1,5 @@
 /**
- * The files Plugin Builder's tools read and write (`plugin-builder.ts`), as plain functions over a
+ * The files Plugin Manager's tools read and write (`plugin-manager.ts`), as plain functions over a
  * folder. Every draft lives in `.flow-state/data/.plugin-drafts/<name>/` (`pluginDraftsDir`, the
  * same folder the guarded stage reads), outside `plugins/` and git, through one host place opened
  * on that fixed folder, never on a name or path the model chose. On top of the place's own
@@ -19,14 +19,14 @@
  */
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { pluginDraftsDir, PLUGIN_DRAFT_SOURCE_PREFIX, readEnables } from "@flow-state-dev/app/host";
+import { pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
 import { ENV_FILE, PLUGIN_MANIFEST, PLUGINS_DIR, SETTINGS_FILE, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { createHostPlace, type HostPlace } from "@flow-state-dev/workspace";
 
-/** The largest file Plugin Builder writes or reads, in bytes. */
+/** The largest file Plugin Manager writes or reads, in bytes. */
 const MAX_DRAFT_FILE_BYTES = 256 * 1024;
-/** The kit's bundle, which the host builds at stage and Plugin Builder never writes. */
+/** The kit's bundle, which the host builds at stage and Plugin Manager never writes. */
 const BUNDLE = "kit/bundle.mjs";
 /** Names no segment of a draft path may have, compared without case (a Mac's disk reads `Settings.json` as `settings.json`). */
 const REFUSED_NAMES: ReadonlySet<string> = new Set([SETTINGS_FILE, TRUST_FILE, ENV_FILE, "node_modules", "keys.json"].map((name) => name.toLowerCase()));
@@ -48,14 +48,12 @@ export interface PluginScope {
   readonly path: string;
 }
 
-/** An installed plugin, as Plugin Builder lists it. */
+/** An installed plugin, as Plugin Manager lists it. */
 export interface InstalledPlugin {
   readonly name: string;
   readonly scope: "user" | "folder";
   /** Where its enable says it came from; `null` when it isn't enabled or recorded none. */
   readonly source: string | null;
-  /** Plugin Builder wrote it, so a draft of the same name changes it in place. */
-  readonly builtByPluginBuilder: boolean;
 }
 
 /** A draft and its files. */
@@ -72,7 +70,7 @@ function draftName(name: string): string {
 }
 
 /**
- * `path` as a file of a plugin Plugin Builder may write or read: `/` between names, from inside
+ * `path` as a file of a plugin Plugin Manager may write or read: `/` between names, from inside
  * the plugin, no segment `..`, hidden, `node_modules` or a settings, keys or trust name, and not
  * the host-built bundle. @throws PluginDraftRefused naming why.
  */
@@ -85,7 +83,7 @@ function draftPath(path: string): string {
   for (const segment of path.split("/")) {
     if (segment === "" || segment === "." || segment === "..") throw new PluginDraftRefused(`"${path}" isn't a path in the plugin: every name between "/" is a file or folder of the plugin, never "", "." or "..".`);
     if (segment.startsWith(".")) throw new PluginDraftRefused(`"${path}": a plugin holds no hidden files or folders, so no "${segment}".`);
-    if (REFUSED_NAMES.has(segment.toLowerCase())) throw new PluginDraftRefused(`"${path}": Plugin Builder never reads or writes "${segment}". Settings, keys and the trust record are the operator's.`);
+    if (REFUSED_NAMES.has(segment.toLowerCase())) throw new PluginDraftRefused(`"${path}": Plugin Manager never reads or writes "${segment}". Settings, keys and the trust record are the operator's.`);
   }
   if (path.toLowerCase() === BUNDLE) throw new PluginDraftRefused(`"${BUNDLE}" is built by Teammates from kit/index.ts when the operator shows the change. Write kit/index.ts instead.`);
   return path;
@@ -154,7 +152,7 @@ export async function startDraft(workingRoot: string, scopes: readonly PluginSco
   const installed = installedPlace(scopes, from.scope, from.plugin);
   const all = (await installed.list([from.plugin])).map((file) => file.slice(from.plugin.length + 1));
   if (all.includes(BUNDLE) && !all.includes("kit/index.ts")) {
-    throw new PluginDraftRefused(`The installed plugin "${from.plugin}" ships its kit built, with no kit/index.ts, so Plugin Builder can't change its code: its author has the source.`);
+    throw new PluginDraftRefused(`The installed plugin "${from.plugin}" ships its kit built, with no kit/index.ts, so Plugin Manager can't change its code: its author has the source.`);
   }
   const files = all.filter(readable).sort();
   // Every file read and checked before any is copied, so a refusal leaves no half-made draft.
@@ -162,8 +160,8 @@ export async function startDraft(workingRoot: string, scopes: readonly PluginSco
   for (const file of files) {
     const text = await installed.read(`${from.plugin}/${file}`);
     if (text === null) continue;
-    // A file that doesn't read as UTF-8 text would be damaged by the copy, and Plugin Builder only writes text.
-    if (text.includes("\uFFFD")) throw new PluginDraftRefused(`The installed plugin "${from.plugin}" holds ${file}, which isn't text, so Plugin Builder can't copy it without damaging it.`);
+    // A file that doesn't read as UTF-8 text would be damaged by the copy, and Plugin Manager only writes text.
+    if (text.includes("\uFFFD")) throw new PluginDraftRefused(`The installed plugin "${from.plugin}" holds ${file}, which isn't text, so Plugin Manager can't copy it without damaging it.`);
     copies.push([file, file === PLUGIN_MANIFEST ? renamed(from.plugin, text, draft) : text]);
   }
   if (!copies.some(([file]) => file === PLUGIN_MANIFEST)) renamed(from.plugin, null, draft);
@@ -180,8 +178,7 @@ export async function installedPlugins(scopes: readonly PluginScope[]): Promise<
     const enables = await readEnables(path);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || segmentNameProblem(entry.name) !== undefined) continue;
-      const source = enables[entry.name]?.source ?? null;
-      out.push({ name: entry.name, scope, source, builtByPluginBuilder: source === `${PLUGIN_DRAFT_SOURCE_PREFIX}${entry.name}` });
+      out.push({ name: entry.name, scope, source: enables[entry.name]?.source ?? null });
     }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.scope.localeCompare(b.scope));
@@ -243,7 +240,7 @@ function renamed(plugin: string, text: string | null, draft: string): string {
   }
 }
 
-/** A file the path check lets Plugin Builder read or copy: never a hidden one, a secret's name or the host-built bundle. */
+/** A file the path check lets Plugin Manager read or copy: never a hidden one, a secret's name or the host-built bundle. */
 const readable = (file: string) => {
   try {
     draftPath(file);
@@ -256,7 +253,7 @@ const readable = (file: string) => {
 /** `content` once it fits. @throws PluginDraftRefused when it is too large to hand the model. */
 function capped(at: string, content: string): string {
   const bytes = Buffer.byteLength(content);
-  if (bytes > MAX_DRAFT_FILE_BYTES) throw new PluginDraftRefused(`${at} is ${bytes} bytes; Plugin Builder reads files of at most ${MAX_DRAFT_FILE_BYTES} bytes.`);
+  if (bytes > MAX_DRAFT_FILE_BYTES) throw new PluginDraftRefused(`${at} is ${bytes} bytes; Plugin Manager reads files of at most ${MAX_DRAFT_FILE_BYTES} bytes.`);
   return content;
 }
 

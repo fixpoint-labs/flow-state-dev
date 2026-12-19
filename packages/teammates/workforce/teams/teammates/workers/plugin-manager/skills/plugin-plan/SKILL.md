@@ -1,6 +1,6 @@
 ---
 name: plugin-plan
-description: Load first, before you file a build. Turn the ask into a plan: the plugin's shape, the files it needs, what it reaches, and which skills Plugin Writer loads for it.
+description: Load first, before you file a build. Turn the ask into a plan: the plugin's shape, the files it needs, what it reaches, and which skills Plugin Builder loads for it.
 ---
 
 # Plan the plugin before you write it
@@ -25,7 +25,7 @@ Find the smallest shape that does what was asked, and climb only as far as the a
 
 A row's skills are all its build needs: add `plugin-workers` only when it adds a teammate.
 
-These skills are Plugin Writer's. Name only the ones the shape needs in the build task: a
+These skills are Plugin Builder's. Name only the ones the shape needs in the build task: a
 files-only teammate never loads `plugin-flow` or `plugin-ui`. `plugin-review` is always on the list.
 
 ## 2. Write the plan, then say it
@@ -45,8 +45,8 @@ the user answers. With no question, file the build at once, in the same turn.
 
 ## 3. File the build
 
-One `createTask` for `teammates.plugin-writer`, whose goal holds everything the build needs, since
-Plugin Writer sees nothing of this conversation:
+One `createTask` for `teammates.plugin-builder`, whose goal holds everything the build needs, since
+Plugin Builder sees nothing of this conversation:
 
 - the draft's name, and `from` (the installed plugin and its scope) when it changes one;
 - the plan, as you said it, with every name;
@@ -63,7 +63,7 @@ it's done. You stay free for the next ask.
 
 ## 4. When a build ends
 
-Its ending wakes you with Plugin Writer's answer. If it built the draft, call `offerPluginDraft`
+Its ending wakes you with Plugin Builder's answer. If it built the draft, call `offerPluginDraft`
 with its name and scope, and give the user its summary in one or two lines: what it adds, what it
 reaches outside Teammates, and that it runs only once they apply it on the card. If it failed or
 asked something, say so, and file a follow-up once you have what it needs.

@@ -1,6 +1,6 @@
 /**
  * Goal check: on a trusted folder, the operator asks Teammates for a change to itself. Plugin
- * Builder writes it as a plugin, and a card in the same conversation shows its code as a diff
+ * Manager plans it, Plugin Builder writes it as a plugin, and a card in the same conversation shows its code as a diff
  * against what is installed, and what its code can reach outside Teammates. Nothing of it runs
  * before Apply, and code Teammates can't read is refused; after Apply on the card and the restart,
  * the change answers, and the card says so. A second change to that plugin shows only what
@@ -8,7 +8,7 @@
  *
  * Leg a runs the real `teammates start` on a real model and asks Chief of Staff. Legs b to f run
  * the same app kit `start` (`start.mjs`, `host.mts`) with only the model scripted (`script.mts`),
- * and talk to Plugin Builder. Headless Chromium drives the card in the conversation from the
+ * and talk to Plugin Manager. Headless Chromium drives the card in the conversation from the
  * address `start` printed. Every grade reads the page, the transcript or the disk, never a tool's
  * answer; the draft and `plugins/` are only ever what the served Teammates wrote.
  *
@@ -36,8 +36,8 @@ const BIN = join(PACKAGE, "bin", "teammates.mjs");
 const SCRIPTED_START = join(HERE, "start.mjs");
 const TSX = repoPath("node_modules", ".bin", "tsx");
 const EVALUATED_HOOK = pathToFileURL(join(HERE, "evaluated.mjs")).href;
-const BUILDER = "teammates.plugin-builder";
-const BUILDER_NAME = "Plugin Builder";
+const BUILDER = "teammates.plugin-manager";
+const BUILDER_NAME = "Plugin Manager";
 const LEAD_NAME = "Chief of Staff";
 /** The goal's input: what the operator asks for, word for word. */
 const INPUT = "A teammate with a tool that says the time.";
@@ -198,7 +198,7 @@ async function settled(served: Served, worker: string, ms = 120_000): Promise<bo
   return false;
 }
 
-/** Say `turn`'s message to Plugin Builder and wait for its card for `draft` and the end of its turn. */
+/** Say `turn`'s message to Plugin Manager and wait for its card for `draft` and the end of its turn. */
 async function scriptedTurn(served: Served, turn: string, draft: string, said: string): Promise<Locator | undefined> {
   const before = await cards(served.page, draft).count();
   await tell(served.page, BUILDER_NAME, scriptedMessage(turn, said));
@@ -247,7 +247,7 @@ async function applyOnCard(served: Served, card: Locator, draft: string, workerN
 /** Each outcome the cards for `draft` drew, as `data-plugin-draft-outcome` names them. */
 const outcomes = (page: Page, draft: string) => conversation(page).locator(`[data-line="plugin-draft"][data-draft="${draft}"] [data-plugin-draft-outcome]`).evaluateAll((els) => els.map((el) => el.getAttribute("data-plugin-draft-outcome") ?? ""));
 
-await goal("teammates-lab › Plugin Builder changes Teammates", { model: "the lab's default (leg a); scripted (legs b to f)", issue: "FIX-3161" })
+await goal("teammates-lab › Plugin Manager changes Teammates", { model: "the lab's default (leg a); scripted (legs b to f)", issue: "FIX-3161" })
   // Stage imports the built kit, as `pack`'s `buildKit` does: the plugin's module runs before Apply.
   .control("import-at-stage", {
     patches: [
@@ -283,16 +283,16 @@ await goal("teammates-lab › Plugin Builder changes Teammates", { model: "the l
   // The builder's turn stages its draft when it offers the card, not the operator's press.
   .control("chat-stage", {
     patches: [
-      { module: "packages/teammates/server/plugin-builder.ts", from: "await readyDraft\\(folder\\.workingRoot, draft\\);", to: 'await readyDraft(folder.workingRoot, draft); await (await import("../../app/src/admin/plugin-changes.ts")).stageDraft(folder.workingRoot, draft, scope);' },
+      { module: "packages/teammates/server/plugin-manager.ts", from: "await readyDraft\\(folder\\.workingRoot, draft\\);", to: 'await readyDraft(folder.workingRoot, draft); await (await import("../../app/src/admin/plugin-changes.ts")).stageDraft(folder.workingRoot, draft, scope);' },
     ],
     mustFail: ["c:confined"],
     legs: ["c"],
   })
-  // Plugin Builder hired on the `agent` worker flow, which records and recalls the user's memory.
+  // Plugin Manager hired on the `agent` worker flow, which records and recalls the user's memory.
   .control("shared-memory", {
     patches: [
-      { module: "packages/teammates/server/built-in-team.ts", from: "const roster = assembleRoster\\(fills\\);", to: 'if (fills.workers["teammates.plugin-builder"] !== undefined) fills.workers["teammates.plugin-builder"] = { ...fills.workers["teammates.plugin-builder"], declared: { ...fills.workers["teammates.plugin-builder"].declared, flow: "agent" } }; const roster = assembleRoster(fills);' },
-      { module: "packages/teammates/server/built-in-team.ts", from: "const builder = pluginBuilderMixin\\(\\{ folder: options\\.folder, holders: holders\\(PLUGIN_BUILDER_MIXIN\\) \\}\\);", to: "const builder = pluginBuilderMixin({ folder: options.folder, holders: holders(PLUGIN_BUILDER_MIXIN) }); globalThis.__goalBuilderMixin = builder;" },
+      { module: "packages/teammates/server/built-in-team.ts", from: "const roster = assembleRoster\\(fills\\);", to: 'if (fills.workers["teammates.plugin-manager"] !== undefined) fills.workers["teammates.plugin-manager"] = { ...fills.workers["teammates.plugin-manager"], declared: { ...fills.workers["teammates.plugin-manager"].declared, flow: "agent" } }; const roster = assembleRoster(fills);' },
+      { module: "packages/teammates/server/built-in-team.ts", from: "const builder = pluginsMixin\\(\\{ folder: options\\.folder, holders: holders\\(PLUGINS_MIXIN\\) \\}\\);", to: "const builder = pluginsMixin({ folder: options.folder, holders: holders(PLUGINS_MIXIN) }); globalThis.__goalBuilderMixin = builder;" },
       { module: "packages/teammates/host.mts", from: "reviewers\\.mixin\\],\\n        maxSteps: 100,", to: "reviewers.mixin, globalThis.__goalBuilderMixin].filter(Boolean),\n        maxSteps: 100," },
     ],
     mustFail: ["c:confined"],
@@ -341,13 +341,13 @@ await goal("teammates-lab › Plugin Builder changes Teammates", { model: "the l
         )),
     };
   })
-  .leg("a", "on a real model, Chief of Staff hands the request to Plugin Builder; its card shows the diff with nothing run, and after Apply on the card and the restart the tool answers", async ({ real, legA, check, evidence, say, until, over }) => {
+  .leg("a", "on a real model, Chief of Staff hands the request to Plugin Manager; its card shows the diff with nothing run, and after Apply on the card and the restart the tool answers", async ({ real, legA, check, evidence, say, until, over }) => {
     const served = await real();
     const { page } = served;
     const fsd = createClient({ userId: served.user, baseUrl: served.origin });
     const workforce = createWorkforceClient(fsd);
     const rosterBefore = (await workforce.roster()).map((entry) => entry.id);
-    check("built", rosterBefore.includes(BUILDER), `Plugin Builder isn't on the roster: ${rosterBefore.join(", ")}`);
+    check("built", rosterBefore.includes(BUILDER), `Plugin Manager isn't on the roster: ${rosterBefore.join(", ")}`);
     await openWorker(page, LEAD_NAME);
     await tell(page, LEAD_NAME, INPUT);
     say(`asked ${LEAD_NAME}: ${JSON.stringify(INPUT)}; waiting for a draft card in the conversation`);
@@ -532,24 +532,24 @@ await goal("teammates-lab › Plugin Builder changes Teammates", { model: "the l
     if (legA.reach !== undefined) check("reach", legA.reach.includes("Reaches nothing outside Teammates"), `leg a's time tool doesn't read "Reaches nothing outside Teammates": ${JSON.stringify(legA.reach)}`);
     evidence(`listed ${JSON.stringify(network)}; Apply off until the tick, on after it; refused ${refusals.join("; ")}${legA.reach === undefined ? "; leg a didn't run, so its reach line wasn't read" : `; leg a's card read ${JSON.stringify(legA.reach.slice(0, 80))}`}`);
   })
-  .leg("e", "with the setting off, Plugin Builder isn't on the roster", async ({ scripted, check, evidence, host, browser, over }) => {
+  .leg("e", "with the setting off, Plugin Manager isn't on the roster", async ({ scripted, check, evidence, host, browser, over }) => {
     const served = await scripted();
     const rosterOf = async (on: Served) => (await createWorkforceClient(createClient({ userId: on.user, baseUrl: on.origin })).roster()).map((entry) => entry.id);
     const drawnWorkers = (page: Page) => page.locator('nav[aria-label="Workers"] button[data-worker]').evaluateAll((els) => els.map((el) => el.getAttribute("data-worker") ?? ""));
     await served.page.locator('nav[aria-label="Workers"] button[data-worker]').first().waitFor({ timeout: 60_000 });
     const on = { roster: await rosterOf(served), drawn: await drawnWorkers(served.page) };
-    check("off", on.roster.includes(BUILDER) && on.drawn.includes(BUILDER_NAME), `with the setting on, Plugin Builder isn't on the roster: ${JSON.stringify(on)}`);
+    check("off", on.roster.includes(BUILDER) && on.drawn.includes(BUILDER_NAME), `with the setting on, Plugin Manager isn't on the roster: ${JSON.stringify(on)}`);
     // The setting, as the operator writes it in the folder's settings; it applies on the next start.
     const settingsFile = join(served.workdir, ".flow-state", "settings.json");
     const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as { teammates?: Record<string, unknown> };
-    writeFileSync(settingsFile, `${JSON.stringify({ ...settings, teammates: { ...settings.teammates, pluginBuilder: false } }, null, 2)}\n`);
+    writeFileSync(settingsFile, `${JSON.stringify({ ...settings, teammates: { ...settings.teammates, pluginManager: false } }, null, 2)}\n`);
     await served.page.context().close();
     served.host.stop();
     await served.host.exited;
     const off = await start({ host, browser }, served.started);
     await off.page.locator('nav[aria-label="Workers"] button[data-worker]').first().waitFor({ timeout: 60_000 });
     const after = { roster: over("the roster with the setting off", await rosterOf(off)), drawn: over("the Workers list drawn", await drawnWorkers(off.page)) };
-    check("off", !after.roster.includes(BUILDER) && !after.drawn.includes(BUILDER_NAME), `with the setting off, Plugin Builder is still on the roster: ${JSON.stringify(after)}`);
+    check("off", !after.roster.includes(BUILDER) && !after.drawn.includes(BUILDER_NAME), `with the setting off, Plugin Manager is still on the roster: ${JSON.stringify(after)}`);
     evidence(`setting on: ${on.drawn.join(", ")}; off, after the restart: ${after.drawn.join(", ")} (roster ${after.roster.join(", ")})`);
   })
   .run();

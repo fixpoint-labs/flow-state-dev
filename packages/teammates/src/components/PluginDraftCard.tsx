@@ -1,6 +1,6 @@
-// FIX-3161 D1: you approve a plugin Plugin Builder wrote on a card in the conversation.
+// FIX-3161 D1: you approve a plugin Plugin Manager wrote on a card in the conversation.
 /**
- * Plugin Builder's draft card: what its `offerPluginDraft` puts in a conversation, the draft's name
+ * Plugin Manager's draft card: what its `offerPluginDraft` puts in a conversation, the draft's name
  * and scope and nothing else. The card holds no approve logic of its own.
  * *Show the change* is the app kit's guarded stage of that draft, then its preview, through the
  * page's one client (which sends the start secret); the card draws the app kit's one approve view,

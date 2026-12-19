@@ -63,8 +63,8 @@ export interface ResolvedSettings {
   readonly checks: readonly string[];
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
-  /** Plugin Builder on the team. */
-  readonly pluginBuilder: boolean;
+  /** Plugin Manager on the team. */
+  readonly pluginManager: boolean;
   readonly pinned: readonly PinnedSetting[];
 }
 
@@ -107,7 +107,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     checks: s.checks ?? [],
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
-    pluginBuilder: s.pluginBuilder ?? true,
+    pluginManager: s.pluginManager ?? true,
     pinned,
   };
 }

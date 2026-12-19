@@ -53,7 +53,7 @@ const REACH_FILE = "reach.json";
 /** The drafts' folder, under the folder scope's `data/`: one folder per plugin Plugin Builder writes. */
 const DRAFTS = ".plugin-drafts";
 /** A draft's source, as its preview shows it and its enable records it: `plugin-builder:<name>`. */
-export const PLUGIN_DRAFT_SOURCE_PREFIX = "plugin-builder:";
+const PLUGIN_DRAFT_SOURCE_PREFIX = "plugin-builder:";
 
 /** Whether the host serves one person or many: `addPlugin` refuses the user scope on many. */
 type Principals = "single" | "multi";
