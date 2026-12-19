@@ -5,9 +5,12 @@
  *
  * Each model comes back under the id the SDK resolves it to, never an alias:
  * `sonnet` and the "default" row name whatever they point at today, and a host
- * that stores the id keeps that model after the alias moves on.
+ * that stores the id keeps that model after the alias moves on. A model that
+ * reports effort levels lists one variant per level (`{ params: { effort } }`),
+ * the shape a harness's model check reads a selection's params against.
  */
 import type { HarnessModelInfo, HarnessModelList } from "@flow-state-dev/core/harness";
+import type { ClaudeCodeEffort } from "./types";
 import { applyClaudeCodeAuthPreference, type ClaudeCodeAuthPreference } from "./auth-preference";
 import { runIdleQuery } from "./idle-query";
 import type { ClaudeCodeSdkImporter } from "./sdk-client";
@@ -35,7 +38,19 @@ interface SdkModelEntry {
   resolvedModel?: unknown;
   displayName?: unknown;
   description?: unknown;
+  supportsEffort?: unknown;
+  supportedEffortLevels?: unknown;
 }
+
+/** One way Claude Code runs a listed model: at an effort level it reports for it. Hand `params` as the selection's. */
+export interface ClaudeCodeModelVariant {
+  params: { effort: ClaudeCodeEffort };
+  /** `effort <level>`. */
+  label: string;
+}
+
+/** A listed model, with its effort levels as variants when the SDK reports any. */
+export type ClaudeCodeModelInfo = HarnessModelInfo & { variants?: ClaudeCodeModelVariant[] };
 
 /** The part of the SDK's query handle the list uses. */
 interface ModelQuery {
@@ -52,7 +67,7 @@ const DEFAULT_ROW = "default";
  * @param options The environment to start Claude Code with, and how long to wait.
  * @returns `models`, or `failed` with a reason. Never throws.
  */
-export async function listClaudeCodeModels(options: ListClaudeCodeModelsOptions): Promise<HarnessModelList> {
+export async function listClaudeCodeModels(options: ListClaudeCodeModelsOptions): Promise<HarnessModelList<ClaudeCodeModelInfo>> {
   const timeoutMs = options.timeoutMs ?? 10_000;
   // `FSD_CLAUDE_CODE_AUTH` applies, so the list is the one a run would see.
   const env = await applyClaudeCodeAuthPreference(options.env, {
@@ -77,11 +92,12 @@ export async function listClaudeCodeModels(options: ListClaudeCodeModelsOptions)
  * default first. A named row's label wins over the default row's ("Default
  * (recommended)" names no model). A row with no id to pin is dropped: one the
  * SDK doesn't resolve whose value is an alias (the default row included), since
- * a stored alias would follow Claude Code to another model.
+ * a stored alias would follow Claude Code to another model. Each model's
+ * effort levels are its own row's, else the default row's.
  */
-function toModels(rows: readonly SdkModelEntry[]): HarnessModelInfo[] {
+function toModels(rows: readonly SdkModelEntry[]): ClaudeCodeModelInfo[] {
   const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
-  const byId = new Map<string, HarnessModelInfo>();
+  const byId = new Map<string, ClaudeCodeModelInfo>();
   let defaultId: string | undefined;
   for (const row of rows) {
     const value = text(row.value);
@@ -93,19 +109,30 @@ function toModels(rows: readonly SdkModelEntry[]): HarnessModelInfo[] {
     const id = resolved ?? (value !== undefined && !isAlias(value) ? value : undefined);
     if (id === undefined || byId.has(id)) continue;
     const description = text(row.description);
-    byId.set(id, { id, label: text(row.displayName) ?? id, ...(description === undefined ? {} : { description }), isDefault: false });
+    byId.set(id, { id, label: text(row.displayName) ?? id, ...(description === undefined ? {} : { description }), isDefault: false, ...effortVariants(row) });
   }
   if (defaultId !== undefined) {
     const row = rows.find((r) => text(r.value) === DEFAULT_ROW);
     const named = byId.get(defaultId);
     byId.delete(defaultId);
     const description = text(row?.description);
-    const first: HarnessModelInfo = named
-      ? { ...named, isDefault: true }
-      : { id: defaultId, label: defaultId, ...(description === undefined ? {} : { description }), isDefault: true };
+    const first: ClaudeCodeModelInfo = named
+      ? { ...effortVariants(row ?? {}), ...named, isDefault: true }
+      : { id: defaultId, label: defaultId, ...(description === undefined ? {} : { description }), isDefault: true, ...effortVariants(row ?? {}) };
     return [first, ...byId.values()];
   }
   return [...byId.values()];
+}
+
+/**
+ * A row's effort levels as `{ variants }`, one per level the SDK reports;
+ * nothing for a row that reports none or says it takes no effort, so a
+ * selection naming an effort for it fails the model check.
+ */
+function effortVariants(entry: SdkModelEntry): { variants?: ClaudeCodeModelVariant[] } {
+  if (entry.supportsEffort === false || !Array.isArray(entry.supportedEffortLevels)) return {};
+  const levels = [...new Set(entry.supportedEffortLevels.filter((level): level is ClaudeCodeEffort => typeof level === "string" && level !== ""))];
+  return levels.length === 0 ? {} : { variants: levels.map((effort) => ({ params: { effort }, label: `effort ${effort}` })) };
 }
 
 /**

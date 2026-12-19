@@ -63,6 +63,8 @@ import {
   type ClaudeCodeWorkRecorder,
 } from "./work-recorder";
 import { CLAUDE_CODE_ACCESS, claudeCodeAccessOptions } from "./access";
+import { CLAUDE_CODE_LOADED } from "./loaded";
+import { openLoadedReport } from "./loaded-report";
 import { harnessEnv, OBSERVED_PLAN, OBSERVED_PLAN_LIST } from "@flow-state-dev/core/harness";
 import {
   CLAUDE_CODE_FILE_OPS,
@@ -82,7 +84,7 @@ import {
 } from "./session";
 
 import { ClaudeCodeAgentRunError, ClaudeCodeAgentAbortedError, isUnknownConversationFailure } from "./errors";
-import type { ClaudeCodeSettingSource, ClaudeCodeSystemPrompt } from "./types";
+import type { ClaudeCodeEffort, ClaudeCodeSettingSource, ClaudeCodeSystemPrompt } from "./types";
 import {
   CLAUDE_CODE_SOURCE,
   outcomeFromResultSubtype,
@@ -175,6 +177,14 @@ export interface ClaudeCodeAgentOptions {
    * Claude Code's own default.
    */
   model?: string | HarnessResolver<string | null | undefined>;
+  /**
+   * How hard the run thinks: a fixed level, or a resolver called once per
+   * invocation with the context alone (like `model`). `null` and `undefined`
+   * mean Claude Code's own. Claude Code lowers a level the model can't take
+   * to one it can; the level it applied is the one the run reports on the
+   * `claude-code-loaded` line.
+   */
+  effort?: ClaudeCodeEffort | HarnessResolver<ClaudeCodeEffort | null | undefined>;
   /**
    * The system prompt the run starts from, forwarded as given (shapes on
    * {@link ClaudeCodeSystemPrompt}). Omitted, the run starts from Claude Code's
@@ -674,6 +684,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     sessionProvider = createClaudeCodeSessionProvider(),
     prompt: pickPrompt,
     model,
+    effort,
     systemPrompt,
     allowedTools,
     disallowedTools,
@@ -801,6 +812,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           : "";
 
       const runModel = (typeof model === "function" ? await model(ctx) : model) || undefined;
+      const runEffort = (typeof effort === "function" ? await effort(ctx) : effort) || undefined;
       // Once per run, beside the directory and the session it continues.
       const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
       const readOnly = level === "read-only";
@@ -826,6 +838,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       let heldACall = false;
       let queryOptions: ClaudeCodeQueryOptions = {
         model: runModel,
+        ...(runEffort === undefined ? {} : { effort: runEffort }),
         // Left absent, the SDK sends an EMPTY custom prompt rather than Claude
         // Code's own. `undefined` only: `""` is a host asking for a blank start.
         systemPrompt: systemPrompt ?? { type: "preset", preset: "claude_code" },
@@ -860,6 +873,13 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           ? { canUseTool: buildCanUseTool(onToolApproval, ctx, () => (heldACall = true)) }
           : {}),
       };
+
+      // What the run loaded, as it reports it: one keyed line for the run (`./loaded`).
+      const loadedKey = `${CLAUDE_CODE_LOADED}:${randomUUID()}`;
+      const loadedReport = openLoadedReport((value) => {
+        if (!ctx.signal.aborted) ctx.emit.data(CLAUDE_CODE_LOADED, { ...value }, { key: loadedKey });
+      }, runEffort);
+      queryOptions.hooks = loadedReport.hooks;
 
       const translateState = createTranslateState({
         partialMessages: includePartialMessages,
@@ -1048,6 +1068,12 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                   }
                   if (ctx.signal.aborted) return;
                 }
+              }
+
+              // What the run loaded: asked of the run once, on init (`./loaded-report`).
+              if (message.type === "system" && message.subtype === "init") {
+                await loadedReport.init(message, running);
+                if (ctx.signal.aborted) return;
               }
 
               // Spend so far: the model from init, then each message's usage.

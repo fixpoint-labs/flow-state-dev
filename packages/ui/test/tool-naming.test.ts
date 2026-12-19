@@ -238,3 +238,16 @@ describe("toolOutcome", () => {
     expect(toolOutcome("custom", { kind: "read", status: "missing" })).toBe("ok");
   });
 });
+
+describe("toolSubject, a skill", () => {
+  // A harness's Skill call carries the skill it opened; the step names it, not the tool.
+  it("names the skill a call used", () => {
+    expect(toolSubject("Skill", { skill: "issue-spec" })).toEqual({ text: "Used skill issue-spec", code: false });
+    expect(toolSubject("Skill", { skill: "zebra-check", args: "x" })).toEqual({ text: "Used skill zebra-check", code: false });
+  });
+
+  it("keeps the tool's name when the call names no skill", () => {
+    expect(toolSubject("Skill", {})).toBeUndefined();
+    expect(toolSubject("Skill", { skill: "  " })).toBeUndefined();
+  });
+});

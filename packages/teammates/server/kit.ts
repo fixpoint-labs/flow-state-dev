@@ -43,6 +43,7 @@ const SETTING_VARIABLES = {
   harness: "TEAMMATES_HARNESS",
   setup: "TEAMMATES_SETUP",
   checks: "TEAMMATES_CHECKS",
+  pass: "TEAMMATES_PASS",
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
 } as const satisfies Record<keyof TeammatesConfig, string>;
@@ -61,6 +62,8 @@ export interface ResolvedSettings {
   readonly harness: (typeof HARNESSES)[number];
   readonly setup: string | undefined;
   readonly checks: readonly string[];
+  /** The server's variables every coding run is handed by name, beyond its coding agent's own. */
+  readonly pass: readonly string[];
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   readonly pinned: readonly PinnedSetting[];
@@ -103,6 +106,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     harness: s.harness ?? "cursor",
     setup: s.setup,
     checks: s.checks ?? [],
+    pass: s.pass ?? [],
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
     pinned,
@@ -116,6 +120,8 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
       return value.split(",").map((m) => m.trim()).filter((m) => m !== "");
     case "checks":
       return value.split(";").map((c) => c.trim()).filter((c) => c !== "");
+    case "pass":
+      return value.split(",");
     case "runTimeoutMs":
       return /^\d+$/.test(value) ? Number(value) : value;
     default:

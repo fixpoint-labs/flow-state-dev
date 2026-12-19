@@ -37,6 +37,7 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem, splitCheckoutCommand, type WorkspaceProcess, type WorkspaceSetup } from "@flow-state-dev/workspace";
 
 /** The host setting that names the repository. */
@@ -67,9 +68,6 @@ export type HarnessWorkspace =
 /** The environment the reader looks at. */
 export type HarnessWorkspaceEnv = Readonly<Record<string, string | undefined>>;
 
-/** A variable name a pass list can carry. */
-const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
 /** Not trusted: what an unset setting, and Vercel, read as. */
 const UNTRUSTED: HarnessTrust = { trusted: false, pass: [] };
 
@@ -83,15 +81,14 @@ const UNTRUSTED: HarnessTrust = { trusted: false, pass: [] };
  */
 export function readHarnessTrust(env: HarnessWorkspaceEnv = process.env): HarnessTrust & { readonly reason?: string } {
   if (env.VERCEL || env[HARNESS_TRUSTED_SETTING] !== "1") return UNTRUSTED;
-  const names = (env[HARNESS_PASS_SETTING] ?? "").split(",").map((name) => name.trim()).filter((name) => name !== "");
-  const bad = names.filter((name) => !VARIABLE_NAME.test(name));
+  const { names, invalid: bad } = parseHarnessPass(env[HARNESS_PASS_SETTING]);
   if (bad.length > 0) {
     return {
       ...UNTRUSTED,
       reason: `${HARNESS_PASS_SETTING} names ${bad.map((name) => JSON.stringify(name)).join(", ")}, which ${bad.length === 1 ? "is not a variable name" : "are not variable names"}. List variable names, separated by commas.`,
     };
   }
-  return { trusted: true, pass: [...new Set(names)] };
+  return { trusted: true, pass: names };
 }
 
 /** The host setting that names the one user whose sessions work in the checkout itself. */

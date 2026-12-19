@@ -223,3 +223,10 @@ describe("a run's state", () => {
     });
   });
 });
+
+describe("composeToolGroupLabel, skills", () => {
+  it("counts a group's skills as skills", () => {
+    expect(composeToolGroupLabel(["Skill"])).toBe("Used a skill");
+    expect(composeToolGroupLabel(["Skill", "Skill", "Read"])).toBe("Used 2 skills and read a file");
+  });
+});

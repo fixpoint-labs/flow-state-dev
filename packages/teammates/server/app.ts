@@ -114,6 +114,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     screenshots: screenshotCommand(env.TEAMMATES_SCREENSHOTS, env.TEAMMATES_SCREENSHOT_PATHS),
     github: readOperatorGitHubToken(),
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
+    pass: settings.pass,
     // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
     utilityModel: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model,
     ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),
