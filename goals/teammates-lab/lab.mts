@@ -28,6 +28,9 @@ export const teammatesStore = (workdir: string) => join(workdir, ".flow-state", 
 /** The `teammates` command of another built checkout at `root`, for a control that serves it in place of this one's. */
 export const teammatesBinAt = (root: string) => join(root, "packages", "teammates", "bin", "teammates.mjs");
 
+/** The `teammates` command of a project that npm-installed `@flow-state-dev/teammates` (`installPackedRelease`). */
+export const installedTeammatesBin = (project: string) => join(project, "node_modules", "@flow-state-dev", "teammates", "bin", "teammates.mjs");
+
 /**
  * Make `workdir` a Teammates folder: a git repository (made empty when there is none), trusted
  * with `teammates init --trust` under `home`. Returns the environment a process serving it runs

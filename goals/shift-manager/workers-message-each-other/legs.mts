@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-manager.mts";
+import { pairBoard } from "../../lib/pair-board.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One person the run acts as. */
@@ -291,7 +292,7 @@ export type Row = {
 };
 
 /** The id of the message board two workers share: the pair, sorted. */
-export const pairBoard = (a: string, b: string) => `pair:${[a, b].sort().join(":")}`;
+export { pairBoard };
 
 /** `worker`'s own session on board `board`, once a message opened it. */
 export const boardSessionOf = (who: Connected, worker: string, board: string) => who.workforce.findWorkerSession({ worker, messageBoardId: board });

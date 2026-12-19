@@ -75,7 +75,7 @@ describe.each([
   /** Filed on two questions: the before-start legs a, b and c. */
   async function filed() {
     const made = await make();
-    const row = await made.board.createTask({ id: "t1", goal: "Write the adoption script", questions: [ask(CSV), ask(COLUMN)] });
+    const row = await made.board.createTask({ id: "t1", goal: "Write the adoption script", askUser: [ask(CSV), ask(COLUMN)] });
     const [csv, column] = row.holds!.map((hold) => hold.id);
     return { ...made, csv: csv!, column: column! };
   }
@@ -126,7 +126,7 @@ describe.each([
 
     it("a held start composes with its questions: both must clear", async () => {
       const { board } = await make();
-      const row = await board.createTask({ id: "t2", goal: "g", held: true, questions: [ask(CSV)] });
+      const row = await board.createTask({ id: "t2", goal: "g", held: true, askUser: [ask(CSV)] });
       await board.answer!("t2", user(row.holds![0]!.id, "the March one"));
       expect(await board.claim("w")).toBeNull();
       await board.release("t2");
@@ -135,10 +135,17 @@ describe.each([
 
     it("refuses questions it can't keep, filing nothing", async () => {
       const { board } = await make();
-      await expect(board.createTask({ id: "x", goal: "g", questions: [ask("")] })).rejects.toBeInstanceOf(TaskFilingRefusedError);
-      await expect(board.createTask({ id: "y", goal: "g", questions: [ask("?".repeat(1_001))] })).rejects.toMatchObject({ rule: "questions_not_kept" });
+      await expect(board.createTask({ id: "x", goal: "g", askUser: [ask("")] })).rejects.toBeInstanceOf(TaskFilingRefusedError);
+      await expect(board.createTask({ id: "y", goal: "g", askUser: [ask("?".repeat(1_001))] })).rejects.toMatchObject({ rule: "questions_not_kept" });
       const many = Array.from({ length: MAX_STEERS + 1 }, (_, i) => ask(`question ${i}`));
-      await expect(board.createTask({ id: "z", goal: "g", questions: many })).rejects.toMatchObject({ rule: "questions_not_kept" });
+      await expect(board.createTask({ id: "z", goal: "g", askUser: many })).rejects.toMatchObject({ rule: "questions_not_kept" });
+      expect(board.list()).toEqual([]);
+    });
+
+    it("refuses a filing that names `questions`, the field's former name, by name, filing nothing", async () => {
+      const { board } = await make();
+      // BP-034: a caller still on the old name would otherwise file a task that waits on nothing.
+      await expect(board.createTask({ id: "q", goal: "g", questions: [ask(CSV)] } as never)).rejects.toMatchObject({ rule: "questions_renamed" });
       expect(board.list()).toEqual([]);
     });
   });
@@ -149,19 +156,19 @@ describe.each([
       const row = await board.createTask({
         id: "t10",
         goal: "g",
-        questions: [{ kind: "approval", prompt: "Ship it?" }, { kind: "approval", prompt: "Tag it?", onReject: "continue" }, ask(CSV)],
+        askUser: [{ kind: "approval", prompt: "Ship it?" }, { kind: "approval", prompt: "Tag it?", onReject: "continue" }, ask(CSV)],
       });
       expect(row.holds!.map((hold) => hold.ask)).toEqual([
         { kind: "approval", prompt: "Ship it?", onReject: "cancel" },
         { kind: "approval", prompt: "Tag it?", onReject: "continue" },
         { kind: "question", prompt: CSV },
       ]);
-      await expect(board.createTask({ id: "t11", goal: "g", questions: [{ kind: "question", prompt: CSV, onReject: "cancel" }] })).rejects.toThrow(/only an approval takes onReject/);
+      await expect(board.createTask({ id: "t11", goal: "g", askUser: [{ kind: "question", prompt: CSV, onReject: "cancel" }] })).rejects.toThrow(/only an approval takes onReject/);
     });
 
     it("a cancel for a No lands only while its approval is open, decided on the committed row: after a yes it is refused as answered", async () => {
       const { board } = await make();
-      const row = await board.createTask({ id: "t12", goal: "g", questions: [{ kind: "approval", prompt: "Drop it?" }] });
+      const row = await board.createTask({ id: "t12", goal: "g", askUser: [{ kind: "approval", prompt: "Drop it?" }] });
       const hold = row.holds![0]!.id;
       await board.answer!("t12", user(hold, "Yes, go ahead."));
       expect(await board.cancel("t12", 'No to "Drop it?"', { whileHoldOpen: hold })).toMatchObject({ outcome: "declined", reason: "answered" });
@@ -171,7 +178,7 @@ describe.each([
 
     it("a yes and a No's cancel at once: exactly one wins", async () => {
       const { board } = await make();
-      const row = await board.createTask({ id: "t13", goal: "g", questions: [{ kind: "approval", prompt: "Drop it?" }] });
+      const row = await board.createTask({ id: "t13", goal: "g", askUser: [{ kind: "approval", prompt: "Drop it?" }] });
       const hold = row.holds![0]!.id;
       const [yes, no] = await Promise.all([
         board.answer!("t13", user(hold, "Yes, go ahead.")),
@@ -346,7 +353,7 @@ describe.each([
   describe("a deadline", () => {
     it("closes a question past the due time a host set, no answer came, and the work goes on; none set, it never does", async () => {
       const due = await make({ holdDueMs: 5_000 });
-      const t5 = await due.board.createTask({ id: "t5", goal: "g", questions: [ask(CSV)] });
+      const t5 = await due.board.createTask({ id: "t5", goal: "g", askUser: [ask(CSV)] });
       expect(t5.holds![0]!.due).toBe(1_000 + 5_000);
       expect(await due.board.payHoldDeadlines!()).toEqual([]);
       due.clock.at += 5_000;
@@ -357,7 +364,7 @@ describe.each([
       expect(await due.board.claim("w")).toMatchObject({ id: "t5", attempts: 1 });
 
       const none = await make();
-      const t6 = await none.board.createTask({ id: "t6", goal: "g", questions: [ask(CSV)] });
+      const t6 = await none.board.createTask({ id: "t6", goal: "g", askUser: [ask(CSV)] });
       expect(t6.holds![0]!.due).toBeUndefined();
       none.clock.at += 30 * 86_400_000;
       expect(await none.board.payHoldDeadlines!()).toEqual([]);
@@ -367,7 +374,7 @@ describe.each([
 
     it("never closes an untimed approval, whatever the host's deadline: with no yes, the task never starts", async () => {
       const due = await make({ holdDueMs: 5_000 });
-      const t7 = await due.board.createTask({ id: "t7", goal: "g", questions: [{ kind: "approval", prompt: "Run it?", untimed: true }] });
+      const t7 = await due.board.createTask({ id: "t7", goal: "g", askUser: [{ kind: "approval", prompt: "Run it?", untimed: true }] });
       expect(t7.holds![0]!.due).toBeUndefined();
       due.clock.at += 30 * 86_400_000;
       expect(await due.board.payHoldDeadlines!()).toEqual([]);
@@ -390,7 +397,7 @@ describe.each([
 
     it("never answers an approval: a typed line is no yes or no, so it steers and the approval stays open", async () => {
       const { board } = await make();
-      const row = await board.createTask({ id: "t10", goal: "g", questions: [{ kind: "approval", prompt: "Ship v2?" }] });
+      const row = await board.createTask({ id: "t10", goal: "g", askUser: [{ kind: "approval", prompt: "Ship v2?" }] });
       expect(await steerFromLine(board, "t10", "sounds good", line("req_line2"))).toBeUndefined();
       expect(holdIds(board.get("t10"))).toEqual([row.holds![0]!.id]);
       expect(board.get("t10")!.steers).toMatchObject([{ message: "sounds good" }]);

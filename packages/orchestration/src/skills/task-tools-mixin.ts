@@ -1331,7 +1331,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         // A caller's metadata never carries a notice marker, nor the call that filed a row.
         ...(input.metadata !== undefined ? { metadata: taskToolCallerMetadata(input.metadata) } : {}),
         ...(input.held === true ? { held: true } : {}),
-        ...(input.askUser !== undefined ? { questions: ownQuestionsOf(input.askUser, undefined) } : {}),
+        ...(input.askUser !== undefined ? { askUser: ownQuestionsOf(input.askUser, undefined) } : {}),
         ...(input.session !== undefined ? { session: input.session } : {}),
         ...(input.resultTo !== undefined ? { resultTo: input.resultTo } : {}),
         ...(input.target !== undefined ? { target: input.target } : {}),

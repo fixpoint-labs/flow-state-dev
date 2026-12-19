@@ -81,7 +81,7 @@ describe("a drain stopped on a row waiting on a user", () => {
       collection,
       [
         { id: "done", goal: "settle" },
-        { id: "held", goal: "settle", questions: [QUESTION] },
+        { id: "held", goal: "settle", askUser: [QUESTION] },
       ],
       workerFor(collection)
     );
@@ -101,7 +101,7 @@ describe("a drain stopped on a row waiting on a user", () => {
     const meta = await drainReason(
       collection,
       [
-        { id: "held", goal: "settle", questions: [QUESTION] },
+        { id: "held", goal: "settle", askUser: [QUESTION] },
         { id: "after", goal: "settle", deps: ["held"] },
       ],
       workerFor(collection)
@@ -114,7 +114,7 @@ describe("a drain stopped on a row waiting on a user", () => {
     const meta = await drainReason(
       collection,
       [
-        { id: "held", goal: "settle", questions: [QUESTION] },
+        { id: "held", goal: "settle", askUser: [QUESTION] },
         { id: "broken", goal: "fail" },
       ],
       workerFor(collection)

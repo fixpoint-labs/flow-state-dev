@@ -203,8 +203,8 @@ export function freshHopMark(ctx: Pick<BlockContext, "session">): HopMark {
  * questions. Released, such a task starts a fresh chain ({@link freshHopMark});
  * a midway hold carries its budget on.
  */
-export function heldFromFiling(init: { readonly held?: boolean; readonly status?: string; readonly questions?: readonly unknown[] }): boolean {
-  return init.held === true || init.status === "held" || (init.questions?.length ?? 0) > 0;
+export function heldFromFiling(init: { readonly held?: boolean; readonly askUser?: readonly unknown[] }): boolean {
+  return init.held === true || (init.askUser?.length ?? 0) > 0;
 }
 
 const hopMarkSchema = z.object({

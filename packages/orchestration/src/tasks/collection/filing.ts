@@ -12,6 +12,8 @@ import { askProblem } from "./holds";
 export type TaskFilingRule =
   /** The questions a task is filed on can't be kept: none, empty, too long, or too many. */
   | "questions_not_kept"
+  /** The filing names `questions`, the former name of its `askUser` field. */
+  | "questions_renamed"
   /** A dependency names no task on this board (another board's id, or a typo). */
   | "dependency_not_on_board"
   /** A dependency already failed or was cancelled, so the task could never start. */
@@ -106,7 +108,15 @@ const DEFAULT_RESULTS: readonly TaskResultSetting[] = ["filer"];
  */
 export function assertFilingSettings(init: TaskInit, support: TaskSettingsSupport | undefined, collectionId: string): void {
   const taskId = init.id;
-  const asked = init.questions === undefined ? undefined : askProblem(init.questions);
+  // BP-034: the field's former name is refused by name, never dropped.
+  if (Object.hasOwn(init, "questions")) {
+    throw new TaskFilingRefusedError({
+      rule: "questions_renamed",
+      taskId,
+      detail: "a filing's questions for the user are its askUser field now; `questions` is no longer read. Nothing was filed.",
+    });
+  }
+  const asked = init.askUser === undefined ? undefined : askProblem(init.askUser);
   if (asked !== undefined) {
     throw new TaskFilingRefusedError({
       rule: "questions_not_kept",

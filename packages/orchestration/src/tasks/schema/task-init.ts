@@ -65,14 +65,16 @@ export type TaskInit<TInput = unknown> = {
    */
   held?: boolean;
   /**
-   * Questions the task waits on before it starts: each an own hold
-   * (`Task.holds`) the user answers, a plain question or a `confirm` (a yes or
-   * a no). The task stays `queued` and starts no attempt until every one is
-   * answered, or a deadline the host set passes; every answer joins its
-   * brief. Composes with `held`: both must clear. Refused by name past
-   * `MAX_STEERS` questions or `MAX_QUESTION_PROMPT` characters.
+   * What to ask the user before the task starts, as the `askUser` tool's
+   * filing field asks it: each an own hold (`Task.holds`) the user answers, a
+   * plain question or an approval (a yes or a no). The task is filed `waiting`
+   * and starts no attempt until every one is answered, or a deadline the host
+   * set passes; every answer joins its brief. Composes with `held`: both must
+   * clear. Refused by name past `MAX_STEERS` questions or
+   * `MAX_QUESTION_PROMPT` characters. A filing that names `questions`, its
+   * former name, is refused by name.
    */
-  questions?: QuestionInit[];
+  askUser?: QuestionInit[];
   /**
    * Where the task runs (see `Task.session`). Omitted is `"new"`. A board that
    * can't honour a value refuses the filing, naming the setting

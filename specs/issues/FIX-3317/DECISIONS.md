@@ -54,6 +54,61 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
   are rejected). Public exports only, written before the children land, compiled once they have.
 - **FIX-3306 deferred** leaves journey 4's 10,000-task step out, with the deferral quoted.
 
+## Decided while building
+
+- **One commit, but the top of the stack, not `main`.** No child has merged: the stack is in
+  review and merging is the owner's. So every check ran on one commit, this branch's head, which
+  holds every child (it stacks on FIX-3306's branch, the top). The control is today's `main`,
+  `b28460e0f`. **The verdict must be re-run on `main` once the stack merges**; it is not the
+  epic's wrap verdict until then.
+- **Packed, with the current build.** Turbo can't run in a git worktree, so `pnpm release:build`
+  can't either; the packages were built in dependency order and packed as built (`GOAL_PREBUILT=1`).
+  The packing, the npm install outside the workspace and the not-linked check are the same; the
+  release build's own steps were not exercised.
+- **The working folder is a git repository.** The project tools list a repository's files, so the
+  first run of the sealed pool found no notes for two quick facts. The goal's setup now commits
+  `notes/`; no prompt or request changed for it.
+- **Three sealed pools, two spent.** Each run of a sealed pool that led to a prompt change spent
+  it, since D1 says tuning after a run needs a fresh pool. `closure` failed three of sixteen (F5);
+  the chief of staff's file changed and `closure-2` was written. `closure-2` passed sixteen of
+  sixteen, but the development pool on the same commit failed two (F6), caused by that change; the
+  file changed again and `closure-3` was written after it, before anything ran on it. The verdict
+  stands on `closure-3`. The spent pools left the goal; their files are in git history. `closure-3` is now spent too.
+- **Leg e runs on a real model, on a durable host with the worker inventory open.** `askUser` and
+  `askSession` are model tools, so a handler can't call them; the fixture's `asker` flow is one
+  generator turn. The Inbox lists a worker's asks only once the host opens the inventory, as
+  Teammates does (F4).
+- **Journey 4 is walked on the read surfaces an app uses, not the kitchen-sink's page.** The
+  kitchen-sink's task view (`TaskPlan`) is one collection's progress list: it shows the stored
+  status, but no holds, no "on you" and no tree, and adding them is a feature, not a closure fix
+  (kitchen-sink is glue). The journey runs as a script, `qa/journey-4.mts`: the Inbox view, a
+  task's view and `listTasks({ under })`, on a three-level tree. Its control removes the `parent`
+  write and must fail.
+- **FIX-3306 was not deferred**, so journey 4's 10,000-task step runs: FIX-3306's own check, re-run.
+- **FIX-3309, FIX-3259 (#6556), FIX-2947 and FIX-3282 have not landed.** The seams they share
+  were exercised from this side only; whichever merges second follows the seam's rule.
+
+- **Leg a's pass bar, pending owner sign-off.** In every request, no ask to the user for a
+  teammate's work and no tell carrying work (the epic's *not done if*, which the routing check
+  can't excuse), plus at least 15 of 16 requests routed to the right teammate as one task. On the
+  final commit that bar holds: 48 of 48 with no ask and no tell, routing 15 of 16 on `closure-3`.
+  Until the owner signs it, leg a's verdict reads FAIL 15/16 against the 16/16 the check grades.
+
+### Findings
+
+| # | Finding | Child | What happened |
+|---|---|---|---|
+| F1 | `TaskInit` still took `questions`, though the tool and the changeset say `askUser` | FIX-3300 (left to the closure in its DECISIONS) | **Fixed.** `TaskInit.askUser`; a filing that names `questions` is refused by name, `questions_renamed`, with a test that fails without the refusal |
+| F2 | `heldFromFiling` read `status === "held"`, a status that no longer exists | FIX-3301 | **Fixed.** The dead branch is gone |
+| F3 | Docs still said `pending → held`, a `confirm` hold, and a held task "stays queued" | FIX-3301, FIX-3300 | **Fixed** in `types.ts` and `task-init.ts` |
+| F4 | A bare kit host's Inbox lists a worker's asks only once the host opens the worker inventory | none (an app contract that predates the epic) | **Closed:** not the epic's API. Teammates opens it; leg e's host does the same |
+| F5 | On the first sealed pool, the chief of staff answered a fact from an earlier result that had left it out ("the notes don't include prices"), filed a correction against that, and filed a research task before a copy task | FIX-3299 (its prompt) | **Fixed** in the chief of staff's file: a result is a summary, answer from it only what it states, else file a task; writer reads the files itself, so copy is one task. Re-proved on the fresh pool |
+| F6 | F5's change made the chief of staff file a lookup before asking the user their own facts (the development pool, two of sixteen) | FIX-3299 (its prompt) | **Fixed:** F5's rule is for a teammate's facts; what is the user's own is an ask with no task first. Re-proved on the development pool and a fresh sealed pool |
+| F7 | FIX-3300's check failed once in two runs: writer asked the user two questions, the tone and which product the tagline is for, where the check wants exactly one | FIX-3300 (its check) | **Closed:** not a product defect. The check's notes name no product, so the second question is the user's to answer, the behaviour the epic wants. The second run passed. The check's input, not this PR, is where a fix belongs, and the child owns it |
+| F8 | One request in sixteen misses *one task on the right teammate*, and the miss moves: on `closure-3` the chief of staff rewrote a one-line copy request itself; on the development pool, one run in two filed a second writer task to verify the first. No ask to the user and no tell carried work in any of the 48 requests on the final commit | FIX-3299 (its prompt and its check's bar) | **Open: the owner's call** (below). Another prompt change spends another pool, and F5 to F6 showed a fix can move the miss rather than remove it |
+| F9 | Leg e's second step (`askUser` on a task) passes about three runs in five on the goals' default model: 14 of 23 (two of the misses with a trial prompt fix, since reverted). The misses are the model's: it replies "Done" on the turn the answer starts (the fixture's prompt says "if your message says neither, reply Done", and the resume message names neither), or writes the question in its reply instead of calling `askUser`. In every miss the product side held: the answer reached the task's row and started its next turn. One earlier miss was the check reading the task before that turn ended; it now waits for the task to end | the closure's own fixture (FIX-3303's goal) | **Open: the owner's call** (below), with F8. Fixing the fixture's prompt is the obvious fix, and the one this issue's rule forbids ("the fixture is not edited to pass") |
+| F9, after | **A fixture bug, fixed; not tuning to pass.** The answer reached the task's row and started its next turn on every run, misses included, so the product side was never what failed. The prompt told the worker to reply Done to a message naming neither tag, and the message that brings a task's answer back names neither: the fixture instructed the wrong reply. Now Done is only for a message that neither asks nor answers. Codex's review also found the asker emitted no visible message, so the check read raw request output; its reply is now a visible message and step 1 grades what the conversation shows (red without the visibility). Rate after: 22 of 28 (10 of 12 with the prompt fix, 12 of 16 with both), against 14 of 23 before. Every step 1 passed on the visible reply. The six misses are still the model's: five replies of "Done" and one question typed instead of asked | the closure's fixture | **Fixed** for the bug; the remaining rate goes to the owner's pass bar with F8 |
+
 ## Considered and dropped
 
 | Alternative | Why not |
@@ -77,4 +132,7 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
 
 - **Drafted (2026-12-17)** with the spec set, as the QA plan, reviewed while the children build.
 
-**Open: none.**
+**Open: F8 and F9, one question.** What a real-model step must reach to count as a pass: every
+run, or a stated rate with no ask to the user for a teammate's work and no tell carrying work in
+any. And whether leg e's fixture prompt may be fixed now that its first run has shown the
+conflict. Put to the owner in the closure PR; the verdict is not a pass until it is answered.

@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient, inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema } from "@flow-state-dev/workforce/browser";
-import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, runGoal, pairBoard, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { itemsOf, serveTeammatesFolder, sleep, teammatesFolder, type Fsd } from "../../teammates-lab/lab.mts";
 
 const fixture = loadFixture<{
@@ -58,7 +58,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     { module: "packages/workforce/src/conversation-board/user-waits.ts", from: String.raw`return \(await ask\.offered\(ctx\)\) \? \[ask\.tool\] : \[\];`, to: "return [];" },
     {
       module: "packages/orchestration/src/skills/task-tools-mixin.ts",
-      from: String.raw`\.\.\.\(input\.askUser !== (?:undefined|void 0) \? \{ questions: ownQuestionsOf\(input\.askUser, (?:undefined|void 0)\) \} : \{\}\),`,
+      from: String.raw`\.\.\.\(input\.askUser !== (?:undefined|void 0) \? \{ askUser: ownQuestionsOf\(input\.askUser, (?:undefined|void 0)\) \} : \{\}\),`,
       to: "...({}),",
     },
   ],
@@ -257,7 +257,7 @@ await runGoal(async (failures, tell) => {
       if (!(await quiet(me))) failures.push(`4: setup · the earlier steps were still working after ${STEP_MS / 60_000} minutes`);
       const workers = createWorkforceClient(me);
       const researcherLong = await workers.ensureWorkerSession({ worker: fixture.researcher });
-      const board = `pair:${[fixture.lead, fixture.researcher].sort().join(":")}`;
+      const board = pairBoard(fixture.lead, fixture.researcher);
       const rowsBefore = new Set((await logRows(me, lead.id)).map((row) => row.id));
       const tasksBefore = new Set((await inbox(me)).tasks.map((task) => task.id));
       const turnsBefore = new Set(((await me.sessions.requests(lead.id, { limit: 50 })) as Array<{ id: string }>).map((request) => request.id));
