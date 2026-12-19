@@ -6,16 +6,21 @@
  *   pnpm tsx goals/teammates-lab/runs-from-its-folder/run.mts
  *   GOAL_INPUT=setup …                       the held-out input: `setup` writes the marker, not `checks`
  *   GOAL_CONTROL=checks-from-raw-file …      must FAIL on b:no-marker
+ *   GOAL_CONTROL=start-requires-git …        must FAIL on g:answers
+ *   GOAL_CONTROL=checks-when-off …           must FAIL on i:no-checks
+ *   GOAL_CONTROL=init-requires-git …         main's refusal: must FAIL on g:init
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { hashPassword } from "@flow-state-dev/node/sign-in";
 import { assertPatched, describePatches, goalTmpDir, intentFreeEnv, modulePatchEnv, REPO_ROOT, runGoal, sleep, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { ask, assistantText } from "../../lib/teammates-turn.mts";
+import { startStubModel, stubAnswer } from "../../teammates-install/installs-and-runs-on-a-clean-machine/stub-model.mts";
 
 const BIN = join(REPO_ROOT, "packages/teammates/bin/teammates.mjs");
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -23,6 +28,7 @@ const INPUT = process.env.GOAL_INPUT === "setup" ? "setup" : "checks";
 const USER = "u_goal";
 const FILER = "teammates.chief-of-staff";
 const CODER = "teammates.coder";
+const RESEARCHER = "teammates.researcher";
 const CREATE_TASK = "createTask_tasks";
 
 const CONTROLS: Record<string, ModulePatch[]> = {
@@ -35,9 +41,34 @@ const CONTROLS: Record<string, ModulePatch[]> = {
       to: `checks: JSON.parse((await import("node:fs")).readFileSync(join(opened.workingRoot, ".flow-state", "settings.json"), "utf8")).teammates?.checks,`,
     },
   ],
+  // Start refusing a folder no repository holds, as before coding could be off; init left as it is.
+  "start-requires-git": [
+    {
+      module: "packages/teammates/server/app.ts",
+      from: String.raw`const coding = await codingState\(opened\.workingRoot, settings\);`,
+      to: `const coding = await codingState(opened.workingRoot, settings); if (coding.repository === null) throw new Error("teammates: " + opened.workingRoot + " is not in a git repository, and the team works in one. Run: teammates init " + opened.workingRoot);`,
+    },
+  ],
+  // Coding off still loads the agents and hands the harness kit a workspace, so their readiness is checked.
+  "checks-when-off": [
+    { module: "packages/teammates/host.mts", from: String.raw`const agents = coding\.on \? await codingAgents`, to: "const agents = true ? await codingAgents" },
+    { module: "packages/teammates/host.mts", from: String.raw`\.\.\.\(coding\.on \? \{ workspace \} : \{\}\),`, to: "workspace," },
+  ],
+  // `main` before FIX-3258: init and start ask git for the repository first, which refuses with no git.
+  "init-requires-git": [{ module: "packages/app/src/host/cli/cli.ts", from: String.raw`await folderRepository\(workingRoot\)`, to: "(await workingRepositoryTop(workingRoot), await folderRepository(workingRoot))" }],
 };
 if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
-const PATCHES = CONTROLS[CONTROL]!;
+/**
+ * Goal-only counting, in every run: each scripted agent (`GOAL_HARNESS=stub`) appends its id to the
+ * file `GOAL_READINESS_LOG` names each time its readiness is checked. Leg a proves it counts.
+ */
+const COUNT_CHECKS: ModulePatch = {
+  module: "packages/teammates/host.mts",
+  from: String.raw`readiness: async \(\) => \(\{ ready: true \}\)`,
+  to: `readiness: async () => ((await import("node:fs")).appendFileSync(process.env.GOAL_READINESS_LOG ?? "/dev/null", id + "\\n"), { ready: true })`,
+};
+const CONTROL_PATCHES = CONTROLS[CONTROL]!;
+const PATCHES = [COUNT_CHECKS, ...CONTROL_PATCHES];
 
 const dir = goalTmpDir("teammates-runs-from-its-folder");
 const HOME = join(dir, "home");
@@ -45,29 +76,60 @@ const HOME = join(dir, "home");
 mkdirSync(join(HOME, ".flow-state"), { recursive: true });
 writeFileSync(join(HOME, ".flow-state", "settings.json"), `${JSON.stringify({ teammates: { user: "u_goal" } })}\n`);
 const mark = join(dir, "patched.txt");
+
+/** The committed file leg i's researcher reads, and words only it holds. */
+const NOTES = "NOTES.md";
+const NOTED = `committed-${randomInt(1e9)}`;
+/** What a message says to have the scripted model call `readProjectSource` on {@link NOTES} for that step. */
+const READ_ASK = "Read NOTES.md, please.";
+// The scripted model: one line naming the model asked for, and a call of the read tool for a step whose
+// conversation asks it to read and has no tool result yet. It records each call's model and key.
+const stub = await startStubModel((body) => {
+  const input = JSON.stringify(body.input ?? null);
+  if (!input.includes(READ_ASK) || input.includes("function_call_output")) return undefined;
+  const tool = ((body.tools ?? []) as { name?: string }[]).find((t) => t.name === "readProjectSource");
+  return tool === undefined ? undefined : { name: "readProjectSource", arguments: { path: NOTES, startLine: null, endLine: null } };
+});
+const MODEL_KEY = "sk-goal-scripted";
+
 const ENV = intentFreeEnv(process.env, {
   HOME,
   NO_COLOR: "1",
   GOAL_CONTROL: "",
   GOAL_HARNESS: "stub",
   GOAL_HARNESS_STEP_MS: "200",
-  ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}),
+  ...modulePatchEnv(PATCHES, REPO_ROOT, mark),
 });
-// No key of the runner's reaches the processes: their home is the goal's.
-for (const name of Object.keys(ENV)) if (/^TEAMMATES_/.test(name)) delete ENV[name];
+// No key of the runner's reaches the processes: their home is the goal's, and every model call is the
+// scripted model's (no gateway or other provider key to route around it).
+for (const name of Object.keys(ENV)) if (/^TEAMMATES_|_API_KEY$|_BASE_URL$|^AI_GATEWAY_|^VERCEL_OIDC/.test(name)) delete ENV[name];
+/** The legs that take a turn (g, i): the scripted model's endpoint and the goal's key, in the launch environment. Leg e's key stays the folder's. */
+const TALK_ENV = { ...ENV, OPENAI_API_KEY: MODEL_KEY, OPENAI_BASE_URL: stub.base };
+
+/** A `PATH` holding `node` and, with `git`, a git that exits 1 as the macOS installer stub does; never a real git. */
+function pathWithout(name: string, git?: "stub"): string {
+  const bin = join(dir, name);
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(process.execPath, join(bin, "node"));
+  if (git === "stub") {
+    writeFileSync(join(bin, "git"), `#!/bin/sh\necho "xcode-select: note: No developer tools were found, requesting install." >&2\nexit 1\n`);
+    chmodSync(join(bin, "git"), 0o755);
+  }
+  return bin;
+}
+const NO_GIT = pathWithout("bin-no-git");
+const STUB_GIT = pathWithout("bin-git-stub", "stub");
 
 /** `teammates <args>`, run to its end. */
 const teammates = (args: readonly string[], env: Record<string, string> = ENV) => spawnSync(process.execPath, [BIN, ...args], { env, encoding: "utf8", timeout: 120_000 });
 const said = (run: ReturnType<typeof teammates>) => `${run.stdout}${run.stderr}`;
 
-/** A repository with one commit whose folder settings set the leg's command to write `marker`. */
-function repository(name: string, marker: string): string {
+/** A repository at `name` with one commit of `files` and folder settings `teammates`. */
+function committed(name: string, teammates: Record<string, unknown>, files: Record<string, string>): string {
   const root = join(dir, name);
   mkdirSync(join(root, ".flow-state"), { recursive: true });
-  writeFileSync(join(root, "README.md"), "# Team\n");
-  writeFileSync(join(root, "mark.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "ran\\n");\n`);
-  const command = "node mark.mjs";
-  writeFileSync(join(root, ".flow-state", "settings.json"), `${JSON.stringify({ teammates: { ...(INPUT === "setup" ? { setup: command } : { checks: [command] }) } }, null, 2)}\n`);
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(root, path), text);
+  writeFileSync(join(root, ".flow-state", "settings.json"), `${JSON.stringify({ teammates }, null, 2)}\n`);
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: root });
   git("init", "-q", "-b", "main");
   git("add", ".");
@@ -75,11 +137,23 @@ function repository(name: string, marker: string): string {
   return root;
 }
 
+/** A repository with one commit whose folder settings set the leg's command to write `marker`. */
+function repository(name: string, marker: string): string {
+  const command = "node mark.mjs";
+  return committed(name, INPUT === "setup" ? { setup: command } : { checks: [command] }, {
+    "README.md": "# Team\n",
+    "mark.mjs": `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "ran\\n");\n`,
+  });
+}
+
+/** The agent readiness checks counted in `log` (`COUNT_CHECKS`): one agent id per check. */
+const checksIn = (log: string) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+
 /** `teammates start <root>`, once it answers, and its log. */
-async function started(root: string): Promise<{ child: ChildProcess; origin: string; log: () => string }> {
+async function started(root: string, env: Record<string, string> = ENV): Promise<{ child: ChildProcess; origin: string; log: () => string }> {
   const port = 47_000 + randomInt(0, 8_000);
   let log = "";
-  const child = spawn(process.execPath, [BIN, "start", root, "--port", String(port), "--no-open"], { env: ENV, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [BIN, "start", root, "--port", String(port), "--no-open"], { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout!.on("data", (chunk: Buffer) => (log += chunk.toString()));
   child.stderr!.on("data", (chunk: Buffer) => (log += chunk.toString()));
   const origin = `http://127.0.0.1:${port}`;
@@ -114,8 +188,18 @@ async function codingTask(origin: string): Promise<Row | undefined> {
 const settledText = (row: Row | undefined) => JSON.stringify({ status: row?.status, holds: row?.holds?.map((h) => h.ask.kind), error: row?.error });
 const settled = (row: Row | undefined) => row !== undefined && (row.status === "done" || (row.holds ?? []).some((h) => h.ask.kind === "review"));
 
+/** The scripted model's calls since `from`, that carried the goal's key. */
+const modelCallsSince = (from: number) => stub.calls.slice(from).filter((c) => c.key === MODEL_KEY);
+
+type ContextValue = { folder: string | null; coding: { on: true } | { on: false; reason: string; remedy: string } };
+/** The app context the page draws its strip from. */
+const appContext = async (origin: string) => ((await createClient({ userId: USER, baseUrl: origin }).view(viewRef("lab-context", "context"), {})) as { value?: ContextValue }).value;
+
+/** The roster's worker ids, as the page lists them. */
+const rosterOf = async (origin: string) => (await createWorkforceClient(createClient({ userId: USER, baseUrl: origin })).roster()).map((entry) => (entry as { id: string }).id);
+
 await runGoal(async (failures, tell) => {
-  if (PATCHES.length > 0) console.error(describePatches(PATCHES, REPO_ROOT));
+  if (CONTROL_PATCHES.length > 0) console.error(describePatches(CONTROL_PATCHES, REPO_ROOT));
   const evidence: string[] = [];
 
   // ---- a · trusted: the folder's command runs, the data is in the kit's data root ----------------
@@ -123,15 +207,18 @@ await runGoal(async (failures, tell) => {
   const a = repository("trusted", markerA);
   const initA = teammates(["init", a, "--trust"]);
   if (initA.status !== 0) failures.push(`a:init: exited ${initA.status}: ${said(initA).slice(-400)}`);
-  const serverA = await started(a);
+  const checksA = join(dir, "readiness-a.log");
+  const serverA = await started(a, { ...ENV, GOAL_READINESS_LOG: checksA });
   try {
     const row = await codingTask(serverA.origin);
+    // The counter leg i reads 0 from counts here, coding on: each scripted agent's check.
+    if (checksIn(checksA).length === 0) failures.push(`a:checks-counted: coding on, no scripted agent's readiness check was counted in ${checksA}`);
     if (!settled(row)) failures.push(`a:settles: the task didn't settle: ${settledText(row)}`);
     if (!existsSync(markerA)) failures.push(`a:marker: the trusted folder's ${INPUT} never ran (no ${markerA})`);
     const store = join(a, ".flow-state", "data", "teammates", "teammates.sqlite");
     if (!existsSync(store)) failures.push(`a:store: no store at ${store}`);
     tell.over("a: store and marker on disk", [store, markerA].filter(existsSync));
-    evidence.push(`a: task ${settledText(row)}, marker ${existsSync(markerA)}, store ${existsSync(store)}`);
+    evidence.push(`a: task ${settledText(row)}, marker ${existsSync(markerA)}, store ${existsSync(store)}, ${checksIn(checksA).length} readiness check(s) counted`);
 
     // ---- e · a key typed on Settings goes to the folder's key file (keys are per install), shown set, never its value
     const value = `sk-goal-${randomInt(1e9)}`;
@@ -206,6 +293,79 @@ await runGoal(async (failures, tell) => {
   if (serve.status !== 2) failures.push(`f:refused: serve with TEAMMATES_ALLOW_HTTP only in a key file exited ${serve.status}: ${said(serve).slice(-300)}`);
   evidence.push(`f: serve exited ${serve.status}`);
 
-  if (PATCHES.length > 0) assertPatched(PATCHES, REPO_ROOT, mark);
+  // ---- g · no git: init makes no repository, start answers, and the team talks with coding off -------
+  // Held-out: the same leg with a `git` that exits 1 as macOS's installer stub does.
+  for (const [variant, bin] of [["no git", NO_GIT], ["a git that exits 1", STUB_GIT]] as const) {
+    const env = { ...TALK_ENV, PATH: bin };
+    const g = join(dir, `team-${bin === NO_GIT ? "no-git" : "git-stub"}`);
+    const initG = teammates(["init", g, "--trust"], env);
+    if (initG.status !== 0) failures.push(`g:init: ${variant}: init exited ${initG.status}: ${said(initG).slice(-400)}`);
+    if (existsSync(join(g, ".git"))) failures.push(`g:no-repository: ${variant}: init wrote ${join(g, ".git")}`);
+    let server: Awaited<ReturnType<typeof started>> | undefined;
+    try {
+      server = await started(g, env);
+    } catch (error) {
+      failures.push(`g:start: ${variant}: ${String(error).slice(-600)}`);
+      failures.push(`g:answers: ${variant}: no server answered, so Chief of Staff gave no answer`);
+    }
+    if (server !== undefined) {
+      try {
+        const from = stub.calls.length;
+        const reply = await ask(server.origin, "Hello. Who is on the team?", { userId: USER, worker: FILER });
+        const calls = tell.over(`g · ${variant} · scripted model calls for the turn`, modelCallsSince(from));
+        if (!reply.includes(stubAnswer(calls[0]?.model ?? "?"))) failures.push(`g:answers: ${variant}: Chief of Staff's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
+        const ids = tell.over(`g · ${variant} · roster`, await rosterOf(server.origin));
+        if (!ids.includes(FILER) || ids.includes(CODER)) failures.push(`g:no-coder: ${variant}: the roster is ${ids.join(", ")}`);
+        const context = await appContext(server.origin);
+        const coding = context?.coding;
+        if (coding?.on !== false || !/git isn't installed/.test(coding.reason)) failures.push(`g:reason: ${variant}: the app context says coding is ${JSON.stringify(coding)}`);
+        evidence.push(`g (${variant}): init exited ${initG.status} with no .git; Chief of Staff answered "${reply.trim().slice(0, 60)}" (${calls.length} scripted call(s)); roster ${ids.length} with no coder; context: ${coding?.on === false ? coding.reason : "on"}`);
+      } finally {
+        stopProcessGroup(server.child);
+      }
+    }
+  }
+
+  // ---- h · no git, a .git above: init and start refuse, naming git, and write nothing ------------------
+  const above = join(dir, "dot-git-above");
+  const h = join(above, "team");
+  mkdirSync(join(above, ".git"), { recursive: true });
+  mkdirSync(h, { recursive: true });
+  for (const command of [["init", h, "--trust"], ["start", h, "--no-open", "--port", String(47_000 + randomInt(0, 8_000))]]) {
+    const run = teammates(command, { ...ENV, PATH: STUB_GIT });
+    const names = /\bgit\b/.test(said(run)) && said(run).includes(join(above, ".git"));
+    if (run.status === 0 || !names) failures.push(`h:${command[0]}: exit ${run.status}, ${names ? "names" : "doesn't name"} git and ${join(above, ".git")}: ${said(run).slice(-300)}`);
+  }
+  if (existsSync(join(h, ".flow-state"))) failures.push(`h:nothing-written: ${join(h, ".flow-state")} appeared`);
+  evidence.push("h: init and start refused under a .git with no git, naming it");
+
+  // ---- i · coding set off in a repository: the same answer, no agent check, and a committed file read -----
+  const i = committed("coding-off", { coding: false }, { [NOTES]: `# Notes\n\n${NOTED}\n` });
+  const initI = teammates(["init", i, "--trust"], TALK_ENV);
+  if (initI.status !== 0) failures.push(`i:init: exited ${initI.status}: ${said(initI).slice(-400)}`);
+  const checksI = join(dir, "readiness-i.log");
+  const serverI = await started(i, { ...TALK_ENV, GOAL_READINESS_LOG: checksI });
+  try {
+    const from = stub.calls.length;
+    const reply = await ask(serverI.origin, "Hello. Who is on the team?", { userId: USER, worker: FILER });
+    const calls = tell.over("i · scripted model calls for the turn", modelCallsSince(from));
+    if (!reply.includes(stubAnswer(calls[0]?.model ?? "?"))) failures.push(`i:answers: Chief of Staff's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
+    // The researcher's read tool's own output item, never its retelling.
+    await ask(serverI.origin, READ_ASK, { userId: USER, worker: RESEARCHER });
+    const fsd = createClient({ userId: USER, baseUrl: serverI.origin });
+    const session = await createWorkforceClient(fsd).findWorkerSession({ worker: RESEARCHER });
+    const page = session === undefined ? {} : ((await fsd.sessions.state(session.id, { includeItems: true, limit: 500 })) as { items?: { type: string; blockName?: string; output?: unknown }[] });
+    const reads = tell.over("i · readProjectSource outputs", (page.items ?? []).filter((item) => item.type === "tool_output" && item.blockName === "readProjectSource"));
+    if (!reads.some((item) => JSON.stringify(item.output).includes(NOTED))) failures.push(`i:reads-file: readProjectSource didn't return ${NOTES}'s committed text: ${JSON.stringify(reads.map((r) => r.output)).slice(0, 400)}`);
+    // Read last, after the server has served and taken turns: any check it ran by then is counted.
+    const checks = tell.over("i · agent readiness checks", checksIn(checksI), { emptyIs: "the claim: coding off checks no agent" });
+    if (checks.length !== 0) failures.push(`i:no-checks: coding off, ${checks.length} agent readiness check(s) ran: ${checks.join(", ")}`);
+    evidence.push(`i: Chief of Staff answered (${calls.length} scripted call(s)), readProjectSource returned ${NOTES}'s committed text, ${checks.length} readiness checks${session === undefined ? "" : `; researcher said ${JSON.stringify((await assistantText(fsd, session.id)).slice(-60))}`}`);
+  } finally {
+    stopProcessGroup(serverI.child);
+  }
+
+  assertPatched(PATCHES, REPO_ROOT, mark);
+  await stub.close();
   return { failures, evidence: evidence.join("; ") };
 });

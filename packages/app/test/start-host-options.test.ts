@@ -2,7 +2,7 @@
 // port, which `--port` still overrides; and a start whose runtime fails leaves a record the next
 // start's Settings screen shows.
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -271,6 +271,54 @@ describe("start in the repository that holds $HOME", () => {
     expect(given).toBeUndefined();
     expect(code).toBe(1);
     expect(lines.join("\n")).toContain(`git init ${folder}`);
+  });
+});
+
+// FIX-3258 D1: `gitRepository` never refuses a start for want of git. With no git and no .git at or
+// above the folder, `start` goes on; with no git that runs and a .git above, it refuses, writing nothing.
+describe("start with gitRepository and no git", () => {
+  const files = (folder: string) => readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
+  async function startWithout(git: "none" | "stub") {
+    const folder = join(box.root, "team");
+    box.plant(folder, { ".flow-state/settings.json": "{}" });
+    if (git === "stub") {
+      box.plant(join(box.home, "bin"), { git: "#!/bin/sh\nexit 1\n" });
+      chmodSync(join(box.home, "bin", "git"), 0o755);
+    }
+    vi.stubEnv("PATH", git === "stub" ? join(box.home, "bin") : "");
+    const lines: string[] = [];
+    const code = await createAppCli({ app: "note-app", kit, defaultFolder: folder, gitRepository: true, start: vi.fn() }).run(["start", folder], { cwd: box.root, write: (line) => lines.push(line) });
+    return { folder, code, said: lines.join("\n") };
+  }
+
+  it("goes on when no .git is at or above the folder", async () => {
+    const { code } = await startWithout("none");
+    expect(code).toBe(0);
+    expect(given).toBeDefined();
+  });
+
+  it("refuses, writing nothing, when git doesn't run and a .git is above the folder, naming git", async () => {
+    mkdirSync(join(box.root, ".git"));
+    const folder = join(box.root, "team");
+    box.plant(folder, { ".flow-state/settings.json": "{}" });
+    const before = files(folder);
+    const { code, said } = await startWithout("stub");
+    await given?.runtime({ afterRestart: false, recovering: false }).catch(() => {});
+    expect(given).toBeUndefined();
+    expect(code).toBe(1);
+    expect(files(folder)).toEqual(before);
+    expect(said).toContain(`git isn't installed, or doesn't run, and ${join(box.root, ".git")}`);
+  });
+});
+
+// FIX-3258: the app's notices about the folder start opened are in the banner, once.
+describe("start's banner", () => {
+  it("carries the app's notices for the folder", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    const notices = vi.fn(async () => ["Sharing is off: no account. Sign in and restart."]);
+    await createAppCli({ app: "note-app", kit, defaultFolder: box.root, notices, start: vi.fn() }).run(["start", box.root], io());
+    expect(notices).toHaveBeenCalledWith(box.root);
+    expect(given?.banner).toContain("Sharing is off: no account. Sign in and restart.");
   });
 });
 
