@@ -53,7 +53,7 @@ const tellFields = {
     ])
     .describe(
       "Who to tell: a worker's id, as the list below names it; { task: id } for the session that works a task; " +
-        "or { session: id } for one of the user's conversations, when the user gives you its id."
+        "or { session: id } for one of the user's conversations, when you are given its id or a name for it."
     ),
   // Something other than blank space: the send refuses a blank message too.
   text: z.string().max(MAX_MESSAGE_CHARS).regex(/\S/, "say something").describe("What to tell them."),

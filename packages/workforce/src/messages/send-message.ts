@@ -6,7 +6,8 @@
  * The check, in order, before anything is written:
  *
  * - the session runs a worker, and the text fits;
- * - a target by task or session (`./message-target`) resolves to a
+ * - a target by task or session (`./message-target`, a session as the app's
+ *   `messages.resolveSession` reads it) resolves to a
  *   session of the user's, checked on its own record: refused by name when it
  *   doesn't, and otherwise delivered there;
  * - the recipient is another worker on the user's roster now (one of theirs or
@@ -327,7 +328,10 @@ export async function sendMessage(
     if (input.inReplyTo !== undefined) {
       return refuse("no_such_message: an answer goes to the worker that sent the message, by its id. Leave inReplyTo out, or send to that worker.");
     }
-    const checked = "task" in to ? await checkTaskTarget(ctx, installation, to.task) : await checkTargetSession(ctx, installation, to.session, { session: true });
+    const checked =
+      "task" in to
+        ? await checkTaskTarget(ctx, installation, to.task)
+        : await checkTargetSession(ctx, installation, await messageLimitsOf(installation).resolveSession(ctx, to.session), { session: true });
     if (!checked.ok) return refuse(checked.error);
     recipientId = checked.target.worker.id;
     destination = { sessionId: checked.target.sessionId, flow: checked.target.worker.flow };
