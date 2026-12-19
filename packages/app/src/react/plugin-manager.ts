@@ -122,6 +122,11 @@ function changeTitle(change: PluginChange): string {
   return `Remove ${change.name} (${change.scope}): its files are deleted`;
 }
 
+/** A shown tree's files as change lines: the plugin's own, then each working-root file it reads, marked as the folder's. */
+function shownFiles(shown: { readonly files: readonly string[]; readonly workingRootFiles: readonly string[] }): PluginChangeFile[] {
+  return [...shown.files, ...shown.workingRootFiles.map((file) => `this folder: ${file}`)].map((path) => ({ path, added: null, removed: null }));
+}
+
 /** One file's line: its path, what happens to it, and its line counts when counted. */
 function fileLine(file: PluginChangeFile, kind: PluginChange["kind"]): ReactNode {
   const counts = file.added === null || file.removed === null ? "" : ` +${file.added} −${file.removed}`;
@@ -332,14 +337,14 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
         hash: shown.hash,
         source: shown.source,
         ...(replaces === undefined ? {} : { replaces }),
-        files: shown.files.map((path) => ({ path, added: null, removed: null })),
+        files: shownFiles(shown),
         ...(shown.draft === undefined ? {} : { draft: { base: shown.draft.base, changes: shown.draft.changes, reach: shown.draft.reach } }),
       };
     },
     shownTurnOn: async (named) => {
       // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
       const shown = await turnOn(named);
-      return { kind: "on", ...named, hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) };
+      return { kind: "on", ...named, hash: shown.hash, files: shownFiles(shown) };
     },
     approve: async (batch) => {
       let left = [...batch];

@@ -49,11 +49,21 @@ export async function pluginFiles(dir: string): Promise<readonly string[]> {
   // FIX-3238: `--out` defaults to the folder packed, so an earlier archive is often in it; it is never part of the tree.
   const files = listed.filter((file) => !file.endsWith(PLUGIN_PACK_EXTENSION));
   // Refused here, the one listing both an archive and a clone pass through, so no such name is ever shown or enabled.
+  refuseControls(files, dir);
+  return files;
+}
+
+/**
+ * Refuse `files` (paths under `dir`) when any holds a terminal control or bidi character, naming
+ * each, escaped: a plugin's own files, and the working-root files `add` shows beside them.
+ *
+ * @throws Error naming each such path.
+ */
+export function refuseControls(files: readonly string[], dir: string): void {
   const controlled = files.filter((file) => TERMINAL_CONTROL.test(file));
   if (controlled.length > 0) {
     throw new Error(`${controlled.map((file) => `"${escapeControls(file)}"`).join(", ")}: a plugin's paths hold no control or bidi characters (${dir})`);
   }
-  return files;
 }
 
 /** `text` with each terminal control character written as `\xHH`, or `\uHHHH` above 0xFF: safe to print. */

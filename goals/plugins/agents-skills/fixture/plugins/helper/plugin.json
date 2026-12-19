@@ -1,0 +1,6 @@
+{
+  "name": "helper",
+  "version": "1.0.0",
+  "description": "A worker another plugin brings.",
+  "host": { "flow-state-dev": ">=0.7.0 <1.0.0" }
+}

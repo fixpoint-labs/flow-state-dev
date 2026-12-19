@@ -273,6 +273,8 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     name: z.string(),
     version: z.string(),
     files: z.array(z.string()),
+    /** The working-root files its `plugin.json` names, hashed with its tree, by path from the folder. */
+    workingRootFiles: z.array(z.string()),
     hash: z.string(),
     source: z.string(),
     /** The hash enabled now under this name, by scope; absent where none is. */
@@ -299,7 +301,7 @@ export const previewAnswer = z.discriminatedUnion("ok", [
 export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), hash: z.string(), scope: z.enum(["user", "folder"]) });
 
 /** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
-export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), files: z.array(z.string()), hash: z.string() });
+export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), files: z.array(z.string()), workingRootFiles: z.array(z.string()), hash: z.string() });
 
 /** What staging answers. */
 export type StagedAnswer = z.infer<typeof stagedAnswer>;

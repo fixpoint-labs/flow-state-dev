@@ -42,6 +42,7 @@ const shown = (reach: typeof REACHES | typeof NOTHING) => ({
   name: "time-teller",
   version: "0.1.0",
   files: ["plugin.json", "workers/clock/WORKER.md"],
+  workingRootFiles: [],
   hash: "h-shown",
   source: "draft time-teller",
   replaces: {},

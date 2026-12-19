@@ -273,18 +273,19 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) return { ok: false, reason: NOTHING_STAGED };
   try {
-    const { files, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin");
+    // Previewed for the scope it is applied in: a draft's own, else the folder, where a plugin that reads working-root files is applied.
+    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin", workingRootFor(from, slot.scope ?? "folder"));
     const replaces: { user?: string; folder?: string } = {};
     for (const { path, scope } of resolveScopes(from)) {
       const enabled = (await readEnables(path))[manifest.name];
       if (enabled !== undefined) replaces[scope] = enabled.hash;
     }
-    const answer = { ok: true as const, name: manifest.name, version: manifest.version, files: [...files], hash, source: slot.source, replaces };
+    const answer = { ok: true as const, name: manifest.name, version: manifest.version, files: [...files], workingRootFiles: [...workingRootFiles], hash, source: slot.source, replaces };
     if (slot.draft === undefined || slot.scope === undefined) return answer;
     const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
     const scopePath = scopeFolderOf(from, slot.scope);
     const baseDir = scopePath === undefined ? undefined : join(scopePath, PLUGINS_DIR, manifest.name);
-    const base = baseDir !== undefined && existsSync(baseDir) ? await inspectPluginTree(baseDir, `"${manifest.name}"`) : undefined;
+    const base = baseDir !== undefined && existsSync(baseDir) ? await inspectPluginTree(baseDir, `"${manifest.name}"`, workingRootFor(from, slot.scope)) : undefined;
     const changes = await draftChanges(slot.tree, files, baseDir, base?.files ?? []);
     return { ...answer, draft: { name: slot.draft, scope: slot.scope, base: base?.hash ?? null, changes, reach } };
   } catch (error) {
@@ -390,11 +391,12 @@ function installed(from: ReadFrom, principals: Principals, scope: SettingsScope,
 export async function turnOn(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, hash: string | undefined): Promise<TurnOnAnswer> {
   const dir = installed(from, principals, scope, name);
   if (hash === undefined) {
-    const shown = await inspectPluginTree(dir, `"${name}"`);
+    const shown = await inspectPluginTree(dir, `"${name}"`, workingRootFor(from, scope));
     if (shown.manifest.name !== name) throw new Error(`plugins/${name}/plugin.json names "${shown.manifest.name}", not "${name}".`);
-    return { enabled: false, name, files: [...shown.files], hash: shown.hash };
+    return { enabled: false, name, files: [...shown.files], workingRootFiles: [...shown.workingRootFiles], hash: shown.hash };
   }
   let files: readonly string[] = [];
+  let workingRootFiles: readonly string[] = [];
   await addPlugin(
     { folder: dir, hash },
     {
@@ -404,11 +406,17 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
       allow: (shown) => {
         if (shown.name !== name) throw new Error(`plugins/${name}/plugin.json names "${shown.name}", not "${name}".`);
         files = shown.files;
+        workingRootFiles = shown.workingRootFiles;
         return true;
       },
     },
   );
-  return { enabled: true, name, files: [...files], hash };
+  return { enabled: true, name, files: [...files], workingRootFiles: [...workingRootFiles], hash };
+}
+
+/** The working root a plugin in `scope` reads named files of: the read's, in the folder scope only. */
+function workingRootFor(from: ReadFrom, scope: SettingsScope): { workingRoot: string | undefined } {
+  return { workingRoot: scope === "folder" ? from.workingRoot : undefined };
 }
 
 /** Drop plugin `name`'s enable in `scope`; its files stay. @throws Error as {@link installed} does. */
@@ -442,7 +450,7 @@ export async function exportPlugin(from: ReadFrom, principals: Principals, scope
   if (enabled === undefined) throw new PluginChangeRefused(`"${name}" isn't enabled in the ${scope} scope, so there is no enabled tree to export.`, 404);
   let shown;
   try {
-    shown = await inspectPluginTree(dir, `"${name}"`);
+    shown = await inspectPluginTree(dir, `"${name}"`, workingRootFor(from, scope));
   } catch (error) {
     throw new PluginChangeRefused(errorText(error), 409);
   }

@@ -29,6 +29,8 @@ export interface SkillFileEntry {
   /** Its path inside the skill's folder: `SKILL.md`, `references/api.md`. */
   readonly path: string;
   readonly content: string;
+  /** Whether a plugin's `workingRoot` named it: read from the working root, under that plugin's enable. */
+  readonly fromWorkingRoot?: true;
 }
 
 /**
@@ -46,5 +48,5 @@ export function readSkillFile(file: SlotFile): SkillFileEntry {
   if (path === SKILL_MD && Object.hasOwn(parseFrontmatterYaml(splitFrontmatter(file.text).yaml), REFUSED_SKILL_SCOPE_KEY)) {
     throw new Error(`${SKILL_MD} in "${at}/" ${REFUSED_SKILL_SCOPE_KEY_MESSAGE}`);
   }
-  return { root: place.root, level: place.level, skill: skill!, path, content: file.text };
+  return { root: place.root, level: place.level, skill: skill!, path, content: file.text, ...(file.workingRoot === undefined ? {} : { fromWorkingRoot: true as const }) };
 }
