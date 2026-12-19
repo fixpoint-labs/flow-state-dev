@@ -81,8 +81,8 @@ const pullRequestNames = (numbers: readonly (number | null)[]) =>
  * What an open task is doing now, in one line for its card: what it waits on
  * (your answer or review, its pull request), else what its run last said on
  * the row (`statusNote`: harness-manager's note of the run's latest activity
- * or phase, the same for every harness), else *Queued* before a run claims it
- * and *Starting…* after. Plain text, one line ({@link plainLine}).
+ * or phase, the same for every harness, or a teammate's turn's own note of its
+ * tool calls), else *Queued* before a run claims it and *Starting…* after. Plain text, one line ({@link plainLine}).
  */
 export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote">): string {
   const hold = holdOf(task);

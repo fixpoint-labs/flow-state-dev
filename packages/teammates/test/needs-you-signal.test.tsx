@@ -22,7 +22,7 @@ import { TeammatePanel } from "../src/components/TeammatePanel";
 import { lookOf } from "../src/lib/looks";
 import { statusOf, type StatusInputs } from "../src/lib/status";
 import { rosterEntry } from "./scripted-server";
-import { codingTask, hold, POPUP_READ, stubServer, TestProvider } from "./stub-server";
+import { codingTask, hold, POPUP_READ, stubServer, TestProvider, lookById } from "./stub-server";
 
 afterEach(() => {
   cleanup();
@@ -77,7 +77,7 @@ describe("the task panel with two tasks waiting on you", () => {
     const { client } = stubServer({ board: { s1: TWO_WAITING } });
     render(
       <TestProvider client={client}>
-        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => false} onOpen={() => {}} />
       </TestProvider>,
     );
     return screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);

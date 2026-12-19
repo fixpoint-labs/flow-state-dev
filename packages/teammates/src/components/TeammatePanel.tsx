@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { UiFill } from "@flow-state-dev/app/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
@@ -22,6 +22,9 @@ import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
 import { PanelCard } from "./PanelCard";
+import { Avatar } from "./Avatar";
+import { HarnessLogo } from "./HarnessLogo";
+import type { BotStatus, Look } from "../lib/looks";
 import { PanelSheetsProvider, SheetItem, type PanelSheets } from "./SheetItem";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
@@ -134,6 +137,12 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
   };
 }
 
+/** The bot on a teammate's task card, by the section it is listed in: running, waiting on you, idle, else ended. */
+function botState(task: CodingBoardTask, section: Section): BotStatus {
+  if (task.status === "queued") return "queued";
+  return section === "running" ? "running" : section === "waiting" ? "needs" : section === "idle" ? "idle" : "done";
+}
+
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
  * (the open tasks, the routines, the open pull requests), then a tab for each
@@ -171,6 +180,7 @@ export function TeammatePanel({
   openedSheet,
   isCoding,
   nameOf,
+  lookOf,
   onOpen,
   onNewRoutine,
   folded = false,
@@ -184,6 +194,8 @@ export function TeammatePanel({
   /** The plugin sheet open, if one is, and the item it was opened for: that `SheetItem` is marked. */
   openedSheet?: { sheet: string; item?: string };
   nameOf: (id: string) => string;
+  /** A teammate's look, for the avatar on its tasks' cards. */
+  lookOf: (id: string) => Look;
   isCoding: (id: string) => boolean;
   onOpen: (popup: Popup) => void;
   /** *New routine*: routines are asked for in words, so this hands the teammate's composer a start. */
@@ -282,6 +294,14 @@ export function TeammatePanel({
         >
           <span className="flex items-start justify-between gap-3">
             {section === "waiting" ? <AttentionDot className="mt-1.5 -mr-1.5" /> : null}
+            {/* Who does it, at a glance: its harness's mark for a coding task, the teammate's bot for a teammate's. */}
+            {coding ? (
+              <HarnessLogo harness={t.harness} className="-mr-1" />
+            ) : workerOf(t) === "" ? null : (
+              <span className="-mr-1 inline-flex" data-task-avatar={workerOf(t)}>
+                <Avatar look={lookOf(workerOf(t))} size="sm" state={botState(t, section)} />
+              </span>
+            )}
             <span className="mr-auto line-clamp-2 text-sm leading-snug font-medium" title={line}>
               {coding ? t.title : line}
             </span>
@@ -298,7 +318,6 @@ export function TeammatePanel({
             </span>
           ) : null}
           <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
-            {coding ? <TerminalIcon aria-hidden className="size-3 shrink-0" /> : null}
             {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
             <span className="ml-auto flex shrink-0 items-center gap-2">
               {words === undefined ? null : (

@@ -111,7 +111,8 @@ export { afterTaskCheck, parkedOn, STEER_TURN_DUE_MS } from "./task-board/task-r
 export { TASK_SESSION_TASK_KEY } from "./task-board/task-turn";
 
 // The task tools' and skills' pieces a worker flow composes itself.
-export { taskToolsForTurn, STATUS_NOTE_LIMIT, readTaskView, readable } from "./skills/task-tools-mixin";
+export { taskToolsForTurn, readTaskView, readable } from "./skills/task-tools-mixin";
+export { PROGRESS_NOTE_MS, STATUS_NOTE_LIMIT, progressNoteOf, throttledNotes, toolCallDetail, type ProgressNotes } from "./skills/progress-note";
 export { taskToolViews } from "./skills/views/task-list-view";
 export { taskToolSuffix } from "./skills/task-tool-suffix";
 export {
