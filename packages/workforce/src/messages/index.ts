@@ -14,8 +14,7 @@ export {
   promptedMessageTurn,
   receivedMessagePrompt,
   type MessageHearing,
-  type MessageReceived,
-  type MessageSessionPicker
+  type MessageReceived
 } from "./message-received-entry";
 export {
   MAX_MESSAGE_CHARS,
