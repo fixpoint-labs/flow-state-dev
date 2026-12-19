@@ -21,6 +21,7 @@ export { buildUiFills, serveUiFills, type UiFills, type BuildUiFillsOptions } fr
 // The admin flows (mechanism row app-admin): an app's settings and keys, for its operator only; restart and
 // the plugin changes behind the start secret too (FIX-3227).
 export { appAdmin, type AppAdmin, type AppAdminOptions } from "../admin/flow";
+export { pluginDraftsDir, PLUGIN_DRAFT_SOURCE_PREFIX } from "../admin/plugin-changes";
 export { pluginSettingsKey } from "../admin/plugins";
 // The app host (mechanism row app-host): serve a runtime under the one restart parent.
 export { AppHostError } from "./server/host-error";
