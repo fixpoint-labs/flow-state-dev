@@ -20,7 +20,9 @@
  * session state, never the input), and only on a trusted folder: on an untrusted one, or a server
  * running from no folder, every tool refuses and says why.
  */
+import { checkDraft } from "@flow-state-dev/app/host";
 import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { defineAgentWorkerFlow, sourceReadTools, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
 import { readFolderSource, WorkspaceRefusedError } from "@flow-state-dev/workspace";
@@ -136,6 +138,21 @@ export function pluginsMixin(options: PluginsOptions) {
     z.object({ path: z.string(), deleted: z.literal(true) }),
     async ({ draft, path }, folder) => ({ ...(await deleteDraftFile(folder.workingRoot, draft, path)), deleted: true as const }),
   );
+  const checkDraftTool = tool(
+    "checkPluginDraft",
+    "Run the checks Teammates runs when the operator presses Show the change: the plugin.json, the kit's build and the code check. It stages, shows and runs nothing. Answers ok with what the code reaches, or the problem to fix, naming the file and line where it can.",
+    z.object({ draft: draftSchema }),
+    z.union([z.object({ ok: z.literal(true), reaches: z.array(z.string()) }), z.object({ ok: z.literal(false), problem: z.string() })]),
+    async ({ draft }, folder) => {
+      try {
+        const reach = await checkDraft(folder.workingRoot, draft);
+        const found = [...reach.network, ...reach.machine, ...reach.env].map((finding) => `${finding.file}:${finding.line} ${finding.what}`);
+        return { ok: true as const, reaches: found.slice(0, MAX_LISTED) };
+      } catch (error) {
+        return { ok: false as const, problem: errorText(error) };
+      }
+    },
+  );
   const listInstalledTool = tool(
     "listInstalledPlugins",
     "The plugins installed here and for you, each with where its enable says it came from, to read as examples.",
@@ -200,7 +217,7 @@ export function pluginsMixin(options: PluginsOptions) {
       // Plugin Manager: it reads, plans and offers the cards; the build is a task for Plugin Builder.
       manage: { tools: [...reading, offerDraftTool, offerChangeTool] },
       // Plugin Builder: it writes the draft in that task's session, and offers no card.
-      build: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool] },
+      build: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool, checkDraftTool] },
     },
   });
 }
