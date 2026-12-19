@@ -230,7 +230,7 @@ export interface ConversationBoardOptions {
    * its declared configuration, as a flow's task-input hooks are handed it.
    * Omitted, its flow as this session's delegates have it, with no configuration.
    */
-  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
+  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>>; readonly fromFile?: boolean } | undefined>;
   /**
    * The app's session fields (the installation's `sessionFields`): each
    * hand-over carries the filer's values down to the session it opens, beside
@@ -1016,7 +1016,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       if (delegateFlow === undefined) return undefined;
       const record = await options.workerOf?.(ctx, assignee);
       if (record !== undefined && record.flow !== delegateFlow) return undefined;
-      return { id: assignee, flow: delegateFlow, config: record?.config ?? {} };
+      return { id: assignee, flow: delegateFlow, config: record?.config ?? {}, ...(record?.fromFile === true ? { fromFile: true } : {}) };
     },
     declarationOf: (flow) => options.taskInputOf?.(flow),
     hasProject: async (input) => {

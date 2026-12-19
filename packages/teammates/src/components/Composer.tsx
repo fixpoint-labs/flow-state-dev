@@ -74,7 +74,7 @@ export function Composer({
   codingOff?: { readonly reason: string; readonly remedy: string };
   /** Which coding harnesses can run here, or `undefined` while the first read is out. No rows: no harness picker. */
   harnesses?: readonly HarnessReadinessChipRow[];
-  /** The harness a coding task runs on when none is picked (the lab's default). */
+  /** The harness a coding task runs on when none is picked: the row the readiness view marks chosen. Absent: none is chosen, and the composer asks for a pick. */
   defaultHarness?: string;
   /** The pick the conversation holds, as the server has it: `null` for none, `undefined` until read. */
   codeWith?: CodeWith | null;
@@ -248,6 +248,33 @@ export function Composer({
         {codingOff === undefined ? null : (
           <p data-testid="coding-off" className="mt-1.5 text-xs text-muted-foreground">
             Coding is off: {codingOff.reason}. {codingOff.remedy}
+          </p>
+        )}
+        {codingOff !== undefined || coding !== undefined || harnesses === undefined || harnesses.length === 0 ? null : (
+          // No pick and no setting: nothing is chosen, and a coding task is refused until one is.
+          <p role="status" data-testid="harness-unchosen" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            {harnesses.some((row) => row.ready) ? (
+              <>
+                <span>No coding agent is chosen. Pick one in Code with:</span>
+                {harnesses
+                  .filter((row) => row.ready)
+                  .map((row) => (
+                    <button
+                      key={row.harness}
+                      type="button"
+                      onClick={() => choose({ harness: row.harness })}
+                      className="rounded-md border border-border-strong px-2 py-0.5 font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      {row.label}
+                    </button>
+                  ))}
+              </>
+            ) : (
+              <span>
+                No coding agent is chosen, and none is ready here.
+                {harnesses.map((row) => ` ${row.label}: ${row.remedy ?? row.reason ?? "its check failed"}.`).join("")}
+              </span>
+            )}
           </p>
         )}
         {warning === undefined ? null : (

@@ -111,8 +111,8 @@ const NOTHING_FILED = "Nothing was filed.";
  */
 export async function checkFiling(run: FilingCheck): Promise<CheckedInput> {
   const { declaration } = run;
-  const { id: assignee, flow, config } = run.worker;
-  const hooks = { ctx: run.ctx, assignee, worker: { id: assignee, config }, flow };
+  const { id: assignee, flow, config, fromFile } = run.worker;
+  const hooks = { ctx: run.ctx, assignee, worker: { id: assignee, config, ...(fromFile === true ? { fromFile } : {}) }, flow };
   // Only a missing input reads as none: `null` is an input, and the schema decides it.
   const sent = asRecord(run.sent === undefined ? {} : run.sent);
   if (sent === undefined) throw misfit(assignee, flow, "the input is not an object");
@@ -235,7 +235,7 @@ export async function claimInput(run: ClaimInput): Promise<TaskInputRecord> {
     const filled =
       declaration.fill === undefined
         ? {}
-        : pick(await declaration.fill({ ctx: run.ctx, at: "claim", input: filerFields, assignee: worker.id, worker: { id: worker.id, config: worker.config }, flow }), owned);
+        : pick(await declaration.fill({ ctx: run.ctx, at: "claim", input: filerFields, assignee: worker.id, worker: { id: worker.id, config: worker.config, ...(worker.fromFile === true ? { fromFile: true } : {}) }, flow }), owned);
     input = { ...filerFields, ...filled };
   }
   const parsed = declaration.schema.safeParse(input);
