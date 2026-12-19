@@ -149,9 +149,13 @@ pressed unread (then the epic's containment fork, not a longer list).
   rebuilds at preview.
 - **The tick is the page's.** It is attention, not authority: the operator's own browser holds
   it, and Apply's action is unchanged. The host's part is the refusal and the list.
-- **The builder gets no check tool.** It learns a refusal from the card, as the operator does,
-  and `plugin-kit` names what is refused. A tool that runs the build from a model's turn is more
-  reach for the builder, for a faster loop nobody asked for.
+- **The builder checks its draft before the card** (amended 2026-12-18, Jake's ask, which
+  replaces "the builder gets no check tool"). A refusal found at Show the change sent the operator
+  back to ask for a fix, so the loop Jake asked for runs inside the build instead.
+  `checkPluginDraft` runs the stage's checks (`checkDraft`: the `plugin.json`, the confined kit
+  build and the reach check) in a scratch folder. It stages nothing and imports none of the draft,
+  so the builder's turn gains the build and the parse and nothing that runs the plugin.
+  `plugin-review` has the builder fix what it names before the task ends.
 - **`plugin-review` states intent.** Its summary says what the builder meant the plugin to
   reach. The card shows the host's list under Teammates' name, not the model's.
 - **Uploads and git, later.** The same check could read an upload's or a git plugin's sources,

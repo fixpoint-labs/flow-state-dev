@@ -20,7 +20,9 @@
  * session state, never the input), and only on a trusted folder: on an untrusted one, or a server
  * running from no folder, every tool refuses and says why.
  */
+import { checkDraft } from "@flow-state-dev/app/host";
 import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { defineAgentWorkerFlow, sourceReadTools, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
 import { readFolderSource, WorkspaceRefusedError } from "@flow-state-dev/workspace";
@@ -77,6 +79,9 @@ const scopeSchema = z.enum(["user", "folder"]).describe('Where the plugin lands:
 const draftSchema = z.string().min(1).max(64).describe("The draft's name, which is the plugin's: lowercase letters, digits and single hyphens.");
 const pathSchema = z.string().min(1).max(500).describe("The file's path in the plugin, with / between names, such as kit/index.ts.");
 const pluginSchema = z.string().min(1).max(64).describe("An installed plugin's name.");
+
+/** One group of what a draft's code reaches, as the card lists it: `file:line what`, and how many more past the cap. */
+const reachGroup = z.object({ list: z.array(z.string()), more: z.number() });
 
 const capped = <T>(list: readonly T[]) => ({ list: list.slice(0, MAX_LISTED), more: Math.max(0, list.length - MAX_LISTED) });
 
@@ -135,6 +140,22 @@ export function pluginsMixin(options: PluginsOptions) {
     z.object({ draft: draftSchema, path: pathSchema }),
     z.object({ path: z.string(), deleted: z.literal(true) }),
     async ({ draft, path }, folder) => ({ ...(await deleteDraftFile(folder.workingRoot, draft, path)), deleted: true as const }),
+  );
+  const checkDraftTool = tool(
+    "checkPluginDraft",
+    "Run the checks Teammates runs when the operator presses Show the change: the plugin.json, the kit's build and the code check. It stages, shows and runs nothing. Answers ok with what the code reaches, in the card's four groups (network, machine, env, libraries), or the problem to fix, naming the file and line where it can.",
+    z.object({ draft: draftSchema }),
+    z.union([z.object({ ok: z.literal(true), reaches: z.object({ network: reachGroup, machine: reachGroup, env: reachGroup, libraries: reachGroup }) }), z.object({ ok: z.literal(false), problem: z.string() })]),
+    async ({ draft }, folder) => {
+      try {
+        const reach = await checkDraft(folder.workingRoot, draft);
+        // Each of the card's four groups, capped on its own, so a long one never hides another.
+        const group = (findings: readonly { file: string; line: number; what: string }[]) => capped(findings.map((finding) => `${finding.file}:${finding.line} ${finding.what}`));
+        return { ok: true as const, reaches: { network: group(reach.network), machine: group(reach.machine), env: group(reach.env), libraries: group(reach.libraries) } };
+      } catch (error) {
+        return { ok: false as const, problem: errorText(error) };
+      }
+    },
   );
   const listInstalledTool = tool(
     "listInstalledPlugins",
@@ -200,7 +221,7 @@ export function pluginsMixin(options: PluginsOptions) {
       // Plugin Manager: it reads, plans and offers the cards; the build is a task for Plugin Builder.
       manage: { tools: [...reading, offerDraftTool, offerChangeTool] },
       // Plugin Builder: it writes the draft in that task's session, and offers no card.
-      build: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool] },
+      build: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool, checkDraftTool] },
     },
   });
 }

@@ -23,6 +23,8 @@
  * the bundle), and its code read for what it can reach (`plugin-reach`). Code the check can't read
  * refuses the stage and leaves the slot as it was; a draft never replaces a staged pack or git
  * plugin. Its preview shows each changed file's lines against the installed plugin of its name.
+ * `checkDraft` runs the same checks in a scratch folder and stages nothing, for Plugin Builder to
+ * fix a draft before its card is shown.
  */
 import { constants, existsSync, readFileSync, rmSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -35,7 +37,7 @@ import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
 import { addPlugin, admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/add";
-import { PLUGIN_BUNDLE } from "../host/plugins/manifest";
+import { PLUGIN_BUNDLE, readPluginManifest } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
 import type { ReadFrom, SettingsScope } from "../where";
@@ -146,15 +148,12 @@ export function pluginDraftsDir(workingRoot: string): string {
  * of it is imported. The slot changes only once all of that passes, and never while it holds a
  * pack or a git plugin.
  *
- * @throws PluginChangeRefused 400 for a name no plugin can have, a kit that doesn't build or reaches
- *   outside the draft, or code the reach check can't read; 404 for no such draft; 409 while a pack
- *   or a git plugin is staged.
+ * @throws PluginChangeRefused 400 for a name no plugin can have, a manifest that doesn't read, a kit
+ *   that doesn't build or reaches outside the draft, or code the reach check can't read; 404 for no
+ *   such draft; 409 while a pack or a git plugin is staged.
  */
 export async function stageDraft(workingRoot: string, name: string, scope: SettingsScope): Promise<string> {
-  const problem = segmentNameProblem(name);
-  if (problem !== undefined) throw new PluginChangeRefused(`"${escapeControls(name)}" can't name a draft (${problem}).`, 400);
-  const draft = join(pluginDraftsDir(workingRoot), name);
-  if (!existsSync(draft)) throw new PluginChangeRefused(`No draft "${name}" is waiting: ask Plugin Builder for the change again.`, 404);
+  const draft = draftDir(workingRoot, name);
   const waiting = staged(workingRoot);
   if (waiting !== undefined && waiting.draft === undefined) {
     throw new PluginChangeRefused(`The plugin from ${waiting.source} is staged and waiting for its Apply on the Plugins screen, and a draft never replaces it. Apply it there, or restart to clear it, then show the change again.`, 409);
@@ -163,33 +162,7 @@ export async function stageDraft(workingRoot: string, name: string, scope: Setti
   dataFolder(workingRoot);
   const next = await mkdtemp(`${stageSlot(workingRoot)}-`);
   try {
-    const tree = join(next, TREE);
-    let files: readonly string[];
-    try {
-      files = (await pluginFiles(draft)).filter((file) => file !== PLUGIN_BUNDLE);
-      await checkPluginLimits(draft, files, `The draft "${name}"`);
-    } catch (error) {
-      throw new PluginChangeRefused(errorText(error).split(draft).join(`the draft "${name}"`), 400);
-    }
-    for (const file of files) await copyNoFollow(join(draft, file), join(tree, file));
-    const named = await readFile(join(tree, "plugin.json"), "utf8").then((text) => (JSON.parse(text) as { name?: unknown }).name, () => undefined);
-    if (named !== name) throw new PluginChangeRefused(`The draft "${name}" must name itself "${name}" in its plugin.json, so it can't stage over another plugin.`, 400);
-    let metafile;
-    if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
-      const out = join(next, "build");
-      const built = await bundleEntry({ entry: join(tree, PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir: out, confine: tree });
-      if (!built.ok) throw new PluginChangeRefused(`The draft's kit does not build: ${built.error}`, 400);
-      await copyFile(built.files.find((path) => path.endsWith(".js"))!, join(tree, PLUGIN_BUNDLE));
-      await rm(out, { recursive: true, force: true });
-      metafile = built.metafile;
-    }
-    let reach: PluginReach;
-    try {
-      reach = await checkPluginReach(tree, files, metafile);
-    } catch (error) {
-      if (error instanceof UnreadablePluginCode) throw new PluginChangeRefused(error.message, 400);
-      throw error;
-    }
+    const reach = await buildDraft(draft, name, next);
     await writeFile(join(next, REACH_FILE), JSON.stringify(reach));
     await writeFile(join(next, SOURCE_FILE), JSON.stringify({ source, draft: name, scope }));
     sweepStage(workingRoot);
@@ -197,6 +170,74 @@ export async function stageDraft(workingRoot: string, name: string, scope: Setti
     return source;
   } finally {
     await rm(next, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Run the checks {@link stageDraft} runs on draft `name`, in a scratch folder, and stage nothing:
+ * the slot, and any card's preview of it, are left as they were. Nothing of the draft is imported.
+ * What Plugin Builder calls before it ends a build, so a draft the stage would refuse is fixed
+ * before the operator presses Show the change.
+ *
+ * @returns What the draft's code can reach, as the card will list it.
+ * @throws PluginChangeRefused as {@link stageDraft} does, less its 409.
+ */
+export async function checkDraft(workingRoot: string, name: string): Promise<PluginReach> {
+  const draft = draftDir(workingRoot, name);
+  const scratch = await mkdtemp(join(tmpdir(), "fsd-plugin-draft-check-"));
+  try {
+    return await buildDraft(draft, name, scratch);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** Draft `name`'s folder. @throws PluginChangeRefused 400 for a name no plugin can have, 404 for no such draft. */
+function draftDir(workingRoot: string, name: string): string {
+  const problem = segmentNameProblem(name);
+  if (problem !== undefined) throw new PluginChangeRefused(`"${escapeControls(name)}" can't name a draft (${problem}).`, 400);
+  const draft = join(pluginDraftsDir(workingRoot), name);
+  if (!existsSync(draft)) throw new PluginChangeRefused(`No draft "${name}" is waiting: ask Plugin Builder for the change again.`, 404);
+  return draft;
+}
+
+/**
+ * Copy draft `name`'s files (at `draft`) into `into/tree`, check its manifest, build its kit
+ * there confined to the copy, and read its code for what it can reach. Nothing is imported.
+ *
+ * @throws PluginChangeRefused 400 naming the first check the draft fails.
+ */
+async function buildDraft(draft: string, name: string, into: string): Promise<PluginReach> {
+  const tree = join(into, TREE);
+  let files: readonly string[];
+  try {
+    files = (await pluginFiles(draft)).filter((file) => file !== PLUGIN_BUNDLE);
+    await checkPluginLimits(draft, files, `The draft "${name}"`);
+  } catch (error) {
+    throw new PluginChangeRefused(errorText(error).split(draft).join(`the draft "${name}"`), 400);
+  }
+  for (const file of files) await copyNoFollow(join(draft, file), join(tree, file));
+  const named = await readFile(join(tree, "plugin.json"), "utf8").then((text) => (JSON.parse(text) as { name?: unknown }).name, () => undefined);
+  if (named !== name) throw new PluginChangeRefused(`The draft "${name}" must name itself "${name}" in its plugin.json, so it can't stage over another plugin.`, 400);
+  try {
+    readPluginManifest(tree);
+  } catch (error) {
+    throw new PluginChangeRefused(`The draft's plugin.json: ${errorText(error).split(tree).join(`the draft "${name}"`)}`, 400);
+  }
+  let metafile;
+  if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
+    const out = join(into, "build");
+    const built = await bundleEntry({ entry: join(tree, PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir: out, confine: tree });
+    if (!built.ok) throw new PluginChangeRefused(`The draft's kit does not build: ${built.error}`, 400);
+    await copyFile(built.files.find((path) => path.endsWith(".js"))!, join(tree, PLUGIN_BUNDLE));
+    await rm(out, { recursive: true, force: true });
+    metafile = built.metafile;
+  }
+  try {
+    return await checkPluginReach(tree, files, metafile);
+  } catch (error) {
+    if (error instanceof UnreadablePluginCode) throw new PluginChangeRefused(error.message, 400);
+    throw error;
   }
 }
 

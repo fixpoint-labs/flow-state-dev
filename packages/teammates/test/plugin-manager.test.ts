@@ -333,7 +333,7 @@ describe("Plugin Manager on the team", () => {
     const reading = ["globTeammatesSource", "grepTeammatesSource", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "readInstalledPluginFile", "readPluginDraftFile", "readTeammatesSource"];
     const everyWorkers = ["askSession", "askUser", "createTask", "getTask", "listDelegates", "listTasks", "loadSkill", "rules_add", "rules_change", "rules_read", "rules_remove", "tell", "updateTask"];
     expect(host.offered[PLUGIN_MANAGER_WORKER]).toEqual([...reading, "offerPluginChange", "offerPluginDraft", ...everyWorkers].sort());
-    expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...reading, "deletePluginDraftFile", "startPluginDraft", "writePluginDraftFile", ...everyWorkers].sort());
+    expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...reading, "checkPluginDraft", "deletePluginDraftFile", "startPluginDraft", "writePluginDraftFile", ...everyWorkers].sort());
     // The control: researcher, on the `agent` flow, is offered the web and project tools the builder isn't.
     await host.say("teammates.researcher", "hi");
     expect(host.offered["teammates.researcher"]).toEqual(expect.arrayContaining(["fetch", "search", "readProjectSource", "hire"]));
@@ -430,6 +430,41 @@ describe("a builder turn", () => {
     expect(host.results.join("\n")).toContain("missing isn't installed in this folder");
     expect(Object.keys(await readEnables(join(s.repo, ".flow-state")))).toContain("weather");
     expect(existsSync(join(s.repo, ".flow-state", "plugins", "weather", "plugin.json"))).toBe(true);
+  });
+
+  // b:check: the builder runs the stage's checks on its draft before the card is offered, so a kit
+  // that doesn't build is fixed in the build, not found by the operator's Show the change.
+  it("checks its draft as Show the change will, naming what doesn't build, then what a fixed draft reaches", async () => {
+    const s = scratch();
+    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", host: { "flow-state-dev": ">=0.0.0" } });
+    const kit = (body: string) => `import { defineKit } from "@flow-state-dev/core";\n${body}\nexport default defineKit({ name: "time-teller", install: () => ({ flows: [] }) });\n`;
+    const host = await openHost({
+      folder: { workingRoot: s.repo, trusted: true, scopes: s.scopes },
+      calls: {
+        [PLUGIN_BUILDER_WORKER]: [
+          { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: manifest } },
+          { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "kit/index.ts", content: kit("const broken = {") } },
+          { toolName: "checkPluginDraft", args: { draft: "time-teller" } },
+          { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "kit/index.ts", content: kit('export const ask = () => fetch("https://time.example/now");') } },
+          { toolName: "checkPluginDraft", args: { draft: "time-teller" } },
+        ],
+      },
+    });
+    await host.say(PLUGIN_BUILDER_WORKER, "A teammate with a tool that says the time.");
+    // Each turn's messages carry every earlier tool result, so a result is listed once per later turn.
+    const checks = [...new Set(host.results.filter((result) => result.includes('"ok":')))];
+    expect(checks).toHaveLength(2);
+    expect(checks[0]).toContain('"ok":false');
+    expect(checks[0]).toContain("does not build");
+    expect(checks[1]).toContain('"ok":true');
+    const ok = (JSON.parse(checks[1]!) as Array<{ output: { value: { reaches: Record<string, { list: string[]; more: number }> } } }>)[0]!.output.value.reaches;
+    expect(ok.network.list).toContain("kit/index.ts:2 calls fetch on time.example");
+    // Every group the card shows, each on its own, so many network lines never hide another group.
+    expect(Object.keys(ok).sort()).toEqual(["env", "libraries", "machine", "network"]);
+    expect(ok.libraries.list).toEqual(["kit/index.ts:1 uses @flow-state-dev/core"]);
+    // Nothing staged and no bundle written into the draft: the check builds in a scratch folder.
+    expect(existsSync(join(s.repo, ".flow-state", "data", ".plugin-stage"))).toBe(false);
+    expect(existsSync(join(s.drafts, "time-teller", "kit", "bundle.mjs"))).toBe(false);
   });
 
   it("writes nothing on a folder nobody trusted, and says why", async () => {

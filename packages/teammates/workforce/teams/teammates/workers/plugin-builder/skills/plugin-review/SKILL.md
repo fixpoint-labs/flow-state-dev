@@ -1,6 +1,6 @@
 ---
 name: plugin-review
-description: Before you end a build task, read the draft against the rules and say what you meant it to reach outside Teammates.
+description: Before you end a build task, read the draft against the rules, check it as Show the change will, and say what you meant it to reach outside Teammates.
 ---
 
 # Review a draft before you end its build
@@ -21,6 +21,12 @@ Check each rule, fix what breaks it, and read the file again:
 5. **Every worker's tools exist.** Each name in a `WORKER.md`'s `tools:` line is a tool this plugin
    or Teammates provides.
 
+Then call `checkPluginDraft`. It runs what Teammates runs when the operator presses Show the change:
+the `plugin.json`, the kit's build, and the code check. When it answers a problem, fix the file and
+line it names and call it again. Never end the task while it refuses: the operator would see the
+same refusal on the card. When it answers ok, its `reaches` is what the card will list: `network`,
+`machine` and `env` are what your summary must name, and `libraries` the host libraries it uses.
+
 Then end the task with this summary as your answer, in plain words. Plugin Manager offers the
 card with it:
 
@@ -29,5 +35,5 @@ card with it:
   reads or writes, and environment variable it reads, or "nothing outside Teammates";
 - that it runs with the operator's rights once applied, and that Apply is theirs, on the card.
 
-The card lists what Teammates reads in the code itself, beside your summary. If the code reaches
-something your summary doesn't name, the code is what runs: fix the draft or the summary.
+The card lists what Teammates reads in the code itself, beside your summary. If `reaches` names
+something your summary doesn't, the code is what runs: fix the draft or the summary.

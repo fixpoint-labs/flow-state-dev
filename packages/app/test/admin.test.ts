@@ -20,7 +20,7 @@ import {
   APP_PLUGIN_UPLOAD_PATH,
   APP_START_SECRET_HEADER,
 } from "../src/admin/contract";
-import { addPlugin, appAdmin, enablePlugin, grantTrust, kitSettings, packPlugin, readEnables, readKeys, resolveTrust, startSources } from "../src/host/index";
+import { addPlugin, appAdmin, checkDraft, enablePlugin, grantTrust, kitSettings, packPlugin, readEnables, readKeys, resolveTrust, startSources } from "../src/host/index";
 import { recordFailure } from "../src/host/server/last-failure";
 import { trustedOnly } from "../src/kit/index";
 import { useSandbox } from "./helpers";
@@ -1212,6 +1212,27 @@ describe("a plugin draft, staged from the page", () => {
     await op.change("stagePlugin", { draft: "clock" });
     const quiet = ((await op.change("previewPlugin", {})).output!.draft as { reach: Record<string, unknown[]> }).reach;
     expect([quiet.network, quiet.machine, quiet.env]).toEqual([[], [], []]);
+  });
+
+  it("checks a draft as the stage would, without staging it or running its code, so Plugin Builder fixes it before the card", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    draft("fine", { "kit/index.ts": `import { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "fine", install: () => ({ flows: [] }) });\n` });
+    await op.change("stagePlugin", { draft: "fine" });
+    const before = snapshot(stageSlot());
+    const marker = join(box.root, "marker.txt");
+    draft("clock", { "kit/index.ts": timeKit(marker), "kit/forecast.ts": `export const ask = () => fetch("https://api.weather.example/v1");\n`, "kit/label.ts": `export const label = "clock";\n` });
+    const reach = await checkDraft(box.root, "clock");
+    expect(reach.network).toContainEqual({ what: "calls fetch on api.weather.example", file: "kit/forecast.ts", line: 1 });
+    expect(existsSync(marker)).toBe(false);
+    // The same refusals the stage gives, by the same words, and the slot another card previews is untouched.
+    draft("evil", { "kit/index.ts": `export default function run(code: string) {\n  return eval(code);\n}\n` });
+    await expect(checkDraft(box.root, "evil")).rejects.toThrow("kit/index.ts:2 uses eval");
+    draft("broken", { "kit/index.ts": `export default {\n` });
+    await expect(checkDraft(box.root, "broken")).rejects.toThrow("The draft's kit does not build");
+    await expect(checkDraft(box.root, "missing")).rejects.toThrow('No draft "missing"');
+    expect(snapshot(stageSlot())).toEqual(before);
+    expect(existsSync(join(draftsDir(), "clock", "kit", "bundle.mjs"))).toBe(false);
   });
 
   it("refuses a draft name with .. or a path, and never replaces a staged pack", async () => {
