@@ -270,6 +270,40 @@ export type TaskHandle<TInput = unknown, TOutput = unknown> = Task<TInput, TOutp
   items(): readonly OutputItem[];
 };
 
+/** The page a task is read at a time by: how many, and where the last page ended. */
+export type TaskPageQuery = {
+  /** The most tasks to read. Default {@link DEFAULT_TASK_PAGE}, at most {@link MAX_TASK_PAGE}. */
+  readonly limit?: number;
+  /** A previous page's `next`. */
+  readonly cursor?: string;
+};
+
+/** One page of {@link TaskCollectionRef.listPage}. */
+export type TaskPage<TInput = unknown, TOutput = unknown> = {
+  readonly tasks: TaskHandle<TInput, TOutput>[];
+  /** The cursor for the next page, while more may remain. */
+  readonly next?: string;
+};
+
+/** The tasks a history page reads when the caller names no limit. */
+export const DEFAULT_TASK_PAGE = 50;
+
+/** The most tasks one history page reads. */
+export const MAX_TASK_PAGE = 200;
+
+/**
+ * A page's limit, checked: the default when unnamed.
+ *
+ * @throws naming the limit when it isn't a whole number from 1 to {@link MAX_TASK_PAGE}.
+ */
+export function pageLimit(limit: number | undefined): number {
+  if (limit === undefined) return DEFAULT_TASK_PAGE;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_TASK_PAGE) {
+    throw new Error(`[tasks] a page reads 1 to ${MAX_TASK_PAGE} tasks, got limit ${limit}. Nothing was read.`);
+  }
+  return limit;
+}
+
 /**
  * Runtime ref onto a task collection. Mutations are CAS-safe and emit a `task-change` item via
  * `onChange`. Queries are synchronous reads of the latest committed view (on the resource
@@ -574,11 +608,58 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    */
   refresh?(id: string): Promise<void>;
 
+  /**
+   * Read the rows named that this board hasn't read, by id, so {@link get} and {@link list}
+   * answer them. A durable board reads only the tasks in play until asked; a board in memory
+   * already holds every row and has no `load`.
+   */
+  load?(ids: readonly string[]): Promise<void>;
+  /**
+   * Read the tasks `id`'s ending cancelled, at every level (`Task.causedBy`), so {@link list}
+   * answers them for the notice that names them. Absent on a board in memory.
+   */
+  loadCancelledBy?(id: string): Promise<void>;
+  /**
+   * Read the rows that ran in session `sessionId`, finished ones included, so {@link get} and
+   * {@link list} answer them. Absent on a board in memory.
+   */
+  loadRanIn?(sessionId: string): Promise<void>;
+  /**
+   * Read the follow-ups of task `id` (the tasks whose `followUpOf` is `id`), finished ones
+   * included, so {@link get} and {@link list} answer them. One index read. Absent on a board in
+   * memory.
+   */
+  loadFollowUpsOf?(id: string): Promise<void>;
+  /**
+   * Read the rows whose ids start with `prefix`, finished ones included: for a caller that mints
+   * the ids of a group of tasks under one prefix. One prefix read, never the whole board. Absent
+   * on a board in memory.
+   */
+  loadIdsStartingWith?(prefix: string): Promise<void>;
+
   // query
+  /** A row this board has read (on a durable board: in play, or read by id or page). */
   get(id: string): TaskHandle<TInput, TOutput> | undefined;
-  /** The row as stored now, where {@link get} reads the request's snapshot. Optional. */
+  /**
+   * The row as stored now, where {@link get} reads the request's snapshot; on a durable board, a
+   * row it hasn't read is read by id. Optional.
+   */
   getCommitted?(id: string): Promise<TaskHandle<TInput, TOutput> | undefined>;
+  /**
+   * The tasks a request reads. On a board in memory, every task; on a durable board, the tasks in
+   * play (open, or finished and still owing its filer: `./phase`) and any row this request read
+   * by id or page. A durable board's history is read a page at a time ({@link listPage}), a
+   * finished task by id ({@link load}, {@link getCommitted}).
+   */
   list(filter?: TaskFilter): TaskHandle<TInput, TOutput>[];
+  /**
+   * One page of a durable board's finished tasks, newest first, matching `filter`: at most
+   * `page.limit` (default {@link DEFAULT_TASK_PAGE}, at most {@link MAX_TASK_PAGE}) read past
+   * `page.cursor`. `next` is set while more may remain. A page can be short, even empty, while
+   * `next` is set: the filter runs on the page read. Absent on a board in memory, whose
+   * {@link list} already holds every task.
+   */
+  listPage?(filter: TaskFilter | undefined, page: TaskPageQuery): Promise<TaskPage<TInput, TOutput>>;
   /**
    * The tasks under `id`, at every level, where they may sit on other boards: a board kept per
    * session reads the boards its tasks' sessions filed on, one `parent` index read a level.

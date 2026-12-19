@@ -23,6 +23,7 @@ import {
   type TaskWorkerInput
 } from "../../src/tasks";
 import { taskSettledEntry } from "../../src";
+import { everyTask } from "../helpers";
 
 // The engine's depth count, which a test can force past five: a chain that grew
 // while the drain ran between two parks.
@@ -90,15 +91,15 @@ function planFlow(): FlowInstance {
     resources: { "plan-steps": ledger },
     execute: async (_input, ctx) =>
       (
-        await getOrCreateTaskCollection({
-          ctx: ctx as never,
-          backing: "resource",
-          collectionId: "plan-steps",
-          collection: resolveResourceCollection(ctx as never, "plan-steps")!
-        })
-      )
-        .list()
-        .map((row) => ({ id: row.id, status: row.status, output: row.output, resumeOwed: row.resumeOwed }))
+        await everyTask(
+          await getOrCreateTaskCollection({
+            ctx: ctx as never,
+            backing: "resource",
+            collectionId: "plan-steps",
+            collection: resolveResourceCollection(ctx as never, "plan-steps")!
+          })
+        )
+      ).map((row) => ({ id: row.id, status: row.status, output: row.output, resumeOwed: row.resumeOwed }))
   });
   return defineFlow({
     kind: "plan-hands-over",
@@ -169,7 +170,9 @@ describe("a plan board's row filed session: \"new\" (FIX-2082 D2)", () => {
       }
       return check();
     };
-    const rowsNow = async () => (await act("rows")).output as StoredTask[];
+    // In plan order: its steps are filed in one batch, at one time.
+    const planOrder = ["outline", "fact-check", "publish"];
+    const rowsNow = async () => ((await act("rows")).output as StoredTask[]).sort((a, b) => planOrder.indexOf(a.id) - planOrder.indexOf(b.id));
     /** How many times the request parked: each wait, and each wait again. */
     const parks = async (requestId: string) =>
       ((await runtime.stores.request.get(requestId)) as { items?: Array<{ type: string }> })?.items?.filter(

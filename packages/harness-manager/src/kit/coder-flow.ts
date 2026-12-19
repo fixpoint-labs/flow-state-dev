@@ -582,7 +582,7 @@ export function coderWorkerFlow(
       const sessionSettings = async (ctx: Ctx, talks: boolean): Promise<FrozenRunSettings> => {
         const worker = await installation.resolveWorker(ctx, CODER_FLOW);
         const filed = await board(ctx);
-        const task = filed === undefined ? undefined : sessionTask(filed.tasks, ctx.session.identity.id);
+        const task = filed === undefined ? undefined : await sessionTask(filed.tasks, ctx.session.identity.id);
         if (filed !== undefined && task !== undefined) {
           const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
           const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own);
@@ -636,6 +636,8 @@ export function coderWorkerFlow(
             const claim = task.claim;
             const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.session, task.taskId);
             const stored = ledger?.get(task.taskId);
+            // A follow-up's root may have finished: a durable board reads it by id.
+            if (stored?.followUpOf !== undefined) await ledger?.load?.([stored.followUpOf]);
             const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
             const raw = (task.input ?? {}) as Record<string, unknown>;
             const incarnationId = stored?.incarnationId ?? claim?.incarnationId;

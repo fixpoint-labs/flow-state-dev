@@ -90,7 +90,7 @@ export async function checkTargetSession(
       );
     }
     // The task and its follow-ups, which run in that session one at a time.
-    if (tasksInSession(of.ledger, sessionId).some((row) => !isTerminalStatus(row.status))) {
+    if ((await tasksInSession(of.ledger, sessionId)).some((row) => !isTerminalStatus(row.status))) {
       return refuse(
         `task_running: task "${of.task}" is still running, and a message would reach the work itself. ` +
           `Read it with getTask, or message it once it has ended.`
@@ -134,6 +134,8 @@ export async function taskSessionOf(
   const held: TaskCollectionRef[] = [];
   for (const session of await sessionsHoldingTask(ctx, CONVERSATION_LEDGER_ID, taskId)) {
     const ledger = await conversationLedgerAt(ctx, session);
+    // A durable board reads a finished task by id.
+    await ledger?.load?.([taskId]);
     if (ledger?.get(taskId) !== undefined) held.push(ledger);
   }
   if (held.length !== 1) return undefined;

@@ -36,6 +36,7 @@ export {
   assertFollowUpHasRun,
   assertIdsFree,
   assertUniqueIds,
+  loadFilingTasks,
   parentCancelledRefusal,
   type TaskFilingCallerContext,
 } from "./tasks/collection/filing";
@@ -55,9 +56,10 @@ export {
   type LineSteerRefusal,
 } from "./tasks/steers";
 export { keepsFilerOpen } from "./tasks/helpers/filed-work";
-export { TASK_PARENT_INDEX } from "./tasks/collection/define-task-collection";
+export { TASK_PARENT_INDEX, TASK_PHASE_INDEX } from "./tasks/collection/define-task-collection";
 export { decideTake, hasEnded, type TakeRule } from "./tasks/helpers/request-states";
 export { tasksInSession } from "./tasks/helpers/session-rows";
+export { readEveryTask } from "./tasks/helpers/every-task";
 export { cancelAndResume, releaseUserStop } from "./tasks/helpers/user-stop";
 // `askUser`, the one tool a worker asks the user with, and the rule for offering it (workforce's `userWaits`).
 export { createUserQuestionTool } from "./skills/task-tools-mixin";

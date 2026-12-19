@@ -195,7 +195,9 @@ async function check(
   taskId: string,
   options: WaitOnTaskOptions
 ): Promise<Extract<TaskWaitResult, { ok: false }> | CheckedWait> {
-  // What the task says first: the most specific refusal names the rule.
+  // What the task says first: the most specific refusal names the rule. A finished task a
+  // durable board hasn't read is read by id.
+  await collection.load?.([taskId]);
   const row = collection.get(taskId);
   if (row === undefined) throw new Error(`[tasks] task "${taskId}" not found`);
   const filer = collection.filerOf?.(row) ?? row.filer?.sessionId;
@@ -472,6 +474,7 @@ function claimBoardOf(ctx: BlockContext, collectionId: string, session: string |
  * @param gateId This round's gate, the same on the replay after the resume.
  */
 async function ended(ctx: BlockContext, collection: TaskCollectionRef, taskId: string, gateId: string): Promise<TaskWaitResult> {
+  await collection.load?.([taskId]);
   const before = collection.get(taskId);
   // Ended onto this wait's own live slot: the ending resumed it and owes no notice.
   const resumedHere =

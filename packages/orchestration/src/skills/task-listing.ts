@@ -75,6 +75,7 @@ export const listedTaskSchema = z.object({
 });
 /** What `listTasks` answers: the rows, or the board's refusal. */
 export const listTasksOutputSchema = z.union([
-  z.object({ ok: z.literal(true), tasks: z.array(listedTaskSchema) }),
+  // `next`: the cursor for older finished tasks, while more may remain.
+  z.object({ ok: z.literal(true), tasks: z.array(listedTaskSchema), next: z.string().optional() }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);

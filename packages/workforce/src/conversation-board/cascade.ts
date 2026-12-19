@@ -82,7 +82,9 @@ export async function cancelIfParentEnded(
 ): Promise<boolean> {
   const above = boardSessionFromBirthState(ctx);
   if (above === undefined) return false;
-  const parent = (await ledgerAt(ctx, above))?.get(taskId);
+  const ledger = await ledgerAt(ctx, above);
+  // Ended meanwhile: read as committed (a durable board reads a finished task by id).
+  const parent = ledger === undefined ? undefined : await readCommittedTask(ledger, taskId);
   if (parent === undefined || (parent.status !== "failed" && parent.status !== "cancelled")) return false;
   const outcome = await board.cancel(pieceId, cancelReason(parent));
   return outcome.outcome === "recorded";

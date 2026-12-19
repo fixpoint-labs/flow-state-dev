@@ -98,8 +98,8 @@ export function harnessRunChangesView(options: HarnessRunChangesViewOptions) {
       const sessionId = ctx.session.identity.id;
       const row =
         input.taskId === undefined
-          ? sessionTask(board.tasks, sessionId)
-          : tasksInSession(board.tasks, sessionId).find((task) => task.id === input.taskId);
+          ? await sessionTask(board.tasks, sessionId)
+          : (await tasksInSession(board.tasks, sessionId)).find((task) => task.id === input.taskId);
       if (row === undefined) throw new HarnessRunChangesRefused(input.taskId === undefined ? "not-started" : "not-this-session");
       const record = await readSessionRunRecord(ctx, board, row);
       const at = { ...(input.path === undefined ? {} : { path: input.path }), ...(input.uncommitted === true ? { uncommitted: true } : {}) };

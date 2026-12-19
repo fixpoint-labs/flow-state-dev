@@ -440,6 +440,8 @@ export function taskSettledEntry(options: TaskSettledOptions) {
     execute: async (notice: TaskNotice, ctx): Promise<Settled> => {
       if (notice.boardId !== CONVERSATION_LEDGER_ID) return { act: "none" };
       const ref = await conversationLedgerAt(ctx);
+      // A durable board reads a finished task by id.
+      await ref?.load?.([notice.taskId]);
       const row = ref?.get(notice.taskId);
       if (ref === undefined || row === undefined) return { act: "none" };
       // Before any path that may wake a turn: the task says how that turn runs.
@@ -457,6 +459,9 @@ export function taskSettledEntry(options: TaskSettledOptions) {
       // resumes it or starts it. Every copy runs it; the pass is one at a time.
       if (notice.ending === "retried" || notice.waitedOn === true) return { act: "run-board" };
       if (!first) return { act: "none" };
+      // Whether a step is under a task on this board reads its parent, which may have finished.
+      const parents = [row, ...ref.list()].flatMap((task) => (task.parent !== undefined ? [task.parent] : []));
+      await ref.load?.([...new Set(parents)]);
       const ownStep = ownStepEnding(ctx, ref, row, notice);
       // A worker's own step answers to the turn that filed it, whatever `wakes` says of the
       // conversation's filed tasks: the last one wakes the turn the flow hears its endings on; with none, it is a line.

@@ -24,6 +24,7 @@
  *   write it can't check, `input_unchecked`.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
+import { loadFilingTasks } from "@flow-state-dev/orchestration/internal";
 import { TaskWriteRefusedError, type Task, type TaskCollectionRef, type TaskInit, type TaskSettingsPatch, type TaskWriteOutcome } from "@flow-state-dev/orchestration/tasks";
 import type { TaskInputFollowUp, TaskInputSchema, TaskInputRecord } from "./declaration";
 import { checkFiling, FILLED_FOR, filledForOf, keptValues, stampMatches, type CheckedInput, type CheckedWorker } from "./filing-check";
@@ -345,6 +346,8 @@ export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project
     return Object.keys(stamp).length === 0 ? init : { ...init, metadata: { ...init.metadata, ...stamp } };
   };
   const checkInit = async (given: TaskInit): Promise<TaskInit> => {
+    // The checks read the board by id: a durable one reads the rows they name first.
+    await loadFilingTasks(ref, [given]);
     const init = await serverStamped(withRootWorker(ref, unstamped(given)));
     if (init.assignee === undefined) return init;
     // A follow-up's project is its root's, as the guarded board reads it.
@@ -369,7 +372,9 @@ export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project
         : checkedPatch(lookup(), ctx, ref, id, patch, (i, p) => ref.patchSettings(i, p));
     },
     // Every move of a task on the board is the checked edit, onto an open flow too: its stamp is cleared there.
-    setAssignee: async (id, assignee) =>
-      ref.get(id) === undefined ? ref.setAssignee(id, assignee) : checkedPatch(lookup(), ctx, ref, id, { assignee }, (i, p) => ref.patchSettings(i, p))
+    setAssignee: async (id, assignee) => {
+      await ref.load?.([id]);
+      return ref.get(id) === undefined ? ref.setAssignee(id, assignee) : checkedPatch(lookup(), ctx, ref, id, { assignee }, (i, p) => ref.patchSettings(i, p));
+    }
   };
 }

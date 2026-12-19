@@ -22,7 +22,7 @@ import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
 import type { TaskFilter, TaskInit } from "../schema/task-init";
 import { assertTransitionAllowed, isTerminalStatus } from "../schema/task-status";
 import { tasksUnderOnBoard } from "../helpers/task-tree";
-import type { TaskCollectionRef, TaskTransitionOptions, TaskWriteDeclineReason, TaskWriteOutcome } from "./types";
+import { pageLimit, type TaskCollectionRef, type TaskPageQuery, type TaskTransitionOptions, type TaskWriteDeclineReason, type TaskWriteOutcome } from "./types";
 import {
   applyAbandonmentSettlement,
   applyClaimToTask,
@@ -87,9 +87,9 @@ import {
 
 /** The board as a write reads it: the committed rows, inside the write where the storage has one. */
 export interface TaskBoardView {
-  /** One row by id, or `undefined` when the board has none. */
+  /** One row by id, or `undefined` when the board has none (or, on a durable board, hasn't read it). */
   row(id: string): Task | undefined;
-  /** Every row. */
+  /** Every row a request reads: on a durable board, the tasks in play (`./phase`). */
   rows(): readonly Task[];
 }
 
@@ -151,6 +151,21 @@ export interface TaskStorage {
    * state slot): then a decline is never re-read, and the ref has no `refresh`.
    */
   readCommitted?(id: string): Promise<void>;
+  /** Read the rows named that the board hasn't read, by id. Absent where the board is the store. */
+  readTasks?(ids: readonly string[]): Promise<void>;
+  /** Read the rows `id`'s ending cancelled, at every level. Absent where the board is the store. */
+  readCancelledBy?(id: string): Promise<void>;
+  /** Read the rows that ran in session `sessionId`. Absent where the board is the store. */
+  readRanIn?(sessionId: string): Promise<void>;
+  /** Read the follow-ups of task `id`. Absent where the board is the store. */
+  readFollowUpsOf?(id: string): Promise<void>;
+  /** Read the rows whose ids start with `prefix`. Absent where the board is the store. */
+  readIdsStartingWith?(prefix: string): Promise<void>;
+  /**
+   * One page of the board's finished rows, newest first, past `cursor`. Absent where the board
+   * is in memory and `rows()` already holds every row.
+   */
+  page?(query: { readonly limit: number; readonly cursor?: string }): Promise<{ readonly tasks: readonly Task[]; readonly next?: string }>;
   /**
    * Read the rows the store holds that this board hasn't read yet (another
    * process filed them), before a sweep over every row. Absent where the
@@ -239,6 +254,19 @@ type PatchDecision = { readonly decline: TaskWriteDeclineReason } | { readonly p
 /** A write rule's answer (`settingsWrite`, `retryWrite`, …) as a field write's decision. */
 function decided(rule: { patch: Partial<Task> } | { decline: TaskWriteDeclineReason } | "unchanged" | undefined): PatchDecision {
   return rule === undefined || rule === "unchanged" ? undefined : rule;
+}
+
+/**
+ * A page of a board in memory's finished rows, as a durable board's index pages them: newest id
+ * first, past `cursor`.
+ */
+function finishedPage(tasks: readonly Task[], query: { readonly limit: number; readonly cursor?: string }): { tasks: Task[]; next?: string } {
+  const cursor = query.cursor;
+  const page = tasks
+    .filter((task) => isTerminalStatus(task.status) && (cursor === undefined || task.id < cursor))
+    .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+    .slice(0, query.limit);
+  return { tasks: page, ...(page.length === query.limit ? { next: page[page.length - 1]!.id } : {}) };
 }
 
 /** Build a `TaskCollectionRef` whose every method is written over `options.storage`. */
@@ -371,11 +399,18 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     return write();
   }
 
-  /** Bring each outside row a batch depends on, and the task filing it, up to its committed state. */
-  async function refreshDeps(batch: readonly Pick<Task, "id" | "deps" | "parent">[]): Promise<void> {
+  /**
+   * Bring each outside row a batch depends on, the task filing it and the task it follows up, up
+   * to its committed state: a durable board reads one it hasn't read by id.
+   */
+  async function refreshDeps(batch: readonly (Pick<Task, "deps" | "parent" | "followUpOf"> & { readonly id?: string })[]): Promise<void> {
     if (storage.readCommitted === undefined) return;
     const filed = new Set(batch.map((row) => row.id));
-    const read = batch.flatMap((row) => [...(row.deps ?? []), ...(row.parent !== undefined ? [row.parent] : [])]);
+    const read = batch.flatMap((row) => [
+      ...(row.deps ?? []),
+      ...(row.parent !== undefined ? [row.parent] : []),
+      ...(row.followUpOf !== undefined ? [row.followUpOf] : []),
+    ]);
     for (const id of new Set(read)) {
       if (!filed.has(id)) await storage.readCommitted(id);
     }
@@ -405,7 +440,10 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   }
 
   /** The guarded settings write: `patchSettings`, and `hold` and `release` under their own names. */
-  function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
+  async function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
+    // New dependencies are checked against the board: one a durable board hasn't read (a finished
+    // task) is read first, as a filing reads its own.
+    if (settings.deps !== undefined) await refreshDeps([{ id, deps: settings.deps }]);
     return patch(
       id,
       (prev, next) => settingsChangeKind(prev, next),
@@ -435,6 +473,13 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
    */
   async function file(inits: readonly TaskInit<TInput>[]): Promise<Task<TInput, TOutput>[]> {
     for (const init of inits) assertFilingSettings(init, options.settings, collectionId);
+    // A follow-up is placed by its root, read before the build: the task it follows up, then that one's root.
+    await refreshDeps(inits);
+    const roots = inits.flatMap((init) => {
+      const named = init.followUpOf === undefined ? undefined : lookup(init.followUpOf);
+      return named?.followUpOf !== undefined ? [{ followUpOf: named.followUpOf }] : [];
+    });
+    if (roots.length > 0) await refreshDeps(roots);
     // Built once, outside the write, so id and createdAt are stable across retries.
     const built = inits.map(
       (init) =>
@@ -447,7 +492,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
         ) as Task
     );
     if (built.length === 0) return [];
-    await refreshDeps(built);
     await storage.insert(
       built,
       (view) => {
@@ -908,6 +952,12 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       ? { refresh: async (id: string) => storage.readCommitted!(id) }
       : {}),
 
+    ...(storage.readTasks !== undefined ? { load: async (ids: readonly string[]) => storage.readTasks!(ids) } : {}),
+    ...(storage.readCancelledBy !== undefined ? { loadCancelledBy: async (id: string) => storage.readCancelledBy!(id) } : {}),
+    ...(storage.readRanIn !== undefined ? { loadRanIn: async (sessionId: string) => storage.readRanIn!(sessionId) } : {}),
+    ...(storage.readFollowUpsOf !== undefined ? { loadFollowUpsOf: async (id: string) => storage.readFollowUpsOf!(id) } : {}),
+    ...(storage.readIdsStartingWith !== undefined ? { loadIdsStartingWith: async (prefix: string) => storage.readIdsStartingWith!(prefix) } : {}),
+
     async payOwedCascades() {
       // Another process may have filed rows whose dependency has since ended:
       // read them first, so the sweep can cancel them.
@@ -922,15 +972,23 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async getCommitted(id) {
       // A request may read a resource as the snapshot it first took; a read
-      // that changes nothing brings it up to date. A state slot already is.
-      if (lookup(id) === undefined) return undefined;
+      // that changes nothing brings it up to date, and a durable board reads
+      // a row it hasn't read by id. A state slot already is.
       await storage.readCommitted?.(id);
-      const row = lookup(id);
-      return row === undefined ? undefined : wrap(row as Task<TInput, TOutput>);
+      const task = lookup(id);
+      return task === undefined ? undefined : wrap(task as Task<TInput, TOutput>);
     },
 
     list(filter?: TaskFilter) {
       return listTasks(board.rows() as Task<TInput, TOutput>[], filter).map(wrap);
+    },
+
+    async listPage(filter: TaskFilter | undefined, page: TaskPageQuery) {
+      const limit = pageLimit(page.limit);
+      const query = { limit, ...(page.cursor !== undefined ? { cursor: page.cursor } : {}) };
+      const found = storage.page !== undefined ? await storage.page(query) : finishedPage(board.rows(), query);
+      const tasks = listTasks(found.tasks as Task<TInput, TOutput>[], filter).map(wrap);
+      return { tasks, ...(found.next !== undefined ? { next: found.next } : {}) };
     },
 
     async listUnder(id: string) {
