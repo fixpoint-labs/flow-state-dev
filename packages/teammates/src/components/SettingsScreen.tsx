@@ -90,7 +90,7 @@ export function SettingsScreen() {
           ))}
           <KeysGroup onSaved={settings.refresh} />
           <ScreenSection ref={pluginsSection} title="Plugins" description="What extends this team, from this folder and your own. A change applies on the restart you approve.">
-            <PluginManager settings={settings} onRestart={restart} openPreview={pluginsWanted === "preview"} />
+            <PluginManager settings={settings} onRestart={restart} openPreview={pluginsWanted === "preview"} appName="Teammates" />
           </ScreenSection>
           {behindSignIn() ? <SignOut /> : null}
         </>

@@ -317,6 +317,14 @@ function refuseRetiredAgentOptions(options: object): void {
 /** What the app supplies. Everything else is a worker's own setting. */
 export interface AgentWorkerFlowOptions {
   /**
+   * The flow's name, and the `flow:` a worker file names to run on it.
+   * Default `agent`. Another name runs the same turn as a second worker flow
+   * beside the built-in, with its own `catalog` and `uses`: a worker file can
+   * add a mixin to its flow, never drop one, so workers that must go without
+   * one the `agent` flow carries (memory, say) run on a flow of their own.
+   */
+  workerFlow?: string;
+  /**
    * The tools workers may name in their `tools:` setting, by key. A worker
    * naming a key this catalog does not carry is refused at the mint.
    *
@@ -893,13 +901,13 @@ function catalogDeclaredResources(
  * per hire or per request.
  *
  * @param options What only the app can supply — see {@link AgentWorkerFlowOptions}.
- * @returns A `defineFlow` result whose flow kind is `agent`, cardinality `collection`.
+ * @returns A `defineFlow` result named `workerFlow` (default `agent`), cardinality `collection`.
  */
 export function defineAgentWorkerFlow(given: AgentWorkerFlowOptions = {}) {
-  const turn = agentWorkerTurn(given);
+  const turn = agentWorkerTurn(given, given.workerFlow === undefined ? AGENT_TURN : { ...AGENT_TURN, kind: given.workerFlow });
   const { options, settings, inputSchema, run, bound, mintProblems, board, compact } = turn;
   const installation = options.installation;
-  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact);
+  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact, given.workerFlow ?? AGENT_FLOW);
 }
 
 /**
@@ -1548,7 +1556,8 @@ function defineAgentFlowAround(
   mintProblems: ReturnType<typeof agentWorkerTurn>["mintProblems"],
   installation: WorkerInstallation | undefined,
   board: WorkerTaskBoardParts | undefined,
-  compact: ReturnType<typeof agentWorkerTurn>["compact"]
+  compact: ReturnType<typeof agentWorkerTurn>["compact"],
+  workerFlow: string
 ) {
   /**
    * A task as this worker takes it: one turn of `run`, the task as the
@@ -1572,8 +1581,8 @@ function defineAgentFlowAround(
   const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 
   const flow = defineFlow({
-    kind: AGENT_FLOW,
-    description: "The default worker flow: every worker without a flow of its own talks here, one session per conversation.",
+    kind: workerFlow,
+    description: "An agent worker flow: each worker on it talks here, one session per conversation.",
     // Required by contract C2. A plain singleton's workers mint and are then
     // refused at REGISTRATION, one by one — which is why the goal check for
     // this flow reaches the registry rather than stopping at the mint.
