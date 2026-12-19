@@ -87,7 +87,8 @@ describe("mcpTools unset", () => {
     const { settings: _hooksOff, ...withoutRest } = without!;
     expect(Object.keys(rest).sort()).toEqual(Object.keys(withoutRest).sort());
     const comparable = (options: object) => {
-      const { abortController: _a, spawnClaudeCodeProcess: _s, ...plain } = options as Record<string, unknown>;
+      // The run's own report callbacks (`./loaded-report`) are new functions each run.
+      const { abortController: _a, spawnClaudeCodeProcess: _s, hooks: _h, ...plain } = options as Record<string, unknown>;
       return plain;
     };
     expect(comparable(rest)).toEqual(comparable(withoutRest));

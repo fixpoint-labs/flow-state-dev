@@ -694,8 +694,12 @@ describe("the contract every harness owes a host", () => {
   }
 
   describe.each(SURFACES)("$mode, its published surface", (harness) => {
-    it("is one entry, the package root", () => {
-      expect([...surfaceOf(harness.pkg).keys()]).toEqual(["."]);
+    // A `./browser` entry is the root's names a page draws with, safe to bundle: no second surface.
+    it("is one entry, the package root, beside at most a browser entry of the root's own names", () => {
+      const surface = surfaceOf(harness.pkg);
+      expect([...surface.keys()].filter((subpath) => subpath !== "./browser")).toEqual(["."]);
+      const root = new Set(surface.get(".") ?? []);
+      expect((surface.get("./browser") ?? []).filter((name) => !root.has(name))).toEqual([]);
     });
 
     it("exports no translation or emitter name", () => {

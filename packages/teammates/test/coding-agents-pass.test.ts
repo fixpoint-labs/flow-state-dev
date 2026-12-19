@@ -1,0 +1,59 @@
+/**
+ * The keys an operator names (`teammates.pass`, `TEAMMATES_PASS`) reach every coding agent's run, and no
+ * key it didn't name does; a task re-run on another coder keeps them. Claude Code thinks at high effort
+ * unless the task's model names another. Each harness's block is replaced by a recorder, so what is read
+ * is what the harness hands it.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const seen = vi.hoisted(() => ({ claude: undefined as any, codex: undefined as any, cursor: undefined as any }));
+vi.mock("../../../packages/claude-code/src/sdk/agent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  claudeCodeAgent: (options: unknown) => ((seen.claude = options), {}),
+}));
+vi.mock("../../../packages/codex/src/agent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  codexAgent: (options: unknown) => ((seen.codex = options), {}),
+}));
+vi.mock("../../../packages/cursor/src/agent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  cursorAgent: (options: unknown) => ((seen.cursor = options), {}),
+}));
+
+const { codingAgents } = await import("../src/lib/coding-harnesses.ts");
+const feeds = { cwd: () => "/tmp/run", worktree: () => "/tmp/run", resume: () => undefined, onSession: () => {}, onUsage: () => {} } as never;
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/** Each coder's run environment, as its block was handed it. */
+function envs(pass: readonly string[], account?: Parameters<typeof codingAgents>[0]) {
+  for (const harness of codingAgents(account, pass).harnesses()) harness.agent(feeds);
+  return { claude: seen.claude.env, codex: seen.codex.client.env, cursor: seen.cursor.env } as Record<string, Record<string, string>>;
+}
+
+describe("Teammates' coding agents", () => {
+  it("hand every coder's run the keys the operator named, and no key it didn't", () => {
+    vi.stubEnv("LINEAR_API_KEY", "lin-named");
+    vi.stubEnv("UNNAMED_SERVER_KEY", "server-only");
+    for (const [coder, env] of Object.entries(envs(["LINEAR_API_KEY"]))) {
+      expect(env.LINEAR_API_KEY, coder).toBe("lin-named");
+      expect(env, coder).not.toHaveProperty("UNNAMED_SERVER_KEY");
+    }
+    for (const [coder, env] of Object.entries(envs([]))) expect(env, coder).not.toHaveProperty("LINEAR_API_KEY");
+  });
+
+  it("let the GitHub account's variables win over a named key of the same name", () => {
+    vi.stubEnv("GH_TOKEN", "the-operators");
+    const account = { token: "the-agents", name: "Agent", email: "agent@example.com" };
+    for (const [coder, env] of Object.entries(envs(["GH_TOKEN"], account))) expect(env.GH_TOKEN, coder).toBe("the-agents");
+  });
+
+  // A model's own effort winning over this default is claude-code's to pin.
+  it("run Claude Code at high effort by default", () => {
+    const claude = codingAgents(undefined, []).harnesses().find((harness) => harness.id === "claude-code")!;
+    claude.agent(feeds);
+    expect(seen.claude.effort).toBe("high");
+  });
+});
