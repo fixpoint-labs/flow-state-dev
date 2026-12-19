@@ -268,9 +268,9 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
     messages,
     // FIX-2076.
     /**
-     * Wrap a turn with its answer-again step: `{ message }` in, the answer
-     * out. With no source, the turn as it is. A worker's own steps are tasks
-     * for `"self"` on its board, offered on a flow that takes tasks.
+     * Wrap a turn with its answer-again step, under the source it is handed:
+     * `{ message }` in, the answer out. A worker's own steps are tasks for
+     * `"self"` on its board, offered on a flow that takes tasks.
      */
     planned: board.planned,
     /** Whether the running session files now: one of its delegates takes a task. A task session files its task's pieces. */
