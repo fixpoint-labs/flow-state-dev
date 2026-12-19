@@ -317,16 +317,15 @@ describe("a coding task filed below a coding run", () => {
         return "done";
       },
     });
-    const planned = taskBoard.planned(turn);
     return ({
       kind: "taker",
       configSchema: workerConfigSchema(),
       session: installation.session(),
       resources: { ...installation.resources },
-      actions: { respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message } },
-      onMessageReceived: planned,
-      onTaskSettled: planned,
-      onTaskReceived: workerTaskEntry({ name: "taker-task", turn: planned }),
+      actions: { respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: turn,
+      onTaskSettled: turn,
+      onTaskReceived: workerTaskEntry({ name: "taker-task", turn }),
     });
   };
 

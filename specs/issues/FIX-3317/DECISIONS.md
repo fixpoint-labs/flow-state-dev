@@ -73,7 +73,7 @@ It comes down to the wrap: a fixture under `poc/` stops running there.
   the chief of staff's file changed and `closure-2` was written. `closure-2` passed sixteen of
   sixteen, but the development pool on the same commit failed two (F6), caused by that change; the
   file changed again and `closure-3` was written after it, before anything ran on it. The verdict
-  stands on `closure-3`. The spent pools stay in the goal, marked so. `closure-3` is now spent too.
+  stands on `closure-3`. The spent pools left the goal; their files are in git history. `closure-3` is now spent too.
 - **Leg e runs on a real model, on a durable host with the worker inventory open.** `askUser` and
   `askSession` are model tools, so a handler can't call them; the fixture's `asker` flow is one
   generator turn. The Inbox lists a worker's asks only once the host opens the inventory, as
