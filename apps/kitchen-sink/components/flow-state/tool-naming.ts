@@ -319,6 +319,12 @@ export function toolSubject(toolName: string, args: unknown, output?: unknown): 
     return heredocSubject(line) ?? { text: clip(line), code: true };
   }
 
+  // A harness's skill call carries the skill it opened: the step names the skill, not the tool.
+  if (lower === "skill") {
+    const skill = typeof record.skill === "string" ? record.skill.trim() : "";
+    return skill === "" ? undefined : { text: clip(`Used skill ${skill}`), code: false };
+  }
+
   // Codex reports a file change as the list of files it touched: an edit, as the other harnesses name theirs.
   if (lower === "file_change" && Array.isArray(record.changes)) {
     const paths = record.changes.map((c: { path?: unknown }) => c?.path).filter((p): p is string => typeof p === "string" && p !== "");
