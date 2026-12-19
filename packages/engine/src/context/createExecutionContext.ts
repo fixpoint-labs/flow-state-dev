@@ -221,7 +221,7 @@ import { PAST_TURN_STATUSES } from "../execution/past-turns";
 import { readSettledTurns, type SettledTurns } from "./settled-turns";
 import { cancelledWithTask } from "../durability/cancel-user-suspension";
 import { NoSessionError, noSessionHandle, noSessionRecord } from "./no-session";
-import { SessionRequiredError } from "../transports/errors";
+import { OrgRequiredError, SessionRequiredError } from "../transports/errors";
 import { createViewDependencies, guardViewRequestHost, recordSessionReads, refusingModelResolver, sessionReadObserver, ViewModelCallError } from "./view-reads";
 import { isScheduleSessionId } from "../transports/scheduled/schedule-session-id";
 
@@ -849,6 +849,14 @@ export async function createExecutionContext<
     noSession ? undefined : stores.session.get(sessionKey),
     stores.request.get(requestId)
   ]);
+  // A new session (or a view with no session) takes its organization from
+  // this request. Reject a missing or malformed org before ensureSessionRecord
+  // can persist an org-less record that later attributed requests refuse.
+  // An existing org-bound session still reaches the binding check below, so
+  // omitting orgId there reports OrgBindingMismatchError (#6402).
+  if ((noSession || loadedSession === undefined) && !isValidOrgId(optionsOrgId)) {
+    throw new OrgRequiredError(flow.kind, "createExecutionContext");
+  }
   if (
     loadedSession !== undefined &&
     tenantMatches(loadedSession.tenantId, options.tenantId) &&
