@@ -2,13 +2,13 @@
  * Teammates' built-in team, filled into Workforce's slots in code (not a scope: two folder scopes
  * would share a root key), and the claims a user or folder scope may not make on it: a built-in
  * worker or team key, `delegates`, the reviewers' tool, or Plugin Builder's mixin or flow. Plugin
- * Builder is left off the team when the `pluginBuilder` setting is off. Node-only.
+ * Builder and its writer are left off the team when the `pluginBuilder` setting is off. Node-only.
  */
 import { join } from "node:path";
 import { fileLabel, type FolderSources } from "@flow-state-dev/engine/folder";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { assembleRoster, readWorkforceFills, teamKey, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
-import { PLUGIN_BUILDER_FLOW, PLUGIN_BUILDER_MIXIN, pluginBuilderFlow, pluginBuilderMixin, type PluginBuilderFolder } from "./plugin-builder.ts";
+import { PLUGIN_BUILDER_FLOW, PLUGIN_BUILDER_MIXIN, PLUGIN_WRITER_WORKER, pluginBuilderFlow, pluginBuilderMixin, type PluginBuilderFolder } from "./plugin-builder.ts";
 import { PLUGIN_BUILDER_WORKER } from "../src/lib/plugin-draft.ts";
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
@@ -41,8 +41,10 @@ interface BuiltInTeamOptions extends PluginBuilderHost {
   readonly model: string;
 }
 
-/** Plugin Builder's own folder on the built-in team, where its file and skills sit. */
-const PLUGIN_BUILDER_LEVEL = `teams/${PLUGIN_BUILDER_WORKER.replace(".", "/workers/")}`;
+/** Plugin Builder and its writer: left off the team together when the setting is off. */
+const PLUGIN_BUILDER_WORKERS = [PLUGIN_BUILDER_WORKER, PLUGIN_WRITER_WORKER];
+/** Their own folders on the built-in team, where their files and skills sit. */
+const PLUGIN_BUILDER_LEVELS = PLUGIN_BUILDER_WORKERS.map((id) => `teams/${id.replace(".", "/workers/")}`);
 
 /** Read the built-in team from the folder `tree` sits in (`<folder>/workforce/`), trusted in this code. */
 async function readBuiltInTeam(tree: string, options: BuiltInTeamOptions): Promise<BuiltInTeam> {
@@ -50,13 +52,13 @@ async function readBuiltInTeam(tree: string, options: BuiltInTeamOptions): Promi
   const { fills: read } = await readWorkforceFills({ scopes: [{ path: folder, scope: "folder" }], trusted: (root) => root === folder });
   const rooted = <T extends { readonly root: string }>(entry: T): T => ({ ...entry, root: BUILT_IN_ROOT });
   const each = <T extends { readonly root: string }>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, rooted(entry)]));
-  // The setting off: no Plugin Builder on the roster, nor its skills, nor its flow.
+  // The setting off: no Plugin Builder or Plugin Writer on the roster, nor their skills, nor their flow.
   const off = options.on === false;
   const fills: WorkforceFills = {
-    workers: each(off ? Object.fromEntries(Object.entries(read.workers).filter(([id]) => id !== PLUGIN_BUILDER_WORKER)) : read.workers),
+    workers: each(off ? Object.fromEntries(Object.entries(read.workers).filter(([id]) => !PLUGIN_BUILDER_WORKERS.includes(id))) : read.workers),
     // A team's instructions reach only workers of its own root, so its key moves with them.
     teams: Object.fromEntries(Object.values(read.teams).map((team) => [teamKey(BUILT_IN_ROOT, team.id), rooted(team)])),
-    skills: (off ? read.skills.filter((skill) => skill.level !== PLUGIN_BUILDER_LEVEL) : read.skills).map(rooted),
+    skills: (off ? read.skills.filter((skill) => !PLUGIN_BUILDER_LEVELS.includes(skill.level)) : read.skills).map(rooted),
     packages: read.packages.map(rooted),
     resources: each(read.resources),
     references: each(read.references),
@@ -64,7 +66,7 @@ async function readBuiltInTeam(tree: string, options: BuiltInTeamOptions): Promi
   const roster = assembleRoster(fills);
   const holders = (mixin: string) => roster.workers.filter((worker) => Object.hasOwn(worker.declared.mixins ?? {}, mixin)).map((worker) => worker.id);
   const delegates = Object.fromEntries(roster.workers.flatMap((worker) => (worker.declared.delegates === "all" || Array.isArray(worker.declared.delegates) ? [[worker.id, worker.declared.delegates]] : []))) as Record<string, "all" | string[]>;
-  // Its tools, held only by the built-in worker whose file picks them; on its own flow, with no memory.
+  // Its tools, held only by the built-in workers whose file picks them; on their own flow, with no memory.
   const builder = pluginBuilderMixin({ folder: options.folder, holders: holders(PLUGIN_BUILDER_MIXIN) });
   return {
     roster,

@@ -1,9 +1,9 @@
 ---
 name: plugin-review
-description: Before offering a draft's card, read the draft against the rules and say what you meant it to reach outside Teammates.
+description: Before you end a build task, read the draft against the rules and say what you meant it to reach outside Teammates.
 ---
 
-# Review a draft before you offer its card
+# Review a draft before you end its build
 
 Read every file of the draft back with `readPluginDraftFile`. Text only: you import and run nothing.
 Check each rule, fix what breaks it, and read the file again:
@@ -21,12 +21,13 @@ Check each rule, fix what breaks it, and read the file again:
 5. **Every worker's tools exist.** Each name in a `WORKER.md`'s `tools:` line is a tool this plugin
    or Teammates provides.
 
-Then write the summary you give with the card, in plain words:
+Then end the task with this summary as your answer, in plain words. Plugin Builder offers the
+card with it:
 
 - what the plugin adds;
 - what you meant it to reach outside Teammates: each host it calls, program it starts, file it
   reads or writes, and environment variable it reads, or "nothing outside Teammates";
 - that it runs with the operator's rights once applied, and that Apply is theirs, on the card.
 
-The card lists what Teammates read in the code itself, beside your summary. If the two disagree,
-the code is what runs: say so and fix the draft.
+The card lists what Teammates reads in the code itself, beside your summary. If the code reaches
+something your summary doesn't name, the code is what runs: fix the draft or the summary.

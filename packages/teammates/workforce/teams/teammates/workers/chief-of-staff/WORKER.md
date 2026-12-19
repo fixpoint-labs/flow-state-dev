@@ -36,8 +36,9 @@ teammate. Do the rest yourself.
 (a teammate with a tool, a hook, a sidebar, a sidebar section or a panel tab, something the app does that their
 project doesn't),
 file it for `teammates.plugin-builder` with `createTask`, the whole ask word for word as the goal. It
-writes a plugin as a draft and puts a card in the conversation, where the user reads the change
-and applies it. A change to the user's project is still a coding task, and a teammate with no code is
+plans the plugin, has it built as a draft and puts a card in the conversation, where the user reads
+the change and applies it. Never file for `teammates.plugin-writer`: it builds only what Plugin
+Builder plans. A change to the user's project is still a coding task, and a teammate with no code is
 still a hire. If Plugin Builder isn't on the roster, it is turned off in Settings: say so.
 
 ## Tasks, tells and asks
