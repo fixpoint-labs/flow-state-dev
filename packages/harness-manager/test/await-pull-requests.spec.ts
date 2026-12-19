@@ -139,7 +139,7 @@ describe("a coding task whose run opened a pull request", () => {
 
     const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
     // Not done: the work is a pull request nobody merged yet.
-    expect(row.status).toBe("in_progress");
+    expect(row.status).toBe("waiting");
     expect(row.leaseUntil ?? undefined).toBeUndefined();
     const holds = openHolds(row);
     expect(holds).toHaveLength(1);
@@ -159,7 +159,7 @@ describe("a coding task whose run opened a pull request", () => {
     await lab.seed({ ...AT, id: "t1", goal: "fix the bug", input: {} });
     await run(lab);
     const done = await row(lab);
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(openHolds(done)).toEqual([]);
     // Nothing asked GitHub about the pull request itself.
     expect(prReads()).toEqual([]);
@@ -169,7 +169,7 @@ describe("a coding task whose run opened a pull request", () => {
     setGh({ listed: [], states: {} });
     const lab = await waitingLab();
     await run(lab);
-    expect((await row(lab)).status).toBe("completed");
+    expect((await row(lab)).status).toBe("done");
     expect(prReads()).toEqual([]);
   }, 60_000);
 
@@ -182,7 +182,7 @@ describe("a coding task whose run opened a pull request", () => {
     const woken = await row(lab);
     // The line ended the wait and owes the same attempt a turn: nothing else moved.
     expect(openHolds(woken)).toEqual([]);
-    expect(woken).toMatchObject({ status: "in_progress", attempts: 1, turnOwed: true });
+    expect(woken).toMatchObject({ status: "queued", attempts: 1, turnOwed: true });
 
     await run(lab);
     expect(lab.seen).toHaveLength(2);
@@ -194,7 +194,7 @@ describe("a coding task whose run opened a pull request", () => {
     // Not shown as a question answered: nothing asked it.
     expect(lab.seen[1]!.prompt).not.toContain("ANSWERED:");
     const again = await row(lab);
-    expect(again).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(again).toMatchObject({ status: "waiting", attempts: 1 });
     expect(openHolds(again).map((hold) => hold.ask.kind)).toEqual(["external"]);
     expect(waitedOn(again)).toEqual([7]);
     expect(untakenSteers(again)).toEqual([]);
@@ -209,7 +209,7 @@ describe("a coding task whose run opened a pull request", () => {
     const woken = await row(lab);
     // Never left behind a wait only an event ends, untaken.
     expect(openHolds(woken)).toEqual([]);
-    expect(woken).toMatchObject({ status: "in_progress", attempts: 1, turnOwed: true });
+    expect(woken).toMatchObject({ status: "queued", attempts: 1, turnOwed: true });
 
     await run(lab);
     expect(lab.seen).toHaveLength(2);
@@ -229,7 +229,7 @@ describe("a coding task whose run opened a pull request", () => {
 
     expect(lab.seen).toHaveLength(1);
     const done = await row(lab);
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(done.attempts).toBe(1);
     expect(done.output).toMatchObject({
       sessionId: "sess_1",
@@ -259,7 +259,7 @@ describe("a coding task whose run opened a pull request", () => {
     expect(lab.seen[1]!.prompt).toContain("Pull request #7 has merged.");
     expect(lab.seen[1]!.prompt).not.toContain("which is still open");
     const done = await row(lab);
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(done.attempts).toBe(1);
     expect(done.output).toMatchObject({ pullRequests: [{ number: 7, state: "merged" }] });
     expect(untakenSteers(done)).toEqual([]);
@@ -276,7 +276,7 @@ describe("a coding task whose run opened a pull request", () => {
 
     expect(lab.seen).toHaveLength(2);
     expect(lab.seen[1]!.prompt).toContain("did it land?");
-    expect((await row(lab)).status).toBe("completed");
+    expect((await row(lab)).status).toBe("done");
   }, 60_000);
 
   it("closed without merging: the pull request's own news cancels the task with the reason, and no harness run", async () => {
@@ -330,7 +330,7 @@ describe("a coding task whose run opened a pull request", () => {
     // The wait the settle opened is already answered by the line, so the same attempt is owed a turn.
     const owed = await row(lab);
     expect(openHolds(owed)).toEqual([]);
-    expect(owed).toMatchObject({ status: "in_progress", attempts: 1, turnOwed: true });
+    expect(owed).toMatchObject({ status: "queued", attempts: 1, turnOwed: true });
 
     setGh({ listed: [7], states: { 7: "open" } });
     await run(lab);
@@ -363,7 +363,7 @@ describe("a coding task whose run opened a pull request", () => {
     expect(lab.seen[1]!.prompt).toContain("did it merge cleanly?");
     expect(lab.seen[1]!.prompt).toContain("Pull request #7 has merged.");
     const done = await row(lab);
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(untakenSteers(done)).toEqual([]);
   }, 60_000);
 
@@ -390,7 +390,7 @@ describe("a coding task whose run opened a pull request", () => {
     const done = await row(lab);
     // Not held on a review: the work is the merged pull request, and the turn only answered the person.
     expect(openHolds(done)).toEqual([]);
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(done.output).toMatchObject({ pullRequests: [{ number: 7, state: "merged" }] });
   }, 60_000);
 
@@ -407,7 +407,7 @@ describe("a coding task whose run opened a pull request", () => {
     expect(lab.seen).toHaveLength(1);
     const done = await row(lab);
     // Some work landed, so it is done; the dropped one is said, not hidden.
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect((done.output as { pullRequests: unknown[] }).pullRequests).toEqual([
       expect.objectContaining({ number: 7, state: "merged" }),
       expect.objectContaining({ number: 8, state: "closed" }),
@@ -422,7 +422,7 @@ describe("a coding task whose run opened a pull request", () => {
     await line(lab, "one is in");
     await run(lab);
     expect(lab.seen).toHaveLength(2);
-    expect((await row(lab)).status).toBe("in_progress");
+    expect((await row(lab)).status).toBe("waiting");
     const first = await row(lab);
     expect(openHolds(first).map((hold) => hold.ask.kind)).toEqual(["external"]);
   }, 60_000);
@@ -439,7 +439,7 @@ describe("a coding task whose run opened a pull request", () => {
     // Neither merged nor closed is believed without a read.
     expect(lab.seen).toHaveLength(2);
     const still = await row(lab);
-    expect(still.status).toBe("in_progress");
+    expect(still.status).toBe("waiting");
     expect(openHolds(still).map((hold) => hold.ask.kind)).toEqual(["external"]);
     expect(statusText(result)).toContain("couldn't be read from GitHub");
     expect(statusText(result)).toContain("not logged in");
@@ -459,7 +459,7 @@ describe("a coding task whose run opened a pull request", () => {
     const lab = await waitingLab();
     await run(lab);
     const done = await row(lab);
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(done.output).toMatchObject({ pullRequests: [{ number: 7, state: "merged" }] });
   }, 60_000);
 
@@ -478,7 +478,7 @@ describe("a coding task whose run opened a pull request", () => {
     await deliver(after, "Pull request #7 was merged.");
     await run(after);
     expect(after.seen).toHaveLength(0);
-    expect((await row(after)).status).toBe("completed");
+    expect((await row(after)).status).toBe("done");
   }, 60_000);
 
   it("a cancel while it waits leaves nothing open, and no run starts", async () => {
@@ -524,7 +524,7 @@ describe("a run that opened its own pull request", () => {
 
     const waiting = await row(lab);
     // Not Failed, and not on a person: the task waits on its pull request.
-    expect(waiting.status).toBe("in_progress");
+    expect(waiting.status).toBe("waiting");
     expect(waiting.feedback ?? undefined).toBeUndefined();
     expect(openHolds(waiting).map((hold) => [hold.actor, hold.ask.kind])).toEqual([["system", "external"]]);
     expect(waitedOn(waiting)).toEqual([9]);
@@ -557,7 +557,7 @@ describe("the access a coding run is fed", () => {
     expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, "read-only"]);
     // The run is told why it can't change anything, so it explains instead of trying.
     expect(lab.seen[1]!.prompt).toContain("read-only");
-    expect((await row(lab)).status).toBe("completed");
+    expect((await row(lab)).status).toBe("done");
   }, 60_000);
 
   it("closed without merging: the run that answers a message is fed read-only", async () => {
@@ -603,7 +603,7 @@ describe("the access a coding run is fed", () => {
     await line(lab, "Add a line to the README and push it.");
     // The wake's run throws: the try fails, and the task goes back for a retry.
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-    expect((await row(lab)).status).toBe("pending");
+    expect((await row(lab)).status).toBe("queued");
     await run(lab);
 
     expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, "read-only", "read-only"]);
@@ -611,7 +611,7 @@ describe("the access a coding run is fed", () => {
     expect(lab.seen[2]!.prompt).toContain("Pull request #7 has merged.");
     expect(lab.seen[2]!.prompt).not.toContain("They are part of the task: follow them.");
     const done = await row(lab);
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(done.output).toMatchObject({ pullRequests: [{ number: 7, state: "merged" }] });
   }, 60_000);
 
@@ -626,7 +626,7 @@ describe("the access a coding run is fed", () => {
 
     expect(lab.seen).toHaveLength(1);
     const done = await row(lab);
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(done.output).toMatchObject({ pullRequests: [{ number: 7, state: "merged" }] });
     expect(untakenSteers(done)).toEqual([]);
     expect(statusText(result)).toContain("start a new task");

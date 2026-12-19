@@ -45,7 +45,7 @@ describe("filing a task for one of this conversation's delegates (BR-1, BR-10)",
 
       await host.settled();
       const row = await host.row("alice", filing, filed.taskId!);
-      expect(row).toMatchObject({ status: "completed", assignee: "eng.tasker", createdBy: "alice" });
+      expect(row).toMatchObject({ status: "done", assignee: "eng.tasker", createdBy: "alice" });
       // Started by the board's own run, in the conversation, as alice.
       expect(host.runs).toHaveLength(1);
       expect(host.runs[0]).toMatchObject({ worker: "eng.tasker", userId: "alice", taskId: filed.taskId });
@@ -78,7 +78,7 @@ describe("filing a task for one of this conversation's delegates (BR-1, BR-10)",
       expect(turn.error, messageOf(turn.error)).toBeUndefined();
       await host.settled();
       const rows = await host.rows("alice");
-      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Write the notes", "eng.tasker", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Write the notes", "eng.tasker", "done"]]);
       // The tool's answer, as the model read it back.
       const answers = JSON.stringify(judgment.calls[1]!.input).replaceAll("\\", "");
       expect(answers).toContain('unknown_assignee: "bobs.worker" is not on this board');
@@ -140,7 +140,7 @@ describe("an assignee this conversation can't hand a task to", () => {
       await host.settled();
       const filing = await host.filingOf("alice", conv);
       expect(await host.row("alice", filing, second.taskId!)).toMatchObject({
-        status: "errored",
+        status: "failed",
         error: expect.stringContaining('wasn\'t handed to "my.tasker"')
       });
       expect(host.runs.map((run) => run.worker)).toEqual(["eng.tasker"]);
@@ -211,7 +211,7 @@ describe("a task filed with no assignee", () => {
       await host.settled();
       expect(await host.row("alice", await host.filingOf("alice", conv), filed.taskId!)).toMatchObject({
         assignee: "eng.tasker",
-        status: "completed"
+        status: "done"
       });
     } finally {
       await host.dispose();
@@ -223,10 +223,10 @@ describe("a task filed with no assignee", () => {
     try {
       const conv = await host.conversation("alice", "pm");
       const filed = await record(host, "alice", conv, { goal: "pick someone" });
-      expect(filed).toEqual({ ok: true, taskId: expect.any(String), status: "held" });
+      expect(filed).toEqual({ ok: true, taskId: expect.any(String), status: "waiting" });
       await host.settled();
       expect(await list(host, "alice", conv)).toEqual([
-        expect.objectContaining({ id: filed.taskId, status: "held", goal: "pick someone" })
+        expect.objectContaining({ id: filed.taskId, status: "waiting", goal: "pick someone" })
       ]);
       expect((await list(host, "alice", conv))[0]!.assignee).toBeUndefined();
       expect(host.runs).toEqual([]);
@@ -237,7 +237,7 @@ describe("a task filed with no assignee", () => {
       await host.settled();
       // Assigning a held task names its owner and starts nothing.
       expect(host.runs).toEqual([]);
-      expect((await host.act("alice", conv, "updateTask_tasks", { id: filed.taskId, status: "pending" })).output).toEqual({
+      expect((await host.act("alice", conv, "updateTask_tasks", { id: filed.taskId, status: "queued" })).output).toEqual({
         ok: true
       });
       await host.settled();
@@ -321,7 +321,7 @@ describe("reassign and cancel: the task tools' own contract on this board", () =
       const filed = await file(host, "alice", conv, { goal: "doomed [fail]", assignee: "eng.tasker" });
       await host.settled();
       const filing = await host.filingOf("alice", conv);
-      expect((await host.row("alice", filing, filed.taskId!))?.status).toBe("errored");
+      expect((await host.row("alice", filing, filed.taskId!))?.status).toBe("failed");
       const write = async (action: string, input: Record<string, unknown>) => {
         const result = await host.act("alice", conv, `${action}_tasks`, { id: filed.taskId, ...input });
         expect(result.error, messageOf(result.error)).toBeUndefined();
@@ -329,11 +329,11 @@ describe("reassign and cancel: the task tools' own contract on this board", () =
       };
       expect(await write("updateTask", { assignee: "eng.tasker" })).toMatch(/"error":"task_finished/);
       expect(await write("updateTask", { status: "cancelled" })).toMatch(/"error":"task_finished/);
-      expect(await write("updateTask", { status: "held" })).toMatch(/"error":"task_finished/);
+      expect(await write("updateTask", { status: "waiting" })).toMatch(/"error":"task_finished/);
 
       const again = await file(host, "alice", conv, { goal: "doomed, again", assignee: "eng.tasker" });
       await host.settled();
-      expect((await host.row("alice", filing, again.taskId!))?.status).toBe("completed");
+      expect((await host.row("alice", filing, again.taskId!))?.status).toBe("done");
       // A completed task refuses an edit the same way.
       const edited = await host.act("alice", conv, "updateTask_tasks", { id: again.taskId, priority: 2 });
       expect(JSON.stringify(edited.output)).toMatch(/"error":"task_finished/);

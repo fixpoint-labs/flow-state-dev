@@ -36,7 +36,7 @@ import { workforceFolders } from "../../../lib/workers.mts";
 export const USER = "alice";
 /** The user scope the run records are kept under. */
 export const USER_KEY = `${USER}:~org:${DEFAULT_ORG_ID}`;
-const ENDED = ["completed", "errored", "failed", "cancelled"];
+const ENDED = ["done", "failed", "cancelled"];
 export const HARNESS_IDS = ["alpha", "beta", "planner", "gamma"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
@@ -272,7 +272,9 @@ export async function boot(options: BootOptions) {
   const release = async (id: string, change: (row: Record<string, any>) => Record<string, unknown> = (r) => r) => {
     await rewrite(id, (stored) => {
       const { output: _o, completedAt: _c, leaseUntil: _l, error: _e, ...rest } = stored;
-      return { ...change(rest), status: "pending" };
+      // Queued, its filer's release hold closed: an open hold keeps any task from being claimed.
+      const holds = ((rest.holds ?? []) as Array<{ source?: { kind?: string }; ask?: { kind?: string } }>).filter((h) => !(h.source?.kind === "board" && h.ask?.kind === "release"));
+      return { ...change({ ...rest, holds }), status: "queued" };
     });
     await kick();
     return ended(id);

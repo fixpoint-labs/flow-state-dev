@@ -162,7 +162,7 @@ export function parallelTasks<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     uses: [board.mixin],
     execute: async (_input, ctx) => {
       const completed = await ctx.fns[board.mixin.name].listTasks({
-        status: "completed",
+        status: "done",
       });
       return completed
         .map((t) => t.output)

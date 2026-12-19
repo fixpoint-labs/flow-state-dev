@@ -105,7 +105,7 @@ describe("a worker on an app's own flow files for its delegates (S1, the goal's 
       expect(filed).toMatchObject({ ok: true });
       await h.settled();
       expect((await h.rows("alice")).map((row) => [row.goal, row.assignee, row.status])).toEqual([
-        ["Write the release notes", "otto", "completed"]
+        ["Write the release notes", "otto", "done"]
       ]);
       const heard = (await h.requestsOf(talk)).filter((request) => request.actionName === "onTaskSettled");
       expect(heard.map((request) => request.status)).toEqual(["completed"]);
@@ -137,7 +137,7 @@ describe("a worker on an app's own flow files for its delegates (S1, the goal's 
       await h.settled();
       const [first] = h.seen;
       for (const tool of TASK_TOOLS) expect(first!.names.filter((name) => name === tool), tool).toHaveLength(1);
-      expect((await h.rows("alice")).map((row) => [row.goal, row.status])).toEqual([["Ship the build", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.goal, row.status])).toEqual([["Ship the build", "done"]]);
     } finally {
       await h.dispose();
     }

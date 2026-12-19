@@ -207,7 +207,7 @@ describe("the EM files from the workstream it leads", () => {
     const settled = await eventually(async () => {
       // The routed task to the EM is a row on the project coordinator's board, its brief sealed on it; the coder's tasks are the rest.
       const rows = (Object.values(await lab!.stored("sessions", "tasks/")) as Array<Record<string, any>>).filter((r) => r.sealed?.messageRequestId === undefined);
-      return rows.length === ISSUES.length && rows.every((r) => r.status === "completed") ? rows : undefined;
+      return rows.length === ISSUES.length && rows.every((r) => r.status === "done") ? rows : undefined;
     }, "both tasks completed", 60_000);
     expect(settled.map((r) => ({ mode: r.input.mode, issue: r.input.issue })).sort((a, b) => a.issue.localeCompare(b.issue))).toEqual(
       ISSUES.map((issue) => ({ mode: "implement", issue })),
@@ -244,7 +244,7 @@ describe("the EM files from the workstream it leads", () => {
     // for her next ask.
     const routed = await eventually(async () => {
       const rows = (Object.values(await lab!.stored("sessions", "tasks/")) as Array<Record<string, any>>).filter((r) => r.sealed?.messageRequestId !== undefined);
-      return rows.length === 1 && rows[0]!.status === "completed" ? rows[0]! : undefined;
+      return rows.length === 1 && rows[0]!.status === "done" ? rows[0]! : undefined;
     }, "the routed task completed", 30_000);
     expect(routed.targetSessionId).toBe(workstream);
     const emLines = async () =>

@@ -189,7 +189,7 @@ function buildHost(filename: string) {
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         const above = await filingConversationBoard(ctx);
-        const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "in_progress");
+        const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "running");
         const attempt = row?.attempts ?? 0;
         const message = input.message;
         const refused: string[] = [];
@@ -306,7 +306,7 @@ if (PHASE === "kill") {
   }
   // Under a control nothing owes a cascade, so nothing kills this process:
   // it leaves once X has ended.
-  await h.until(async () => (await h.byId(x))?.status === "errored", 20_000);
+  await h.until(async () => (await h.byId(x))?.status === "failed", 20_000);
   await sleep(1500);
   process.exit(0);
 }
@@ -341,13 +341,13 @@ await runGoal(async (failures, tell) => {
       for (let i = 0; i < 5; i += 1) await h.act(conversation, "listTasks_tasks", {});
       await h.idle();
       const heldRow = await h.byId(heldId);
-      if (heldRow?.status !== "held" || proofsOf(heldId).length !== 0) {
+      if (heldRow?.status !== "waiting" || proofsOf(heldId).length !== 0) {
         failures.push(`a:held starts only on release — before the release it is ${heldRow?.status} with ${proofsOf(heldId).length} run(s)`);
       }
-      const released = await h.act(conversation, "updateTask_tasks", { id: heldId, status: "pending" });
+      const released = await h.act(conversation, "updateTask_tasks", { id: heldId, status: "queued" });
       await h.idle();
       const ran = proofsOf(heldId);
-      if (released?.ok !== true || (await h.byId(heldId))?.status !== "completed" || ran.length !== 1) {
+      if (released?.ok !== true || (await h.byId(heldId))?.status !== "done" || ran.length !== 1) {
         failures.push(`a:held starts only on release — the release answered ${JSON.stringify(released)}, then ${(await h.byId(heldId))?.status} with ${ran.length} run(s)`);
       }
       const depRow = await h.byId(dep.taskId);
@@ -401,7 +401,7 @@ await runGoal(async (failures, tell) => {
       const followUp = await h.act(conversation, "createTask_tasks", { goal: word("the follow-up"), followUpOf: root.taskId });
       const early = followUp?.taskId === undefined ? undefined : await h.byId(followUp.taskId);
       const rootEarly = await h.byId(root.taskId);
-      if (followUp?.ok !== true || early?.status !== "pending" || early.attempts !== 0 || rootEarly?.status !== "in_progress") {
+      if (followUp?.ok !== true || early?.status !== "queued" || early.attempts !== 0 || rootEarly?.status !== "running") {
         failures.push(`b:the follow-up stays unstarted — while its task is ${rootEarly?.status}, the follow-up answered ${JSON.stringify(followUp)} and is ${early?.status}`);
       }
       await h.idle();
@@ -443,7 +443,7 @@ await runGoal(async (failures, tell) => {
       const told = await h.script(conversation, { op: "file", tasks: [{ goal: word("for the conversation"), held: true, resultTo: "conversation" }] });
       const waited = await h.script(conversation, { op: "wait", taskId: told.ids?.[0] });
       const toldRow = await h.byId(told.ids?.[0]);
-      if (waited?.ok !== false || waited.error !== "wait_on_conversation_result" || toldRow?.status !== "held" || toldRow.wait !== undefined || toldRow.maxAttempts !== 1) {
+      if (waited?.ok !== false || waited.error !== "wait_on_conversation_result" || toldRow?.status !== "waiting" || toldRow.wait !== undefined || toldRow.maxAttempts !== 1) {
         failures.push(`b:a wait on a conversation-result task is refused — answered ${JSON.stringify(waited)}, the row ${toldRow?.status}, attempts ${toldRow?.maxAttempts}`);
       }
       notes.push(`b: the follow-up ran in its root's session ${rootRun?.sessionId}; two ongoing tasks in ${[...sessions][0]}`);
@@ -456,7 +456,7 @@ await runGoal(async (failures, tell) => {
       const id = three.ids?.[0] as string;
       const runs = tell.over("c · the runs", proofsOf(id));
       const row = await h.byId(id);
-      if (row?.status !== "errored" || row.attempts !== 3 || runs.length !== 3 || new Set(runs.map((p) => p.sessionId)).size !== 1) {
+      if (row?.status !== "failed" || row.attempts !== 3 || runs.length !== 3 || new Set(runs.map((p) => p.sessionId)).size !== 1) {
         failures.push(`c:attempts 3 fails after the third failure, in one session — ${row?.status} after ${row?.attempts}, ${runs.length} run(s) in ${new Set(runs.map((p) => p.sessionId)).size} session(s)`);
       }
     });
@@ -523,23 +523,29 @@ await runGoal(async (failures, tell) => {
       await h.writeRow(board, { ...base, id: blocked, goal: word("stored blocked"), status: "blocked", error: "waiting on legal" });
       await h.writeRow(board, { ...base, id: recorded, goal: word("stored recorded"), status: "pending", undispatched: true });
       // On since FIX-2083: a post row reads as a routed task, its status as stored.
-      await h.writeRow(board, { ...base, id: `post-${RUN_STAMP}`, goal: word("stored post"), status: "completed", sealed: { kind: "post" } });
+      await h.writeRow(board, { ...base, id: `post-${RUN_STAMP}`, goal: word("stored post"), status: "done", sealed: { kind: "post" } });
       // A stored `parked` row (a split, or a row parked for a person's turn) is
       // not written here: FIX-2131 retired the status with stores reset, so no
       // store holds one to read.
       for (let i = 0; i < 3; i += 1) await h.act(conversation, "listTasks_tasks", {});
       await h.idle();
-      const listed = new Map(((await h.act(conversation, "listTasks_tasks", {})).tasks as Array<{ id: string; status: string }>).map((t) => [t.id, t.status]));
-      for (const id of [blocked, recorded]) {
-        if (listed.get(id) !== "held" || proofsOf(id).length !== 0) failures.push(`e:a retired not-started row reads as held — ${id} reads ${listed.get(id)}, ran ${proofsOf(id).length} time(s)`);
+      // A row stored under a retired word is refused by that word (BP-034): never claimed, never run,
+      // left as stored, and every write on it declines `unknown-status`.
+      for (const [id, stored] of [[blocked, "blocked"], [recorded, "pending"]] as const) {
+        const row = await h.byId(id);
+        if (String(row?.status) !== stored || proofsOf(id).length !== 0) failures.push(`e:a retired row is left as stored — ${id} reads ${row?.status}, ran ${proofsOf(id).length} time(s)`);
       }
       // A stored post keeps its status.
-      if (listed.get(`post-${RUN_STAMP}`) !== "completed") failures.push(`e:a stored post keeps its status — post-${RUN_STAMP} reads ${listed.get(`post-${RUN_STAMP}`)}`);
-      for (const id of [blocked, recorded]) await h.act(conversation, "updateTask_tasks", { id, status: "pending" });
+      const listed = new Map(((await h.act(conversation, "listTasks_tasks", {})).tasks as Array<{ id: string; status: string }>).map((t) => [t.id, t.status]));
+      if (listed.get(`post-${RUN_STAMP}`) !== "done") failures.push(`e:a stored post keeps its status — post-${RUN_STAMP} reads ${listed.get(`post-${RUN_STAMP}`)}`);
+      for (const id of [blocked, recorded]) {
+        const released = (await h.act(conversation, "updateTask_tasks", { id, status: "queued" })) as { ok?: boolean; error?: string };
+        if (released?.ok !== false || !String(released.error).includes("(unknown-status)")) failures.push(`e:a release names the retired word — ${id} answered ${JSON.stringify(released)}`);
+      }
       await h.idle();
       for (const id of [blocked, recorded]) {
         const row = await h.byId(id);
-        if (row?.status !== "completed" || proofsOf(id).length !== 1) failures.push(`e:it starts on release — ${id} is ${row?.status} after ${proofsOf(id).length} run(s)`);
+        if (proofsOf(id).length !== 0) failures.push(`e:a refused row never runs — ${id} is ${row?.status} after ${proofsOf(id).length} run(s)`);
       }
     });
   } finally {
@@ -564,7 +570,7 @@ await runGoal(async (failures, tell) => {
       const kid = async () => (await h.rows()).find((r) => r.goal.startsWith("kill-child#"));
       const before = { x: await h.byId(plan.x), y: await h.byId(plan.y), kid: await kid() };
       // Where the kill left it: X ended, and neither its dependent nor its piece paid.
-      if (before.x?.status !== "errored" || before.y?.status !== "pending" || before.kid === undefined || before.kid.status === "cancelled") {
+      if (before.x?.status !== "failed" || before.y?.status !== "queued" || before.kid === undefined || before.kid.status === "cancelled") {
         notes.push(`kill: before the touch X ${before.x?.status}, Y ${before.y?.status}, its piece ${before.kid?.status}`);
       }
       await sleep(2500); // past the debt's due time

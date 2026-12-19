@@ -185,10 +185,11 @@ export function takenNoticePatch(
  * by a taker that still runs or is parked); once cleared and its taker ended, it answers with the row.
  */
 export function noticeTakenByAnother(row: Task, requestId: string): { readonly by: string; readonly owed: boolean } | undefined {
-  if (row.status !== "completed" && row.status !== "errored" && row.status !== "cancelled") return undefined;
-  const by = takerOf(row, row.attempts, row.status);
+  const ending = noticeEndingOf(row);
+  if (ending === undefined) return undefined;
+  const by = takerOf(row, row.attempts, ending);
   if (by === undefined || by === requestId) return undefined;
-  const key = markerKey(row.attempts, row.status);
+  const key = markerKey(row.attempts, ending);
   return { by, owed: isMarker(key, (row.metadata ?? {})[key]) };
 }
 
@@ -214,9 +215,24 @@ export function droppedHeldNotices(row: Task): Record<string, null> {
  * answer delivered it). Leaves held markers ({@link droppedHeldNotices}) and taken ones.
  */
 export function deliveredByWait(row: Task): Record<string, null> {
-  if (row.status !== "completed" && row.status !== "errored" && row.status !== "cancelled") return {};
-  const key = markerKey(row.attempts, row.status);
-  return isSendable(key, (row.metadata ?? {})[key]) && takerOf(row, row.attempts, row.status) === undefined ? { [key]: null } : {};
+  const ending = noticeEndingOf(row);
+  if (ending === undefined) return {};
+  const key = markerKey(row.attempts, ending);
+  return isSendable(key, (row.metadata ?? {})[key]) && takerOf(row, row.attempts, ending) === undefined ? { [key]: null } : {};
+}
+
+/** The notice ending an ended row's status names: the words an ending's notice is kept under. */
+function noticeEndingOf(task: Pick<Task, "status">): NoticeEnding | undefined {
+  switch (task.status) {
+    case "done":
+      return "completed";
+    case "failed":
+      return "errored";
+    case "cancelled":
+      return "cancelled";
+    default:
+      return undefined;
+  }
 }
 
 /** The patch releasing every held marker, due `dueAt`: its request ended without reading the row. */

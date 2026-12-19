@@ -9,6 +9,7 @@ import { testBlock } from "@flow-state-dev/testing";
 import { z } from "zod";
 import type { Task, TaskCollectionRef, TaskInit, TaskWorker } from "../../src/tasks";
 import { createStateBackedTaskCollection } from "../../src/tasks/collection/state-backed";
+import { newBoardHold } from "../../src/tasks/collection/holds";
 import { askMidway, taskBoard, taskWorkerInputSchema } from "../../src/task-board";
 import { createBoardMetaCompleted } from "../../src/task-board/blocks/board-meta";
 import { createFakeSequencerState } from "../helpers";
@@ -85,14 +86,14 @@ describe("a drain stopped on a row waiting on a user", () => {
       workerFor(collection)
     );
     expect(meta.terminationReason).toBe("waiting-on-a-user");
-    expect(meta.counts).toMatchObject({ completed: 1, pending: 1 });
+    expect(meta.counts).toMatchObject({ done: 1, waiting: 1 });
   });
 
   it("reports waiting-on-a-user when the row asked midway, though its lease is dropped", async () => {
     const collection = freshCollection();
     const meta = await drainReason(collection, [{ id: "midway", goal: "ask" }], workerFor(collection));
     expect(meta.terminationReason).toBe("waiting-on-a-user");
-    expect(meta.counts).toMatchObject({ in_progress: 1 });
+    expect(meta.counts).toMatchObject({ waiting: 1 });
   });
 
   it("counts a row that depends on the held one as waiting with it, since the answer releases both", async () => {
@@ -118,7 +119,7 @@ describe("a drain stopped on a row waiting on a user", () => {
       ],
       workerFor(collection)
     );
-    expect(meta.counts).toMatchObject({ errored: 1 });
+    expect(meta.counts).toMatchObject({ failed: 1 });
     expect(meta.terminationReason).toBe("blocked-by-failures");
   });
 });
@@ -167,7 +168,7 @@ describe("the completion reason over stored rows", () => {
     const collection = await storedCollection([
       {
         id: "reviewing",
-        status: "in_progress",
+        status: "waiting",
         leaseUntil: NOW - 1,
         holds: [
           {
@@ -183,7 +184,7 @@ describe("the completion reason over stored rows", () => {
     expect(await reasonOf(collection)).toBe("waiting-on-a-user");
   });
 
-  it("reports waiting-on-an-event for a running row waiting only on an external wait (FIX-2578), never on a user", async () => {
+  it("reports waiting-on-an-event for a row waiting only on an external wait (FIX-2578), never on a user", async () => {
     // A coding task waiting on its pull request: its lease is dropped and nobody is asked anything.
     const external = {
       id: "wait-1",
@@ -192,19 +193,29 @@ describe("the completion reason over stored rows", () => {
       source: { kind: "task", closedBy: [{ by: "event", event: "pull-request", key: "github.com/acme/app/7" }] },
       ask: { kind: "external", prompt: "Waiting on pull request #7." },
     };
-    const collection = await storedCollection([{ id: "awaiting-merge", status: "in_progress", leaseUntil: NOW - 1, holds: [external] }]);
+    const collection = await storedCollection([{ id: "awaiting-merge", status: "waiting", holds: [external] }]);
     expect(await reasonOf(collection)).toBe("waiting-on-an-event");
     // A user's hold anywhere on the board still says the board waits on a user.
     const both = await storedCollection([
-      { id: "awaiting-merge", status: "in_progress", leaseUntil: NOW - 1, holds: [external] },
-      { id: "held", status: "pending", attempts: 0, holds: [STORED_QUESTION] },
+      { id: "awaiting-merge", status: "waiting", holds: [external] },
+      { id: "held", status: "waiting", attempts: 0, holds: [STORED_QUESTION] },
     ]);
     expect(await reasonOf(both)).toBe("waiting-on-a-user");
   });
 
+  it("reports dispatched for a dispatched row waiting on its children: a board's own hold is no event", async () => {
+    // Its run waits between turns in its own session on work it filed; the children hold is the
+    // board's bookkeeping, not something outside the board to wait for.
+    const collection = await storedCollection([
+      { id: "parent", status: "waiting", attempts: 1, assignee: "background", holds: [newBoardHold("children", 1)] },
+    ]);
+    const runsElsewhere = (task: Task): boolean => task.assignee === "background";
+    expect(await reasonOf(collection, runsElsewhere)).toBe("dispatched");
+  });
+
   it("reports blocked-by-failures for a running row with a lapsed lease and nothing open on it", async () => {
     // Abandoned: no hold, so nothing owes it a turn. The seed must not admit it.
-    const collection = await storedCollection([{ id: "abandoned", status: "in_progress", leaseUntil: NOW - 1 }]);
+    const collection = await storedCollection([{ id: "abandoned", status: "running", leaseUntil: NOW - 1 }]);
     expect(await reasonOf(collection)).toBe("blocked-by-failures");
   });
 
@@ -214,7 +225,7 @@ describe("the completion reason over stored rows", () => {
     const collection = await storedCollection([
       {
         id: "held-on-missing",
-        status: "pending",
+        status: "waiting",
         attempts: 0,
         deps: ["missing"],
         holds: [STORED_QUESTION],
@@ -223,13 +234,13 @@ describe("the completion reason over stored rows", () => {
     expect(await reasonOf(collection)).toBe("blocked-by-failures");
   });
 
-  it("reports blocked-by-failures for a held-status row, even with an open question on it", async () => {
+  it("reports blocked-by-failures for a row its filer holds, even with an open question on it", async () => {
     const collection = await storedCollection([
       {
         id: "held-status",
-        status: "held",
+        status: "waiting",
         attempts: 0,
-        holds: [STORED_QUESTION],
+        holds: [STORED_QUESTION, newBoardHold("release", 1)],
       },
     ]);
     expect(await reasonOf(collection)).toBe("blocked-by-failures");
@@ -238,7 +249,7 @@ describe("the completion reason over stored rows", () => {
   /** A row filed on one open question, as stored. */
   const questionRow = (id: string): Record<string, unknown> => ({
     id,
-    status: "pending",
+    status: "waiting",
     attempts: 0,
     holds: [STORED_QUESTION],
   });
@@ -249,7 +260,7 @@ describe("the completion reason over stored rows", () => {
     // turn a board that waits on a user into a failure.
     const collection = await storedCollection([
       questionRow("asked"),
-      { id: "background-work", status: "in_progress", assignee: "background", leaseUntil: NOW + 60_000 },
+      { id: "background-work", status: "running", assignee: "background", leaseUntil: NOW + 60_000 },
     ]);
     const runsElsewhere = (task: Task): boolean => task.assignee === "background";
     expect(await reasonOf(collection, runsElsewhere)).toBe("waiting-on-a-user");

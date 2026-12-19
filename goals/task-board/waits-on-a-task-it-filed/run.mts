@@ -472,10 +472,10 @@ await runGoal(async (failures, tell) => {
       const read = (await h.toolOutputs(waiting, "getTask")).join(" ");
       const ended = await h.byId(row.id);
       const heard = (await h.requestsOf(conversation)).filter((r) => r.actionName === "onTaskSettled");
-      if ((await h.status(waiting)) !== "completed" || !read.includes('"status":"completed"') || !read.includes(PRODUCED.get("a-work") ?? "<none>")) {
+      if ((await h.status(waiting)) !== "completed" || !read.includes('"status":"done"') || !read.includes(PRODUCED.get("a-work") ?? "<none>")) {
         failures.push(`a:the wait gets the task completed with its output — request ${await h.status(waiting)}, read ${read.slice(0, 300)}`);
       }
-      if (ended?.status !== "completed") failures.push(`a:the task completed — it is ${ended?.status}`);
+      if (ended?.status !== "done") failures.push(`a:the task completed — it is ${ended?.status}`);
       tell.over("a · onTaskSettled for a waited task", heard, { emptyIs: "the claim: the waiting request had the ending" });
       if (heard.length !== 0) failures.push(`a:the ending reached its waiter, not onTaskSettled — ${heard.length} onTaskSettled request(s)`);
       notes.push(`a: the later request read ${PRODUCED.get("a-work")}; another session: ${/"error":"([a-z_]+)/.exec(otherSaid)?.[1]}; the filing session's second request: wait_taken`);
@@ -503,9 +503,9 @@ await runGoal(async (failures, tell) => {
           { answer: "a-quick-filer" }
         ])
       });
-      const endedFirst = await h.until(async () => (await h.byGoal(pieceGoal))[0]?.status === "completed", 20_000);
+      const endedFirst = await h.until(async () => (await h.byGoal(pieceGoal))[0]?.status === "done", 20_000);
       gate("a-quick").open();
-      await h.until(async () => (await h.byGoal(topGoal))[0]?.status === "completed", 20_000);
+      await h.until(async () => (await h.byGoal(topGoal))[0]?.status === "done", 20_000);
       await h.idle();
       // Past the notice's due time, so a resend by the filer's pass has had its chance too.
       await sleep(2_500);
@@ -520,13 +520,13 @@ await runGoal(async (failures, tell) => {
         notices.filter((r) => r.result?.output?.owed === true && r.result.output.notice?.taskId === piece?.id),
         { emptyIs: "the claim: the wait's answer was the delivery" }
       );
-      if (!endedFirst || !quickRead.includes('"status":"completed"') || !quickRead.includes(PRODUCED.get("a-quick-piece") ?? "<none>")) {
+      if (!endedFirst || !quickRead.includes('"status":"done"') || !quickRead.includes(PRODUCED.get("a-quick-piece") ?? "<none>")) {
         failures.push(`a:a task that ended before the wait is returned by it — ended first: ${endedFirst}; read ${quickRead.slice(0, 300)}`);
       }
       if (delivered.length !== 0) {
         failures.push(`a:an ending read by the filer's wait starts no notice turn — ${delivered.length} onTaskSettled delivered it too`);
       }
-      if (top?.status !== "completed" || !JSON.stringify(top.output ?? "").includes(PRODUCED.get("a-quick-waiter") ?? "<none>")) {
+      if (top?.status !== "done" || !JSON.stringify(top.output ?? "").includes(PRODUCED.get("a-quick-waiter") ?? "<none>")) {
         failures.push(`a:the waiting turn's answer is the task's result — task ${top?.status}, output ${JSON.stringify(top?.output ?? "").slice(0, 200)}`);
       }
       notes.push(`a: a piece that ended before its wait was read by it; ${notices.length} onTaskSettled request(s) in the task's session, ${delivered.length} delivering it`);
@@ -604,7 +604,7 @@ await runGoal(async (failures, tell) => {
       await h.send("desk", plans, "respond", {
         message: scripted("b-plan-file", [{ tool: "createTask", args: { goal: steps, assignee: "doer.a" } }, { answer: "b-plan-file" }])
       });
-      await h.until(async () => (await h.byGoal(word("b-steps")))[0]?.status === "completed", 60_000);
+      await h.until(async () => (await h.byGoal(word("b-steps")))[0]?.status === "done", 60_000);
       await h.idle();
       const filedSteps = (await h.steps()).filter((row) => row.goal.startsWith("b-step ") && row.goal.includes(RUN_STAMP));
       const stepsTask = (await h.byGoal(word("b-steps")))[0];
@@ -631,10 +631,10 @@ await runGoal(async (failures, tell) => {
       await h.until(async () => (await h.status(first)) === "completed", 20_000);
       const reads = await h.toolOutputs(first, "getTask");
       const [work] = await h.byGoal(word("c-work"));
-      if (!/"status":"in_progress"/.test(reads[0] ?? "") || !/"attempts":1/.test(reads[0] ?? "")) {
+      if (!/"status":"running"/.test(reads[0] ?? "") || !/"attempts":1/.test(reads[0] ?? "")) {
         failures.push(`c:at the deadline the task is in_progress on attempt 1 — the first read was ${(reads[0] ?? "").slice(0, 300)}`);
       }
-      if (!/"status":"completed"/.test(reads[1] ?? "") || work?.status !== "completed" || work.attempts !== 1) {
+      if (!/"status":"done"/.test(reads[1] ?? "") || work?.status !== "done" || work.attempts !== 1) {
         failures.push(`c:a second wait gets it completed — the second read was ${(reads[1] ?? "").slice(0, 300)}; the row ${work?.status} on attempt ${work?.attempts}`);
       }
 
@@ -662,7 +662,7 @@ await runGoal(async (failures, tell) => {
           )
         ).filter((input) => taskId !== undefined && input.includes(taskId)).length;
       tell.over("c · the conversation's requests", heldHeard);
-      if (!/"status":"completed"/.test(heldReads[1] ?? "") || (await heardFor(heldWork?.id)) !== 0) {
+      if (!/"status":"done"/.test(heldReads[1] ?? "") || (await heardFor(heldWork?.id)) !== 0) {
         failures.push(`c:an ending after the deadline reaches the running request once, on its next read — read ${(heldReads[1] ?? "").slice(0, 200)}; onTaskSettled heard it ${await heardFor(heldWork?.id)} time(s)`);
       }
 
@@ -696,7 +696,7 @@ await runGoal(async (failures, tell) => {
       const [togetherWork] = await h.byGoal(word("c-together-work"));
       const resumes = (((await h.record(together))?.items ?? []) as Array<{ type: string }>).filter((item) => item.type === "suspension_resume").length;
       const togetherRead = (await h.toolOutputs(together, "getTask")).join(" ");
-      const delivered = (togetherRead.includes('"status":"completed"') ? 1 : 0) + (await heardFor(togetherWork?.id));
+      const delivered = (togetherRead.includes('"status":"done"') ? 1 : 0) + (await heardFor(togetherWork?.id));
       if (resumes !== 1 || delivered !== 1) {
         failures.push(`c:an ending and a deadline due together resume once and deliver once — ${resumes} resume(s), delivered ${delivered} time(s)`);
       }
@@ -779,7 +779,7 @@ await runGoal(async (failures, tell) => {
       const asked = await h.send("desk", conversation, "askProbe", { message: scripted("e-probe", [{ answer: "e-probe" }]) });
       await h.until(async () => (await h.status(asked)) === "completed", 15_000);
       const output = (await h.runtime.stores.request.get(asked))?.result?.output as { status?: string; output?: unknown } | undefined;
-      if (output?.status !== "completed" || !String(output.output ?? "").includes(PRODUCED.get("e-probe") ?? "<none>")) {
+      if (output?.status !== "done" || !String(output.output ?? "").includes(PRODUCED.get("e-probe") ?? "<none>")) {
         failures.push(`e:dispatcher({ wait: true }) outputs the child's output — it output ${JSON.stringify(output)?.slice(0, 300)}`);
       }
       notes.push(`e: the dispatcher output ${output?.status} with ${PRODUCED.get("e-probe")}`);
@@ -804,23 +804,23 @@ await runGoal(async (failures, tell) => {
         message: scripted("d-file", [{ tool: "createTask", args: { goal: plan, assignee: "doer.a" } }, { answer: "d-file" }])
       });
       const step = (n: number) => s.steps().then((rows) => rows.find((row) => row.goal.startsWith(word(`d-step-${n}`))));
-      await s.until(async () => (await step(2))?.status === "in_progress", 15_000);
+      await s.until(async () => (await step(2))?.status === "running", 15_000);
       // Two deadlines pass while the step runs in its own session.
       await sleep(2_800);
       const [task] = await s.byGoal(word("d-plan"));
       const drain = task?.run?.requestId;
       const parks = drain === undefined ? 0 : (((await s.record(drain))?.items ?? []) as Array<{ type: string }>).filter((item) => item.type === "suspension").length;
       const third = await step(3);
-      if (parks < 3 || third?.status !== "pending") {
+      if (parks < 3 || third?.status !== "queued") {
         failures.push(`d:the drain waits on the running step through two deadlines — it parked ${parks} time(s); the next step is ${third?.status}`);
       }
       gate("d").open();
-      await s.until(async () => (await s.byGoal(word("d-plan")))[0]?.status === "completed", 20_000);
+      await s.until(async () => (await s.byGoal(word("d-plan")))[0]?.status === "done", 20_000);
       await s.idle();
       const second = await step(2);
       const ran = String((await step(3))?.output ?? "");
       const own = PRODUCED.get("d-2") ?? "<none>";
-      if (second?.status !== "completed" || !String(second.output ?? "").includes(own) || !ran.includes(own)) {
+      if (second?.status !== "done" || !String(second.output ?? "").includes(own) || !ran.includes(own)) {
         failures.push(`d:the next step sees a value only the step in its own session produced — step 2 ${second?.status}, its token ${own}; step 3 read ${ran.slice(0, 300)}`);
       }
       const ownSession = (await s.runtime.stores.request.list({})).find(
@@ -845,15 +845,15 @@ await runGoal(async (failures, tell) => {
         message: scripted("d-last-file", [{ tool: "createTask", args: { goal: lastPlan, assignee: "doer.a" } }, { answer: "d-last-file" }])
       });
       const lastStep = () => s.steps().then((rows) => rows.find((row) => row.goal.startsWith(word("d-last-2"))));
-      await s.until(async () => (await lastStep())?.status === "in_progress", 15_000);
+      await s.until(async () => (await lastStep())?.status === "running", 15_000);
       const answeredBefore = CALLS.filter((call) => call.last.startsWith(ANSWERING)).length;
       gate("d-last").open();
-      await s.until(async () => (await s.byGoal(word("d-last-plan")))[0]?.status === "completed", 20_000);
+      await s.until(async () => (await s.byGoal(word("d-last-plan")))[0]?.status === "done", 20_000);
       await s.idle();
       const lastOwn = PRODUCED.get("d-last-2") ?? "<none>";
       const landed = String((await s.byGoal(word("d-last-plan")))[0]?.output ?? "");
       const answered = CALLS.filter((call) => call.last.startsWith(ANSWERING)).length - answeredBefore;
-      if ((await lastStep())?.status !== "completed" || !landed.includes(`read=${ANSWERING}`) || !landed.includes(lastOwn) || answered !== 1) {
+      if ((await lastStep())?.status !== "done" || !landed.includes(`read=${ANSWERING}`) || !landed.includes(lastOwn) || answered !== 1) {
         failures.push(
           `d:with the step in its own session last, the worker answers once after it, told its result — step ${(await lastStep())?.status}; ${answered} answering turn(s); its task landed ${landed.slice(0, 300)}`
         );

@@ -779,7 +779,7 @@ async function cancelIfOpen(collection: TaskCollectionRef, taskId: string, reaso
 /** How an ended row resumes the request parked on it. */
 function outcomeOf(task: Pick<Task, "status" | "output" | "error">): Exclude<WaitOutcome, { stopped: true }> {
   switch (task.status) {
-    case "completed":
+    case "done":
       return { answered: true, answer: task.output };
     case "cancelled":
       return {

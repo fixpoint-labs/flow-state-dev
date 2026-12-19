@@ -83,7 +83,7 @@ const ISSUE = {
   refused: "platform-remote",
 } as const;
 const SETTLE_BUDGET_MS = 60_000;
-const SETTLED = new Set(["completed", "errored", "failed", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 
 /** What one run was handed: where it worked, and every file there (path → contents) when it started. */
 interface SeenRun {
@@ -176,7 +176,7 @@ async function runRow(lab: Lab, projectId: string, issue: string): Promise<Task 
     const rows = Object.values(await lab.stored("sessions", "tasks/")) as Task[];
     row = rows.find((r) => (r.input as { issue?: string } | undefined)?.issue === issue);
     if (row !== undefined && SETTLED.has(row.status)) return row;
-    if (row === undefined || row.status === "pending") await emAct(lab, session, DRAIN_ENTRY, {});
+    if (row === undefined || row.status === "queued") await emAct(lab, session, DRAIN_ENTRY, {});
     await sleep(200);
   }
   return row;
@@ -233,7 +233,7 @@ await runGoal(async (failures) => {
     // ---- (a) storefront: its repository, its notes ------------------------
     const a = await runRow(lab, "storefront", ISSUE.storefront);
     const aRun = seen.get(ISSUE.storefront);
-    if (a?.status !== "completed" || aRun === undefined) {
+    if (a?.status !== "done" || aRun === undefined) {
       note("a:ran", `the storefront row ended ${a?.status ?? "unfiled"} and the harness ${aRun === undefined ? "never ran" : "ran"}`);
     } else {
       const branch = git(aRun.cwd, "rev-parse", "--abbrev-ref", "HEAD");
@@ -273,7 +273,7 @@ await runGoal(async (failures) => {
     const b1 = await runRow(lab, "sandbox", ISSUE.sandboxFirst);
     const b1Run = seen.get(ISSUE.sandboxFirst);
     const before = failures.length;
-    if (b1?.status !== "completed" || b1Run === undefined) {
+    if (b1?.status !== "done" || b1Run === undefined) {
       note("b:first-ran", `the first sandbox row ended ${b1?.status ?? "unfiled"}`);
     } else if (Object.keys(b1Run.started).length !== 0) {
       note("b:first-run-empty", `the first run started with ${Object.keys(b1Run.started).join(", ")}`);
@@ -315,7 +315,7 @@ await runGoal(async (failures) => {
     // Named by host and path: a host shows a remote without its login, so `git@` may be left out.
     const remote = new URL(fixture.disallowedRemote);
     const named = reason.includes(remote.hostname) && reason.includes(remote.pathname);
-    if (c?.status !== "errored" || !named || !reason.includes("remote-not-allowed")) {
+    if (c?.status !== "failed" || !named || !reason.includes("remote-not-allowed")) {
       note("c:refused-by-name", `the row ended ${c?.status ?? "unfiled"} without a refusal naming ${fixture.disallowedRemote}`);
     }
     const clonesAfter = existsSync(join(root, ".clones")) ? readdirSync(join(root, ".clones")).filter((e) => e.endsWith(".git")) : [];

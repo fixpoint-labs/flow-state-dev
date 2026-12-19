@@ -14,6 +14,7 @@ import { mockGenerator } from "@flow-state-dev/testing";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 import type { WorkerManifest } from "../src/manifest";
 import { anotherTurnWaitsOnItsPlan, clearPlanWaiting, markPlanWaiting } from "../src/conversation-board/plan";
+import { parkedOn } from "@flow-state-dev/orchestration/internal";
 
 const workers = (): WorkerManifest[] => [
   ...boardWorkers({ otto: { delegates: ["eng.tasker"] } }),
@@ -59,7 +60,7 @@ describe("a steer while the task waits on the work it filed", () => {
       expect(filed.error, messageOf(filed.error)).toBeUndefined();
       const taskId = (filed.output as { taskId: string }).taskId;
       const row = async () => (await h.row("alice", filing, taskId)) as Task | undefined;
-      await until(async () => (await row())?.keptOpenBy === "filed", "the task to wait on its research");
+      await until(async () => parkedOn((await row())!) === "children", "the task to wait on its research");
 
       const steered = await h.act("alice", conv, "updateTask_tasks", { id: taskId, message: STEER });
       expect(steered.output).toEqual({ ok: true });
@@ -68,7 +69,7 @@ describe("a steer while the task waits on the work it filed", () => {
       await h.settled();
 
       const done = (await row())!;
-      expect(done).toMatchObject({ status: "completed", attempts: 1, output: "The post, with the fact and the word ember." });
+      expect(done).toMatchObject({ status: "done", attempts: 1, output: "The post, with the fact and the word ember." });
       // Taken once, by the steer's turn, whose message carried it.
       expect(done.steers).toEqual([expect.objectContaining({ message: STEER, takenBy: 1, takenIn: expect.stringMatching(/^turn:/) })]);
       expect(sentText(agentAnswer.calls[1]!.input)).toContain(STEER);
@@ -155,7 +156,7 @@ describe("a steer while the task waits on the work it filed", () => {
       expect(filed.error, messageOf(filed.error)).toBeUndefined();
       const taskId = (filed.output as { taskId: string }).taskId;
       const row = async () => (await h.row("alice", filing, taskId)) as Task | undefined;
-      await until(async () => (await row())?.keptOpenBy === "filed", "the task to wait on its research");
+      await until(async () => parkedOn((await row())!) === "children", "the task to wait on its research");
       expect((await h.act("alice", conv, "updateTask_tasks", { id: taskId, message: "Also use the word ember." })).output).toEqual({ ok: true });
       await until(async () => steerStep.done, "the steer's turn to file its step");
       await until(async () => sentAt.some((call) => call.asked.includes("[step] Check the draft")), "the step to start");
@@ -165,7 +166,7 @@ describe("a steer while the task waits on the work it filed", () => {
       // The research ends while the steer's turn waits on its step.
       release();
       // Done well before a lease (120 s) could free a stalled task.
-      await until(async () => (await row())?.status === "completed", "the task to complete", 20_000);
+      await until(async () => (await row())?.status === "done", "the task to complete", 20_000);
       await h.settled();
 
       const asked = agentAnswer.calls.map((c) => lastUser(c.input));
@@ -187,7 +188,7 @@ describe("a steer while the task waits on the work it filed", () => {
       expect(sentText(agentAnswer.calls[researchTurn]!.input)).toContain("Also use the word ember.");
       // Its own step was worked, and its answer is the task's result.
       expect(at(ANSWERING, researchTurn)).toBeGreaterThan(researchTurn);
-      expect((await row())).toMatchObject({ status: "completed", attempts: 1, output: "The post, after the check." });
+      expect((await row())).toMatchObject({ status: "done", attempts: 1, output: "The post, after the check." });
     } finally {
       await h.dispose();
     }

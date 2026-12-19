@@ -39,7 +39,7 @@ const ctx = {
 function heldRow(questionTurn: number, filer: string | null = "conv_a"): Task {
   return {
     id: "t1",
-    status: "held",
+    status: "waiting",
     attempts: 1,
     turn: 2,
     askedInTurn: questionTurn,
@@ -80,14 +80,14 @@ describe("askMidway tells the filer only the asking turn's questions", () => {
   });
 
   it("tells again when a replay of the same turn is declined after its question was recorded", async () => {
-    const { ledger, told } = fakeLedger({ outcome: "declined", reason: "lost-claim", status: "held" } as never, heldRow(2));
+    const { ledger, told } = fakeLedger({ outcome: "declined", reason: "lost-claim", status: "waiting" } as never, heldRow(2));
     expect((await questionAsWorker(ledger)).ok).toBe(false);
     expect(told).toHaveLength(1);
   });
 
   it("tells nothing when declined and the row's questions were asked by another turn", async () => {
     // The open question is turn 1's; this request holds turn 2's ticket.
-    const { ledger, told } = fakeLedger({ outcome: "declined", reason: "lost-claim", status: "held" } as never, heldRow(1));
+    const { ledger, told } = fakeLedger({ outcome: "declined", reason: "lost-claim", status: "waiting" } as never, heldRow(1));
     expect((await questionAsWorker(ledger)).ok).toBe(false);
     expect(told).toHaveLength(0);
   });

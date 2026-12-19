@@ -154,7 +154,7 @@ describe("a line that names a task", () => {
   const dotOf = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-task-dot]");
 
   it("opens its task from the result line, beside the fold, which still opens to the reply", () => {
-    board.tasks = [boardTask("task_1", "completed")];
+    board.tasks = [boardTask("task_1", "done")];
     const opened: string[] = [];
     const { container } = drawn([result("completed")], (id) => opened.push(id));
     fireEvent.click(screen.getByRole("button", { name: "Open task" }));
@@ -165,7 +165,7 @@ describe("a line that names a task", () => {
 
   it("shows the task as it is now on the dot, and keeps the ending the line reported in its words, adding what it is now", () => {
     // A failed task that was retried: the board runs it again.
-    board.tasks = [boardTask("task_1", "in_progress")];
+    board.tasks = [boardTask("task_1", "running")];
     const { container } = drawn([result("errored")], () => {});
     const dot = dotOf(container)!;
     expect(dot.getAttribute("aria-label")).toBe("running");
@@ -175,25 +175,25 @@ describe("a line that names a task", () => {
   });
 
   it("says nothing more than the line reported while the task still stands there", () => {
-    board.tasks = [boardTask("task_1", "completed")];
+    board.tasks = [boardTask("task_1", "done")];
     const { container } = drawn([result("completed")], () => {});
     expect(dotOf(container)!.getAttribute("aria-label")).toBe("done");
     expect(container.textContent).not.toMatch(/now/);
   });
 
   it("offers no Open task for a line whose task the board doesn't list, or in a task's own sheet", () => {
-    board.tasks = [boardTask("task_other", "completed")];
+    board.tasks = [boardTask("task_other", "done")];
     drawn([result("completed")], () => {});
     expect(screen.queryByRole("button", { name: "Open task" })).toBeNull();
     cleanup();
-    board.tasks = [boardTask("task_1", "completed")];
+    board.tasks = [boardTask("task_1", "done")];
     // A task's own sheet opens no task: its lines name tasks on another board.
     drawn([result("completed"), started]);
     expect(screen.queryByRole("button", { name: "Open task" })).toBeNull();
   });
 
   it("gives the line that started a task its words, its live dot and Open task", () => {
-    board.tasks = [boardTask("task_1", "in_progress")];
+    board.tasks = [boardTask("task_1", "running")];
     const opened: string[] = [];
     const { container } = drawn([started], (id) => opened.push(id));
     expect(container.textContent).toMatch(/Start a task: Fix the login copy/);

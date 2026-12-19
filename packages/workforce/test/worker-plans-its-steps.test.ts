@@ -206,9 +206,9 @@ describe("a worker's steps for itself run in its own request (D1)", () => {
 
       const steps = await h.steps("alice");
       expect(steps.map((row) => [row.id, row.status, row.assignee])).toEqual([
-        ["s-outline", "completed", "writer"],
-        ["s-draft", "completed", "writer"],
-        ["s-tighten", "completed", "writer"]
+        ["s-outline", "done", "writer"],
+        ["s-draft", "done", "writer"],
+        ["s-tighten", "done", "writer"]
       ]);
       // Each started only after the one it depends on ended.
       expect(steps[1]!.startedAt!).toBeGreaterThanOrEqual(steps[0]!.completedAt!);
@@ -256,12 +256,12 @@ describe("a worker's steps for itself run in its own request (D1)", () => {
       const talk = await h.open("alice", "editor");
       expect((await h.act("alice", talk, "respond", { message: "write me a post" }, "stepper")).error).toBeUndefined();
       await h.settled();
-      expect((await h.steps("alice")).find((row) => row.id === "s-draft")).toMatchObject({ status: "errored" });
+      expect((await h.steps("alice")).find((row) => row.id === "s-draft")).toMatchObject({ status: "failed" });
 
       const retried = await h.act("alice", talk, "retryTask_tasks", { id: "s-draft" }, "stepper");
       expect(retried.error, messageOf(retried.error)).toBeUndefined();
       expect(retried.output).toMatchObject({ ok: false, taskId: "s-draft", error: expect.stringMatching(/^step_cannot_be_retried: /) });
-      expect((await h.steps("alice")).find((row) => row.id === "s-draft")).toMatchObject({ status: "errored" });
+      expect((await h.steps("alice")).find((row) => row.id === "s-draft")).toMatchObject({ status: "failed" });
     } finally {
       await h.dispose();
     }
@@ -278,8 +278,8 @@ describe("a worker's steps for itself run in its own request (D1)", () => {
 
       const steps = await h.steps("alice");
       expect(steps.map((row) => [row.id, row.status])).toEqual([
-        ["s-outline", "completed"],
-        ["s-draft", "errored"],
+        ["s-outline", "done"],
+        ["s-draft", "failed"],
         ["s-tighten", "cancelled"]
       ]);
       // One attempt: a step that fails is the answering turn's to handle.
@@ -329,7 +329,7 @@ describe("a step and a delegate's task don't wait on each other: each ledger's d
       expect(h.controls.refusals).toEqual([{ worker: "editor", error: "deps_across_ledgers" }]);
       expect(await h.steps("alice")).toEqual([]);
       // The task for the delegate was filed and ran.
-      expect((await h.rows("alice")).map((row) => [row.id, row.status])).toEqual([["w-draft", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.id, row.status])).toEqual([["w-draft", "done"]]);
     } finally {
       await h.dispose();
     }
@@ -347,7 +347,7 @@ describe("a step and a delegate's task don't wait on each other: each ledger's d
       await h.settled();
       expect(h.controls.refusals).toEqual([{ worker: "editor", error: "deps_across_ledgers" }]);
       expect(await h.rows("alice")).toEqual([]);
-      expect((await h.steps("alice")).map((row) => [row.id, row.status])).toEqual([["e-outline", "completed"]]);
+      expect((await h.steps("alice")).map((row) => [row.id, row.status])).toEqual([["e-outline", "done"]]);
     } finally {
       await h.dispose();
     }
@@ -388,10 +388,10 @@ describe("a batch of steps and delegates' tasks is filed whole or not at all", (
       expect((await h.act("alice", lead, "respond", { message: "plan it" }, "stepper")).error).toBeUndefined();
       await h.settled();
       expect(h.controls.refusals).toEqual([]);
-      expect((await h.rows("alice")).map((row) => [row.id, row.status])).toEqual([["w-draft", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.id, row.status])).toEqual([["w-draft", "done"]]);
       expect((await h.steps("alice")).map((row) => [row.id, row.status]).sort()).toEqual([
-        ["e-outline", "completed"],
-        ["e-review", "completed"]
+        ["e-outline", "done"],
+        ["e-review", "done"]
       ]);
     } finally {
       await h.dispose();
@@ -468,7 +468,7 @@ describe("a step's own turn files no step: further work goes in its answer", () 
       const talk = await h.open("alice", "writer");
       expect((await h.act("alice", talk, "respond", { message: "outline it" }, "stepper")).error).toBeUndefined();
       expect(h.controls.refusals).toEqual([{ worker: "writer", error: "no_step_while_stepping" }]);
-      expect((await h.steps("alice")).map((row) => [row.id, row.status])).toEqual([["s-outline", "completed"]]);
+      expect((await h.steps("alice")).map((row) => [row.id, row.status])).toEqual([["s-outline", "done"]]);
       expect(h.controls.turns.map((t) => t.kind)).toEqual(["turn", "step", "answer"]);
     } finally {
       await h.dispose();
@@ -499,7 +499,7 @@ describe("a step is the worker's: the tools settle no step, and nothing else fil
       expect((await h.act("alice", talk, "respond", { message: "outline it" }, "stepper")).error).toBeUndefined();
       expect(h.controls.refusals.map((r) => r.error)).toEqual(["step_settles_itself", "step_settles_itself", "step_and_task_filed_apart", "step_cannot_wait"]);
       const [row] = await h.steps("alice");
-      expect(row).toMatchObject({ id: "s-outline", status: "completed", output: "Outline the post#done", assignee: "writer" });
+      expect(row).toMatchObject({ id: "s-outline", status: "done", output: "Outline the post#done", assignee: "writer" });
     } finally {
       await h.dispose();
     }
@@ -603,13 +603,13 @@ describe("a task session works its steps in its task's request (D1, D2)", () => 
       await h.settled();
 
       const [task] = await h.rows("alice");
-      expect(task).toMatchObject({ goal: "Write me a post", status: "completed", assignee: "writer" });
+      expect(task).toMatchObject({ goal: "Write me a post", status: "done", assignee: "writer" });
       const taskSession = task!.run!.sessionId;
       // The answer is the result: one answer, not `{ answer, pieces }`.
       expect(task!.output).toMatch(/^answered: The steps you filed for yourself have ended/);
       // The steps sit on the task session's own plan ledger, apart from the task.
       const steps = await h.steps("alice");
-      expect(steps.map((row) => row.status)).toEqual(["completed", "completed", "completed"]);
+      expect(steps.map((row) => row.status)).toEqual(["done", "done", "done"]);
       expect(new Set(steps.map((row) => row.partition)).size).toBe(1);
       expect(steps[0]!.partition).not.toBe(task!.partition);
       // Every turn of the writer ran in its one task session.
@@ -657,9 +657,9 @@ describe("a step filed session: \"new\" runs in a session of its own, and its dr
 
       const steps = await h.steps("alice");
       expect(steps.map((row) => [row.id, row.status])).toEqual([
-        ["s-outline", "completed"],
-        ["s-check", "completed"],
-        ["s-draft", "completed"]
+        ["s-outline", "done"],
+        ["s-check", "done"],
+        ["s-draft", "done"]
       ]);
       const check = steps.find((row) => row.id === "s-check")!;
       const own = /#own@(\S+)$/.exec(String(check.output))![1]!;
@@ -693,8 +693,8 @@ describe("a step filed session: \"new\" runs in a session of its own, and its dr
 
       const steps = await h.steps("alice");
       expect(steps.map((row) => [row.id, row.status])).toEqual([
-        ["s-outline", "completed"],
-        ["s-check", "completed"]
+        ["s-outline", "done"],
+        ["s-check", "done"]
       ]);
       const own = /#own@(\S+)$/.exec(String(steps.find((row) => row.id === "s-check")!.output))![1]!;
       const answers = h.controls.turns.filter((t) => t.sessionId === talk && t.kind === "answer");
@@ -730,13 +730,13 @@ describe("a step filed session: \"new\" runs in a session of its own, and its dr
       let respond: { status: string } | undefined;
       for (;;) {
         respond = (await runtime.stores.request.list({ sessionId: talk })).find((r) => r.actionName === "respond");
-        if (respond?.status === "completed" || Date.now() > deadline) break;
+        if (respond?.status === "done" || Date.now() > deadline) break;
         await new Promise((r) => setTimeout(r, 50));
       }
       expect(respond?.status).toBe("completed");
       expect((await h.steps("alice")).map((row) => [row.id, row.status])).toEqual([
-        ["s-outline", "completed"],
-        ["s-check", "completed"]
+        ["s-outline", "done"],
+        ["s-check", "done"]
       ]);
       expect(h.controls.turns.filter((t) => t.sessionId === talk && t.kind === "answer")).toHaveLength(1);
     } finally {

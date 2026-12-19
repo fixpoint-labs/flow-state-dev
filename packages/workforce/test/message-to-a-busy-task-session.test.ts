@@ -31,6 +31,7 @@ import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { bootBoardHost, messageOf, type BoardHost, hearsMessages } from "./conversation-board-harness";
 import { workerMessagesResources } from "../src/messages/message-log";
+import { parkedOn } from "@flow-state-dev/orchestration/internal";
 
 const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "", skills: [] });
 const WORKERS = [
@@ -48,7 +49,7 @@ const reportProgress = createReportProgress({
 });
 
 /** What the message's turn saw, from inside its own run. */
-type Seen = { at: number; claimed: boolean; statuses: string[]; keptOpenBy: Array<string | undefined>; reported: { ok: boolean; error?: string } };
+type Seen = { at: number; claimed: boolean; statuses: string[]; parked: Array<string | undefined>; reported: { ok: boolean; error?: string } };
 
 type Behaviour = {
   throwInMessage: boolean;
@@ -129,7 +130,7 @@ function doerFlow(installation: WorkerInstallation, seen: Seen[], behaviour: Beh
             at,
             claimed: currentWorkerClaim(ctx) !== undefined,
             statuses: rows.map((row) => row.status),
-            keptOpenBy: rows.map((row) => row.keptOpenBy ?? undefined),
+            parked: rows.map((row) => parkedOn(row)),
             reported
           });
           if (behaviour.throwInMessage) throw new Error("the message's turn broke");
@@ -190,11 +191,11 @@ describe("a message to a task's session while the task runs", () => {
       await h.settled();
 
       const row = (await h.rows("alice")).find((r) => r.id === taskId)!;
-      expect(row).toMatchObject({ status: "completed", output: "the work's answer", attempts: 1 });
+      expect(row).toMatchObject({ status: "done", output: "the work's answer", attempts: 1 });
       expect(row.checkpointed).toBeFalsy();
       // The message's turn ran once, after the task settled, holding no claim.
       expect(seen).toHaveLength(1);
-      expect(seen[0]).toMatchObject({ claimed: false, statuses: ["completed"], reported: NOT_A_TASK_TURN });
+      expect(seen[0]).toMatchObject({ claimed: false, statuses: ["done"], reported: NOT_A_TASK_TURN });
       expect(row.completedAt!).toBeLessThanOrEqual(seen[0]!.at);
     } finally {
       await h.dispose();
@@ -210,7 +211,7 @@ describe("a message to a task's session while the task runs", () => {
 
       expect(seen).toHaveLength(1);
       const row = (await h.rows("alice")).find((r) => r.id === taskId)!;
-      expect(row).toMatchObject({ status: "completed", output: "the work's answer", attempts: 1 });
+      expect(row).toMatchObject({ status: "done", output: "the work's answer", attempts: 1 });
       expect(row.error).toBeUndefined();
       expect(row.feedback).toBeUndefined();
     } finally {
@@ -229,12 +230,12 @@ describe("a message to a task's session while the task runs", () => {
       // free, so the message runs now, while the task waits on the piece.
       for (let i = 0; i < 300 && seen.length === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
       expect(seen).toHaveLength(1);
-      expect(seen[0]).toMatchObject({ claimed: false, statuses: ["in_progress"], keptOpenBy: ["filed"], reported: NOT_A_TASK_TURN });
+      expect(seen[0]).toMatchObject({ claimed: false, statuses: ["waiting"], parked: ["children"], reported: NOT_A_TASK_TURN });
 
       endPiece();
       await h.settled();
       const row = (await h.rows("alice")).find((r) => r.id === taskId)!;
-      expect(row).toMatchObject({ status: "completed", output: "the woken turn's answer", attempts: 1 });
+      expect(row).toMatchObject({ status: "done", output: "the woken turn's answer", attempts: 1 });
       expect(row.checkpointed).toBeFalsy();
     } finally {
       endPiece();

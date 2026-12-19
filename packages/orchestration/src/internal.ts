@@ -41,7 +41,7 @@ export {
 } from "./tasks/collection/filing";
 export { hasStarted } from "./tasks/collection/field-rules";
 export { endsFiledWork } from "./tasks/collection/cascade";
-export { answerOf, hasOpenHold, isOwnHold, isSuspensionHold, nextHoldDue, openOwnHolds } from "./tasks/collection/holds";
+export { answerOf, attemptOpen, boardHoldOf, hasOpenHold, isBoardHold, isOwnHold, isSuspensionHold, newBoardHold, nextHoldDue, openOwnHolds } from "./tasks/collection/holds";
 export { MAX_QUESTION_PROMPT } from "./tasks/schema/hold";
 export { MAX_STEERS } from "./tasks/schema/steer";
 export {
@@ -107,7 +107,7 @@ export { packWorkerInput } from "./task-board/blocks/worker-step";
 export { TASK_BOARD_META_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 export { GOAL_SEEK_LOOP_TERMINATION_DATA_TYPE } from "./task-board/goal-seek-loop";
 export { assertDispatchEntrySupported } from "./task-board/dispatch-assignee";
-export { afterTaskCheck, STEER_TURN_DUE_MS } from "./task-board/task-request";
+export { afterTaskCheck, parkedOn, STEER_TURN_DUE_MS } from "./task-board/task-request";
 export { TASK_SESSION_TASK_KEY } from "./task-board/task-turn";
 
 // The task tools' and skills' pieces a worker flow composes itself.

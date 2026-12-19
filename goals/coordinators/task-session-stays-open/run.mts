@@ -170,7 +170,7 @@ async function drive(origin: string, store: string) {
   await quiet();
   const answered = parked ? await act("coordinator", conv, "updateTask_tasks", { id: taskId, answers: question?.id, message: `Use ${region}.` }) : null;
   const answeredAt = Date.now();
-  const ended = parked && (await waitFor(() => ["completed", "errored", "cancelled"].includes(row(taskId)?.status ?? ""), 90_000));
+  const ended = parked && (await waitFor(() => ["done", "failed", "cancelled"].includes(row(taskId)?.status ?? ""), 90_000));
   const endedIn = Date.now() - answeredAt;
   await quiet();
   // Leg a is graded on the row as it stands here; leg b's line must leave it so (FIX-2086).
@@ -184,7 +184,7 @@ async function drive(origin: string, store: string) {
   // Leg c: a follow-up task naming the finished one.
   const follow = taskId === undefined ? null : await act("coordinator", conv, "createTask_tasks", { goal: followUp, followUpOf: taskId });
   const followId = follow?.output?.taskId as string | undefined;
-  await waitFor(() => ["completed", "errored", "cancelled"].includes(row(followId)?.status ?? ""), 120_000);
+  await waitFor(() => ["done", "failed", "cancelled"].includes(row(followId)?.status ?? ""), 120_000);
   await quiet();
   await sleep(5_000);
   await quiet();
@@ -195,7 +195,7 @@ async function drive(origin: string, store: string) {
 /** A row's open question: a row hold on a running row that no steer answers yet. */
 function openQuestionOf(t: StoredTask | undefined): { id: string; ask: { kind: string; prompt: string } } | undefined {
   const row = t as (StoredTask & { holds?: Array<{ id: string; source: { kind: string }; ask: { kind: string; prompt: string } }>; steers?: Array<{ answers?: string }> }) | undefined;
-  if (row?.status !== "in_progress") return undefined;
+  if ((row?.status !== "running" && row?.status !== "waiting")) return undefined;
   const answered = new Set((row.steers ?? []).flatMap((s) => (s.answers === undefined ? [] : [s.answers])));
   return row.holds?.find((h) => h.source.kind === "task" && !answered.has(h.id));
 }
@@ -231,7 +231,7 @@ function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures:
     failures.push(`a:parked — wanted the task held on its question; filing ${show(o.filed.output ?? o.filed.error)}, row ${show(o.parkedRow?.status)}, question ${show(o.question)}`);
   }
   if (o.answered?.output?.ok !== true) failures.push(`a:answered — updateTask_tasks answered ${show(o.answered?.output ?? o.answered?.error)}`);
-  if (task?.status !== "completed" || o.endedIn > 90_000) failures.push(`a:completed-90s — wanted completed within 90 s of the answer; it is ${task?.status} after ${o.endedIn} ms`);
+  if (task?.status !== "done" || o.endedIn > 90_000) failures.push(`a:completed-90s — wanted completed within 90 s of the answer; it is ${task?.status} after ${o.endedIn} ms`);
   if (parkedSession === undefined || task?.run?.sessionId !== parkedSession) {
     failures.push(`a:same-session — wanted the answer's re-entry in the session that parked (${parkedSession}); it ran in ${task?.run?.sessionId}`);
   }
@@ -255,7 +255,7 @@ function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures:
   }
 
   // Leg c.
-  if (follow === undefined || follow.status !== "completed" || follow.followUpOf !== o.taskId) {
+  if (follow === undefined || follow.status !== "done" || follow.followUpOf !== o.taskId) {
     failures.push(`c:completed — wanted a follow-up of ${o.taskId} to complete; filing ${show(o.follow?.output ?? o.follow?.error)}, row ${show(follow && { status: follow.status, followUpOf: follow.followUpOf })}`);
   }
   if (follow?.run?.sessionId === undefined || follow.run.sessionId !== parkedSession) {

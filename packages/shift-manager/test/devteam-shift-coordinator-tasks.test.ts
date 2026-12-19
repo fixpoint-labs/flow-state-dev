@@ -211,10 +211,10 @@ describe("the Shift Coordinator files tasks (FIX-1794 S11)", () => {
     // The conversation's own read, the one Shift Manager's TASKS panel makes: the task, completed by its delegate.
     const listed = await until(
       async () => (await act(lab, id, LIST_TASKS_ACTION, {})).output as { tasks: Array<Record<string, unknown>> },
-      (out) => out.tasks?.[0]?.status === "completed" || out.tasks?.[0]?.status === "errored",
+      (out) => out.tasks?.[0]?.status === "done" || out.tasks?.[0]?.status === "failed",
       "the filed task",
     );
-    expect(listed.tasks).toEqual([expect.objectContaining({ goal, assignee: "licenses", status: "completed", attempts: 1 })]);
+    expect(listed.tasks).toEqual([expect.objectContaining({ goal, assignee: "licenses", status: "done", attempts: 1 })]);
     const taskId = listed.tasks[0]!.id as string;
     await quiet(lab);
 
@@ -308,7 +308,7 @@ async function fileAndSettle(lab: Lab, message = "the coder should take a look a
   expect(filed.error).toBeUndefined();
   const listed = await until(
     async () => (await act(lab, id, LIST_TASKS_ACTION, {})).output as { tasks: Array<Record<string, any>> },
-    (out) => ["completed", "errored", "cancelled"].includes(out.tasks?.[0]?.status),
+    (out) => ["done", "failed", "cancelled"].includes(out.tasks?.[0]?.status),
     "the coder's task",
   );
   await quiet(lab);
@@ -344,7 +344,7 @@ async function heldOnQuestion(lab: Lab, id: string): Promise<{ taskId: string; q
   const taskId = listed.tasks[0]!.id as string;
   const held = await until(
     async () => storedTask(lab, taskId),
-    (task) => task?.status === "in_progress" && task.leaseUntil == null && openOwnHolds(task as never).length > 0,
+    (task) => task?.status === "waiting" && task.leaseUntil == null && openOwnHolds(task as never).length > 0,
     "the task held on a question",
   );
   expect(held).toMatchObject({ attempts: 1 });
@@ -366,7 +366,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
 
     const { id, task, taskId } = await fileAndSettle(lab);
 
-    expect(task).toMatchObject({ goal, assignee: CODER, status: "completed", attempts: 1 });
+    expect(task).toMatchObject({ goal, assignee: CODER, status: "done", attempts: 1 });
     // One run, in a checkout of its own, not in the project's repository.
     expect(stub.runs).toHaveLength(1);
     const [run] = stub.runs as [StubRun];
@@ -398,7 +398,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
       stub,
     );
     const { task } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "completed", attempts: 1 });
+    expect(task).toMatchObject({ status: "done", attempts: 1 });
     expect(stub.runs[0]!.cwd.endsWith("workspace")).toBe(true);
   });
 
@@ -412,7 +412,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at the repo", { project: STOREFRONT })]), stub);
     const { id, task, taskId } = await fileAndSettle(lab);
 
-    expect(task).toMatchObject({ status: "errored", attempts: 2 });
+    expect(task).toMatchObject({ status: "failed", attempts: 2 });
     expect(stub.runs).toHaveLength(2);
     // The second attempt in the same checkout, resuming the first's session.
     expect(stub.runs[1]!.cwd).toBe(stub.runs[0]!.cwd);
@@ -450,7 +450,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const stub = readsMarker();
     const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at our repo", { project: "storefront" })]), stub);
     const { id, task, taskId } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "errored", attempts: 1 });
+    expect(task).toMatchObject({ status: "failed", attempts: 1 });
     expect(stub.runs).toHaveLength(0);
     expect((await coderLines(lab, id, taskId)).map((m) => m.text).join("\n")).toContain("visibility and id");
   });
@@ -489,7 +489,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const input = { project: STOREFRONT, file: "README.md", location: "line 1", requestedChange: "Fix the typo" };
     const { lab } = await openCoderLab(scriptedCoder([fileForCoder("fix the README typo", input)]), stub);
     const { task } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "completed", attempts: 1 });
+    expect(task).toMatchObject({ status: "done", attempts: 1 });
     // The default mode was written in at filing.
     expect((await storedTask(lab, task.id as string))?.input).toMatchObject({ mode: "answer" });
     expect(stub.runs).toHaveLength(1);
@@ -500,7 +500,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     for (const stub of [readsMarker({ outcomeOf: () => "stopped-at-limit" }), harnessStub({ finalMessage: "   " })]) {
       const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at the repo", { project: STOREFRONT })]), stub);
       const { task } = await fileAndSettle(lab);
-      expect(task).toMatchObject({ status: "errored", attempts: 2 });
+      expect(task).toMatchObject({ status: "failed", attempts: 2 });
       expect(stub.runs).toHaveLength(2);
       await lab.dispose();
       opened = undefined;
@@ -530,7 +530,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     ]);
 
     expect((await act(lab, id, UPDATE_TASK, { id: taskId, answers: question.id, message: reply })).output).toMatchObject({ ok: true });
-    const done = await until(async () => storedTask(lab, taskId), (task) => task?.status === "completed", "the answered task");
+    const done = await until(async () => storedTask(lab, taskId), (task) => task?.status === "done", "the answered task");
     expect(done).toMatchObject({ attempts: 1 });
     expect(stub.runs[1]!.prompt).toContain(reply);
     expect(stub.runs[1]!.resume).toBe("sess_stub_1");
@@ -546,7 +546,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
       stub,
     );
     const { task } = await fileAndSettle(lab);
-    expect(task.status).toBe("errored");
+    expect(task.status).toBe("failed");
     expect(stub.runs.length).toBeGreaterThan(0);
     // Every attempt was the implement phase's: its prompt names the row and asks for a commit.
     for (const run of stub.runs) expect(run.prompt).toMatch(/\nTask task_\w+, mode implement, attempt \d/);
@@ -567,7 +567,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
       stub,
     );
     const { task } = await fileAndSettle(lab);
-    expect(task.status).toBe("completed");
+    expect(task.status).toBe("done");
     expect(stub.runs).toHaveLength(1);
   });
 
@@ -597,20 +597,20 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const feature = await until(
       async () => {
         const row = await lab.featureRow("greeting");
-        if (row === undefined || row.status === "pending") await lab.drain("eng.em");
+        if (row === undefined || row.status === "queued") await lab.drain("eng.em");
         return row;
       },
-      (row) => row?.status === "completed" || row?.status === "errored",
+      (row) => row?.status === "done" || row?.status === "failed",
       "the feature row",
     );
     release();
-    expect(feature?.status).toBe("completed");
+    expect(feature?.status).toBe("done");
     const listed = await until(
       async () => (await act(lab, id, LIST_TASKS_ACTION, {})).output as { tasks: Array<Record<string, any>> },
-      (out) => out.tasks?.[0]?.status === "completed",
+      (out) => out.tasks?.[0]?.status === "done",
       "the conversation's task",
     );
-    expect(listed.tasks[0]!.status).toBe("completed");
+    expect(listed.tasks[0]!.status).toBe("done");
     await quiet(lab);
     expect(stub.runs).toHaveLength(2);
     expect(stub.runs[0]!.cwd).not.toBe(stub.runs[1]!.cwd);
@@ -665,11 +665,11 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const taskId = (sent.output as { steered?: string }).steered;
     expect(taskId).toBeTypeOf("string");
     const steered = await storedTask(lab, taskId!);
-    expect(steered?.status).toBe("in_progress");
+    expect(steered?.status).toBe("running");
     expect(steered?.attempts).toBe(1);
     release();
 
-    await until(async () => (await storedTask(lab, taskId!))?.status, (status) => status === "completed", "the steered task");
+    await until(async () => (await storedTask(lab, taskId!))?.status, (status) => status === "done", "the steered task");
     // One attempt: the next step resumed the session the first confirmed, with the user's words.
     expect(stub.runs).toHaveLength(2);
     expect(stub.runs[0]!.prompt).not.toContain(said);

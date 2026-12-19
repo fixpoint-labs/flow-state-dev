@@ -58,6 +58,7 @@ export {
   isExternalHold,
   openHolds,
   holdActorOf,
+  waitsForRelease,
   type QuestionAnswer,
 } from "./collection/holds";
 
@@ -127,7 +128,7 @@ export type {
   TaskWriteDeclineReason,
   TaskWaitSlot,
   TaskProgress,
-  TaskKeptOpenBy,
+  TaskTurnPark,
   TaskCancelSource,
   CancelOptions,
 } from "./collection/types";

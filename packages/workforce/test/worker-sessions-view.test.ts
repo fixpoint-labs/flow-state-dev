@@ -201,7 +201,7 @@ describe("a user's conversations with one worker", () => {
       const [stored] = (await h.rows("alice")).filter((task) => task.id === heldId);
       expect(stored, "the task is on the session's board").toBeDefined();
       const { partition: _partition, ...task } = stored!;
-      await h.writeRow("alice", decodeURIComponent(stored!.partition), { ...task, status: "errored", attempts: 2 } as never);
+      await h.writeRow("alice", decodeURIComponent(stored!.partition), { ...task, status: "failed", attempts: 2 } as never);
       const [listed] = await h.workerSessions("alice", "lead");
       expect(listed?.waiting).toEqual([{ taskId: heldId, attempt: 2 }]);
     } finally {

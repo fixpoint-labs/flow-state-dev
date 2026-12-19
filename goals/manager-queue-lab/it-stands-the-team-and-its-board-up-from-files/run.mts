@@ -35,10 +35,11 @@ import { openLab, LAB_TREE, NOTE_TOOL, messageOf, type Lab, type OpenLabOptions 
 import { QUEUE_COLUMNS, queueView } from "../lab/queue.mts";
 
 /**
- * The task status set as FIX-443 §2 fixed it, written out — asserted on the
- * enum against this list, not against a reading of itself.
+ * The task status set as FIX-443 §2 fixed it, in the stored words FIX-3301 gave
+ * it, written out — asserted on the enum against this list, not against a
+ * reading of itself.
  */
-const STATUS_SET = ["pending", "in_progress", "held", "completed", "errored", "cancelled"];
+const STATUS_SET = ["queued", "running", "waiting", "done", "failed", "cancelled"];
 
 /**
  * Orchestration's task tools, written out: what the manager's turn must hold,
@@ -188,7 +189,7 @@ await runGoal(async (failures) => {
     const afterD = await lab.rows();
     if (afterD.some((row) => row.goal === "filed for a stranger")) note(`the refused filing was stored`);
     const noOneRow = afterD.find((row) => row.id === noOneId);
-    if (noOneRow?.status !== "held" || noOneRow.assignee !== undefined) {
+    if (noOneRow?.status !== "waiting" || noOneRow.assignee !== undefined) {
       note(`a filing with no assignee is ${noOneRow?.status ?? "missing"}; with three delegates it waits, held and unassigned`);
     }
     if (lab.workLines().length !== 0) note(`${lab.workLines().length} task(s) ran; neither arm's row may run`);

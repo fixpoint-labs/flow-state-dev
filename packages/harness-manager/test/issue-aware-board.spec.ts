@@ -45,7 +45,7 @@ describe("a board task that names its issue", () => {
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "task_issue", goal: "implement it", input: { issue: ISSUE } });
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_issue", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
-    expect((await lab.row(CONVERSATIONS, "task_issue", "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "task_issue", "conv-a")).status).toBe("done");
     expect((await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "task_issue", PHASE)))?.outcome).toBe("succeeded");
   }, 60_000);
 
@@ -111,7 +111,7 @@ describe("a board task that names its issue", () => {
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "task_bad", goal: "implement it", input: { issue: "../etc" }, maxAttempts: 2 });
     await lab.runAttempt(CONVERSATIONS, "task_bad", "conv-a");
     const row = await lab.row(CONVERSATIONS, "task_bad", "conv-a");
-    expect(row).toMatchObject({ status: "errored", attempts: 1 });
+    expect(row).toMatchObject({ status: "failed", attempts: 1 });
     expect(lab.seen).toHaveLength(0);
   }, 60_000);
 });

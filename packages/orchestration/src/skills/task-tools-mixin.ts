@@ -105,7 +105,7 @@ export const READ_OUTPUT_LIMIT = 20_000;
 function latestCompletedByRoot(rows: readonly Task[]): Map<string, Task> {
   const latest = new Map<string, Task>();
   for (const row of rows) {
-    if (row.followUpOf === undefined || row.status !== "completed") continue;
+    if (row.followUpOf === undefined || row.status !== "done") continue;
     const seen = latest.get(row.followUpOf);
     if (seen === undefined || laterThan(row, seen)) latest.set(row.followUpOf, row);
   }
@@ -141,13 +141,10 @@ export function readable(value: unknown): { value: unknown; cut: boolean } {
   return { value: text.slice(0, READ_OUTPUT_LIMIT), cut: true };
 }
 
-/** What a running task waits on while no worker holds it (`keptOpenBy`), and its open holds. */
+/** What a task waits on now: its open holds. */
 function waitingOf(t: Task) {
   const open = openHolds(t);
-  return {
-    ...(t.keptOpenBy != null && t.status === "in_progress" ? { keptOpenBy: t.keptOpenBy } : {}),
-    ...(open.length > 0 ? { holds: open } : {}),
-  };
+  return open.length > 0 ? { holds: open } : {};
 }
 
 /** A new row's id, in the board's own shape: twenty hex characters, unique across processes. */
@@ -284,13 +281,14 @@ const unknownAssigneeError = (assignee: string, roster: AssigneeRoster) => ({
 });
 
 /**
- * Who a model's new task with no assignee goes to; an unassigned task is filed only when
- * something will take it (actions don't ask: their caller names the owner later).
+ * Who a model's task with no assignee goes to, at its filing and at its release; an unassigned
+ * task is queued only when something will take it (actions don't ask: their caller names the
+ * owner later).
  *
- * - No roster, or {@link AssigneeRoster.claimsUnassigned}: `undefined`, filed unassigned.
- * - One worker ({@link AssigneeRoster.soleAssignee}): filed for it.
- * - A held task: `undefined`; the person who releases it names its owner.
- * - Otherwise: refused, listing who can take it, rather than leaving it pending with nothing to run it.
+ * - No roster, or {@link AssigneeRoster.claimsUnassigned}: `undefined`, left unassigned.
+ * - One worker ({@link AssigneeRoster.soleAssignee}): it goes to that worker.
+ * - A task filed held: `undefined`; its release applies this rule again.
+ * - Otherwise: refused, listing who can take it, rather than leaving it queued with nothing to run it.
  */
 function ownerForUnassigned(
   roster: AssigneeRoster | undefined,
@@ -306,6 +304,15 @@ function ownerForUnassigned(
       `assignee_required: nothing on this board starts a task with no assignee, so it would wait and never run. ` +
       `Name one of these as assignee: ${roster.describe()}. Nothing was filed.`,
   };
+}
+
+/** The refusal of a release nothing would run, by the filing rule ({@link ownerForUnassigned}): the rule, then the move. */
+function noTakerError(taskId: string, roster: AssigneeRoster): string {
+  return (
+    `no_taker: nothing on this board starts a task with no assignee, so released, task "${taskId}" would ` +
+    `wait and never run. Release it naming one of these as assignee: ${roster.describe()}. It stays waiting. ` +
+    `Nothing was written.`
+  );
 }
 
 /**
@@ -618,7 +625,7 @@ export function createReportProgress(options: ReportProgressOptions) {
     /** Whether the running turn is offered the tool: a task turn holding a running row. */
     offered: async (ctx: BlockContext): Promise<boolean> => {
       const held = await claimedRowOf(options.resolve, ctx);
-      return held !== undefined && held.row?.status === "in_progress";
+      return held !== undefined && held.row?.status === "running";
     },
   };
 }
@@ -867,7 +874,7 @@ export function createUserQuestionTool(options: TaskTurnToolOptions) {
     offered: async (ctx: BlockContext): Promise<boolean> => {
       if (canStopTurn(ctx)) return true;
       const held = await claimedRowOf(options.resolve, ctx);
-      return held !== undefined && held.row?.status === "in_progress";
+      return held !== undefined && held.row?.status === "running";
     },
   };
 }
@@ -908,7 +915,7 @@ export const LIST_TASKS_DESCRIPTION =
 /** What `listTasks` and the board's task-list view take: optional filters. */
 export const listTasksInputSchema = z.object({
   status: z
-    .enum(["pending", "in_progress", "held", "completed", "errored", "cancelled"])
+    .enum(["queued", "running", "waiting", "done", "failed", "cancelled"])
     .optional(),
   assignee: z.string().optional(),
   filedByTask: z.string().optional().describe("Only the tasks this task's request filed: its pieces."),
@@ -1035,7 +1042,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     "assignee names one of your delegates; leave it unset only when you have one delegate. " +
     "The task starts as its start setting says: at once; after deps, task ids on this board " +
     "that must finish first; or, with held: true, once you release it with updateTask " +
-    "({ id, status: \"pending\" }). With askUser it waits until the user answers each question first; the answers join its brief. " +
+    "({ id, status: \"queued\" }). With askUser it waits until the user answers each question first; the answers join its brief. " +
     "input is a structured payload for the worker. " +
     "maxAttempts is how many tries it gets in all. Every field can change with updateTask until " +
     "the task first starts; after that only a cancel. The board may bound how many tasks wait " +
@@ -1282,7 +1289,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     // Passthrough, so a retired wait field or the old `questions` reaches `execute` to be refused by name.
     inputSchema: z.object(createTaskFields).passthrough(),
     outputSchema: z.union([
-      z.object({ ok: z.literal(true), taskId: z.string(), status: z.literal("held").optional() }),
+      z.object({ ok: z.literal(true), taskId: z.string(), status: z.literal("waiting").optional() }),
       z.object({ ok: z.literal(false), error: z.string() }),
     ]),
     execute: async (raw, ctx) => {
@@ -1332,7 +1339,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
             const filed = dispatches
               ? await fileReady(ctx, collection, init)
               : { ok: true as const, taskId: (await collection.createTask(init)).id };
-            return input.held === true ? { ...filed, status: "held" as const } : filed;
+            return input.held === true ? { ...filed, status: "waiting" as const } : filed;
           });
         // A call that kept files records its outcome (a refusal too, which drops the copies), so a
         // replay answers as the first call did instead of naming deleted files.
@@ -1449,7 +1456,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     description:
       "Change a task you filed. Every field changes only before the task first starts: goal, " +
       "title, context, input, deps, priority, labels (the full list), metadata, assignee (one of " +
-      "your delegates) and maxAttempts; and status: \"held\" holds it, \"pending\" releases a held " +
+      "your delegates) and maxAttempts; and status: \"waiting\" holds it, \"queued\" releases a held " +
       "task. status: \"cancelled\" cancels it, any time until it finishes, and is sent alone. " +
       "message steers the task until it finishes, and is sent alone: the words join its brief, " +
       "and a running task's worker reads them before its next model call. It uses none of the " +
@@ -1461,7 +1468,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       .object({
         id: z.string(),
         ...updateFields,
-        status: z.enum(["held", "pending", "cancelled"]).optional(),
+        status: z.enum(["waiting", "queued", "cancelled"]).optional(),
         message: z
           .string()
           .min(1)
@@ -1585,7 +1592,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         if (isTerminalStatus(current.status)) return lockedError(current, ["message"]);
         // Each open question reserves its answer's place under the cap; a message to a running task's
         // open external wait answers it in that place.
-        const answersWait = current.status === "in_progress" && externalHoldOf(current) !== undefined;
+        const answersWait = current.status === "waiting" && externalHoldOf(current) !== undefined;
         if (!answersWait && steerPlacesTaken(current) >= MAX_STEERS) return steerLimitError(input.id);
         if (collection.steer === undefined) {
           return {
@@ -1599,10 +1606,23 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         const bad = checkAssignee(input.assignee, await rosterFor(roster, ctx));
         if (bad) return bad;
       }
+      // A release follows the filing rule for its assignee: an unassigned task goes to the
+      // roster's one worker, and is refused where nothing would take it, so it never waits
+      // queued with nothing to run it. An action's caller names the owner itself.
+      let releasedTo: string | undefined;
+      if (input.status === "queued" && input.assignee === undefined && current.assignee === undefined && !claimless) {
+        const known = await rosterFor(roster, ctx);
+        const owner = ownerForUnassigned(known, false);
+        if (owner !== undefined && "error" in owner) {
+          return { ok: false as const, taskId: input.id, error: noTakerError(input.id, known!) };
+        }
+        releasedTo = owner?.assignee;
+      }
       if (fields.length > 0 || input.status !== undefined) {
         const patch: TaskSettingsPatch = {
-          ...(input.status === "held" ? { held: true } : {}),
-          ...(input.status === "pending" ? { held: false } : {}),
+          ...(input.status === "waiting" ? { held: true } : {}),
+          ...(input.status === "queued" ? { held: false } : {}),
+          ...(releasedTo !== undefined ? { assignee: releasedTo } : {}),
           ...Object.fromEntries(fields.map((field) => [field, input[field]])),
           // Nor can a patch forge, clear or settle a notice marker, or the call that filed the row.
           ...(input.metadata !== undefined ? { metadata: taskToolCallerMetadata(input.metadata) } : {}),
@@ -1945,7 +1965,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       // This answer replaces the filer's notice of a failure or cancel, so it names the dependents
       // that ending cancelled. A touch first cancels any the ending's cascade missed.
       let cancelled: string[] = [];
-      if (delivered && (t.status === "errored" || t.status === "cancelled")) {
+      if (delivered && (t.status === "failed" || t.status === "cancelled")) {
         try {
           await collection.payOwedCascades?.();
         } catch {
@@ -2009,18 +2029,18 @@ function retryDeclinedError(task: Task, reason: TaskWriteDeclineReason, lookup: 
   const refuse = (code: string, rule: string) => ({ ok: false as const, taskId: task.id, error: `${code}: ${rule} Nothing was written.` });
   switch (reason) {
     case "settling":
-      return refuse("settling", `task "${task.id}"'s ${task.status === "errored" ? "failure" : "cancel"} is still being passed on. Try again in a moment.`);
+      return refuse("settling", `task "${task.id}"'s ${task.status === "failed" ? "failure" : "cancel"} is still being passed on. Try again in a moment.`);
     case "dependency-ended": {
       const ended = (task.deps ?? []).filter((dep) => {
         const status = lookup(dep)?.status;
-        return status === "errored" || status === "cancelled";
+        return status === "failed" || status === "cancelled";
       });
       return refuse("dependency_ended", `task "${task.id}" waits on ${ended.map((dep) => `"${dep}"`).join(", ")}, which failed or was cancelled, so it could never start. Retry ${ended.length === 1 ? "it" : "them"} first.`);
     }
     case "retry-budget":
       return refuse("retry_budget_spent", `the board has spent its retry budget (maxTotalRetries), so task "${task.id}" stays ${task.status}.`);
     default:
-      if (task.status === "completed") {
+      if (task.status === "done") {
         return refuse("task_finished", `task "${task.id}" completed, and a completed task's output never changes. File a follow-up with createTask({ followUpOf: "${task.id}" }) for more work.`);
       }
       return refuse("not_finished", `task "${task.id}" is ${task.status}: only a task that failed or was cancelled is retried. Cancel it, or send it a message, while it is open.`);

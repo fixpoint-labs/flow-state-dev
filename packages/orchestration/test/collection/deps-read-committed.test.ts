@@ -124,8 +124,8 @@ describe("a filing reads its dependencies as stored now", () => {
       await act("file", { id: "research" });
       meanwhile.run = () => act("fail");
       const answer = await act("fileAfter", { dep: "research", batch });
-      expect(answer).toEqual({ before: "pending", filed: false, rule: "dependency_ended" });
-      expect(await act("list")).toEqual([{ id: "research", status: "errored" }]);
+      expect(answer).toEqual({ before: "queued", filed: false, rule: "dependency_ended" });
+      expect(await act("list")).toEqual([{ id: "research", status: "failed" }]);
     } finally {
       await state.dispose();
     }

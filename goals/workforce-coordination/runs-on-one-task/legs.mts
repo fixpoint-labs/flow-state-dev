@@ -15,7 +15,7 @@ import { sleep } from "../../lib/time.mts";
 
 /** The wait after things go quiet, before the store is read. */
 export const GRACE_MS = 6_000;
-const TERMINAL = new Set(["completed", "errored", "cancelled"]);
+const TERMINAL = new Set(["done", "failed", "cancelled"]);
 
 /** Every row on a session's plan ledger (`plan/<id>` in session scope), with the session whose board holds it. */
 export function planRows(file: string): Array<StoredTask & { session?: string; filedByTask?: string }> {
@@ -78,7 +78,7 @@ export async function walkA(o: { origin: string; store: string; shipped: Shipped
   const turn = await a.act("coordinator", conv, "respond", { message: askFor(o.cast) });
   const listedAtOnce = await a.act("coordinator", conv, "listTasks_tasks", {});
   const routed = await settled(o.store, routedFor(turn.requestId, CAST.writer));
-  if (routed === undefined || routed.status !== "completed") return { conv, turn, listedAtOnce, routed, before: undefined, followUp: undefined, followUpRow: undefined, after: undefined, followUpRead: undefined };
+  if (routed === undefined || routed.status !== "done") return { conv, turn, listedAtOnce, routed, before: undefined, followUp: undefined, followUpRow: undefined, after: undefined, followUpRead: undefined };
   const before = await a.act("coordinator", conv, "getTask_tasks", { id: routed.id });
   o.say(`a: the follow-up of ${routed.id}`);
   const followUp = await a.act("coordinator", conv, "createTask_tasks", {

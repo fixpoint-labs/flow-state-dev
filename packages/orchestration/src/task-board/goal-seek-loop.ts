@@ -552,7 +552,7 @@ function projectCollection(ref: TaskCollectionRef): {
       ...(t.error !== undefined ? { error: t.error } : {}),
     })),
     results: tasks
-      .filter((t) => t.status === "completed")
+      .filter((t) => t.status === "done")
       .map((t) => t.output)
       .filter((o): o is unknown => o !== undefined),
   };

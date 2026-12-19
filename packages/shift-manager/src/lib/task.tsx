@@ -154,7 +154,7 @@ export function useTask(): TaskView {
 
 /** A row the board may still hand to a run: queued or running, not finished or failed. */
 function isOpen(row: OpenTask): boolean {
-  return row.status === "pending" || row.status === "in_progress";
+  return row.status === "queued" || row.status === "running" || row.status === "waiting";
 }
 
 /** Hold one open task. */
@@ -244,7 +244,7 @@ export function TaskProvider({ boardRef, taskId, devtoolUrl, children }: { board
 
   const linkSettled = status !== undefined && status !== "in_progress";
   const awaitingNextRun = row !== undefined && row.run !== null && linkSettled && isOpen(row);
-  const awaitingLink = row === undefined || (row.status === "in_progress" && row.run === null);
+  const awaitingLink = row === undefined || (row.status === "running" && row.run === null);
   const gaveUp = boardRead && missing && rowFailure === undefined && missedOut;
   // Until the view first answers, the screen waits for it too: nothing is known missing yet.
   const waiting = conversationBoard && (!boardRead || awaitingLink || awaitingNextRun) && rowFailure === undefined && !gaveUp;

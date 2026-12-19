@@ -270,7 +270,7 @@ describe("a user's turn hears a task that finished while it answered (FIX-2159)"
         const ref = await conversationLedgerAt(ctx);
         const row = ref === undefined ? undefined : await readCommittedTask(ref, "t-1");
         const said = (ctx.request.state as Record<string, unknown> | undefined)?.readOnlySaid === true;
-        if (said || row === undefined || row.status !== "completed") return {};
+        if (said || row === undefined || row.status !== "done") return {};
         await ctx.request.patchState({ readOnlySaid: true } as never);
         return { message: `again: t-1 finished: ${String(row.output)}` };
       }

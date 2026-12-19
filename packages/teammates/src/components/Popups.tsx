@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
 import { ArrowUpRightIcon, ChevronRightIcon, EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
@@ -335,7 +336,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
           : { label: status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
   // Release, Retry and Re-run; Cancel is the header menu's Abandon task….
-  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} actions={actions} rerun={rerun} cancel={false} />;
+  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} held={waitsForRelease(task)} actions={actions} rerun={rerun} cancel={false} />;
   const answering =
     task && waiting === "review" ? (
       <ReviewFooter
@@ -500,7 +501,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
 }
 
 /** The board statuses a task can still be steered in. */
-const OPEN = new Set(["pending", "held", "in_progress"]);
+const OPEN = new Set(["queued", "running", "waiting"]);
 
 /** What Abandon task… asks before it cancels: what it stops, what it keeps, and what goes with it. */
 export const ABANDON_CONFIRM =

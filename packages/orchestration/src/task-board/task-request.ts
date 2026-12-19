@@ -10,17 +10,17 @@
  * run after the engine's last drain (`onRequestEnded`):
  *
  * - completed: done → complete with the latest checkpoint, else the last counting answer. Not
- *   done → record `keptOpenBy: "filed"`, keep the answer, drop the lease.
- * - an untaken steer: owe one more turn (`keptOpenBy: "steer"`, no lease) and start the steer
+ *   done → `waiting` on its `children` hold, keep the answer, drop the lease.
+ * - an untaken steer: `queued` for one more turn on its attempt (no lease) and start the steer
  *   entry. Each turn takes at least one steer, so the steer cap bounds the turns.
- * - suspended: record `keptOpenBy: "suspended"` and drop the lease in one write; a stop for a
- *   person is mirrored as the row's suspension hold. On a row a question holds, the stop is
- *   cancelled instead (one wait per turn).
+ * - suspended: `waiting` on the stop and drop the lease in one write; a stop for a person is
+ *   mirrored as the row's suspension hold, any other is the board's `suspended` hold. On a row a
+ *   question holds, the stop is cancelled instead (one wait per turn).
  * - held: the turn asked questions; it writes nothing more.
  * - failed / interrupted: the attempt fails. aborted: a person stopped it, so the task is cancelled.
  *
  * The check's writes outlive the request's abort, so a stopped request settles its task at once.
- * Admission re-mints the claim, clears `keptOpenBy` and restores a lease; admitting an owed turn
+ * Admission re-mints the claim, takes the turn up (`running`, its parked hold off) and restores a lease; admitting an owed turn
  * is that turn's claim. Other requests are admitted only while the task waits, so two requests
  * never check it at once. Without a request-end seam (a test context) the gate checks inline.
  */
@@ -37,7 +37,7 @@ import {
   type Task,
   type TaskClaimTicket,
   type TaskCollectionRef,
-  type TaskKeptOpenBy,
+  type TaskTurnPark,
   type TaskWriteOutcome,
 } from "../tasks";
 import { DEFAULT_LEASE_DURATION_MS } from "../tasks/collection/internal";
@@ -46,7 +46,7 @@ import { readCommittedTask } from "../tasks/collection/read-committed";
 import { requestStates } from "../tasks/helpers/request-states";
 import { takenByRequest, untakenBy, untakenSteers } from "../tasks/steers";
 import { ticketStillRunsTask } from "../tasks/collection/internal";
-import { askedOnTicket, openOwnHolds, suspensionHoldOf } from "../tasks/collection/holds";
+import { askedOnTicket, attemptOpen, boardHoldOf, isSuspensionHold, openHolds, openOwnHolds, suspensionHoldOf } from "../tasks/collection/holds";
 import { midwayQuestionAskedHook, plainTask, raiseLedgerPoint } from "../tasks/notice/points";
 import { isTerminalStatus } from "../tasks/schema/task-status";
 import { advisoryCancel, advisoryComplete, advisoryFail } from "../tasks/collection/advisory-write-back";
@@ -82,7 +82,13 @@ interface Admitted {
   /** Whether this request's answer is the task's result: the entry's and a woken turn's are, a check's isn't. */
   readonly answerCounts: boolean;
   /** What the row waited on when this request was admitted. */
-  readonly prior: TaskKeptOpenBy | undefined;
+  readonly prior: TaskTurnPark | undefined;
+  /**
+   * The request the board's suspended hold named at admission, when this later request took it up
+   * (a steer's turn stopped on a wait of its own): the request the task still waits on, which its
+   * end parks the task on again.
+   */
+  readonly parkedRequest?: string;
   readonly rules: TaskEndRules;
   /** The answer this request gave, once it gave one that counts. */
   answer?: { output: unknown };
@@ -146,9 +152,30 @@ function askedThisTurn(record: Admitted, row: Task | undefined): boolean {
   return record.askedQuestions === true || askedOnTicket(row, record.ticket);
 }
 
+/**
+ * What a claimed row's turn is parked on, read from the row: open children, its own request's stop
+ * (a person's, mirrored, or any other), or a steer's turn it is queued for. `undefined` for a row
+ * that runs, or waits only on its own questions, or is queued only for the turn its answered
+ * questions owe.
+ */
+export function parkedOn(task: Task): TaskTurnPark | undefined {
+  if (task.status === "waiting") {
+    if (boardHoldOf(task, "children") !== undefined) return "children";
+    if (boardHoldOf(task, "suspended") !== undefined || openHolds(task).some(isSuspensionHold)) return "suspended";
+    return undefined;
+  }
+  // Queued for a turn owed to untaken steers (not answers): the turn before answered and the steers
+  // want one more. A turn owed to answered questions, or given back by a stopped request, gave no answer.
+  if (task.status === "queued" && task.turnOwed === true) {
+    const steered = untakenSteers(task).some((steer) => steer.answers === undefined);
+    return task.askedInTurn !== (task.turn ?? 0) && steered ? "steer" : undefined;
+  }
+  return undefined;
+}
+
 /** A task's request ended with a result that settles it, or that the next request picks up. */
-function answeredBefore(prior: TaskKeptOpenBy | undefined): boolean {
-  return prior === "filed" || prior === "steer";
+function answeredBefore(prior: TaskTurnPark | undefined): boolean {
+  return prior === "children" || prior === "steer";
 }
 
 /**
@@ -176,16 +203,22 @@ export async function admitClaimedTask(
   const { ref } = options;
   let ticket = options.ticket;
   let row = options.row;
-  const prior = row.keptOpenBy ?? undefined;
+  // A later request resuming the stop the board kept for it (a steer's turn that waited on its
+  // own step) resumes a turn that answered before, as the steer's turn it is.
+  const parked = parkedOn(row);
+  const stoppedRequest = boardHoldOf(row, "suspended")?.source.requestId;
+  const prior = !options.own && parked === "suspended" && stoppedRequest === ctx.request.identity.id ? "steer" : parked;
+  // Any other later request takes the hold up for its turn: it keeps the request the hold named.
+  const parkedRequest = !options.own && prior === "suspended" ? stoppedRequest : undefined;
   const owedTurn = row.turnOwed === true;
   // The task's own request resuming a turn that asked: that turn is over, so it takes no lease or turn.
   const askedTurn = options.own && row.askedInTurn === ticket.turn;
   // The run's own resume closes its stop's mirror. A later request keeps it: the run is still
   // parked on it.
   const closesMirror = options.own && suspensionHoldOf(row) !== undefined;
-  if (!askedTurn && (prior !== undefined || row.turnOwed === true || closesMirror) && ref.setKeptOpenBy !== undefined) {
+  if (!askedTurn && (prior !== undefined || row.turnOwed === true || closesMirror) && ref.parkTurn !== undefined) {
     const span = row.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS;
-    const outcome = await ref.setKeptOpenBy(row.id, null, {
+    const outcome = await ref.parkTurn(row.id, null, {
       claim: ticket,
       leaseUntil: ref.now() + span,
       ...(options.own ? { resume: true } : {}),
@@ -218,11 +251,12 @@ export async function admitClaimedTask(
     renewal,
     answerCounts: options.answerCounts,
     prior,
+    ...(parkedRequest !== undefined ? { parkedRequest } : {}),
     ...(askedTurn ? { askedQuestions: true } : {}),
     rules: options.rules ?? {},
     inline: false,
     own: options.own,
-    ...(owedTurn && !askedTurn && ref.setKeptOpenBy !== undefined ? { tookOwedTurn: true as const } : {}),
+    ...(owedTurn && !askedTurn && ref.parkTurn !== undefined ? { tookOwedTurn: true as const } : {}),
     writer: crypto.randomUUID(),
     admittedAt: Date.now(),
     recovered: readRequestSpend(ctx),
@@ -465,7 +499,7 @@ async function checkStopped(record: Admitted, row: Task, rechecked = false): Pro
   };
   if (record.prior === undefined) {
     // Admitted from an owed turn alone.
-    if (ref.setKeptOpenBy !== undefined) parked(await ref.setKeptOpenBy(row.id, null, { claim: ticket, owesTurn: true, untakeSteersOf: record.stoppedBy }));
+    if (ref.parkTurn !== undefined) parked(await ref.parkTurn(row.id, null, { claim: ticket, owesTurn: true, untakeSteersOf: record.stoppedBy }));
     return undefined;
   }
   if (record.prior === "suspended") {
@@ -476,7 +510,7 @@ async function checkStopped(record: Admitted, row: Task, rechecked = false): Pro
   const stored = untakenBy((await readCommittedTask(ref, row.id)) ?? row, record.stoppedBy);
   if (untakenSteers(stored).length > 0 && (await oweSteerTurn(record, row))) return undefined;
   if ((await holdingWork(record, row)) !== undefined) {
-    parked(await waitOn(record, row, "filed", undefined));
+    parked(await waitOn(record, row, "children", undefined));
     return undefined;
   }
   return completeFenced(record, row, row.output, !rechecked, (fresh) => checkStopped(record, fresh, true));
@@ -521,24 +555,26 @@ function tookSteers(task: Task, requestId: string): boolean {
  * request checks the task itself. Unknown state reads as parked.
  */
 async function ownRequestParked(record: Admitted, task: Task): Promise<boolean> {
-  // A stop for a person names its request; a stopped steer's turn is not the run link's request.
-  const requestId = suspensionHoldOf(task)?.source.requestId ?? task.run?.requestId;
+  // A stop for a person names its request, and a steer's turn stopped on its own wait was named by
+  // the board's hold at admission: neither is the run link's request.
+  const requestId = suspensionHoldOf(task)?.source.requestId ?? record.parkedRequest ?? task.run?.requestId;
   if (requestId === undefined) return true;
   const standing = (await requestStates(record.ctx, [requestId]))?.[requestId];
   return standing !== "running" && standing !== "ended";
 }
 
 /** A task whose own request stopped (for a person, or any other wait) and has not ended. */
-function waitsOnItsOwnRequest(prior: TaskKeptOpenBy | undefined): boolean {
+function waitsOnItsOwnRequest(prior: TaskTurnPark | undefined): boolean {
   return prior === "suspended";
 }
 
 /**
  * What a suspended request leaves the task waiting on: its own stop (`"suspended"`), mirrored
- * when for a person. Another request stopping after the task answered leaves the prior wait.
+ * when for a person. Another request stopping after the task answered leaves the prior wait,
+ * except a steer's turn: it took its steers, so nothing is owed, and it waits on its own stop.
  */
-function stopOf(record: Admitted, ending: TaskEnding): { on: TaskKeptOpenBy; forPerson: boolean } {
-  if (!record.own && answeredBefore(record.prior)) return { on: record.prior!, forPerson: false };
+function stopOf(record: Admitted, ending: TaskEnding): { on: TaskTurnPark; forPerson: boolean } {
+  if (!record.own && answeredBefore(record.prior)) return { on: record.prior === "steer" ? "suspended" : record.prior!, forPerson: false };
   const suspension = ending.suspension;
   return { on: "suspended", forPerson: suspension !== undefined && isUserSuspension(suspension) };
 }
@@ -642,14 +678,14 @@ async function checkAnswered(record: Admitted, row: Task, rechecked = false): Pr
   }
   const holding = await holdingWork(record, row);
   if (holding !== undefined) {
-    if (ref.setKeptOpenBy !== undefined) {
+    if (ref.parkTurn !== undefined) {
       await waitOn(record, row, holding, record.answer);
       return undefined;
     }
     // A ref that can't record a wait: leave the lease to lapse rather than settle early.
     console.warn(
       `[task-board] task "${row.id}" is still held by ${holding} work, and its ledger "${ref.collectionId}" ` +
-        "has no setKeptOpenBy; it stays running on its lease."
+        "has no parkTurn; it stays running on its lease."
     );
     return undefined;
   }
@@ -671,7 +707,7 @@ async function completeFenced(
   recheck: (fresh: Task) => Promise<Error | undefined>
 ): Promise<Error | undefined> {
   const { ref, ticket } = record;
-  const fenceSteers = fence && record.rules.steerTurn !== undefined && ref.setKeptOpenBy !== undefined;
+  const fenceSteers = fence && record.rules.steerTurn !== undefined && ref.parkTurn !== undefined;
   let lateSteer = false;
   const settled = await settleAtRequestEnd({
     ctx: record.ctx,
@@ -695,31 +731,33 @@ async function completeFenced(
 }
 
 /** What else holds the task open: work it filed, or nothing. */
-async function holdingWork(record: Admitted, row: Task): Promise<"filed" | undefined> {
+async function holdingWork(record: Admitted, row: Task): Promise<"children" | undefined> {
   const { ref, ctx, rules } = record;
-  if (await (rules.filedWorkKeepsOpen ?? defaultFiledWorkKeepsOpen)(ctx, row, ref)) return "filed";
+  if (await (rules.filedWorkKeepsOpen ?? defaultFiledWorkKeepsOpen)(ctx, row, ref)) return "children";
   return undefined;
 }
 
 /**
  * Record what the task waits on (no lease, `answer` kept as output); with `hold`, mirror its
- * run's stop in the same write. A ref without `setKeptOpenBy` keeps its lease.
+ * run's stop in the same write. A ref without `parkTurn` keeps its lease.
  */
 async function waitOn(
   record: Admitted,
   row: Task,
-  on: TaskKeptOpenBy,
+  on: TaskTurnPark,
   answer: { output: unknown } | undefined,
   hold?: SuspensionHold,
   owesTurn?: boolean
-): Promise<Awaited<ReturnType<NonNullable<TaskCollectionRef["setKeptOpenBy"]>>> | undefined> {
-  if (record.ref.setKeptOpenBy === undefined) return undefined;
-  return record.ref.setKeptOpenBy(row.id, on, {
+): Promise<Awaited<ReturnType<NonNullable<TaskCollectionRef["parkTurn"]>>> | undefined> {
+  if (record.ref.parkTurn === undefined) return undefined;
+  return record.ref.parkTurn(row.id, on, {
     claim: record.ticket,
     ...(answer !== undefined ? { answer } : {}),
     ...(hold !== undefined ? { hold: hold } : {}),
     ...(owesTurn === true ? { owesTurn: true } : {}),
     ...(record.stoppedBy !== undefined ? { untakeSteersOf: record.stoppedBy } : {}),
+    // Parked again on the request the task waited on at admission, else on this one's own stop.
+    ...(on === "suspended" ? { requestId: record.parkedRequest ?? record.ctx.request.identity.id } : {}),
   });
 }
 
@@ -730,7 +768,7 @@ async function waitOn(
 async function oweSteerTurn(record: Admitted, row: Task): Promise<boolean> {
   const entry = record.rules.steerTurn?.entry;
   const { ctx, ref } = record;
-  if (entry === undefined || ref.setKeptOpenBy === undefined) return false;
+  if (entry === undefined || ref.parkTurn === undefined) return false;
   const wakes = requestHostOf(ctx)?.wakes;
   try {
     await wakes?.owe({ entry, dueAt: ref.now() + STEER_TURN_DUE_MS });
@@ -808,7 +846,7 @@ export function taskRequestAdmission(options: TaskRequestAdmissionOptions) {
         // The resume of the stop the row waits on is that stop's own request, whichever entry started
         // it: its admission closes the mirror and its end settles the task.
         const own = suspensionHoldOf(row)?.source.requestId === ctx.request.identity.id;
-        if (row.status !== "in_progress" || (row.keptOpenBy == null && row.turnOwed !== true && !own)) return;
+        if (!attemptOpen(row) || (parkedOn(row) === undefined && row.turnOwed !== true && !own)) return;
         let admittedAs: Awaited<ReturnType<typeof admitClaimedTask>>;
         try {
           admittedAs = await admitClaimedTask(ctx, {

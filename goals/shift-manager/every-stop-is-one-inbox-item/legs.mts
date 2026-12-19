@@ -47,9 +47,9 @@ const proofsFor = (c: Context, taskId: string | undefined, kind: string) => proo
 /** Whether a row waits on the person the way its stop does. */
 export function waiting(stop: Stop, row: Row | undefined): boolean {
   if (row === undefined) return false;
-  if (stop === "held") return row.status === "pending" && ownHolds(row).length > 0;
-  if (SUSPENDS[stop]) return row.status === "in_progress" && suspensionHolds(row).length === 1;
-  return row.status === "in_progress" && ownHolds(row).length > 0;
+  if (stop === "held") return row.status === "waiting" && ownHolds(row).length > 0;
+  if (SUSPENDS[stop]) return (row.status === "running" || row.status === "waiting") && suspensionHolds(row).length === 1;
+  return (row.status === "running" || row.status === "waiting") && ownHolds(row).length > 0;
 }
 
 /** The goal a doer task stopping for `stop` is filed with. */
@@ -214,7 +214,7 @@ export function answerFor(c: Context, stop: Stop): unknown {
 /** How each stop carries on once answered: the same attempt, the work run once, the answer read. */
 async function carriedOn(c: Context, stop: Stop, id: string, done: Row | undefined, tag: string): Promise<void> {
   const same = `${tag}:${stop}-same-attempt`;
-  if (done?.status !== "completed") c.fail(same, `the ${stop} task ended ${done?.status}: ${show(done?.error ?? done?.output ?? null)}`);
+  if (done?.status !== "done") c.fail(same, `the ${stop} task ended ${done?.status}: ${show(done?.error ?? done?.output ?? null)}`);
   if (done?.attempts !== 1) c.fail(same, `the ${stop} task is on attempt ${done?.attempts}; an answer spends no try`);
   if (stop === "approval" || stop === "review" || stop === "input") {
     const work = proofsFor(c, id, "work");
@@ -370,7 +370,7 @@ export async function legD(c: Context): Promise<void> {
   if (item !== undefined) await c.alice.answer(item, { value: "Reads well." });
   const done = await c.alice.until(() => c.alice.row(review.id!), (r) => TERMINAL.has(r?.status), 120_000);
   const turns = proofsFor(c, review.id, "turn");
-  if (done?.status !== "completed" || done.attempts !== 1 || turns.length !== 2 || !String(turns[1]?.message).includes(steer)) {
+  if (done?.status !== "done" || done.attempts !== 1 || turns.length !== 2 || !String(turns[1]?.message).includes(steer)) {
     c.fail("d:no-request-beside", `after the answer the task ended ${done?.status} on attempt ${done?.attempts} with ${turns.length} turn(s): ${show(turns.map((t) => [t.attempt, t.turn, String(t.message).slice(0, 120)]))}; one more turn takes the steer`);
   }
 
@@ -389,7 +389,7 @@ export async function legD(c: Context): Promise<void> {
   const answered = await c.alice.update({ id: byId.id, message: "Cheerful, for first-time customers in spring.", answers: question.id });
   if (answered.output?.ok === false || answered.status !== "completed") c.fail("d:answer-by-id", `the steer naming the question was refused: ${show(answered.output ?? answered.error)}`);
   const byIdDone = await c.alice.until(() => c.alice.row(byId.id!), (r) => TERMINAL.has(r?.status), 180_000);
-  if (byIdDone?.status !== "completed" || byIdDone.attempts !== 1) c.fail("d:answer-by-id", `after the steer naming its question the task ended ${byIdDone?.status} on attempt ${byIdDone?.attempts}`);
+  if (byIdDone?.status !== "done" || byIdDone.attempts !== 1) c.fail("d:answer-by-id", `after the steer naming its question the task ended ${byIdDone?.status} on attempt ${byIdDone?.attempts}`);
 
   // A line typed in the task's session answers its oldest open question (`steerFromLine`).
   const lineSession = rows.coding!.run?.sessionId as string;
@@ -397,7 +397,7 @@ export async function legD(c: Context): Promise<void> {
   const typed = await c.alice.act(lineFlow, lineSession, "respond", { message: "Cheerful, for first-time customers in spring." }, 60_000);
   const lineRow = await c.alice.until(() => c.alice.row(byLine.id!), (r) => TERMINAL.has(r?.status), 180_000);
   const steers = ((lineRow?.steers ?? []) as Row[]).filter((s) => s.answers !== undefined);
-  if (typed.status !== "completed" || lineRow?.status !== "completed" || lineRow.attempts !== 1 || steers.length !== 1) {
+  if (typed.status !== "completed" || lineRow?.status !== "done" || lineRow.attempts !== 1 || steers.length !== 1) {
     c.fail("d:answer-by-id", `a line typed in the task's session (${typed.status}) left the task ${lineRow?.status} on attempt ${lineRow?.attempts} with ${steers.length} answering steer(s)`);
   }
   const drift = await c.alice.reconciled([]);

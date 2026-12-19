@@ -68,28 +68,27 @@ describe.each([
     await collection.createTask({ id: "t", goal: "t" });
     const task = (await collection.claim("w", { leaseDurationMs: 10_000 }))!;
     const claim = ticketForClaim(collection.collectionId, task);
-    await collection.setKeptOpenBy!("t", "suspended", { claim, hold: STOP });
+    await collection.parkTurn!("t", "suspended", { claim, hold: STOP });
     return { collection, claim };
   }
 
   it("mirrors the stop it waits on in the write that drops the lease, and the run's own resume closes it", async () => {
     const { collection, claim } = await waiting();
-    expect(collection.get("t")).toMatchObject({ status: "in_progress", keptOpenBy: "suspended", holds: [STOP] });
+    expect(collection.get("t")).toMatchObject({ status: "waiting", holds: [STOP] });
     expect(openHolds(collection.get("t")!)).toEqual([STOP]);
     expect(collection.get("t")!.leaseUntil).toBeUndefined();
     // A later request admitted while the run stays parked keeps it; the run's own resume closes it.
-    await collection.setKeptOpenBy!("t", null, { claim, leaseUntil: 50_000 });
-    expect(collection.get("t")).toMatchObject({ holds: [STOP] });
-    expect(collection.get("t")!.keptOpenBy).toBeUndefined();
-    await collection.setKeptOpenBy!("t", null, { claim, leaseUntil: 50_000, resume: true });
+    await collection.parkTurn!("t", null, { claim, leaseUntil: 50_000 });
+    expect(collection.get("t")).toMatchObject({ status: "running", holds: [STOP] });
+    await collection.parkTurn!("t", null, { claim, leaseUntil: 50_000, resume: true });
     expect(collection.get("t")!.holds).toBeUndefined();
   });
 
   it("refuses to mirror a stop on a row a question holds: one wait per turn", async () => {
     const { collection, claim } = await waiting();
-    await collection.setKeptOpenBy!("t", null, { claim, leaseUntil: 50_000, resume: true });
+    await collection.parkTurn!("t", null, { claim, leaseUntil: 50_000, resume: true });
     expect((await collection.ask!("t", [{ kind: "question", prompt: "Which date column?" }], { claim })).outcome).toBe("recorded");
-    const refused = await collection.setKeptOpenBy!("t", "suspended", { claim, hold: STOP });
+    const refused = await collection.parkTurn!("t", "suspended", { claim, hold: STOP });
     expect(refused).toMatchObject({ outcome: "declined", reason: "open-question" });
     expect(openHolds(collection.get("t")!).map((hold) => hold.source.kind)).toEqual(["task"]);
   });
@@ -101,7 +100,6 @@ describe.each([
     // Closed with the row (no open hold), its address kept for the debt.
     expect(ended).toMatchObject({ status: "cancelled", resumeOwed: true, holds: [STOP] });
     expect(openHolds(ended)).toEqual([]);
-    expect(ended.keptOpenBy).toBeUndefined();
     // A later write to the ended row keeps the debt's address.
     await collection.patchMetadata("t", { note: "x" });
     expect(collection.get("t")!.holds).toEqual([STOP]);

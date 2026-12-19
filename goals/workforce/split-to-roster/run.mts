@@ -354,7 +354,7 @@ await runGoal(async (failures) => {
       let during: {
         ended?: "finished" | "parked";
         status?: string;
-        keptOpenBy?: unknown;
+        waitsOn?: string[];
         lease?: unknown;
         running?: number;
         at?: number;
@@ -379,7 +379,7 @@ await runGoal(async (failures) => {
                 ? "parked"
                 : undefined;
           if (ended === undefined) {
-            if (["completed", "errored", "cancelled"].includes(piece.status)) {
+            if (["done", "failed", "cancelled"].includes(piece.status)) {
               during = { bEndedFirst: true, at: Date.now() };
               break;
             }
@@ -387,7 +387,7 @@ await runGoal(async (failures) => {
           }
           const inSession = (await store.requests(own!)).filter((r) => r.status === "in_progress");
           const now = (await store.rows()).find((r) => r.id === taskId);
-          const stillWorking = !["completed", "errored", "cancelled"].includes((await store.rows()).find((r) => r.id === piece.id)?.status ?? "");
+          const stillWorking = !["done", "failed", "cancelled"].includes((await store.rows()).find((r) => r.id === piece.id)?.status ?? "");
           if (!stillWorking) {
             during = { bEndedFirst: true, busy, at: Date.now() };
             break;
@@ -396,10 +396,10 @@ await runGoal(async (failures) => {
             busy = inSession.map((r) => `${r.actionName}:${r.id}`);
             continue;
           }
-          during = { ended, status: now?.status, keptOpenBy: (now as { keptOpenBy?: unknown } | undefined)?.keptOpenBy, lease: now?.leaseUntil, running: 0, at: Date.now() };
+          during = { ended, status: now?.status, waitsOn: ((now as { holds?: Array<{ source: { kind: string }; ask: { kind: string } }> } | undefined)?.holds ?? []).map((h) => `${h.source.kind}:${h.ask.kind}`), lease: now?.leaseUntil, running: 0, at: Date.now() };
           break;
         }
-        if (top !== undefined && ["completed", "errored", "cancelled"].includes(top.status)) break;
+        if (top !== undefined && ["done", "failed", "cancelled"].includes(top.status)) break;
       }
       await quiet(host);
       const rows = await store.rows();
@@ -420,17 +420,17 @@ await runGoal(async (failures) => {
             : `1:waiting-while-b-works — wanted nothing running in A's task session while ${B} still worked; A's turn ended, but ${show(during.busy)} still ran there until ${B}'s piece ended`
         );
       } else if (
-        during.status !== "in_progress" ||
-        during.keptOpenBy !== (during.ended === "parked" ? "wait" : "filed") ||
+        during.status !== "waiting" ||
+        !(during.waitsOn ?? []).some((w) => (during.ended === "parked" ? w === "board:suspended" || w.startsWith("suspension:") : w === "board:children")) ||
         during.lease != null ||
         during.running !== 0
       ) {
         failures.push(
-          `1:waiting-while-b-works — wanted A's task running, waiting on its piece (\`filed\` for a finished turn, \`wait\` for one parked on the piece) with no lease, and no request running in its session once A's turn ended while ${B} worked; read ${show(during)}`
+          `1:waiting-while-b-works — wanted A's task running, waiting on its piece (its children for a finished turn, its stopped request for one parked on the piece) with no lease, and no request running in its session once A's turn ended while ${B} worked; read ${show(during)}`
         );
       }
       const answer = answerText(top?.output);
-      if (top?.status !== "completed" || answer === undefined || !answer.includes(seen.codename) || toB.some((p) => p.status !== "completed")) {
+      if (top?.status !== "done" || answer === undefined || !answer.includes(seen.codename) || toB.some((p) => p.status !== "done")) {
         failures.push(`1:report-is-output — wanted A's task completed with its woken turn's report as its output, holding ${seen.codename}, after ${B}'s piece completed; it is ${top?.status ?? "missing"}, output ${show(top?.output)}`);
       }
       notes.push(`leg 1: ${taskId} ${top?.status}; pieces ${show(pieces.map((p) => `${p.assignee}:${p.status}`))}; during B ${show(during)}; answer ${show(answer)}`);
@@ -444,7 +444,7 @@ await runGoal(async (failures) => {
       const rows = await store.rows();
       const top = rows.find((r) => r.id === taskId);
       const pieces = rows.filter((r) => pieceOf(r) === taskId);
-      const failed = pieces.filter((r) => r.assignee === BROKEN && r.status === "errored");
+      const failed = pieces.filter((r) => r.assignee === BROKEN && r.status === "failed");
       const own = sessionOf(top);
       // The turns a piece's failure for good woke in A's task session.
       const woken =
@@ -454,7 +454,7 @@ await runGoal(async (failures) => {
       // Filed again in a turn after the failure: more pieces than the first.
       const refiled = pieces.length > 1;
       // The woken turn decides (D3): the task completes with its answer, or fails when that turn throws.
-      const ended = top !== undefined && (top.status === "errored" || top.status === "completed");
+      const ended = top !== undefined && (top.status === "failed" || top.status === "done");
       if (failed.length === 0 || woken.length === 0 || !ended) {
         failures.push(
           `2:reads-the-failure — wanted ${BROKEN}'s piece to fail for good, A's woken turn to read it, and A's task to end through that turn; pieces ${show(pieces.map((p) => [p.assignee, p.status]))}, woken turns ${woken.length}, A's task ${top?.status ?? "missing"} ${show(top?.error ?? top?.output)}`
@@ -482,7 +482,7 @@ await runGoal(async (failures) => {
           const rows = await store.rows();
           const piece = rows.find((r) => r.assignee === B && pieceOf(r) === taskId);
           const top = rows.find((r) => r.id === taskId);
-          if (piece?.status === "completed" || (top !== undefined && ["completed", "errored", "cancelled"].includes(top.status))) {
+          if (piece?.status === "done" || (top !== undefined && ["done", "failed", "cancelled"].includes(top.status))) {
             const own = sessionOf(top);
             const notices = own === undefined ? undefined : (await store.requests(own)).filter((r) => r.actionName === "onTaskSettled");
             const noticesEnded = notices === undefined ? -1 : notices.filter((r) => r.status !== "pending" && r.status !== "in_progress").length;
@@ -510,7 +510,7 @@ await runGoal(async (failures) => {
       const deskState = (await store.session(conv))?.state as { taskNotices?: string[] } | undefined;
       const heard = (deskState?.taskNotices ?? []).filter((k) => k.startsWith(`${taskId}:`) && k.endsWith(":completed"));
       const told = seen.deskTurns.filter((t) => t.message.includes(`(${taskId}) completed`));
-      if (atStop.top !== "in_progress" || atStop.piece !== "completed" || atStop.noticesEnded !== 0 || atStop.wokenTurns !== 0 || top?.status !== "completed" || heard.length !== 1 || told.length !== 1) {
+      if (atStop.top !== "in_progress" || atStop.piece !== "done" || atStop.noticesEnded !== 0 || atStop.wokenTurns !== 0 || top?.status !== "done" || heard.length !== 1 || told.length !== 1) {
         failures.push(
           `3:settles-once — wanted the host stopped after B's piece ended and before A's task session acted on its notice, and after the start the task completed and the desk heard it once; at the stop ${show(atStop)}, now ${top?.status ?? "missing"}, heard ${show(heard)}, desk turns on it ${told.length}`
         );

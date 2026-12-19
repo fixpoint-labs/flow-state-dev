@@ -21,7 +21,7 @@
 import { handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { runningTaskOf, afterTaskCheck } from "@flow-state-dev/orchestration/internal";
+import { attemptOpen, parkedOn, runningTaskOf, afterTaskCheck } from "@flow-state-dev/orchestration/internal";
 import { taskRequestAdmission, type TaskEndRules } from "@flow-state-dev/orchestration/task-board";
 import { filedWorkKeepsOpen, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { boardSessionFromBirthState } from "./birth-state-board";
@@ -36,7 +36,8 @@ async function ownTaskRow(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; 
   if (filing === undefined) return undefined;
   const ref = await conversationLedgerAt(ctx, filing);
   const sessionId = ctx.session.identity.id;
-  const row = ref?.list({ status: "in_progress" }).find((task) => task.run?.sessionId === sessionId);
+  // The attempt this session runs: running, or between its turns (queued for one, or waiting).
+  const row = ref?.list({ status: ["queued", "running", "waiting"] }).find((task) => task.run?.sessionId === sessionId && attemptOpen(task));
   return ref === undefined || row === undefined ? undefined : { ref, row };
 }
 
@@ -75,7 +76,7 @@ export function checkTaskEntry(concurrency: ConcurrencyConfig) {
     execute: async (_input, ctx) => {
       await afterTaskCheck(ctx, async () => {
         const own = await ownTaskRow(ctx);
-        if (own !== undefined && own.row.keptOpenBy == null) return;
+        if (own !== undefined && parkedOn(own.row) === undefined) return;
         const wakes = requestHostOf(ctx)?.wakes;
         const read = await wakes?.read(CHECK_TASK_ENTRY);
         if (wakes !== undefined && read !== undefined) await wakes.settle(CHECK_TASK_ENTRY, read, null);

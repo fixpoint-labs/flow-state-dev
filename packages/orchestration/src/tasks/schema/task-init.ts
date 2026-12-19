@@ -41,7 +41,7 @@ export type TaskInit<TInput = unknown> = {
    * Optional retry budget. When set and `attempts < maxAttempts`,
    * `collection.fail(id, ...)` re-pends the task (with the error
    * captured as `feedback`) instead of transitioning to terminal
-   * `errored`. Unset is single-attempt — `fail` goes terminal.
+   * `failed`. Unset is single-attempt — `fail` goes terminal.
    */
   maxAttempts?: number;
   input?: TInput;
@@ -59,7 +59,7 @@ export type TaskInit<TInput = unknown> = {
    */
   filedByTask?: string;
   /**
-   * File the row held (the start setting): status `held`, so it
+   * File the row held (the start setting): status `waiting`, so it
    * doesn't start until something releases it (`release`, or `dispatch` on a
    * board that dispatches). Omitted, it starts once its `deps` have finished.
    */
@@ -67,7 +67,7 @@ export type TaskInit<TInput = unknown> = {
   /**
    * Questions the task waits on before it starts: each an own hold
    * (`Task.holds`) the user answers, a plain question or a `confirm` (a yes or
-   * a no). The task stays `pending` and starts no attempt until every one is
+   * a no). The task stays `queued` and starts no attempt until every one is
    * answered, or a deadline the host set passes; every answer joins its
    * brief. Composes with `held`: both must clear. Refused by name past
    * `MAX_STEERS` questions or `MAX_QUESTION_PROMPT` characters.
@@ -117,7 +117,7 @@ export type TaskInit<TInput = unknown> = {
 
 /**
  * Filter predicate used by `list` / `count`. All conditions are AND'd.
- * Pass `{ status: ['pending', 'in_progress'] }` to match either status.
+ * Pass `{ status: ['queued', 'running'] }` to match either status.
  */
 export type TaskFilter = {
   status?: TaskStatus | TaskStatus[];

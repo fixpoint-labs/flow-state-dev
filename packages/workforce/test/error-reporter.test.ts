@@ -99,7 +99,7 @@ function standInHarness(prompts: Prompted[], options: StandIn = {}) {
             : fenced;
         return {
           source: "stand-in",
-          status: "completed",
+          status: "done",
           sessionId: null,
           url: null,
           dispatchedAt: Date.now(),
@@ -1233,7 +1233,7 @@ describe("a task that ended errored", () => {
     await lab.host.settled();
     await lab.reporter.idle();
     await lab.host.settled();
-    const [task] = (await lab.host.rows("alice")).filter((t) => t.status === "errored");
+    const [task] = (await lab.host.rows("alice")).filter((t) => t.status === "failed");
     const rows = await lab.rows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ source: "task", status: "previewing", task: { assignee: "eng.tasker" } });
@@ -1443,6 +1443,6 @@ describe("a failed task's report", () => {
     await host.act("alice", conv, "createTask_tasks", { goal: "doomed [fail]", assignee: "eng.tasker" });
     await host.settled();
     const ledger = await host.rows("alice");
-    expect(ledger.some((r) => r.status === "errored")).toBe(true);
+    expect(ledger.some((r) => r.status === "failed")).toBe(true);
   });
 });

@@ -545,7 +545,7 @@ async function lastStopOf(run: Run, id: string): Promise<{ requestId: string; su
 }
 /** The row's open mirror of its run's stop for a person (FIX-2133 moved FIX-2129's `waitingFor` onto it). */
 const stopHoldOf = (row: { status?: string; holds?: Task["holds"] } | undefined) =>
-  row?.status === "in_progress" ? row.holds?.find((hold) => hold.source.kind === "suspension") : undefined;
+  row?.status === "waiting" ? row.holds?.find((hold) => hold.source.kind === "suspension") : undefined;
 const waitingOnUser = async (run: Run, id: string) => stopHoldOf(await run.h.byId(id)) !== undefined;
 async function untilWaiting(run: Run, id: string, leg: string): Promise<boolean> {
   if (await run.h.until(() => waitingOnUser(run, id), 15_000)) {
@@ -580,8 +580,8 @@ async function legA(run: Run): Promise<void> {
   const read = await getTask(run, id);
   const row = await run.h.byId(id);
   const shownStop = stopHoldOf(read);
-  if (shownStop?.ask.prompt !== PROMPTS.input || shownStop.ask.kind !== "input" || read?.status !== "in_progress") {
-    run.failures.push(`a:shown — wanted getTask to show it in progress, held on a user's stop for "${PROMPTS.input}"; it shows ${show(read && { status: read.status, keptOpenBy: read.keptOpenBy, holds: read.holds })}`);
+  if (shownStop?.ask.prompt !== PROMPTS.input || shownStop.ask.kind !== "input" || read?.status !== "waiting") {
+    run.failures.push(`a:shown — wanted getTask to show it waiting on a user's stop for "${PROMPTS.input}"; it shows ${show(read && { status: read.status, holds: read.holds })}`);
   }
   const listed = (await run.h.act(run.conversation, "listTasks_tasks", {}))?.tasks?.find((t: { id: string }) => t.id === id);
   if (stopHoldOf(listed)?.ask.prompt !== PROMPTS.input) {
@@ -593,7 +593,7 @@ async function legA(run: Run): Promise<void> {
   // The piece the request filed before it stopped ended during the stop, and its notice's turn ran then.
   const piece = (await run.h.rows()).find((r) => r.filedByTask === id);
   const woken = proofsOf(id, "woken");
-  if (piece?.status !== "completed" || woken.length === 0) {
+  if (piece?.status !== "done" || woken.length === 0) {
     run.failures.push(`a:notice-during-stop — wanted the filed piece to end and its notice's turn to run while the task waited; piece ${piece?.status}, woken turns ${woken.length}`);
   }
   const { sessionId } = await runOf(run, id);
@@ -619,7 +619,7 @@ async function legA(run: Run): Promise<void> {
   await run.h.idle();
   const done = await run.h.byId(id);
   const asked = proofsOf(id, "asked");
-  if (done?.status !== "completed" || done.attempts !== 1 || proofsOf(id, "work").length !== 1 || asked.length !== 1 || show((asked[0]?.result as any)?.answer) !== show("eu-west")) {
+  if (done?.status !== "done" || done.attempts !== 1 || proofsOf(id, "work").length !== 1 || asked.length !== 1 || show((asked[0]?.result as any)?.answer) !== show("eu-west")) {
     run.failures.push(`a:once — wanted it completed on try 1 with the answer, its work run once; it is ${done?.status} on try ${done?.attempts}, work ${proofsOf(id, "work").length}, asked ${show(asked.map((p) => p.result))}`);
   }
   // The stopped request ended, so the queued message lands: one turn, after the task completed, outside it.
@@ -644,21 +644,21 @@ async function legB(run: Run): Promise<void> {
   const caught = await file(run, word("[ask:input][deadline:1500][catch] caught"));
   const approval = await file(run, word("[ask:approval][deadline:1500] approval"));
   for (const id of [unhandled, caught, approval]) if (!(await untilWaiting(run, id, "b"))) return;
-  await run.h.until(async () => (await run.h.byId(caught))?.status === "completed" && (await run.h.byId(approval))?.status === "completed", 20_000);
-  await run.h.until(async () => ((await run.h.byId(unhandled))?.attempts ?? 0) >= 2 || (await run.h.byId(unhandled))?.status === "errored", 20_000);
+  await run.h.until(async () => (await run.h.byId(caught))?.status === "done" && (await run.h.byId(approval))?.status === "done", 20_000);
+  await run.h.until(async () => ((await run.h.byId(unhandled))?.attempts ?? 0) >= 2 || (await run.h.byId(unhandled))?.status === "failed", 20_000);
   await run.h.idle();
   const failedTry = proofsOf(unhandled, "asked").find((p) => p.error === "SuspensionTimeoutError");
   const u = await run.h.byId(unhandled);
-  if (failedTry === undefined || ((u?.attempts ?? 0) < 2 && u?.status !== "errored")) {
+  if (failedTry === undefined || ((u?.attempts ?? 0) < 2 && u?.status !== "failed")) {
     run.failures.push(`b:input-fails-try — wanted an unhandled input's deadline to throw and fail try 1; threw ${show(proofsOf(unhandled, "asked").map((p) => p.error))}, row ${u?.status} on try ${u?.attempts}`);
   }
   const c = await run.h.byId(caught);
-  if (c?.status !== "completed" || c.attempts !== 1 || !String(c.output).includes("wentAhead")) {
+  if (c?.status !== "done" || c.attempts !== 1 || !String(c.output).includes("wentAhead")) {
     run.failures.push(`b:input-caught — wanted a caught deadline to complete try 1; it is ${c?.status} on try ${c?.attempts}, output ${show(c?.output)}`);
   }
   const a = await run.h.byId(approval);
   const said = proofsOf(approval, "asked")[0]?.result as { approved?: boolean; deadline?: boolean } | undefined;
-  if (a?.status !== "completed" || a.attempts !== 1 || said?.approved !== false || said?.deadline !== true || proofsOf(approval, "work").length !== 1) {
+  if (a?.status !== "done" || a.attempts !== 1 || said?.approved !== false || said?.deadline !== true || proofsOf(approval, "work").length !== 1) {
     run.failures.push(`b:approval-no — wanted an approval at its deadline to read as a no on try 1, its work run once; it is ${a?.status} on try ${a?.attempts}, read ${show(said)}, work ${proofsOf(approval, "work").length}`);
   }
   for (const id of [caught, approval]) {
@@ -690,7 +690,7 @@ async function legC(run: Run): Promise<void> {
     run.failures.push(`c:writes-refused — wanted its progress write and its filing refused; report ${report}, filing ${filed}`);
   }
   const row = await run.h.byId(id);
-  const open = (await run.h.rows()).filter((r) => r.filedByTask === id && r.status !== "cancelled" && r.status !== "completed" && r.status !== "errored");
+  const open = (await run.h.rows()).filter((r) => r.filedByTask === id && r.status !== "cancelled" && r.status !== "done" && r.status !== "failed");
   if (row?.status !== "cancelled" || row.output !== undefined || row.checkpointed === true || open.length !== 0) {
     run.failures.push(`c:stays-cancelled — wanted it cancelled with no output and no open child; it is ${row?.status}, output ${show(row?.output)}, open children ${open.length}`);
   }

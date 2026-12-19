@@ -217,7 +217,7 @@ await runGoal(async (failures, tell) => {
         tell.over(`${leg} · the steps filed`, steps);
 
         // In the task's own session, all the worker's, all ended completed.
-        const misplaced = steps.filter((row) => row.status !== "completed" || row.assignee !== WRITER || taskSession === undefined || row.board !== taskSession);
+        const misplaced = steps.filter((row) => row.status !== "done" || row.assignee !== WRITER || taskSession === undefined || row.board !== taskSession);
         if (steps.length !== count || misplaced.length > 0) {
           legFailures.push(
             `${leg}:steps-in-task-session — wanted ${count} steps for ${WRITER}, completed, in its task session ${taskSession}; read ${show(steps.map((row) => [row.goal.slice(0, 40), row.status, row.assignee, row.board.slice(0, 30)]))}`
@@ -264,7 +264,7 @@ await runGoal(async (failures, tell) => {
           }
         }
         // One answer, from the turn that saw every step end, as the task's result.
-        if (task?.status !== "completed" || typeof task.output !== "string" || !carries(task.output)) {
+        if (task?.status !== "done" || typeof task.output !== "string" || !carries(task.output)) {
           legFailures.push(`${leg}:result-is-the-answer — wanted the task completed with one answer naming the codename; it is ${task?.status ?? "missing"}, output ${show(task?.output)}`);
         }
         const requests = taskSession === undefined ? [] : await store.requests(taskSession);

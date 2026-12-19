@@ -365,7 +365,7 @@ export function assertDepsEditable(
 
 /** A dependency that can never complete: it failed for good, or was cancelled. */
 function endedForGood(dep: Pick<Task, "status">): boolean {
-  return isTerminalStatus(dep.status) && dep.status !== "completed";
+  return isTerminalStatus(dep.status) && dep.status !== "done";
 }
 
 function notOnBoard(taskId: string, depId: string): TaskFilingRefusedError {

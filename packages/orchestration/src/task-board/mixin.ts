@@ -4,7 +4,7 @@
  *
  * ```ts
  * await ctx.fns.<name>.createTask({ goal: "…" });
- * const done = await ctx.fns.<name>.listTasks({ status: "completed" });
+ * const done = await ctx.fns.<name>.listTasks({ status: "done" });
  * ```
  *
  * A mixin rather than a helper so storage config is declared once (no second

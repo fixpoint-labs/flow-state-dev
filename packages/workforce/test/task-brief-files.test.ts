@@ -112,7 +112,7 @@ describe("a task's brief files", () => {
       await host.settled();
 
       const task = await host.row("alice", filing, taskId);
-      expect(task?.status).toBe("completed");
+      expect(task?.status).toBe("done");
       // A copy of its own, not the conversation's file.
       expect(task?.attachments).toHaveLength(1);
       expect(task!.attachments![0]!.data).not.toBe(shot.data);

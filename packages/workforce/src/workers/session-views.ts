@@ -156,7 +156,7 @@ async function waitingTasksOf(ctx: BlockContext, sessionId: string): Promise<Arr
     }).flatMap((item) => (item.task === null ? [] : [item.task.taskId]))
   );
   return tasks
-    .filter((task) => task.status === "errored" || held.has(task.id))
+    .filter((task) => task.status === "failed" || held.has(task.id))
     .map((task) => ({ taskId: task.id, attempt: task.attempts ?? 0 }));
 }
 

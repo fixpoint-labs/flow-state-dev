@@ -357,7 +357,7 @@ describe("taskBoard caps — a SUPPLIED collection is the sole authority", () =>
     // 120 > the default enqueue cap: proof no default leaked onto the supplied
     // collection.
     expect(supplied.count()).toBe(120);
-    expect(supplied.count({ status: "completed" })).toBe(120);
+    expect(supplied.count({ status: "done" })).toBe(120);
   });
 });
 

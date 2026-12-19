@@ -31,12 +31,12 @@ describe("a manager reading its board from the claim", () => {
 
     const first = await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
     expect(first.result.error, messageOf(first.result.error)).toBeUndefined();
-    expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("completed");
-    expect((await lab.row(CONVERSATIONS, "t1", "conv-b")).status).toBe("pending");
+    expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("done");
+    expect((await lab.row(CONVERSATIONS, "t1", "conv-b")).status).toBe("queued");
 
     const second = await lab.runAttempt(CONVERSATIONS, "t1", "conv-b");
     expect(second.result.error, messageOf(second.result.error)).toBeUndefined();
-    expect((await lab.row(CONVERSATIONS, "t1", "conv-b")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "t1", "conv-b")).status).toBe("done");
     expect(lab.seen).toHaveLength(2);
     expect(lab.seen[0]!.prompt).toContain("look at the repo for conv-a");
     expect(lab.seen[1]!.prompt).toContain("look at the repo for conv-b");
@@ -156,7 +156,7 @@ describe("a manager reading its board from the claim", () => {
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_minted", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
     expect(lab.seen).toHaveLength(1);
-    expect((await lab.row(CONVERSATIONS, "task_minted", "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "task_minted", "conv-a")).status).toBe("done");
     const segment = runBoardSegment(CONVERSATIONS, "conv-a");
     expect((await lab.record(runTopic(segment, "task_minted", PHASE)))?.outcome).toBe("succeeded");
     // Not under the issue: two tasks naming it would share that key.
@@ -173,7 +173,7 @@ describe("a manager reading its board from the claim", () => {
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_typo", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
     expect(lab.seen).toHaveLength(1);
-    expect((await lab.row(CONVERSATIONS, "task_typo", "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "task_typo", "conv-a")).status).toBe("done");
     expect((await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "task_typo", PHASE)))?.outcome).toBe("succeeded");
   }, 60_000);
 
@@ -186,7 +186,7 @@ describe("a manager reading its board from the claim", () => {
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: routed, goal: "answer the routed message", input: {} });
     const { result } = await lab.runAttempt(CONVERSATIONS, routed, "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
-    expect((await lab.row(CONVERSATIONS, routed, "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, routed, "conv-a")).status).toBe("done");
     const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), taskIssueSegment(routed), PHASE));
     expect(record?.outcome).toBe("succeeded");
     expect(record!.workspacePath).toBe(lab.seen[0]!.cwd);
@@ -229,7 +229,7 @@ describe("a follow-up of a finished coding task", () => {
 
     await lab.seed({ ...at, id: "t-root", goal: "add the feature", input: {} });
     await ran("t-root");
-    expect((await lab.row(CONVERSATIONS, "t-root", "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "t-root", "conv-a")).status).toBe("done");
     const rooted = (await lab.record(runTopic(segment, "t-root", PHASE)))!;
 
     // A follow-up of the root, then a follow-up of that follow-up: both continue the root.
@@ -237,7 +237,7 @@ describe("a follow-up of a finished coding task", () => {
     await ran("t-more");
     await lab.seed({ ...at, id: "t-again", goal: "and Y", input: {}, followUpOf: "t-more" });
     await ran("t-again");
-    expect((await lab.row(CONVERSATIONS, "t-again", "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "t-again", "conv-a")).status).toBe("done");
 
     const root = lab.seen[0]!;
     expect(lab.seen.map((run) => run.cwd)).toEqual([root.cwd, root.cwd, root.cwd]);
@@ -268,7 +268,7 @@ describe("a follow-up of a finished coding task", () => {
     await lab.seed({ ...at, id: "t-more", goal: "now also handle X", input: {}, followUpOf: "t-root" });
     const { result } = await lab.runAttempt(CONVERSATIONS, "t-more", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
-    expect((await lab.row(CONVERSATIONS, "t-more", "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "t-more", "conv-a")).status).toBe("done");
     expect(lab.seen.map((run) => run.cwd)).toEqual([lab.seen[0]!.cwd, lab.seen[0]!.cwd]);
     expect(await lab.record(topic)).toMatchObject({ taskId: "t-more", attempt: 1, outcome: "succeeded" });
   }, 60_000);
@@ -286,7 +286,7 @@ describe("a follow-up of a finished coding task", () => {
     await lab.seed({ ...at, id: "t-more", goal: "now also handle X", input: {}, followUpOf: "t-root" });
     const { result } = await lab.runAttempt(CONVERSATIONS, "t-more", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
-    expect((await lab.row(CONVERSATIONS, "t-more", "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "t-more", "conv-a")).status).toBe("done");
     expect(lab.seen.map((run) => run.cwd)).toEqual([lab.seen[0]!.cwd, lab.seen[0]!.cwd]);
     expect(await lab.record(topic)).toMatchObject({ taskId: "t-more", attempt: 1, outcome: "succeeded" });
   }, 60_000);
@@ -326,7 +326,7 @@ describe("a follow-up of a finished coding task", () => {
     const { result } = await lab.runAttempt(CONVERSATIONS, "t-more", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
     const followUp = await lab.row(CONVERSATIONS, "t-more", "conv-a");
-    expect(followUp.status, JSON.stringify(followUp.holds)).toBe("completed");
+    expect(followUp.status, JSON.stringify(followUp.holds)).toBe("done");
     expect(followUp.output).toMatchObject({ landed: { kind: "pull-request", number: 42, existing: true } });
     expect(landings).toHaveLength(1);
     expect(await lab.record(topic)).toMatchObject({ taskId: "t-more", landedPullRequests: [KEY] });
@@ -361,7 +361,7 @@ describe("a follow-up of a finished coding task", () => {
     const followUp = await lab.row(CONVERSATIONS, "t-more", "conv-a");
     expect(`${followUp.feedback} ${messageOf(result.error)}`).toContain("t-root is still running");
     expect((await rootRun).result.error).toBeUndefined();
-    expect((await lab.row(CONVERSATIONS, "t-root", "conv-a")).status).toBe("completed");
+    expect((await lab.row(CONVERSATIONS, "t-root", "conv-a")).status).toBe("done");
   }, 60_000);
 });
 
@@ -403,7 +403,7 @@ describe("the claim on the manager's input is checked, never trusted", () => {
     });
     expect(lab.seen).toHaveLength(0);
     const rowB = await lab.row(CONVERSATIONS, "t1", "conv-b");
-    expect(rowB.status).toBe("in_progress");
+    expect(rowB.status).toBe("running");
     expect(rowB.metadata ?? {}).toEqual({});
     expect(await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-b"), "t1", PHASE))).toBeNull();
   }, 60_000);
@@ -423,7 +423,7 @@ describe("the claim on the manager's input is checked, never trusted", () => {
     expect((await scripted.runAttempt(CONVERSATIONS, "t1", "conv-a")).result.error).toBeUndefined();
     await scripted.runAttempt(CONVERSATIONS, "t1", "conv-b");
     expect((await scripted.row(CONVERSATIONS, "t1", "conv-b")).status).toBe("cancelled");
-    expect((await scripted.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("completed");
+    expect((await scripted.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("done");
     const recordB = await scripted.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-b"), "t1", PHASE));
     expect(recordB?.outcome).toBe("running");
     expect(recordB?.finalMessage).toBeNull();

@@ -1556,7 +1556,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const settled = async (timeoutMs: number): Promise<void> => {
     const deadline = Date.now() + timeoutMs;
     const busy = (rows: Record<string, Task>) =>
-      Object.values(rows).some((row) => row.status === "pending" || row.status === "in_progress");
+      Object.values(rows).some((row) => row.status === "queued" || row.status === "running");
     while (busy(await emRows()) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }

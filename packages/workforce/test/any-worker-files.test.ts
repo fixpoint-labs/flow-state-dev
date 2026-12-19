@@ -174,7 +174,7 @@ describe("a worker files for its delegates that take a task (BR-1)", () => {
       // On this session's own board, at Alice's scope, worked by the delegate.
       const rows = await h.rows("alice");
       expect(rows.map((row) => [row.goal, row.assignee, row.status, row.createdBy])).toEqual([
-        ["Audit licenses", "eng.tasker", "completed", "alice"]
+        ["Audit licenses", "eng.tasker", "done", "alice"]
       ]);
       expect(h.runs.map((run) => [run.worker, run.userId])).toEqual([["eng.tasker", "alice"]]);
       // Its ending is heard in the session that filed it, once.
@@ -196,7 +196,7 @@ describe("a worker files for its delegates that take a task (BR-1)", () => {
       await list(h, "alice", talk, "agent");
       await h.settled();
       const rows = await h.rows("alice");
-      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Draft the memo TASK: memo", "otto", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Draft the memo TASK: memo", "otto", "done"]]);
       // The filing worker heard it, in a turn of its own.
       const messages = (await h.messages(talk)).map((message) => message.text);
       expect(messages).toContain("Heard it.");
@@ -316,7 +316,7 @@ describe("the grant follows the session's delegates, read per call (BR-5)", () =
       // The row filed while it could still file runs, settles and is heard.
       await h.settled();
       const rows = await h.rows("alice");
-      expect(rows.map((row) => [row.goal, row.status])).toEqual([["Count workers [slow:100]", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.status])).toEqual([["Count workers [slow:100]", "done"]]);
       const heard = (await h.requestsOf(talk)).filter((request) => request.actionName === "onTaskSettled");
       expect(heard).toHaveLength(1);
     } finally {
@@ -448,7 +448,7 @@ describe("who it files for, and which board (V2)", () => {
       const filed = await file(h, "alice", conv, { goal: "Tidy the docs", assignee: "eng.tasker" }, "coordinator");
       expect(filed.ok).toBe(true);
       await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.assignee, row.status])).toEqual([["eng.tasker", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.assignee, row.status])).toEqual([["eng.tasker", "done"]]);
     } finally {
       await h.dispose();
     }
@@ -490,7 +490,7 @@ describe("who it files for, and which board (V2)", () => {
       );
       expect((await file(h, "alice", lead, { goal: "Price the tiers", assignee: "eng.tasker" }, "agent")).ok).toBe(true);
       await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.goal, row.status])).toEqual([["Price the tiers", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.goal, row.status])).toEqual([["Price the tiers", "done"]]);
       const heard = (await h.requestsOf(lead)).filter((request) => request.actionName === "onTaskSettled");
       expect(heard.map((request) => request.status)).toEqual(["completed"]);
     } finally {
@@ -517,9 +517,9 @@ describe("who it files for, and which board (V2)", () => {
       // The routed task to ana is a task on the conversation's board; her filing is the other.
       const all = await h.rows("alice");
       const routed = all.filter((row) => typeof row.sealed?.messageRequestId === "string");
-      expect(routed.map((row) => [row.assignee, row.status])).toEqual([["ana", "completed"]]);
+      expect(routed.map((row) => [row.assignee, row.status])).toEqual([["ana", "done"]]);
       const rows = all.filter((row) => row.sealed?.messageRequestId === undefined);
-      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Book the venue", "eng.tasker", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Book the venue", "eng.tasker", "done"]]);
       // On ana's delegate session's board, not the conversation's, and a piece of the routed task.
       const chiefFiling = await h.filingOf("alice", conv);
       expect(rows[0]!.partition).not.toBe(encodeUserSegment(chiefFiling));
@@ -568,7 +568,7 @@ describe("a task session files on the delegate rule (S6, V5)", () => {
       const top = rows.find((row) => row.goal === "TASK: split this up")!;
       const filedPiece = rows.find((row) => row.goal === "a piece")!;
       expect(filedPiece.partition).not.toBe(top.partition);
-      expect(filedPiece.status).toBe("completed");
+      expect(filedPiece.status).toBe("done");
     } finally {
       await h.dispose();
     }

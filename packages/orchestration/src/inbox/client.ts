@@ -179,7 +179,7 @@ export type BoardActions = {
    * told; to `undefined` otherwise.
    */
   steer(id: string, message: string): Promise<string | undefined>;
-  /** Release a held task: it goes back to pending. */
+  /** Release a held task: it goes back to queued. */
   release(id: string): Promise<void>;
   /** Retry a failed or cancelled task as the same task: its id, history and spend kept, one more try counted. */
   retry(id: string): Promise<void>;
@@ -265,7 +265,7 @@ export function createInboxClient(client: Client): InboxClient {
           return typeof output.note === "string" ? output.note : undefined;
         },
         async release(id) {
-          await send("updateTask", { id, status: "pending" }, "release");
+          await send("updateTask", { id, status: "queued" }, "release");
         },
         async retry(id) {
           await send("retryTask", { id }, "retry");

@@ -34,7 +34,7 @@ const MIN = 60_000;
 /** What a review hold asks: the brief and the run's summary, far longer than a line. */
 const PROMPT = "The run's work is already on pull request #5999. Nothing is left to push: accept to settle the task. Asked: Add a small UI change…";
 const waiting = (id: string, startedAgo: number): CodingBoardTask =>
-  codingTask({ id, assignee: "chief", title: `Task ${id}`, status: "in_progress", asks: [hold("review", PROMPT, { id: `review-${id}`, taskId: id })], startedAt: NOW - startedAgo * MIN });
+  codingTask({ id, assignee: "chief", title: `Task ${id}`, status: "running", asks: [hold("review", PROMPT, { id: `review-${id}`, taskId: id })], startedAt: NOW - startedAgo * MIN });
 const TWO_WAITING = [waiting("w1", 1), waiting("w2", 2)];
 
 const inputs = (over: Partial<StatusInputs> = {}): StatusInputs => ({ activity: { running: false, lastActiveAt: NOW - MIN }, lines: [], tasks: TWO_WAITING, now: NOW, ...over });

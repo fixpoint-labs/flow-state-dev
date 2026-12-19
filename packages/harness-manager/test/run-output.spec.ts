@@ -26,7 +26,7 @@ describe("a completed run's output", () => {
 
     const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
     const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(row.status).toBe("completed");
+    expect(row.status).toBe("done");
     expect(row.output).toMatchObject({
       issue: "t1",
       phase: PHASE,

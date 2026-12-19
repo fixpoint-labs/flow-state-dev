@@ -137,10 +137,10 @@ function cascadeFlow(heard: TaskSettledInput[], gate: { wait: Promise<void>; cla
 describe("a touch that fails part way", () => {
   it("still names the dependent it cancelled before failing, read off the board, not the notice as sent", async () => {
     const filer = { sessionId: FILER };
-    const research = { id: "t_research", status: "errored", filer } as unknown as Task;
+    const research = { id: "t_research", status: "failed", filer } as unknown as Task;
     const rows: Task[] = [
       research,
-      { id: "t_post", status: "pending", deps: [research.id], filer } as unknown as Task
+      { id: "t_post", status: "queued", deps: [research.id], filer } as unknown as Task
     ];
     const ref = {
       list: () => rows,

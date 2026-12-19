@@ -196,7 +196,7 @@ await runGoal(async (failures, tell) => {
     const endedTaskOf = async (card: Card) => {
       for (let waited = 0; waited < STEP_MS; waited += 2_000) {
         const task = await taskOf(card);
-        if (task === undefined || ["completed", "failed", "cancelled"].includes(task.status)) return task;
+        if (task === undefined || ["done", "failed", "cancelled"].includes(task.status)) return task;
         await sleep(2_000);
       }
       return taskOf(card);
@@ -229,7 +229,7 @@ await runGoal(async (failures, tell) => {
         const after = await endedTaskOf(card);
         const words = after?.run?.sessionId === undefined ? "" : await said(me, after.run.sessionId);
         evidence.push(`2 task: ${after?.status ?? "gone"} · ${short(words.split("\n").at(-1) ?? "")}`);
-        if (after?.status !== "completed") failures.push(`2: the task completes after the answer · it is ${after?.status ?? "gone"}`);
+        if (after?.status !== "done") failures.push(`2: the task completes after the answer · it is ${after?.status ?? "gone"}`);
         if (!names(words, tone)) failures.push(`2: the task's next turn states the answer · writer's task never named ${tone}: ${short(words)}`);
       }
     }
@@ -246,7 +246,7 @@ await runGoal(async (failures, tell) => {
         const after = await endedTaskOf(card);
         const words = after?.run?.sessionId === undefined ? "" : await said(me, after.run.sessionId);
         evidence.push(`3 task: ${after?.status ?? "gone"} · ${short(words.split("\n").at(-1) ?? "")}`);
-        if (after?.status !== "completed") failures.push(`3: the task completes after the answer · it is ${after?.status ?? "gone"}`);
+        if (after?.status !== "done") failures.push(`3: the task completes after the answer · it is ${after?.status ?? "gone"}`);
         if (!names(words, region)) failures.push(`3: the task's first turn states the answer · researcher's task never named ${region}: ${short(words)}`);
       }
     }
