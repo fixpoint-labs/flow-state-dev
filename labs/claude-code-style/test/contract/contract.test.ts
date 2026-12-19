@@ -91,7 +91,7 @@ function appScript(failing: { next: boolean }, held: Promise<void>): Record<stri
           return { text: "Acme: $40 per user, 24-hour support." };
         }
         if (who === "thread") {
-          if (step === 0) return { call: { name: "holdTaskForUser", args: { question: QUESTION } } };
+          if (step === 0) return { call: { name: "askUser", args: { questions: [{ kind: "question", prompt: QUESTION }] } } };
           return { text: "Vendor B hosts in the EU." };
         }
         // desk.main
@@ -315,7 +315,7 @@ describe("the lab's screen reads", () => {
       const result = during.entries.find((e) => e.kind === "result") as { id: string; taskId: string };
       // The same turn goes on to write about it.
       await view.until((v) => v.entries.slice(v.entries.findIndex((e) => e.id === result.id) + 1).some((e) => e.kind === "assistant"));
-      await board.until((r) => r.some((t) => t.id === result.taskId && t.status === "completed"));
+      await board.until((r) => r.some((t) => t.id === result.taskId && t.status === "done"));
     });
   });
 
@@ -397,11 +397,10 @@ describe("the lab's screen reads", () => {
       const held = await board.until((r) => r.some((t) => t.asks[0]?.ask.kind === "question"));
       const task = held.find((t) => t.asks[0]?.ask.kind === "question")!;
       expect(task.asks[0]!.ask.prompt).toBe(QUESTION);
-      // The view says it waits on you, from the same ask: the time signal and the counts read this.
-      expect(task.state).toBe("waiting");
-      expect(["in_progress", "held"]).toContain(task.status);
+      // It waits, on you: its open hold says on whom.
+      expect(task.status).toBe("waiting");
       await screen.calls().sayInThread(id, task, "EU");
-      await board.until((r) => r.some((t) => t.id === task.id && t.asks.length === 0 && t.status !== "held"));
+      await board.until((r) => r.some((t) => t.id === task.id && t.asks.length === 0 && t.status !== "waiting"));
     });
   });
 
@@ -476,7 +475,7 @@ describe("the lab's screen reads", () => {
       const view = screen.thread;
       const board = screen.tasks;
       await screen.calls().send(id, ASK.stopWithTasks);
-      await board.until((r) => r.filter((t) => t.status === "in_progress").length === 2);
+      await board.until((r) => r.filter((t) => t.status === "running").length === 2);
       await view.until((v) => v.running);
       await screen.calls().interrupt(id);
       await view.until((v) => !v.running && v.entries.some((e) => e.kind === "stopped"));

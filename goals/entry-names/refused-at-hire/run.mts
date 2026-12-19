@@ -16,7 +16,6 @@
  */
 import { defineFlow, handler } from "@flow-state-dev/core";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   steerTurnEntry,
   workerConfigSchema,
@@ -59,7 +58,7 @@ const base = (installation: WorkerInstallation, kind: string) => ({
 
 const LEGS: readonly Leg[] = [
   {
-    entry: "work",
+    entry: "onTaskReceived",
     factory: "workerTaskEntry",
     roles: ["contributor"],
     define: (installation, kind, key) =>
@@ -97,23 +96,17 @@ const LEGS: readonly Leg[] = [
       } as never),
   },
   {
-    // A worker flow that holds a board: the session board's pieces spread
-    // into their slots, its `onTaskSettled` (orchestration's
-    // `taskSettledEntry`) under `key`.
+    // A worker flow that holds a board: `workerFlow` installs it and the
+    // flow declares its entry points beside its actions, its
+    // `onTaskSettled` (orchestration's `taskSettledEntry`, behind the
+    // builder) under `key`.
     entry: "onTaskSettled",
-    factory: "taskSettledEntry",
-    roles: ["manager"],
-    define: (installation, kind, key) => {
-      const board = defineSessionBoard({ installation, flowKind: kind });
-      const { onTaskSettled, ...entries } = board.entries(turn) as Record<string, unknown>;
-      return defineFlow({
-        ...base(installation, kind),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
-        actions: { ...workerDoor, ...board.actions },
-        internal: { actions: { ...entries, [key]: onTaskSettled } },
-      } as never);
-    },
+    factory: "workerFlow",
+    define: (installation, kind, key) => ({
+      ...base(installation, kind),
+      onMessageReceived: turn,
+      [key]: turn,
+    }),
   },
 ];
 

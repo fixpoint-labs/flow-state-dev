@@ -530,7 +530,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
     const hold = item?.holds.find((h) => h.ask.kind === "review");
     if (hold === undefined) throw new Error("setup [Teammates]: the Inbox reads no review to accept");
     await createInboxClient(fsd).answerOne(hold, { value: { verdict: "accepted" } });
-    for (const until = Date.now() + 60_000; (await tasks()).find((t) => t.title === DONE.title)?.status !== "completed"; await sleep(500)) {
+    for (const until = Date.now() + 60_000; (await tasks()).find((t) => t.title === DONE.title)?.status !== "done"; await sleep(500)) {
       if (Date.now() > until) throw new Error(`setup [Teammates]: "${DONE.title}" never completed on its accept`);
     }
     await file(WAITING.title, WAITING.report);

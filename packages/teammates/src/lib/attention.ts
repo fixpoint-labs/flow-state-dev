@@ -42,7 +42,7 @@ export function teammateAttention(name: string, loaded: boolean, unread: number,
     loaded,
     alerts: [
       ...needs.map((n) => ({ key: n.key, text: n.kind === "approval" ? `${name} needs your OK: ${n.text}` : `${name} is waiting on you: ${n.text}` })),
-      ...endings.map((t) => ({ key: `ended:${t.id}:${endedAt(t)}`, text: `Coding task ${t.status === "errored" ? "failed" : "finished"}: ${t.title}` })),
+      ...endings.map((t) => ({ key: `ended:${t.id}:${endedAt(t)}`, text: `Coding task ${t.status === "failed" ? "failed" : "finished"}: ${t.title}` })),
     ],
   };
 }

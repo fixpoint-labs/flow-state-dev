@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * A sent line's status ("working", "replied", "no answer") is read from the
+ * A sent line's status ("working", "replied") is read from the
  * worker messages view, which answers for at most the 50 newest lines on
  * screen. A line older than those has no answer read for it, so it shows no
  * status rather than a wrong "working" for a message that was answered long ago.
@@ -24,9 +24,9 @@ const message = (id: string, fields: Partial<WorkerMessageResourceState> = {}): 
 
 describe("a sent line's status", () => {
   it("shows today's status for the 50 newest lines, and none for an older one, even one that was answered", async () => {
-    // 51 lines Lead sent; every one asked for and got a reply.
+    // 51 lines Lead sent; every one was told back.
     const ids = Array.from({ length: 51 }, (_, i) => `m${String(i).padStart(2, "0")}`);
-    const log = ids.flatMap((id) => [message(id, { replyRequested: true, answeredBy: `r_${id}` }), message(`r_${id}`, { from: "researcher", to: LEAD, inReplyTo: id })]);
+    const log = ids.flatMap((id) => [message(id), message(`r_${id}`, { from: "researcher", to: LEAD, inReplyTo: id })]);
     const lines = linesOf(ids.map((id) => sent(`e_${id}`, "q1", { messageId: id, to: "researcher", text: id })));
     const asked: string[][] = [];
     // The worker messages view as the server answers it: each asked id's row and its answer, nothing else (none are open).

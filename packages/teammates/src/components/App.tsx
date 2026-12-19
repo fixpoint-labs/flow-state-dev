@@ -239,10 +239,15 @@ export function App() {
     how.current = "push";
     setPopup(next);
   }, []);
-  // The panel's cards toggle the sheet: the task already open, picked again, closes it.
+  // The panel's cards toggle the sheet: the task or plugin sheet item already open, picked again, closes it.
   const togglePopup = useCallback((next: Popup) => {
     how.current = "push";
-    setPopup((open) => (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId ? undefined : next));
+    setPopup((open) =>
+      (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId) ||
+      (next.kind === "sheet" && open?.kind === "sheet" && open.sheet === next.sheet && open.item === next.item)
+        ? undefined
+        : next,
+    );
   }, []);
   const closePopup = useCallback(() => {
     how.current = "push";
@@ -340,6 +345,8 @@ export function App() {
     if (drawer.narrow) drawer.hide();
     act(...args);
   }, [drawer.narrow, drawer.hide]);
+  // Stable, as the panel's sheet context reads it.
+  const openFromPanel = useMemo(() => fromDrawer(togglePopup), [fromDrawer, togglePopup]);
   const drawerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Opened, the cursor goes into it: onto the drawer itself, which stays while the panel's tabs settle under it.
@@ -455,9 +462,10 @@ export function App() {
                 worker={worker}
                 sessionId={sessionId}
                 openTask={popup?.kind === "task" ? popup.taskId : undefined}
+                openedSheet={popup?.kind === "sheet" ? { sheet: popup.sheet, ...(popup.item === undefined ? {} : { item: popup.item }) } : undefined}
                 nameOf={nameOf}
                 isCoding={isCoding}
-                onOpen={fromDrawer(togglePopup)}
+                onOpen={openFromPanel}
                 // In the drawer the panel is always open: folding it closes the drawer, and the wide window's fold is left as it was.
                 folded={drawer.narrow ? false : panelFolded}
                 onFold={drawer.narrow ? (fold) => fold && dismissDrawer() : setPanelFolded}

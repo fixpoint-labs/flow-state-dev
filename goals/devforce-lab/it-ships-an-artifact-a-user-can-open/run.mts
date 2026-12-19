@@ -324,8 +324,8 @@ async function runBoardUntilSettled(lab: Lab, budgetMs: number): Promise<Task | 
   let row: Task | undefined;
   while (Date.now() < deadline) {
     row = await lab.featureRow(ISSUE);
-    if (row !== undefined && row.status !== "in_progress" && row.status !== "pending") return row;
-    if (row === undefined || row.status === "pending") await lab.drain(COORDINATOR_SEAT);
+    if (row !== undefined && row.status !== "running" && row.status !== "queued" && row.status !== "waiting") return row;
+    if (row === undefined || row.status === "queued") await lab.drain(COORDINATOR_SEAT);
     await sleep(1_000);
   }
   return row;
@@ -383,8 +383,8 @@ async function settleWorkstream(lab: Lab, sessionId: string, budgetMs: number): 
   let row: Task | undefined;
   while (Date.now() < deadline) {
     row = Object.values(await workstreamRows(lab, sessionId))[0];
-    if (row !== undefined && row.status !== "in_progress" && row.status !== "pending") return row;
-    if (row === undefined || row.status === "pending") await emAct(lab, sessionId, DRAIN_ENTRY, {});
+    if (row !== undefined && row.status !== "running" && row.status !== "queued" && row.status !== "waiting") return row;
+    if (row === undefined || row.status === "queued") await emAct(lab, sessionId, DRAIN_ENTRY, {});
     await sleep(1_000);
   }
   return row;
@@ -608,12 +608,12 @@ await runGoal(async (failures) => {
       const worked = branchesUnder(dirs.sourceRepo, BRANCH_PREFIX).filter(
         (ref) => commitsAhead(dirs.sourceRepo, BASE_REF, ref) > 0,
       );
-      if (row === undefined || row.status === "in_progress" || row.status === "pending") {
+      if (row === undefined || row.status === "running" || row.status === "queued" || row.status === "waiting") {
         failures.push(
           `control no-harness: the row never reached a terminal state (${row?.status ?? "never"}), ` +
             `so "it did not complete" is a statement about a run still in flight`,
         );
-      } else if (row.status === "completed") {
+      } else if (row.status === "done") {
         failures.push(
           `control no-harness: the row settled "completed" with no harness available, which ` +
             `means something stood in for one`,
@@ -738,12 +738,12 @@ await runGoal(async (failures) => {
           `control rejected-work: nothing was committed, so "the row did not complete" says ` +
             `nothing about the acceptance half of the done-condition`,
         );
-      } else if (row === undefined || row.status === "in_progress" || row.status === "pending") {
+      } else if (row === undefined || row.status === "running" || row.status === "queued" || row.status === "waiting") {
         failures.push(
           `control rejected-work: the row never reached a terminal state ` +
             `(${row?.status ?? "never"})`,
         );
-      } else if (row.status === "completed") {
+      } else if (row.status === "done") {
         failures.push(
           `control rejected-work: a commit that does not satisfy the brief settled the row ` +
             `"completed" — BR-4 says the artifact existing is never sufficient`,
@@ -886,7 +886,7 @@ await runGoal(async (failures) => {
     // ---- the run --------------------------------------------------------
     const row = await settleWorkstream(lab, workstream, SETTLE_TIMEOUT_MS);
 
-    if (row?.status !== "completed") {
+    if (row?.status !== "done") {
       failures.push(
         `the row settled "${row?.status ?? "never"}"; wanted "completed"` +
           `${row?.feedback === undefined ? "" : ` — ${row.feedback}`}`,
@@ -1090,7 +1090,7 @@ await runGoal(async (failures) => {
       runOutcome: string | null;
       transcriptLines: number | null;
     };
-    if (seen.rowStatus !== "completed") {
+    if (seen.rowStatus !== "done") {
       failures.push(`a fresh process read the row as "${seen.rowStatus}"; wanted "completed"`);
     }
     // Both halves: that a record survived, and that it carries what the run

@@ -466,7 +466,7 @@ export async function devteamLegs(o: DevteamOptions): Promise<{ legs: Record<str
         const all = ledger.filter((d) => d.messageRequestId === again.requestId);
         const toHire = all.filter((d) => d.delegate.worker === hire);
         const first = ledger.find((d) => d.taskId === firstTaskId);
-        const firstOpen = first !== undefined && !["completed", "errored", "cancelled"].includes(first.rowStatus);
+        const firstOpen = first !== undefined && !["done", "failed", "cancelled"].includes(first.rowStatus);
         const delivered = toHire.some((d) => d.status === "delivered");
         const queued = toHire.some((d) => d.status === "pending") && firstOpen;
         return { ok: delivered || queued, delivered, pending: toHire.some((d) => d.status === "pending"), first, all };

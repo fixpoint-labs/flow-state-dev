@@ -160,7 +160,7 @@ function taskerFlow(installation: WorkerInstallation, runs: TaskRun[], holds: Re
     actions: { respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message } },
     // Like a coding worker: it hears messages only in its tasks' sessions.
     internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "tasker", hears: "task-sessions" }) } },
-    task: { actions: { work: workerTaskEntry({ name: "tasker-task", turn }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "tasker-task", turn }) } }
   });
 }
 
@@ -178,7 +178,7 @@ function helperFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources, ...workerMessagesResources },
     actions: { respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message } },
     internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "helper", hears: "task-sessions" }) } },
-    task: { actions: { work: workerTaskEntry({ name: "helper-task", turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "helper-task", turn: door }) } }
   });
 }
 

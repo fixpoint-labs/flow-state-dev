@@ -26,7 +26,7 @@ const WAITING: CodingBoardTask = codingBoardTask({
   id: "t-7",
   title: "Rename the session log",
   goal: "Rename it",
-  status: "in_progress",
+  status: "waiting",
   harness: "claude-code",
   statusNote: "Bash: gh pr create",
   pullRequests: [7],
@@ -75,7 +75,7 @@ describe("a task waiting on its pull request", () => {
   });
 
   it("says none of it once the task completed", () => {
-    const view = openView({ ...WAITING, status: "completed" });
+    const view = openView({ ...WAITING, status: "done" });
     expect(within(view).queryByTestId("pull-request-wait")).toBeNull();
     expect(within(view).queryByTestId("pull-request-hint")).toBeNull();
     expect(within(view).getByText("This task is finished.")).toBeTruthy();

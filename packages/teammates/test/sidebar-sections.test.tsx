@@ -135,10 +135,10 @@ describe("the default sidebar's sections", () => {
   it("leaves out a built-in section the app withholds, and draws the rest as before", async () => {
     setUiFills([], ["contributors"]);
     renderApp();
-    // The team list as it is with Contributors drawn: the lead, who hands work on.
+    // The team list as it is with Experts drawn: the lead, who hands work on.
     await waitFor(() => expect([...within(section("workers")).getByRole("list", { name: "Team" }).querySelectorAll<HTMLElement>("[data-worker]")].map((el) => el.dataset.worker)).toEqual(["Lead"]));
     expect(sectionKeys()).toEqual(["workers"]);
-    expect(within(sidebar()).queryByRole("button", { name: /^Contributors/ })).toBeNull();
+    expect(within(sidebar()).queryByRole("button", { name: /^Experts/ })).toBeNull();
   });
 
   it("doesn't draw an item whose section isn't drawn, and says so", async () => {

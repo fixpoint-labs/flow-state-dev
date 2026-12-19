@@ -9,7 +9,7 @@ const PINS = "teammates.railPins";
 const SIDEBAR = "teammates.openSidebar";
 const PANEL_FOLDED = "teammates.panelFolded";
 
-/** The default sidebar: the team list, with Contributors and every plugin's section under it. */
+/** The default sidebar: the team list, with Experts and every plugin's section under it. */
 export const DEFAULT_SIDEBAR = "team";
 
 function read(key: string): string | null {

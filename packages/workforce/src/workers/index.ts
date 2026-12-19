@@ -79,7 +79,15 @@ export {
   type WorkerUsageState
 } from "./worker-usage";
 export { workerUsageView } from "./worker-usage-ref";
-export { workerFlow, type SettingsOnSave, type WorkerFlowBuilder } from "./worker-flow";
+export {
+  workerFlow,
+  WORKER_ENTRY_POINTS,
+  type SettingsOnSave,
+  type WorkerEntryPoint,
+  type WorkerFlowBuilder,
+  type WorkerFlowEntryPoints,
+  type WorkerTaskBoard
+} from "./worker-flow";
 export { rosterView } from "./roster-view-ref";
 export type { RosterView } from "./roster-view";
 export { workerInstructionsView } from "./worker-instructions-view-ref";

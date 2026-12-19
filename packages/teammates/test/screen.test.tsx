@@ -35,7 +35,7 @@ function renderOnBoard(board: Record<string, CodingBoardTask[]>, data: Omit<Stub
 
 /** A coding task on `harness`'s worker, filed from Lead's conversation. */
 const coding = (id: string, harness: "cursor" | "codex" | "claude-code", fields: Partial<CodingBoardTask> = {}) =>
-  codingTask({ id, assignee: "teammates.coder", title: "Fix the typo in the README's first line", harness, status: "in_progress", ...fields });
+  codingTask({ id, assignee: "teammates.coder", title: "Fix the typo in the README's first line", harness, status: "running", ...fields });
 
 /** A coding run's items in its session, in `harness`'s own shapes: it reads the file, says where the typo is, edits it, and runs the docs check. */
 const runItems = (harness: "cursor" | "codex" | "claude-code", requestId: string) => {
@@ -76,7 +76,7 @@ const editTeammate = () => {
 /** A status line of the conversation itself: the composer's attachment notices are a status region too. */
 const OUTSIDE_COMPOSER = { name: (_name: string, element: Element) => element.closest("form") === null };
 const panel = (name: string) => screen.getByRole("complementary", { name: `${name}'s panel` });
-/** Every teammate's entry, in the team list or under Contributors. */
+/** Every teammate's entry, in the team list or under Experts. */
 const sidebarEntries = () => workers();
 const workerRow = (name: string) => workers().querySelector<HTMLElement>(`[data-worker="${name}"]`)!;
 /** Opens a task of Lead's conversation by its address, as a link to it would: a done task has no tile in the panel to open it from. */
@@ -177,8 +177,6 @@ describe("the teammates screen", () => {
     const line = await within(conversation()).findByRole("button", { name: "Messaged Researcher: What's our launch date?" }, FEED_READ);
     expect(line.getAttribute("aria-expanded")).toBeNull();
 
-    // While Lead waits, its row says so.
-    await waitFor(() => expect(workerRow("Lead").querySelector("[data-status]")?.textContent).toBe("Messaging Researcher"));
     act(() => researcherAnswers());
 
     // researcher sees the message as a line from Lead.
@@ -189,11 +187,11 @@ describe("the teammates screen", () => {
   it("opens a message line to the exchange in a popup that fills in live, and closes it with Esc or a click outside", async () => {
     const lab = fast();
     render(<TestProvider server={lab}><App /></TestProvider>);
-    // researcher's turn holds until the popup is open, so "working" is read before the reply can land.
+    // researcher's turn holds until the popup is open, so the landed tell reads "delivered" before the reply can.
     const researcherAnswers = lab.holdNextTurn("teammates.researcher");
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     const line = await within(conversation()).findByRole("button", { name: /^Messaged Researcher: / }, FEED_READ);
-    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("working");
+    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("delivered");
 
     // Opened from the keyboard: the line has focus when it opens.
     line.focus();
@@ -338,7 +336,7 @@ describe("the teammates screen", () => {
     // Each teammate's conversation filed its own: a list that leaked another's would show both titles.
     renderOnBoard({
       [LEAD]: [coding("t-lead", "cursor", { title: "Bump the version" })],
-      "conversation:teammates.researcher": [codingTask({ id: "t-research", assignee: "teammates.writer", title: "Draft the survey summary", status: "in_progress" })],
+      "conversation:teammates.researcher": [codingTask({ id: "t-research", assignee: "teammates.writer", title: "Draft the survey summary", status: "running" })],
     });
     const lead = await screen.findByRole("button", { name: "Coding task: Bump the version, on Cursor" }, POPUP_READ);
     expect(panel("Lead").contains(lead)).toBe(true);
@@ -361,9 +359,9 @@ describe("the teammates screen", () => {
   });
 
   it("counts failed and done tasks on their sections, lists an opened section's, and moves a task that ends off Running live", async () => {
-    const ended = (id: string, title: string, status: "completed" | "errored" | "cancelled") => codingTask({ id, assignee: "teammates.researcher", title, status });
+    const ended = (id: string, title: string, status: "done" | "failed" | "cancelled") => codingTask({ id, assignee: "teammates.researcher", title, status });
     const { server } = renderOnBoard({
-      [LEAD]: [ended("t-1", "Look up the launch date", "completed"), ended("t-2", "Check the beta numbers", "errored"), ended("t-3", "Find a customer quote", "completed"), ended("t-4", "Pull the survey", "cancelled")],
+      [LEAD]: [ended("t-1", "Look up the launch date", "done"), ended("t-2", "Check the beta numbers", "failed"), ended("t-3", "Find a customer quote", "done"), ended("t-4", "Pull the survey", "cancelled")],
     });
     const side = await screen.findByRole("complementary", { name: "Lead's panel" });
     const sections = () => [...side.querySelectorAll("[data-section]")].map((s) => s.querySelector("[aria-expanded]")!.textContent);
@@ -384,7 +382,7 @@ describe("the teammates screen", () => {
     board.push(coding("t-5", "cursor", { leaseUntil: Date.now() + 60 * 60_000 }));
     const active = await within(side).findByRole("list", { name: "Running" }, { timeout: 2000 });
     expect(within(active).getByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" })).toBeTruthy();
-    board[4] = { ...board[4]!, status: "completed", completedAt: Date.now() };
+    board[4] = { ...board[4]!, status: "done", completedAt: Date.now() };
     await waitFor(() => expect(sections()).toEqual(["Failed1", "Done4"]), { timeout: 4000 });
     expect(within(side).queryByRole("list", { name: "Running" })).toBeNull();
   });
@@ -400,7 +398,7 @@ describe("the teammates screen", () => {
     expect(screen.queryAllByRole("group")).toEqual([]);
     expect(document.body.textContent).not.toMatch(/project/i);
 
-    server.board[LEAD]![0] = { ...server.board[LEAD]![0]!, status: "completed", completedAt: Date.now() };
+    server.board[LEAD]![0] = { ...server.board[LEAD]![0]!, status: "done", completedAt: Date.now() };
     // Done, it leaves Running for Done, which starts closed.
     await waitFor(() => expect(within(side).queryByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" })).toBeNull(), { timeout: 2000 });
     expect(document.body.textContent).not.toMatch(/project/i);
@@ -408,7 +406,7 @@ describe("the teammates screen", () => {
 
   it("shows a finished task's answer in its popup, read for that one task on the popup's own board read, and on no other read", async () => {
     const { server } = renderOnBoard({
-      [LEAD]: [coding("t-1", "cursor", { status: "completed", completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false } })],
+      [LEAD]: [coding("t-1", "cursor", { status: "done", completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false } })],
     });
     await screen.findByRole("complementary", { name: "Lead's panel" });
     await openByAddress("t-1");
@@ -431,7 +429,7 @@ describe("the teammates screen", () => {
     expect(within(popup).getAllByRole("textbox").map((box) => box.getAttribute("aria-label"))).toEqual(["Steer this task"]);
     await waitFor(() => expect(popup.textContent).toMatch(/Edit \/work\/README\.md/), { timeout: 2000 });
     // It ends: its answer lands in the popup open on it.
-    server.board[LEAD]![0] = { ...server.board[LEAD]![0]!, status: "completed", completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false } };
+    server.board[LEAD]![0] = { ...server.board[LEAD]![0]!, status: "done", completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false } };
     const result = await within(popup).findByRole("region", { name: "Result" }, { timeout: 2000 });
     expect(result.querySelector("[data-result-answer]")?.textContent).toBe("Fixed the typo in README.md, line 1.");
     // Its label is real text on screen, not a CSS-drawn one: find-in-page and selection reach it.
@@ -496,7 +494,7 @@ describe("the teammates screen", () => {
       ["cursor", "Cursor", "pnpm docs:check"],
     ] as const;
     const ran = (harness: (typeof HARNESSES)[number][0]) =>
-      coding(`t-${harness}`, harness, { title: `Fix the typo on ${harness}`, status: "completed", completedAt: Date.now(), run: { sessionId: `run-${harness}`, requestId: `q-${harness}`, attempt: 1 }, runFlow: "coder", detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false } });
+      coding(`t-${harness}`, harness, { title: `Fix the typo on ${harness}`, status: "done", completedAt: Date.now(), run: { sessionId: `run-${harness}`, requestId: `q-${harness}`, attempt: 1 }, runFlow: "coder", detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false } });
     renderOnBoard(
       { [LEAD]: [...HARNESSES.map(([harness]) => ran(harness)), coding("t-new", "codex", { title: "Not reported yet", run: { sessionId: "run-new", requestId: "q-new", attempt: 1 }, runFlow: "coder" })] },
       { items: Object.fromEntries(HARNESSES.map(([harness]) => [`run-${harness}`, runItems(harness, `q-${harness}`)])) },
@@ -532,7 +530,7 @@ describe("the teammates screen", () => {
 
   it("draws a task that failed before any run as failed, with its reason, and names no harness it ran on", async () => {
     const reason = "Cursor isn't set up on this machine: no sign-in found. Sign in to Cursor, then start the task again.";
-    renderOnBoard({ [LEAD]: [coding("t-1", "cursor", { status: "errored", completedAt: Date.now(), error: reason })] });
+    renderOnBoard({ [LEAD]: [coding("t-1", "cursor", { status: "failed", completedAt: Date.now(), error: reason })] });
     const side = await screen.findByRole("complementary", { name: "Lead's panel" });
     fireEvent.click(await within(side).findByRole("button", { name: /^Failed\s*1$/ }, POPUP_READ));
     const line = await within(within(side).getByRole("list", { name: "Failed" })).findByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" });
@@ -876,7 +874,6 @@ describe("the teammates screen", () => {
     // researcher answers the message it was sent, and says whose.
     await waitFor(() => expect(status("Researcher")).toBe("Replying to Lead"), { interval: 5, timeout: 3000 });
     act(() => releaseResearcher());
-    await waitFor(() => expect(status("Lead")).toBe("Messaging Researcher"), { interval: 5, timeout: 2000 });
     // Once the reply is in and read, nothing is running: idle, and nothing made up.
     await waitFor(() => expect(status("Researcher")).toMatch(/^Idle/), { timeout: 3000 });
 
@@ -886,7 +883,7 @@ describe("the teammates screen", () => {
     expect(header()).toBe("Running coding task: Fix the typo in the README's first line");
 
     // It fails: the bot goes idle (no done smile), but the header's pill keeps the failure's red, as the sidebar's line does.
-    Object.assign(server.board[LEAD]!.find((t) => t.id === "t-1")!, { status: "errored", completedAt: Date.now(), leaseUntil: undefined });
+    Object.assign(server.board[LEAD]!.find((t) => t.id === "t-1")!, { status: "failed", completedAt: Date.now(), leaseUntil: undefined });
     await waitFor(() => expect(header()).toBe("Coding task failed: Fix the typo in the README's first line"), { interval: 5, timeout: 2000 });
     const pill = conversation().querySelector<HTMLElement>("[data-header-status]")!;
     expect(pill.dataset.state).toBe("idle");
@@ -986,7 +983,7 @@ describe("the teammates screen", () => {
 
   // FIX-2526.
   it("renames a teammate from the files, and the new name shows in the list, header, task lines and Messaged lines; Reset puts the file's name back", async () => {
-    const server = stubServer({ board: { [LEAD]: [codingTask({ id: "t-ask", assignee: "teammates.researcher", title: "Check the launch date", status: "in_progress" })] } });
+    const server = stubServer({ board: { [LEAD]: [codingTask({ id: "t-ask", assignee: "teammates.researcher", title: "Check the launch date", status: "running" })] } });
     const lab = fast();
     // What the panel hands workforce's client: a reset of the file's teammate, by id.
     const resets = () => lab.rosterWrites.filter((w) => w.action === "reset").map((w) => w.input.id);

@@ -322,7 +322,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 (`server/kit.ts`) and the variables above. What each piece is for:
 
 - **Lead, researcher and writer** run on the workforce kit's built-in `agent` flow, so each has
-  `sendMessage` and one conversation where messages land. Memory is listed once in `uses`:
+  `tell` and one conversation where messages land. Memory is listed once in `uses`:
   it reads, and its capture records each turn on the flow's `answerCompleted` point. What was said before the history window is kept by
   the built-in flow, which folds older turns into a summary by default, so the lab wires none of
   its own. The flow's tool catalog holds web search and fetch, and the working folder's source
@@ -419,7 +419,7 @@ follower (`ConversationFollower`, in `src/app/conversations.ts`): its items on `
 | Busy status: the dot and the *Idle* age | workforce's worker sessions view (the default conversation, and whether a turn runs in it) and session turns view (when the last turn ended, else started) |
 | The context strip and the harness chips | the lab's `lab-context` view (`flows/lab-context.mts`) and the harness kit's readiness view; *Re-check* reads readiness again with `{ refresh: true }` |
 | A failed turn and *Retry* | the engine's `error` item for the turn, drawn by the UI registry's `request-recovery`, imported from `@flow-state-dev/ui`; Retry is the workforce client's `retryTurn`, on the newest turn only, and only for a turn the session turns view names as one the engine retries |
-| Workers messaging each other | `sendMessage`, the received-message item (`workforce:received`), and workforce's worker messages view: a worker's open messages, and the row and answer of each line on screen, found through the message log's indexes |
+| Workers telling each other news | `tell`, the received-message item (`workforce:received`), and workforce's worker messages view: a worker's open messages, and the row and answer of each line on screen, found through the message log's indexes |
 | Hiring, changing and firing your own teammates | the workforce client's `hire`, `edit`, `reset` and `fire`, on the roster flow |
 | Task lines | the conversation board's rows |
 | Stop, and the stopped line | the workforce client's `stopTurns`: each turn running when it reads them, and each line you sent before the press; a line you send after it runs on. The line is the UI registry's `request-recovery` stopped look, imported from `@flow-state-dev/ui`, after each turn the session turns view lists as `aborted`, with the session stream's unfinished runs as its count |

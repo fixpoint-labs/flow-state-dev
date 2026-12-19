@@ -147,7 +147,7 @@ async function boot() {
       session: installation.session(),
       resources: { ...installation.resources },
       actions: { respond: { block: turn, userMessage: (i: { message: string }) => i.message } },
-      task: { actions: { work: workerTaskEntry({ name: "taker-task", turn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn }) } }
     } as never);
   };
   const projects = defineProjectBlocks();

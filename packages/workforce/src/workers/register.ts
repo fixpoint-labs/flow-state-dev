@@ -47,11 +47,12 @@ export interface HireWorkforceOptions {
    */
   taskChainLimit?: number;
   /**
-   * The limits on worker messages (`sendMessage`): `budget`, the most
+   * The limits on worker messages (`tell`): `budget`, the most
    * messages a chain of workers passes with no user's turn between them
    * (60 when omitted), `perTurn`, the most one turn sends (3 when omitted),
-   * and `check.model`, the model the loop check that pauses a circling chain
-   * runs on (`intent/utility` when omitted).
+   * `check.model`, the model the loop check that pauses a circling chain
+   * runs on (`intent/utility` when omitted), and `resolveSession`, the session
+   * id a `{ session }` target names (the id as given when omitted).
    */
   messages?: MessageLimits;
   /**
@@ -162,7 +163,7 @@ function hire(installation: WorkerInstallation, options: HireWorkforceOptions): 
   return copies;
 }
 
-/** Give up `installation`'s claim on each of its flows' `work` doors, which its flows' resolution made. */
+/** Give up `installation`'s claim on each of its flows' `onTaskReceived` doors, which its flows' resolution made. */
 function unregisterInstallationDoors(installation: WorkerInstallation): void {
   const source = taskInputSourceOf(installation);
   if (source === undefined) return;

@@ -1,11 +1,10 @@
 /**
- * `@flow-state-dev/teammates/kit`: `teammates`, whose `config` is Teammates' settings and whose UI slots are where a plugin adds to the screen
- * (`sidebars`: a sidebar of its own on the left rail, its title, order and body; `sections`: a
- * section of the default sidebar, its title, order and body; `sectionItems`, keyed
- * `<section>/<item>`: an item that may name the sheet it opens; `sheets`), and `teammatesSidebar`,
- * which fills `sections` with the built-in ones. Teammates draws every section's frame. An app
- * withholds a built-in with `teammatesSidebar().without(teammates.slots.sections, key)`; only a kit
- * that requires `teammates` fills it.
+ * `@flow-state-dev/teammates/kit`: `teammates`, its `config` Teammates' settings, its UI slots where a plugin adds to
+ * the screen (`sidebars`: a sidebar of its own on the left rail; `sections`: a section of the default sidebar;
+ * `sectionItems`, keyed `<section>/<item>`: an item that may name the sheet it opens; `sheets`; `panelTabs`: a
+ * tab of the right panel, every teammate's or one `worker`'s; a fill's props are in `src/components/fill-props.ts`), and `teammatesSidebar`, which
+ * fills `sections` with the built-in ones. Teammates draws every section's frame. An app withholds a built-in with
+ * `teammatesSidebar().without(teammates.slots.sections, key)`; only a kit that requires `teammates` fills it.
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,10 +12,11 @@ import { defineKit, slot } from "@flow-state-dev/core";
 import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { z } from "zod";
 import { configSchema } from "./server/config-schema.ts";
+export type { TeammatesPanelTabProps, TeammatesSheetProps } from "./src/components/fill-props.ts";
 
 /**
  * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`
- * (`server/config-schema.ts`, read by `server/kit.ts`). Sidebars and sections go lowest `order`
+ * (`server/config-schema.ts`, read by `server/kit.ts`). Sidebars, sections and panel tabs go lowest `order`
  * first, unordered ones last in install order. The default sidebar (the team) is Teammates' own and
  * always first; the rail shows only once there is something beside it.
  */
@@ -28,6 +28,7 @@ export const teammates = defineKit({
     sections: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional() })),
     sectionItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional() })),
     sheets: slot.keyed(uiSlotValue),
+    panelTabs: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional(), worker: z.string().min(1).optional() })),
   },
   install: () => ({ flows: [] }),
 });
@@ -37,7 +38,7 @@ const fill = (name: string) => join(dirname(fileURLToPath(import.meta.url)), "sr
 /** The default sidebar's built-in sections, by the public key an app withholds one by: the team list, and the teammates that hand no work on. */
 export const BUILT_IN_SECTIONS = Object.freeze({
   workers: { title: "Team", order: 10, entry: fill("workers") },
-  contributors: { title: "Contributors", order: 20, entry: fill("contributors") },
+  contributors: { title: "Experts", order: 20, entry: fill("contributors") },
 });
 
 /** Fills `teammates`' sections with {@link BUILT_IN_SECTIONS}. */

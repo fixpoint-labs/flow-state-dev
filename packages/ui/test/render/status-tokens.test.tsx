@@ -51,10 +51,10 @@ describe("tool card states", () => {
 
 describe("task plan states", () => {
   const expected: Array<[string, string]> = [
-    ["held", "warning"],
-    ["in_progress", "info"],
-    ["completed", "success"],
-    ["errored", "destructive"],
+    ["waiting", "warning"],
+    ["running", "info"],
+    ["done", "success"],
+    ["failed", "destructive"],
   ];
 
   it.each(expected)("a %s task reads %s", (status, token) => {
@@ -84,7 +84,7 @@ describe("task plan states", () => {
       <SessionItemsProvider
         value={[
           makeBoardMeta({ collectionId: "board", meta: { status } as never }),
-          makeTaskChange({ collectionId: "board", task: makeTask({ id: "t1", goal: "a task", status: "pending" }) }),
+          makeTaskChange({ collectionId: "board", task: makeTask({ id: "t1", goal: "a task", status: "queued" }) }),
         ]}
       >
         <TaskPlan collectionId="board" />
@@ -93,14 +93,14 @@ describe("task plan states", () => {
     expect(tokensOn(screen.getByText(/…$/))).toEqual([token]);
   });
 
-  it("colours a blocked task's notes as a warning, never as an ask", () => {
+  it("colours a waiting task's notes as a warning, never as an ask", () => {
     render(
       <SessionItemsProvider
         value={[
           makeBoardMeta({ collectionId: "board" }),
           makeTaskChange({
             collectionId: "board",
-            task: makeTask({ id: "t1", goal: "held", status: "held", feedback: "needs the schema first" }),
+            task: makeTask({ id: "t1", goal: "waiting", status: "waiting", feedback: "needs the schema first" }),
           }),
         ]}
       >

@@ -79,7 +79,7 @@ async function until(fsd: Fsd, flow: string, sessionId: string, taskId: string, 
 }
 
 const reviewHoldOf = (row: Row | undefined) => row?.holds?.find((hold) => hold.source.kind === "suspension" && hold.ask.kind === "review");
-const TERMINAL = new Set(["completed", "errored", "cancelled"]);
+const TERMINAL = new Set(["done", "failed", "cancelled"]);
 
 /** The row's open review, as the Inbox reads it: where its answer goes. */
 async function inboxHold(fsd: Fsd, flow: string, sessionId: string, row: Row): Promise<InboxHold> {
@@ -163,7 +163,7 @@ await runGoal(async (failures, tell) => {
         // `listTasks` publishes no output; the board's `getTask` reads the row whole.
         const read = (await act(me, flow, session.id, GET_TASK, { id: taskId })) as { task?: Row } | undefined;
         const output = read?.task?.output;
-        if (done?.status !== "completed" || output?.review !== "accepted") {
+        if (done?.status !== "done" || output?.review !== "accepted") {
           fail(`accept: the task should complete with review "accepted", read ${JSON.stringify({ status: done?.status, output })}`);
         }
       }

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
 import { ArrowUpRightIcon, ChevronRightIcon, EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
@@ -32,9 +33,9 @@ import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "@flow-s
 import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
-import { TEAMMATES_KIT } from "./SidebarSections";
+import { TEAMMATES_KIT } from "../lib/plugin-fills";
 import { RunningChanges } from "./RunningChanges";
-import { useTaskAnchored } from "./task-anchors";
+import { useSheetAnchored, useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
 import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, ReviewSkeleton, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
@@ -47,14 +48,15 @@ import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * What a popup shows: a task one conversation filed, one message a worker sent, or a sheet a
- * sidebar tab's item opens (a fill of the `teammates` kit's `sheets` slot, by its key).
+ * sidebar item or a plugin's panel tab opens (a fill of the `teammates` kit's `sheets` slot, by
+ * its key), for one of its items when a panel tab's `SheetItem` opened it.
  * A task popup docks beside the panel while the panel shows a card or row for its task
  * (`task-anchors`), and floats centred over the conversation otherwise, whatever opened it.
  */
 export type Popup =
   | { kind: "task"; sessionId: string; taskId: string }
   | { kind: "message"; from: string; to: string; messageId: string; text: string }
-  | { kind: "sheet"; sheet: string };
+  | { kind: "sheet"; sheet: string; item?: string };
 
 /** A failed or cancelled task's reason, its first line only; the popup has the whole. */
 export function reasonLine(task: Pick<CodingBoardTask, "error">): string | undefined {
@@ -120,16 +122,19 @@ export function runSummaryLine({ files, commands, durationMs }: RunSummary): str
 }
 
 /** How a sent message stands. */
-export type AnswerStatus = "working" | "replied" | "no answer";
+export type AnswerStatus = "working" | "delivered" | "replied";
 
 /**
  * How a message stands, from the message log: `replied` by a reply message
- * (one a waited send took as its result is in the log too); `no answer` when
- * the reply is the framework's "no answer"; `working` until then.
+ * (one a waited send took as its result is in the log too); `delivered` once a
+ * message its sender doesn't wait on lands, since nothing answers it on its
+ * own; `working` until then.
  */
 export const answerIn = (talk: readonly WorkerMessageResourceState[], messageId: string): AnswerStatus => {
   const reply = talk.find((row) => row.inReplyTo === messageId);
-  if (reply !== undefined) return reply.noAnswer === true ? "no answer" : "replied";
+  if (reply !== undefined) return "replied";
+  const sent = talk.find((row) => row.id === messageId);
+  if (sent?.status === "delivered" && sent.deadlineAt === undefined) return "delivered";
   return "working";
 };
 
@@ -163,8 +168,8 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp
   /** Open another popup in this one's place: an earlier task of the same run, from its line. */
   onOpen?: (next: Popup) => void;
 }) {
-  // Keyed by sheet: another sheet never inherits this one's error boundary.
-  if (popup.kind === "sheet") return <SheetPopup key={popup.sheet} sheet={popup.sheet} onClose={onClose} />;
+  // Keyed by sheet and item: another never inherits this one's error boundary or state.
+  if (popup.kind === "sheet") return <SheetPopup key={JSON.stringify([popup.sheet, popup.item])} sheet={popup.sheet} item={popup.item} onClose={onClose} />;
   return popup.kind === "task" ? (
     // Keyed by conversation: a switch never judges the task against the last conversation's rows.
     <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses} followUp={followUp} onClose={onClose} onMissing={onMissing} onOpen={onOpen} />
@@ -173,15 +178,21 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp
   );
 }
 
-/** A sheet a sidebar item opens, drawn as a task's sheet is: over the conversation, which blurs behind it. */
-function SheetPopup({ sheet, onClose }: { sheet: string; onClose: () => void }) {
+/**
+ * A plugin's sheet, drawn as a task's sheet is: over the conversation, which blurs behind it, and
+ * docked beside the panel while the panel shows the `SheetItem` that opened it for `item`. The
+ * fill is drawn with `{ item }` (`TeammatesSheetProps`).
+ */
+function SheetPopup({ sheet, item, onClose }: { sheet: string; item: string | undefined; onClose: () => void }) {
   const { settled, fills } = useUiSlot(TEAMMATES_KIT, "sheets");
+  const anchored = useSheetAnchored(sheet, item);
+  const props = useMemo(() => (item === undefined ? {} : { item }), [item]);
   const fill = fills.find((f) => f.key === sheet);
   const title = fill?.title ?? sheet;
   return (
-    <SessionOverlay variant="sheet" label={title} title={title} onClose={onClose}>
+    <SessionOverlay variant="sheet" docked={anchored} label={title} title={title} onClose={onClose}>
       {fill !== undefined ? (
-        <UiFill fill={fill} where={`${TEAMMATES_KIT}.sheets`} />
+        <UiFill fill={fill} where={`${TEAMMATES_KIT}.sheets`} props={props} />
       ) : settled ? (
         <p className="text-sm text-muted-foreground">No sheet "{sheet}" is installed.</p>
       ) : null}
@@ -332,7 +343,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
           : { label: status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
   // Release, Retry and Re-run; Cancel is the header menu's Abandon task….
-  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} actions={actions} rerun={rerun} cancel={false} />;
+  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} held={waitsForRelease(task)} actions={actions} rerun={rerun} cancel={false} />;
   const answering =
     task && waiting === "review" ? (
       <ReviewFooter
@@ -497,7 +508,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
 }
 
 /** The board statuses a task can still be steered in. */
-const OPEN = new Set(["pending", "held", "in_progress"]);
+const OPEN = new Set(["queued", "running", "waiting"]);
 
 /** What Abandon task… asks before it cancels: what it stops, what it keeps, and what goes with it. */
 export const ABANDON_CONFIRM =
@@ -740,8 +751,17 @@ export const placeDecisions = (decisions: readonly Decision[], count: number): D
   return decisions.map((d) => ({ ...d, after: (at = Math.min(count, Math.max(at, d.after))) }));
 };
 
-/** "Accepted", or "Asked for changes: …" with the words sent. */
-const decisionLine = (answer: ReviewAnswer) => (answer.verdict === "accepted" ? "Accepted" : `Asked for changes: ${answer.words}`);
+/**
+ * "Accepted", naming the way to land when the accept asked for one ("Accepted: open pull request"), or
+ * "Asked for changes: …" with the words sent. The line records what was asked, not that it landed: a landing
+ * that fails asks again, so a retry reads as another attempt at that way, not a second approval.
+ */
+const decisionLine = (answer: ReviewAnswer) =>
+  answer.verdict !== "accepted"
+    ? `Asked for changes: ${answer.words}`
+    : answer.land === undefined
+      ? "Accepted"
+      : `Accepted: ${answer.land === "pull-request" ? "open pull request" : "merge locally"}`;
 
 /** A question the task's run asked you, with a box for your answer; the run goes on with it. */
 function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task: CodingBoardTask, answer: { text: string }) => Promise<void> }) {

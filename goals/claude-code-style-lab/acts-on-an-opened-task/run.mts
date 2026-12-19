@@ -103,7 +103,7 @@ await runGoal(async (failures, tell) => {
     const id = await file(session, title, fixture.goal);
     const running = await until(async () => {
       const row = await rowOf(session, id);
-      return row?.status === "in_progress" && row.run != null ? row : undefined;
+      return (row?.status === "running" || row?.status === "waiting") && row.run != null ? row : undefined;
     }, 60_000);
     if (running === undefined) throw new Error(`setup: task ${id} never started running: ${JSON.stringify(await rowOf(session, id))}`);
     const run = running.value.run as { sessionId: string; requestId: string };
@@ -125,7 +125,7 @@ await runGoal(async (failures, tell) => {
 
     // ── cancel: one confirm, then the row reads cancelled and the run's request leaves in_progress.
     await sheet.getByTestId("task-action-cancel").click();
-    if ((await rowOf(session, id))?.status !== "in_progress") failures.push("cancel: the row changed before the confirm");
+    if (!["running", "waiting"].includes((await rowOf(session, id))?.status)) failures.push("cancel: the row changed before the confirm");
     await sheet.getByTestId("task-action-confirm-yes").click();
     await sheet.locator('[data-testid="task-action-outcome"], [data-testid="task-action-refusal"]').first().waitFor({ timeout: ROW_BOUND_MS });
     const cancelShown = await shownWords(sheet);
@@ -154,7 +154,7 @@ await runGoal(async (failures, tell) => {
       const retryShown = await shownWords(sheet);
       const again = await until(async () => {
         const row = await rowOf(session, id);
-        return row !== undefined && ["pending", "in_progress"].includes(row.status) && row.attempts > attemptsBefore ? row : undefined;
+        return row !== undefined && ["queued", "running", "waiting"].includes(row.status) && row.attempts > attemptsBefore ? row : undefined;
       }, ROW_BOUND_MS);
       if (again === undefined) {
         const row = await rowOf(session, id);
@@ -168,7 +168,7 @@ await runGoal(async (failures, tell) => {
     rmSync(gone, { recursive: true, force: true });
     const failingTitle = "Note the gone repository";
     const failingId = await file(failing, failingTitle, fixture.failingGoal);
-    const errored = await until(async () => ((await rowOf(failing, failingId))?.status === "errored" ? true : undefined), 120_000, 2_000);
+    const errored = await until(async () => ((await rowOf(failing, failingId))?.status === "failed" ? true : undefined), 120_000, 2_000);
     if (errored === undefined) throw new Error(`setup: the failing task never failed: ${JSON.stringify(await rowOf(failing, failingId))}`);
     const recorded = String((await taskOf(failing, failingId))?.error ?? "");
     tell.over("error · the board's recorded error", recorded === "" ? [] : [recorded]);

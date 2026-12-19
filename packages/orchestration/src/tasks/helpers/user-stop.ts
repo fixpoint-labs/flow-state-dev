@@ -58,7 +58,7 @@ export async function cancelAndResume(
 ): Promise<TaskWriteOutcome> {
   const row = collection.get(id);
   const resumeWait = requestHostOf(ctx)?.resumeWait;
-  // The mirror stays while a later request runs for the task (a notice), with `keptOpenBy` cleared.
+  // The mirror stays while a later request runs for the task (a notice), while the row runs that request.
   const stop = row === undefined ? undefined : openHolds(row).find(isSuspensionHold);
   if (row === undefined || stop === undefined || resumeWait === undefined) {
     return collection.cancel(id, reason, options);

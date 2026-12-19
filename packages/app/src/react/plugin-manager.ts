@@ -1,4 +1,4 @@
-// FIX-3227 (ER-8): the Plugins screen and the one approve view.
+// FIX-3227 (ER-8): the Plugins screen and the one approve view. FIX-3161 D1: the steps as one hook.
 /**
  * The Plugins screen: each plugin `useAppSettings` lists, what can be done
  * with it, and a pack upload (and, where the server is this machine's own, a
@@ -8,6 +8,12 @@
  * flow (at most one Apply, named by the hash its preview showed), then asks
  * the app for one restart, which applies them. Export downloads a plugin's
  * enabled tree as it is.
+ *
+ * The steps (stage, preview into an install, approve by hash, restart) are
+ * {@link usePluginChanges}, which any other place that approves a plugin
+ * calls too, so there is one way to stage and one Apply. A draft Plugin
+ * Builder wrote previews with each file's lines and what its code reaches,
+ * and its approval waits for the operator's tick while that reach isn't empty.
  */
 import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
@@ -24,6 +30,8 @@ import {
   APP_PLUGIN_STAGE,
   APP_PLUGIN_UPLOAD_PATH,
   type ListedPlugin,
+  type PluginReach,
+  type DraftChange,
   type PreviewAnswer,
   type TurnOnAnswer,
 } from "../admin/contract";
@@ -39,11 +47,18 @@ export type PluginChangeFile = { readonly path: string; readonly added: number |
 type Named = { readonly scope: ListedPlugin["scope"]; readonly name: string };
 
 /**
- * One change in a batch: an install of the staged tree (Apply, by the hash its preview showed);
- * turning a plugin on (by the hash its tree showed); turning one off; removing one.
+ * A staged draft's own part of its install: the installed hash it is diffed against (`null`: none),
+ * each changed file's lines, and what its code reaches. The preview's answer, never the draft's card.
+ */
+export type PluginDraftShown = { readonly base: string | null; readonly changes: readonly DraftChange[]; readonly reach: PluginReach };
+
+/**
+ * One change in a batch: an install of the staged tree (Apply, by the hash its preview showed), with
+ * `draft` when Plugin Builder wrote it; turning a plugin on (by the hash its tree showed); turning one
+ * off; removing one.
  */
 export type PluginChange =
-  | (Named & { readonly kind: "install"; readonly version: string; readonly hash: string; readonly source: string; readonly replaces?: string; readonly files: readonly PluginChangeFile[] })
+  | (Named & { readonly kind: "install"; readonly version: string; readonly hash: string; readonly source: string; readonly replaces?: string; readonly files: readonly PluginChangeFile[]; readonly draft?: PluginDraftShown })
   | (Named & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
   | (Named & { readonly kind: "off" | "remove" });
 
@@ -57,8 +72,46 @@ export interface PluginApprovalProps {
   readonly problem?: string;
   /** Whether approving also restarts: the button says so. */
   readonly restarts?: boolean;
+  /** The app's name, as a draft that reaches nothing says it: *Reaches nothing outside Teammates*. Default `"the app"`. */
+  readonly appName?: string;
   readonly onApprove: () => void;
   readonly onDiscard: () => void;
+}
+
+/** The reach a tick must acknowledge: outside the app. The host libraries a plugin uses are inside it, so they are listed, never ticked. */
+const OUTSIDE: readonly (keyof PluginReach)[] = ["network", "machine", "env"];
+
+/** Whether `change` reaches anything outside the app, so its approval waits for the tick. */
+const reachesOutside = (change: PluginChange) => change.kind === "install" && change.draft !== undefined && OUTSIDE.some((part) => change.draft!.reach[part].length > 0);
+
+/** A draft's changed file: its path and status, and its lines, or a note for a bundle the host built. */
+function draftFileLine(change: DraftChange): ReactNode {
+  return createElement(
+    "li",
+    { key: change.path, "data-file": change.path, "data-change": change.status },
+    `${change.path} (${change.status})`,
+    change.builtHere
+      ? createElement("p", null, "Built here from the draft's code; its lines aren't shown.")
+      : createElement("pre", null, change.patch, change.cut ? "\n… cut: the rest of this file's changes aren't shown." : ""),
+  );
+}
+
+/** What a draft's code reaches, each with its file and line: outside the app first, then the host libraries it uses. */
+function reachList(reach: PluginReach, appName: string): ReactNode {
+  const findings = (["network", "machine", "env", "libraries"] as const).flatMap((part) => reach[part].map((finding) => ({ part, finding })));
+  const outside = OUTSIDE.some((part) => reach[part].length > 0);
+  return createElement(
+    "div",
+    { "data-reach": "" },
+    outside ? createElement("p", null, `What this plugin's code can reach outside ${appName}, read from its code:`) : createElement("p", { "data-reach-none": "" }, `Reaches nothing outside ${appName}`),
+    findings.length === 0
+      ? null
+      : createElement(
+          "ul",
+          null,
+          ...findings.map(({ part, finding }, at) => createElement("li", { key: `${part}:${at}`, "data-reach-finding": part }, `${finding.what} (${finding.file}:${finding.line})`)),
+        ),
+  );
 }
 
 /** What a change does, as a heading. */
@@ -82,8 +135,14 @@ function fileLine(file: PluginChangeFile, kind: PluginChange["kind"]): ReactNode
  * hash, what it replaces, where it came from and every file in it, which an install adds. Plugin
  * code runs with the operator's rights after the restart, so the view says so.
  */
-export function PluginApproval({ changes, busy = false, problem, restarts = false, onApprove, onDiscard }: PluginApprovalProps): ReactNode {
+export function PluginApproval({ changes, busy = false, problem, restarts = false, appName = "the app", onApprove, onDiscard }: PluginApprovalProps): ReactNode {
   const runsCode = changes.some((change) => change.kind === "install" || change.kind === "on");
+  // The trees the tick is for, by hash: a tree staged again after the tick needs its own.
+  const toTick = changes.flatMap((change) => (reachesOutside(change) && change.kind === "install" ? [change.hash] : [])).join(" ");
+  const needsTick = toTick !== "";
+  // Attention, not authority: the tick holds this page's Approve only; Apply's action is unchanged.
+  const [tickedFor, setTickedFor] = useState<string>();
+  const ticked = tickedFor === toTick;
   return createElement(
     "div",
     { "data-plugin-approval": "", role: "region", "aria-label": "Changes to approve" },
@@ -99,14 +158,30 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
               createElement("p", { "data-hash": change.hash }, `Tree hash ${change.hash}`),
               change.kind === "install" && change.replaces !== undefined ? createElement("p", { "data-replaces": change.replaces }, `Replaces the tree enabled at ${change.replaces}`) : null,
               change.kind === "install" ? createElement("p", null, `From ${change.source}`) : null,
-              createElement("ul", null, ...change.files.map((file) => fileLine(file, change.kind))),
+              change.kind === "install" && change.draft !== undefined
+                ? createElement(
+                    "div",
+                    null,
+                    reachList(change.draft.reach, appName),
+                    createElement("p", null, change.draft.base === null ? "New: nothing of this name is installed there." : `Against the installed tree ${change.draft.base}`),
+                    createElement("ul", null, ...change.draft.changes.map(draftFileLine)),
+                  )
+                : createElement("ul", null, ...change.files.map((file) => fileLine(file, change.kind))),
             )
           : null,
       ),
     ),
     runsCode ? createElement("p", { role: "note" }, "A plugin's code runs on this machine, with your rights, from the next start.") : null,
+    needsTick
+      ? createElement(
+          "label",
+          { "data-reach-tick": "" },
+          createElement("input", { type: "checkbox", checked: ticked, disabled: busy, onChange: (event: { currentTarget: HTMLInputElement }) => setTickedFor(event.currentTarget.checked ? toTick : undefined) }),
+          " I've read what this plugin can reach",
+        )
+      : null,
     problem === undefined ? null : createElement("p", { role: "alert", "data-approval-problem": "" }, problem),
-    createElement("button", { type: "button", "data-approve": "", disabled: busy, onClick: onApprove }, busy ? "Applying…" : restarts ? "Approve and restart" : "Approve"),
+    createElement("button", { type: "button", "data-approve": "", disabled: busy || (needsTick && !ticked), onClick: onApprove }, busy ? "Applying…" : restarts ? "Approve and restart" : "Approve"),
     createElement("button", { type: "button", disabled: busy, onClick: onDiscard }, "Discard"),
   );
 }
@@ -126,6 +201,8 @@ export interface PluginManagerProps {
    * the staged tree and puts it in the batch as its install, behind the same one Approve.
    */
   readonly openPreview?: boolean;
+  /** The app's name, as {@link PluginApproval} says it. */
+  readonly appName?: string;
 }
 
 /** What a plugin's row offers: one of these, by where the start puts it. */
@@ -184,16 +261,115 @@ async function refusal(response: Response, what: string): Promise<Error> {
   return new Error(message ?? `${what} failed (${response.status}).`);
 }
 
-/** The Plugins screen, over the plugin list `useAppSettings` already reads. */
-export function PluginManager({ settings, onRestart, openPreview = false }: PluginManagerProps): ReactNode {
+/** What the guarded stage takes: a git address, or a draft Plugin Builder wrote and the scope it lands in. */
+export type PluginStageSource = { readonly git: string } | { readonly draft: string; readonly scope: ListedPlugin["scope"] };
+
+/** How {@link PluginChangeSteps.approve} ended. */
+export interface PluginApproveOutcome {
+  /** The changes not made, from the one that stopped; empty once every change is made. */
+  readonly left: readonly PluginChange[];
+  /** Why it stopped, or why the restart after every change failed. */
+  readonly problem?: string;
+  /** Every change is made and waits for a restart: there is none to call, or it failed. */
+  readonly restartNeeded: boolean;
+}
+
+/** The plugin steps {@link usePluginChanges} answers. Each rejects with the server's own words. */
+export interface PluginChangeSteps {
+  /** Stage `source` into the folder's one preview slot, through the guarded stage. A git address carrying a credential never leaves the page. */
+  stage(source: PluginStageSource): Promise<void>;
+  /** Stage a picked pack through the upload route. */
+  upload(file: File): Promise<void>;
+  /** The staged tree, previewed, as an install: Apply names its hash and lands it in its scope (a draft's own, else the folder). */
+  stagedInstall(): Promise<PluginChange & { kind: "install" }>;
+  /** An installed plugin's tree as it is now, shown and not enabled, as a turn-on its approval enables by that hash. */
+  shownTurnOn(named: Named): Promise<PluginChange & { kind: "on" }>;
+  /** Make `batch`'s changes in order (an install by its hash), then the app's restart. Resolves how it ended; never rejects. */
+  approve(batch: readonly PluginChange[]): Promise<PluginApproveOutcome>;
+}
+
+/**
+ * The plugin steps, on the page's one client (which sends the start secret with every guarded
+ * request): stage, preview into an install, approve by hash, then `onRestart`. The Plugins screen
+ * and any other place a plugin is approved call this, so a plugin has one stage and one Apply.
+ *
+ * @param onRestart The app's restart, as {@link PluginManagerProps.onRestart} takes it.
+ */
+export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeSteps {
   const { baseUrl = "", fetcher = (input, init) => fetch(input, init) } = useFlowContext();
-  const route = (path: string) => `${baseUrl.replace(/\/+$/, "")}${path}`;
   const preview = useGuarded<PreviewAnswer>(APP_PLUGIN_PREVIEW);
   const apply = useGuarded(APP_PLUGIN_APPLY);
   const turnOn = useGuarded<TurnOnAnswer>(APP_PLUGIN_ON);
   const turnOff = useGuarded(APP_PLUGIN_OFF);
   const remove = useGuarded(APP_PLUGIN_REMOVE);
-  const stage = useGuarded(APP_PLUGIN_STAGE);
+  const stageAction = useGuarded(APP_PLUGIN_STAGE);
+  return {
+    stage: async (source) => {
+      if ("git" in source) {
+        const unsendable = unsendableGit(source.git);
+        if (unsendable !== undefined) throw new Error(unsendable);
+      }
+      await stageAction("git" in source ? { git: source.git } : { draft: source.draft, scope: source.scope });
+    },
+    upload: async (file) => {
+      const sent = await fetcher(`${baseUrl.replace(/\/+$/, "")}${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(file.name)}`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: file,
+      });
+      if (!sent.ok) throw await refusal(sent, "The upload");
+    },
+    stagedInstall: async () => {
+      const shown = await preview({});
+      if (!shown.ok) throw new Error(shown.reason);
+      const scope = shown.draft?.scope ?? "folder";
+      const replaces = shown.replaces[scope];
+      return {
+        kind: "install",
+        scope,
+        name: shown.name,
+        version: shown.version,
+        hash: shown.hash,
+        source: shown.source,
+        ...(replaces === undefined ? {} : { replaces }),
+        files: shown.files.map((path) => ({ path, added: null, removed: null })),
+        ...(shown.draft === undefined ? {} : { draft: { base: shown.draft.base, changes: shown.draft.changes, reach: shown.draft.reach } }),
+      };
+    },
+    shownTurnOn: async (named) => {
+      // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
+      const shown = await turnOn(named);
+      return { kind: "on", ...named, hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) };
+    },
+    approve: async (batch) => {
+      let left = [...batch];
+      try {
+        while (left.length > 0) {
+          const change = left[0]!;
+          const named = { scope: change.scope, name: change.name };
+          if (change.kind === "install") await apply({ hash: change.hash, scope: change.scope });
+          else if (change.kind === "on") await turnOn({ ...named, hash: change.hash });
+          else if (change.kind === "off") await turnOff(named);
+          else await remove(named);
+          left = left.slice(1);
+        }
+        if (onRestart === undefined) return { left, restartNeeded: true };
+        await onRestart();
+        return { left, restartNeeded: false };
+      } catch (error) {
+        // Every change made and only the restart failed: they are on disk, and the next restart applies them.
+        if (left.length === 0) return { left, restartNeeded: true, problem: `The changes are saved, but the restart failed: ${errorText(error)}. Restart the app to apply them.` };
+        return { left, restartNeeded: false, problem: errorText(error) };
+      }
+    },
+  };
+}
+
+/** The Plugins screen, over the plugin list `useAppSettings` already reads. */
+export function PluginManager({ settings, onRestart, openPreview = false, appName }: PluginManagerProps): ReactNode {
+  const { baseUrl = "", fetcher = (input, init) => fetch(input, init) } = useFlowContext();
+  const route = (path: string) => `${baseUrl.replace(/\/+$/, "")}${path}`;
+  const steps = usePluginChanges(onRestart);
   const [git, setGit] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [batch, setBatch] = useState<readonly PluginChange[]>([]);
@@ -216,18 +392,7 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
 
   /** The staged tree, previewed, as the batch's one install. */
   const stagedInstall = async () => {
-    const shown = await preview({});
-    if (!shown.ok) throw new Error(shown.reason);
-    const install: PluginChange = {
-      kind: "install",
-      scope: "folder",
-      name: shown.name,
-      version: shown.version,
-      hash: shown.hash,
-      source: shown.source,
-      ...(shown.replaces.folder === undefined ? {} : { replaces: shown.replaces.folder }),
-      files: shown.files.map((path) => ({ path, added: null, removed: null })),
-    };
+    const install = await steps.stagedInstall();
     setBatch((before) => [...before.filter((change) => change.kind !== "install"), install]);
   };
 
@@ -250,20 +415,13 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
 
   const upload = (file: File) =>
     busyWhile(async () => {
-      const sent = await fetcher(`${route(APP_PLUGIN_UPLOAD_PATH)}?name=${encodeURIComponent(file.name)}`, {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: file,
-      });
-      if (!sent.ok) throw await refusal(sent, "The upload");
+      await steps.upload(file);
       await stagedInstall();
     });
 
   const stageGit = (git: string) =>
     busyWhile(async () => {
-      const unsendable = unsendableGit(git);
-      if (unsendable !== undefined) throw new Error(unsendable);
-      await stage({ git });
+      await steps.stage({ git });
       await stagedInstall();
     });
 
@@ -291,40 +449,19 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
     if (label === "Turn off") return queue({ kind: "off", ...named });
     if (label === "Remove") return queue({ kind: "remove", ...named });
     if (label === "Export") return exportPlugin(listed);
-    return busyWhile(async () => {
-      // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
-      const shown = await turnOn(named);
-      queue({ kind: "on", ...named, hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) });
-    });
+    return busyWhile(async () => queue(await steps.shownTurnOn(named)));
   };
 
   const approve = async () => {
     setProblem(undefined);
     setBusy(true);
-    let left = [...batch];
     try {
-      while (left.length > 0) {
-        const change = left[0]!;
-        const named = { scope: change.scope, name: change.name };
-        if (change.kind === "install") await apply({ hash: change.hash, scope: change.scope });
-        else if (change.kind === "on") await turnOn({ ...named, hash: change.hash });
-        else if (change.kind === "off") await turnOff(named);
-        else await remove(named);
-        left = left.slice(1);
-      }
-      setBatch([]);
-      if (onRestart !== undefined) return await onRestart();
-      setWaiting(true);
-      settings.refresh();
-    } catch (error) {
-      setBatch(left);
-      // Every change made and only the restart failed: they are on disk, and the next restart applies them.
-      if (left.length === 0) {
-        setWaiting(true);
-        setProblem(`The changes are saved, but the restart failed: ${errorText(error)}. Restart the app to apply them.`);
-      } else setProblem(errorText(error));
-      // What was made is on disk now: the list shows it.
-      settings.refresh();
+      const ended = await steps.approve(batch);
+      setBatch(ended.left);
+      setWaiting(ended.restartNeeded);
+      setProblem(ended.problem);
+      // What was made is on disk now: the list shows it. A restart that went reloads the page instead.
+      if (ended.restartNeeded || ended.problem !== undefined) settings.refresh();
     } finally {
       setBusy(false);
     }
@@ -388,6 +525,6 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
       ? problem === undefined
         ? null
         : createElement("p", { role: "alert", "data-plugin-problem": "" }, problem)
-      : createElement(PluginApproval, { changes: batch, busy, problem, restarts: onRestart !== undefined, onApprove: () => void approve(), onDiscard: () => setBatch([]) }),
+      : createElement(PluginApproval, { changes: batch, busy, problem, restarts: onRestart !== undefined, ...(appName === undefined ? {} : { appName }), onApprove: () => void approve(), onDiscard: () => setBatch([]) }),
   );
 }

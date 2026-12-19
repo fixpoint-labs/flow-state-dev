@@ -17,7 +17,7 @@ export function delegatesOf(worker: RosterEntry, workers: readonly RosterEntry[]
 
 /**
  * The open sidebar's split: workers with no delegates of their own under
- * Contributors, and the ones with some in the team list. The rule is "declares
+ * Experts, and the ones with some in the team list. The rule is "declares
  * none", not "a lead names it" (`delegatesOf`): it moves every worker
  * that hands nothing on, a new hire included, whatever a lead's list says.
  * Nobody moves until some worker declares delegates, or nobody is read yet.

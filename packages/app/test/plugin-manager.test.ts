@@ -308,6 +308,69 @@ describe("PluginManager", () => {
     expect(container.querySelector("[data-plugin-approval]")).toBeNull();
   });
 
+  // FIX-3161 D3/D4: a draft Plugin Builder wrote is read as code before Apply. Each file's lines show,
+  // what its code reaches outside the app is listed with file and line, and Approve waits for the
+  // operator's tick while that list isn't empty. Apply lands it in the draft's own scope.
+  it("opened at a staged draft, shows each file's lines and what its code reaches, holds Approve until the tick, and applies in the draft's scope", async () => {
+    const reach = {
+      network: [{ what: "calls fetch on api.example.test", file: "kit/index.ts", line: 7 }],
+      machine: [],
+      env: [{ what: "reads WEATHER_TOKEN (a key or token)", file: "kit/index.ts", line: 3 }],
+      libraries: [{ what: "uses @flow-state-dev/core", file: "kit/index.ts", line: 1 }],
+    };
+    const draft = {
+      name: "weather",
+      scope: "user",
+      base: "h-installed",
+      changes: [
+        { path: "kit/index.ts", status: "modified", patch: "@@ -1 +1 @@\n-old line\n+const token = process.env.WEATHER_TOKEN;", cut: false, builtHere: false },
+        { path: "kit/bundle.mjs", status: "modified", patch: "", cut: false, builtHere: true },
+      ],
+      reach,
+    };
+    answers = {
+      previewPlugin: { ok: true, name: "weather", version: "0.2.0", files: ["kit/bundle.mjs", "kit/index.ts", "plugin.json"], hash: "h-draft", source: "draft weather", replaces: { user: "h-installed" }, draft },
+      applyPlugin: { ok: true, name: "weather", hash: "h-draft", scope: "user" },
+    };
+    const onRestart = vi.fn(async () => {});
+    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart, openPreview: true, appName: "Teammates" }));
+    const approval = await vi.waitFor(() => {
+      const found = container.querySelector("[data-plugin-approval]");
+      if (found === null) throw new Error("no approval yet");
+      return found as HTMLElement;
+    });
+    expect(approval.querySelector('[data-file="kit/index.ts"] pre')?.textContent).toContain("+const token = process.env.WEATHER_TOKEN;");
+    expect(approval.querySelector('[data-file="kit/bundle.mjs"]')?.textContent).toMatch(/built here/i);
+    expect(approval.querySelector('[data-file="kit/bundle.mjs"] pre')).toBeNull();
+    expect([...approval.querySelectorAll("[data-reach-finding]")].map((f) => [f.getAttribute("data-reach-finding"), f.textContent])).toEqual([
+      ["network", "calls fetch on api.example.test (kit/index.ts:7)"],
+      ["env", "reads WEATHER_TOKEN (a key or token) (kit/index.ts:3)"],
+      ["libraries", "uses @flow-state-dev/core (kit/index.ts:1)"],
+    ]);
+    const approve = screen.getByRole("button", { name: "Approve and restart" }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    fireEvent.click(approve);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(ran.map((call) => call.action)).toEqual(["previewPlugin"]);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /I've read what this plugin can reach/ }));
+    expect(approve.disabled).toBe(false);
+    fireEvent.click(approve);
+    await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1));
+    expect(ran.slice(1)).toEqual([{ action: "applyPlugin", input: { hash: "h-draft", scope: "user" } }]);
+  });
+
+  it("says a draft reaching nothing outside the app does, with no tick to press", async () => {
+    const reach = { network: [], machine: [], env: [], libraries: [{ what: "uses @flow-state-dev/core", file: "kit/index.ts", line: 1 }] };
+    answers = {
+      previewPlugin: { ok: true, name: "time-teller", version: "0.1.0", files: ["plugin.json"], hash: "h-time", source: "draft time-teller", replaces: {}, draft: { name: "time-teller", scope: "folder", base: null, changes: [], reach } },
+    };
+    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart: vi.fn(async () => {}), openPreview: true, appName: "Teammates" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-reach-none]")?.textContent).toBe("Reaches nothing outside Teammates"));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect((screen.getByRole("button", { name: "Approve and restart" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("offers no install on a folder nobody trusted, and still lists its plugins", () => {
     const { container } = render(createElement(PluginManager, { settings: settings({ folderTrusted: false, canStageGit: true, plugins: [plugin("far", "untrusted")] }) }));
     expect(container.querySelector('input[type="file"]')).toBeNull();

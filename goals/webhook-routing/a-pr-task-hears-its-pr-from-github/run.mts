@@ -157,7 +157,7 @@ const coder = workerFlow(
       },
       // No turn on a message: it lands as its items and nothing runs, so no model is asked.
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "coder" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "coder-task", turn: door }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "coder-task", turn: door }) } }
     }),
   { roles: ["contributor"] }
 );

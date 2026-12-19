@@ -20,7 +20,8 @@
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { defineSessionBoard, workerConfigSchema, type WorkerManifest } from "../src";
+import { workerConfigSchema, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerInstallation } from "../src/workers/installation";
 import type { ChainRecord } from "../src/conversation-board/chain";
@@ -73,7 +74,7 @@ type SplitControls = {
 const doorInput = z.object({ message: z.string() });
 
 function splitterFlow(installation: WorkerInstallation, controls: SplitControls) {
-  const board = defineSessionBoard({ installation, flowKind: "splitter" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "splitter" });
   const turn = handler({
     name: "splitter-turn",
     inputSchema: doorInput,
@@ -151,8 +152,8 @@ function splitterFlow(installation: WorkerInstallation, controls: SplitControls)
       respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (input: { message: string }) => input.message },
       ...board.actions
     },
-    internal: { actions: board.entries(turn) },
-    task: { actions: { work: workerTaskEntry({ name: "splitter-task", turn }) } }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "splitter-task", turn }) } }
   } as never);
 }
 
