@@ -15,7 +15,9 @@ would build different plugins.
 `listPluginSlots` lists every slot a plugin can fill on this server: Teammates' own and those
 other installed plugins declare, each with its key, whether the page draws it, and what fills it
 now. `readPluginSlot` gives one slot's fill shape. Call it before you pick a shape, and name only
-slots it lists: a slot it doesn't list doesn't exist here.
+slots it lists: a slot it doesn't list doesn't exist here. A hooks slot is filled under one of its
+`points` keys (`workforce.hooks.taskSettled`), never its own key. Where a slot is `complete: false`,
+part of a fill is code: read what it takes in its kit's source.
 
 ## 2. Pick the shape
 

@@ -199,10 +199,10 @@ export function pluginsMixin(options: PluginsOptions) {
   const filledSchema = z.union([z.object({ keys: z.array(z.string()) }), z.object({ entries: z.number() }), z.object({ points: z.record(z.number()) })]);
   const listSlotsTool = tool(
     "listPluginSlots",
-    "Every slot a plugin can fill here, read off the running server: Teammates' own and those other plugins declare. Each names its key (<kit>.<slot>, what a kit's `contributes` fills), the kit that declares it and whether that is a plugin, whether it is keyed, a list or hooks, whether the page draws its fills (ui), whether it must be filled, the file pattern that also fills it, a hooks slot's points, and what fills it now. readPluginSlot gives one slot's fill shape. Plan against these, never a guessed slot.",
+    "Every slot a plugin can fill here, read off the running server: Teammates' own and those other plugins declare. Each names its key (<kit>.<slot>, what a kit's `contributes` fills; a hooks slot is filled under one of its `points` keys, such as workforce.hooks.taskSettled, never its own key), the kit that declares it and whether that is a plugin, whether it is keyed, a list or hooks, whether the page draws its fills (ui), whether it must be filled, and what fills it now. `files` is the pattern the slot also reads files by; its reader may refuse a plugin's file (workforce.code reads only the folder's own code), so fill a slot from a plugin by files only where a skill says so. readPluginSlot gives one slot's fill shape. Plan against these, never a guessed slot.",
     z.object({}),
     z.object({
-      slots: z.array(z.object({ slot: z.string(), kit: z.string(), plugin: z.boolean(), kind: z.string(), ui: z.boolean(), required: z.boolean(), files: z.string().nullable(), points: z.array(z.string()).nullable(), filled: filledSchema })),
+      slots: z.array(z.object({ slot: z.string(), kit: z.string(), plugin: z.boolean(), kind: z.string(), ui: z.boolean(), required: z.boolean(), files: z.string().nullable(), points: z.array(z.string()).nullable(), complete: z.boolean(), filled: filledSchema })),
       more: z.number(),
     }),
     async () => {
@@ -212,9 +212,9 @@ export function pluginsMixin(options: PluginsOptions) {
   );
   const readSlotTool = tool(
     "readPluginSlot",
-    "One slot, as listPluginSlots lists it, with the shape one fill takes as JSON Schema (null for a hooks slot, whose fill is a block on one of its points).",
+    "One slot, as listPluginSlots lists it, with the shape one fill takes as JSON Schema (null for a hooks slot, whose fill is a block on one of its points). `complete: false` means part of a fill is code the schema reads as any value (a function, a block, a flow): read the declaring kit's source with grepTeammatesSource for what it takes.",
     z.object({ slot: slotSchema }),
-    z.object({ slot: z.string(), kit: z.string(), plugin: z.boolean(), kind: z.string(), ui: z.boolean(), required: z.boolean(), files: z.string().nullable(), points: z.array(z.string()).nullable(), filled: filledSchema, schema: z.string().nullable() }),
+    z.object({ slot: z.string(), kit: z.string(), plugin: z.boolean(), kind: z.string(), ui: z.boolean(), required: z.boolean(), files: z.string().nullable(), points: z.array(z.string()).nullable(), complete: z.boolean(), filled: filledSchema, schema: z.string().nullable() }),
     async ({ slot }) => {
       const found = options.slots().find((each) => each.slot === slot);
       if (found === undefined) throw new Error(`There is no slot ${slot} here: listPluginSlots says which there are.`);

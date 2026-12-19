@@ -350,6 +350,9 @@ describe("Plugin Manager on the team", () => {
     expect(bySlot["teammates.sections"]).toMatchObject({ kit: "teammates", plugin: false, kind: "keyed", ui: true });
     expect((bySlot["teammates.sections"] as unknown as { filled: { keys: string[] } }).filled.keys.length).toBeGreaterThan(0);
     expect(bySlot["meters.gauges"]).toMatchObject({ kit: "meters", plugin: true, kind: "keyed", ui: false, filled: { keys: [] } });
+    // A fill that is code (workforce's flow builders) is said to be, and a hooks slot names the keys its fills go under.
+    expect(bySlot["workforce.flows"]).toMatchObject({ complete: false });
+    expect(bySlot["workforce.hooks"]).toMatchObject({ kind: "hooks", points: expect.arrayContaining(["workforce.hooks.taskSettled"]) });
     expect(gauges).toMatchObject({ slot: "meters.gauges", plugin: true });
     expect(String(gauges.schema)).toContain("The gauge's label.");
     expect(JSON.stringify(missing)).toContain("There is no slot teammates.nowhere here");

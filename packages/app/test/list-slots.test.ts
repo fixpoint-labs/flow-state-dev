@@ -15,6 +15,7 @@ const myApp = defineKit({
   name: "my-app",
   slots: {
     panels: slot.keyed(uiSlotValue),
+    runners: slot.keyed(z.custom<() => void>((value) => typeof value === "function")),
     notes: slot.list(z.object({ text: z.string().describe("The note.") }), { files: "notes/*.md", read: (file) => ({ text: file.text }), required: true }),
     hooks: slot.hooks({ settled }),
   },
@@ -33,14 +34,16 @@ const usage = defineKit({
 describe("listSlots", () => {
   it("lists every kit's slots, a plugin's own included, with how each is filled and what fills it", () => {
     const listed = listSlots([myApp(), usage()], { [myApp.slots.notes]: [{ text: "from the app" }] });
-    expect(listed.map((each) => each.slot)).toEqual(["my-app.panels", "my-app.notes", "my-app.hooks", "usage.meters"]);
+    expect(listed.map((each) => each.slot)).toEqual(["my-app.panels", "my-app.runners", "my-app.notes", "my-app.hooks", "usage.meters"]);
     const bySlot = Object.fromEntries(listed.map((each) => [each.slot, each]));
 
-    expect(bySlot["my-app.panels"]).toMatchObject({ kit: "my-app", kind: "keyed", ui: true, required: false, files: null, points: null, filled: { keys: ["usage"] } });
+    expect(bySlot["my-app.panels"]).toMatchObject({ kit: "my-app", kind: "keyed", ui: true, required: false, files: null, points: null, complete: true, filled: { keys: ["usage"] } });
+    // A fill that is code reads as any value in JSON Schema: said, so a plan reads the kit's source for it.
+    expect(bySlot["my-app.runners"]).toMatchObject({ kind: "keyed", complete: false });
     expect(bySlot["my-app.notes"]).toMatchObject({ kind: "list", ui: false, required: true, files: "notes/*.md", filled: { entries: 1 } });
     expect(JSON.stringify(bySlot["my-app.notes"]!.schema)).toContain("The note.");
-    // A hooks slot's fill is a block: its points are what a planner needs, not a schema.
-    expect(bySlot["my-app.hooks"]).toMatchObject({ kind: "hooks", points: ["settled"], schema: null, filled: { points: { settled: 1 } } });
+    // A hooks slot's fill is a block under one point's key: the keys are what a planner copies, not a schema.
+    expect(bySlot["my-app.hooks"]).toMatchObject({ kind: "hooks", points: ["my-app.hooks.settled"], schema: null, complete: false, filled: { points: { "my-app.hooks.settled": 1 } } });
     expect(bySlot["usage.meters"]).toMatchObject({ kit: "usage", kind: "keyed", filled: { keys: [] } });
   });
 });
