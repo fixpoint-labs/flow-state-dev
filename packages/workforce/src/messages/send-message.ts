@@ -6,6 +6,8 @@
  * The check, in order, before anything is written:
  *
  * - the session runs a worker, and the text fits;
+ * - a worker's main session (`{ main }`) is checked as a worker by id is,
+ *   below, and lands in its conversation with the user;
  * - a target by task or session (`./message-target`) resolves to a
  *   session of the user's, checked on its own record: refused by name when it
  *   doesn't, and otherwise delivered there;
@@ -325,19 +327,28 @@ export async function sendMessage(
   let exchange: string | undefined;
   let messageBoardId: string | undefined;
   if (typeof to !== "string") {
-    // A task's session or a conversation, checked on its record (FIX-2160).
+    // A main session, a task's session or a conversation: never an answer, which goes to the sender by its id (FIX-2160).
     if (input.inReplyTo !== undefined) {
       return refuse("no_such_message: an answer goes to the worker that sent the message, by its id. Leave inReplyTo out, or send to that worker.");
     }
-    const checked = "task" in to ? await checkTaskTarget(ctx, installation, to.task) : await checkTargetSession(ctx, installation, to.session, { session: true });
-    if (!checked.ok) return refuse(checked.error);
-    recipientId = checked.target.worker.id;
-    destination = { sessionId: checked.target.sessionId, flow: checked.target.worker.flow };
-    // A session on a message board takes the message onto that board, only from a worker on it (FIX-3318).
-    if (checked.target.board !== undefined) {
-      const refused = await boardPostRefusal(ctx, checked.target.board, sender);
-      if (refused !== undefined) return refuse(refused);
-      messageBoardId = checked.target.board;
+    if ("main" in to) {
+      // A worker's main session, its conversation with the user: the roster's check, as by id (FIX-3318 D4).
+      const named = await installation.rosterWorker(ctx, to.main);
+      const refused = recipientRefusal(installation, sender, to.main, named);
+      if (refused !== undefined || named === undefined) return refuse(refused ?? `no_worker: no worker "${to.main}" on your roster.`);
+      recipientId = named.id;
+      destination = await conversationAddress(ctx, installation, named.id, named.flow, state);
+    } else {
+      const checked = "task" in to ? await checkTaskTarget(ctx, installation, to.task) : await checkTargetSession(ctx, installation, to.session, { session: true });
+      if (!checked.ok) return refuse(checked.error);
+      recipientId = checked.target.worker.id;
+      destination = { sessionId: checked.target.sessionId, flow: checked.target.worker.flow };
+      // A session on a message board takes the message onto that board, only from a worker on it (FIX-3318).
+      if (checked.target.board !== undefined) {
+        const refused = await boardPostRefusal(ctx, checked.target.board, sender);
+        if (refused !== undefined) return refuse(refused);
+        messageBoardId = checked.target.board;
+      }
     }
   } else {
     // ---- by name: on the roster, and hearing by name ------------------------
@@ -382,7 +393,8 @@ export async function sendMessage(
   if (options.waitUntil !== undefined && runsMessageTurn(installation.workerFlows()[destination.flow]?.flow) === false) {
     return refuse(`${noReplyError(recipientId)} Nothing was sent.`);
   }
-  const addressed = typeof to === "string" ? {} : "task" in to ? { addressedBy: "task" as const, toTask: to.task } : { addressedBy: "session" as const };
+  // A main session is addressed by its worker, so a resend rechecks the roster as a send by id does.
+  const addressed = typeof to === "string" || "main" in to ? {} : "task" in to ? { addressedBy: "task" as const, toTask: to.task } : { addressedBy: "session" as const };
   return sendTo(ctx, installation, flowKind, input, from, options, {
     sender,
     recipientId,
