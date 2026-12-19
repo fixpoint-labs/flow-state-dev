@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UploadRequest } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { conversationLines, useResource, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
+import { conversationLines, useResource, useSessionFeed, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
 import { historySummaryResource, sessionTurnsViewRef } from "@flow-state-dev/workforce/browser";
 import { teammatesRenderers } from "../components/lines";
 import { answeringOf, windowMarkOf, windowReadOf, type ConversationView } from "../lib/conversation";
@@ -25,8 +25,8 @@ import { useAppClient } from "./provider";
 /** How many turns workforce's session turns view lists: a session's newest. */
 const TURNS_LISTED = 50;
 
-/** Follows conversation `sessionId` for every screen on it: render one per open conversation. Draws nothing. */
-export function ConversationFollower({ sessionId }: { sessionId: string }): null {
+/** Follows conversation `sessionId` for every screen on it, its lines decided with `renderers` (plugins' cards under Teammates' own on the page): render one per open conversation. Draws nothing. */
+export function ConversationFollower({ sessionId, renderers = teammatesRenderers }: { sessionId: string; renderers?: RendererRegistry }): null {
   const { client, pollIntervalMs, conversations } = useAppClient();
   const feed = useSessionFeed(sessionId, { client });
   const turns = useView(sessionTurnsViewRef(), { sessionId }, { client, pollIntervalMs }).value;
@@ -52,7 +52,7 @@ export function ConversationFollower({ sessionId }: { sessionId: string }): null
     for (const turn of read) if (turn.status === "aborted") stopped.add(turn.id);
     // A stopped turn that left the turns read still ends in its stopped line.
     const lineTurns = [...read, ...[...stopped].filter((id) => !listed.has(id)).map((id) => ({ id, status: "aborted" }))];
-    const lines = (last.current = reuseById(last.current, conversationLines(items, lineTurns, { renderers: teammatesRenderers })));
+    const lines = (last.current = reuseById(last.current, conversationLines(items, lineTurns, { renderers })));
     const inProgress = read.filter((t) => t.status === "in_progress").map((t) => t.id);
     const since: number | undefined = items[0]?.ts;
     const view: ConversationView = {
@@ -65,7 +65,7 @@ export function ConversationFollower({ sessionId }: { sessionId: string }): null
     };
     return { view, connection: feed.state, mark: windowMarkOf(items, lines, windowReadOf(read, summary)), follow: feed.followResponse };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, feed?.state, feed?.runs, feed?.hasEarlier, turns, ended, summary, stop, stopEnded]);
+  }, [items, feed?.state, feed?.runs, feed?.hasEarlier, turns, ended, summary, stop, stopEnded, renderers]);
   useEffect(() => {
     if (stopEnded) conversations.setStop(sessionId, undefined, stop);
   }, [stopEnded, stop, conversations, sessionId]);
