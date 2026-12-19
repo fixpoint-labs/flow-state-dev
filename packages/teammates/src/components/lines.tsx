@@ -12,7 +12,7 @@
  * shows as a coding task, under a gear ({@link linesNames}). Outside a
  * conversation (a popup) the lines draw with no action.
  */
-import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, MinusIcon, XIcon } from "lucide-react";
 import { createContext, memo, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { DataItem, FileContent, MessageItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
@@ -52,6 +52,7 @@ import {
   fitsWorkerReplyPreview,
   workerReplyTextOf,
 } from "./worker-reply-body";
+import { useCopy } from "../lib/use-copy";
 import { cn } from "../lib/utils";
 import { Collapsible, CollapsibleContent } from "./ui/collapsible";
 
@@ -118,11 +119,31 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
     );
   }
   const incomplete = line?.kind === "assistant" && line.incomplete === true;
+  const text = textOf(item);
   return (
-    <div className="py-1 text-base leading-[1.65]" data-entry="assistant" data-incomplete={incomplete ? "true" : undefined}>
-      <MarkdownText compact={compact} text={textOf(item)} />
+    <div className="group/reply py-1 text-base leading-[1.65]" data-entry="assistant" data-incomplete={incomplete ? "true" : undefined}>
+      <MarkdownText compact={compact} text={text} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
+      {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
+      {compact || text.trim() === "" ? null : <CopyReply text={text} />}
     </div>
+  );
+}
+
+/** A reply's Copy: its Markdown to the clipboard. Shown on hover or focus, and always where there is no hover. */
+function CopyReply({ text }: { text: string }) {
+  const { copied, copy } = useCopy();
+  return (
+    <button
+      type="button"
+      onClick={() => void copy(text)}
+      aria-label={copied ? "Copied" : "Copy reply"}
+      data-part="copy-reply"
+      className="mt-1 inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-text-3 opacity-0 transition-opacity group-hover/reply:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:opacity-100"
+    >
+      {copied ? <CheckIcon aria-hidden className="size-3" /> : <CopyIcon aria-hidden className="size-3" />}
+      {copied ? "Copied" : "Copy"}
+    </button>
   );
 }
 
