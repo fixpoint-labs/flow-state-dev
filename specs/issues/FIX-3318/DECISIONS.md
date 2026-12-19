@@ -4,7 +4,7 @@
 
 Split out of FIX-3300 on the owner's question, 2026-12-17: "So are we building MessageBoards? I
 didn't see a spec specific to that." D1 and the name are the owner's, from his review of #6619,
-and are not reopened. D2 and D3 are engineering calls. D4 is the owner's, 2026-12-18, after a
+and are not reopened. D2 and D3 are engineering calls. D4 is the owner's, 2026-12-18 and 2026-12-19, after a
 request to plan with him landed on a board he couldn't see.
 
 ## The tree
@@ -17,8 +17,8 @@ flowchart TD
   D2 -.->|"rejected"| X2["a record holding the messages · a second copy that grows"]
   I --> D3["D3 · a session with both boards · no tool names either"]
   D3 -.->|"rejected"| X3["ctx.fns.messageBoard beside the task board · a write that takes a sender"]
-  I --> D4["D4 · userVisible on tell · the recipient's flow picks the session"]
-  D4 -.->|"rejected"| X4["every tell in the user's conversation · side chatter the user reads"]
+  I --> D4["D4 · { main: id } reaches a worker's conversation with the user"]
+  D4 -.->|"rejected"| X4["userVisible and a recipient's session picker · bloat"]
 ```
 
 Solid edges are what you sign. Dashed edges lost, and the label says why.
@@ -73,19 +73,19 @@ It comes down to the write: one that code can call is one that can be signed as 
 `ctx.fns` handle is added there, still with no post.
 
 <a name="d4"></a>
-## D4 · `userVisible` tells, and the recipient's session picker (owner)
+## D4 · `{ main: id }`: a tell to a worker's main session, its conversation with the user (owner)
 
 | | |
 |---|---|
-| **Instead of** | D1's landing alone: every tell by id on the pair's board; or, as before this issue, every tell in the recipient's conversation with the user |
-| **Because** | The owner, 2026-12-18: he asked the Plugin Builder to plan a new plugin, it told Plugin Manager by id, the exchange ran on their board, and Plugin Manager's conversation with him stayed empty. He doesn't want every tell back in user conversations either: "tell takes a session but could it also take a flow and a set of options (like if we want the user to see it or not) which would allow the block to pick the best session?" The option's name, `userVisible`, is his |
-| **Locks in** | `tell` takes `userVisible?: boolean`, default false, read only for a new tell by id (a `{ task }`, a `{ session }` and an answer land where they are addressed, so it is ignored there). The recipient's flow may declare `messageSession(ctx, { from, userVisible })` on `messageReceivedEntry`; it returns criteria beside the worker (`{}` the conversation, `{ messageBoardId }` a board) or `undefined`. The server derives the session for the sending user and the recipient on its flow (BP-031), and a pick on a board the sender isn't on is refused. Default: `userVisible` → the recipient's conversation with the user; otherwise the pair's board. The filing-session rule stays first, and a waited question (`askSession`, FIX-3300) always goes on the board, with no pick |
+| **Instead of** | D1's landing alone, every tell by id on the pair's board; a `userVisible` option with a session picker on the recipient's flow (built 2026-12-18, dropped); or every tell back in the recipient's conversation with the user |
+| **Because** | The owner, 2026-12-18: he asked the Plugin Builder to plan a new plugin, it told Plugin Manager by id, the exchange ran on their board, and Plugin Manager's conversation with him stayed empty. Then, 2026-12-19, on the option and picker: "Isn't the user visible session always named the same thing in teammates? How do we even know if it's user visible anyway? I might have asked for bloat. We could just target the main session if we want the user to be part of the loop" |
+| **Locks in** | `MessageTarget` gains `{ main: id }` beside `{ task }` and `{ session }`: the worker's main session, its conversation with the user at its derived address (`conversationAddress`), on no board. It is checked against the roster as a bare id is (`no_worker`, `worker_unavailable`, `task_sessions_only`). It takes no `inReplyTo`, as `{ task }` and `{ session }` don't. The filing-session rule applies to a bare id only: `{ main }` is explicit. A bare id still goes on the pair's board. `askSession` takes a bare id and always asks on the board |
 
-It comes down to who knows where the user is: the sender knows the user should see it; the
-recipient's flow knows which of its sessions the user reads.
+It comes down to who names the session: the sender, by the target, with no option to read and no
+picker to run.
 
-**What would change my mind:** transcripts where models set `userVisible` on plain news, filling
-user conversations with chatter. Then the option narrows to requests a tool names.
+**What would change my mind:** transcripts where models send news to `{ main }`, filling user
+conversations with chatter. Then the tool's description narrows it to requests a tool names.
 
 ## Decided, not asked
 
@@ -140,6 +140,7 @@ landing `tell` and `askSession` need. Concerns: the window's size, met by D2's m
   D2 replaced the message-holding record with a window over the log. `tell`'s landing moved here
   from FIX-3300, so this issue ships a whole use alone.
 - **Amended (2026-12-18), D4**, on the owner's report of a request to plan with him lost on a board: `userVisible`
-  and the recipient's session picker.
+  and the recipient's session picker. **Reworked (2026-12-19)** to the `{ main: id }` target; the option
+  and picker were dropped as bloat (owner).
 
 **Open: none.**
