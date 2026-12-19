@@ -118,7 +118,7 @@ exist. If wrong: a second copy of every message.
    board in the session's state and history, and no tool names either.** If wrong: FIX-3311 adds a
    read handle a release later.
 4. **[D4](DECISIONS.md#d4) · `userVisible` tells, and the recipient's flow picks the session**
-   (owner, 2026-12-18). If wrong: a handoff the user never sees, or chatter in their conversations.
+   (owner, 2026-12-18). If wrong: a request for the user that they never see, or chatter in their conversations.
 
 **Open: none.** D1, D4 and the name are the owner's. D2 and D3 are engineering calls, made here.
 

@@ -5,7 +5,7 @@
 Split out of FIX-3300 on the owner's question, 2026-12-17: "So are we building MessageBoards? I
 didn't see a spec specific to that." D1 and the name are the owner's, from his review of #6619,
 and are not reopened. D2 and D3 are engineering calls. D4 is the owner's, 2026-12-18, after a
-handoff landed on a board he couldn't see.
+request to plan with him landed on a board he couldn't see.
 
 ## The tree
 
@@ -85,7 +85,7 @@ It comes down to who knows where the user is: the sender knows the user should s
 recipient's flow knows which of its sessions the user reads.
 
 **What would change my mind:** transcripts where models set `userVisible` on plain news, filling
-user conversations with chatter. Then the option narrows to handoffs a tool names.
+user conversations with chatter. Then the option narrows to requests a tool names.
 
 ## Decided, not asked
 
@@ -139,7 +139,7 @@ landing `tell` and `askSession` need. Concerns: the window's size, met by D2's m
 - **Drafted (2026-12-17)** from FIX-3300's D3 and its message-board bullets, on the owner's question.
   D2 replaced the message-holding record with a window over the log. `tell`'s landing moved here
   from FIX-3300, so this issue ships a whole use alone.
-- **Amended (2026-12-18), D4**, on the owner's report of a handoff lost on a board: `userVisible`
+- **Amended (2026-12-18), D4**, on the owner's report of a request to plan with him lost on a board: `userVisible`
   and the recipient's session picker.
 
 **Open: none.**
