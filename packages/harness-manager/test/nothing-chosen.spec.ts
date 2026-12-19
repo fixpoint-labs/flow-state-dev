@@ -175,8 +175,8 @@ describe("a coding filing once an agent is chosen", () => {
     const filed = await app.file("core.coder", false);
     expect(filed).toMatchObject({ ok: true });
     let task: Awaited<ReturnType<typeof app.board>>[number] | undefined;
-    for (let n = 0; n < 300 && !["errored", "completed"].includes((task = (await app.board())[0])?.status ?? ""); n++) await new Promise((r) => setTimeout(r, 20));
-    expect(task?.status).toBe("errored");
+    for (let n = 0; n < 300 && !["failed", "completed"].includes((task = (await app.board())[0])?.status ?? ""); n++) await new Promise((r) => setTimeout(r, 20));
+    expect(task?.status).toBe("failed");
     expect(task?.error).toContain("Run `codex login`.");
     expect(task?.input?.harness).toBe("codex");
   });
