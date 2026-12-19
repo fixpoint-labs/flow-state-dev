@@ -4,7 +4,8 @@
 
 Split out of FIX-3300 on the owner's question, 2026-12-17: "So are we building MessageBoards? I
 didn't see a spec specific to that." D1 and the name are the owner's, from his review of #6619,
-and are not reopened. D2 and D3 are engineering calls.
+and are not reopened. D2 and D3 are engineering calls. D4 is the owner's, 2026-12-18, after a
+handoff landed on a board he couldn't see.
 
 ## The tree
 
@@ -16,6 +17,8 @@ flowchart TD
   D2 -.->|"rejected"| X2["a record holding the messages · a second copy that grows"]
   I --> D3["D3 · a session with both boards · no tool names either"]
   D3 -.->|"rejected"| X3["ctx.fns.messageBoard beside the task board · a write that takes a sender"]
+  I --> D4["D4 · userVisible on tell · the recipient's flow picks the session"]
+  D4 -.->|"rejected"| X4["every tell in the user's conversation · side chatter the user reads"]
 ```
 
 Solid edges are what you sign. Dashed edges lost, and the label says why.
@@ -69,6 +72,21 @@ It comes down to the write: one that code can call is one that can be signed as 
 **What would change my mind:** FIX-3311 needs code to read a workgroup's board. Then a read-only
 `ctx.fns` handle is added there, still with no post.
 
+<a name="d4"></a>
+## D4 · `userVisible` tells, and the recipient's session picker (owner)
+
+| | |
+|---|---|
+| **Instead of** | D1's landing alone: every tell by id on the pair's board; or, as before this issue, every tell in the recipient's conversation with the user |
+| **Because** | The owner, 2026-12-18: he asked the Plugin Builder to plan a new plugin, it told Plugin Manager by id, the exchange ran on their board, and Plugin Manager's conversation with him stayed empty. He doesn't want every tell back in user conversations either: "tell takes a session but could it also take a flow and a set of options (like if we want the user to see it or not) which would allow the block to pick the best session?" The option's name, `userVisible`, is his |
+| **Locks in** | `tell` takes `userVisible?: boolean`, default false, read only for a new tell by id (a `{ task }`, a `{ session }` and an answer land where they are addressed, so it is ignored there). The recipient's flow may declare `messageSession(ctx, { from, userVisible })` on `messageReceivedEntry`; it returns criteria beside the worker (`{}` the conversation, `{ messageBoardId }` a board) or `undefined`. The server derives the session for the sending user and the recipient on its flow (BP-031), and a pick on a board the sender isn't on is refused. Default: `userVisible` → the recipient's conversation with the user; otherwise the pair's board. The filing-session rule stays first, and a waited question (`askSession`, FIX-3300) always goes on the board, with no pick |
+
+It comes down to who knows where the user is: the sender knows the user should see it; the
+recipient's flow knows which of its sessions the user reads.
+
+**What would change my mind:** transcripts where models set `userVisible` on plain news, filling
+user conversations with chatter. Then the option narrows to handoffs a tool names.
+
 ## Decided, not asked
 
 - **The sender is the server's (BP-031).** A row's sender is a worker, stamped from the session's
@@ -121,5 +139,7 @@ landing `tell` and `askSession` need. Concerns: the window's size, met by D2's m
 - **Drafted (2026-12-17)** from FIX-3300's D3 and its message-board bullets, on the owner's question.
   D2 replaced the message-holding record with a window over the log. `tell`'s landing moved here
   from FIX-3300, so this issue ships a whole use alone.
+- **Amended (2026-12-18), D4**, on the owner's report of a handoff lost on a board: `userVisible`
+  and the recipient's session picker.
 
 **Open: none.**
