@@ -115,7 +115,7 @@ export interface WorkerTaskBoard {
    * Wrap a turn (`{ message }` in) with an answer-again step: the answer, and
    * another while `answerAgain` asks (`finishedTasksAnswerAgain()`).
    */
-  readonly planned: (turn: BlockDefinition<any, any>, answerAgain?: BlockDefinition<any, any>) => BlockDefinition<any, any>;
+  readonly planned: (turn: BlockDefinition<any, any>, answerAgain: BlockDefinition<any, any>) => BlockDefinition<any, any>;
   /** A block that runs the board's pass through its entry, one at a time: for a door that wants the board run. */
   readonly triggerPass: BlockDefinition<any, any>;
   /**
