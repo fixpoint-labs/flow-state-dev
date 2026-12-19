@@ -50,8 +50,9 @@ export interface HireWorkforceOptions {
    * The limits on worker messages (`tell`): `budget`, the most
    * messages a chain of workers passes with no user's turn between them
    * (60 when omitted), `perTurn`, the most one turn sends (3 when omitted),
-   * and `check.model`, the model the loop check that pauses a circling chain
-   * runs on (`intent/utility` when omitted).
+   * `check.model`, the model the loop check that pauses a circling chain
+   * runs on (`intent/utility` when omitted), and `resolveSession`, the session
+   * id a `{ session }` target names (the id as given when omitted).
    */
   messages?: MessageLimits;
   /**

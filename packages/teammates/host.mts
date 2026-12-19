@@ -23,6 +23,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { cutFromOriginDefault } from "./server/origin-base.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
+import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
@@ -136,11 +137,11 @@ export async function openTeammates(options: TeammatesOptions) {
         retiredSettings: ["harness"],
         model: options.model,
         catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
-      hire: { models },
+      hire: { models }, messages: { resolveSession: mainSessionResolver(() => installation) },
       github: { provider: github, poll: true },
     }),
     harnesses({
