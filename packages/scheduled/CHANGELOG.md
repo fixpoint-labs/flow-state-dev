@@ -1,5 +1,28 @@
 # @flow-state-dev/scheduled
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [b63162a]
+- Updated dependencies [0fbd956]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+
 ## 0.5.0
 
 ### Minor Changes
