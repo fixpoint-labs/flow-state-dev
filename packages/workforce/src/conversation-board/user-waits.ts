@@ -14,6 +14,7 @@
  * born for (its readonly `filingSessionId`); orchestration finds the
  * row there that this turn's own request holds.
  */
+import { onMessageBoard } from "../messages/message-board";
 import { defineMixin } from "@flow-state-dev/core";
 import { createHoldTaskForUser, createSuspendForUserTool } from "@flow-state-dev/orchestration";
 import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
@@ -34,6 +35,8 @@ export const userWaits = defineMixin({
   presets: {
     tools: {
       controlTools: async (ctx) => {
+        // A turn on a message board asks no one (FIX-3318).
+        if (onMessageBoard(ctx)) return [];
         const [asks, waits] = await Promise.all([ask.offered(ctx), wait.offered(ctx)]);
         return [...(asks ? [ask.tool] : []), ...(waits ? [wait.tool] : [])];
       }

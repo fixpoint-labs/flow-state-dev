@@ -14,6 +14,7 @@
  * this file alone; a resend (`MESSAGE_RESEND_FROM`) never is.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pairBoardId } from "../src/messages/message-board";
 
 const fault = { dropFastPathOnce: false, throwFastPath: false, loseFastPath: false, refuseFastPath: false, throwAfterTake: false, refuseResends: false };
 
@@ -182,7 +183,7 @@ describe("a message whose send can't confirm it", () => {
     const row = await rowUntil(h, (r) => r.status === "delivered");
     expect(row).toMatchObject({ status: "delivered", resent: { n: 1 } });
     await h.settled();
-    const lead = (await h.client("alice").findWorkerSession({ worker: "lead" }))!;
+    const lead = (await h.client("alice").findWorkerSession({ worker: "lead", messageBoardId: pairBoardId("lead", "otto") }))!;
     expect(await receivedIn(h, lead.id, row!.id)).toHaveLength(1);
     // The request it landed in was the pass's resend: nothing else sends it.
     const landed = (await h.requestsOf(lead.id)).find((r) => r.id === row!.deliveredAs) as any;
@@ -210,7 +211,7 @@ describe("a message whose send can't confirm it", () => {
     const row = await rowUntil(h, (r) => r.status === "delivered");
     expect(row?.status).toBe("delivered");
     await h.settled();
-    const lead = (await h.client("alice").findWorkerSession({ worker: "lead" }))!;
+    const lead = (await h.client("alice").findWorkerSession({ worker: "lead", messageBoardId: pairBoardId("lead", "otto") }))!;
     expect(await receivedIn(h, lead.id, row!.id)).toHaveLength(1);
   }, 30_000);
 });
@@ -255,7 +256,7 @@ describe("the take on the row", () => {
     await h.settled();
     const [row] = await logRows(h);
     expect(row).toMatchObject({ status: "delivered", deliveredAs: expect.any(String) });
-    const lead = (await h.client("alice").findWorkerSession({ worker: "lead" }))!;
+    const lead = (await h.client("alice").findWorkerSession({ worker: "lead", messageBoardId: pairBoardId("lead", "otto") }))!;
     const turns = judgment.calls.length;
     await deliverAgain(h, "coordinator", lead.id, row!.id);
     expect(await receivedIn(h, lead.id, row!.id)).toHaveLength(1);
@@ -267,7 +268,7 @@ describe("the take on the row", () => {
     await h.post("alice", otto, "respond", { message: "Please ask the lead" }, "agent");
     await h.settled();
     const [row] = await logRows(h);
-    const lead = (await h.client("alice").findWorkerSession({ worker: "lead" }))!;
+    const lead = (await h.client("alice").findWorkerSession({ worker: "lead", messageBoardId: pairBoardId("lead", "otto") }))!;
     // As a crash after the take leaves it: taken by a request that ended, items gone, not delivered.
     const ended = (await h.requestsOf(lead.id)).find((r) => r.id === row!.deliveredAs)!;
     const runtime = await h.state.getRuntime();
@@ -454,7 +455,7 @@ describe("a send repeated under one server-chosen id", () => {
     const runtime = await h.state.getRuntime();
     const chains = Object.values(await runtime.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, "workforce/message-chains/"));
     expect(chains.map((chain) => (chain.state as { sent: string[] }).sent)).toEqual([["msg_fixedrepeat"]]);
-    const lead = (await h.client("alice").findWorkerSession({ worker: "lead" }))!;
+    const lead = (await h.client("alice").findWorkerSession({ worker: "lead", messageBoardId: pairBoardId("lead", "sendy") }))!;
     expect(await receivedIn(h, lead.id, "msg_fixedrepeat")).toHaveLength(1);
   }, 30_000);
 
@@ -481,7 +482,7 @@ describe("a send repeated under one server-chosen id", () => {
     const rows = await logRows(h);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: "msg_fixedrepeat", status: "delivered" });
-    const lead = (await h.client("alice").findWorkerSession({ worker: "lead" }))!;
+    const lead = (await h.client("alice").findWorkerSession({ worker: "lead", messageBoardId: pairBoardId("lead", "sendy") }))!;
     expect(await receivedIn(h, lead.id, "msg_fixedrepeat")).toHaveLength(1);
   }, 30_000);
 

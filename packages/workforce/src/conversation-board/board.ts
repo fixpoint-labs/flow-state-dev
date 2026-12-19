@@ -180,6 +180,7 @@ import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
 import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
+import { onMessageBoard } from "../messages/message-board";
 
 /**
  * How many attempts a filed task gets: a failure with one left runs the task
@@ -2097,7 +2098,8 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     resources: { ...conversationLedgerResources, ...planLedgerResources, ...taskChainResources },
     presets: {
       tools: {
-        controlTools: async (ctx) => ((await turnFiles(ctx)) ? eight(ctx) : []),
+        // A turn on a message board files nothing (FIX-3318).
+        controlTools: async (ctx) => (!onMessageBoard(ctx) && (await turnFiles(ctx)) ? eight(ctx) : []),
         // The session's project, read from its server-written fields (BP-031),
         // so a filer in a workstream or a project's conversation never has to
         // guess one: the board writes it on every task filed here anyway. On

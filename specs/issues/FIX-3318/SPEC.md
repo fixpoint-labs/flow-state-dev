@@ -21,7 +21,7 @@ server, never a tool call, says who sent each message.**
 | **The real need** | The owner's case on #6619: a DM keyed per asker "creates two separate half-duplex sessions per pair". ER-1 and ER-2 need a landing for `tell` and `askSession` that isn't a long session ([epic D3](../../epics/FIX-3298/DECISIONS.md#d3)) |
 | **Smaller, and rejected** | Each worker's board session reads only its own items. That is the half-duplex pair again |
 | **Bigger, and not this issue's** | `askSession` and its wait (FIX-3300). Who is in a workgroup and its sessions (FIX-3311). A person posting on a board, and an app's board view (FIX-2839's kit, which composes this record) |
-| **Not done if** | A tell to a bare worker id lands in either long session · a Teammates tell to `{ session: "main:<id>" }` misses that worker's conversation with the user ([D4](DECISIONS.md#d4)) · one direction is missing from the other side's history · a turn reads the whole board · a tool call or app code can set a message's sender · the worker sessions view lists a session on a board |
+| **Not done if** | A tell between workers lands in either long session · one direction is missing from the other side's history · a turn reads the whole board · a tool call or app code can set a message's sender · the worker sessions view lists a session on a board |
 
 ```mermaid
 flowchart LR
@@ -56,8 +56,6 @@ Each row is what a message between workers does today, and what it does on a boa
 +   // a row on the pair's board, pair:researcher:writer; researcher's session on it takes a turn
   tell({ to: { session: "<a session carrying a messageBoardId>" }, text: "…" })
 +   // a row on that board; askSession's into works the same way (FIX-3300)
-  tell({ to: { session: "main:plugin-manager" }, text: "Plan the new plugin with the user." })
-+   // Teammates' session resolver: plugin-manager's conversation with the user, on no board (D4)
   tell({ to: "researcher", text: "…", from: "writer" })
 +   // refused: from is set by the server
 ```
@@ -117,9 +115,7 @@ exist. If wrong: a second copy of every message.
 3. **[D3](DECISIONS.md#d3) · A session with both boards: the task board on `ctx.fns`, the message
    board in the session's state and history, and no tool names either.** If wrong: FIX-3311 adds a
    read handle a release later.
-4. **[D4](DECISIONS.md#d4) · No new tell target: `{ session }` and an app's session resolver; Teammates resolves `main:<id>`**
-   (owner, 2026-12-19). If wrong: a request for the user that they never see, or chatter in their conversations.
 
-**Open: none.** D1, D4 and the name are the owner's. D2 and D3 are engineering calls, made here.
+**Open: none.** D1 and the name are the owner's. D2 and D3 are engineering calls, made here.
 
 Improvement · `workforce` · medium · epic [FIX-3298](../../epics/FIX-3298/SPEC.md) · blocks FIX-3300, FIX-3311

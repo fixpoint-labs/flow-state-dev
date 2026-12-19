@@ -4,8 +4,7 @@
 
 Split out of FIX-3300 on the owner's question, 2026-12-17: "So are we building MessageBoards? I
 didn't see a spec specific to that." D1 and the name are the owner's, from his review of #6619,
-and are not reopened. D2 and D3 are engineering calls. D4 is the owner's, 2026-12-18 and 2026-12-19, after a
-request to plan with him landed on a board he couldn't see.
+and are not reopened. D2 and D3 are engineering calls.
 
 ## The tree
 
@@ -17,8 +16,6 @@ flowchart TD
   D2 -.->|"rejected"| X2["a record holding the messages · a second copy that grows"]
   I --> D3["D3 · a session with both boards · no tool names either"]
   D3 -.->|"rejected"| X3["ctx.fns.messageBoard beside the task board · a write that takes a sender"]
-  I --> D4["D4 · { session } plus an app's session resolver · Teammates' main:id"]
-  D4 -.->|"rejected"| X4["userVisible and a picker · bloat; { main } · not foundational"]
 ```
 
 Solid edges are what you sign. Dashed edges lost, and the label says why.
@@ -72,20 +69,6 @@ It comes down to the write: one that code can call is one that can be signed as 
 **What would change my mind:** FIX-3311 needs code to read a workgroup's board. Then a read-only
 `ctx.fns` handle is added there, still with no post.
 
-<a name="d4"></a>
-## D4 · No new tell target: `{ session }` and an app's session resolver; Teammates resolves `main:<id>` (owner)
-
-| | |
-|---|---|
-| **Instead of** | D1's landing alone, every tell by id on the pair's board; a `userVisible` option with a session picker on the recipient's flow; a `{ main: id }` target; a `worker` field beside `{ session }`; every tell back in the recipient's conversation with the user |
-| **Because** | The owner, 2026-12-18: he asked the Plugin Builder to plan a new plugin, it told Plugin Manager by id, the exchange ran on their board, and Plugin Manager's conversation with him stayed empty. 2026-12-19 01:33Z: "main is not a foundational concept. I think we don't need any change to the original. We just need to indicate the main session by session id." 01:38Z: "I'm wondering if there is a way to designate a lookup/transform method, slot one in, so we could just say `session: "main"` and the lookup method would be able to figure out what ID to return, otherwise it just returns what was given." 01:39Z, offered a `worker` field or one string: "I think I like the alternative", the string. 01:42Z, on its shape: "`main:plugin-manager` is maybe cleaner in terms of the logic just being `if sessionId.indexOf("main:") === 0 then X else sessionId`" |
-| **Locks in** | `tell`'s targets stay a worker id, `{ task }` and `{ session: string }`. `hireWorkforce`'s `messages.resolveSession(ctx, session)` (and the workforce kit's `messages`) turns what a `{ session }` names into an id; the default returns it as given. The result goes through `checkTargetSession` unchanged, so a name the resolver doesn't know is refused (`no_session`). A bare id still goes on the pair's board, and never asks the resolver. Teammates resolves `main:<worker id>` to that worker's conversation with the user (`deriveWorkerSessionId` with `{ worker }`, the address its page opens), returns anything else as given, and its team instructions say to tell `{ session: "main:<id>" }` when the user should be part of it |
-
-It comes down to whose word "main" is: the app's. Workforce only lets an app name its sessions.
-
-**What would change my mind:** transcripts where Teammates' workers send news to `main:<id>`,
-filling user conversations with chatter. Then the team's instructions narrow it.
-
 ## Decided, not asked
 
 - **The sender is the server's (BP-031).** A row's sender is a worker, stamped from the session's
@@ -133,15 +116,52 @@ record was a second store of the log (reuse-review: extend the log). Prior art: 
 channel-and-message split; AutoGen's group chat, one transcript every agent reads. Necessity: the
 landing `tell` and `askSession` need. Concerns: the window's size, met by D2's mind-change test.
 
+## Changed in the build
+
+What the build found that the spec didn't say, recorded so none of it is off-spec silently.
+
+- **A task session's message to the worker that filed it still lands in the filing session.** "Only a
+  worker id lands on a pair's board" read literally would move it too, but that message is about the
+  task (a midway question is one), and the filing session is where the task was asked for, as
+  `to: { task }` keeps today's landing. Every other message to a worker by id goes on the pair's board.
+- **The answering turn's final text is a row that wakes no one.** It goes on the board from the
+  turn's worker to the heard message's sender, `inReplyTo` the heard message, landed where it is
+  written (`delivered`); its id is the heard message's with `_answer`, so a reply step run again
+  writes it once. It pays its place as a `tell` does: one hop past the heard message, in its chain,
+  and left off the board when the budget is spent. The first build copied the heard message's hop and
+  paid nothing, so a ring of board answers never met the budget (the ring in Shift Manager's
+  `workers-talk-together` held 7). Waking the sender with it would turn every exchange into a
+  ping-pong to the budget. **One turn, one message on the board:** a turn that already posted on the
+  board with `tell` (a message from its session, on that board, since the heard one) leaves its final
+  text off it. The first build put both there, and the goal's transcripts showed a `tell` and a
+  near-identical final text side by side.
+- **A delivered board message is always on the window.** The send appends it after its log entry; a
+  send that ended between the two, or whose append threw, left it off for good, since a resend never
+  appends. The turn that hears it appends it too (idempotently) before it runs.
+- **A turn on the board is told its reply goes on the board.** The received message's prompt said
+  the sender "can't see what you write here", which is false on a board; `MessageReceived` gains
+  `board`, read off the recipient's session, and the prompt says the reply goes on the board and
+  wakes no one.
+- **"No tool that files, delegates or asks" is enforced in the three tool lists**: the task tools,
+  `holdTaskForUser` and `suspendForUser`, and the delegate tools are empty in a session carrying a
+  `messageBoardId`.
+- **A create naming `messageBoardId` is refused** unless a dispatch makes it, as
+  `filingSessionId` is: only a message opens a worker's session on a board.
+- **Tests that drove a delegation through a message** (the hop count through a task a woken worker
+  files) now message the worker's long session by `{ session }`: a woken turn on a board files nothing.
+- **Shift Manager's `workers-message-each-other` encoded the old landing.** Legs 1b and 2 are
+  rewritten to grade the board landing, and its `answer-to-conversation` control re-anchored to the
+  board's answer path. Leg 1 still reads the coordinator's answer in Researcher's conversation with the
+  person, which a board never reaches, and FAILs until it is rewritten too.
+- **The goal check.** Teammates has one working folder, so the two facts are two committed notes in
+  it, not one per worker. The control the spec named as today's `main` is a scratch patch,
+  `GOAL_CONTROL=long-session`, that restores the long-session landing in this checkout: unlike
+  FIX-3299's control, nothing the patch can't restore was removed.
+
 ## How it got here
 
 - **Drafted (2026-12-17)** from FIX-3300's D3 and its message-board bullets, on the owner's question.
   D2 replaced the message-holding record with a window over the log. `tell`'s landing moved here
   from FIX-3300, so this issue ships a whole use alone.
-- **Amended (2026-12-18), D4**, on the owner's report of a request to plan with him lost on a board: `userVisible`
-  and the recipient's session picker. **Reworked (2026-12-19)**, all the owner's calls: the option and
-  picker were dropped as bloat; then a `{ main: id }` target, dropped since main isn't a foundational
-  concept; then an app session resolver behind `{ session }`, which keeps "main" an app word
-  (Teammates' `main:<id>`), with one string rather than a `worker` field.
 
 **Open: none.**

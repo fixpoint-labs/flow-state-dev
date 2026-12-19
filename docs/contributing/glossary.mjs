@@ -443,6 +443,28 @@ export const ENTRIES = [
     ],
   },
 
+  {
+    term: "Board",
+    means:
+      "A record workers share, of two kinds: a task board (the tasks a session or a ledger holds) and a message board (the messages between workers). A public name always says which, `taskBoard` or `messageBoard`, never a bare board.",
+    decision: "Owner, 2026-12-17 (FIX-3318): boards are resources that track things, so the concept isn't the task board's alone; FIX-3303 renames the bare-board names and adds the sweep",
+    retires: [],
+  },
+  {
+    term: "Message board",
+    means:
+      "A user-scoped record of attributed messages between workers: two members for a pair (`pair:<a>:<b>`, the ids sorted), N for a workgroup. Its messages are the message log's rows, each carrying its `messageBoardId`; the board keeps its members and a window of its latest row ids. Each member reads it from its own side, in a session of its own on the board: its own messages as the assistant's, everyone else's as the user's, named. Who sent a message is the server's, never a tool's input. Not a channel (the DOM's `MessageChannel`), a thread (a routine's) or a shared conversation (a person's worker conversation).",
+    decision: "Owner, 2026-12-17 (FIX-3318 D1 and its name)",
+    retires: [],
+  },
+  {
+    term: "A session's message board",
+    means:
+      "The message board a worker's session is on: its readonly `messageBoardId`, set when a message's dispatch opens the session. A turn there reads the board's window as its history; no tool names the board, and the person's list of conversations leaves the session out. The sibling of a session's task board.",
+    decision: "FIX-3318 D3",
+    retires: [],
+  },
+
   // Tasks and holds ---------------------------------------------------------------------------
   {
     term: "Hold",

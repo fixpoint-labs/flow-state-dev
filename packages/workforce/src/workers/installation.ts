@@ -64,6 +64,7 @@ import {
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   FILING_WORKSTREAM_STATE_KEY,
+  MESSAGE_BOARD_STATE_KEY,
   PROJECT_STATE_KEY,
   STANDARD_WORKERS_RESOURCE,
   TASK_CHAIN_STATE_KEY,
@@ -770,6 +771,15 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         ok: false,
         status: 400,
         message: `"${FILING_SESSION_STATE_KEY}" is set only when a conversation opens the session; a caller cannot set it.`
+      };
+    }
+    // FIX-3318: a worker's session on a message board is opened only by a message's dispatch. A caller
+    // naming a board would open a session that reads the board's messages as that worker's.
+    if (input.state[MESSAGE_BOARD_STATE_KEY] !== undefined && input.via !== "dispatch") {
+      return {
+        ok: false,
+        status: 400,
+        message: `"${MESSAGE_BOARD_STATE_KEY}" is set only when a message opens a worker's session on its board; a caller cannot set it.`
       };
     }
 

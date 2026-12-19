@@ -84,6 +84,8 @@ import { doorTask, RESPOND_ACTION } from "./worker-door";
 import { markUserTurnFill } from "./standing-rules/user-turn";
 import { declareBuiltInRoles } from "./worker-roles";
 import { routedLinesStateSchema, routedTaskHistory } from "./coordinator/routed-brief";
+import { messageBoardHistory, onMessageBoard } from "./messages/message-board";
+import { messageLogOf } from "./messages/message-log";
 import { taskEndingReadsStateSchema, withTaskEndingReads } from "./conversation-board/task-ending-read";
 import { workerTaskEntry } from "./conversation-board/task-entry";
 import { defineSessionBoard, type SessionBoard } from "./conversation-board/session-board";
@@ -1175,7 +1177,13 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
       // call only; on any other turn it is `history: true` unchanged. A
       // sharing flow may read it its own way (the coordinator's says who
       // wrote each delegate's answer).
-      history: share.history ?? routedTaskHistory,
+      // A worker's session on a message board reads the board's latest messages
+      // by perspective instead (FIX-3318), never its own items. Keyed on the
+      // session being on a board, not on this flow's task board; only a session
+      // on one reads the log, which a flow with no boards doesn't declare.
+      history: async (input, ctx) =>
+        (onMessageBoard(ctx) ? await messageBoardHistory(ctx, messageLogOf(ctx)) : undefined) ??
+        (await (share.history ?? routedTaskHistory)(input, ctx)),
       // What the app's catalog tools declare, declared here so `defineFlow`'s
       // static walk installs it — see `catalogDeclaredResources`. Omitted
       // entirely when the catalog declares nothing, so a flow built without one

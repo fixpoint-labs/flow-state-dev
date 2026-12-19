@@ -1,4 +1,4 @@
-// FIX-1989, FIX-2238; FIX-2160; FIX-2318; FIX-2300; FIX-2240; FIX-3299.
+// FIX-1989, FIX-2238; FIX-2160; FIX-2318; FIX-2300; FIX-2240; FIX-3299; FIX-3318.
 /**
  * Sending a worker message: the one check every send
  * passes, the log row, and the delivery. The `tell` tool calls it.
@@ -6,7 +6,8 @@
  * The check, in order, before anything is written:
  *
  * - the session runs a worker, and the text fits;
- * - a target by task or session (`./message-target`) resolves to a
+ * - a target by task or session (`./message-target`, a session as the app's
+ *   `messages.resolveSession` reads it) resolves to a
  *   session of the user's, checked on its own record: refused by name when it
  *   doesn't, and otherwise delivered there;
  * - the recipient is another worker on the user's roster now (one of theirs or
@@ -31,9 +32,12 @@
  * `onMessageReceived` where it lands: an answer
  * in the session that sent the original, even after its task ended; a message
  * from a task's session (or a delegate's) to the worker that filed it, in the
- * session that filed it; any other in the recipient's own conversation (the
- * worker's derived address, opened by the dispatch when absent; the project
- * coordinator's for the sender's project). A final refusal of that dispatch
+ * session that filed it; any other on the pair's message board, in the
+ * recipient's own session there (its derived address, opened by the dispatch
+ * when absent), never either worker's long session. An answer to a
+ * message on a board goes on that board; a message to a session on a board,
+ * from a worker on it, goes on that board too. The row carries the board's
+ * id, and the board's window gains it (`./message-board`). A final refusal of that dispatch
  * marks the row refused, and the send says so. An answer whose sender still
  * waits for it goes out the same way; in the sender's session it
  * wakes that wait and is its tool result, not a message (`./wait-for-reply`).
@@ -51,11 +55,12 @@ import { filingProjectAddressOf, sessionIdOfFiling } from "../conversation-board
 import { deriveWorkerSessionId, criteriaState, type WorkerSessionCriteria } from "../workers/derive-session-id";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, FILING_WORKER_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { newChainId, TURN_CHAIN_STATE, TURN_PAID_STATE, TURN_SENT_STATE, turnChainOf, turnHopOf } from "./hop";
+import { newChainId, TURN_CHAIN_STATE, TURN_PAID_STATE, TURN_POSTED_ON_BOARD_STATE, TURN_SENT_STATE, turnChainOf, turnHopOf } from "./hop";
 import { carriesPass, dispatchMessage, dropOwed, endMessage, isFinalRefusal, oweMessage } from "./delivery";
 import { messageLimitsOf } from "./message-limits";
 import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
+import { boardPostRefusal, boardSessionAddress, messageBoardOfState, openPairBoard } from "./message-board";
 import {
   chainPaused,
   MAX_MESSAGE_CHARS,
@@ -317,15 +322,25 @@ export async function sendMessage(
   let recipientId: string;
   let destination: MessageAddress;
   let exchange: string | undefined;
+  let messageBoardId: string | undefined;
   if (typeof to !== "string") {
     // A task's session or a conversation, checked on its record (FIX-2160).
     if (input.inReplyTo !== undefined) {
       return refuse("no_such_message: an answer goes to the worker that sent the message, by its id. Leave inReplyTo out, or send to that worker.");
     }
-    const checked = "task" in to ? await checkTaskTarget(ctx, installation, to.task) : await checkTargetSession(ctx, installation, to.session, { session: true });
+    const checked =
+      "task" in to
+        ? await checkTaskTarget(ctx, installation, to.task)
+        : await checkTargetSession(ctx, installation, await messageLimitsOf(installation).resolveSession(ctx, to.session), { session: true });
     if (!checked.ok) return refuse(checked.error);
     recipientId = checked.target.worker.id;
     destination = { sessionId: checked.target.sessionId, flow: checked.target.worker.flow };
+    // A session on a message board takes the message onto that board, only from a worker on it (FIX-3318).
+    if (checked.target.board !== undefined) {
+      const refused = await boardPostRefusal(ctx, checked.target.board, sender);
+      if (refused !== undefined) return refuse(refused);
+      messageBoardId = checked.target.board;
+    }
   } else {
     // ---- by name: on the roster, and hearing by name ------------------------
     const named = await installation.rosterWorker(ctx, to);
@@ -338,11 +353,28 @@ export async function sendMessage(
         return refuse(`no_such_message: inReplyTo "${input.inReplyTo}" names no message "${to}" sent you. Leave inReplyTo out to start a new one.`);
       }
       if (answered.fromSession === ctx.session.identity.id) return refuse("not_yourself: that message came from this session.");
-      // In the session that sent the original, even after its task ended.
-      destination = { sessionId: answered.fromSession, flow: answered.fromFlow };
       exchange = answered.exchange;
+      if (answered.messageBoardId !== undefined) {
+        // On the board the original is on, in the sender's own session there, if the sender is on it (FIX-3318).
+        const notOnIt = await boardPostRefusal(ctx, answered.messageBoardId, sender);
+        if (notOnIt !== undefined) return refuse(notOnIt);
+        messageBoardId = answered.messageBoardId;
+        destination = await boardSessionAddress(ctx, to, named.flow, messageBoardId);
+      } else {
+        // In the session that sent the original, even after its task ended.
+        destination = { sessionId: answered.fromSession, flow: answered.fromFlow };
+      }
     } else {
-      destination = filingSessionFor(state, to) ?? (await conversationAddress(ctx, installation, to, named.flow, state));
+      // To the worker that filed this session's work: in the session that filed it. Any other
+      // worker by name: on the pair's message board, in the recipient's own session there (FIX-3318).
+      const filing = filingSessionFor(state, to);
+      if (filing !== undefined) destination = filing;
+      else {
+        const pair = await openPairBoard(ctx, sender, to);
+        if ("error" in pair) return refuse(pair.error);
+        messageBoardId = pair.id;
+        destination = await boardSessionAddress(ctx, to, named.flow, messageBoardId);
+      }
     }
   }
 
@@ -352,7 +384,14 @@ export async function sendMessage(
     return refuse(`${noReplyError(recipientId)} Nothing was sent.`);
   }
   const addressed = typeof to === "string" ? {} : "task" in to ? { addressedBy: "task" as const, toTask: to.task } : { addressedBy: "session" as const };
-  return sendTo(ctx, installation, flowKind, input, from, options, { sender, recipientId, destination, exchange, addressed });
+  return sendTo(ctx, installation, flowKind, input, from, options, {
+    sender,
+    recipientId,
+    destination,
+    exchange,
+    addressed,
+    ...(messageBoardId === undefined ? {} : { messageBoardId })
+  });
 }
 
 // FIX-2534, epic D9.
@@ -468,6 +507,8 @@ interface Resolved {
   readonly forward?: WorkerMessageResourceState["forward"];
   /** What a subscription's close ends: the mark the message carries. */
   readonly closes?: WorkerMessageResourceState["closes"];
+  /** The message board it goes on, checked: the sender is on it. */
+  readonly messageBoardId?: string;
 }
 
 /** Every send's tail, once its recipient is checked: the budget, the owed id, the row, then one dispatch. */
@@ -498,6 +539,7 @@ async function sendTo(
     ...(resolved.forward === undefined ? {} : { forward: resolved.forward }),
     ...(resolved.closes === undefined ? {} : { closes: resolved.closes }),
     text: input.text,
+    ...(resolved.messageBoardId === undefined ? {} : { messageBoardId: resolved.messageBoardId }),
     exchange: resolved.exchange ?? id,
     ...(input.inReplyTo === undefined ? {} : { inReplyTo: input.inReplyTo }),
     fromSession: ctx.session.identity.id,
@@ -512,6 +554,8 @@ async function sendTo(
     at: Date.now()
   };
   const ref = await messageLogOf(ctx).getOrCreate(id, row);
+  // The board's window takes the message where it lands (`./message-received-entry`), so one refused
+  // or never delivered holds no place there.
   // An answer claims the message it answers before it goes out, so a crash
   // after the dispatch can't leave room for a second answer; a refused one
   // gives the claim back. One its sender still waits for goes out the same way:
@@ -519,6 +563,10 @@ async function sendTo(
   await claimAnswer(ctx, row);
   const outcome = await dispatchOnce(ctx, ref, row, from, resends);
   if (!outcome.ok) await releaseAnswer(ctx, row);
+  // A turn that told its own board has posted there: its final text stays off it.
+  else if (resolved.messageBoardId !== undefined && resolved.messageBoardId === messageBoardOfState(ctx.session.state)) {
+    await ctx.request.patchState({ [TURN_POSTED_ON_BOARD_STATE]: true });
+  }
   return outcome;
 }
 
