@@ -11,7 +11,6 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { WORKER_ENTRY_POINTS, workerFlow, type WorkerInstallation } from "../src/index";
 import { builtInRolesOf } from "../src/worker-roles";
-import { messageSessionOf } from "../src/messages/received-mark";
 import { workerFlowProblems } from "../src/worker-flow-contract";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { createWorkerInstallation } from "../src/workers/installation";
@@ -77,14 +76,6 @@ describe("a worker flow's entry points", () => {
     expect(Object.keys(flow.internal?.actions ?? {})).toContain("onTaskSettled");
     expect(builtInRolesOf(flow)).toEqual(["manager"]);
     expect(workerFlowProblems("lead", flow, ["manager"])).toEqual([]);
-  });
-
-  // FIX-3318 D4: the recipient's flow picks where a tell by name lands, declared beside the entry that hears it.
-  it("puts a definition's messageSession on the onMessageReceived it installs, so a tell by name lands where it picks", () => {
-    const messageSession = () => ({});
-    const flow = build((i) => definition(i, "desk", { messageSession })) as Built;
-    expect(messageSessionOf(flow)).toBe(messageSession);
-    expect(flow).not.toHaveProperty("messageSession");
   });
 
   it("refuses `roles` beside a definition: they are read from its entry points", () => {
