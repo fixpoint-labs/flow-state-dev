@@ -16,9 +16,9 @@ import { useEffect, useMemo, type ReactNode } from "react";
 import { UiFill, useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
 import { SidebarSection } from "./SidebarSection";
 import { DEFAULT_SIDEBAR } from "../lib/rail";
+import { inOrder, TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
 
-/** The kit whose slots the sidebar draws, and its slots, as `kit.mts` declares them. */
-export const TEAMMATES_KIT = "teammates";
+/** The kit's slots the sidebar draws, as `kit.mts` declares them. */
 const SIDEBARS = "sidebars";
 const SECTIONS = "sections";
 const ITEMS = "sectionItems";
@@ -31,13 +31,9 @@ export interface RailSidebar {
 }
 
 /** The `sidebars` slot's fills, in order, but one keyed as the default sidebar: that key is Teammates' own. */
+const RESERVED_SIDEBARS = [DEFAULT_SIDEBAR];
 function usePluginSidebars(): UiSlotFill[] {
-  const sidebars = useUiSlot(TEAMMATES_KIT, SIDEBARS);
-  const reserved = sidebars.fills.some((fill) => fill.key === DEFAULT_SIDEBAR);
-  useEffect(() => {
-    if (reserved) console.warn(`teammates: a plugin's sidebar is keyed "${DEFAULT_SIDEBAR}", the default sidebar's own key, so it isn't drawn.`);
-  }, [reserved]);
-  return useMemo(() => inOrder(sidebars.fills.filter((fill) => fill.key !== DEFAULT_SIDEBAR)), [sidebars.fills]);
+  return usePluginFills(SIDEBARS, RESERVED_SIDEBARS, "sidebar", "the default sidebar's own key").fills;
 }
 
 /** The sidebars, in order: the default one (Team) first, then each plugin's, as the `sidebars` slot lists them. */
@@ -53,14 +49,6 @@ export function useSidebars(): readonly RailSidebar[] {
 export interface SectionFrame {
   readonly hidden?: boolean;
   readonly folded?: ReactNode;
-}
-
-/** A fill's place: its `order`, unordered ones after every ordered one. */
-const orderOf = (fill: UiSlotFill) => (typeof fill.fields?.order === "number" ? fill.fields.order : Number.POSITIVE_INFINITY);
-
-/** The fills, in order: lowest first, a tie (and the unordered) in install order. */
-function inOrder(fills: readonly UiSlotFill[]): UiSlotFill[] {
-  return fills.map((fill, at) => ({ fill, at })).sort((a, b) => orderOf(a.fill) - orderOf(b.fill) || a.at - b.at).map(({ fill }) => fill);
 }
 
 /** The section an item is in: its key's part before the first `/`. */

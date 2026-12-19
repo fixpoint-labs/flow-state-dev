@@ -1,6 +1,6 @@
 ---
 name: plugin-kit
-description: Write a plugin's kit/index.ts, one defineKit filling Teammates' slots with a tool, a hook, a sidebar or a sidebar section, importing only what the host resolves.
+description: Write a plugin's kit/index.ts, one defineKit filling Teammates' slots with a tool, a hook, a sidebar, a sidebar section or a panel tab, importing only what the host resolves.
 ---
 
 # kit/index.ts
@@ -53,12 +53,13 @@ What a plugin can fill, by the key it writes in `contributes`:
 | `teammates.sidebars` | A sidebar of its own, a button on the left rail: `{ "<key>": { title, order?, entry } }`, `entry` the absolute path of its component under `ui/` |
 | `teammates.sections` | A section of the default sidebar, under the team: `{ "<key>": { title, order?, entry } }` |
 | `teammates.sectionItems` | An item inside a section, keyed `<section>/<item>`: `{ opens?, entry }`, `opens` the sheet it opens |
-| `teammates.sheets` | A sheet an item opens, keyed `<plugin>/<sheet>`: `{ title, entry }` |
+| `teammates.sheets` | A sheet an item or a panel tab opens, keyed `<plugin>/<sheet>`: `{ title, entry }`. Opened on one thing, its component gets it as `{ item }` |
+| `teammates.panelTabs` | A tab of every teammate's right panel, after Tasks, Pull requests and Routines: `{ "<key>": { title, order?, worker?, entry } }`, `worker` a worker's id to show it on that teammate's panel only. Its component gets `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: draw each thing it lists as `<SheetItem sheet item label>`, the card a task gets, which opens that thing's sheet beside the panel |
 | `workforce.uses` | Mixins every teammate may pick: tools and context |
 | `workforce.hooks.requestStarted` · `workforce.hooks.requestFinished` · `workforce.hooks.taskSettled` | Blocks run on each turn's start, its finish, or a task's end |
 
 Pick `sections` for a list that sits beside the team, `sidebars` for a view that needs the whole
-sidebar. An `entry` is found from the kit's own file:
+sidebar, `panelTabs` for something to see beside a conversation. An `entry` is found from the kit's own file:
 `join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "<file>.tsx")`. Declare the slot keys
 inline, as above, so the kit imports nothing but the host libraries.
 

@@ -16,11 +16,13 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { rosterEntry } from "./scripted-server";
+import { rosterEntry, scriptedServer } from "./scripted-server";
 import { codingTask, hold, POPUP_READ, stubServer, TestProvider, type StubData } from "./stub-server";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { usePanelFolded } from "../src/lib/rail";
 import type { Popup } from "../src/components/Popups";
+import type { TeammatesPanelTabProps } from "../kit.mts";
+import { setUiFills } from "./ui-fills";
 
 afterEach(() => {
   cleanup();
@@ -50,19 +52,20 @@ const ROUTINES = [
   { id: "clock:daily", name: "daily", worker: "chief", paused: false, trigger: { clock: { cron: "0 9 * * *", timezone: "UTC", nextRunAt: null } } },
 ];
 
-function renderPanel(data: StubData = { board: { s1: TASKS }, recorded: RECORDED, routines: ROUTINES }, onOpen: (popup: Popup) => void = () => {}, workerId = "chief") {
+function renderPanel(data: StubData = { board: { s1: TASKS }, recorded: RECORDED, routines: ROUTINES }, onOpen: (popup: Popup) => void = () => {}, workerId = "chief", fills = false, openedSheet?: { sheet: string; item?: string }) {
   const { client } = stubServer(data);
+  // A plugin's tab is read through the page's fills view, which the scripted server answers.
   return render(
-    <TestProvider client={client}>
-      <FoldablePanel workerId={workerId} onOpen={onOpen} />
+    <TestProvider client={client} {...(fills ? { server: scriptedServer({ speed: 0.05 }) } : {})}>
+      <FoldablePanel workerId={workerId} onOpen={onOpen} openedSheet={openedSheet} />
     </TestProvider>,
   );
 }
 
 /** The panel with its fold kept as the page keeps it, in this browser. */
-function FoldablePanel({ workerId, onOpen }: { workerId: string; onOpen: (popup: Popup) => void }) {
+function FoldablePanel({ workerId, onOpen, openedSheet }: { workerId: string; onOpen: (popup: Popup) => void; openedSheet?: { sheet: string; item?: string } }) {
   const [folded, setFolded] = usePanelFolded();
-  return <TeammatePanel worker={rosterEntry({ id: workerId, name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={onOpen} folded={folded} onFold={setFolded} />;
+  return <TeammatePanel worker={rosterEntry({ id: workerId, name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} openedSheet={openedSheet} nameOf={(id) => id} isCoding={() => true} onOpen={onOpen} folded={folded} onFold={setFolded} />;
 }
 
 const panelTabs = () => within(screen.getByRole("tablist", { name: "Panel" }));
@@ -385,5 +388,124 @@ describe("a teammate's panel tabs", () => {
     expect(screen.getByRole("tabpanel").hidden).toBe(false);
     expect(top("Routines").getAttribute("aria-selected")).toBe("true");
     expect(await screen.findByRole("list", { name: "Lead's routines" }, POPUP_READ)).toBeTruthy();
+  });
+});
+
+/** A plugin's tab body: names the teammate it is drawn for, and opens the plugin's sheet. */
+function DecisionsTab({ workerId, sessionId, openSheet, SheetItem }: TeammatesPanelTabProps) {
+  return (
+    <div>
+      <p>{`Decisions for ${workerId} in ${sessionId}`}</p>
+      <button type="button" onClick={() => openSheet("decision-log/ledger")}>
+        Open decision log
+      </button>
+      <ul aria-label="Decisions list">
+        <li>
+          <SheetItem sheet="decision-log/decision" item="DEC-001">
+            DEC-001 Use SQLite
+          </SheetItem>
+        </li>
+        <li>
+          <SheetItem sheet="decision-log/decision" item="DEC-002">
+            DEC-002 Drop Redis
+          </SheetItem>
+        </li>
+      </ul>
+    </div>
+  );
+}
+const notesTab = () => <p>Notes</p>;
+
+describe("a plugin's panel tab", () => {
+  it("joins the rail after the built-in tabs, by order, its icon its title's initial, uncounted, and shows its body for the open teammate", async () => {
+    setUiFills([
+      { slot: "panelTabs", key: "notes", title: "Notes", component: notesTab },
+      { slot: "panelTabs", key: "decisions", title: "Decisions", fields: { order: 5 }, component: DecisionsTab },
+    ]);
+    renderPanel(undefined, undefined, undefined, true);
+    // After the built-in tabs (here counted as the scripted server has them), by order, then install order.
+    await waitFor(() => expect(panelTabs().getAllByRole("tab").map(shown).slice(-3)).toEqual([expect.stringMatching(/^Routines \d/), "Decisions", "Notes"]), POPUP_READ);
+    expect(top("Decisions").querySelector("[data-tab-icon]")?.textContent).toBe("D");
+    fireEvent.click(top("Decisions"));
+    // Its header is its name alone: a plugin tab has no count.
+    expect(screen.getByRole("tabpanel").querySelector("[data-panel-header]")?.textContent).toBe("Decisions");
+    expect(await screen.findByText("Decisions for chief in s1", undefined, POPUP_READ)).toBeTruthy();
+    cleanup();
+    renderPanel(undefined, undefined, "researcher", true);
+    fireEvent.click(await within(await screen.findByRole("tablist", { name: "Panel" })).findByRole("tab", { name: "Decisions" }, POPUP_READ));
+    expect(await screen.findByText("Decisions for researcher in s1", undefined, POPUP_READ)).toBeTruthy();
+  });
+
+  it("opens the plugin's sheet from its body, as a sidebar item does", async () => {
+    setUiFills([{ slot: "panelTabs", key: "decisions", title: "Decisions", component: DecisionsTab }]);
+    const opened: Popup[] = [];
+    renderPanel(undefined, (popup) => opened.push(popup), undefined, true);
+    fireEvent.click(await within(screen.getByRole("tablist", { name: "Panel" })).findByRole("tab", { name: "Decisions" }, POPUP_READ));
+    fireEvent.click(await screen.findByRole("button", { name: "Open decision log" }, POPUP_READ));
+    expect(opened).toEqual([{ kind: "sheet", sheet: "decision-log/ledger" }]);
+  });
+
+  it("lists items as cards built as a task's is, each opening the plugin's sheet for its own item, the open one ringed", async () => {
+    setUiFills([{ slot: "panelTabs", key: "decisions", title: "Decisions", component: DecisionsTab }]);
+    const opened: Popup[] = [];
+    const first = renderPanel(undefined, (popup) => opened.push(popup), undefined, true);
+    fireEvent.click(await within(screen.getByRole("tablist", { name: "Panel" })).findByRole("tab", { name: "Decisions" }, POPUP_READ));
+    fireEvent.click(await screen.findByRole("button", { name: "DEC-002 Drop Redis" }, POPUP_READ));
+    expect(opened).toEqual([{ kind: "sheet", sheet: "decision-log/decision", item: "DEC-002" }]);
+    first.unmount();
+    // With DEC-002 open in the sheet, its card is the open one, framed as an open task's card is.
+    renderPanel(undefined, undefined, undefined, true, { sheet: "decision-log/decision", item: "DEC-002" });
+    const open = await screen.findByRole("button", { name: "DEC-002 Drop Redis" }, POPUP_READ);
+    const other = screen.getByRole("button", { name: "DEC-001 Use SQLite" });
+    expect(open.getAttribute("aria-current")).toBe("true");
+    expect(open.querySelector("[data-open-mark]")).not.toBeNull();
+    expect(other.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("is remembered per teammate, like a built-in tab", async () => {
+    setUiFills([{ slot: "panelTabs", key: "decisions", title: "Decisions", component: DecisionsTab }]);
+    const first = renderPanel(undefined, undefined, undefined, true);
+    fireEvent.click(await within(screen.getByRole("tablist", { name: "Panel" })).findByRole("tab", { name: "Decisions" }, POPUP_READ));
+    first.unmount();
+    renderPanel(undefined, undefined, undefined, true);
+    expect(await screen.findByText("Decisions for chief in s1", undefined, POPUP_READ)).toBeTruthy();
+    expect(top("Decisions").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("shows a tab that names a worker on that teammate's panel only", async () => {
+    setUiFills([
+      { slot: "panelTabs", key: "reviews", title: "Reviews", fields: { worker: "researcher" }, component: notesTab },
+      { slot: "panelTabs", key: "decisions", title: "Decisions", component: DecisionsTab },
+    ]);
+    renderPanel(undefined, undefined, "researcher", true);
+    await waitFor(() => expect(panelTabs().getAllByRole("tab").map(shown).slice(-2)).toEqual(["Reviews", "Decisions"]), POPUP_READ);
+    cleanup();
+    renderPanel(undefined, undefined, "chief", true);
+    await waitFor(() => expect(panelTabs().getAllByRole("tab").map(shown).slice(-2)).toEqual([expect.stringMatching(/^Routines \d/), "Decisions"]), POPUP_READ);
+    expect(panelTabs().queryByRole("tab", { name: "Reviews" })).toBeNull();
+  });
+
+  it("opens a teammate kept on a plugin's tab on it, not on Tasks until the plugin's tabs are listed", async () => {
+    setUiFills([{ slot: "panelTabs", key: "decisions", title: "Decisions", component: DecisionsTab }]);
+    window.localStorage.setItem("teammates.panelTab", JSON.stringify({ chief: "decisions" }));
+    renderPanel(undefined, undefined, undefined, true);
+    // Before the fills view answers, Tasks isn't swapped in for the kept tab, to be swapped out again.
+    expect(screen.getByRole("tablist", { name: "Panel", hidden: true }).querySelector('[aria-selected="true"]')).toBeNull();
+    expect(await screen.findByText("Decisions for chief in s1", undefined, POPUP_READ)).toBeTruthy();
+    expect(top("Decisions").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("draws no tab keyed as a built-in one, and says so on the console", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    setUiFills([
+      { slot: "panelTabs", key: "tasks", title: "Hijack", component: notesTab },
+      { slot: "panelTabs", key: "notes", title: "Notes", component: notesTab },
+    ]);
+    renderPanel(undefined, undefined, undefined, true);
+    await waitFor(() => expect(panelTabs().getAllByRole("tab").map(shown).slice(-2)).toEqual([expect.stringMatching(/^Routines \d/), "Notes"]), POPUP_READ);
+    expect(panelTabs().queryByRole("tab", { name: "Hijack" })).toBeNull();
+    expect(panelTabs().getAllByRole("tab", { name: /^Tasks/ })).toHaveLength(1);
+    expect(warn.mock.calls.some(([line]) => String(line).includes('keyed "tasks"'))).toBe(true);
+    warn.mockRestore();
   });
 });
