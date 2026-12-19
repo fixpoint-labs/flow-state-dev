@@ -4,7 +4,8 @@
 
 Split out of FIX-3300 on the owner's question, 2026-12-17: "So are we building MessageBoards? I
 didn't see a spec specific to that." D1 and the name are the owner's, from his review of #6619,
-and are not reopened. D2 and D3 are engineering calls.
+and are not reopened. D2 and D3 are engineering calls. D4 is the owner's, 2026-12-18 and 2026-12-19, after a
+request to plan with him landed on a board he couldn't see.
 
 ## The tree
 
@@ -16,6 +17,8 @@ flowchart TD
   D2 -.->|"rejected"| X2["a record holding the messages · a second copy that grows"]
   I --> D3["D3 · a session with both boards · no tool names either"]
   D3 -.->|"rejected"| X3["ctx.fns.messageBoard beside the task board · a write that takes a sender"]
+  I --> D4["D4 · { session } plus an app's session resolver · Teammates' main:id"]
+  D4 -.->|"rejected"| X4["userVisible and a picker · bloat; { main } · not foundational"]
 ```
 
 Solid edges are what you sign. Dashed edges lost, and the label says why.
@@ -68,6 +71,20 @@ It comes down to the write: one that code can call is one that can be signed as 
 
 **What would change my mind:** FIX-3311 needs code to read a workgroup's board. Then a read-only
 `ctx.fns` handle is added there, still with no post.
+
+<a name="d4"></a>
+## D4 · No new tell target: `{ session }` and an app's session resolver; Teammates resolves `main:<id>` (owner)
+
+| | |
+|---|---|
+| **Instead of** | D1's landing alone, every tell by id on the pair's board; a `userVisible` option with a session picker on the recipient's flow; a `{ main: id }` target; a `worker` field beside `{ session }`; every tell back in the recipient's conversation with the user |
+| **Because** | The owner, 2026-12-18: he asked the Plugin Builder to plan a new plugin, it told Plugin Manager by id, the exchange ran on their board, and Plugin Manager's conversation with him stayed empty. 2026-12-19 01:33Z: "main is not a foundational concept. I think we don't need any change to the original. We just need to indicate the main session by session id." 01:38Z: "I'm wondering if there is a way to designate a lookup/transform method, slot one in, so we could just say `session: "main"` and the lookup method would be able to figure out what ID to return, otherwise it just returns what was given." 01:39Z, offered a `worker` field or one string: "I think I like the alternative", the string. 01:42Z, on its shape: "`main:plugin-manager` is maybe cleaner in terms of the logic just being `if sessionId.indexOf("main:") === 0 then X else sessionId`" |
+| **Locks in** | `tell`'s targets stay a worker id, `{ task }` and `{ session: string }`. `hireWorkforce`'s `messages.resolveSession(ctx, session)` (and the workforce kit's `messages`) turns what a `{ session }` names into an id; the default returns it as given. The result goes through `checkTargetSession` unchanged, so a name the resolver doesn't know is refused (`no_session`). A bare id still goes on the pair's board, and never asks the resolver. Teammates resolves `main:<worker id>` to that worker's conversation with the user (`deriveWorkerSessionId` with `{ worker }`, the address its page opens), returns anything else as given, and its team instructions say to tell `{ session: "main:<id>" }` when the user should be part of it |
+
+It comes down to whose word "main" is: the app's. Workforce only lets an app name its sessions.
+
+**What would change my mind:** transcripts where Teammates' workers send news to `main:<id>`,
+filling user conversations with chatter. Then the team's instructions narrow it.
 
 ## Decided, not asked
 
@@ -163,5 +180,10 @@ What the build found that the spec didn't say, recorded so none of it is off-spe
 - **Drafted (2026-12-17)** from FIX-3300's D3 and its message-board bullets, on the owner's question.
   D2 replaced the message-holding record with a window over the log. `tell`'s landing moved here
   from FIX-3300, so this issue ships a whole use alone.
+- **Amended (2026-12-18), D4**, on the owner's report of a request to plan with him lost on a board: `userVisible`
+  and the recipient's session picker. **Reworked (2026-12-19)**, all the owner's calls: the option and
+  picker were dropped as bloat; then a `{ main: id }` target, dropped since main isn't a foundational
+  concept; then an app session resolver behind `{ session }`, which keeps "main" an app word
+  (Teammates' `main:<id>`), with one string rather than a `worker` field.
 
 **Open: none.**
