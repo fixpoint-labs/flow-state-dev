@@ -50,7 +50,7 @@ import { CHECK_TASK_ENTRY, DISPATCH_ENTRY, STEER_TURN_ENTRY } from "./board-entr
 import { checkTaskEntry } from "./task-admission";
 import { TASK_SETTLED_ENTRY } from "./board-entries";
 import { userWaits } from "./user-waits";
-import { taskActivityNotes, taskProgress } from "./task-progress";
+import { taskProgress } from "./task-progress";
 import { steerTurnEntry } from "./steer";
 import { taskSteers } from "./task-steers";
 import {
@@ -246,12 +246,6 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
      * one entry for the model block's `uses`, beside `tools`.
      */
     progress: taskProgress,
-    /**
-     * A `.tap` step before a worker's turn answers: on a task turn, its row's
-     * `statusNote` follows what the turn does (its tool calls), whether or not
-     * the model calls `reportProgress`.
-     */
-    activityNotes: taskActivityNotes,
     // FIX-2086.
     /**
      * The steers a running task took, in the worker's context, read

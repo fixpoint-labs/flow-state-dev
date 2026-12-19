@@ -110,12 +110,14 @@ describe("a task turn's activity on its row", () => {
     expect(seen).toEqual(["Thinking…", "Editing plugins/game/sidebar.tsx"]);
   });
 
-  it("leaves the model's own reportProgress note to stand", async () => {
+  it("leaves the model's own reportProgress note to stand, over an activity note still pending", async () => {
     const collection = boardCollection("notes-model");
     const seen: unknown[] = [];
     await drainWith(collection, async (progress, request) => {
       await progress.notesActivity(request.turn);
-      await vi.advanceTimersByTimeAsync(PROGRESS_NOTE_MS);
+      await flush();
+      // Inside the first window, so this note waits for its end.
+      request.call("readFile", { path: "README.md" });
       // The tool's own write, then the call the turn hears for it.
       await runForTest(progress.tool, { statusNote: "Drafting the summary" }, request.turn);
       request.call("reportProgress", { statusNote: "Drafting the summary" });
@@ -139,6 +141,23 @@ describe("a task turn's activity on its row", () => {
       return "done";
     });
     expect(seen).toEqual([1, 0]);
+  });
+
+  it("hears again once a suspended turn resumes: the next model call starts it afresh", async () => {
+    const collection = boardCollection("notes-resume");
+    const seen: number[] = [];
+    await drainWith(collection, async (progress, request) => {
+      await progress.notesActivity(request.turn);
+      // The turn parks on a suspension: the request ends.
+      await request.end();
+      seen.push(request.listeners.size);
+      // Resumed, the next model call reads the tools again.
+      await progress.notesActivity(request.turn);
+      seen.push(request.listeners.size);
+      await request.end();
+      return "done";
+    });
+    expect(seen).toEqual([0, 1]);
   });
 
   it("notes nothing on a turn that holds no task", async () => {

@@ -10,7 +10,7 @@
  * conversation the task session was born for, its readonly
  * `filingSessionId`: server-set state, never input.
  */
-import { defineMixin, handler } from "@flow-state-dev/core";
+import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createReportProgress } from "@flow-state-dev/orchestration";
 import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
@@ -24,26 +24,24 @@ const progress = createReportProgress({
  * `reportProgress`, on a turn only while it is offered, read before each
  * model call. One instance per turn: compose it once, beside the task tools.
  * `controlTools`, so a worker's `tools:` line doesn't fence it out.
+ *
+ * The same read starts the turn's activity notes (`notesActivity`), so the
+ * task's card says what the turn is doing whether or not the model reports
+ * progress. Before each model call rather than once as the turn starts: a turn
+ * that suspends stops hearing, and the call after it resumes starts again.
  */
 export const taskProgress = defineMixin({
   name: "taskProgress",
   resources: { ...conversationLedgerResources },
   presets: {
-    tools: { controlTools: async (ctx) => ((await progress.offered(ctx)) ? [progress.tool] : []) },
+    tools: {
+      controlTools: async (ctx) => {
+        if (!(await progress.offered(ctx))) return [];
+        await progress.notesActivity(ctx);
+        return [progress.tool];
+      }
+    },
     default: ["tools"]
   }
 });
 
-/**
- * A task turn's activity on its row's `statusNote`, so the task's card says
- * what the turn is doing whether or not the model reports progress
- * (orchestration's `notesActivity`). A `.tap` step before the turn answers;
- * a turn holding no running task notes nothing.
- */
-export const taskActivityNotes = handler({
-  name: "task-activity-notes",
-  resources: { ...conversationLedgerResources },
-  execute: async (_input: unknown, ctx) => {
-    await progress.notesActivity(ctx);
-  }
-});

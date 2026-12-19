@@ -639,37 +639,59 @@ export function createReportProgress(options: ReportProgressOptions) {
      * for a harness run: *Thinking…* as the turn starts, then each tool call it makes
      * (`progressNoteOf`: *Reading …*, *Editing …*, *Using <tool>*), throttled
      * (`throttledNotes`) and written through the claim-fenced `reportProgress`, so a
-     * replaced attempt's note declines. A call to `reportProgress` itself is the model's
-     * own note and is left to stand. Hears the request's items (`ctx.response`) until the
-     * request ends; once per request, so a second call starts nothing. Does nothing on a
-     * turn that holds no running row.
+     * replaced attempt's note declines. A call to `reportProgress` is the model's own note:
+     * it becomes the latest, so an activity note pending from before it never overwrites it.
+     * Hears the request's items (`ctx.response`) until the request ends, a suspension
+     * included; call it before each model call, so a turn that resumes notes again. Once per
+     * running request: a second call while it hears starts nothing. Does nothing on a turn
+     * that holds no running row.
      */
     notesActivity: async (ctx: BlockContext): Promise<void> => {
-      if (activityNoted.has(ctx.response)) return;
+      const response = ctx.response;
+      if (activityNoted.has(response)) return;
+      // Marked before the read, so two calls in flight start one listener.
+      activityNoted.add(response);
       const held = await claimedRowOf(options.resolve, ctx);
       const report = held?.ledger.reportProgress?.bind(held.ledger);
-      if (held === undefined || held.row?.status !== "running" || report === undefined) return;
+      if (held === undefined || held.row?.status !== "running" || report === undefined) {
+        activityNoted.delete(response);
+        return;
+      }
       const { claim } = held;
       const notes = throttledNotes(async (statusNote) => (await report(claim.taskId, { statusNote }, { claim }))?.outcome !== "declined");
       let unsubscribe = () => {};
       const ended = onRequestEnded(ctx, () => {
         unsubscribe();
         notes.stop();
+        activityNoted.delete(response);
       });
-      if (!ended) return;
-      activityNoted.add(ctx.response);
+      if (!ended) {
+        activityNoted.delete(response);
+        return;
+      }
       notes.report(progressNoteOf({ kind: "thinking" })!);
-      unsubscribe = ctx.response.subscribeToItems(
+      unsubscribe = response.subscribeToItems(
         (item) => {
           const call = (item as { toolCall?: { name?: unknown; arguments?: unknown } }).toolCall;
-          if (typeof call?.name !== "string" || call.name === tool.name) return;
-          const note = progressNoteOf({ kind: "tool", name: call.name, arguments: typeof call.arguments === "string" ? call.arguments : "" });
+          if (typeof call?.name !== "string") return;
+          const args = typeof call.arguments === "string" ? call.arguments : "";
+          const note = call.name === tool.name ? modelNoteOf(args) : progressNoteOf({ kind: "tool", name: call.name, arguments: args });
           if (note !== null) notes.report(note);
         },
         { filter: (item, kind) => item.type === "tool_output" && kind !== "done" },
       );
     },
   };
+}
+
+/** The `statusNote` a `reportProgress` call's arguments carry, or `null` while they name none (or are still being written). */
+function modelNoteOf(args: string): string | null {
+  try {
+    const note = (JSON.parse(args) as { statusNote?: unknown } | null)?.statusNote;
+    return typeof note === "string" && note.trim() !== "" ? note : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The requests whose task turn already notes its activity (`notesActivity`): one listener a request. */
