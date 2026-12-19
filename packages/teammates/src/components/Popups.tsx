@@ -41,7 +41,7 @@ import { Steps } from "./Steps";
 import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, ReviewSkeleton, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
-import { teammatesRenderers } from "./lines";
+import { useLineRenderers } from "./lines";
 import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { durationText, tokenTotal } from "@flow-state-dev/ui/components/spend.tsx";
 import { knownToolVerbs } from "@flow-state-dev/ui/components/tool-grouping.ts";
@@ -242,7 +242,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
   useEffect(() => {
     if (missing) onMissing?.();
   }, [missing, onMissing]);
-  const work = useTaskWork(task, listed?.run?.sessionId);
+  const work = useTaskWork(task, listed?.run?.sessionId, useLineRenderers());
   // A review waits on you, and its body isn't read yet (the task's own read, or its run's history): the review's shape
   // holds its place, never the hold's prompt, which is for a run whose history holds no review.
   const known = task ?? listed;
@@ -833,7 +833,8 @@ function MessagePopup({ popup, nameOf, lookOf, onClose }: {
   const talk = useTalk(popup.to, [popup.messageId]) ?? [];
   const { client } = useAppClient();
   const feed = useSessionFeed(talk.find((m) => m.id === popup.messageId)?.toSession, { client });
-  const steps = useMemo(() => exchangeOf(conversationLines(feed?.items ?? [], [], { renderers: teammatesRenderers }), popup.messageId), [feed?.items, popup.messageId]);
+  const renderers = useLineRenderers();
+  const steps = useMemo(() => exchangeOf(conversationLines(feed?.items ?? [], [], { renderers }), popup.messageId), [feed?.items, popup.messageId, renderers]);
   const to = nameOf(popup.to);
   const line = `Messaged ${to}`;
   return (

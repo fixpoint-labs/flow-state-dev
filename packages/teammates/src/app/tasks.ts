@@ -8,7 +8,7 @@
  * your answers go through orchestration's Inbox client (`useTaskActions`).
  */
 import { useEffect, useMemo, useState } from "react";
-import { useRequestStream, useSessionFeed, useView } from "@flow-state-dev/react";
+import { useRequestStream, useSessionFeed, useView, type RendererRegistry } from "@flow-state-dev/react";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import { CODE_WITH_FIELD, CODER_FLOW, codingBoardViewRef, readRecordedWork, type CodingBoardTask, type RecordedWork } from "@flow-state-dev/harness-manager/browser";
@@ -50,9 +50,9 @@ export function useTaskDetail(sessionId: string, taskId: string): { value: Codin
  * in flight (the run request's own stream, which sends a call as it starts,
  * beside the feed, whose finished copy wins) and the plan its harness recorded.
  * `loaded` once the run session's history is read (`historyRead`). `listedRunSession`, the run session the
- * conversation's board read names, starts that read while `task` is still being read.
+ * conversation's board read names, starts that read while `task` is still being read; `renderers` decide its lines.
  */
-export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?: string) {
+export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?: string, renderers: RendererRegistry = teammatesRenderers) {
   const { client } = useAppClient();
   const runSession = task?.run?.sessionId ?? listedRunSession ?? null;
   const requestId = task?.run?.requestId ?? null;
@@ -68,13 +68,13 @@ export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?
     const inFlight = running ? inFlightOf(stream.items as unknown as readonly OutputItem[], fed, requestId) : undefined;
     const steps = running ? plan?.rows.map(({ title, status }): PlanRowNow => ({ title, status })) : undefined;
     return {
-      ...taskFeed(ownItems(fed, requests.split(" ")), top, task?.detail?.answer ?? null, teammatesRenderers),
+      ...taskFeed(ownItems(fed, requests.split(" ")), top, task?.detail?.answer ?? null, renderers),
       replyStartedAt: running ? stream.startedAt : undefined,
       working: { ...(inFlight === undefined ? {} : { inFlight }), ...(steps === undefined ? {} : { plan: steps }) },
       plan: flowKind === CODER_FLOW ? plan : undefined,
       loaded: runSession === null || historyRead(feed),
     };
-  }, [feed?.items, feed?.state, runSession, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
+  }, [feed?.items, feed?.state, runSession, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind, renderers]);
 }
 
 /**

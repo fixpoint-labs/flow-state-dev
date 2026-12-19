@@ -29,6 +29,7 @@ import {
   type TaskResultValue,
 } from "@flow-state-dev/workforce/browser";
 // The provider and not the app's index: the read model draws its lines with this registry.
+import { UiRenderers } from "@flow-state-dev/app/react";
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
 import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
@@ -707,6 +708,35 @@ export const teammatesRenderers: RendererRegistry = {
     [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
   },
 };
+
+/** The registry a line is decided and drawn with: Teammates' own until {@link PluginCards} puts the plugins' under it. */
+const LineRenderers = createContext<RendererRegistry>(teammatesRenderers);
+
+/**
+ * The registry every reader of lines decides them with (`conversationLines`): Teammates' own over
+ * its plugins' cards under {@link PluginCards}, Teammates' own alone outside it.
+ */
+export const useLineRenderers = (): RendererRegistry => useContext(LineRenderers);
+
+/** Hands the registry `UiRenderers` built down to {@link useLineRenderers}. */
+function PublishRenderers({ children }: { children?: ReactNode }) {
+  const { renderers = teammatesRenderers } = useFlowContext();
+  return <LineRenderers.Provider value={renderers}>{children}</LineRenderers.Provider>;
+}
+
+/**
+ * Plugins' cards in the conversation: the app kit's renderers slot (`item-renderers.renderers`,
+ * keyed `data:<dataType>`) under {@link teammatesRenderers}, so a plugin adds a card for its own
+ * data type and never replaces a Teammates line. Everything under it draws and decides lines
+ * with that one registry.
+ */
+export function PluginCards({ children }: { children?: ReactNode }) {
+  return (
+    <UiRenderers renderers={teammatesRenderers}>
+      <PublishRenderers>{children}</PublishRenderers>
+    </UiRenderers>
+  );
+}
 
 /**
  * One line, drawn through the registry the nearest `FlowProvider` holds
