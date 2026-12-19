@@ -70,10 +70,6 @@ export const messageHopStateShape = {
 /** The request-state field saying an `onMessageReceived` request landed its message, so its reply step reads it by construction. */
 export const RECEIVED_LANDED_STATE = "workforceReceivedLanded";
 
-// FIX-2310.
-/** The request-state field naming the reply-requested message an `onMessageReceived` request landed, so its turn's end answers it. */
-export const RECEIVED_REPLY_OWED_STATE = "workforceReplyOwed";
-
 // FIX-2538 D2.
 /**
  * The request-state field carrying the forward mark of the message an
@@ -101,7 +97,6 @@ export const messageTurnStateSchema = z.object({
   [TURN_SENT_STATE]: z.number().int().nonnegative().optional(),
   [TURN_PAID_STATE]: z.array(z.string()).optional(),
   [RECEIVED_LANDED_STATE]: z.boolean().optional(),
-  [RECEIVED_REPLY_OWED_STATE]: z.string().optional(),
   [RECEIVED_FORWARD_STATE]: z.object({ as: z.enum(["addressed", "inferred"]), url: z.string() }).optional(),
   [RECEIVED_TURNLESS_STATE]: z.boolean().optional()
 });

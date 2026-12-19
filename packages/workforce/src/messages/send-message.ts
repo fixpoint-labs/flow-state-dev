@@ -1,7 +1,7 @@
-// FIX-1989, FIX-2238; FIX-2160; FIX-2318; FIX-2310; FIX-2300; FIX-2240.
+// FIX-1989, FIX-2238; FIX-2160; FIX-2318; FIX-2300; FIX-2240; FIX-3299.
 /**
  * Sending a worker message: the one check every send
- * passes, the log row, and the delivery. The `sendMessage` tool calls it.
+ * passes, the log row, and the delivery. The `tell` tool calls it.
  *
  * The check, in order, before anything is written:
  *
@@ -15,12 +15,9 @@
  * - the recipient hears messages by name: a worker whose `onMessageReceived`
  *   hears only in its tasks' sessions (the coder) is refused here,
  *   `task_sessions_only`;
- * - an answer (`inReplyTo`) names a message the recipient sent this worker,
- *   and asks for no reply while that message's sender still waits for it
- *   (`reply_to_waiting`);
- * - a message that asks for a reply, waited on or not, lands
- *   where a turn runs on it: one to a flow whose entry runs nothing is
- *   refused, `no_reply`;
+ * - an answer (`inReplyTo`) names a message the recipient sent this worker;
+ * - a message its sender waits on (`./wait-for-reply`) lands where a turn
+ *   runs on it: one to a flow whose entry runs nothing is refused, `no_reply`;
  * - the budget: one per message a user types (`hop.ts`), at most `perTurn`
  *   per request.
  *
@@ -282,7 +279,7 @@ interface HopAt {
   readonly chain: string;
 }
 
-// FIX-2241; FIX-2310; FIX-2318.
+// FIX-2241; FIX-2318.
 /**
  * Send one message from the running session's worker.
  *
@@ -294,14 +291,11 @@ interface HopAt {
  *   flow with no pass, a repeat finding the row never taken dispatches it
  *   again, since nothing else would; a waited send's repeat does too, so its
  *   sender has the request to wait on. Never a model's input.
- * @param options.exempt The server's own message (a task's midway question, or the framework's answer to a reply-requested message): it costs no
+ * @param options.exempt The server's own message (a task's midway question, a service's delivery): it costs no
  *   budget and no spent one refuses it. Never a model's input.
- * @param options.replyRequested The sender asks for a reply: the
- *   row says so, and the recipient's turn owes one answer. With `deadlineAt`
- *   the sender waits for it until then (`./wait-for-reply`), and
- *   the dispatch says the sender waits on it. Set by server code, never by a model.
- * @param options.noAnswer The framework's "no answer" to the message this one
- *   answers: the row says so, for an app to draw.
+ * @param options.waitUntil The sender waits for the answer until then (epoch
+ *   ms, `./wait-for-reply`): the row's `deadlineAt`, and the dispatch says the
+ *   sender waits on it. Set by server code, never by a model.
  */
 export async function sendMessage(
   ctx: BlockContext,
@@ -344,14 +338,6 @@ export async function sendMessage(
         return refuse(`no_such_message: inReplyTo "${input.inReplyTo}" names no message "${to}" sent you. Leave inReplyTo out to start a new one.`);
       }
       if (answered.fromSession === ctx.session.identity.id) return refuse("not_yourself: that message came from this session.");
-      // An answer its sender still waits for is that wait's result, never a message (FIX-2318),
-      // so nothing would owe a reply to it: one that asks for a reply is refused.
-      if (options.replyRequested !== undefined && answered.replyRequested === true && answered.deadlineAt !== undefined && answered.waitEndedAt === undefined && answered.answeredBy === undefined) {
-        return refuse(
-          `reply_to_waiting: "${to}" is waiting for this answer as its tool's result, so the answer can't ask for a reply. ` +
-            "Nothing was sent. Answer without replyRequested or wait, then send a new message to ask."
-        );
-      }
       // In the session that sent the original, even after its task ended.
       destination = { sessionId: answered.fromSession, flow: answered.fromFlow };
       exchange = answered.exchange;
@@ -360,9 +346,9 @@ export async function sendMessage(
     }
   }
 
-  // ---- a reply request needs a turn to answer it ---------------------------
+  // ---- a waited message needs a turn to answer it -------------------------
   // The flow it lands on, which for an answer is the original sender's.
-  if (options.replyRequested !== undefined && runsMessageTurn(installation.workerFlows()[destination.flow]?.flow) === false) {
+  if (options.waitUntil !== undefined && runsMessageTurn(installation.workerFlows()[destination.flow]?.flow) === false) {
     return refuse(`${noReplyError(recipientId)} Nothing was sent.`);
   }
   const addressed = typeof to === "string" ? {} : "task" in to ? { addressedBy: "task" as const, toTask: to.task } : { addressedBy: "session" as const };
@@ -429,8 +415,7 @@ interface SendOptions {
   readonly exempt?: true;
   /** With `exempt`: the place is one past this turn's, in its chain (a published event's delivery). */
   readonly after?: HopAt;
-  readonly replyRequested?: { readonly deadlineAt?: number };
-  readonly noAnswer?: true;
+  readonly waitUntil?: number;
 }
 
 const refuse = (error: string): SendOutcome => ({ ok: false, error });
@@ -522,9 +507,7 @@ async function sendTo(
     ...(destination.state === undefined ? {} : { toState: destination.state }),
     hop,
     chain,
-    ...(options.replyRequested === undefined ? {} : { replyRequested: true as const }),
-    ...(options.replyRequested?.deadlineAt === undefined ? {} : { deadlineAt: options.replyRequested.deadlineAt }),
-    ...(options.noAnswer === true ? { noAnswer: true as const } : {}),
+    ...(options.waitUntil === undefined ? {} : { deadlineAt: options.waitUntil }),
     status: "unconfirmed",
     at: Date.now()
   };
@@ -539,17 +522,17 @@ async function sendTo(
   return outcome;
 }
 
-// FIX-2310; FIX-2318.
+// FIX-2318.
 /**
- * Claim `row` as the one answer: `answeredBy`, written once, so the
- * framework's answer at the turn's end, or the pass's, sends nothing more. A
- * waiting sender's end of the wait writes `waitEndedAt` only while this is
- * unset, so a claimed answer is either that wait's or a message.
+ * Claim `row` as the one answer to a message its sender waits on:
+ * `answeredBy`, written once. A waiting sender's end of the wait writes
+ * `waitEndedAt` only while this is unset, so a claimed answer is either that
+ * wait's or a message.
  */
 async function claimAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo">): Promise<void> {
   if (row.inReplyTo === undefined) return;
   const asked = await messageLogOf(ctx).getOptional(row.inReplyTo);
-  if (asked?.state.replyRequested === true && asked.state.answeredBy === undefined) {
+  if (asked?.state.deadlineAt !== undefined && asked.state.answeredBy === undefined) {
     await asked.updateState((current) => (current.answeredBy === undefined ? { ...current, answeredBy: row.id } : current));
   }
 }

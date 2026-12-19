@@ -37,6 +37,8 @@
 - `GOAL_CONTROL=call-holds-session` (new): a call holds its turn in-process until its deadline instead of parking on the wait gate (`messages/wait-for-reply.ts`), so its session keeps its place and the question waits for the call to end. Scene ed must fail **`e:heard-while-calling`**.
 - **Before-state:** `GOAL_COMMIT=e2c190e64`, `main` before FIX-2238: legs a, b, c and e must fail, and the sweep. Leg d can pass there, since FIX-1989's hop limit already stopped a ring at 6.
 
+**Red by design until FIX-3300:** Scenes *ac* and *ed* have the sender call `tell` with `wait: true`. FIX-3299 took the wait off the tool (a tell that passes it is refused by name, `tell_wants_no_reply`), so they FAIL until FIX-3300's ask to a session rebuilds them on the blocking half, which stays in the package with no tool calling it.
+
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|

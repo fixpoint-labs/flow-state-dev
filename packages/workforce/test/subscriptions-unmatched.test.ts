@@ -70,7 +70,7 @@ function scriptedJudgment(calls: string[]) {
             last[2] === "-own" ? [{ kind: "confirm", prompt: `Nobody asked for this: it was inferred from ${url}. Run it? ${goal}`, onNo: "continue" }] : [];
           step.toolCalls =
             last[2] === "-send"
-              ? [{ toolCallId: `send-${last[1]}`, toolName: "sendMessage", args: { to: "lead", text: `look at ${last[0]}` } }]
+              ? [{ toolCallId: `send-${last[1]}`, toolName: "tell", args: { to: "lead", text: `look at ${last[0]}` } }]
               : [
                   {
                     toolCallId: `file-${key}`,

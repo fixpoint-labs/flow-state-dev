@@ -23,17 +23,14 @@ export type ReceivedMessageValue = {
   inReplyTo?: string;
   /** How many more messages the exchange may send. */
   budget: number;
-  /** The sender asked for a reply. */
-  replyRequested?: true;
-  /** The framework's "no answer": the worker asked gave none. */
-  noAnswer?: true;
 };
 
 /** Who a sent message went to: a worker's id, the session that works a task, or one of the user's conversations. */
 export type SentMessageTarget = string | { task: string } | { session: string };
 
-/** How a waited send stands (`wait: true`): `waiting` until the answer or the deadline, then the call's result; `error` says why a `failed` one got no answer. */
-export type SentMessageWait = { status: "waiting" | "answered" | "running" | "failed"; reply?: string; noAnswer?: true; error?: string; recipient?: "waiting_on_person" };
+// FIX-3299: no tool waits now; kept for FIX-3300's.
+/** How a waited send stands (`./wait-for-reply`): `waiting` until the answer or the deadline, then the call's result; `error` says why a `failed` one got no answer. */
+export type SentMessageWait = { status: "waiting" | "answered" | "running" | "failed"; reply?: string; error?: string; recipient?: "waiting_on_person" };
 
 /** A message this worker sent (`workforce:sent`). One per call: a refused send is a line too, saying why. */
 export type SentMessageValue = {
@@ -43,8 +40,6 @@ export type SentMessageValue = {
   messageId?: string;
   /** The message it answers. */
   inReplyTo?: string;
-  /** It asked for a reply, which comes later as a message. */
-  replyRequested?: true;
   /** It waits for the answer in this turn. The line is written again when it ends, under the same key. */
   wait?: SentMessageWait;
   /** Why nothing was sent: the send's own error. */
@@ -80,7 +75,7 @@ export type TaskResultValue = {
 /**
  * The key a line written in `ctx` carries: the logical id of the tool call
  * that runs it, which ties the line to that call, also from a block the tool
- * runs inside it (`sendMessage` is a sequencer). `undefined` outside
+ * runs inside it (`tell` is a sequencer). `undefined` outside
  * a tool call (a board pass, an entry): the line stands alone.
  */
 export function callLineKey(ctx: unknown): string | undefined {

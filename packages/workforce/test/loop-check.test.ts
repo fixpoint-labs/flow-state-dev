@@ -36,8 +36,6 @@ function checkSays(progress: boolean): MockGeneratorInstance {
 interface RingOptions {
   /** The ring stops passing on after this many messages. */
   stopAt?: number;
-  /** The send at this place waits for its reply (`wait: true`). */
-  waitAt?: number;
   /** A turn whose send was paused tries once more in its next step. */
   retryPaused?: boolean;
 }
@@ -59,7 +57,7 @@ function ringScript(options: RingOptions = {}): MockGeneratorScriptEntry[] {
         // The step after send 7, in the same turn: the scripted model's input doesn't change between steps.
         if (options.retryPaused !== true || retried || !seventhSent) return false;
         retried = true;
-        step.toolCalls = [{ toolCallId: "retry", toolName: "sendMessage", args: { to: "helper-a", text: "Step again <b>after</b> the pause." } }];
+        step.toolCalls = [{ toolCallId: "retry", toolName: "tell", args: { to: "helper-a", text: "Step again <b>after</b> the pause." } }];
         return true;
       },
       then: step
@@ -81,8 +79,8 @@ function ringScript(options: RingOptions = {}): MockGeneratorScriptEntry[] {
         step.toolCalls = [
           {
             toolCallId: `pass-${key}`,
-            toolName: "sendMessage",
-            args: { to: next[me]!, text: `Step ${place}: here is something <b>new</b>.`, ...(place === options.waitAt ? { wait: true } : {}) }
+            toolName: "tell",
+            args: { to: next[me]!, text: `Step ${place}: here is something <b>new</b>.` }
           }
         ];
         return true;
@@ -171,20 +169,6 @@ describe("the loop check", () => {
       await h.settled();
       expect(await loggedMessages(h)).toHaveLength(12);
       expect(await chainRecords(h)).toHaveLength(2);
-    } finally {
-      await h.dispose();
-    }
-  });
-
-  it("checks a waited send before it pays", async () => {
-    const check = checkSays(false);
-    const h = boot(ringScript({ waitAt: 7 }), check, { durable: true });
-    try {
-      const otto = await startRing(h);
-      expect(await loggedMessages(h)).toHaveLength(6);
-      expect(check.calls).toHaveLength(1);
-      const [line] = (await sentLines(h, otto)).filter((value) => value.paused !== undefined);
-      expect(line).toMatchObject({ paused: "no_progress", text: "Step 7: here is something <b>new</b>." });
     } finally {
       await h.dispose();
     }

@@ -25,19 +25,23 @@ export type Item = { type: string; role?: string; requestId?: string; blockName?
 /** The store `teammates start` keeps for the folder `workdir`. */
 export const teammatesStore = (workdir: string) => join(workdir, ".flow-state", "data", "teammates", "teammates.sqlite");
 
+/** The `teammates` command of another built checkout at `root`, for a control that serves it in place of this one's. */
+export const teammatesBinAt = (root: string) => join(root, "packages", "teammates", "bin", "teammates.mjs");
+
 /**
  * Make `workdir` a Teammates folder: a git repository (made empty when there is none), trusted
  * with `teammates init --trust` under `home`. Returns the environment a process serving it runs
  * with: `home` as HOME, and `env` (its `TEAMMATES_*` pin settings, as a launch environment does).
+ * `bin` is the `teammates` command to init with, this checkout's by default.
  */
-export function teammatesFolder(workdir: string, home: string, env: Record<string, string> = {}): Record<string, string> {
+export function teammatesFolder(workdir: string, home: string, env: Record<string, string> = {}, bin = TEAMMATES_BIN): Record<string, string> {
   if (!existsSync(workdir)) {
     mkdirSync(workdir, { recursive: true });
     execFileSync("git", ["init", "-q", workdir]);
   }
   mkdirSync(home, { recursive: true });
   const served = intentFreeEnv(process.env, { GOAL_CONTROL: "", NO_COLOR: "1", ...env, HOME: home });
-  const init = spawnSync(process.execPath, [TEAMMATES_BIN, "init", workdir, "--trust"], { env: served, encoding: "utf8", timeout: 120_000 });
+  const init = spawnSync(process.execPath, [bin, "init", workdir, "--trust"], { env: served, encoding: "utf8", timeout: 120_000 });
   if (init.status !== 0) throw new Error(`setup: teammates init ${workdir} --trust exited ${init.status}: ${`${init.stdout}${init.stderr}`.slice(-1000)}`);
   return served;
 }
@@ -56,13 +60,14 @@ export interface ServedTeammates {
  * opens the folder as Teammates' own does and adds in-process overrides to `teammatesApp`),
  * `fsdev dev` over that config in the folder. Resolves once it answers, or with `exited` once it
  * has exited (a folder it refuses, say). `cwd` is where it runs, the folder by default: `teammates start` names the folder, so it opens it from anywhere; `fsdev dev` opens the folder it runs in.
+ * `bin` is the `teammates` command `teammates start` runs, this checkout's by default.
  */
-export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string; cwd?: string }): Promise<ServedTeammates> {
+export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string; cwd?: string; bin?: string }): Promise<ServedTeammates> {
   const origin = `http://127.0.0.1:${o.port}`;
   await refuseIfAnswering(origin);
   const own = o.pages === undefined && o.config === undefined;
   const [command, args] = own
-    ? [process.execPath, [TEAMMATES_BIN, "start", o.workdir, "--port", String(o.port), "--no-open"]]
+    ? [process.execPath, [o.bin ?? TEAMMATES_BIN, "start", o.workdir, "--port", String(o.port), "--no-open"]]
     : [TSX, [FSDEV, "dev", "--app", o.pages ?? join(TEAMMATES_PACKAGE, "cli", "index.ts"), "--config", o.config ?? join(TEAMMATES_PACKAGE, "fsdev.config.mts"), "--port", String(o.port), "--no-open"]];
   const cwd = o.cwd ?? o.workdir;
   let log = "";

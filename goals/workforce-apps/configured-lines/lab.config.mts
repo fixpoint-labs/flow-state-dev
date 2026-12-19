@@ -45,12 +45,12 @@ const model = scriptedModels(
       if (/You are researcher[,.]/i.test(said)) {
         // A task's brief, from Chief of Staff's filing: done in words, which ends the task.
         if (said.includes(TASK_GOAL)) return { text: "Fixed the typo." };
-        return said.includes('"role":"tool"') ? { text: "Answered." } : { call: { name: "sendMessage", args: { to: CHIEF, text: ANSWER } } };
+        return said.includes('"role":"tool"') ? { text: "Answered." } : { call: { name: "tell", args: { to: CHIEF, text: ANSWER } } };
       }
       // A message landing from researcher: a turn of its own, answered in words.
       if (said.lastIndexOf(ANSWER) > Math.max(...Object.values(ASK).map((a) => said.lastIndexOf(`${a}-`)))) return { text: "Thanks, noted." };
       const { ask, called } = lastAsk(said);
-      if (ask === ASK.message) return !called ? { call: { name: "sendMessage", args: { to: RESEARCHER, text: "When is the launch?" } } } : { text: "Asked researcher." };
+      if (ask === ASK.message) return !called ? { call: { name: "tell", args: { to: RESEARCHER, text: "When is the launch?" } } } : { text: "Asked researcher." };
       if (ask === ASK.file) {
         return !called ? { call: { name: "createTask", args: { assignee: RESEARCHER, title: "Fix the README typo", goal: TASK_GOAL } } } : { text: "Filed it." };
       }

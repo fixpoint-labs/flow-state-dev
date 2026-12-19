@@ -135,7 +135,7 @@ describe("a tool call in a thread or a task's work", () => {
 
   it("never shows a tool's name, a task id or null, for any of the workforce and task tools", () => {
     const tools = [
-      "createTask", "getTask", "updateTask", "listTasks", "holdTaskForUser", "suspendForUser", "sendMessage",
+      "createTask", "getTask", "updateTask", "listTasks", "holdTaskForUser", "suspendForUser", "tell",
       "reportProgress", "consultSessionHistory", "globProjectSource", "readProjectSource", "grepProjectSource",
     ];
     for (const name of tools) {
