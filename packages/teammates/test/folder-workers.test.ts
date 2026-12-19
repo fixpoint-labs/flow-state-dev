@@ -2,7 +2,8 @@
  * The team is the built-in workers plus the user's and the folder's own: a worker in
  * `~/.flow-state/workforce/` or a trusted folder's `.flow-state/workforce/` joins the roster, and
  * one in a folder nobody trusted doesn't. A worker there that claims a built-in's name, or the
- * two privileges the host gives by worker (`delegates`, the reviewers' tool), stops the start,
+ * privileges the host gives by worker (`delegates`, the reviewers' tool, Plugin Manager's mixin or
+ * flow), stops the start,
  * naming its file: otherwise a folder's copy of the lead's `WORKER.md` would inherit its delegation
  * and the reviewers' tool by its file name.
  */
@@ -106,7 +107,7 @@ describe("the built-in team, filled in code", () => {
   it("keeps its team's instructions on its own workers, and gives none to a folder worker on the same team", async () => {
     const s = scratch();
     s.worker(s.folder, "teams/teammates/workers/proofreader");
-    const team = await openBuiltInTeam(fileURLToPath(new URL("../workforce", import.meta.url)), sources(s, true));
+    const team = await openBuiltInTeam(fileURLToPath(new URL("../workforce", import.meta.url)), sources(s, true), { model: "openai/gpt-6-luna" });
     for (const worker of team.roster.workers) expect(worker.teamName, worker.id).toBe("Teammates");
     const roster = await readWorkforceRoster(sources(s, true));
     expect(roster.workers.find((worker) => worker.id === "teammates.proofreader")?.teamName).toBeUndefined();
@@ -134,6 +135,16 @@ describe("what only the built-in team has", () => {
     const refused = open(s, sources(s, true));
     await expect(refused).rejects.toThrow(`${named(s.folder, "folder", auditor)}: declares \`mixins.githubReviewers\``);
     await expect(refused).rejects.toThrow(`${named(s.user, "user", router)}: declares \`delegates\``);
+  });
+
+  // Plugin Manager's tools write code that runs with the operator's rights once applied.
+  it("refuses a worker that picks Plugin Manager's mixin, or runs on its flow", async () => {
+    const s = scratch();
+    const mixin = s.worker(s.folder, "org/workers/tinkerer", "mixins:\n  plugins: [tools]\n");
+    const flow = s.worker(s.user, "org/workers/builder", "flow: plugins\n");
+    const refused = open(s, sources(s, true));
+    await expect(refused).rejects.toThrow(`${named(s.folder, "folder", mixin)}: declares \`mixins.plugins\``);
+    await expect(refused).rejects.toThrow(`${named(s.user, "user", flow)}: runs on \`flow: plugins\``);
   });
 
   it("ignores a claim in a folder nobody trusted, which is never read", async () => {

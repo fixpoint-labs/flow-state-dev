@@ -44,5 +44,6 @@ export const configSchema = z
     pass: trustedOnly(pass).optional().describe("The server's keys every coding run is handed by name, beyond its coding agent's own, such as `LINEAR_API_KEY`."),
     runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
+    pluginManager: z.boolean().optional().describe("Plugin Manager on the team, the teammate that changes Teammates by writing plugins you apply. Default on; a change applies on the next restart."),
   })
   .strict();

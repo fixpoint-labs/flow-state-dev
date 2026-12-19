@@ -17,12 +17,18 @@
  *   a:item-opens   the usage section's item opens its sheet over the conversation
  *   a:item-only    a plugin with only an item in the built-in Team section: the item is drawn there,
  *                  after the team's rows, and opens its sheet
+ *   a:panel-tab    a plugin's panel tab is on the right panel's rail, after Routines
+ *   a:panel-body   clicking it draws its body for the open teammate; another teammate's panel draws it for that one
+ *   a:panel-sheet  the tab's button opens the plugin's sheet
+ *   a:panel-kept   after a reload, the teammate opens on the plugin's tab again
  *   b:withheld     restarted with the built-in Contributors section withheld, it is gone
  *   b:others       ...and the Team section, its rows and the plugin's section draw as before
  *
  * Controls:
  *   GOAL_CONTROL=hand-drawn-built-ins  the page draws the built-in sections by hand beside the slot's
  *                                      fills: must FAIL b:withheld
+ *   GOAL_CONTROL=no-panel-tabs         the panel draws only its built-in tabs, as before the
+ *                                      `panelTabs` slot: must FAIL a:panel-tab
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-section-in-teammates/run.mts
  */
@@ -55,6 +61,15 @@ const CONTROLS: Record<string, Patch[]> = {
       to:
         'const ordered = useMemo(() => inOrder([...([["workers", "Team", 10, WorkersSection], ["contributors", "Contributors", 20, ContributorsSection]] as const).filter(([key]) => !sections.fills.some((f) => f.key === key)).map(([key, title, order, component]) => ({ key, title, fields: { order }, state: "ready" as const, component })), ...sections.fills]), [sections.fills]);',
       why: "the built-in sections are drawn whatever the slot lists, the plugins' fills beside them",
+    },
+  ],
+  // The panel's rail as it was before the `panelTabs` slot: the built-in tabs only.
+  "no-panel-tabs": [
+    {
+      file: "src/components/TeammatePanel.tsx",
+      from: "    ...pluginTabs.map((fill) => fill.key),\n",
+      to: "",
+      why: "the panel lists only its built-in tabs",
     },
   ],
 };
@@ -148,12 +163,62 @@ async function openSheet(page: Page, item: string, sheet: string): Promise<strin
   return text;
 }
 
+/** The open teammate's right panel, and the tabs on its rail by name, in order. */
+const panelRail = (page: Page) => page.getByRole("tablist", { name: "Panel" });
+const railTabs = (page: Page) => panelRail(page).getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label") ?? ""));
+/** The plugin tab's body, as drawn: `undefined` when it isn't. */
+const logBody = (page: Page) => page.getByRole("region", { name: "Log" }).innerText({ timeout: 10_000 }).catch(() => undefined);
+
+/** The panel-log plugin's tab on the right panel: on the rail, drawn for the open teammate, opening its sheet, kept across a reload. */
+async function panelTab(page: Page, failures: string[], notes: string[]): Promise<void> {
+  const rows = page.getByRole("navigation", { name: "Workers" }).locator("[data-worker]");
+  const first = (await rows.nth(0).getAttribute("data-worker")) ?? "";
+  const second = (await rows.nth(1).getAttribute("data-worker")) ?? "";
+  await rows.nth(0).click();
+  await panelRail(page).waitFor({ timeout: 15_000 }).catch(() => undefined);
+  await page.waitForTimeout(1_000);
+  const tabs = await railTabs(page).catch(() => [] as string[]);
+  const routines = tabs.findIndex((name) => name.startsWith("Routines"));
+  if (!tabs.includes("Log") || routines === -1 || tabs.indexOf("Log") < routines) {
+    failures.push(`a:panel-tab: the plugin's tab isn't on the panel's rail after Routines; ${first}'s rail reads ${JSON.stringify(tabs)}`);
+    return;
+  }
+  notes.push(`a:panel-tab: rail ${tabs.join(", ")}`);
+
+  await panelRail(page).getByRole("tab", { name: "Log" }).click();
+  const one = await logBody(page);
+  await rows.nth(1).click();
+  await page.waitForTimeout(500);
+  await panelRail(page).getByRole("tab", { name: "Log" }).click();
+  const two = await logBody(page);
+  // The fill gets each teammate's id; the rows show names, so the two bodies must differ and each name a teammate.
+  if (one === undefined || two === undefined || !one.startsWith("Log for ") || !two.startsWith("Log for ") || one.split("\n")[0] === two.split("\n")[0]) {
+    failures.push(`a:panel-body: the tab's body isn't drawn for each open teammate: ${first} read ${JSON.stringify(one)}, ${second} read ${JSON.stringify(two)}`);
+  } else notes.push(`a:panel-body: ${first} → ${JSON.stringify(one.split("\n")[0])}, ${second} → ${JSON.stringify(two.split("\n")[0])}`);
+
+  await page.getByRole("region", { name: "Log" }).getByRole("button", { name: "Open the log" }).click({ timeout: 10_000 });
+  const dialog = page.getByRole("dialog", { name: "Panel log" });
+  const sheet = await dialog.innerText({ timeout: 10_000 }).catch(() => undefined);
+  if (sheet === undefined || !sheet.includes("Shipped the onboarding fix")) failures.push(`a:panel-sheet: the tab's button didn't open its sheet; read ${JSON.stringify(sheet)}`);
+  else notes.push("a:panel-sheet: the tab's button opens \"Panel log\"");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => undefined);
+
+  await page.reload();
+  await rows.nth(1).click({ timeout: 30_000 });
+  await panelRail(page).waitFor({ timeout: 15_000 }).catch(() => undefined);
+  const kept = await panelRail(page).getByRole("tab", { name: "Log" }).getAttribute("aria-selected", { timeout: 10_000 }).catch(() => null);
+  const body = await logBody(page);
+  if (kept !== "true" || body === undefined || body.split("\n")[0] !== two?.split("\n")[0]) failures.push(`a:panel-kept: after a reload ${second} doesn't open on the plugin's tab (selected ${kept}, body ${JSON.stringify(body)})`);
+  else notes.push(`a:panel-kept: ${second} opens on Log after a reload`);
+}
+
 await runGoal(async (failures, tell) => {
   const scratch = goalTmpDir("a-plugin-section-in-teammates");
   const pages = buildPages(scratch, CONTROLS[CONTROL]!);
   const browser = await launchChromium();
   const port = await freePort();
-  let host = await startTeammates(scratch, pages, port, "usage,team-notes", "");
+  let host = await startTeammates(scratch, pages, port, "usage,team-notes,panel-log", "");
   const notes: string[] = [];
   try {
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -195,6 +260,8 @@ await runGoal(async (failures, tell) => {
       if (sheet === undefined || !sheet.includes("Standup moves to Thursday")) failures.push(`a:item-only: the team-notes item didn't open its sheet; read ${JSON.stringify(sheet)}`);
       else notes.push("a:item-only: Team section item opens its sheet");
     }
+    await panelTab(page, failures, notes);
+
     const contributors = first.find((section) => section.key === "contributors");
     if (contributors === undefined) failures.push(`setup: the Contributors section isn't drawn before it is withheld, so withholding it proves nothing; sections: ${JSON.stringify(first.map((section) => section.key))}`);
 

@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
-import { addPlugin, checkPlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
+import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
 import { clone } from "../src/host/plugins/add";
 import { useSandbox } from "./helpers";
@@ -433,6 +433,36 @@ describe("pluginKits", () => {
     expect(kits.map((kit) => [kit.name, kit.kit.kitName])).toEqual([["release-notes", "release-notes"]]);
     box.plant(join(folder, "plugins/release-notes"), { "kit/bundle.mjs": "throw new Error('tampered code ran');" });
     expect(await pluginKits(sources)).toEqual([]);
+  });
+});
+
+// FIX-3161: plugin.json's config is what a settings page draws without loading the plugin's code; a
+// hand-written one that disagrees with the kit would label fields the kit doesn't take, so the start refuses it.
+describe("pluginKits, checking plugin.json's config against the kit", () => {
+  const folder = () => join(box.root, ".flow-state");
+  const sources = () => ({ scopes: [{ path: folder(), scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin });
+
+  it("starts a packed plugin, and fails the start once its config is edited by hand, naming the plugin", async () => {
+    hostLibraries();
+    await grantTrust(box.root, []);
+    const { file } = await packPlugin(plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "x";` }), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
+    expect((await pluginKits(sources())).map((kit) => kit.name)).toEqual(["release-notes"]);
+    // Edited by hand and enabled again at its new hash, as a builder's draft could be: the gate passes it, the config check doesn't.
+    const installed = join(folder(), "plugins/release-notes");
+    const manifest = JSON.parse(readFileSync(join(installed, "plugin.json"), "utf8")) as Record<string, unknown>;
+    manifest.config = { type: "object", properties: { model: { type: "string" }, region: { type: "string" } } };
+    writeFileSync(join(installed, "plugin.json"), JSON.stringify(manifest));
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "release-notes", await treeHash(installed));
+    await expect(pluginKits(sources())).rejects.toThrow(`plugin "release-notes": its plugin.json "config" is not its kit's configSchema`);
+  });
+
+  it("packs a kit that takes no config without one, dropping a config written by hand", async () => {
+    const kit = `import { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", install: () => ({ flows: [] }) });\n`;
+    hostLibraries();
+    const dir = plugin({ "kit/index.ts": kit }, { config: { type: "object", properties: { stale: { type: "string" } } } });
+    await packPlugin(dir, join(box.root, "out"));
+    expect(JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"))).not.toHaveProperty("config");
   });
 });
 

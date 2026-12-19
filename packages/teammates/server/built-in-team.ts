@@ -1,40 +1,79 @@
 /**
  * Teammates' built-in team, filled into Workforce's slots in code (not a scope: two folder scopes
  * would share a root key), and the claims a user or folder scope may not make on it: a built-in
- * worker or team key, `delegates`, or the reviewers' tool. Node-only.
+ * worker or team key, `delegates`, the reviewers' tool, or the `plugins` mixin or flow. Plugin
+ * Manager and Plugin Builder are left off the team when the `pluginManager` setting is off. Node-only.
  */
 import { join } from "node:path";
 import { fileLabel, type FolderSources } from "@flow-state-dev/engine/folder";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { assembleRoster, readWorkforceFills, teamKey, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
+import { PLUGINS_FLOW, PLUGINS_MIXIN, PLUGIN_BUILDER_WORKER, pluginsFlow, pluginsMixin, type PluginsFolder } from "./plugin-manager.ts";
+import { PLUGIN_MANAGER_WORKER } from "../src/lib/plugin-draft.ts";
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
 const BUILT_IN_ROOT = "teammates:built-in";
 
-/** The built-in team: its roster, and its fills for `createFlowState`'s `fill`, keyed by the workforce kit's slots. */
+/**
+ * The built-in team: its roster; its fills for `createFlowState`'s `fill`, keyed by the workforce
+ * kit's slots, Plugin Manager's worker flow among them when it is on; who each worker hands work
+ * to; and who picks a privileged mixin. Only the built-in team may declare `delegates` or such a
+ * mixin, so both are read off it alone.
+ */
 export interface BuiltInTeam {
   readonly roster: WorkforceRoster;
   readonly fill: Readonly<Record<string, unknown>>;
+  readonly delegates: Readonly<Record<string, "all" | string[]>>;
+  /** The built-in workers whose own file picks `mixin`. */
+  holders(mixin: string): string[];
 }
 
+/** Plugin Manager, as the host opens the built-in team with it. */
+export interface PluginManagerHost {
+  /** On the team: the `pluginManager` setting. Default on. */
+  readonly on?: boolean;
+  /** The folder it writes its drafts in, and whether it is trusted. Unset: its tools refuse, naming why. */
+  readonly folder?: PluginsFolder;
+}
+
+/** What the built-in team is opened with: the team's model and Plugin Manager. */
+interface BuiltInTeamOptions extends PluginManagerHost {
+  readonly model: string;
+}
+
+/** Plugin Manager and Plugin Builder: left off the team together when the setting is off. */
+const PLUGIN_WORKERS = [PLUGIN_MANAGER_WORKER, PLUGIN_BUILDER_WORKER];
+/** Their own folders on the built-in team, where their files and skills sit. */
+const PLUGIN_WORKER_LEVELS = PLUGIN_WORKERS.map((id) => `teams/${id.replace(".", "/workers/")}`);
+
 /** Read the built-in team from the folder `tree` sits in (`<folder>/workforce/`), trusted in this code. */
-async function readBuiltInTeam(tree: string): Promise<BuiltInTeam> {
+async function readBuiltInTeam(tree: string, options: BuiltInTeamOptions): Promise<BuiltInTeam> {
   const folder = join(tree, "..");
   const { fills: read } = await readWorkforceFills({ scopes: [{ path: folder, scope: "folder" }], trusted: (root) => root === folder });
   const rooted = <T extends { readonly root: string }>(entry: T): T => ({ ...entry, root: BUILT_IN_ROOT });
   const each = <T extends { readonly root: string }>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, rooted(entry)]));
+  // The setting off: no Plugin Manager or Plugin Builder on the roster, nor their skills, nor their flow.
+  const off = options.on === false;
   const fills: WorkforceFills = {
-    workers: each(read.workers),
+    workers: each(off ? Object.fromEntries(Object.entries(read.workers).filter(([id]) => !PLUGIN_WORKERS.includes(id))) : read.workers),
     // A team's instructions reach only workers of its own root, so its key moves with them.
     teams: Object.fromEntries(Object.values(read.teams).map((team) => [teamKey(BUILT_IN_ROOT, team.id), rooted(team)])),
-    skills: read.skills.map(rooted),
+    skills: (off ? read.skills.filter((skill) => !PLUGIN_WORKER_LEVELS.includes(skill.level)) : read.skills).map(rooted),
     packages: read.packages.map(rooted),
     resources: each(read.resources),
     references: each(read.references),
   };
+  const roster = assembleRoster(fills);
+  const holders = (mixin: string) => roster.workers.filter((worker) => Object.hasOwn(worker.declared.mixins ?? {}, mixin)).map((worker) => worker.id);
+  const delegates = Object.fromEntries(roster.workers.flatMap((worker) => (worker.declared.delegates === "all" || Array.isArray(worker.declared.delegates) ? [[worker.id, worker.declared.delegates]] : []))) as Record<string, "all" | string[]>;
+  // Its tools, held only by the built-in workers whose file picks them; on their own flow, with no memory.
+  const builder = pluginsMixin({ folder: options.folder, holders: holders(PLUGINS_MIXIN) });
   return {
-    roster: assembleRoster(fills),
+    roster,
+    delegates,
+    holders,
     fill: {
+      [workforce.slots.workerFlows]: off ? {} : { [PLUGINS_FLOW]: pluginsFlow({ model: options.model, mixin: builder }) },
       [workforce.slots.workers]: fills.workers,
       [workforce.slots.teams]: fills.teams,
       [workforce.slots.skills]: fills.skills,
@@ -50,14 +89,14 @@ async function readBuiltInTeam(tree: string): Promise<BuiltInTeam> {
  *
  * @throws Naming every claim's file and what it claims.
  */
-export async function openBuiltInTeam(tree: string, folders: FolderSources): Promise<BuiltInTeam> {
-  const team = await readBuiltInTeam(tree);
+export async function openBuiltInTeam(tree: string, folders: FolderSources, options: BuiltInTeamOptions): Promise<BuiltInTeam> {
+  const team = await readBuiltInTeam(tree, options);
   const claims = await reservedClaims(team.roster, folders);
   if (claims.length > 0) throw new Error(`teammates: a worker claims what only the built-in team has:\n${claims.map((line) => `  - ${line}`).join("\n")}`);
   return team;
 }
 
-/** Each claim in `sources` (no built-in entry, so every key is a claimant's) on `builtIn`'s keys or the two privileges, naming its file. */
+/** Each claim in `sources` (no built-in entry, so every key is a claimant's) on `builtIn`'s keys or the privileges, naming its file. */
 async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources): Promise<string[]> {
   if (sources.scopes.length === 0) return [];
   // This read installs only Workforce's slots, so a plugin's required files are checked by the app's own install, not here.
@@ -71,6 +110,9 @@ async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources):
     if (workers.has(worker.id)) problems.push(`${at}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
     if (worker.declared.delegates !== undefined) problems.push(`${at}: declares \`delegates\`, which only the built-in team may hold. Remove it.`);
     if (Object.hasOwn(worker.declared.mixins ?? {}, "githubReviewers")) problems.push(`${at}: declares \`mixins.githubReviewers\`, which only the built-in team may hold. Remove it.`);
+    // Plugin Manager's tools write code that runs with the operator's rights once applied: the built-in team's alone, by its mixin or its flow.
+    if (Object.hasOwn(worker.declared.mixins ?? {}, PLUGINS_MIXIN)) problems.push(`${at}: declares \`mixins.${PLUGINS_MIXIN}\`, which only the built-in team may hold. Remove it.`);
+    if (worker.declared.flow === PLUGINS_FLOW) problems.push(`${at}: runs on \`flow: ${PLUGINS_FLOW}\`, which only the built-in team may. Remove it.`);
   }
   for (const { id: key } of Object.values(read.teams)) {
     if (teams.has(key)) problems.push(`workforce/teams/${key}/TEAM.md in ${sources.scopes.map((scope) => scope.path).join(" or ")}: "${key}" is the built-in team, and built-in names are reserved. Add workers under teams/${key}/workers/ without a TEAM.md.`);

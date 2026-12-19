@@ -46,7 +46,7 @@ const SETTING_VARIABLES = {
   pass: "TEAMMATES_PASS",
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
-} as const satisfies Record<keyof TeammatesConfig, string>;
+} as const satisfies Partial<Record<keyof TeammatesConfig, string>>;
 
 /** A setting a variable pins: the Settings screen shows it and doesn't offer to change it. */
 export interface PinnedSetting {
@@ -66,6 +66,8 @@ export interface ResolvedSettings {
   readonly pass: readonly string[];
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
+  /** Plugin Manager on the team. */
+  readonly pluginManager: boolean;
   readonly pinned: readonly PinnedSetting[];
 }
 
@@ -95,7 +97,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
   // The variables are checked on their own first, so a problem is put to the variable, never the folder's file.
   const pins = teammates.configSchema.partial().safeParse(overrides);
   if (!pins.success) {
-    throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof TeammatesConfig] ?? issue.path.join(".")}: ${issue.message}`));
+    throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof typeof SETTING_VARIABLES] ?? issue.path.join(".")}: ${issue.message}`));
   }
   const s: TeammatesConfig = { ...settings, ...pins.data };
   const model = s.model ?? DEFAULT_MODEL;
@@ -109,6 +111,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     pass: s.pass ?? [],
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
+    pluginManager: s.pluginManager ?? true,
     pinned,
   };
 }

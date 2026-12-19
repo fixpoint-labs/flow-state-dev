@@ -11,7 +11,7 @@
  *   `brief` context preset, tag normalization/caps, superseding links, and missing-ID handling
  * - Least-privilege fencing (built-in workers do not receive plugin tools or brief context)
  * - Multi-user tenant isolation (`scope: "user"` keeps Alice's and Bob's ledgers strictly separate)
- * - All five custom UI fills built by `buildUiFills` and served over HTTP with valid JS + CSS
+ * - All three custom UI fills built by `buildUiFills` and served over HTTP with valid JS + CSS
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -134,12 +134,11 @@ describe("examples/plugins/decision-log: pack freshness & config schema", () => 
       "kit/store.ts",
       "plugin.json",
       "ui/api.ts",
+      "ui/decision-card.tsx",
       "ui/decision-log.css",
-      "ui/decisions-section.tsx",
-      "ui/ledger-item.tsx",
+      "ui/decision-sheet.tsx",
+      "ui/decisions-tab.tsx",
       "ui/ledger-sheet.tsx",
-      "ui/proposed-item.tsx",
-      "ui/proposed-sheet.tsx",
       "workforce/org/workers/archivist/WORKER.md",
     ]);
   });
@@ -187,7 +186,7 @@ describe("examples/plugins/decision-log: pack freshness & config schema", () => 
 });
 
 describe("examples/plugins/decision-log: end-to-end inside Teammates host", () => {
-  it("runs Archivist tools, brief context, superseding, fencing, and all five custom UI fills", async () => {
+  it("runs Archivist tools, brief context, superseding, fencing, and all three custom UI fills", async () => {
     const box = makeSandbox();
     await grantTrust(box.repo, []);
 
@@ -297,26 +296,23 @@ describe("examples/plugins/decision-log: end-to-end inside Teammates host", () =
       settings: { icon: "tally", color: "iris" },
     });
 
-    // 2. All five custom UI slots built cleanly and serve valid JS + CSS without forbidden host imports.
+    // 2. All three custom UI fills built cleanly and serve valid JS + CSS without forbidden host imports.
+    //    The log is a tab of the right panel now, and no longer a section of the left sidebar.
     const fillsView = viewRef("app-ui", "fills");
+    const panelTabs = (await client.view(fillsView, { slot: "teammates.panelTabs" } as never)).value as ListedFill[];
     const sections = (await client.view(fillsView, { slot: "teammates.sections" } as never)).value as ListedFill[];
     const sectionItems = (await client.view(fillsView, { slot: "teammates.sectionItems" } as never)).value as ListedFill[];
     const sheets = (await client.view(fillsView, { slot: "teammates.sheets" } as never)).value as ListedFill[];
 
-    const decisionsSection = sections.find((f) => f.key === "decisions");
-    expect(decisionsSection).toMatchObject({ key: "decisions", title: "Decisions", fields: { order: 15 } });
-    expect(decisionsSection?.error).toBeUndefined();
-
-    expect(sectionItems.map((f) => ({ key: f.key, opens: f.fields?.opens, err: f.error }))).toEqual([
-      { key: "decisions/ledger", opens: "decision-log/ledger", err: undefined },
-      { key: "decisions/proposed", opens: "decision-log/proposed", err: undefined },
-    ]);
+    expect(panelTabs.map((f) => ({ key: f.key, title: f.title, err: f.error }))).toEqual([{ key: "decisions", title: "Decisions", err: undefined }]);
+    expect(sections.map((f) => f.key)).not.toContain("decisions");
+    expect(sectionItems).toEqual([]);
     expect(sheets.map((f) => ({ key: f.key, title: f.title, err: f.error }))).toEqual([
       { key: "decision-log/ledger", title: "Decision Log", err: undefined },
-      { key: "decision-log/proposed", title: "Proposed Decisions", err: undefined },
+      { key: "decision-log/decision", title: "Decision", err: undefined },
     ]);
 
-    for (const fill of [decisionsSection!, ...sectionItems, ...sheets]) {
+    for (const fill of [...panelTabs, ...sheets]) {
       const jsRes = await loopback(`${fill.url!}&userId=alice`);
       expect(jsRes.status).toBe(200);
       const jsText = await jsRes.text();

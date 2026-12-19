@@ -8,7 +8,7 @@ import { useCallback, type ReactNode, type Ref } from "react";
 import { useAction } from "@flow-state-dev/react";
 import { APP_ADMIN_FLOW, APP_ADMIN_GUARDED_FLOW, APP_ADMIN_RESTART } from "@flow-state-dev/app/react";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
-import { useAppClient } from "../app";
+import { useAppClient } from "../app/provider";
 import { adminSettingsView } from "../../server/admin-ref.ts";
 import { cn } from "../lib/utils";
 
