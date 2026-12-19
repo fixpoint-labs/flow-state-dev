@@ -65,13 +65,12 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       const ctx = rawCtx as unknown as BlockContext;
       const worker = (await installation.resolveWorker(rawCtx, "taker")).id;
       const held = (await claimedTask(ctx))?.row;
-      // The answer turn after a step runs holding the same task: record only the first.
-      if (input.message.startsWith("The steps you filed for yourself have ended")) return "answered";
+      // The turn its steps' ending wakes runs holding the same task: record only the first.
+      if (held !== undefined && runs.some((run) => run.goal === held.goal)) return "answered";
       runs.push({
         worker,
         sessionId: ctx.session.identity.id,
         state: { ...(ctx.session.state as object) },
-        // A step in a session of its own arrives as its goal, holding no conversation task.
         goal: held?.goal ?? input.message.trim(),
         answer: view(await runProjectOf(ctx as never))
       });
@@ -94,19 +93,18 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       return "asked";
     }
   });
-  const planned = board.planned(turn);
   return defineFlow({
     kind: "taker",
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
     actions: {
-      respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message },
+      respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message },
       ...board.actions,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction
     },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } }
+    internal: { actions: board.entries(turn) },
+    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn }) } }
   } as never);
 }
 
@@ -142,7 +140,6 @@ async function boot() {
       [AGENT_FLOW]: defineAgentWorkerFlow({ installation })
     }),
     models: { generators: { "coordinator-judgment": judgment } },
-    // A step in a session of its own parks its request until the step ends.
     durable: true
   });
   const settled = async () => {

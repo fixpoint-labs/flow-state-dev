@@ -241,7 +241,7 @@ await runGoal(async (failures) => {
         await quiet(host);
         const rows = await store.rows();
         const top = rows.find((r) => r.id === out.taskId);
-        const piece = rows.find((r) => r.assignee === TRIAGER && (r.metadata as Record<string, unknown> | undefined)?.pieceOf === out.taskId);
+        const piece = rows.find((r) => r.assignee === TRIAGER && r.parent === out.taskId);
         const got = piece === undefined ? undefined : handed.find((h) => h.taskId === piece.id);
         // The lead's createTask calls for the triager, in order, as its task session stored them.
         const own = (top as { run?: { sessionId?: string } } | undefined)?.run?.sessionId;

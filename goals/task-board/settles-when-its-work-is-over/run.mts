@@ -480,7 +480,7 @@ async function legA(run: Run): Promise<void> {
 /** Whether a task is running, waiting on pieces with no lease, while one of them is open. */
 async function waitsOnOpenPieces(run: Run, taskId: string): Promise<boolean> {
   const row = await run.h.byId(taskId);
-  const open = (await run.h.rows()).filter((r) => r.filedByTask === taskId && r.status !== "done");
+  const open = (await run.h.rows()).filter((r) => r.parent === taskId && r.status !== "done");
   return row !== undefined && parkedOn(row) === "children" && row.leaseUntil === undefined && open.length > 0;
 }
 
@@ -492,7 +492,7 @@ async function legBAfter(run: Run): Promise<number> {
   }
   await run.h.idle();
   const row = await run.h.byId(taskId);
-  const pieces = (await run.h.rows()).filter((r) => r.filedByTask === taskId);
+  const pieces = (await run.h.rows()).filter((r) => r.parent === taskId);
   const woken = run.tell.over("b · the turns the pieces' endings woke", proofsOf(taskId, "woken"));
   const lastWoken = woken.at(-1);
   const piecesDone = pieces.length === 2 && pieces.every((p) => p.status === "done");
@@ -513,7 +513,7 @@ async function legBDuring(run: Run): Promise<unknown> {
   await run.h.idle();
   const own = proofsOf(taskId, "turn")[0];
   const row = await run.h.byId(taskId);
-  const piece = (await run.h.rows()).find((r) => r.filedByTask === taskId);
+  const piece = (await run.h.rows()).find((r) => r.parent === taskId);
   const woken = proofsOf(taskId, "woken").at(-1);
   const work = await requestIn(run, taskId, own?.requestId);
   if (piece?.completedAt === undefined || own === undefined || piece.completedAt > own.at) {

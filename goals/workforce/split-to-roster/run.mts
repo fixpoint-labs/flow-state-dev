@@ -295,10 +295,7 @@ async function quiet(host: Host, budgetMs = QUIET_BUDGET_MS): Promise<boolean> {
   return false;
 }
 
-const pieceOf = (row: Row): string | undefined => {
-  const value = (row.metadata as Record<string, unknown> | undefined)?.pieceOf;
-  return typeof value === "string" ? value : undefined;
-};
+const pieceOf = (row: Row): string | undefined => (row as { parent?: string }).parent;
 /** A task's output as text: its worker's answer (FIX-2077 D3). */
 const answerText = (output: unknown): string | undefined => {
   if (output === undefined) return undefined;

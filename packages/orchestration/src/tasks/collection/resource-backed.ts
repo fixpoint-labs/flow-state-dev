@@ -86,6 +86,8 @@ export interface ResourceBackedOptions {
   immutableAssignee?: boolean;
   /** The session whose board `collection` is, reported as the ref's `session`. */
   session?: string;
+  /** A task's tree across the boards its sessions filed on, for a board kept per session. */
+  readTree?: (id: string) => Promise<Task[] | undefined>;
   /** The ledger's ending recorder, run inside every write that records an ending (`./ending`). */
   recordEnding?: TaskEndingRecorder;
   /**
@@ -349,6 +351,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
 
   const storage: TaskStorage = {
     board,
+    ...(options.readTree !== undefined ? { readTree: options.readTree } : {}),
 
     async readCommitted(id) {
       const taskRef = mirror.get(id);

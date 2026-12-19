@@ -31,7 +31,7 @@ export const listedTaskSchema = z.object({
   /** Its worker's last one-line progress note, when it reported one. */
   statusNote: z.string().optional(),
   /** The task whose request filed it, when a task did. */
-  filedByTask: z.string().optional(),
+  parent: z.string().optional(),
   // The run working the task, or the one that last worked it: a
   // reader opens it from here. Absent until a run starts.
   run: taskSchema.shape.run,

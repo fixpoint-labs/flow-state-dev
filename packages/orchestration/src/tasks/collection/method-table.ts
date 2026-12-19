@@ -21,6 +21,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
 import type { TaskFilter, TaskInit } from "../schema/task-init";
 import { assertTransitionAllowed, isTerminalStatus } from "../schema/task-status";
+import { tasksUnderOnBoard } from "../helpers/task-tree";
 import type { TaskCollectionRef, TaskTransitionOptions, TaskWriteDeclineReason, TaskWriteOutcome } from "./types";
 import {
   applyAbandonmentSettlement,
@@ -140,6 +141,11 @@ export interface TaskStorage {
   /** The board as this process reads it now. */
   readonly board: TaskBoardView;
   /**
+   * The tasks under a task, at every level, on every board its sessions filed on; `undefined`
+   * where the backing reads no other board. Absent: a tree is read on this board.
+   */
+  readTree?(id: string): Promise<Task[] | undefined>;
+  /**
    * Bring one row up to its committed state; a no-op for a row the board
    * doesn't hold. Absent where every read is already the committed one (the
    * state slot): then a decline is never re-read, and the ref has no `refresh`.
@@ -223,6 +229,8 @@ interface DerivedTransition {
   /** `null` writes without publishing a `task-change` item (a lease renewal is no lifecycle change). */
   readonly kind: TaskChangeKind | null;
   readonly patch: (task: Task) => Partial<Task>;
+  /** Refuse the move, on the committed row and board this write read. */
+  readonly decline?: TaskWriteDeclineReason;
 }
 
 /** A field write's decision: refuse it, write `patch`, or (`undefined`) change nothing. */
@@ -284,8 +292,8 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   ): Promise<TaskWriteOutcome> {
     const around = delivery === undefined ? undefined : await delivery.beforeTransition(requireRow(id), targets, guards);
     const written = await storage.write<{ kind: TaskChangeKind | null; task: Task; prevStatus: TaskStatus }>(id, (task, view) => {
-      const { targetStatus, kind, patch } = derive(task, view);
-      const reason = transitionDeclineReason(task, targetStatus, guards, collectionId, now(), kind ?? undefined);
+      const { targetStatus, kind, patch, decline } = derive(task, view);
+      const reason = transitionDeclineReason(task, targetStatus, guards, collectionId, now(), kind ?? undefined) ?? decline;
       if (reason !== undefined) return { decline: reason };
       assertTransitionAllowed(task.status, targetStatus, id);
       // Stamped inside the write, off the row this invocation read, so a
@@ -364,10 +372,10 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   }
 
   /** Bring each outside row a batch depends on, and the task filing it, up to its committed state. */
-  async function refreshDeps(batch: readonly Pick<Task, "id" | "deps" | "filedByTask">[]): Promise<void> {
+  async function refreshDeps(batch: readonly Pick<Task, "id" | "deps" | "parent">[]): Promise<void> {
     if (storage.readCommitted === undefined) return;
     const filed = new Set(batch.map((row) => row.id));
-    const read = batch.flatMap((row) => [...(row.deps ?? []), ...(row.filedByTask !== undefined ? [row.filedByTask] : [])]);
+    const read = batch.flatMap((row) => [...(row.deps ?? []), ...(row.parent !== undefined ? [row.parent] : [])]);
     for (const id of new Set(read)) {
       if (!filed.has(id)) await storage.readCommitted(id);
     }
@@ -641,8 +649,19 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     async complete(id, output, completeOptions) {
-      // A checkpoint the worker reported stays the output.
-      return transitionTo(id, "done", "completed", (task) => completionPatch(task, output, now()), completeOptions);
+      // A checkpoint the worker reported stays the output. A parent ends after its children: one
+      // still open under it on this board refuses the completion, read inside the write.
+      return transition(
+        id,
+        ["done"],
+        (_task, view) => ({
+          targetStatus: "done",
+          kind: "completed",
+          patch: (task) => completionPatch(task, output, now()),
+          ...(view.rows().some((child) => child.parent === id && !isTerminalStatus(child.status)) ? { decline: "children-open" as const } : {}),
+        }),
+        completeOptions
+      );
     },
 
     async reportProgress(id, progress, progressOptions) {
@@ -912,6 +931,10 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     list(filter?: TaskFilter) {
       return listTasks(board.rows() as Task<TInput, TOutput>[], filter).map(wrap);
+    },
+
+    async listUnder(id: string) {
+      return (await storage.readTree?.(id)) ?? tasksUnderOnBoard(board.rows(), id);
     },
 
     // Counts without the per-task wrap: `shouldExit` predicates call `count()` every drain tick.

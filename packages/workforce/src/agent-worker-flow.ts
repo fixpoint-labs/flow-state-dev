@@ -450,16 +450,14 @@ export interface AgentWorkerFlowOptions {
    *   `finishedTasksAnswerAgain({ message })`, or a sequencer of your own
    *   around `takeFinishedTasks`.
    *
-   * It feeds the one answer-again step the worker's plan already runs, so the
-   * answer after the plan and these count toward one cap,
+   * It is the source of the turn's answer-again step, under one cap,
    * {@link MAX_ANSWERS_AGAIN} answers again per request. The take hands
    * over nothing outside a turn a user's own message started, so in a
    * task's turn, or a turn a notice or another worker's message started,
    * results arrive after the turn as before. Only on an installation, where
    * the worker files tasks.
    *
-   * Omitted, a turn answers once (and again after its plan), and every
-   * result is heard after the turn.
+   * Omitted, a turn answers once, and every result is heard after the turn.
    */
   answerAgain?: true | BlockDefinition<any, any>;
   /**
@@ -1439,12 +1437,11 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // call that times out, say) is not a conversation failure. In a task it
   // fails the attempt unless the task's result goes to the conversation.
   const answeredRun = answered.sideChain(answerCompletedKeepingTheAnswer);
-  // On an installation, every turn runs with its plan (FIX-2076 D1, D2): a
-  // step the worker files for itself is worked after the turn, in the same
-  // request, one turn of `answeredRun` each, and the worker answers once more.
-  // The app's `answerAgain` is the step's second source (FIX-2159).
+  // On an installation, a turn answers again while the app's `answerAgain`
+  // asks (FIX-2159). A step the worker files for itself is a task on its
+  // board, and its ending wakes the turn that answers with it (FIX-3302 D2).
   const answerAgain = options.answerAgain === true ? finishedTasksAnswerAgain() : options.answerAgain;
-  const run = board !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
+  const run = board !== undefined && answerAgain !== undefined ? board.planned(answeredRun, answerAgain) : answeredRun;
 
   // FIX-2174 D3.
   /**

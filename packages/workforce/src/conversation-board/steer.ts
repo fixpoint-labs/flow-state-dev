@@ -221,12 +221,7 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
   return markEntryPiece({
     inputSchema: z.object({}).passthrough(),
     block: sequencer({ name, inputSchema: z.unknown() })
-      // One turn of a task at a time in its session (FIX-2113): while another
-      // request here waits on a step of its own plan, the admission admits
-      // nothing, so the take finds no task and this runs nothing, leaving the
-      // wake. That request's end checks the task, and owes this turn again for
-      // a steer it didn't take.
-      .tap(admitOwnTask(`${name}-admission`, true, { unlessAnotherTurnWaits: true }))
+      .tap(admitOwnTask(`${name}-admission`, true))
       // The steer lines and the reply are the admitted task's: a board steer never passes the door's stamp.
       .tap(markAdmittedTask(`${name}-mark-task`))
       .step(take as BlockDefinition<any, any>)

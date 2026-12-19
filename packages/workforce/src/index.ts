@@ -106,7 +106,7 @@ export {
   delegateAnswerOf,
   type DelegateAnswer
 } from "./conversation-board/delegate-answer";
-export { MAX_ANSWERS_AGAIN } from "./conversation-board/plan";
+export { MAX_ANSWERS_AGAIN } from "./conversation-board/answer-again";
 export {
   createWorkerLookup,
   type WorkerLookup,

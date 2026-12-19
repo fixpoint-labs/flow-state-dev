@@ -42,11 +42,12 @@ import {
 import {
   hasFrozenLedgerAssignee,
   midwayQuestionAskedHook,
+  TASK_PARENT_INDEX,
   taskLedgerResources,
   taskUndeliverableHook,
   withoutNoticeMarkers,
 } from "@flow-state-dev/orchestration/internal";
-import { FILED_HOP, FILED_MARKER, FILED_PROJECT, FILED_SERVER_FIELDS, OPERATOR_LINKS, PIECE_OF, SPLIT_MARKER } from "./board-entries";
+import { FILED_HOP, FILED_PROJECT, FILED_SERVER_FIELDS, OPERATOR_LINKS, SPLIT_MARKER } from "./board-entries";
 import { filedCascadeOver } from "./cascade";
 import { boardSessionFromBirthState } from "./birth-state-board";
 import { conversationDelivery } from "./delivery";
@@ -68,7 +69,7 @@ export const CONVERSATION_LEDGER_ID = "tasks";
  * thing that says what waits on the user. `spend` is what its runs spent, so
  * a task's tokens and cost read from the row.
  */
-export const CONVERSATION_BOARD_CLIENT_FIELDS = [
+const CONVERSATION_BOARD_CLIENT_FIELDS = [
   "id",
   "title",
   "goal",
@@ -131,7 +132,7 @@ export const conversationLedger = Object.assign(
     settings: CONVERSATION_BOARD_SETTINGS,
     // The tasks a task's session filed are cancelled with its failure, retry
     // or cancel (FIX-2080 D2).
-    cascadeFiled: filedCascadeOver(conversationLedgerAt)
+    cascadeFiled: filedCascadeOver(conversationLedgerAt, sessionsHoldingChildren)
   }),
   { client: { state: { read: true }, expose: CONVERSATION_BOARD_CLIENT_FIELDS } }
 );
@@ -140,32 +141,24 @@ export const conversationLedger = Object.assign(
 export const conversationLedgerResources = taskLedgerResources(conversationLedger);
 
 /**
- * Ledger `ledgerId`'s board in session `session`, the running session's own
- * when omitted, or `undefined` when the running flow doesn't declare it.
+ * Session `session`'s conversation board, the running session's own when
+ * omitted, or `undefined` when the running flow doesn't declare the ledger.
  * Another session's board is reached through `ctx.resources.at`, which admits
  * only the running owner's sessions.
  */
-export async function ledgerIn(ctx: BlockContext, ledgerId: string, session?: string): Promise<TaskCollectionRef | undefined> {
+export async function conversationLedgerAt(ctx: BlockContext, session?: string): Promise<TaskCollectionRef | undefined> {
   const named = session !== undefined && session !== runningSessionOf(ctx)?.id ? session : undefined;
   const resources = named === undefined ? ctx.resources : (ctx.resources.at({ session: named }) as BlockContext["resources"]);
-  const collection = resolveResourceCollection({ resources }, ledgerId);
+  const collection = resolveResourceCollection({ resources }, CONVERSATION_LEDGER_ID);
   if (collection === undefined) return undefined;
   return getOrCreateTaskCollection({
     ctx,
     backing: "resource",
-    collectionId: ledgerId,
+    collectionId: CONVERSATION_LEDGER_ID,
     collection,
     ...(named !== undefined ? { session: named } : {}),
-    ...(ledgerId === CONVERSATION_LEDGER_ID ? { immutableAssignee: hasFrozenLedgerAssignee(conversationLedger) } : {})
+    immutableAssignee: hasFrozenLedgerAssignee(conversationLedger)
   });
-}
-
-/**
- * Session `session`'s conversation board, the running session's own when
- * omitted, or `undefined` when the running flow doesn't declare the ledger.
- */
-export async function conversationLedgerAt(ctx: BlockContext, session?: string): Promise<TaskCollectionRef | undefined> {
-  return ledgerIn(ctx, CONVERSATION_LEDGER_ID, session);
 }
 
 /**
@@ -205,11 +198,21 @@ export async function boardEntriesAcrossSessions(
 
 /**
  * Every row of session `session`'s board of ledger `ledgerId`, as a user view reads one conversation's board.
- * Read across sessions, not through `ledgerIn`: its callers are views, which `ctx.resources.at` refuses, and a
+ * Read across sessions, not through `conversationLedgerAt`: its callers are views, which `ctx.resources.at` refuses, and a
  * view hears this read on the owner's change topic.
  */
 export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session: string): Promise<Task[]> {
   return (await boardEntriesAcrossSessions(ctx, ledgerId, { session })).map((entry) => entry.value as unknown as Task);
+}
+
+/**
+ * The sessions whose conversation board holds a task under `taskId`: one read of the ledger's
+ * `parent` index across the owner's sessions. A task's session files its children on its own
+ * board, so the task's cascade reaches them here.
+ */
+async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promise<string[]> {
+  const entries = await boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId });
+  return [...new Set(entries.map((entry) => entry.session))];
 }
 
 // By design it walks the owner's sessions: no index maps a task id to its board
@@ -229,9 +232,7 @@ export async function sessionsHoldingTask(ctx: BlockContext, ledgerId: string, t
 /**
  * Metadata a caller hands in, without any marker this board keeps: a filing
  * or a patch can't forge an owed notice, or clear one, or
- * make a row a piece of a task, or point a row at a
- * session as its split or as the session that filed its work,
- * or set the hop count its turn starts at, or the
+ * point a row at a session as its split, or set the hop count its turn starts at, or the
  * project it was filed in, or the app's server session fields it was filed with, or the links its user typed, or set or clear the forward a task filed on an
  * inferred turn was inferred from (the mark its approval guards read), or the
  * flow and declaration its input was filled for.
@@ -241,6 +242,6 @@ export function callerMetadata(
 ): Record<string, unknown> | undefined {
   const unmarked = withoutNoticeMarkers(metadata);
   if (unmarked === undefined) return unmarked;
-  const { [SPLIT_MARKER]: _split, [PIECE_OF]: _piece, [FILED_MARKER]: _filed, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [FILED_SERVER_FIELDS]: _serverFields, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = unmarked;
+  const { [SPLIT_MARKER]: _split, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [FILED_SERVER_FIELDS]: _serverFields, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = unmarked;
   return rest;
 }

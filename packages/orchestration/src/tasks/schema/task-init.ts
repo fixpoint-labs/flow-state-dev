@@ -54,10 +54,10 @@ export type TaskInit<TInput = unknown> = {
    */
   followUpOf?: string;
   /**
-   * The task whose request filed this one (see `Task.filedByTask`). Set by the
-   * filing path from the filer's claim or session, never from model input.
+   * The task this one is under (see `Task.parent`). The filing path sets it from the filer's
+   * claim or session; a filing may name another task on the same board, which the tool checks.
    */
-  filedByTask?: string;
+  parent?: string;
   /**
    * File the row held (the start setting): status `waiting`, so it
    * doesn't start until something releases it (`release`, or `dispatch` on a
@@ -131,8 +131,8 @@ export type TaskFilter = {
   cancelOwed?: true;
   /** Match only tasks whose ending still owes its cascade (`Task.cascadeOwed`). */
   cascadeOwed?: true;
-  /** Match only tasks a given task's request filed (`Task.filedByTask`). */
-  filedByTask?: string;
+  /** Match only the tasks directly under a given task (`Task.parent`): one level. */
+  parent?: string;
   /**
    * Match only tasks whose `sealed` payload holds each of these keys at this
    * plain value (compared with `===`).
@@ -171,7 +171,7 @@ export function matchesFilter(task: Task, filter?: TaskFilter): boolean {
 
   if (filter.cascadeOwed === true && task.cascadeOwed == null) return false;
 
-  if (filter.filedByTask !== undefined && task.filedByTask !== filter.filedByTask) return false;
+  if (filter.parent !== undefined && task.parent !== filter.parent) return false;
 
   if (filter.sealed !== undefined) {
     for (const [key, value] of Object.entries(filter.sealed)) {

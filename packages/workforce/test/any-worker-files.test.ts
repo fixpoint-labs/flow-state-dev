@@ -523,7 +523,7 @@ describe("who it files for, and which board (V2)", () => {
       // On ana's delegate session's board, not the conversation's, and a piece of the routed task.
       const chiefFiling = await h.filingOf("alice", conv);
       expect(rows[0]!.partition).not.toBe(encodeUserSegment(chiefFiling));
-      expect(rows[0]!.filedByTask).toBe(routed[0]!.id);
+      expect(rows[0]!.parent).toBe(routed[0]!.id);
       // ana's one answer landed in the conversation only once the work she filed ended,
       // carrying what her turn made of its result: never her first reply.
       const lines = (await h.messages(conv)).filter((message) => message.agentName === "ana").map((message) => message.text);

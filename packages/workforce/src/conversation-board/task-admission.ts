@@ -27,7 +27,6 @@ import { filedWorkKeepsOpen, type Task, type TaskCollectionRef } from "@flow-sta
 import { boardSessionFromBirthState } from "./birth-state-board";
 import { CHECK_TASK_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
 import { conversationLedgerAt, conversationLedgerResources, ledgerFromBirthState } from "./ledger";
-import { anotherTurnWaitsOnItsPlan } from "./plan";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
 /** The running row this session works, on the board above it (`./birth-state-board`), or none. */
@@ -99,16 +98,12 @@ export function checkTaskEntry(concurrency: ConcurrencyConfig) {
  * the conversation ledger (the session factory's resources).
  *
  * @param answerCounts Whether the entry's turn answer can be the task's result (a woken turn's can; the check entry, which runs no turn, can't).
- * @param options.unlessAnotherTurnWaits Admit nothing while another request in the session waits on a step of its own plan (a steer's turn).
  */
-export function admitOwnTask(name: string, answerCounts: boolean, options: { readonly unlessAnotherTurnWaits?: boolean } = {}) {
+export function admitOwnTask(name: string, answerCounts: boolean) {
   return taskRequestAdmission({
     name,
     answerCounts,
-    find: async (ctx) =>
-      // With `unlessAnotherTurnWaits`, nothing while another request here
-      // waits on a step of its own plan (FIX-2113): its turn isn't over.
-      options.unlessAnotherTurnWaits === true && (await anotherTurnWaitsOnItsPlan(ctx)) ? undefined : ownTaskRow(ctx),
+    find: (ctx) => ownTaskRow(ctx),
     endRules: conversationEndRules
   });
 }

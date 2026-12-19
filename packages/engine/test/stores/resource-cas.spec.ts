@@ -363,6 +363,33 @@ describe("resource CAS driver — the no-op is verified, not assumed", () => {
     expect(key.version()).toBe(1);
   });
 
+  it("reads a key another writer keeps moving: a no-op against the row just re-read is no conflict", async () => {
+    // A read through a same-value write (core's `readCommitted`) of a row a run keeps writing.
+    // Each re-read finds a newer version; the mutator, run against that row, changes nothing,
+    // so the read is the row as re-read, not a lost race once the retries are spent.
+    const key = makeKey({ state: { n: 0 }, version: 1 });
+    const container = createStateContainer<JsonObject>({ n: 0 }, 1);
+    let n = 0;
+    const persist = vi.fn(key.persist);
+    const result = await runResourceCAS({
+      key: "busy",
+      container,
+      intent: "mutate",
+      options: fastRetries,
+      persist,
+      reread: async () => {
+        key.writeBehindOurBack({ n: ++n });
+        return key.reread();
+      },
+      mutator: (current) => current
+    });
+
+    expect(result.committed).toBe(false);
+    expect(persist).not.toHaveBeenCalled();
+    expect(result.state).toEqual({ n: 1 });
+    expect(result.version).toBe(2);
+  });
+
   it("is a no-op, NOT a deletion, when the key was never persisted", async () => {
     // The most ordinary path there is: a declared single resource that exists
     // so far only through its schema default, touched for the first time with a

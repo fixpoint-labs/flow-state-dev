@@ -131,3 +131,39 @@ describe("a filing reads its dependencies as stored now", () => {
     }
   });
 });
+
+describe("a filing's read of a busy dependency", () => {
+  it("files a dependent of a row another request keeps writing: a read that loses every race still read the row", async () => {
+    const flow = depsFlow({});
+    const state = createFlowState({ flows: [flow], stores: { default: { primary: inMemoryStores() } } } as never);
+    // Another request writes the dependency between each of this read's tries, as a run
+    // working it does (its claim, its run link, its lease), until every retry is spent.
+    let busy = false;
+    const stores = (await state.getRuntime()).stores;
+    const { get, set } = { get: stores.resourceState.get.bind(stores.resourceState), set: stores.resourceState.set.bind(stores.resourceState) };
+    stores.resourceState.get = async (scopeType, scopeId, key) => {
+      const now = await get(scopeType, scopeId, key);
+      if (!busy || !key.endsWith("/research") || now === undefined) return now;
+      await set(scopeType, scopeId, key, { ...now.state, updatedAt: Date.now() }, now.version);
+      return get(scopeType, scopeId, key);
+    };
+    const act = async (actionName: string, input: unknown = {}) => {
+      const runtime = await state.getRuntime();
+      const result = await runAction({ orgId: DEFAULT_ORG_ID, flow, actionName, input, userId: USER, sessionId: SESSION, stores: runtime.stores, runtimeConfig: runtime.runtimeConfig });
+      if (result.error !== undefined) throw new Error(`${actionName} failed: ${JSON.stringify(result.error)}`);
+      return result.output;
+    };
+    try {
+      await act("file", { id: "research" });
+      busy = true;
+      expect(await act("fileAfter", { dep: "research" })).toEqual({ before: "queued", filed: true });
+      busy = false;
+      expect(await act("list")).toEqual([
+        { id: "research", status: "queued" },
+        { id: "dependent", status: "queued" }
+      ]);
+    } finally {
+      await state.dispose();
+    }
+  });
+});

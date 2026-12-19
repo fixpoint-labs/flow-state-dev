@@ -323,13 +323,13 @@ export function assertDepsFileable(
  * @throws {TaskFilingRefusedError}
  */
 export function assertParentsOpen(
-  batch: readonly Pick<Task, "id" | "filedByTask">[],
+  batch: readonly Pick<Task, "id" | "parent">[],
   lookup: (id: string) => Pick<Task, "id" | "status"> | undefined
 ): void {
   for (const row of batch) {
-    if (row.filedByTask === undefined) continue;
-    const parent = lookup(row.filedByTask);
-    if (parent?.status === "cancelled") throw parentCancelledRefusal(row.filedByTask);
+    if (row.parent === undefined) continue;
+    const parent = lookup(row.parent);
+    if (parent?.status === "cancelled") throw parentCancelledRefusal(row.parent);
   }
 }
 

@@ -163,13 +163,13 @@ describe.each([
   it("refuses a filing by a task that is already cancelled, on the same board", async () => {
     const collection = await make();
     await collection.createTask({ id: "parent", goal: "p" });
-    await collection.createTask({ id: "early", goal: "c", filedByTask: "parent" });
+    await collection.createTask({ id: "early", goal: "c", parent: "parent" });
     await collection.cancel("parent");
-    await expect(collection.createTask({ id: "late", goal: "c", filedByTask: "parent" })).rejects.toMatchObject({
+    await expect(collection.createTask({ id: "late", goal: "c", parent: "parent" })).rejects.toMatchObject({
       name: TaskFilingRefusedError.name,
       rule: "parent_cancelled",
     });
-    await expect(collection.createTasks([{ id: "late2", goal: "c", filedByTask: "parent" }])).rejects.toMatchObject({ rule: "parent_cancelled" });
+    await expect(collection.createTasks([{ id: "late2", goal: "c", parent: "parent" }])).rejects.toMatchObject({ rule: "parent_cancelled" });
     expect(collection.get("late")).toBeUndefined();
   });
 });

@@ -61,15 +61,24 @@ It comes down to the runners: two loops on one board need a fence, and one doesn
 
 - **The children hold is FIX-3301's**, defined and written there. This changes only how its writer
   finds the children: by `parent`.
-- **A parent ends after its children.** Completing with a child open is refused, `children_open`,
-  naming them; the turn waits on the children hold or cancels them.
+- **A parent ends after its children.** Completing with a child open is declined, `children-open`
+  (the collection's decline, as `not-running` is); the turn waits on the children hold or cancels
+  them. *Built:* the decline names no child; a turn never meets it, since its end parks the task on
+  the children hold, so only a direct `complete` call reads it.
 - **Until FIX-3306's paging lands, nothing on the dispatch path lists the whole board.** The
   filer's wake and `under` read the `parent` index (ER-8); an implementation PR that adds a whole-board list there
-  is sent back.
+  is sent back. *Built:* a task filer's wake is the children hold's release, and `under` reads the
+  index, one read per task that has children. A conversation's steps have no parent to index, so
+  its wake filters the session's own board, which the same notice entry has already read whole to
+  free its session (`wakeIfStartable`): no new store read. It moves onto FIX-3306's open-status
+  index with the rest of that entry.
 - **`parent` is set at filing and fixed.** A task filed from a task turn gets that task as its
   parent unless it names another on the same board.
 - **Depth and breadth limits stay FIX-2947's**, on the row. This writes `parent` beside them.
-- **Stored rows with the old links are refused by name** (BP-034).
+- **Stored rows with the old links are abandoned** (BP-034, before 1.0). *Built:* not refused by
+  name. A stored `filedByTask` or piece mark is read by nothing: such a row is a task with no
+  parent, its pieces unlinked from it. A refusal would need a reader of the retired field on every
+  load, to say no to a shape nothing writes.
 
 ## Considered and dropped
 
@@ -96,5 +105,32 @@ It comes down to the runners: two loops on one board need a fence, and one doesn
   by id (D1).
 - **Owner's review of #6619 (2026-12-17).** `"me"` became `"self"` (owner). The two runners: the
   owner left A or B to the engineer, whichever is simpler against the code; A, by the table in D2.
+- **Built (2026-12-18).** What the build settled that the spec left open, or changed:
+  - **The tree read is one index read per task with children**, not one per level: the store's
+    index read takes one value. A tree of five levels and ten parents is ten reads. D1's "what
+    would change my mind" stands.
+  - **A task's children are filed by its own turns** (review of #6641). On Workforce's board a
+    task runs in a session of its own and waits on that session's board only, so a filing that
+    names a task on the filer's own board as `parent` is refused `parent_files_its_own`: the
+    parent would never see the child end, its end would be declined `children-open`, and it would
+    be left running. A task's own turns still file under it, unnamed. Refusing was smaller than
+    teaching the children hold and its release to watch a second board.
+  - **The cascade owes for a task that ran** (`run` set), as it owed on the piece marks: only a
+    run files under a task (the refusal above), so a task filed and cancelled before it ran has
+    nothing under it.
+  - **Steps that end together wake the conversation once** (review of #6641). A step whose notice
+    the conversation hasn't handled yet counts as open; the notices run one at a time, so only
+    the last one handled wakes the turn, and the self-step limit counts one wake per round.
+  - **`"self"` is offered only on a flow that takes tasks** (its task entry runs the step); on any
+    other flow the filing is refused `step_from_its_own_turn`, as a public action's is. A step
+    runs in a session of its own: `session: "ongoing"` is refused `step_session_ongoing`.
+  - **A step's assignee stays on the worker**, and a delegate's off it: either move is refused
+    `step_and_task_filed_apart`.
+  - **`planned` keeps its name**, as the flow's wrap of a turn with its answer-again step; with no
+    source it returns the turn itself.
+  - **A filing's read of a busy dependency.** Steps now run as they are filed, so a step's
+    dependency read raced the run that had just started its sibling, and lost every retry:
+    the engine's same-value write chased a row another request kept writing. A same-value write
+    against the row the store just answered is now no conflict (engine, `resource-cas.ts`).
 
 **Open: none.**

@@ -70,6 +70,8 @@ import { cancelAndResume } from "../tasks/helpers/user-stop";
 import { taskToolSuffix } from "./task-tool-suffix";
 import { listedTaskSchema, listTasksOutputSchema, waitingShape } from "./task-listing";
 import { taskTitle } from "../tasks/derived-title";
+import { matchesFilter } from "../tasks/schema/task-init";
+import { tasksUnderOnBoard } from "../tasks/helpers/task-tree";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
@@ -205,7 +207,7 @@ export function readTaskView(t: Task, rows: readonly Task[]) {
     ...(t.error !== undefined ? { error: t.error } : {}),
     ...waitingOf(t),
     ...(t.followUpOf !== undefined ? { followUpOf: t.followUpOf } : {}),
-    ...(t.filedByTask !== undefined ? { filedByTask: t.filedByTask } : {}),
+    ...(t.parent !== undefined ? { parent: t.parent } : {}),
     ...(t.run != null ? { run: t.run } : {}),
     ...(t.completedAt != null ? { completedAt: t.completedAt } : {}),
     ...(t.steers !== undefined && t.steers.length > 0
@@ -907,8 +909,9 @@ interface BuildTaskToolsOptions {
 
 // `listTasks` and the task-list view share one code path, so a partial answer equals the whole row for row.
 export const LIST_TASKS_DESCRIPTION =
-  "List tasks on your delegation board, optionally filtered by status, assignee, or the task " +
-  "whose request filed them (filedByTask). Each listed task carries its status note, never its output: " +
+  "List tasks on your delegation board, optionally filtered by status or assignee, or the tree " +
+  "under one task (under: its id), at every level. Each listed task carries its status note and " +
+  "the task it is under (parent), never its output: " +
   "read one task's output with getTask. Don't list to wait for a task you filed to end: end " +
   "your turn, and its ending wakes you.";
 
@@ -918,7 +921,7 @@ export const listTasksInputSchema = z.object({
     .enum(["queued", "running", "waiting", "done", "failed", "cancelled"])
     .optional(),
   assignee: z.string().optional(),
-  filedByTask: z.string().optional().describe("Only the tasks this task's request filed: its pieces."),
+  under: z.string().optional().describe("Only the tasks under this task, at every level: its tree, without the task itself."),
 });
 
 /** The board's filter for a list input, or `undefined` for every row. */
@@ -926,7 +929,6 @@ function taskListFilter(input: z.infer<typeof listTasksInputSchema>): TaskFilter
   const filter = {
     ...(input.status !== undefined ? { status: input.status } : {}),
     ...(input.assignee !== undefined ? { assignee: input.assignee } : {}),
-    ...(input.filedByTask !== undefined ? { filedByTask: input.filedByTask } : {}),
   };
   return Object.keys(filter).length > 0 ? filter : undefined;
 }
@@ -945,7 +947,7 @@ function listedTaskEntries(tasks: readonly Task[], board: readonly Task[], claim
     ...(t.assignee !== undefined ? { assignee: t.assignee } : {}),
     attempts: t.attempts,
     ...(t.statusNote !== undefined ? { statusNote: t.statusNote } : {}),
-    ...(t.filedByTask !== undefined ? { filedByTask: t.filedByTask } : {}),
+    ...(t.parent !== undefined ? { parent: t.parent } : {}),
     ...(t.run != null ? { run: t.run } : {}),
     // A client's read, never a model's: the action carries it, the tool doesn't.
     ...(claimless ? { spend: taskSpendView(t), updatedAt: t.updatedAt, createdAt: t.createdAt } : {}),
@@ -990,7 +992,7 @@ export function taskListEntriesOfBoard(board: readonly Task[]): z.infer<typeof t
 
 /**
  * One board's rows as its task-list view answers them, keyed by task id. A board notice on an
- * unfiltered list answers just the rows it touches (`view.partial`). Never a model's tool.
+ * unfiltered list, not one under a task, answers just the rows it touches (`view.partial`). Never a model's tool.
  */
 export function taskListEntriesFor(
   collectionId: string,
@@ -1005,11 +1007,29 @@ export function taskListEntriesFor(
   const board = collection.list();
   const filter = taskListFilter(input);
   const changed = view?.changed;
-  if (changed?.kind === "board" && changed.topic.resource === collectionId && filter === undefined) {
+  // Only an unfiltered list: a filter or a tree is a set a touched row may not belong to.
+  if (changed?.kind === "board" && changed.topic.resource === collectionId && filter === undefined && input.under === undefined) {
     const touched = tasksShowing(board, changed.ids);
     if (touched !== undefined) return view!.partial(listedTaskEntries(touched, board, true));
   }
-  return listedTaskEntries(collection.list(filter), board, true);
+  const listed = collection.list(filter);
+  // A view's tree is this board's rows only: it redraws on this board's changes, and the rows its task's
+  // sessions filed elsewhere are on boards it doesn't watch. The tool's `under` reads them all (`tasksUnder`).
+  return listedTaskEntries(input.under === undefined ? listed : withinTree(listed, tasksUnderOnBoard(board, input.under)), board, true);
+}
+
+/**
+ * The tasks under `id`, at every level: through the ref's own tree read where it has one (a board
+ * kept per session reads the boards a task's sessions filed on), else on its one board.
+ */
+async function tasksUnder(collection: TaskCollectionRef, id: string): Promise<Task[]> {
+  return collection.listUnder !== undefined ? collection.listUnder(id) : tasksUnderOnBoard(collection.list(), id);
+}
+
+/** `listed` tasks that are also in `tree`: a filter applied to a tree read. */
+function withinTree(listed: readonly Task[], tree: readonly Task[]): Task[] {
+  const ids = new Set(tree.map((t) => t.id));
+  return listed.filter((t) => ids.has(t.id));
 }
 
 /**
@@ -1109,6 +1129,14 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           "The task runs in that workstream's session. Set only when filing.",
       ),
     maxAttempts: z.number().int().positive().optional().describe("How many tries the task gets in all."),
+    parent: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "The task on this board this one is under. Omitted, a task filed from a task's turn is under that task. " +
+          "A task ends after every task under it. Set only when filing.",
+      ),
     // Every field `updateTask` edits is one a filing sets, plus the filing-only keys above.
   } satisfies Record<TaskUpdateField, z.ZodTypeAny> & Record<string, z.ZodTypeAny>;
   type NewTaskInput = z.infer<z.ZodObject<typeof createTaskFields>>;
@@ -1232,9 +1260,16 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           })
         : null;
     if (open) return { ok: false as const, error: open };
-    // The task whose request files this one, claimed or not (a cancelled task's run is still its
-    // filer). Server-set. An action works none.
-    const filedByTask = claimless ? undefined : currentWorkerTask(ctx)?.taskId;
+    // The task this one is under: one on this board the filing names, else the task whose request
+    // files it, claimed or not (a cancelled task's run is still its filer), server-set. An action
+    // works none.
+    if (input.parent !== undefined && collection.get(input.parent) === undefined) {
+      return {
+        ok: false as const,
+        error: `no_such_parent: there is no task "${input.parent}" on this board to file under. Name a task listTasks shows, or leave parent unset. Nothing was filed.`,
+      };
+    }
+    const parent = input.parent ?? (claimless ? undefined : currentWorkerTask(ctx)?.taskId);
     return {
       init: {
         goal: input.goal,
@@ -1254,7 +1289,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         ...(input.resultTo !== undefined ? { resultTo: input.resultTo } : {}),
         ...(input.target !== undefined ? { target: input.target } : {}),
         ...(input.maxAttempts !== undefined ? { maxAttempts: input.maxAttempts } : {}),
-        ...(filedByTask !== undefined ? { filedByTask } : {}),
+        ...(parent !== undefined ? { parent } : {}),
       },
       followUp,
     };
@@ -1788,7 +1823,13 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     execute: async (input, ctx) => {
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
-      return { ok: true as const, tasks: listedTaskEntries(collection.list(taskListFilter(input)), collection.list(), claimless) };
+      const listed = collection.list(taskListFilter(input));
+      if (input.under === undefined) return { ok: true as const, tasks: listedTaskEntries(listed, collection.list(), claimless) };
+      // A tree read can reach other boards: their rows are listed as read, the filter applied to them too.
+      const tree = await tasksUnder(collection, input.under);
+      const local = new Set(collection.list().map((t) => t.id));
+      const elsewhere = tree.filter((t) => !local.has(t.id) && matchesFilter(t, taskListFilter(input)));
+      return { ok: true as const, tasks: listedTaskEntries([...withinTree(listed, tree), ...elsewhere], [...collection.list(), ...elsewhere], claimless) };
     },
   });
 
@@ -1866,7 +1907,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           error: z.string().optional(),
           ...waitingShape,
           followUpOf: z.string().optional(),
-          filedByTask: z.string().optional(),
+          parent: z.string().optional(),
           run: taskSchema.shape.run,
           completedAt: z.number().optional(),
           /**
