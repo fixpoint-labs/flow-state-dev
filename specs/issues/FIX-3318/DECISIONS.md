@@ -17,8 +17,8 @@ flowchart TD
   D2 -.->|"rejected"| X2["a record holding the messages · a second copy that grows"]
   I --> D3["D3 · a session with both boards · no tool names either"]
   D3 -.->|"rejected"| X3["ctx.fns.messageBoard beside the task board · a write that takes a sender"]
-  I --> D4["D4 · { main: id } reaches a worker's conversation with the user"]
-  D4 -.->|"rejected"| X4["userVisible and a recipient's session picker · bloat"]
+  I --> D4["D4 · { session } plus an app's session resolver · Teammates' main:<id>"]
+  D4 -.->|"rejected"| X4["userVisible and a picker · bloat; { main } · not foundational"]
 ```
 
 Solid edges are what you sign. Dashed edges lost, and the label says why.
@@ -73,19 +73,18 @@ It comes down to the write: one that code can call is one that can be signed as 
 `ctx.fns` handle is added there, still with no post.
 
 <a name="d4"></a>
-## D4 · `{ main: id }`: a tell to a worker's main session, its conversation with the user (owner)
+## D4 · No new tell target: `{ session }` and an app's session resolver; Teammates resolves `main:<id>` (owner)
 
 | | |
 |---|---|
-| **Instead of** | D1's landing alone, every tell by id on the pair's board; a `userVisible` option with a session picker on the recipient's flow (built 2026-12-18, dropped); or every tell back in the recipient's conversation with the user |
-| **Because** | The owner, 2026-12-18: he asked the Plugin Builder to plan a new plugin, it told Plugin Manager by id, the exchange ran on their board, and Plugin Manager's conversation with him stayed empty. Then, 2026-12-19, on the option and picker: "Isn't the user visible session always named the same thing in teammates? How do we even know if it's user visible anyway? I might have asked for bloat. We could just target the main session if we want the user to be part of the loop" |
-| **Locks in** | `MessageTarget` gains `{ main: id }` beside `{ task }` and `{ session }`: the worker's main session, its conversation with the user at its derived address (`conversationAddress`), on no board. It is checked against the roster as a bare id is (`no_worker`, `worker_unavailable`, `task_sessions_only`). It takes no `inReplyTo`, as `{ task }` and `{ session }` don't. The filing-session rule applies to a bare id only: `{ main }` is explicit. A bare id still goes on the pair's board. `askSession` takes a bare id and always asks on the board |
+| **Instead of** | D1's landing alone, every tell by id on the pair's board; a `userVisible` option with a session picker on the recipient's flow; a `{ main: id }` target; a `worker` field beside `{ session }`; every tell back in the recipient's conversation with the user |
+| **Because** | The owner, 2026-12-18: he asked the Plugin Builder to plan a new plugin, it told Plugin Manager by id, the exchange ran on their board, and Plugin Manager's conversation with him stayed empty. 2026-12-19 01:33Z: "main is not a foundational concept. I think we don't need any change to the original. We just need to indicate the main session by session id." 01:38Z: "I'm wondering if there is a way to designate a lookup/transform method, slot one in, so we could just say `session: "main"` and the lookup method would be able to figure out what ID to return, otherwise it just returns what was given." 01:39Z, offered a `worker` field or one string: "I think I like the alternative", the string. 01:42Z, on its shape: "`main:plugin-manager` is maybe cleaner in terms of the logic just being `if sessionId.indexOf("main:") === 0 then X else sessionId`" |
+| **Locks in** | `tell`'s targets stay a worker id, `{ task }` and `{ session: string }`. `hireWorkforce`'s `messages.resolveSession(ctx, session)` (and the workforce kit's `messages`) turns what a `{ session }` names into an id; the default returns it as given. The result goes through `checkTargetSession` unchanged, so a name the resolver doesn't know is refused (`no_session`). A bare id still goes on the pair's board, and never asks the resolver. Teammates resolves `main:<worker id>` to that worker's conversation with the user (`deriveWorkerSessionId` with `{ worker }`, the address its page opens), returns anything else as given, and its team instructions say to tell `{ session: "main:<id>" }` when the user should be part of it |
 
-It comes down to who names the session: the sender, by the target, with no option to read and no
-picker to run.
+It comes down to whose word "main" is: the app's. Workforce only lets an app name its sessions.
 
-**What would change my mind:** transcripts where models send news to `{ main }`, filling user
-conversations with chatter. Then the tool's description narrows it to requests a tool names.
+**What would change my mind:** transcripts where Teammates' workers send news to `main:<id>`,
+filling user conversations with chatter. Then the team's instructions narrow it.
 
 ## Decided, not asked
 
@@ -140,7 +139,9 @@ landing `tell` and `askSession` need. Concerns: the window's size, met by D2's m
   D2 replaced the message-holding record with a window over the log. `tell`'s landing moved here
   from FIX-3300, so this issue ships a whole use alone.
 - **Amended (2026-12-18), D4**, on the owner's report of a request to plan with him lost on a board: `userVisible`
-  and the recipient's session picker. **Reworked (2026-12-19)** to the `{ main: id }` target; the option
-  and picker were dropped as bloat (owner).
+  and the recipient's session picker. **Reworked (2026-12-19)**, all the owner's calls: the option and
+  picker were dropped as bloat; then a `{ main: id }` target, dropped since main isn't a foundational
+  concept; then an app session resolver behind `{ session }`, which keeps "main" an app word
+  (Teammates' `main:<id>`), with one string rather than a `worker` field.
 
 **Open: none.**
