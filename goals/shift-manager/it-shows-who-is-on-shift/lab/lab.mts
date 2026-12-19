@@ -19,7 +19,7 @@
  * - `held`: a task its run is working, narrating a step a second, until it
  *   is aborted;
  * - `asked`: a task its run holds on a question for a person
- *   (`holdTaskForUser`), then ends its turn;
+ *   (`askUser`), then ends its turn;
  * - `queued`: a task that waits on another task the spread holds or asks on,
  *   so nothing ever starts it;
  * - `ask`: a pending approval in a session of its own, on the flow it runs on,
@@ -121,10 +121,10 @@ const parkingModel: GeneratorModel = {
   },
   generateStep: async ({ messages, tools }) => {
     if ((messages.at(-1) as { role?: string } | undefined)?.role === "tool") return { text: "Waiting on your answer.", finishReason: "stop" };
-    if (!(tools ?? []).some((tool) => tool.name === "holdTaskForUser")) {
-      throw new Error("the asked task's turn was not offered holdTaskForUser");
+    if (!(tools ?? []).some((tool) => tool.name === "askUser")) {
+      throw new Error("the asked task's turn was not offered askUser");
     }
-    return { toolCalls: [{ toolCallId: "ask", toolName: "holdTaskForUser", args: { question: QUESTION } }], finishReason: "tool-calls" };
+    return { toolCalls: [{ toolCallId: "ask", toolName: "askUser", args: { questions: [{ kind: "question", prompt: QUESTION }] } }], finishReason: "tool-calls" };
   },
 };
 
@@ -193,12 +193,12 @@ export async function openShiftLab(spread: Spread = spreadFromEnv()) {
   const seatFlow = workerFlow((installation) => {
     // A seat's own session board is never filed on; it is built for its
     // question park, which a task turn composes.
-    const { questions } = defineSessionBoard({ installation, flowKind: SEAT_KIND });
+    const { askUser } = defineSessionBoard({ installation, flowKind: SEAT_KIND });
     const parkTurn = generator({
       name: "shift-lab-park",
       model: parkingModel as never,
       inputSchema: door,
-      uses: [questions],
+      uses: [askUser],
       prompt: "Park the task you are handed on its question for a person, then stop.",
       user: (input: { message: string }) => input.message,
     });

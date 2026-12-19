@@ -91,7 +91,7 @@ function appScript(failing: { next: boolean }, held: Promise<void>): Record<stri
           return { text: "Acme: $40 per user, 24-hour support." };
         }
         if (who === "thread") {
-          if (step === 0) return { call: { name: "holdTaskForUser", args: { question: QUESTION } } };
+          if (step === 0) return { call: { name: "askUser", args: { questions: [{ kind: "question", prompt: QUESTION }] } } };
           return { text: "Vendor B hosts in the EU." };
         }
         // desk.main

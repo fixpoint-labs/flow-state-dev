@@ -311,22 +311,23 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return [[700, say(w, t, "On it.")], [2000, tell(w, t, message.from, "Done. It's in the doc.", message.id)]];
     }
-    // Lead asks which role before it hires: `suspendForUser` for input, its call parked on the stop as the engine parks it.
+    // Lead asks which role before it hires: `askUser` with no task, its call parked on the stop as the engine parks it.
     if (w.teammate.id === LEAD && /\bhire a new contributor\b/i.test(job.text)) {
       return [
         [
           600,
           () => {
             const suspensionId = nextId("sus");
-            const args = { kind: "input", title: "Contributor role", prompt: "What should the new contributor work on?" };
+            const question = { kind: "question", title: "Contributor role", prompt: "What should the new contributor work on?" };
+            const args = { questions: [question] };
             approvals.set(suspensionId, { w, turn: t });
-            store(w, t.id, { type: "tool_output", status: "failed", error: { code: "SUSPENSION", message: "suspended" }, toolCall: { callId: nextId("call"), name: "suspendForUser", arguments: JSON.stringify(args) } });
-            store(w, t.id, { type: "suspension", reason: "user_input", kind: "input", suspensionId, title: args.title, message: args.prompt, allow: ["submit"] });
+            store(w, t.id, { type: "tool_output", status: "failed", error: { code: "SUSPENSION", message: "suspended" }, toolCall: { callId: nextId("call"), name: "askUser", arguments: JSON.stringify(args) } });
+            store(w, t.id, { type: "suspension", reason: "user_input", kind: "input", suspensionId, title: question.title, message: question.prompt, allow: ["submit"] });
           },
         ],
       ];
     }
-    // writer waits for your yes before it publishes: `suspendForUser` with an approval.
+    // writer waits for your yes before it publishes: `askUser` with an approval.
     if (w.teammate.id === WRITER && /\bpublish\b/i.test(job.text)) {
       return [
         [

@@ -16,7 +16,7 @@ import type { TaskWriteDeclineReason } from "./types";
 export const NO_ANSWER_CAME = "No answer came before this question's deadline. Go on from your brief without it.";
 
 /**
- * Whether `hold` is a task's own hold (a question, a confirm or an external
+ * Whether `hold` is a task's own hold (a question, an approval or an external
  * wait): `source.kind` is `"task"`.
  */
 export function isOwnHold(hold: { readonly source: { readonly kind: string } }): hold is OwnHold {
@@ -68,7 +68,7 @@ export function hasOpenHold(row: Pick<Task, "status" | "holds" | "steers">): boo
 
 /**
  * **Who `row` waits on now**, the one reading of a hold's `actor`:
- * `"user"` while any open hold is a person's (a question, a confirm, a run's
+ * `"user"` while any open hold is a person's (a question, an approval, a run's
  * stop for a person), else `"system"` while an external wait is open, else
  * `undefined`. A reader that says "waiting on a user" asks for `"user"`; one
  * that only needs "nothing in a drain moves it" asks for any.
@@ -84,7 +84,7 @@ export function externalHoldOf(row: Pick<Task, "status" | "holds" | "steers">): 
   return openHolds(row).find(isExternalHold) as OwnHold | undefined;
 }
 
-/** The row's open questions and confirms, oldest first. */
+/** The row's open questions and approvals, oldest first. */
 export function openOwnHolds(row: Pick<Task, "status" | "holds" | "steers">): OwnHold[] {
   return openHolds(row).filter(isOwnHold);
 }
@@ -123,8 +123,10 @@ export function assertAskable(asks: readonly QuestionInit[]): void {
 export function askProblem(asks: readonly QuestionInit[]): string | undefined {
   if (asks.length === 0) return "no question was asked";
   if (asks.length > MAX_STEERS) return `a task holds at most ${MAX_STEERS} questions, and ${asks.length} were asked`;
-  const misplaced = asks.findIndex((ask) => ask.kind === "question" && ask.onNo !== undefined);
-  if (misplaced >= 0) return `question ${misplaced + 1} is a question, and only a confirm takes onNo`;
+  const misplaced = asks.findIndex((ask) => ask.kind === "question" && ask.onReject !== undefined);
+  if (misplaced >= 0) return `question ${misplaced + 1} is a question, and only an approval takes onReject`;
+  const badWait = asks.findIndex((ask) => ask.deadline !== undefined && !(Number.isFinite(ask.deadline) && ask.deadline > 0));
+  if (badWait >= 0) return `question ${badWait + 1}'s deadline must be a positive number of milliseconds`;
   const blank = asks.findIndex((ask) => ask.prompt.trim().length === 0);
   if (blank >= 0) return `question ${blank + 1} is empty`;
   const long = asks.findIndex((ask) => ask.prompt.length > MAX_QUESTION_PROMPT);
@@ -132,20 +134,26 @@ export function askProblem(asks: readonly QuestionInit[]): string | undefined {
   return undefined;
 }
 
-/** The own questions `asks` open, each with a fresh id, from `at`, due `dueMs` later when a deadline is set and the ask isn't `untimed`. */
+/** When `ask` ends unanswered: its own deadline, else the host's `dueMs`, else never; never when it is `untimed`. */
+function dueOf(ask: QuestionInit, at: number, dueMs: number | undefined): { due?: number } {
+  const wait = ask.untimed === true ? undefined : (ask.deadline ?? dueMs);
+  return wait === undefined ? {} : { due: at + wait };
+}
+
+/** The own questions `asks` open, each with a fresh id, from `at`, due as {@link dueOf} says. */
 export function newOwnHolds(asks: readonly QuestionInit[], at: number, options: { readonly dueMs?: number; readonly midway?: boolean } = {}): OwnHold[] {
   return asks.map((ask) => ({
     id: generateId("question"),
     actor: "user" as const,
     openedAt: at,
-    ...(options.dueMs !== undefined && ask.untimed !== true ? { due: at + options.dueMs } : {}),
+    ...dueOf(ask, at, options.dueMs),
     source: { kind: "task" as const, closedBy: [{ by: "answer" as const }] },
     ask: {
       kind: ask.kind,
       prompt: ask.prompt,
       ...(ask.title !== undefined ? { title: ask.title } : {}),
-      // What a confirm's No does, stored from its first write: cancel unless its filer said continue.
-      ...(ask.kind === "confirm" ? { onNo: ask.onNo ?? ("cancel" as const) } : {}),
+      // What an approval's No does, stored from its first write: cancel unless its asker said continue.
+      ...(ask.kind === "approval" ? { onReject: ask.onReject ?? ("cancel" as const) } : {}),
     },
     ...(options.midway === true ? { midway: true as const } : {}),
   }));

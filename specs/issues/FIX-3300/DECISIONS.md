@@ -105,6 +105,51 @@ Reuse: every form runs on a piece main has. Prior art: LangGraph's `interrupt`, 
 question". Other shapes: one tool with a target, rejected by the owner. New factors: Greptile's P1
 (D1). Necessity: the epic's centre. Ergonomics: the target is in the tool's name. Concerns: the issue's size, met by two PRs.
 
+## Changed in the build
+
+What the `askUser` PR (the first of two) found that the spec didn't say, recorded so none of it is
+off-spec silently. The `askSession` half follows in the second PR.
+
+- **A task turn's questions always hold the task, on every host.** D2 had a `question` stop the turn
+  in place where the host can hold a stop. A run parks on one stop at a time, so a batch of
+  questions can't be one stop, and a single question taking another path than two would make the
+  turn's ending depend on how many it asked. So questions on a task are the task's own holds, as the
+  goal's signal already says ("a task's own hold reaches the task's next turn"). An `approval`
+  follows D2 as written: a stop in place on a durable host, the task's own hold elsewhere.
+- **With no task, a batch is one stop per question, in order.** Each is its own Inbox entry; the
+  next opens once the last is answered, and the tool returns every answer.
+- **`data` rides only on a review.** A question or an approval on a task is an own hold, which has
+  no field a person reads `data` from, and the Inbox draws a hold from its prompt and title; so the
+  two take none rather than dropping it unseen.
+- **A review at filing is refused by name** (`review_needs_a_turn`): a filing has no turn to stop,
+  and an own hold has no `review` kind. The filing field still takes the tool's one schema.
+- **`onReject` on a stop is applied by the tool on a real No**, cancelling from the turn that holds
+  the claim; on an own hold `updateTask`'s answer applies it, as `confirm`'s `onNo` was. A
+  deadline's No is nobody's answer, so it cancels nothing.
+- **The turn guard gives the wait back once a stop is answered**, so a turn with no task may ask
+  again after the answer; a question that holds the task keeps it (the turn is over). Keyed by the
+  request, as decided, with `askedInTurn` read for a replay. Its refusal keeps the name
+  `one_wait_per_turn`, and the other new refusals avoid ask-built words, since the *Ask* entry now
+  admits exactly `askUser` and `askSession`: the factory is `createUserQuestionTool`, on
+  orchestration's `/internal` entry (only Workforce composes it).
+- **The collection's filing field stays `TaskInit.questions`.** Only the model's field became
+  `askUser`; the board's own server-side filing (`holdsFiling`, the harness manager, the board's
+  tests) still writes `questions`. The epic's closure lists "filing `questions`" among the names
+  gone from `packages/*/src`: renaming the collection's field is mechanical and is left to the
+  `askSession` PR or the closure, whichever the owner prefers.
+- **`asks-a-person-one-way` is removed, not rewritten.** Its scripted legs drove the two removed
+  tools; their board behaviours are pinned by unit tests (`settles-when-its-work-is-over`,
+  `questions-tools`, `follow-up-and-question-tools`, `task-board-waiting-on-a-user-report`). The
+  real-model check is `one-ask-to-a-person-or-a-session`.
+- **The goal's control is a scratch patch**, `GOAL_CONTROL=no-ask-user`: no turn is offered
+  `askUser` and a filing drops its field, the two surfaces this change adds, so no built checkout of
+  `main` is needed. The `askSession` control (`session-on-user-stop`) lands with its PR.
+- **Left for the `askSession` PR:** `wait-for-reply.ts` (still with no caller), the two red Shift
+  Manager goals FIX-3299 named (`workers-message-each-other` legs 10, 10b and 10c, and
+  `workers-talk-together` scenes *ac* and *ed*, which wait on a tell's reply), and the blocking
+  half's end-to-end tests FIX-3299 owes back. All three are a message's wait, which is
+  `askSession`'s.
+
 ## How it got here
 
 - **Drafted (2026-12-17)** as a spec-set member. D1 settled Greptile's P1 against the code and

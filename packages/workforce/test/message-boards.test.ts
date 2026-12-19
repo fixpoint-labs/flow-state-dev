@@ -253,8 +253,7 @@ describe("a pair's message board", () => {
       expect(onTheBoard).toContain("tell");
       expect(onTheBoard).not.toContain("createTask");
       expect(onTheBoard).not.toContain("listDelegates");
-      expect(onTheBoard).not.toContain("suspendForUser");
-      expect(onTheBoard).not.toContain("holdTaskForUser");
+      expect(onTheBoard).not.toContain("askUser");
     } finally {
       await h.dispose();
     }

@@ -344,7 +344,7 @@ describe("reconcileInbox", () => {
 });
 
 describe("a task held on questions (row holds, FIX-2133)", () => {
-  const question = (id: string, prompt: string, openedAt: number, kind: "question" | "confirm" = "question"): TaskHold => ({
+  const question = (id: string, prompt: string, openedAt: number, kind: "question" | "approval" = "question"): TaskHold => ({
     id,
     actor: "user",
     openedAt,
@@ -412,13 +412,13 @@ describe("a task held on questions (row holds, FIX-2133)", () => {
       expect(send.mock.calls).toEqual([["updateTask_tasks", { id: "t1", answers: "q1", message: "The March export, exports/2026-03.csv" }, { sessionId: "s_desk" }]]);
     });
 
-    it("a confirm's yes or no goes as done, with its note as the message", async () => {
+    it("an approval's yes or no goes as done, with its note as the message", async () => {
       const { send, inbox } = board({ ok: true });
-      const go = question("c1", "Ship v2 once it builds?", 5, "confirm");
+      const go = question("c1", "Ship v2 once it builds?", 5, "approval");
       const [item] = inboxItems({ rows: [held("t10", [go])], suspensions: [], flowOf: desk });
-      expect(item!.holds[0]!.ask.kind).toBe("confirm");
-      await inbox.answer(item!, { done: true });
-      await inbox.answer(item!, { done: false, note: "not this week" });
+      expect(item!.holds[0]!.ask.kind).toBe("approval");
+      await inbox.answer(item!, { approved: true });
+      await inbox.answer(item!, { approved: false, note: "not this week" });
       expect(send.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
         { id: "t10", answers: "c1", done: true },
         { id: "t10", answers: "c1", done: false, message: "not this week" },
@@ -429,7 +429,7 @@ describe("a task held on questions (row holds, FIX-2133)", () => {
       const { inbox, send } = board({ ok: false, error: 'question_answered: "q1" on task "t1" was already answered. Nothing was written.' });
       const [item] = inboxItems({ rows: [held("t1", [csv])], suspensions: [], flowOf: desk });
       await expect(inbox.answer(item!, { text: "again" })).rejects.toThrow(/question_answered/);
-      await expect(inbox.answer(item!, { done: true })).rejects.toThrow(/question/);
+      await expect(inbox.answer(item!, { approved: true })).rejects.toThrow(/question/);
       const [unplaced] = inboxItems({ rows: [held("t2", [csv], { holder: null })], suspensions: [], flowOf: desk });
       await expect(inbox.answer(unplaced!, { text: "x" })).rejects.toThrow(NO_BOARD_UNANSWERABLE);
       expect(send).toHaveBeenCalledTimes(1);

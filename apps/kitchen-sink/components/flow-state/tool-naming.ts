@@ -200,11 +200,12 @@ const WORK_TOOLS: Record<string, (args: Fields, output: Fields | undefined) => s
   },
   updateTask: () => "Update a task",
   listTasks: () => "Look over the tasks",
-  holdTaskForUser: () => "Ask you a question",
-  suspendForUser: (args) => {
-    const kind = textOf(args, "kind");
-    const asks = kind === "approval" ? "Ask for your approval" : kind === "review" ? "Ask for your review" : "Ask for your answer";
-    const title = textOf(args, "title");
+  askUser: (args) => {
+    const questions = Array.isArray(args.questions) ? args.questions : [];
+    const first = asFields(questions[0]);
+    const kind = textOf(first, "kind");
+    const asks = kind === "approval" ? "Ask for your approval" : kind === "review" ? "Ask for your review" : questions.length > 1 ? `Ask you ${questions.length} questions` : "Ask you a question";
+    const title = textOf(first, "title");
     return title === undefined ? asks : `${asks}: ${title}`;
   },
   tell: (args) => {

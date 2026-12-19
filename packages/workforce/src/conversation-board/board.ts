@@ -244,7 +244,7 @@ export interface ConversationBoardOptions {
   routes?: RoutedFiling;
   // FIX-2538 D2.
   /**
-   * The confirm a filing on the running turn waits on (its prompt), and the
+   * The approval a filing on the running turn waits on (its prompt), and the
    * marker the task carries for it, or `undefined` when it files as asked:
    * read on every write that files a task (one, a batch, a routed one),
    * server-side, so a model can't file around it. A step for
@@ -282,13 +282,13 @@ export interface RoutedFiling {
 }
 
 /**
- * `init`, waiting on the confirm `holdsFiling` names for the running turn; or
+ * `init`, waiting on the approval `holdsFiling` names for the running turn; or
  * as given when it names none. Its marker is written with the task's other
  * server-written metadata ({@link heldMarker}), after a caller's is cut. The
- * board's confirm is always its own: a No cancels and no deadline closes it.
+ * board's approval is always its own: a No cancels and no deadline closes it.
  * A caller's question with the same prompt is replaced by it, never kept in
- * its place (a caller's confirm may let the work go on after a No), so
- * applying this twice files one confirm.
+ * its place (a caller's approval may let the work go on after a No), so
+ * applying this twice files one approval.
  */
 function heldAs<T extends TaskInit>(holdsFiling: ConversationBoardOptions["holdsFiling"], ctx: BlockContext, init: T): T {
   const held = holdsFiling?.(ctx, init);
@@ -296,7 +296,7 @@ function heldAs<T extends TaskInit>(holdsFiling: ConversationBoardOptions["holds
   const others = (init.questions ?? []).filter((q) => q.prompt !== held.prompt);
   return {
     ...init,
-    questions: [...others, { kind: "confirm" as const, prompt: held.prompt, onNo: "cancel" as const, untimed: true as const }]
+    questions: [...others, { kind: "approval" as const, prompt: held.prompt, onReject: "cancel" as const, untimed: true as const }]
   };
 }
 
@@ -306,15 +306,15 @@ function heldMarker(holdsFiling: ConversationBoardOptions["holdsFiling"], ctx: B
 }
 
 /**
- * Whether the user answered the board's confirm on an inferred task: the hold
- * its marker names by prompt, answered by the user's own steer. The confirm
+ * Whether the user answered the board's approval on an inferred task: the hold
+ * its marker names by prompt, answered by the user's own steer. The approval
  * cancels on a No before any answer is kept, so an answer kept is the yes. A
  * marker that names no prompt reads as no yes.
  */
 function saidYes(task: Task): boolean {
   const prompt = (task.metadata?.[INFERRED_FORWARD_METADATA] as { confirm?: unknown } | undefined)?.confirm;
   if (typeof prompt !== "string") return false;
-  const confirm = (task.holds ?? []).find((hold) => hold.source.kind === "task" && hold.ask.kind === "confirm" && hold.ask.prompt === prompt);
+  const confirm = (task.holds ?? []).find((hold) => hold.source.kind === "task" && hold.ask.kind === "approval" && hold.ask.prompt === prompt);
   return confirm !== undefined && (task.steers ?? []).some((steer) => steer.answers === confirm.id && steer.from === "user");
 }
 
@@ -1520,7 +1520,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         : {
             async retry(id: string) {
               // A retry of a cancelled inferred task the user never said yes to would start work its
-              // confirm never released (a No cancels before any answer is kept). Filed again, it waits on their yes.
+              // approval never released (a No cancels before any answer is kept). Filed again, it waits on their yes.
               const task = ref.get(id);
               if (task?.status === "cancelled" && task.metadata?.[INFERRED_FORWARD_METADATA] !== undefined && !saidYes(task)) {
                 throw new TaskWriteRefusedError(

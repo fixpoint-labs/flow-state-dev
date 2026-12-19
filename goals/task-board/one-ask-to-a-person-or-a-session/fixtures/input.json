@@ -1,0 +1,30 @@
+{
+  "lead": "teammates.chief-of-staff",
+  "writer": "teammates.writer",
+  "researcher": "teammates.researcher",
+  "cities": [
+    "Lisbon",
+    "Osaka",
+    "Montreal",
+    "Tallinn",
+    "Valparaiso",
+    "Hobart"
+  ],
+  "tones": [
+    "playful",
+    "solemn",
+    "nautical",
+    "breezy",
+    "stern"
+  ],
+  "regions": [
+    "Patagonia",
+    "Scandinavia",
+    "the Balkans",
+    "Polynesia",
+    "the Sahel"
+  ],
+  "noTask": "I have to pick the city for our launch party, and only I can choose it. Ask me which city I want in my Inbox, wait for my answer, then reply with one sentence that names the city I chose.",
+  "taskTurn": "File a task for teammates.writer, with no question on it when you file it: write a one-line launch tagline. Say in the task's goal that once writer starts, it must ask me itself which tone I want, since only I know it, wait for my answer, and then write the tagline in that tone, naming the tone word in its result. Don't ask me yourself.",
+  "filing": "File a task for teammates.researcher: list three short facts about launch parties in a region. It must not start until I answer one question, which you put on the task as you file it: which region should it cover? Only I can answer that, so don't ask me yourself. Its result must name the region I pick."
+}

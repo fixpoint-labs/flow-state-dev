@@ -217,13 +217,12 @@ export function defineSessionBoard(options: SessionBoardOptions) {
     board,
     /** The model's task tools, granted per call: one entry for the model block's `uses`. */
     tools: board.tools,
-    // FIX-2131.
+    // FIX-2131; FIX-3300.
     /**
-     * `holdTaskForUser` on a task turn, and `suspendForUser` for an approval, a review
-     * or (with no task) input: one entry for the model block's
-     * `uses`, beside `tools`.
+     * `askUser`, on a task turn or a turn the host can stop for the user: one
+     * entry for the model block's `uses`, beside `tools`.
      */
-    questions: userWaits,
+    askUser: userWaits,
     // FIX-2081 D3.
     /**
      * `reportProgress`, on a task turn holding a running row:

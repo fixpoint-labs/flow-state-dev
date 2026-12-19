@@ -148,7 +148,7 @@ async function boot(
           execute: async (input, ctx) => {
             const worker = await installation.resolveWorker(ctx, "lead");
             heard.push({ worker: worker.id, message: input.message, sessionId: ctx.session.identity.id });
-            // `[ask]` asks one question midway, once: the lead's model calling holdTaskForUser.
+            // `[ask]` asks one question midway, once: the lead's model calling askUser.
             const claim = input.message.includes("[ask]") ? currentWorkerClaim(ctx as never) : undefined;
             if (claim !== undefined) {
               // The claim names the session whose board holds its task.

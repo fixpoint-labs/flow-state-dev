@@ -7,8 +7,8 @@
  * its answer goes and whether the Inbox can answer it; an item is answerable
  * when one of its holds is. {@link createInboxClient}'s `answer` routes each
  * hold by its source: a suspension to the engine's answer route
- * (`client.flow(..).request(..).answer(..)`), a question or a
- * confirm to the board's `updateTask` action on the session that holds the
+ * (`client.flow(..).request(..).answer(..)`), a question or an
+ * approval to the board's `updateTask` action on the session that holds the
  * board, as the user. The answer is typed by what the hold asks
  * ({@link InboxAnswerFor}).
  *

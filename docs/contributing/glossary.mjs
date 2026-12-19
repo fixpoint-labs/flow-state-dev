@@ -232,8 +232,9 @@ export const ENTRIES = [
   },
   {
     term: "Ask",
-    means: "Only a question to a person (an approval, a clarifying question). Never delivering work.",
-    decision: "FIX-1876 D3",
+    means:
+      "A blocking question, with two tools: `askUser` to a person (an approval, a review, a clarifying question) and `askSession` to a worker's session. Never delivering work.",
+    decision: "FIX-1876 D3; FIX-3300 (owner, 2026-12-17: one ask, two tools)",
     retires: [
       {
         id: "ask-symbol",
@@ -242,15 +243,17 @@ export const ENTRIES = [
         // Any identifier built on "ask": parkOnAsk, AskEndedError, hasAskSweeper, ASK_GATE_REASON,
         // askGateId, parkTaskOnAsk, asked_task, gate_ask_1. Each alternative needs a capital A, a
         // word start or an underscore before "ask", so "task" never matches. A person's ask is kept.
-        pattern: /\b(ask[A-Z]\w*|\w*Ask\w*|ASK_\w+|\w+_ASK\w*|asked?_\w+|\w+_ask(ed)?(_\w+)?)\b/,
+        // FIX-3300 admits exactly the two tools' names, `askUser` and `askSession`, as identifiers
+        // and tool names; every other name built on ask, one built on those two included, stays refused.
+        pattern: /\b(?!(?:askUser|askSession)\b)(ask[A-Z]\w*|\w*Ask\w*|ASK_\w+|\w+_ASK\w*|asked?_\w+|\w+_ask(ed)?(_\w+)?)\b/,
         pathName: /(^|\/)(ask-|[^/]*-ask[-.])[^/]*$/,
       },
       {
         id: "ask-symbol-in-docs",
         check: "sweep",
         files: PUBLISHED,
-        // The same identifiers where a page or README names them in backticks.
-        pattern: /`[^`]*\b(?!\w*[Tt]ask)(ask[A-Z]\w*|\w*Ask\w*|ASK_\w+)\b[^`]*`/,
+        // The same identifiers where a page or README names them in backticks; the two tools' names are kept.
+        pattern: /`[^`]*\b(?!\w*[Tt]ask)(?!(?:askUser|askSession)\b)(ask[A-Z]\w*|\w*Ask\w*|ASK_\w+)\b[^`]*`/,
       },
       {
         id: "ask-mark",
@@ -468,7 +471,7 @@ export const ENTRIES = [
   // Tasks and holds ---------------------------------------------------------------------------
   {
     term: "Hold",
-    means: "What keeps a task open for a person; a question is one kind of hold (`holds`, `holdTaskForUser`, `suspendForUser`).",
+    means: "What keeps a task open for a person; a question is one kind of hold (`holds`, `askUser`, `ctx.suspendForUser`).",
     decision: "FIX-2183; FIX-2317",
     retires: [
       {
@@ -491,8 +494,8 @@ export const ENTRIES = [
         id: "question-hold-names",
         check: "sweep",
         files: CODE_OR_PUBLISHED,
-        // FIX-2317: the task's list is `holds`, a request's stop for a person is `suspendForUser`, and a
-        // worker's question is `holdTaskForUser`.
+        // FIX-2317: the task's list is `holds`, and a request's stop for a person is `suspendForUser`;
+        // FIX-3300: a worker's question is `askUser`.
         pattern: /\b(TaskQuestion|taskQuestionSchema|RowQuestion|rowQuestionSchema|SuspensionQuestion|suspensionQuestionSchema|RowQuestionSource|SuspensionQuestionSource|InboxQuestion|QuestionCloser|QuestionChange|QuestionWriteResult|openQuestions|hasOpenQuestion|openRowQuestions|isRowQuestion|isSuspensionQuestion|suspensionQuestionOf|questionsDue|nextQuestionDue|newRowQuestions|questionWrite|payQuestionDeadlines|questionDueMs|questionOfSuspension|openUserQuestions|whileQuestionOpen|refuseWithOpenQuestion|createAskQuestion|createWaitForUserTool|waitForUser\w*|WaitForUser\w*|askQuestion)\b|wait-for-user/,
       },
     ],
@@ -1502,8 +1505,8 @@ const EXEMPTIONS = [
   {
     path: /^(packages|apps|labs|examples|docs\/architecture|\.agents)\//,
     // A capitalized English verb ("Ask the team anything.", "Asked of the host here", "Self-Ask"),
-    // on a line naming no identifier built on ask: the symbol rules' pattern can't tell them apart.
-    line: /^(?!.*\b\w+Ask)(?!.*\bask[A-Z])(?!.*\bASK_)(?!.*\bAsk[A-Z]).*\b(Ask|Asks|Asked|Asking)\b/,
+    // on a line naming no identifier built on ask but the two tools the Ask entry admits.
+    line: /^(?!.*\b\w+Ask)(?!.*\b(?!(?:askUser|askSession)\b)ask[A-Z])(?!.*\bASK_)(?!.*\bAsk[A-Z]).*\b(Ask|Asks|Asked|Asking)\b/,
     rules: ["ask-symbol", "ask-symbol-in-docs"],
     why: "WR-5: the English verb, not a name; the line names no identifier built on ask",
   },

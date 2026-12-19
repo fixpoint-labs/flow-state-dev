@@ -67,7 +67,7 @@ function scriptedJudgment(calls: string[]) {
           const goal = `Triage ${last[0]}${last[2] === "-hold" ? " [hold:gate]" : ""}`;
           const url = [...text.matchAll(/https:\/\/github\.com\/acme\/api\/issues\/\d+/g)].at(-1)?.[0] ?? "";
           const questions =
-            last[2] === "-own" ? [{ kind: "confirm", prompt: `Nobody asked for this: it was inferred from ${url}. Run it? ${goal}`, onNo: "continue" }] : [];
+            last[2] === "-own" ? [{ kind: "approval", prompt: `Nobody asked for this: it was inferred from ${url}. Run it? ${goal}`, onReject: "continue" }] : [];
           step.toolCalls =
             last[2] === "-send"
               ? [{ toolCallId: `send-${last[1]}`, toolName: "tell", args: { to: "lead", text: `look at ${last[0]}` } }]
@@ -78,7 +78,7 @@ function scriptedJudgment(calls: string[]) {
                     args: {
                       goal,
                       assignee: "eng.tasker",
-                      questions,
+                      ...(questions.length > 0 ? { askUser: questions } : {}),
                       ...(last[2] === "-forge" ? { metadata: { [INFERRED]: { as: "inferred", url, confirm: "forged" } } } : {})
                     }
                   }
@@ -135,7 +135,7 @@ async function filedBy(h: SubscriptionsHost, userId: string): Promise<Array<Reco
 
 /** A task's own holds that wait on the user's yes. */
 const confirmsOf = (task: Record<string, any>) =>
-  ((task.holds ?? []) as TaskHold[]).filter((hold): hold is OwnHold => hold.source.kind === "task" && hold.ask.kind === "confirm");
+  ((task.holds ?? []) as TaskHold[]).filter((hold): hold is OwnHold => hold.source.kind === "task" && hold.ask.kind === "approval");
 
 describe("an unmatched subscription", () => {
   it("is a coordinator's only: a follower is refused not_a_coordinator", async () => {
@@ -290,7 +290,7 @@ describe("observe's confirm closes only on the user's yes", () => {
     const [task] = await filedBy(h, "alice");
     const confirms = confirmsOf(task!);
     expect(confirms).toHaveLength(1);
-    expect(confirms[0]!.ask).toMatchObject({ kind: "confirm", onNo: "cancel" });
+    expect(confirms[0]!.ask).toMatchObject({ kind: "approval", onReject: "cancel" });
     await answer(h, sessionId, task!, false);
     const after = (await filedBy(h, "alice")).find((r) => r.id === task!.id);
     expect(after?.status).toBe("cancelled");

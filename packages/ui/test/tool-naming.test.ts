@@ -177,20 +177,21 @@ describe("toolSubject for workforce and task tools", () => {
     expect(line("tell", { to: { session: "s_1" }, text: "hi" })).toBe("Message a conversation");
     expect(line("reportProgress", { statusNote: "Drafted the copy" })).toBe("Note progress: Drafted the copy");
     expect(line("reportProgress", { output: {} })).toBe("Note progress");
-    expect(line("suspendForUser", { kind: "review", prompt: "p", title: "The new copy" })).toBe("Ask for your review: The new copy");
-    expect(line("suspendForUser", { kind: "approval", prompt: "p" })).toBe("Ask for your approval");
-    expect(line("holdTaskForUser", { question: "Which region?" })).toBe("Ask you a question");
+    expect(line("askUser", { questions: [{ kind: "review", prompt: "p", title: "The new copy", data: {} }] })).toBe("Ask for your review: The new copy");
+    expect(line("askUser", { questions: [{ kind: "approval", prompt: "p" }] })).toBe("Ask for your approval");
+    expect(line("askUser", { questions: [{ kind: "question", prompt: "Which region?" }] })).toBe("Ask you a question");
+    expect(line("askUser", { questions: [{ kind: "question", prompt: "Which region?" }, { kind: "question", prompt: "Which tier?" }] })).toBe("Ask you 2 questions");
     expect(line("updateTask", { id: "t" })).toBe("Update a task");
     expect(line("listTasks", {})).toBe("Look over the tasks");
     expect(line("consultSessionHistory", { session: "s", question: "q" })).toBe("Read a conversation");
   });
 
-  it("gives every one of the twelve tools words, even before its args arrive", () => {
-    const twelve = [
+  it("gives every one of the eleven tools words, even before its args arrive", () => {
+    const eleven = [
       "readProjectSource", "grepProjectSource", "globProjectSource", "createTask", "getTask", "updateTask",
-      "listTasks", "holdTaskForUser", "suspendForUser", "tell", "reportProgress", "consultSessionHistory",
+      "listTasks", "askUser", "tell", "reportProgress", "consultSessionHistory",
     ];
-    for (const name of twelve) {
+    for (const name of eleven) {
       const text = line(name, undefined);
       expect(text, name).toBeDefined();
       expect(text, name).not.toContain(name);
