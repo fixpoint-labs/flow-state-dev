@@ -85,7 +85,7 @@ const MAX_LISTED = 200;
 const scopeSchema = z.enum(["user", "folder"]).describe('Where the plugin lands: "folder" (this folder, the default) or "user" (yours, in every folder).');
 const draftSchema = z.string().min(1).max(64).describe("The draft's name, which is the plugin's: lowercase letters, digits and single hyphens.");
 const pathSchema = z.string().min(1).max(500).describe("The file's path in the plugin, with / between names, such as kit/index.ts.");
-const slotSchema = z.string().min(1).max(200).describe("A slot's key, as listPluginSlots names it: <kit>.<slot>, such as teammates-sidebar.sections.");
+const slotSchema = z.string().min(1).max(200).describe("A slot's key, as listPluginSlots names it: <kit>.<slot>, such as teammates.sections.");
 const pluginSchema = z.string().min(1).max(64).describe("An installed plugin's name.");
 
 /** One group of what a draft's code reaches, as the card lists it: `file:line what`, and how many more past the cap. */
