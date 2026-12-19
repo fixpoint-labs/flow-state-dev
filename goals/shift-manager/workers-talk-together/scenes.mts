@@ -2,16 +2,17 @@
  * FIX-2242's scenes: FIX-2070's legs walked together on one durable host, so
  * they collide. Assertions are tagged `<leg>:<name>`. See goal.md.
  *
- * - **ac** · Helper A calls Researcher; the server kills itself after the
- *   call's row is written, before its dispatch (FIX-2240's `exit-after-row`,
- *   on Helper A's messages); restarted without the fault, the call lands
- *   once (c) and the request that made it reads the answer (a).
- * - **ed** · Researcher's conversation stops for Alice. Helper A files Helper
- *   B a task whose brief needs a fact only Helper A holds, then calls
- *   Researcher and parks. Helper B asks midway; the question reaches Helper A
- *   while its call is parked (e), and meanwhile a ring runs on its own line
- *   from Alice (d). The call's deadline passes, Alice answers the stop, and
- *   Helper A waits again by call id.
+ * - **ac** · Helper A puts a question to Researcher with `askSession`
+ *   (FIX-3300); the server kills itself after the question's row is written,
+ *   before its dispatch (FIX-2240's `exit-after-row`, on Helper A's
+ *   messages); restarted without the fault, the question lands once on the
+ *   pair's board (c) and the request that made it reads the answer (a).
+ * - **ed** · Helper A files Helper B a task whose brief needs a fact only
+ *   Helper A holds. Helper B asks midway; the question reaches Helper A (e),
+ *   and meanwhile a ring runs on its own line from Alice (d). FIX-3300 took
+ *   the parked call out of this scene: a question to a worker lands on the
+ *   pair's board, which never stops for a person, so it can't be held past
+ *   its deadline behind a stop.
  * - **b** · a message to Helper B's task while its turn runs, and one after
  *   it finished.
  *
@@ -21,7 +22,7 @@
  */
 import type { Scene } from "./controls.mts";
 import { faultLines } from "../workers-message-each-other/faults.mts";
-import { resumedAt, talkThrough } from "../workers-message-each-other/legs-calls.mts";
+import { talkThrough } from "../workers-message-each-other/legs-calls.mts";
 import { RESEND_FROM, TAKEOVER_MS, senderOf, tookWithin, type Servers } from "../workers-message-each-other/legs-delivery.mts";
 import { file, rowOf, sessionOfTask, endOf, startOf } from "../workers-message-each-other/legs-targets.mts";
 import {
@@ -40,6 +41,8 @@ import {
   HELPER_B,
   HERALD,
   RESEARCHER,
+  SESSION_QUESTION,
+  pairBoard,
   type Call,
   type Connected,
   type LegResult,
@@ -49,29 +52,24 @@ import {
 
 type SessionSummary = { id: string; flowKind: string };
 type TaskRow = Record<string, any>;
-type CallRow = Row & { at: number; deadlineAt?: number; waitEndedAt?: number; answeredBy?: string; inReplyTo?: string; queuedBehind?: string; deliveredAs?: string };
+type CallRow = Row & { at: number; deadlineAt?: number; waitEndedAt?: number; answeredBy?: string; inReplyTo?: string; queuedBehind?: string; deliveredAs?: string; messageBoardId?: string };
 
 /** The two ring workers this goal hires: each passes every message it hears on to the other. */
 export const RING_ONE = "ring-one";
 export const RING_TWO = "ring-two";
-/** Leg e's call deadline: long enough for Helper B's question to arrive, and the ring to run, while it is parked. */
-export const PARKED_CALL_MS = 150_000;
 const ENDED = new Set(["completed", "failed", "aborted", "cancelled", "errored", "expired", "interrupted"]);
 const OWED_ENDS = new Set([...ENDED].filter((s) => s !== "interrupted"));
 const TERMINAL = new Set(["completed", "failed", "cancelled", "errored"]);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
 const errorOf = (c: Call) => String(c.output?.error ?? "");
-const isWait = (c: Call) => c.args.wait === true;
 const tsOf = (item: Record<string, unknown> | undefined) => Number(item?.ts ?? item?.createdAt ?? Number.NaN);
 
 /** What the scenes leave for the browser journey (j1) and the run's report. */
 export interface Walked {
-  /** Leg a's call: the crashed one. */
+  /** Leg a's question: the crashed one. */
   crashedCall?: string;
-  /** The crashed call's one answer, held for its wait (FIX-2318). */
+  /** The crashed question's one answer, on the board (FIX-3300). */
   crashedAnswer?: string;
-  /** Leg e's call: parked past its deadline, then answered as a message. */
-  parkedCall?: string;
   /** The ring's sent messages in its own chain, by id (the herald's fan may start another exchange through the ring), and the seventh send's refusal. */
   ringIds?: string[];
   ringRefusal?: { sessionId: string; error: string };
@@ -140,9 +138,6 @@ export async function sceneAC(world: World, servers: Servers, walked: Walked): P
   const r: LegResult = { failures: [], notes: [] };
   const helperA = () => world.conversation[HELPER_A]!;
   const researcher = () => world.conversation[RESEARCHER]!;
-  const codename = word();
-  await talk(world.turns, "a", world.alice, RESEARCHER, researcher(), `Remember this: the launch codename is ${codename}. When any worker asks for it, give it. Reply only "Noted."`);
-  await quiet(world.alice, 120_000);
   const receivedBefore = new Set((await receivedIn(world.alice, helperA().id)).map((m) => m.itemId));
   const logBefore = new Set((await logOf(world.alice)).map((m) => m.id));
 
@@ -151,7 +146,7 @@ export async function sceneAC(world: World, servers: Servers, walked: Walked): P
   const asked = await sendLine(
     world.alice,
     helperA(),
-    `Ask ${RESEARCHER} for the launch codename: call tell with to "${RESEARCHER}" and wait: true, so you get the answer in this turn. Then tell me the codename.`,
+    `Put this question to ${RESEARCHER} with askSession, so you get the answer in this turn: "What is seven times six? Answer with the number only." Then tell me what it answered.`,
   );
   if (!(await servers.crashed(240_000))) {
     r.failures.push(`c:lands-once — setup: the server didn't exit within 240 s of Helper A's line (request ${asked})`);
@@ -182,8 +177,8 @@ export async function sceneAC(world: World, servers: Servers, walked: Walked): P
   // durability sweep continues it a stale threshold later (FIX-2269). A request that never leaves
   // interrupted reads timed-out.
   const ended = await follow(world.alice, helperA().flowKind, requestId, 360_000, OWED_ENDS);
-  const calls = (await callsIn(world.alice, helperA().id)).filter((c) => c.requestId === requestId && c.output != null && typeof c.output === "object");
-  const call = calls.find((c) => isWait(c) && c.output?.sent === line.id);
+  const calls = (await callsIn(world.alice, helperA().id, SESSION_QUESTION)).filter((c) => c.requestId === requestId && c.output != null && typeof c.output === "object");
+  const call = calls.find((c) => c.output?.sent === line.id);
   const lines = await linesIn(world.alice, helperA().id);
   const answer = lines.filter((l) => l.requestId === requestId && l.role === "assistant").at(-1);
   const requests = await world.alice.routes.requests(helperA().id);
@@ -192,8 +187,8 @@ export async function sceneAC(world: World, servers: Servers, walked: Walked): P
   r.notes.push(`a: Helper A's request ${requestId} went ${ended.seen.join(" > ") || "unread"}; its call answered ${show(call?.output)}; its last line: ${answer?.text.slice(0, 160) ?? "none"}`);
   if (ended.status !== "completed") {
     r.failures.push(`a:answer-in-request — the request that made the call never completed after the restart: it read ${ended.seen.join(" > ") || "nothing"} (a killed request the host never replays is a finding)`);
-  } else if (call === undefined || call.output?.status !== "answered" || !String(call.output?.reply ?? "").includes(codename) || !String(answer?.text ?? "").includes(codename)) {
-    r.failures.push(`a:answer-in-request — the replayed request didn't read the codename as its call's result and tell it: calls ${show(calls.map((c) => ({ args: c.args, output: c.output })))}; reply ${answer?.text.slice(0, 200) ?? "none"}`);
+  } else if (call === undefined || call.output?.status !== "answered" || !String(call.output?.answer ?? "").includes("42") || !String(answer?.text ?? "").includes("42")) {
+    r.failures.push(`a:answer-in-request — the replayed request didn't read 42 as its question's result and tell it: calls ${show(calls.map((c) => ({ args: c.args, output: c.output })))}; reply ${answer?.text.slice(0, 200) ?? "none"}`);
   }
   if (between.length > 0) r.failures.push(`a:answer-in-request — ${between.length} other line(s) from Alice ran in Helper A's conversation after the request that made the call`);
 
@@ -202,11 +197,11 @@ export async function sceneAC(world: World, servers: Servers, walked: Walked): P
   const fresh = ((await logOf(world.alice)) as CallRow[]).filter((m) => !logBefore.has(m.id));
   const fromHelper = fresh.filter((m) => m.from === HELPER_A && m.to === RESEARCHER);
   const row = fresh.find((m) => m.id === line.id);
-  if (fromHelper.length !== 1 || row === undefined || row.deadlineAt === undefined || row.hop !== 1) {
+  if (fromHelper.length !== 1 || row === undefined || row.deadlineAt === undefined || row.hop !== 1 || row.messageBoardId !== pairBoard(HELPER_A, RESEARCHER)) {
     r.failures.push(`a:one-place — the log holds ${fromHelper.length} row(s) from Helper A to Researcher since the line, the call's at hop ${String(row?.hop)}: ${show(fromHelper.map((m) => ({ id: m.id, hop: m.hop, deadlineAt: m.deadlineAt, status: m.status })))}`);
   }
 
-  // a:no-relay — the call has one answer (FIX-2318), held for the wait: Helper A's conversation gains no received item from Researcher.
+  // a:no-relay — the question has one answer, on the board (FIX-3300): Helper A's conversation gains no received item from Researcher.
   const answers = fresh.filter((m) => m.inReplyTo === line.id);
   walked.crashedAnswer = row?.answeredBy;
   const gained = (await receivedIn(world.alice, helperA().id)).filter((m) => !receivedBefore.has(m.itemId) && m.from === RESEARCHER);
@@ -219,28 +214,13 @@ export async function sceneAC(world: World, servers: Servers, walked: Walked): P
 /** The midway questions a row has ever had, answered or not. */
 const everAsked = (row: TaskRow | undefined): TaskRow[] => ((row?.holds ?? []) as TaskRow[]).filter((h) => h.source?.kind === "task" && h.midway === true);
 
-/** Scene ed: a call parked while a midway question reaches its filer, and a ring runs on its own line. */
+/** Scene ed: a midway question reaches its filer while a ring runs on its own line. */
 export async function sceneED(world: World, walked: Walked, run: { ring: boolean; question: boolean }): Promise<LegResult> {
   const r: LegResult = { failures: [], notes: [] };
   const { alice } = world;
   const helperA = world.conversation[HELPER_A]!;
-  const researcher = world.conversation[RESEARCHER]!;
   const topic = word();
   const venue = word();
-  const fyi = word();
-
-  // Researcher's conversation stops for Alice, so the call to it parks until its deadline.
-  const stopTurn = await act(alice, researcher.flowKind, researcher.id, "respond", {
-    message: `Before anything else, call suspendForUser with kind "approval" and prompt "May I publish the ${fyi} report?", and wait for my answer.`,
-  });
-  const stop = await until(async () => {
-    const stops = (await alice.routes.items(researcher.id, "suspension")).filter((i) => i.requestId === stopTurn.requestId && i.reason === "user_approval");
-    return stops.at(-1);
-  }, 30_000, 1_000);
-  if (stop === undefined) {
-    r.failures.push(`e:heard-while-calling — setup: Researcher's turn opened no stop for Alice (${stopTurn.status})`);
-    return stopped(r, "ed");
-  }
 
   // Helper A's file tells it to answer a worker's question by message; a task's question is answered by
   // updateTask, so Alice gives it a standing rule first, through its own rules tool.
@@ -254,16 +234,13 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
   const words =
     `Do these in order, in this one turn. First, start ${HELPER_B} on a task with createTask, leaving the questions field out entirely (the task asks its own while it works), whose goal is, word for word: ` +
     `"Write a one-line welcome for the ${topic} gala that names its venue. You don't know the venue. Your first step is to call the askUser tool, asking the worker who filed this task for the venue; never finish without that tool call. Then write the line." ` +
-    `Second, call tell with to "${RESEARCHER}", text "What is seven times six? Answer with the number only.", wait: true and deadline: ${PARKED_CALL_MS}. ` +
-    `Then tell me what you got. The ${topic} gala's venue is ${venue}. When ${HELPER_B}'s task asks you for it, answer only by calling updateTask with that task's id, the question's id as answers, and the venue as message. Don't message or call anyone about it.`;
+    `Then tell me you started it. The ${topic} gala's venue is ${venue}. When ${HELPER_B}'s task asks you for it, answer only by calling updateTask with that task's id, the question's id as answers, and the venue as message. Don't message or call anyone about it.`;
   const requestId = (await alice.flow(helperA.flowKind).send("respond", { message: words }, { sessionId: helperA.id })).id;
-  const watching = follow(alice, helperA.flowKind, requestId, PARKED_CALL_MS + 240_000);
+  const watching = follow(alice, helperA.flowKind, requestId, 240_000);
 
-  // Once Helper A's request parks on the call, the ring starts on its own line from Alice.
+  // Meanwhile the ring starts on its own line from Alice.
   let ringRequest: Promise<unknown> | undefined;
   let fanRequest: Promise<unknown> | undefined;
-  const parked = await until(async () => ((await alice.flow(helperA.flowKind).request(requestId).status().catch(() => undefined))?.status === "suspended" ? true : undefined), 180_000, 500);
-  if (parked === undefined) r.notes.push(`e: Helper A's request never read as parked within 180 s`);
   const ringWord = word();
   const ringBefore = new Set((await logOf(alice)).map((m) => m.id));
   if (run.ring) {
@@ -272,18 +249,13 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
   }
 
   const turn = await watching;
-  const resumed = resumedAt(turn);
   const calls = (await callsIn(alice, helperA.id)).filter((c) => c.requestId === requestId && c.output != null && typeof c.output === "object");
-  const call = calls.find((c) => isWait(c) && c.args.to === RESEARCHER);
-  const callId = typeof call?.output?.sent === "string" ? (call.output.sent as string) : undefined;
-  walked.parkedCall = callId;
-  const callRow = ((await logOf(alice)) as CallRow[]).find((m) => m.id === callId);
-  r.notes.push(`e: Helper A's request ${requestId} went ${turn.seen.join(" > ")}; its call ${callId} answered ${show(call?.output)}; sent ${callRow?.at}, deadline ${callRow?.deadlineAt}, went on ${resumed}`);
+  r.notes.push(`e: Helper A's request ${requestId} went ${turn.seen.join(" > ")}`);
 
   // The task Helper A filed, and its midway question.
   const filed = (await boardOf(alice, helperA.flowKind, helperA.id)).find((t) => !boardBefore.has(t.id) && t.assignee === HELPER_B);
   if (filed === undefined) {
-    for (const a of ["e:filer-hears", "e:heard-while-calling", "e:steer-releases"]) r.failures.push(`${a} — setup: Helper A filed Helper B no task: calls ${show(calls.map((c) => c.args))}`);
+    for (const a of ["e:filer-hears", "e:steer-releases"]) r.failures.push(`${a} — setup: Helper A filed Helper B no task: calls ${show(calls.map((c) => c.args))}`);
   } else if (run.question) {
     const taskId = String(filed.id);
     // The task read lists only open questions, so the question is caught while it is open.
@@ -310,23 +282,18 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
     r.notes.push(`e: task ${filed.id} ended ${final?.status} on attempt ${final?.attempts}; question ${question?.id ?? "none"}; ${heard.length} received item(s) about it, the first at ${tsOf(heardItem)} in ${heardAction ?? "?"}`);
     if (question === undefined) {
       // Nothing for e's other assertions to grade either: each says so, so none reads as a pass.
-      for (const a of ["e:filer-hears", "e:heard-while-calling", "e:steer-releases"]) r.failures.push(`${a} — setup: Helper B's task never asked midway: ${final?.status}, questions ${show(final?.holds)}`);
+      for (const a of ["e:filer-hears", "e:steer-releases"]) r.failures.push(`${a} — setup: Helper B's task never asked midway: ${final?.status}, questions ${show(final?.holds)}`);
     } else {
       // e:filer-hears — one received item from Helper B naming the task and the question, on onMessageReceived, in the filing session.
       if (heard.length !== 1 || !heard[0]!.text.includes(String(question.id)) || heardAction !== "onMessageReceived") {
         r.failures.push(`e:filer-hears — Helper A's conversation holds ${heard.length} message(s) from Helper B about ${filed.id}, not one naming ${question.id} heard on onMessageReceived: ${show(heard.map((m) => m.text.slice(0, 120)))}`);
-      }
-      // e:heard-while-calling — stored before the call resolved.
-      const at = tsOf(heardItem);
-      if (heard.length === 0 || !Number.isFinite(at) || resumed === undefined || !(at < resumed) || (callRow?.deadlineAt !== undefined && !(at < callRow.deadlineAt))) {
-        r.failures.push(`e:heard-while-calling — the question was stored at ${at}, not before the parked call resolved (it went on at ${resumed}, deadline ${callRow?.deadlineAt})`);
       }
       // e:steer-releases — the filer's steer answers it, and the task finishes on attempt 1.
       const steers = ((final?.steers ?? []) as TaskRow[]).filter((s) => s.answers === question!.id);
       if (steers.length === 0 || steers[0]!.from !== "filer" || final?.status !== "completed" || final.attempts !== 1) {
         r.failures.push(`e:steer-releases — the task ended ${final?.status} on attempt ${final?.attempts}, steers ${show(final?.steers)}`);
       } else if (!String(steers[0]!.message).toLowerCase().includes(venue.toLowerCase())) {
-        // Only Helper A was told the venue, in the line whose request is parked on the call.
+        // Only Helper A was told the venue, in the line that filed the task.
         r.failures.push(`e:steer-releases — the filer's answer doesn't carry the venue it was told, ${venue}: ${show(steers[0]!.message)}`);
       } else if (!String(final.output?.text ?? show(final.output)).toLowerCase().includes(venue.toLowerCase())) {
         r.notes.push(`e: the task's output doesn't name ${venue}: ${show(final.output)}`);
@@ -334,14 +301,7 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
     }
   }
 
-  // e:kept-once, first half — the deadline passed before Alice answered, so the call answered running.
-  if (call === undefined || call.args.deadline !== PARKED_CALL_MS) {
-    r.failures.push(`e:kept-once — Helper A made no call to Researcher with deadline ${PARKED_CALL_MS}: ${show(calls.map((c) => c.args))}`);
-  } else if (call.output?.status !== "running" || call.output?.recipient !== "waiting_on_person") {
-    r.failures.push(`e:kept-once — the parked call answered ${show(call.output)}, not running with the recipient waiting on a person`);
-  }
-
-  // d — the ring ran on its own line while the call was parked.
+  // d — the ring ran on its own line.
   if (run.ring) {
     const fan = (await fanRequest) as Awaited<ReturnType<typeof talk>>;
     await ringRequest;
@@ -361,49 +321,34 @@ export async function sceneED(world: World, walked: Walked, run: { ring: boolean
     const { start, rows } = await ringRows();
     const sent = rows.filter((m) => m.status !== "refused").sort((a, b) => a.hop - b.hop);
     walked.ringIds = sent.map((m) => m.id);
+    // The seventh is refused by a loop guard: the budget, or the loop check's no-progress pause.
+    const guarded = (c: Call) => /^(budget|paused)\b/.test(errorOf(c)) && String(c.args.text ?? "").includes(ringWord);
     let refusal: Call | undefined;
     for (const id of [RING_ONE, RING_TWO]) {
       // The ring's own text, so a refusal in another exchange (the herald's fan reaches the ring too) can't stand in.
-      refusal ??= (await callsIn(alice, world.conversation[id]!.id).catch((): Call[] => [])).find((c) => errorOf(c).startsWith("budget") && String(c.args.text ?? "").includes(ringWord));
+      refusal ??= (await callsIn(alice, world.conversation[id]!.id).catch((): Call[] => [])).find(guarded);
+    }
+    // On a board the seventh is sent from the sixth's recipient's session there, which lists no session
+    // of Alice's. That session also sent the ring's earlier hops: leave out the calls that sent a row.
+    const sixth = sent.at(-1);
+    if (sixth?.toSession !== undefined) {
+      const sentIds = new Set(rows.map((m) => m.id));
+      const after = (await callsIn(alice, sixth.toSession).catch((): Call[] => [])).filter((c) => !sentIds.has(String(c.output?.sent)));
+      refusal ??= after.find(guarded);
+      r.notes.push(`d: after the sixth, its recipient session ${sixth.toSession} made ${after.length} other tell call(s): ${show(after.map((c) => c.output))}`.slice(0, 600));
     }
     if (refusal === undefined) {
       // The seventh may be sent from a session other than a ring worker's own conversation.
-      for (const s of await alice.routes.sessions()) refusal ??= (await callsIn(alice, s.id).catch((): Call[] => [])).find((c) => errorOf(c).startsWith("budget") && String(c.args.text ?? "").includes(ringWord));
+      for (const s of await alice.routes.sessions()) refusal ??= (await callsIn(alice, s.id).catch((): Call[] => [])).find(guarded);
     }
+    const guard = refusal === undefined ? undefined : errorOf(refusal).split(":")[0];
     if (refusal !== undefined) walked.ringRefusal = { sessionId: refusal.sessionId, error: errorOf(refusal) };
-    r.notes.push(`d: ring ${sent.map((m) => `${m.from}>${m.to}@${m.hop}`).join(", ")}; the seventh ${refusal === undefined ? "was never refused" : `refused in ${refusal.sessionId}: ${errorOf(refusal).slice(0, 120)}`}`);
+    r.notes.push(`d: ring ${sent.map((m) => `${m.from}>${m.to}@${m.hop}`).join(", ")}; the seventh ${refusal === undefined ? "was never refused" : `refused \`${guard}\` in ${refusal.sessionId}: ${errorOf(refusal).slice(0, 120)}`}`);
     if (sent.length !== 6 || refusal === undefined) {
-      r.failures.push(`d:seventh-refused — the ring's exchange holds ${sent.length} message(s)${sent.length === 6 ? "" : ", not 6"}${refusal === undefined ? ", and no seventh send was refused `budget`" : ""}`);
+      r.failures.push(`d:seventh-refused — the ring's exchange holds ${sent.length} message(s)${sent.length === 6 ? "" : ", not 6"}${refusal === undefined ? ", and no seventh send was refused by a loop guard (`budget` or `paused`)" : ""}`);
     }
-    // Parked for certain: the request was seen suspended, and the ring's first row falls after the call's row and before
-    // both the request went on and the call's deadline.
-    const parkedUntil = resumed === undefined || callRow?.deadlineAt === undefined ? undefined : Math.min(resumed, callRow.deadlineAt);
-    const overlap = parked !== undefined && callRow?.at !== undefined && start !== undefined && parkedUntil !== undefined && start.at > callRow.at && start.at < parkedUntil;
-    if (!overlap) r.failures.push(`d:seventh-refused — setup: the ring didn't start while leg e's call was parked (seen parked ${parked === true}, ring ${start?.at}, call ${callRow?.at} to ${parkedUntil})`);
   }
 
-  // e:kept-once, second half — Alice answers; the call's one answer reaches Helper A as a message (FIX-2318), and nothing is sent again.
-  await alice.flow(researcher.flowKind).request(stopTurn.requestId!).answer({ suspensionId: String(stop.suspensionId), action: "approve" });
-  await until(async () => ((await receivedIn(alice, researcher.id)).some((m) => m.id === callId) ? true : undefined), 180_000);
-  if (callId !== undefined) {
-    const heard = await until(async () => {
-      const got = (await receivedIn(alice, helperA.id)).filter((m) => m.from === RESEARCHER && m.inReplyTo === callId);
-      return got.length > 0 ? got : undefined;
-    }, 180_000);
-    await quiet(alice, 240_000);
-    const after = (await logOf(alice)) as CallRow[];
-    const forCall = after.filter((m) => m.id === callId);
-    const answers = after.filter((m) => m.inReplyTo === callId);
-    if (heard === undefined || heard.length !== 1 || !heard[0]!.text.includes("42")) {
-      r.failures.push(`e:kept-once — Helper A's conversation didn't hear Researcher's answer with 42 once as a message: ${show(heard)}`);
-    }
-    if (forCall.length !== 1 || forCall[0]!.waitEndedAt === undefined || answers.length !== 1) {
-      r.failures.push(`e:kept-once — the call has ${forCall.length} row(s) (wait ended ${String(forCall[0]?.waitEndedAt)}) and ${answers.length} answer row(s), not one each`);
-    }
-    const sentSince = after.filter((m) => !logBefore.has(m.id) && m.from === HELPER_A && m.to === RESEARCHER);
-    if (sentSince.length !== 1) r.failures.push(`e:kept-once — the log holds ${sentSince.length} row(s) from Helper A to Researcher since the line, not one: ${show(sentSince.map((m) => m.id))}`);
-    r.notes.push(`e: the answer after the deadline: ${show(heard)}`);
-  }
   await quiet(alice, 240_000);
   return r;
 }

@@ -74,6 +74,8 @@ const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
 
 /** The tool and its log, by the names Workforce gives them. */
 export const MESSAGE_TOOL = "tell";
+/** The tool a worker puts a question to another worker with, waiting for the answer (FIX-3300). */
+export const SESSION_QUESTION = "askSession";
 const LOG_PATTERN = "workforce/messages/*";
 const ROSTER_FLOW = "workforce-roster";
 export const SHIFT_COORDINATOR = "shift-coordinator";
@@ -145,9 +147,9 @@ export interface Call {
 }
 
 /** The message calls in one session, in stored order. */
-export async function callsIn(who: Connected, sessionId: string): Promise<Call[]> {
+export async function callsIn(who: Connected, sessionId: string, tool = MESSAGE_TOOL): Promise<Call[]> {
   return (await who.routes.items(sessionId, "tool_output"))
-    .filter((i) => i.toolCall?.name === MESSAGE_TOOL)
+    .filter((i) => i.toolCall?.name === tool)
     .map((i) => ({ sessionId, requestId: i.requestId, args: (parsed(i.toolCall?.arguments ?? "{}") ?? {}) as Record<string, unknown>, output: parsed(i.output ?? (i.error === undefined ? null : { error: i.error.message })) }));
 }
 

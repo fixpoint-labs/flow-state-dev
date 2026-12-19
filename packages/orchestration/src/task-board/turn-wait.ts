@@ -1,9 +1,11 @@
 /**
- * One wait per turn: a turn waits on the user with one call at a time, never
- * two side by side in one model step. The first call takes the turn's wait,
- * and every other call is refused while it holds it. A question that holds
- * the task keeps it (the turn is over); a stop the user answered gives it
- * back ({@link releaseTurnWait}), so the turn may ask again.
+ * One wait per turn: a turn waits for an answer with one call at a time,
+ * never two side by side in one model step: `askUser` (the user) and
+ * workforce's `askSession` (another worker) share it. The first call takes
+ * the turn's wait, and every other call is refused while it holds it. A
+ * question that holds the task keeps it (the turn is over); an answered stop
+ * or session question gives it back ({@link releaseTurnWait}), so the turn
+ * may ask again.
  *
  * Keyed on the running request (`ctx.request.identity.id`), so a turn with no
  * task is covered too, and never on which holds a row has open now: an open
@@ -42,7 +44,7 @@ export function takeTurnWait(
   return undefined;
 }
 
-/** Give the turn's wait back once the user answered a stop, so the turn may ask again. */
+/** Give the turn's wait back once its answer came (a stop the user answered, a worker's answer), so the turn may ask again. */
 export function releaseTurnWait(ctx: BlockContext): void {
   taken.delete(ctx.request.identity.id);
 }

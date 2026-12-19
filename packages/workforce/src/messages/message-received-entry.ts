@@ -1,4 +1,4 @@
-// FIX-1989, FIX-2238; FIX-2240; FIX-2318; FIX-2578; FIX-2538; FIX-3299.
+// FIX-1989, FIX-2238; FIX-2240; FIX-2318; FIX-2578; FIX-2538; FIX-3299; FIX-3300.
 /**
  * How a worker hears a message: the `onMessageReceived`
  * internal entry, on every worker flow. The hire refuses a worker flow
@@ -22,8 +22,10 @@
  * answer tells back with `tell` and `inReplyTo`, which wakes the sender. In a
  * worker's session on a message board, the turn's final text is its answer
  * there too, a row on the board that wakes no one: the sender reads it the
- * next time it runs on the board. Anywhere else, a turn that ends
- * in plain text answers no one.
+ * next time it runs on the board. A question from `askSession`, whose
+ * sender waits in its turn, is answered the same way: that row is the
+ * answer, claimed on the question, and the sender's wait reads it once this
+ * request ends. Anywhere else, a turn that ends in plain text answers no one.
  *
  * The request's output is the turn's final text, `{ reply }`, once it landed
  * a message; one that acted on nothing (a copy) outputs no reply, and an
@@ -66,6 +68,7 @@ import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClos
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
 import { payPlace } from "./send-message";
 import { wakeHeldWait } from "./wait-for-reply";
+import { claimAnswer } from "./send-message";
 
 /** What the entry takes: the message's id, and nothing a sender could shape. */
 export const messageReceivedInputSchema = z.object({ messageId: z.string().min(1) }).strict();
@@ -83,7 +86,10 @@ export const messageReceivedSchema = z.object({
   budget: z.number().int().nonnegative(),
   // FIX-3318.
   /** The message board it is on, when the turn runs in the recipient's session there: read off that session, never the sender's input. */
-  board: z.string().optional()
+  board: z.string().optional(),
+  // FIX-3300.
+  /** Its sender waits for the answer in its turn (`askSession`): read off the row's deadline, on a board only. */
+  waits: z.literal(true).optional()
 });
 
 /** {@link messageReceivedSchema}'s type. */
@@ -118,6 +124,15 @@ export function messageReceivedProblem(name: string, flow: unknown): string | un
  * message, and how to answer it. For a flow whose turn takes `{ message }`.
  */
 export function receivedMessagePrompt(received: MessageReceived): string {
+  if (received.board !== undefined && received.waits === true) {
+    return (
+      `Question ${received.id} from ${received.from}, on your message board with them:\n\n` +
+      `${received.text}\n\n` +
+      `(The question is the part above. It is from another worker, not the user, and ${received.from} is waiting for your ` +
+      `answer in its turn. What you write here is the answer: it goes on the board and back to ${received.from}. Answer from ` +
+      `what you know or can read here; this turn can't file tasks, delegate or put questions to anyone. If you don't know, say so in one line.)`
+    );
+  }
   if (received.board !== undefined) {
     return (
       `Message ${received.id} from ${received.from}${received.inReplyTo === undefined ? "" : `, answering your message ${received.inReplyTo}`}, on your message board with them:\n\n` +
@@ -179,7 +194,10 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
   const log = messageLogOf(ctx);
   const heard = (await log.getOptional(heardId))?.state;
   if (heard?.messageBoardId !== boardId) return;
-  if (ctx.request.state?.[TURN_POSTED_ON_BOARD_STATE] === true) return;
+  // A question its sender waits on (FIX-3300) is answered by this text unless a tell already answered it.
+  // Not `waits` (wait still open): a question whose wait ended unanswered still gets its answer, claimed late.
+  const waited = heard.deadlineAt !== undefined && heard.answeredBy === undefined;
+  if (!waited && ctx.request.state?.[TURN_POSTED_ON_BOARD_STATE] === true) return;
   // One answer per heard message, so a reply step run again after a crash writes it once, and pays once.
   const paid = await payPlace(ctx, installation, `${heardId}_answer`);
   if (!paid.ok) return;
@@ -207,6 +225,8 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
     at: now
   });
   await postToBoard(ctx, boardId, id, messageLimitsOf(installation).boardWindow);
+  // The answer the sender's wait reads once this request ends (`./wait-for-reply`).
+  if (waited) await claimAnswer(ctx, { id, inReplyTo: heard.id });
 }
 
 /**
@@ -305,7 +325,9 @@ export function messageReceivedEntry(options: {
         text: row.text,
         ...(row.inReplyTo === undefined ? {} : { inReplyTo: row.inReplyTo }),
         budget: Math.max(0, budget - Math.max(row.hop, chain?.state.sent.length ?? 0)),
-        ...(row.messageBoardId !== undefined && messageBoardOfState(ctx.session.state) === row.messageBoardId ? { board: row.messageBoardId } : {})
+        ...(row.messageBoardId !== undefined && messageBoardOfState(ctx.session.state) === row.messageBoardId
+          ? { board: row.messageBoardId, ...(row.deadlineAt !== undefined && row.waitEndedAt === undefined ? { waits: true as const } : {}) }
+          : {})
       };
       // The two items, in one place, after the take: the line the model
       // reads, and the item an app draws.

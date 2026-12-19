@@ -830,7 +830,7 @@ export function createUserQuestionTool(options: TaskTurnToolOptions) {
       if (takeTurnWait(ctx, held) !== undefined) {
         return {
           ok: false as const,
-          error: "one_wait_per_turn: this turn already asked the user. Put every question in one askUser call, and ask again after they answer. Nothing was asked.",
+          error: "one_wait_per_turn: this turn already waits on an answer. Put every question in one askUser call, and ask again after they answer. Nothing was asked.",
         };
       }
       // A task's questions, and an approval on a host that can't stop, hold the task: the turn ends.

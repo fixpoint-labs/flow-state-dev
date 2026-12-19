@@ -150,6 +150,56 @@ off-spec silently. The `askSession` half follows in the second PR.
   half's end-to-end tests FIX-3299 owes back. All three are a message's wait, which is
   `askSession`'s.
 
+### The `askSession` PR (the second of two)
+
+- **On a task, `askSession` writes no `external` hold.** An external hold ends the turn: it drops
+  the lease, makes the row unclaimable, keeps the waiting turn from settling, and owes a new turn
+  when it closes. The asking turn parks in place on the wait gate and goes on with the answer, as
+  `getTask`'s wait does from a task turn, so the hold would have stranded the turn it belongs to.
+  The time limit bounds the park.
+- **The answer reaches the gate when the answering request ends.** The answering turn's final text
+  is the board row FIX-3318 writes; for a question its sender waits on, that row claims the question
+  (`answeredBy`) even when the turn also told the board, and the gate, bound to that request, reads
+  it once the request ends. `wakeHeldWait` stays for an answer dispatched into the waiting session,
+  which a board answer never is.
+- **`into` names a session on a board that is `to`'s.** A session on no board is refused
+  (`not_on_a_board`), so a question can't reach a long session that way; another worker's session is
+  refused (`not_that_worker`).
+- **The refusals' names avoid ask-built words:** `answering_turn` (from a turn on a board, where the
+  tool isn't offered either), `one_wait_per_turn` (shared with `askUser`, whose text now says "already
+  waits on an answer"). The tool's name is the pinned `SESSION_QUESTION_TOOL`, and the factory
+  `defineSessionQuestionTool`. The tool rides `tell`'s mixin, so every flow that offers `tell` offers it.
+- **Not offered where the host can't hold a wait** (`canHoldWait`: durable execution, a sweeper,
+  kept wakes), the same check the call's `wait_unavailable` refusal makes, as `askUser` isn't offered
+  off a task turn where no stop can happen.
+- **The turns `tell` refuses refuse it too.** A board's `refuses` (an inferred turn in `observe`
+  mode) reaches `askSession` as well as `tell`: a question carries what it asks to another worker as a
+  message does.
+- **A question to the worker that filed this session's work goes on the pair's board**, not into the
+  filing conversation where a `tell` lands, so the answering turn claims it. The turn's wait is given
+  back in a `finally`, so a call that throws leaves the turn free to ask again.
+- **Known limit: an answer the budget refuses leaves the asker waiting to its deadline.** The
+  answering turn's final text pays its place like any board answer (FIX-3318); refused by the budget,
+  the per-turn limit or a paused chain, it writes nothing, and the asker gets `no_answer` at the
+  deadline rather than at once. No code: the deadline bounds it.
+- **The answering turn has no `tell` either.** Its final text is its one output; a `tell` besides it started another exchange (Shift Manager's `a:one-place` caught Researcher telling the asker as well as answering).
+- **Its results are `answered` (with `answer`) and `no_answer`.** A late answer stays on the board
+  for the next turn there. The sent line keeps the shape a waited message had (`wait.status`), so apps
+  draw it unchanged.
+- **Teammates' chief of staff uses `askSession` only when the user asks for a question to be put to a
+  teammate.** The tool's text sends a fact, a lookup or a draft to a task. Without both, a quick-fact
+  tool would pull FIX-3299's facts off the board, whose check grades each as one task and no message.
+- **Shift Manager's goals:** `workers-message-each-other` legs 10 and 10c and `workers-talk-together`
+  scene *ac* are rebuilt on `askSession`. Leg 10b, `10:task-call`, and scene *ed*'s parked call
+  (`e:heard-while-calling`, `e:kept-once`) are removed with their controls: each held a waited
+  message behind the recipient's stop for the person, and a question now lands in the recipient's
+  session on the board, which never stops for a person; `askSession` names no task. The time limit
+  and `no_answer` are pinned in `packages/workforce/test/worker-reply-wait.test.ts`, which also
+  carries the blocking half's end-to-end tests FIX-3299 owed back.
+- **The goal's `askSession` control is a scratch patch,** `GOAL_CONTROL=session-on-user-stop`, as
+  the spec named it.
+- **The collection's filing field stays `TaskInit.questions`,** left to the closure (FIX-3317).
+
 ## How it got here
 
 - **Drafted (2026-12-17)** as a spec-set member. D1 settled Greptile's P1 against the code and

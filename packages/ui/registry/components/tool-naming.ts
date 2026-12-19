@@ -216,6 +216,10 @@ const WORK_TOOLS: Record<string, (args: Fields, output: Fields | undefined) => s
     if (typeof target.session === "string") return "Message a conversation";
     return "Send a message";
   },
+  askSession: (args) => {
+    const to = textOf(args, "to");
+    return to === undefined ? "Ask a teammate" : `Ask ${to}`;
+  },
   reportProgress: (args) => {
     const note = textOf(args, "statusNote");
     return note === undefined ? "Note progress" : `Note progress: ${note}`;

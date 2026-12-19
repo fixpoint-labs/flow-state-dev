@@ -1,4 +1,4 @@
-// FIX-1989; FIX-2160; FIX-3299.
+// FIX-1989; FIX-2160; FIX-3299; FIX-3300.
 /**
  * `tell`: the tool a worker's model lets another worker know something
  * with, as one mixin a worker turn composes. News, not work and not a
@@ -13,21 +13,28 @@
  * which wakes this worker. Its description lists who the worker can tell,
  * read before each model call: the roster's workers that have a conversation,
  * by id and description.
+ *
+ * The same mixin carries `askSession` (`./session-question`), a question to
+ * another worker whose answer comes back in the turn, off a turn on a message
+ * board.
  */
 import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
+import { canHoldWait } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { WorkerInstallation } from "../workers/installation";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
-import { messageTurnStateSchema } from "./hop";
-import { SENDS_MESSAGES_MARK, SENT_MESSAGE_DATA_TYPE, TELL_TOOL } from "./keys";
-import { callLineKey, type SentMessageValue } from "./line-values";
-import { MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
+import { messageTurnStateSchema, RECEIVED_MESSAGE_ID_STATE } from "./hop";
+import { SENDS_MESSAGES_MARK, TELL_TOOL } from "./keys";
+import { writeSentLine } from "./line-values";
+import { MAX_MESSAGE_CHARS, messageLogOf, workerMessagesResources } from "./message-log";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import { sendMessage, type ChainPause } from "./send-message";
 import { defineLoopCheck, loopCheckDue } from "./loop-check";
 import { messageLimitsOf } from "./message-limits";
 import { workerRecipients } from "./recipients";
+import { onMessageBoard } from "./message-board";
+import { defineSessionQuestionTool, SESSION_QUESTION_DESCRIPTION } from "./session-question";
 
 /** The longest description the list quotes for one worker. */
 const MAX_DESCRIPTION = 160;
@@ -111,35 +118,33 @@ const BASE_DESCRIPTION =
   "If you have consultSessionHistory, a question about what a conversation already holds goes there instead: it " +
   "reads without waking anyone.";
 
-/** Who the running worker can message, as the description's list: every roster worker the send would take. */
-async function recipientsLine(ctx: BlockContext, installation: WorkerInstallation, self: string): Promise<string> {
+/** Who the running worker can message, as a description's list: every roster worker the send would take, or `undefined` for none. */
+async function recipientsList(ctx: BlockContext, installation: WorkerInstallation, self: string): Promise<string | undefined> {
   const { messageable } = await workerRecipients(ctx, installation, self);
   const listed = messageable.map((worker) => {
     const description = (worker.description ?? "").replace(/\s+/g, " ").trim();
     const short = description.length > MAX_DESCRIPTION ? `${description.slice(0, MAX_DESCRIPTION - 1)}…` : description;
     return `- ${worker.id}${short === "" ? "" : `: ${short}`}`;
   });
-  return listed.length === 0 ? "\n\nNo other worker on your roster can be told anything now." : `\n\nWorkers you can tell:\n${listed.join("\n")}`;
+  return listed.length === 0 ? undefined : listed.join("\n");
 }
 
-// FIX-2848 D1.
-/**
- * Write the send's line (`workforce:sent`) for an app to draw, keyed by the
- * call, so a second write (a waited send's answer) replaces the first.
- * Client-only: the model reads the call itself.
- */
-function writeSentLine(ctx: BlockContext, value: SentMessageValue): void {
-  const key = callLineKey(ctx);
-  ctx.emit.data(SENT_MESSAGE_DATA_TYPE, value, { ...(key === undefined ? {} : { key }), itemVisibility: { client: true, history: false } });
+/** Whether the running turn is on a message board, answering a message its sender waits on. */
+async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean> {
+  const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
+  if (!onMessageBoard(ctx) || typeof heard !== "string") return false;
+  return (await messageLogOf(ctx).getOptional(heard))?.state.deadlineAt !== undefined;
 }
 
 /**
  * The mixin: `tell` on every turn of a session that runs a
- * worker. `controlTools`, so a worker's `tools:` line doesn't fence it out.
+ * worker but one answering a question its sender waits on, and `askSession`
+ * beside it on every turn but one on a message board, where the host can hold
+ * a wait. `controlTools`, so a worker's `tools:` line doesn't fence it out.
  *
  * @param flowKind The flow the sessions run on: where an answer comes back.
  * @param refuses Why the running turn sends nothing, or `undefined` when it may:
- *   read server-side on every send, before anything is written.
+ *   read server-side on every send and every `askSession`, before anything is written.
  */
 export function defineTellMixin(installation: WorkerInstallation, flowKind: string, refuses?: (ctx: BlockContext) => string | undefined) {
   // FIX-3159.
@@ -185,8 +190,9 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
         defineLoopCheck(messageLimitsOf(installation).check.model)
       )
       .step(send.connectInput((_step: unknown, ctx) => tellInputSchema.parse(ctx.parent?.input)));
-  // One tool per distinct list, so a roster that doesn't change keeps one block.
+  // One block per distinct list, so a roster that doesn't change keeps one; askSession's built alike (FIX-3300).
   const built = new Map<string, ReturnType<typeof toolWith>>();
+  const questions = new Map<string, ReturnType<typeof defineSessionQuestionTool>>();
   const mixin = defineMixin({
     name: "workerMessages",
     resources: { ...workerMessagesResources },
@@ -195,14 +201,30 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: stri
         controlTools: async (ctx: BlockContext) => {
           const self = ctx.session.state?.[WORKER_ID_STATE_KEY];
           if (typeof self !== "string") return [];
-          const description = BASE_DESCRIPTION + (await recipientsLine(ctx, installation, self));
+          // A turn answering a question its sender waits on has one output, its final text: a tell
+          // besides it would start another exchange (FIX-3300).
+          if (await answersWaitedQuestion(ctx)) return [];
+          const list = await recipientsList(ctx, installation, self);
+          const description = BASE_DESCRIPTION + (list === undefined ? "\n\nNo other worker on your roster can be told anything now." : `\n\nWorkers you can tell:\n${list}`);
           let tool = built.get(description);
           if (tool === undefined) {
             if (built.size > 64) built.clear();
             tool = toolWith(description);
             built.set(description, tool);
           }
-          return [tool];
+          // A turn on a message board answers; it puts no question to anyone. A host that can't hold a
+          // wait would refuse every question `wait_unavailable`, so it isn't offered there (FIX-3300).
+          if (list === undefined || onMessageBoard(ctx) || !canHoldWait(ctx)) return [tool];
+          const questionText = `${SESSION_QUESTION_DESCRIPTION}\n\nWorkers you can put a question to:\n${list}`;
+          let question = questions.get(questionText);
+          if (question === undefined) {
+            if (questions.size > 64) questions.clear();
+            question = defineSessionQuestionTool(installation, flowKind, questionText, refuses);
+            questions.set(questionText, question);
+          }
+          // No loop check, unlike tell: one question per turn, a time limit, and an answering turn that
+          // can put no question on, so questions can't run a loop; each still pays its place in the chain.
+          return [tool, question];
         }
       },
       default: ["tools"]

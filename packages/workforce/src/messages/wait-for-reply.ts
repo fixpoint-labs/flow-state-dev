@@ -1,10 +1,14 @@
-// FIX-2239, FIX-2318; FIX-3299: no tool calls it now, and FIX-3300 reshapes it.
+// FIX-2239, FIX-2318; FIX-3300.
 /**
- * Waiting for a reply: {@link sendAndWaitForReply} sends a message and parks
- * in this request until its answer or the deadline. The answer is a send with
- * `inReplyTo`. While the sender still waits, that send is held and is the
- * wait's result. Once the wait has ended, at the deadline with no answer yet,
- * the wait answers `running` and the same answer arrives later as a message.
+ * Waiting for a reply, `askSession`'s wait (`./session-question`):
+ * {@link sendAndWaitForReply} sends a message and parks in this request on
+ * the wait gate until its answer or the deadline, never on a stop for the user.
+ * The answer is a row with `inReplyTo` that claims the message
+ * (`answeredBy`): on a message board, the answering turn's final text
+ * (`./message-received-entry`), read once that turn's request ends. While the
+ * sender still waits, that row is the wait's result. Once the wait has ended,
+ * at the deadline with no answer yet, the wait answers `running` and a later
+ * answer stays on the board.
  */
 import { requestHostOf, waitOnRequest } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";

@@ -57,7 +57,7 @@ function scriptedJudgment(calls: string[]) {
         when: (input: unknown) => {
           const text = textOf(input);
           calls.push(text);
-          const last = [...text.matchAll(/\[evt-(\w+?)(-send|-own|-refile|-hold|-forge)?\]/g)].at(-1);
+          const last = [...text.matchAll(/\[evt-(\w+?)(-send|-ask|-own|-refile|-hold|-forge)?\]/g)].at(-1);
           if (last === undefined) return false;
           // A `-refile` mark files once more on the turn its task's cancel wakes.
           const key = last[2] === "-refile" && text.includes(`"status":"cancelled"`) ? `${last[0]}:again` : last[0];
@@ -71,7 +71,9 @@ function scriptedJudgment(calls: string[]) {
           step.toolCalls =
             last[2] === "-send"
               ? [{ toolCallId: `send-${last[1]}`, toolName: "tell", args: { to: "lead", text: `look at ${last[0]}` } }]
-              : [
+              : last[2] === "-ask"
+                ? [{ toolCallId: `ask-${last[1]}`, toolName: "askSession", args: { to: "lead", prompt: `what about ${last[0]}?`, deadline: 1_000 } }]
+                : [
                   {
                     toolCallId: `file-${key}`,
                     toolName: "createTask",
@@ -110,7 +112,7 @@ function issue(fields: Partial<SubscriptionEvent> = {}): SubscriptionEvent {
 function boot(
   calls: string[] = [],
   forwards: readonly string[] | null = ["issue", "comment"],
-  extra: { userDeadlineMs?: number; holds?: ReadonlyMap<string, Promise<void>> } = {}
+  extra: { userDeadlineMs?: number; holds?: ReadonlyMap<string, Promise<void>>; durable?: boolean } = {}
 ) {
   return bootSubscriptionsHost({
     ...extra,
@@ -234,6 +236,24 @@ describe("a coordinator's inferredWork", () => {
     const auto = boot();
     await watching(auto, "alice", "watch.auto");
     await auto.route(issue({ title: "Inferred [evt-21-send]" }));
+    expect(await sentBy(auto, "watch.auto")).toHaveLength(1);
+  });
+
+  // askSession carries what it asks to another worker as tell does, so the same yes holds it back.
+  it("observe: a question to another worker on an inferred turn is refused; in auto the same question goes", async () => {
+    const sentBy = async (h: SubscriptionsHost, from: string) => {
+      const runtime = await h.state.getRuntime();
+      const entries = await runtime.stores.resourceState.getByPrefix("user", "alice:~org:acme", "workforce/messages/");
+      return Object.values(entries).filter((value) => (value.state as { from?: string }).from === from);
+    };
+    const observe = boot([], undefined, { durable: true });
+    await watching(observe, "alice", "watch.observe");
+    await observe.route(issue({ title: "Inferred [evt-22-ask]" }));
+    expect(await sentBy(observe, "watch.observe")).toHaveLength(0);
+    // The control: the same turn, set to auto, asks.
+    const auto = boot([], undefined, { durable: true });
+    await watching(auto, "alice", "watch.auto");
+    await auto.route(issue({ title: "Inferred [evt-23-ask]" }));
     expect(await sentBy(auto, "watch.auto")).toHaveLength(1);
   });
 

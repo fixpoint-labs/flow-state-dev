@@ -300,7 +300,9 @@ interface HopAt {
  *   budget and no spent one refuses it. Never a model's input.
  * @param options.waitUntil The sender waits for the answer until then (epoch
  *   ms, `./wait-for-reply`): the row's `deadlineAt`, and the dispatch says the
- *   sender waits on it. Set by server code, never by a model.
+ *   sender waits on it. A waited message to a worker by name goes on the pair's
+ *   board even to the worker that filed this session's work. Set by server code,
+ *   never by a model.
  */
 export async function sendMessage(
   ctx: BlockContext,
@@ -367,7 +369,8 @@ export async function sendMessage(
     } else {
       // To the worker that filed this session's work: in the session that filed it. Any other
       // worker by name: on the pair's message board, in the recipient's own session there (FIX-3318).
-      const filing = filingSessionFor(state, to);
+      // A question its sender waits on always goes on the board, where the answering turn claims it (FIX-3300).
+      const filing = options.waitUntil === undefined ? filingSessionFor(state, to) : undefined;
       if (filing !== undefined) destination = filing;
       else {
         const pair = await openPairBoard(ctx, sender, to);
@@ -577,7 +580,7 @@ async function sendTo(
  * `waitEndedAt` only while this is unset, so a claimed answer is either that
  * wait's or a message.
  */
-async function claimAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo">): Promise<void> {
+export async function claimAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo">): Promise<void> {
   if (row.inReplyTo === undefined) return;
   const asked = await messageLogOf(ctx).getOptional(row.inReplyTo);
   if (asked?.state.deadlineAt !== undefined && asked.state.answeredBy === undefined) {

@@ -11,6 +11,8 @@
  * send's answer) replaces the first. The browser entry exports the types.
  */
 import { logicalBlockIdOf } from "@flow-state-dev/core/internal";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { SENT_MESSAGE_DATA_TYPE } from "./keys";
 
 /** A message another worker sent this one (`workforce:received`). */
 export type ReceivedMessageValue = {
@@ -28,8 +30,8 @@ export type ReceivedMessageValue = {
 /** Who a sent message went to: a worker's id, the session that works a task, or one of the user's conversations. */
 export type SentMessageTarget = string | { task: string } | { session: string };
 
-// FIX-3299: no tool waits now; kept for FIX-3300's.
-/** How a waited send stands (`./wait-for-reply`): `waiting` until the answer or the deadline, then the call's result; `error` says why a `failed` one got no answer. */
+// FIX-3300.
+/** How an `askSession` stands (`./wait-for-reply`): `waiting` until the answer or the deadline, then the call's result; `error` says why a `failed` one got no answer. */
 export type SentMessageWait = { status: "waiting" | "answered" | "running" | "failed"; reply?: string; error?: string; recipient?: "waiting_on_person" };
 
 /** A message this worker sent (`workforce:sent`). One per call: a refused send is a line too, saying why. */
@@ -40,7 +42,7 @@ export type SentMessageValue = {
   messageId?: string;
   /** The message it answers. */
   inReplyTo?: string;
-  /** It waits for the answer in this turn. The line is written again when it ends, under the same key. */
+  /** An `askSession`: it waits for the answer in this turn. The line is written again when it ends, under the same key. */
   wait?: SentMessageWait;
   /** Why nothing was sent: the send's own error. */
   refused?: string;
@@ -88,4 +90,15 @@ export function callLineKey(ctx: unknown): string | undefined {
     if (segments[at]!.startsWith("tool[")) return `${logical.slice(0, colon + 1)}${segments.slice(0, at + 1).join("/")}`;
   }
   return undefined;
+}
+
+// FIX-2848 D1.
+/**
+ * Write a sent line (`workforce:sent`) for an app to draw, keyed by the
+ * call, so a second write (an `askSession`'s answer) replaces the first.
+ * Client-only: the model reads the call itself.
+ */
+export function writeSentLine(ctx: BlockContext, value: SentMessageValue): void {
+  const key = callLineKey(ctx);
+  ctx.emit.data(SENT_MESSAGE_DATA_TYPE, value, { ...(key === undefined ? {} : { key }), itemVisibility: { client: true, history: false } });
 }
