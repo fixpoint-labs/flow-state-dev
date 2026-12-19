@@ -1,0 +1,94 @@
+{
+  "name": "triage",
+  "description": "Classify a ticket, look into it, tag and route it, scan its files, and draft a reply.",
+  "steps": [
+    {
+      "block": "classify",
+      "input": {
+        "text": "$input.text"
+      },
+      "as": "kind"
+    },
+    {
+      "if": {
+        "ref": "$.label",
+        "eq": "bug"
+      },
+      "then": [
+        {
+          "block": "reproduce",
+          "input": {
+            "text": "$input.text"
+          }
+        }
+      ],
+      "else": [
+        {
+          "block": "searchDocs",
+          "input": {
+            "text": "$input.text"
+          }
+        }
+      ],
+      "as": "found"
+    },
+    {
+      "parallel": {
+        "tags": [
+          {
+            "block": "tag",
+            "input": {
+              "text": "$input.text"
+            }
+          }
+        ],
+        "owner": [
+          {
+            "block": "route",
+            "input": "$steps.kind"
+          }
+        ]
+      },
+      "as": "meta"
+    },
+    {
+      "forEach": "$input.files",
+      "do": [
+        {
+          "block": "scan",
+          "input": {
+            "file": "$"
+          }
+        }
+      ],
+      "as": "scans"
+    },
+    {
+      "loop": {
+        "until": {
+          "ref": "$.score",
+          "gt": 2
+        },
+        "max": 5
+      },
+      "do": [
+        {
+          "block": "draftReply",
+          "input": {
+            "text": "$input.text",
+            "previous": "$"
+          }
+        }
+      ]
+    }
+  ],
+  "output": {
+    "label": "$steps.kind.label",
+    "owner": "$steps.meta.owner",
+    "tags": "$steps.meta.tags",
+    "reproduced": "$steps.found.reproduced",
+    "scans": "$steps.scans",
+    "reply": "$.reply",
+    "rounds": "$.score"
+  }
+}
