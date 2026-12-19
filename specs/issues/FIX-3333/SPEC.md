@@ -22,7 +22,7 @@
 | **The real need** | Jake, 2026-12-19: "custom conversation cards / message renderers … so that we could showcase different parts of the game dev process using visual cards" |
 | **Smaller, and rejected** | A panel tab or sheet with the cards. It works today, but it is beside the chat, not in it: the person reads the turn and the card in two places |
 | **Bigger, and not this issue's** | A card that opens a plugin's sheet on click ([D3](DECISIONS.md#d3)). A card that takes the place of its tool call's step. Plugins that restyle Teammates' own lines |
-| **Not done if** | A plugin card draws only after a page build · a plugin card draws in the conversation but not in a task's steps popup · a plugin replaces a Teammates line · the unread count or the empty state ignores a plugin card |
+| **Not done if** | A plugin card draws only after a page build · a plugin replaces a Teammates line · a plugin card is a line in the conversation but the unread count or the empty state ignores it |
 
 ```mermaid
 flowchart LR
@@ -48,6 +48,18 @@ can put it on screen.
 
 ## What changes
 
+```mermaid
+flowchart LR
+  subgraph before["Today"]
+    I1["plugin data item"] --> R1["teammatesRenderers (fixed)"] --> X1["no renderer: a record, no line"]
+  end
+  subgraph after["After"]
+    I2["plugin data item"] --> R2["one registry: plugins' fills under teammatesRenderers"] --> C2["the plugin's card, in the conversation"]
+  end
+```
+
+The same item; the only difference is which registry decides whether it is a line.
+
 ```diff
   // packages/teammates/host.mts: the kits Teammates installs
     teammates(),
@@ -69,10 +81,13 @@ can put it on screen.
 ```
 
 **The page.** Teammates reads the renderers slot once, through app's `UiRenderers`, with its own
-`teammatesRenderers` over it. Every place that decides or draws a line reads that one merged
-registry, where today each reads the module constant: the conversation (`conversationLines` in
-the follower, the conversation's `FlowProvider`), `drawsLine` (unread count, answering line,
-empty conversation), a task's feed (`tasks.ts`), the steps popup (`Steps.tsx`, `Popups.tsx`).
+`teammatesRenderers` over it, around the whole page (under `AppProvider`), because the
+conversation followers sit outside each conversation's `FlowProvider`. Every place that decides
+whether an item is a line (`conversationLines`) gets that one merged registry, where today each
+passes the module constant: the follower, a task's feed (`tasks.ts`), the message popup
+(`Popups.tsx`). The conversation's and the steps popup's `FlowProvider`s already merge over the
+parent, so they draw the cards as they are. `drawsLine` (unread count, empty conversation) needs no
+change: it already counts any data line as drawn.
 
 **Plugin Builder.** Its `plugin-ui` skill gains the card slot: the key (`data:<plugin>:<name>`),
 the props (`{ item }`, the value at `item.value`), and how the tool writes the item. `plugin-kit`

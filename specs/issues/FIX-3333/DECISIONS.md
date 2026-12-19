@@ -84,8 +84,10 @@ the slot's renderers with its line context, one change in one place.
 
 ## Analysis
 
-**Right approach.** Reuse: the slot, its build, its registry and the line model are all there.
-The change is installing the kit and reading one registry.
+**2026-12-19 · Right approach.** Reuse: the slot, its build, its registry and the line model are
+all there ([Builds on / Adds](SPEC.md#whats-already-here-and-the-debt): nothing new). Other
+frameworks' shape: shift-manager already reads the slot through a root `UiRenderers`, the same
+shape. Should it exist: yes, Jake's ask. Major concern: none. New since: nothing changed the tree.
 
 ## How it got here
 
@@ -94,5 +96,10 @@ unused hook. Reading `UiRenderers` and `conversationLines` showed that a plugin 
 merged registry wherever a line is decided, not only where it is drawn.
 
 ## Notes from review
+
+- Codex, round 1: no major issues.
+- Cursor, round 1: the followers sit outside each conversation's `FlowProvider`, so `UiRenderers` wraps the page, not the chat. Folded into SPEC → *The page*. The steps popup was in *Not done if* but not in the signal: dropped from *Not done if*; the popup draws through the same merged provider.
+- Cursor, round 1, for the implementer: shift-manager reads `useFlowContext().renderers` under a root `UiRenderers`, simpler than passing the registry by hand. Recorded; the implementer weighs it against Teammates' rule that `src/app/` does not grow.
+- Greptile, round 1: a before-and-after figure was missing (added, as mermaid), and *Analysis* had no date or objectives (added). It also asked for SVG trade-off figures for D1–D3. Not folded: each decision's trade-off is in its card, and the tree above shows what lost.
 
 **Open: none.**
