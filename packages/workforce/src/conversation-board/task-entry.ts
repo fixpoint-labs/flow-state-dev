@@ -1,6 +1,6 @@
 // FIX-2078; FIX-1794 S6; FIX-2083; FIX-2106; FIX-1817; FIX-2077.
 /**
- * The `work` task entry a worker flow takes tasks through: the
+ * The `onTaskReceived` task entry a worker flow takes tasks through: the
  * task as one turn of the worker, behind the claim gate, and the notice its
  * ending owes, sent to the conversation that filed it.
  *
@@ -118,7 +118,7 @@ export interface WorkerTaskClaim {
 /** What a `block` entry's block is handed: the task as the board packed it, and the claim it runs under. */
 export type WorkerTaskBlockInput = TaskWorkerInput & { readonly claim: WorkerTaskClaim };
 
-/** What a flow's `work` entry is built from: a `turn` or a `block`, exactly one. */
+/** What a flow's `onTaskReceived` entry is built from: a `turn` or a `block`, exactly one. */
 export type WorkerTaskEntryOptions = {
   /** Names the entry's blocks. */
   readonly name: string;
@@ -149,7 +149,7 @@ export type WorkerTaskEntryOptions = {
 
 // FIX-2082 D2.
 /**
- * The ledger resolver a `work` entry's gate uses for a conversation's board,
+ * The ledger resolver a `onTaskReceived` entry's gate uses for a conversation's board,
  * and the one a harness manager takes for boards it resolves per claim: the
  * conversation board of session `session`, when it is the conversation the
  * running session was opened for; or, for another
@@ -283,7 +283,7 @@ function verifiedClaimOf(ctx: BlockContext, entry: string): WorkerTaskClaim {
  * @param ctx The running block's context, in the task session. Its flow must
  *   declare the conversation ledger (`workerTaskEntry` installs it).
  */
-export async function filingConversationBoard(
+export async function filingTaskBoard(
   ctx: BlockContext
 ): Promise<{ tasks: TaskCollectionRef; runEntry: string; filingFlow: string; filingSession: string } | undefined> {
   const filing = filingOf(ctx);
@@ -296,8 +296,9 @@ export async function filingConversationBoard(
 }
 
 /**
- * Build a worker flow's `work` task entry: spread it as
- * `task: { actions: { work: workerTaskEntry({ ... }) } }`.
+ * Build a worker flow's `onTaskReceived` task entry: spread it as
+ * `task: { actions: { onTaskReceived: workerTaskEntry({ ... }) } }`, or as a
+ * `workerFlow` definition's `onTaskReceived`.
  */
 export function workerTaskEntry(options: WorkerTaskEntryOptions) {
   const { name } = options;
@@ -354,7 +355,7 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
       throw new Error(`input_refused: task "${task.taskId}" isn't on the board its claim names, so its input can't be read. Nothing ran.`);
     }
     // At claim, the running entry is the authority, for every entry, one that declares its input or not: the flow
-    // is the one this `work` entry belongs to, and the flow the hand-over recorded and the worker, read once
+    // is the one this `onTaskReceived` entry belongs to, and the flow the hand-over recorded and the worker, read once
     // here, must both name it, or nothing runs.
     const runningFlow = source === undefined ? undefined : flowOfDoor(from, source);
     if (source === undefined || runningFlow === undefined) {

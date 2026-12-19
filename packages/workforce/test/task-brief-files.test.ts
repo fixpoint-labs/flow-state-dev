@@ -56,7 +56,7 @@ function lookerFlow(installation: WorkerInstallation, seen: Seen[]) {
     resources: { ...installation.resources, ...conversationLedgerResources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, "looker") },
     actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "looker-task", turn }) } },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "looker-task", turn }) } },
   } as never);
 }
 

@@ -87,7 +87,7 @@ export function onMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
  * The pair's board, created on first use with the two as its workers, or why `a` can't post there:
  * a board under the pair's id whose workers aren't exactly the pair is someone else's.
  */
-export async function openPairBoard(ctx: BlockContext, a: string, b: string): Promise<{ readonly id: string } | { readonly error: string }> {
+export async function openPairMessageBoard(ctx: BlockContext, a: string, b: string): Promise<{ readonly id: string } | { readonly error: string }> {
   const id = pairBoardId(a, b);
   const pair = [a, b].sort();
   const board = await messageBoardsOf(ctx).getOrCreate(id, { id, members: pair, window: [] });

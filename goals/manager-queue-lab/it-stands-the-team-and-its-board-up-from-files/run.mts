@@ -29,6 +29,7 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { inMemoryStores } from "@flow-state-dev/engine";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { taskStatusSchema } from "@flow-state-dev/orchestration/tasks";
 import { goalTmpDir, runGoal, silentLogger } from "../../lib/index.mts";
 import { openLab, LAB_TREE, NOTE_TOOL, messageOf, type Lab, type OpenLabOptions } from "../lab/host.mts";
@@ -68,22 +69,13 @@ async function withLab<T>(options: OpenLabOptions, body: (lab: Lab) => Promise<T
   }
 }
 
-/** What the twin's turn files with `createTask` for a builder that takes no task. */
-const PROBE_GOAL = "probe";
-
-/** One manager turn on a fresh lab: the tools it was handed, and what the filings answered. */
-async function turnTools(
-  options: OpenLabOptions,
-): Promise<{ tools: string[]; turnFiling: unknown; filing: unknown; stored: boolean }> {
+/** One manager turn on a fresh lab: the tools it was handed. */
+async function turnTools(options: OpenLabOptions): Promise<{ tools: string[] }> {
   return withLab(options, async (lab) => {
     const said = await lab.say("Anything new?");
     if (said.error !== undefined) throw new Error(said.error);
     await lab.settled();
-    const turnFiling = lab.judgmentCalls.find((call) => "probed" in call)?.probed;
-    const filing = await lab.act("createTask_tasks", { goal: PROBE_GOAL, assignee: lab.builderIds[0] });
-    await lab.settled();
-    const stored = (await lab.rows()).some((row) => row.goal === PROBE_GOAL);
-    return { tools: lab.judgmentCalls[0]?.tools ?? [], turnFiling, filing: filing.output ?? filing.error, stored };
+    return { tools: lab.judgmentCalls[0]?.tools ?? [] };
   });
 }
 
@@ -142,11 +134,6 @@ await runGoal(async (failures) => {
     }
     const own = await turnTools(base("own"));
     const withNote = await turnTools({ ...base("note"), managerTools: [NOTE_TOOL] });
-    const twin = await turnTools({
-      ...base("twin"),
-      builderTakesTasks: false,
-      probe: { tool: "createTask", input: (builders) => ({ goal: PROBE_GOAL, assignee: builders[0] }) },
-    });
     const taskTools = (names: string[]) => names.filter((name) => TASK_TOOLS.includes(name));
     for (const tool of TASK_TOOLS) {
       const count = own.tools.filter((name) => name === tool).length;
@@ -157,24 +144,18 @@ await runGoal(async (failures) => {
     if (taskTools(withNote.tools).sort().join() !== taskTools(own.tools).sort().join()) {
       note(`the task tools changed when the manager's \`tools:\` changed; no \`tools:\` line may add or remove one`);
     }
-    // FIX-2076 D1: a turn that works steps for itself holds the task tools
-    // whoever its delegates are, so the twin holds the same ones. No post form
-    // is left (FIX-2083). What a builder that takes no task changes is the
-    // filing: the turn's createTask for one is refused, naming why.
-    if (taskTools(twin.tools).sort().join() !== taskTools(own.tools).sort().join()) {
-      note(`with builders that take no task the manager's task tools changed: ${taskTools(twin.tools).join(", ")}`);
+    // A manager whose delegates all take no task could file nothing that runs, so the
+    // twin, its builders taking no task, is refused when the tree registers, naming
+    // the manager and its list (FIX-3303 D2). Its turn never runs.
+    let twinRefusal = "";
+    try {
+      await turnTools({ ...base("twin"), builderTakesTasks: false });
+    } catch (error) {
+      twinRefusal = errorText(error);
     }
-    const twinTurnError = String((twin.turnFiling as { error?: unknown } | undefined)?.error ?? "");
-    if (!twinTurnError.startsWith("unknown_assignee") || !twinTurnError.includes("takes no task")) {
-      note(
-        `with builders that take no task, the turn's createTask for one was not refused as taking no task: it answered ` +
-          `${JSON.stringify(twin.turnFiling)}`,
-      );
+    if (!twinRefusal.includes(`worker "${lab.managerId}" lists`) || !twinRefusal.includes("none of them takes tasks")) {
+      note(`with builders that take no task, the lab was not refused at registration naming the manager: ${twinRefusal === "" ? "it opened" : twinRefusal}`);
     }
-    if ((twin.filing as { error?: string } | undefined)?.error !== "no_delegation_board") {
-      note(`with builders that take no task, a filing answered ${JSON.stringify(twin.filing)}, not no_delegation_board`);
-    }
-    if (twin.stored) note(`with builders that take no task, a filing was stored`);
 
     // ---- d. the board's filing check, both arms ------------------------------
     const stranger = "eng.nobody";
@@ -250,9 +231,7 @@ await runGoal(async (failures) => {
       `unregistered flow refused the whole roster naming it. The manager's file says \`tools: []\`, and its live ` +
       `turn was handed ${taskTools(own.tools).length} task tools, each once (${taskTools(own.tools).join(", ")}), ` +
       `and no catalog tool; with \`tools: ["${NOTE_TOOL}"]\` the same task tools plus ${NOTE_TOOL}; with builders ` +
-      `whose work entry takes no conversation's task, the same task tools (it works steps for itself), and the ` +
-      `turn's own createTask for a builder answered ${JSON.stringify(twinTurnError.split(":")[0])}, naming it as taking no task, ` +
-      `and the public filing answered no_delegation_board, storing nothing. A filing ` +
+      `that take no task, the lab was refused at registration, naming the manager. A filing ` +
       `for ${stranger} answered "${refusal.split(":")[0]}" and stored nothing; one for nobody waits, held and ` +
       `unassigned. The manager's listTasks left the stored rows byte-identical; each of ${rows.length} rows ` +
       `landed in one column (queued, running, waiting on you, done). The manager settling a ` +

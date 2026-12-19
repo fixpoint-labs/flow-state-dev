@@ -37,6 +37,7 @@ import { useConversationTasks, type ConversationTask } from "./conversation-task
 import { useLab } from "./lab-data";
 import { useSessions } from "./directory";
 import { useBoardActions } from "./inbox";
+import { WORKER_TASK_BOARD_ID } from "@flow-state-dev/workforce/browser";
 import { failureOf, type ViewReadFailure } from "./failure";
 import { useWorkforce } from "./workforce";
 import { resolveRunFlow } from "./task-items";
@@ -53,7 +54,7 @@ export const MISSING_FOR_MS = 10_000;
 const STOP_TIMEOUT_MS = 30_000;
 
 /** The board id every conversation's board goes by: `<sessionId>.tasks` names it. */
-const CONVERSATION_BOARD = "tasks";
+const CONVERSATION_BOARD = WORKER_TASK_BOARD_ID;
 
 /** The session a board ref names as its holder: everything before its last dot. */
 function holderSessionOf(boardRef: string): string {

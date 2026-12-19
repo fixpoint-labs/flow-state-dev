@@ -326,14 +326,14 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-host",
     uses: [board.mixin],
     harness: stubHarness(options.script, seen, started),
-    board: doorBoard,
+    taskBoard: doorBoard,
   });
   // The door's talk half on its own, as a coder runs it for a message (FIX-2160).
   const talk = harnessTalkTurn({
     name: "steer-host-talk",
     uses: [board.mixin],
     harness: stubHarness(options.script, seen, started),
-    board: doorBoard,
+    taskBoard: doorBoard,
   });
   const flow = defineFlow({
     kind: "steer-host",

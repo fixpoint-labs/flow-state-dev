@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { runTopic } from "../src";
-import { runBoardSegment } from "../src/workspace";
+import { runTaskBoardSegment } from "../src/workspace";
 import { CONVERSATIONS, PHASE, claimHost, cleanUpHosts, messageOf } from "./claim-host";
 
 afterAll(cleanUpHosts);
@@ -46,7 +46,7 @@ describe("a board task that names its issue", () => {
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_issue", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
     expect((await lab.row(CONVERSATIONS, "task_issue", "conv-a")).status).toBe("done");
-    expect((await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "task_issue", PHASE)))?.outcome).toBe("succeeded");
+    expect((await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "task_issue", PHASE)))?.outcome).toBe("succeeded");
   }, 60_000);
 
   // Linear links a pull request to an issue by the issue's id in its branch.
@@ -57,7 +57,7 @@ describe("a board task that names its issue", () => {
       const { result } = await lab.runAttempt(CONVERSATIONS, id, "conv-a");
       expect(result.error, messageOf(result.error)).toBeUndefined();
     }
-    const segment = runBoardSegment(CONVERSATIONS, "conv-a");
+    const segment = runTaskBoardSegment(CONVERSATIONS, "conv-a");
     const [a, b] = await Promise.all(["task_a", "task_b"].map((id) => lab.record(runTopic(segment, id, PHASE))));
     expect(a!.branch).toMatch(/^fsd\/fix-77-task-a-implement-[0-9a-f]{6}$/);
     expect(b!.branch).toMatch(/^fsd\/fix-77-task-b-implement-[0-9a-f]{6}$/);
@@ -67,7 +67,7 @@ describe("a board task that names its issue", () => {
     const lab = claimHost({ mode: "claim", manager: { trackerIssueOf } });
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "task_plain", goal: "an ask", input: {} });
     await lab.runAttempt(CONVERSATIONS, "task_plain", "conv-a");
-    const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "task_plain", PHASE));
+    const record = await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "task_plain", PHASE));
     expect(record!.branch).toMatch(/^fsd\/task-plain-implement-[0-9a-f]{6}$/);
   }, 60_000);
 
@@ -122,7 +122,7 @@ describe("a claim-board run opened before its branch led with the issue", () => 
     const earlier = claimHost({ mode: "claim", manager: { trackerIssueOf } });
     await earlier.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "task_old", goal: "implement it", input: {} });
     await earlier.runAttempt(CONVERSATIONS, "task_old", "conv-a");
-    const topic = runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "task_old", PHASE);
+    const topic = runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "task_old", PHASE);
     const before = (await earlier.record(topic))!;
     expect(before.branch).not.toContain("fix-77");
 

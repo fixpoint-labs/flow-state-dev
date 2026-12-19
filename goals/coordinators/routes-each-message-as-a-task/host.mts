@@ -308,7 +308,8 @@ function buildOn(installation: any) {
     resources: { ...installation.resources },
     actions: { respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message } },
     // A delegate is a worker whose flow takes tasks (FIX-2083). Before it, a post had an entry of its own.
-    task: { actions: { work, ...(POST_ERA ? { onDelegatedPost: wf.delegatedPostEntry(door) } : {}) } },
+    // The task entry is named `onTaskReceived` from the release that exports the entry-point list on.
+    task: { actions: { [Array.isArray(wf.WORKER_ENTRY_POINTS) ? "onTaskReceived" : "work"]: work, ...(POST_ERA ? { onDelegatedPost: wf.delegatedPostEntry(door) } : {}) } },
     // Every worker flow hears a worker's message from FIX-2238 on; hire refuses one that can't.
     ...(typeof wf.messageReceivedEntry === "function"
       ? { internal: { actions: { onMessageReceived: wf.messageReceivedEntry({ installation, flowKind: "helper" }) } } }

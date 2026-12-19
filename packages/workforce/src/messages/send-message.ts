@@ -60,7 +60,7 @@ import { carriesPass, dispatchMessage, dropOwed, endMessage, isFinalRefusal, owe
 import { messageLimitsOf } from "./message-limits";
 import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
-import { boardPostRefusal, boardSessionAddress, messageBoardOfState, openPairBoard } from "./message-board";
+import { boardPostRefusal, boardSessionAddress, messageBoardOfState, openPairMessageBoard } from "./message-board";
 import {
   chainPaused,
   MAX_MESSAGE_CHARS,
@@ -373,7 +373,7 @@ export async function sendMessage(
       const filing = options.waitUntil === undefined ? filingSessionFor(state, to) : undefined;
       if (filing !== undefined) destination = filing;
       else {
-        const pair = await openPairBoard(ctx, sender, to);
+        const pair = await openPairMessageBoard(ctx, sender, to);
         if ("error" in pair) return refuse(pair.error);
         messageBoardId = pair.id;
         destination = await boardSessionAddress(ctx, to, named.flow, messageBoardId);

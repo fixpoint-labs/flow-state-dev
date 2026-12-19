@@ -88,8 +88,6 @@ function noteTool(): GeneratorTool {
 /** One model call of the manager's judgment turn: the tool names it was handed. */
 export interface JudgmentCall {
   tools: string[];
-  /** The probe's answer, when this call ran it. */
-  probed?: unknown;
 }
 
 /** A task row as the store holds it, with the partition it was filed in. */
@@ -128,11 +126,6 @@ export interface OpenLabOptions {
    * move, so a check reads the oracle off `roster` after open.
    */
   swapBuilders?: boolean;
-  /**
-   * Run `tool` once, on the first non-streamed judgment call that holds it,
-   * with `input(builderIds)`. The answer is that call's `probed`.
-   */
-  probe?: { tool: string; input: (builderIds: string[]) => unknown };
 }
 
 /** Everything a check needs to drive and observe one lab. */
@@ -176,46 +169,31 @@ export interface Lab {
 
 /**
  * A model resolver that records the tool names each judgment call is handed,
- * runs `probe` once when one is set, and otherwise defers to `base`.
+ * and otherwise defers to `base`.
  */
 function observing(
   base: (modelId: string, blockName?: string, options?: unknown) => GeneratorModel,
   calls: JudgmentCall[],
-  probe?: { tool: string; args: unknown },
 ): (modelId: string, blockName?: string, options?: unknown) => GeneratorModel {
-  let ran = false;
   return (modelId, blockName, options) => {
     const model = base(modelId, blockName, options) as GeneratorModel & Record<string, any>;
     if (blockName !== COORDINATOR_JUDGMENT) return model;
-    const record = (opts: { tools?: unknown }): JudgmentCall => {
+    const record = (opts: { tools?: unknown }): void => {
       const tools = opts.tools;
       const names = Array.isArray(tools)
         ? tools.map((tool) => String((tool as { name?: unknown }).name))
         : Object.keys((tools ?? {}) as object);
-      const call: JudgmentCall = { tools: names };
-      calls.push(call);
-      return call;
-    };
-    const runProbe = async (armed: { tool: string; args: unknown }, tools: unknown, recorded: JudgmentCall) => {
-      if (ran || !Array.isArray(tools)) return;
-      const execute = (tools as Array<{ name?: unknown; execute?: (args: unknown) => Promise<unknown> }>).find(
-        (entry) => entry.name === armed.tool,
-      )?.execute;
-      if (execute === undefined) return;
-      ran = true;
-      recorded.probed = await execute(armed.args);
+      calls.push({ tools: names });
     };
     const wrapped: Record<string, unknown> = { ...model };
     // Every way a generator calls a model: the loop it runs itself, and the
-    // framework-owned steps, streamed or not. A probe runs on the non-streamed
-    // calls; a streamed call only records, so its return stays synchronous.
+    // framework-owned steps, streamed or not.
     for (const method of ["generate", "stream", "generateStep", "streamStep"] as const) {
       const invoke = model[method];
       if (typeof invoke !== "function") continue;
       wrapped[method] = (opts: any) => {
-        const recorded = record(opts);
-        if (probe === undefined || method === "stream" || method === "streamStep") return invoke.call(model, opts);
-        return runProbe(probe, opts.tools, recorded).then(() => invoke.call(model, opts));
+        record(opts);
+        return invoke.call(model, opts);
       };
     }
     return wrapped as unknown as GeneratorModel;
@@ -315,9 +293,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // One resolver: wrapped to observe judgment calls, keeping its own properties.
   const live = options.model === undefined ? undefined : createModelResolver();
   const base = live === undefined ? (modelId: string) => quietModel(modelId) : (live as unknown as (m: string, b?: string, o?: unknown) => GeneratorModel);
-  const probe =
-    options.probe === undefined ? undefined : { tool: options.probe.tool, args: options.probe.input(builderIds) };
-  const resolver = Object.assign(observing(base, judgmentCalls, probe), live ?? {});
+  const resolver = Object.assign(observing(base, judgmentCalls), live ?? {});
 
   // The kit's start refuses the WHOLE roster when any worker would be refused
   // on its turn, naming the worker. Nothing is registered partially.

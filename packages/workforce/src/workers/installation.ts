@@ -49,6 +49,7 @@ import {
   type WorkerFlowEntry
 } from "../hire";
 import { isWorkerFlowBuilder, type WorkerFlowBuilder } from "./worker-flow";
+import { takesTasks } from "../worker-roles";
 import type { PackageManifest, WorkerManifest } from "../manifest";
 import { taskChainSchema } from "../conversation-board/chain";
 import { serverFieldsStamp } from "../conversation-board/held-task";
@@ -56,7 +57,9 @@ import { settleRefusedSession } from "../conversation-board/refused-session";
 import { reportRefusedFailures } from "../error-reporter/refused-failures";
 import { payMessageDebts } from "../messages/delivery";
 import { recheckRecipient } from "../messages/send-message";
-import { SESSION_BOARD_SERVER_OWNED, workerMessageStateShape } from "../conversation-board/session-board";
+import { SESSION_BOARD_SERVER_OWNED, workerMessageStateShape } from "../conversation-board/worker-task-board";
+import { delegateStateShape } from "../delegates/delegate-list";
+import { conversationBoardStateShape } from "../conversation-board/task-settled";
 import { criteriaOfState, deriveWorkerSessionId, isDerivedWorkerSessionId } from "./derive-session-id";
 import {
   FILING_FLOW_STATE_KEY,
@@ -314,7 +317,7 @@ export interface WorkerInstallation extends WorkerGrants {
   readonly createCheck: SessionCreateCheck;
   /**
    * A worker flow's `session` declaration: {@link sessionStateShape}, the
-   * state every worker's `onMessageReceived` keeps, and `extraShape` as its
+   * state every worker's `onMessageReceived` keeps, the task board's, and `extraShape` as its
    * `stateSchema`, {@link createCheck}, and as
    * `serverOwned` the delegate and board fields only the server writes
    * ({@link SESSION_BOARD_SERVER_OWNED}, which carries `workProjectId` too). A flow without those fields still refuses a
@@ -543,7 +546,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const workerFlows = (): Record<string, ResolvedWorkerFlow> => {
     if (resolvedFlows === undefined) {
       resolvedFlows = resolveWorkerFlows(workerFlowsOption());
-      // Each flow's `work` door names this installation and the flow, so a claim behind it knows the flow it
+      // Each flow's `onTaskReceived` door names this installation and the flow, so a claim behind it knows the flow it
       // runs on (FIX-2894). A hire that is refused gives them up (`hireWorkforce`).
       // A door names exactly one flow, which the claim's authority check reads: one `workerTaskEntry(...)`
       // reused by two flows is refused, by name.
@@ -710,8 +713,35 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const standardWorkerProblems = (): string[] =>
     [...standard.values()].flatMap((manifest) => {
       const minted = mint(manifest);
-      return minted.ok ? [] : minted.problems.map((problem) => `worker "${manifest.id}" — ${problem}`);
+      const problems = minted.ok ? [] : minted.problems.map((problem) => `worker "${manifest.id}" — ${problem}`);
+      const noTaker = noTakerProblem(manifest);
+      return noTaker === undefined ? problems : [...problems, noTaker];
     });
+
+  // FIX-3303 D2.
+  /**
+   * A standard worker on a flow that runs a delegation board, whose explicit
+   * `delegates:` list names no worker that takes tasks: nothing it files could
+   * ever run. Fixed at registration, since every listed delegate is a standard
+   * worker on a registered flow. A list that changes later (`addDelegate`,
+   * `delegates: all`) is the filing rule's, at the time of the filing.
+   */
+  const noTakerProblem = (manifest: WorkerManifest): string | undefined => {
+    const delegates = manifest.declared.delegates;
+    if (!Array.isArray(delegates) || delegates.length === 0) return undefined;
+    const flows = workerFlows();
+    const own = flows[standardWorkerFlow(manifest, AGENT_FLOW)!];
+    if (own === undefined || !own.roles.some((role) => role === "manager" || role === "coordinator")) return undefined;
+    const takes = delegates.some((id) => {
+      const delegate = standard.get(id as string);
+      return delegate !== undefined && takesTasks(flows[standardWorkerFlow(delegate, AGENT_FLOW)!]);
+    });
+    if (takes) return undefined;
+    return (
+      `worker "${manifest.id}" lists ${delegates.map((id) => JSON.stringify(id)).join(", ")} in \`delegates:\`, and none of them takes tasks: ` +
+      `a delegate takes tasks when its flow declares onTaskReceived. List a delegate that does, or leave \`delegates:\` off.`
+    );
+  };
 
   const createCheck: SessionCreateCheck = async (
     input: SessionCreateCheckInput
@@ -1133,7 +1163,9 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     session(extraShape) {
       const session = withSessionFields(
         {
-          stateSchema: z.object({ ...sessionStateShape, ...workerMessageStateShape, ...(extraShape ?? {}) }) as never,
+          // The task board's state too, which `workerFlow` installs on a flow that declares its entry points.
+          stateSchema: z
+            .object({ ...sessionStateShape, ...workerMessageStateShape, ...delegateStateShape, ...conversationBoardStateShape, ...(extraShape ?? {}) }) as never,
           createCheck,
           serverOwned: SESSION_BOARD_SERVER_OWNED,
           client: { expose: [WORK_PROJECT_STATE_KEY, TASK_TITLE_STATE_KEY] },

@@ -142,7 +142,7 @@ export type SteerTurnEntryOptions = {
 /**
  * The internal entry for the turn a late steer is owed (D2). Spread it as
  * `internal: { actions: { onTaskSteered: steerTurnEntry({ ... }) } }`
- * on every flow whose `work` entry is a `workerTaskEntry`, with the same
+ * on every flow whose `onTaskReceived` entry is a `workerTaskEntry`, with the same
  * `turn` or `block`.
  *
  * A `turn` is handed the steers as its message; a `block` is handed the task

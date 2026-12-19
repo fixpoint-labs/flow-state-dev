@@ -46,12 +46,12 @@ import { openHolds, type Task } from "@flow-state-dev/orchestration/tasks";
 import { isSuspensionHold, parkedOn } from "@flow-state-dev/orchestration/internal";
 import { TASK_ID_STATE_KEY } from "../../../packages/workforce/src/workers/keys.ts";
 import {
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -150,22 +150,16 @@ const TREE = workforceTree(WORKERS);
 const finishWrites = new Set<string>();
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
     // The desk: a person's conversation. Its turn is never woken (fixed policy).
     const deskTurn = handler({ name: "settles-desk-turn", inputSchema: doorInput, outputSchema: z.unknown(), execute: (input) => `noted: ${input.message}` });
 
     /** The running row this request holds, read the way the gate wrote it. */
     const heldRow = async (ctx: BlockContext): Promise<Task | undefined> => {
-      const above = await filingConversationBoard(ctx);
+      const above = await filingTaskBoard(ctx);
       const claim = currentWorkerClaim(ctx);
       return above?.tasks
         .list({ status: ["queued", "running", "waiting"] })
@@ -232,7 +226,7 @@ function buildHost(filename: string) {
      */
     const onMessage = async (ctx: BlockContext, base: Base, message: string) => {
       const taskId = (ctx.session.state as Record<string, unknown> | undefined)?.[TASK_ID_STATE_KEY];
-      const above = await filingConversationBoard(ctx);
+      const above = await filingTaskBoard(ctx);
       const task = typeof taskId === "string" ? above?.tasks.get(taskId) : undefined;
       const claim = currentWorkerClaim(ctx);
       let reported: string | undefined;
@@ -254,7 +248,7 @@ function buildHost(filename: string) {
     };
     /** File the pieces a `[split:N:MS]` mark asks for. */
     const fileSplit = async (ctx: BlockContext, row: Task | undefined, split: RegExpExecArray) => {
-      const ref = await doerBoard.board.resolver(ctx as never);
+      const ref = await taskBoard.tasks(ctx as never);
       for (let i = 0; i < Number(split[1]); i += 1) {
         await ref!.createTask({ goal: `piece ${i} of ${row?.id} ${RUN_STAMP} [slow:${split[2]}]`, assignee: "eng.helper" });
       }
@@ -331,35 +325,36 @@ function buildHost(filename: string) {
       })
     );
 
-    const deskFlow = defineFlow({
+    const deskFlow = () => ({
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
-      resources: { ...installation.resources, ...deskBoard.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message }, ...deskBoard.actions },
-      internal: { actions: deskBoard.entries(deskTurn, () => "fixed") },
-      task: { actions: { work: workerTaskEntry({ name: "settles-desk-task", turn: deskTurn }) } }
-    } as never);
-    const doerFlow = defineFlow({
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: deskTurn,
+      onTaskReceived: workerTaskEntry({ name: "settles-desk-task", turn: deskTurn })
+    });
+    const doerFlow = () => ({
       kind: "doer",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(doerBoard.sessionStateShape), serverOwned: [...doerBoard.serverOwned] },
-      resources: { ...installation.resources, ...doerBoard.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: doerWork, userMessage: (i: { message: string }) => i.message }, ...doerBoard.actions },
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: doerWork, userMessage: (i: { message: string }) => i.message } },
       // A piece's notice wakes the doer's turn (judgment), so its answer can be the task's result.
-      internal: { actions: doerBoard.entries(doerWork, () => "judgment") },
-      task: { actions: { work: { ...workerTaskEntry({ name: "settles-doer-task", turn: doerWork }), durable: true } } },
+      onMessageReceived: doerWork,
+      onTaskSettled: doerWork,
+      onTaskReceived: { ...workerTaskEntry({ name: "settles-doer-task", turn: doerWork }), durable: true },
       request: { onFinished }
-    } as never);
-    return (built = { desk: deskFlow, doer: doerFlow });
+    });
+    return kind === "desk" ? deskFlow() : doerFlow();
   };
 
   const state = createFlowState({
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     stores: { default: { primary: sqliteStores({ filename }) } },

@@ -15,7 +15,8 @@ import { describe, expect, it } from "vitest";
 import { handler, defineFlow } from "@flow-state-dev/core";
 import { type BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { MAX_ANSWERS_AGAIN, defineSessionBoard, workerConfigSchema, type WorkerManifest } from "../src";
+import { MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
@@ -37,12 +38,14 @@ type Controls = {
   turns: Array<{ worker: string; sessionId: string; kind: "turn" | "task" | "woken"; message: string; held?: string }>;
   /** What a conversation turn waits on after it files, before it answers. */
   pause?: Promise<void>;
+  /** `false` hears a filed task's ending as a line, as a coordinator's fixed routing does (`endingWakes`). */
+  endingsWake?: boolean;
 };
 
 const doorInput = z.object({ message: z.string() });
 
 function stepperFlow(installation: WorkerInstallation, controls: Controls) {
-  const board = defineSessionBoard({ installation, flowKind: "stepper" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "stepper" });
   const ran = new Set<string>();
   const turn = handler({
     name: "stepper-turn",
@@ -109,8 +112,8 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
       ...board.actions
     },
     views: board.views,
-    internal: { actions: board.entries(turn) },
-    task: { actions: { work: workerTaskEntry({ name: "stepper-task", turn }) } }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn, endingWakes: () => controls.endingsWake !== false }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "stepper-task", turn }) } }
   } as never);
 }
 
@@ -176,6 +179,36 @@ describe("a worker files steps for itself on its board", () => {
       expect(woken.filter((turn) => turn.message.includes("(s-outline)"))).toEqual([]);
       expect(woken.filter((turn) => turn.message.includes("(s-draft)"))).toHaveLength(1);
     } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  // A coordinator under fixed routing hears a filed task's ending as a line, but a turn that
+  // filed steps for itself still answers with them: the steps' wake is not the routing's.
+  it("the last step's ending wakes the filer even where its filed tasks' endings are lines", async () => {
+    let release!: () => void;
+    const h = host(new Map([["research", new Promise<void>((resolve) => (release = resolve))]]));
+    h.controls.endingsWake = false;
+    h.controls.plans.editor = [
+      { id: "d-research", goal: "[hold:research] Find the facts", assignee: "eng.tasker" },
+      { id: "s-outline", goal: "Outline the post" }
+    ];
+    try {
+      const talk = await h.open("alice", "editor");
+      await h.say(talk, "write the post");
+      const woken = () => h.controls.turns.filter((turn) => turn.kind === "woken" && turn.sessionId === talk);
+      const wokenBy = (id: string) => woken().filter((turn) => turn.message.includes(`(${id})`));
+      // The delegate's research is still held: the outline is the turn's last open step.
+      for (let i = 0; i < 250 && wokenBy("s-outline").length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      expect((await h.byId("s-outline"))?.status).toBe("done");
+      expect(wokenBy("s-outline")).toHaveLength(1);
+      // The delegate's task ends later: a line, no turn.
+      release();
+      await h.settled();
+      expect((await h.byId("d-research"))?.status).toBe("done");
+      expect(wokenBy("d-research")).toEqual([]);
+    } finally {
+      release();
       await h.dispose();
     }
   }, 30_000);

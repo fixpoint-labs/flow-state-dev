@@ -6,7 +6,7 @@
  *
  * - **The board.** One `taskBoard` over the conversation ledger
  *   (`./ledger`), run only in its own session, as its owner. Its one
- *   assignee, the default one, hands every row to the `work` entry on the flow
+ *   assignee, the default one, hands every row to the `onTaskReceived` entry on the flow
  *   its delegate runs on, in a task session: a new child of the filing
  *   session, keyed by the task and the worker, named for both, for the filing
  *   session (`filingSessionId`) and for the flow it runs on (`filingFlow`). A
@@ -206,7 +206,7 @@ export interface ConversationBoardOptions {
   flowKind: string;
   // FIX-2082 D2.
   /**
-   * Whether the worker flow takes tasks through its own `work` entry, the one
+   * Whether the worker flow takes tasks through its own `onTaskReceived` entry, the one
    * a conversation hands tasks to: then a step it files for itself may run in
    * a new session of its own (`session: "new"`). Omitted, it
    * can't, and such a step is refused.
@@ -216,7 +216,7 @@ export interface ConversationBoardOptions {
   chainLimit?: () => number | undefined;
   // FIX-2894; FIX-2333.
   /**
-   * What a delegate's flow takes: the declaration on its `work` entry, read
+   * What a delegate's flow takes: the declaration on its `onTaskReceived` entry, read
    * per call, so a roster change counts. Every write that files a task for
    * one of its workers, or moves one onto it, is checked against it
    * (`../task-input/filing-check`), its project requirement included, before
@@ -972,7 +972,7 @@ const passStateSchema = z.object({
  * declares: the drain behind the run entry, the tools for the model's turn,
  * the actions, and the ledger.
  */
-export function defineConversationBoard(options: ConversationBoardOptions) {
+export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   const heldAsTurnSays = <T extends TaskInit>(ctx: BlockContext, init: T): T => heldAs(options.holdsFiling, ctx, init);
   /** The roster the task tools and actions check an assignee against: the delegates. */
   const roster: AssigneeRosterSource = async (ctx) => rosterOf(await options.delegates(ctx));
@@ -1066,7 +1066,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
   /** Whether a turn gets the task tools: it files for a delegate, or it files for itself. */
   const turnFiles = async (ctx: BlockContext): Promise<boolean> => stepper(ctx) !== undefined || (await files(ctx));
 
-  // The hand-over: every row to `work` on its delegate's flow, in a task
+  // The hand-over: every row to `onTaskReceived` on its delegate's flow, in a task
   // session keyed by the task and the worker. Built as an address rather than
   // through `dispatcher()`, whose per-task target is held to a "per-task"
   // session, keyed by the task alone: a reassign would then re-enter a session
@@ -1076,7 +1076,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
   const handedFlowOf = handoverFlowReader(async (ctx) => withSelfDelegate(await options.delegates(ctx), stepper(ctx), options.flowKind));
   const address: DispatchAddress = {
     type: "task",
-    // Every row, a routed task's included, goes to `work`.
+    // Every row, a routed task's included, goes to `onTaskReceived`.
     action: WORKER_TASK_ENTRY,
     session: {
       // The board's dispatch computes it while the claim it took is still on

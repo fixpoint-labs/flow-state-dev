@@ -19,7 +19,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { defineSessionBoard, workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation, type WorkerTaskBoard } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import {
   RUN_STAMP,
@@ -89,15 +89,14 @@ const TURNS: Array<{ worker: string; session: string; message: string }> = [];
 /** The ids each filing was stored under, by its key. */
 const FILED = new Map<string, string>();
 
-function scriptedFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "scripted" });
+function scriptedFlow(installation: WorkerInstallation, taskBoard: WorkerTaskBoard) {
   const doorInput = z.object({ message: z.string() });
   const ran = new Set<string>();
   const turn = handler({
     name: "plans-its-steps-turn",
     inputSchema: doorInput,
     outputSchema: z.unknown(),
-    resources: { ...installation.resources, ...board.resources },
+    resources: { ...installation.resources },
     execute: async (input, rawCtx) => {
       const ctx = rawCtx as unknown as BlockContext;
       const worker = String((ctx.session.state as Record<string, unknown>).workerId);
@@ -110,7 +109,7 @@ function scriptedFlow(installation: WorkerInstallation) {
       const key = [...SCRIPT.keys()].find((k) => input.message.includes(k));
       if (key === undefined || ran.has(key)) return `${input.message.slice(0, 80)}#done`;
       ran.add(key);
-      const ref = await board.board.turnResolver(ctx as never);
+      const ref = await taskBoard.tasks(ctx as never);
       for (const filing of SCRIPT.get(key)!) {
         const deps = (filing.deps ?? []).map((dep) => FILED.get(dep)).filter((id): id is string => id !== undefined);
         try {
@@ -130,20 +129,19 @@ function scriptedFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources },
     execute: async (_input, ctx) => ({ worker: (await installation.resolveWorker(ctx, "scripted")).id })
   });
-  return defineFlow({
+  return ({
     kind: "scripted",
     configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...board.resources },
+    session: installation.session(),
+    resources: { ...installation.resources },
     request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
-      respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message },
-      ...board.actions
+      respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }
     },
-    views: { ...board.views },
-    internal: { actions: board.entries(turn) },
-    task: { actions: { work: workerTaskEntry({ name: "plans-its-steps-task", turn }) } }
-  } as never);
+    onMessageReceived: turn,
+    onTaskSettled: turn,
+    onTaskReceived: workerTaskEntry({ name: "plans-its-steps-task", turn })
+  });
 }
 
 const TREE = workforceTree([
@@ -156,7 +154,7 @@ function startHost(db: string) {
   return createFlowState({
     kits: [workforce()],
     folders: workforceFolders(TREE),
-    fill: { [workforce.slots.workerFlows]: { scripted: workerFlow(scriptedFlow, { roles: ["contributor", "manager"] }) } },
+    fill: { [workforce.slots.workerFlows]: { scripted: workerFlow(scriptedFlow) } },
     stores: { default: { primary: sqliteStores({ filename: db }) } },
     logger: silentLogger,
     resolvePrincipal: (context: any) => {

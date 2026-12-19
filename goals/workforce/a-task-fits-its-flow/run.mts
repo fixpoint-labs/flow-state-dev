@@ -18,7 +18,6 @@ import { createFlowState } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   taskInputSchema,
   workerConfigSchema,
@@ -124,16 +123,16 @@ const triageInput = z
 function startHost(db: string) {
   const doorInput = z.object({ message: z.string() });
   const deskFlow = (installation: WorkerInstallation) => {
-    const board = defineSessionBoard({ installation, flowKind: "desk" });
     const turn = handler({ name: "task-fits-desk-turn", inputSchema: doorInput, execute: () => "Noted." });
-    return defineFlow({
+    return {
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-      resources: { ...installation.resources, ...board.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (input: { message: string }) => input.message }, ...board.actions },
-      internal: { actions: board.entries(turn) }
-    } as never);
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (input: { message: string }) => input.message } },
+      onMessageReceived: turn,
+      onTaskSettled: turn
+    };
   };
   const triageFlow = (installation: WorkerInstallation) => {
     const block = handler({
@@ -156,7 +155,7 @@ function startHost(db: string) {
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "triage", turn: heard }) } },
       task: {
         actions: {
-          work: workerTaskEntry({
+          onTaskReceived: workerTaskEntry({
             name: "task-fits-triage-work",
             block,
             inputSchema: taskInputSchema(triageInput, {
@@ -176,7 +175,7 @@ function startHost(db: string) {
     kits: [workforce({ agent: {} })], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow(deskFlow, { roles: ["manager"] }),
+        desk: workerFlow(deskFlow),
         triage: workerFlow(triageFlow, { roles: ["contributor"] })
       }
     },

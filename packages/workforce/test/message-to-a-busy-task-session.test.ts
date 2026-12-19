@@ -23,7 +23,8 @@ import { createReportProgress } from "@flow-state-dev/orchestration";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 import { runForTest } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { defineSessionBoard, filingConversationBoard, workerConfigSchema, workerTaskEntry, type WorkerManifest } from "../src";
+import { filingTaskBoard, workerConfigSchema, workerTaskEntry, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { boardSessionFromBirthState } from "../src/conversation-board/birth-state-board";
 import { conversationLedgerAt } from "../src/conversation-board/ledger";
 import { messageLogOf } from "../src/messages/message-log";
@@ -76,12 +77,12 @@ function slowHelperFlow(installation: WorkerInstallation, behaviour: Behaviour) 
     resources: { ...installation.resources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, "slowhelper") },
     actions: { respond: { block: turn, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "slow-helper-task", turn }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "slow-helper-task", turn }) } }
   } as never);
 }
 
 function doerFlow(installation: WorkerInstallation, seen: Seen[], behaviour: Behaviour) {
-  const board = defineSessionBoard({ installation, flowKind: "doer" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "doer" });
   const doorInput = z.object({ message: z.string() });
 
   // The task's turn sends a message to its own session: a row the entry has
@@ -121,7 +122,7 @@ function doerFlow(installation: WorkerInstallation, seen: Seen[], behaviour: Beh
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         if (input.message.startsWith("Message ")) {
-          const above = await filingConversationBoard(ctx);
+          const above = await filingTaskBoard(ctx);
           const rows = (above?.tasks.list() ?? []).filter((row) => row.assignee === "eng.doer");
           const at = Date.now();
           // A turn holding the task's claim would land this checkpoint on the row.
@@ -158,8 +159,8 @@ function doerFlow(installation: WorkerInstallation, seen: Seen[], behaviour: Beh
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
     actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: board.entries(turn, () => "judgment") },
-    task: { actions: { work: workerTaskEntry({ name: "busy-doer-task", turn }) } }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "busy-doer-task", turn }) } }
   } as never);
 }
 

@@ -165,7 +165,7 @@ export const REMOVED = [
   { row: "`DispatchPostForm`", kind: "text", files: SWEPT_TEXT, pattern: words("DispatchPostForm"), owner: "FIX-2083" },
   { row: "`taskLedgers({ taskTurn })`", kind: "text", files: PRODUCT.files, notFiles: PRODUCT.notFiles, pattern: /taskLedgers\(\s*\{[^}]*\btaskTurn\b/, owner: "FIX-2083" },
   { row: "`defineCoordinatorFlow`'s `delegateFlows`", kind: "text", files: SWEPT_TEXT, pattern: words("delegateFlows", "postFlows"), owner: "FIX-2083" },
-  { row: "`defineCoordinatorFlow`'s `delegateFlows`", kind: "declared", module: "workforce", type: "SessionBoardOptions", props: ["posts", "postFlows"], owner: "FIX-2083" },
+  { row: "`defineCoordinatorFlow`'s `delegateFlows`", kind: "declared", module: "workforce", type: "WorkerTaskBoardOptions", props: ["posts", "postFlows"], owner: "FIX-2083" },
   { row: "`TaskCollectionRef.dispatch`", kind: "member", module: "orchestration/tasks", type: "TaskCollectionRef", props: ["dispatch"], owner: "FIX-2083" },
   { row: "`TaskCollectionRef.dispatch`", kind: "text", files: SWEPT_TEXT, pattern: /\bTaskDispatchOptions\b|["'`]already-dispatched["'`]/, owner: "FIX-2083" },
   { row: "`idempotencyWindowMs`", kind: "text", files: SWEPT_TEXT, pattern: words("idempotencyWindowMs"), owner: "FIX-2085" },

@@ -28,7 +28,7 @@ export const workerSessionStateSchema = z.object({
   [WORKER_ID_STATE_KEY]: z.string().min(1).readonly(),
   [FILING_SESSION_STATE_KEY]: z.string().min(1).readonly().optional(),
   [WORKSTREAM_STATE_KEY]: z.string().min(1).readonly().optional(),
-  // Written by the `work` entry when it starts a routed task here (FIX-2083): server-owned.
+  // Written by the `onTaskReceived` entry when it starts a routed task here (FIX-2083): server-owned.
   [ROUTED_FROM_STATE_KEY]: z.string().min(1).optional(),
   [TASK_ID_STATE_KEY]: z.string().min(1).readonly().optional(),
   // Set only by a message's dispatch, which opens a worker's session on a message board (FIX-3318).

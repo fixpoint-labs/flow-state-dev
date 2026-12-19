@@ -36,7 +36,7 @@ import { runForTest } from "@flow-state-dev/testing";
 import { assertPatched, describePatches, goalTmpDir, modulePatchEnv, REPO_ROOT, RUN_STAMP, runGoal, type ModulePatch } from "../../lib/index.mts";
 import { CONVERSATIONS, PHASE, claimHost, messageOf } from "../../../packages/harness-manager/test/claim-host.ts";
 import { runTopic } from "../../../packages/harness-manager/src/index.ts";
-import { runBoardSegment } from "../../../packages/harness-manager/src/workspace.ts";
+import { runTaskBoardSegment } from "../../../packages/harness-manager/src/workspace.ts";
 import { createBashBlocks } from "../../../packages/tools/src/bash/blocks.ts";
 import type { CommandResult, SandboxProvider } from "../../../packages/tools/src/bash/types.ts";
 import { codexHarness } from "../../../packages/codex/src/harness.ts";
@@ -134,7 +134,7 @@ async function filed(options: Options, goal = "add inside.txt"): Promise<Lab> {
 }
 const attempt = async (lab: Lab) => (await lab.runAttempt(CONVERSATIONS, "t1", "conv-a")).result as { error?: unknown; items?: unknown[] };
 const taskOf = (lab: Lab) => lab.row(CONVERSATIONS, "t1", "conv-a");
-const record = (lab: Lab) => lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
+const record = (lab: Lab) => lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
 const why = async (lab: Lab, result: { error?: unknown; items?: unknown[] }) =>
   `${messageOf(result.error)} ${show(result.items ?? [])} ${show(await taskOf(lab))}`;
 

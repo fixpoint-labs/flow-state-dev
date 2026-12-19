@@ -1221,7 +1221,7 @@ describe("drafting, filing and commenting", () => {
 describe("a task that ended errored", () => {
   /** A failed request in a task's session, as the engine's final event reports it. */
   const failedIn = (lab: Lab, sessionId: string, requestId: string) => {
-    lab.reporter.capture({ final: true, error: { message: "eng.tasker could not do it" }, requestId, flowKind: "tasker", actionName: "work", sessionId, userId: "alice" });
+    lab.reporter.capture({ final: true, error: { message: "eng.tasker could not do it" }, requestId, flowKind: "tasker", actionName: "onTaskReceived", sessionId, userId: "alice" });
     return lab.reporter.idle();
   };
 

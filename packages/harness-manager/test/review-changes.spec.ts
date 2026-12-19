@@ -302,7 +302,7 @@ function host(options: {
   const changes = harnessRunChangesView({
     name: "review-host",
     uses: [board.mixin],
-    board: async (ctx: BlockContext) => ({
+    taskBoard: async (ctx: BlockContext) => ({
       tasks: await getOrCreateTaskCollection({
         ctx,
         backing: "resource",

@@ -556,7 +556,7 @@ describe("a task session files on the delegate rule (S6, V5)", () => {
       for (const entry of taskTurns) {
         for (const tool of TASK_TOOLS) expect(entry.names.filter((name) => name === tool), tool).toHaveLength(1);
       }
-      const worked = (await (await h.state.getRuntime()).stores.request.list({})).filter((request) => request.actionName === "work");
+      const worked = (await (await h.state.getRuntime()).stores.request.list({})).filter((request) => request.actionName === "onTaskReceived");
       expect(worked).toHaveLength(1);
       const taskSession = await h.session(worked[0]!.sessionId);
       expect((taskSession.state as Record<string, unknown>).taskId).toBe(filed.taskId);

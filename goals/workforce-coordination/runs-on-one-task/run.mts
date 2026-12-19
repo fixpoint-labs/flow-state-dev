@@ -173,7 +173,7 @@ function gradeA(store: string, w: WalkA, cast: Cast, tell: Tell): string[] {
   const writerSession = R.run?.sessionId;
   const research = tell.over("a · research rows writer filed", filedBy(store, R.id).filter((r) => r.assignee === CAST.researcher));
   if (research.length === 0) f.push(`a:files-research — writer filed nothing for desk.researcher`);
-  const work = requests(store).find((r) => r.sessionId === writerSession && r.actionName === "work");
+  const work = requests(store).find((r) => r.sessionId === writerSession && r.actionName === "onTaskReceived");
   const lastEnd = Math.max(...research.map((r) => r.completedAt ?? r.updatedAt ?? Infinity));
   // Its first request ends with the research it filed open, and the task stays running past
   // both: nothing settles it until a request after the research's ending.
@@ -232,7 +232,7 @@ function gradeJ1(store: string, j: Awaited<ReturnType<typeof journeyHandsOut>>, 
   const editorSession = E.run?.sessionId;
   const research = filedBy(store, E.id).filter((r) => r.assignee === CAST.researcher);
   if (research.length === 0) f.push(`j1:files — editor filed nothing for desk.researcher`);
-  const works = requests(store).filter((r) => r.sessionId === editorSession && r.actionName === "work");
+  const works = requests(store).filter((r) => r.sessionId === editorSession && r.actionName === "onTaskReceived");
   const read = items(store, editorSession ?? "", "tool_output").filter(
     (i) => i.toolCall?.name === "getTask" && works.some((w) => w.id === i.requestId) && JSON.stringify(i.output ?? "").includes('"status":"done"'),
   );

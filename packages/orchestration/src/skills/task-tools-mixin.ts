@@ -2171,7 +2171,7 @@ export function taskToolsForTurn(
  * What {@link taskToolActions} reads off a board handle. Structural, so this
  * module does not import the task-board barrel.
  */
-export interface TaskToolActionsBoard {
+export interface TaskToolActionsTaskBoard {
   readonly collectionId: string;
   readonly backing: string;
   /** Composed by each action, so the board's ledger is installed with it. */
@@ -2196,7 +2196,7 @@ export interface TaskToolActionsBoard {
  *   request ends).
  */
 export function taskToolActions(
-  board: TaskToolActionsBoard,
+  board: TaskToolActionsTaskBoard,
   roster?: AssigneeRosterSource,
 ): Record<string, ActionConfig>;
 export function taskToolActions(
@@ -2206,7 +2206,7 @@ export function taskToolActions(
   options?: Pick<TaskToolsOptions, "dispatches">,
 ): Record<string, ActionConfig>;
 export function taskToolActions(
-  boardOrId: TaskToolActionsBoard | string,
+  boardOrId: TaskToolActionsTaskBoard | string,
   resolveOrRoster?: TaskCollectionResolver | AssigneeRosterSource,
   rosterForId?: AssigneeRosterSource,
   actionOptions: Pick<TaskToolsOptions, "dispatches"> = {},

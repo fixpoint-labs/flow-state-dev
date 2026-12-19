@@ -153,7 +153,7 @@ describe("a task that fails for good where no conversation hears it", () => {
       expect((await deleteSession(host, "alice", conv)).status).toBe(204);
       await host.settled();
       // The task's run went on and failed for good...
-      const run = (await host.requestsOf(host.runs[0]!.sessionId)).find((request) => request.actionName === "work");
+      const run = (await host.requestsOf(host.runs[0]!.sessionId)).find((request) => request.actionName === "onTaskReceived");
       expect(run?.status).toBe("failed");
       // ...with its row gone, and no report made.
       const taskId = (filed.output as { taskId: string }).taskId;

@@ -155,7 +155,7 @@ const doerFlow = workerFlow(
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: doer, userMessage: (i: { message: string }) => i.message } },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "doer", hears: "task-sessions" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "doer-task", turn: doer }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "doer-task", turn: doer }) } }
     }),
   { roles: ["contributor"] }
 );
@@ -172,7 +172,7 @@ const followerFlow = workerFlow(
         saveRoutine: { inputSchema: tools.saveRoutine.inputSchema, block: tools.saveRoutine }
       },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: doer }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: doer }) } }
     });
   },
   { roles: ["contributor"] }

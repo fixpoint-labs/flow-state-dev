@@ -7,7 +7,7 @@
  * name: the one the server filled at filing, else the worker's `harness:`,
  * else the kit's `defaultHarness`. The first claim freezes the settings on the
  * run record, and every later attempt, steer, message and session line reads
- * them there. The task's input is declared on the `work` entry
+ * them there. The task's input is declared on the `onTaskReceived` entry
  * (`./coding-task-input`); a worker's `lock:` refuses a task that differs on a
  * locked field. One `harnessManager` per harness (and one more that waits for
  * review), routed by the worker the session runs, so another coding worker is
@@ -43,7 +43,7 @@ import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board"
 import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
 import {
   conversationLedgers,
-  filingConversationBoard,
+  filingTaskBoard,
   messageReceivedEntry,
   messageReceivedSchema,
   projectChecks,
@@ -73,7 +73,7 @@ import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
 import { frozenRunSettingsOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
-import { followUpRootId, runBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
+import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { codingTaskInput, isPlanHarness, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
@@ -342,7 +342,7 @@ async function frozenRunSettingsFor(
   task: FrozenForTask,
   ownMode: string | undefined,
 ): Promise<FrozenRunSettings | undefined> {
-  const epic = runBoardSegment(board.collectionId, board.session);
+  const epic = runTaskBoardSegment(board.collectionId, board.session);
   const { lookup } = board;
   // The record's segment and the chain it is taken by name one root: `followUpOf` is the root by contract.
   const root = followUpRootId(task, lookup);
@@ -439,8 +439,8 @@ export function coderWorkerFlow(
         ...(options.project === true ? { project: true } : {}),
       });
       const follower = options.onPullRequestRecorded?.(installation);
-      const board = async (ctx: Parameters<typeof filingConversationBoard>[0]) => {
-        const filed = await filingConversationBoard(ctx);
+      const board = async (ctx: Parameters<typeof filingTaskBoard>[0]) => {
+        const filed = await filingTaskBoard(ctx);
         return filed === undefined
           ? undefined
           : {
@@ -494,8 +494,8 @@ export function coderWorkerFlow(
           ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceMixin] } : {}),
         });
         // The claim gate shares a task's child session between tasks, so a harness that authors
-        // session state beneath `work` would corrupt another task's: refused here, at start, naming the entry.
-        assertDispatchEntrySupported({ name: CODER_FLOW, target: "work", block: built });
+        // session state beneath `onTaskReceived` would corrupt another task's: refused here, at start, naming the entry.
+        assertDispatchEntrySupported({ name: CODER_FLOW, target: "onTaskReceived", block: built });
         return built;
       };
       const modeNames = Object.keys(resolved.modes);
@@ -519,8 +519,8 @@ export function coderWorkerFlow(
           {
             manager: byMode(id, harness, false),
             reviewed: byMode(id, harness, true),
-            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, board, onSteered: startOwedSteerTurn }),
-            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, board }),
+            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, taskBoard: board, onSteered: startOwedSteerTurn }),
+            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, taskBoard: board }),
           },
         ]),
       );
@@ -695,7 +695,7 @@ export function coderWorkerFlow(
         configSchema: settingsSchema,
         session: installation.session(),
         // A run's plan and pull requests, and what it changed, a file's patch at a time. Both read in its own session.
-        views: { [RECORDED_WORK_VIEW]: recordedWorkView(), [RUN_CHANGES_VIEW]: harnessRunChangesView({ name: CODER_FLOW, board }) },
+        views: { [RECORDED_WORK_VIEW]: recordedWorkView(), [RUN_CHANGES_VIEW]: harnessRunChangesView({ name: CODER_FLOW, taskBoard: board }) },
         resources: flowResources,
         actions: {
           ...appActions,
@@ -749,7 +749,7 @@ export function coderWorkerFlow(
         },
         task: {
           actions: {
-            work: workerTaskEntry({
+            onTaskReceived: workerTaskEntry({
               name: `${CODER_FLOW}-work`,
               block: trusted(`${CODER_FLOW}-work-read`, byHarness(`${CODER_FLOW}-by-harness`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
               // What a coding task takes: its mode and issue, the run settings the server fills, and,

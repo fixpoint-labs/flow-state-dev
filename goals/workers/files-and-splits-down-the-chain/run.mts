@@ -71,7 +71,7 @@ const CONTROLS: Record<string, Control> = {
         to: "const all = [...delegates.available.keys(), ...((delegates as any).unavailable?.keys() ?? [])]; return all.length === 1 ? all[0] : undefined;",
       },
     ],
-    does: "an unassigned filing goes to the conversation's only delegate even when that delegate takes no task: desk.router's goes to desk.poster",
+    does: "an unassigned filing goes to the conversation's only delegate even when that delegate takes no task: Alice's router's goes to desk.poster",
   },
   "no-parent-settle": {
     name: "no-parent-settle",

@@ -43,13 +43,13 @@ import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   workerConfigSchema,
   workerFlow,
   workerMessagesResources,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { conversationBoardViewRef, inboxViewRef, sessionTurnsViewRef } from "@flow-state-dev/workforce/browser";
@@ -160,28 +160,26 @@ const TREE = workforceTree(WORKERS);
 function buildHost(stores: StoreAdapter): FlowState {
   const doorInput = z.object({ message: z.string() });
 
-  const builderFlow = (installation: WorkerInstallation) => {
-    const board = defineSessionBoard({ installation, flowKind: "builder" });
+  const builderFlow = (installation: WorkerInstallation, taskBoard: WorkerTaskBoard) => {
     const turn = handler({
       name: "boards-per-session-builder-turn",
       inputSchema: doorInput,
       outputSchema: z.unknown(),
-      resources: { ...installation.resources, ...board.resources },
+      resources: { ...installation.resources },
       execute: async (_input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         // This session's own board: the sub-task goes here, never on the conversation's.
-        const own = await board.board.resolver(ctx as never);
-        if (own === undefined) throw new Error("coder's task session has no board of its own");
+        const own = await taskBoard.tasks(ctx);
         if (own.list().length > 0) return "The CSV export is built, and its tests pass.";
         await own.createTask({ goal: fixture.subTask, assignee: TESTER });
         return "Built it; its tests are filed.";
       }
     });
-    return defineFlow({
+    return {
       kind: "builder",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-      resources: { ...installation.resources, ...board.resources },
+      session: installation.session(),
+      resources: { ...installation.resources },
       request: {
         hooks: { requestStarted: [handler({
           name: "boards-per-session-builder-worker",
@@ -191,11 +189,11 @@ function buildHost(stores: StoreAdapter): FlowState {
           execute: async (_input, ctx) => ({ worker: (await installation.resolveWorker(ctx, "builder")).id })
         })] }
       },
-      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-      views: { ...board.views },
-      internal: { actions: board.entries(turn as never) },
-      task: { actions: { work: workerTaskEntry({ name: "boards-per-session-builder-task", turn: turn as never }) } }
-    } as never);
+      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: turn as never,
+      onTaskSettled: turn as never,
+      onTaskReceived: workerTaskEntry({ name: "boards-per-session-builder-task", turn: turn as never })
+    };
   };
 
   const testerFlow = (installation: WorkerInstallation) => {
@@ -219,7 +217,7 @@ function buildHost(stores: StoreAdapter): FlowState {
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message } },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "tester", turn: messageTurn }) } },
-      task: { actions: { work: workerTaskEntry({ name: "boards-per-session-tester-task", turn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "boards-per-session-tester-task", turn }) } }
     } as never);
   };
 
@@ -236,7 +234,7 @@ function buildHost(stores: StoreAdapter): FlowState {
     fill: {
       [harnesses.slots.harnesses]: [coder],
       [workforce.slots.workerFlows]: {
-        builder: workerFlow(builderFlow, { roles: ["contributor", "manager"] }),
+        builder: workerFlow(builderFlow),
         tester: workerFlow(testerFlow, { roles: ["contributor"] })
       }
     },

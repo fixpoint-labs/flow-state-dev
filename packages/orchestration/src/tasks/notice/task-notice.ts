@@ -22,7 +22,7 @@
  * its next read delivers it ({@link droppedHeldNotices}), or its end releases it
  * ({@link releasedHeldNotices}).
  *
- * {@link decideNotice} is the one choice of what an ending does; {@link noticeKey} is the dedupe key.
+ * {@link noticeKey} is the dedupe key a notice is acted on once by.
  */
 import type { Task } from "../schema/task";
 import type { TaskEnding } from "../collection/ending";
@@ -438,27 +438,6 @@ export function clearNotice(notice: Pick<TaskNotice, "attempt" | "ending">): Rec
 /** The dedupe key a notice is acted on once by: task, attempt, ending. */
 export function noticeKey(notice: Pick<TaskNotice, "taskId" | "attempt" | "ending">): string {
   return `${notice.taskId}:${notice.attempt}:${notice.ending}`;
-}
-
-/** How the conversation routes: by its coordinator's judgment, or by a fixed policy. */
-export type NoticePolicy = "judgment" | "fixed";
-
-/** What an ending does in the conversation that filed the task. */
-export type NoticeDecision =
-  /** A retried attempt: run the board again, so the next attempt starts. No turn. */
-  | { readonly act: "run-board" }
-  /** An ending: the coordinator's judgment turn reads it and decides. */
-  | { readonly act: "wake-turn" }
-  /** An ending, under a fixed policy: a line in the conversation. */
-  | { readonly act: "line" }
-  /** A waited-on row's ending from an old marker: resume the parked turn in the filer's pass. */
-  | { readonly act: "resume-wait" };
-
-/** The one choice of what a notice does. */
-export function decideNotice(notice: Pick<TaskNotice, "ending" | "waitedOn">, policy: NoticePolicy): NoticeDecision {
-  if (notice.ending === "retried") return { act: "run-board" };
-  if (notice.waitedOn === true) return { act: "resume-wait" };
-  return policy === "judgment" ? { act: "wake-turn" } : { act: "line" };
 }
 
 /** The longest output summary a notice's text carries. */

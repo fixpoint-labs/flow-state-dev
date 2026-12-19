@@ -31,7 +31,6 @@ import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
   defineProjectBlocks,
-  defineSessionBoard,
   defineWorkstreamBlocks,
   projectWorkspace,
   projectWorkspaceMixin,
@@ -39,6 +38,7 @@ import {
   workerConfigSchema,
   workstreamOpenedEntry
 } from "../src/index";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { taskInputSchema } from "../src/task-input/declaration";
@@ -66,7 +66,7 @@ function view(answer: RunSourceAnswer) {
 
 /** The filer's flow: it leads workstreams, links to a project as its coordinator, and files for its delegates. */
 function filerFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "filer" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "filer" });
   const door = handler({
     name: "filer-run",
     inputSchema: doorInput,
@@ -79,7 +79,7 @@ function filerFlow(installation: WorkerInstallation) {
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources, ...PROJECT_ENTRY_RESOURCES },
     actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: { ...board.entries(door), onWorkstreamOpened: workstreamOpenedEntry() } }
+    internal: { actions: { ...board.entries({ onMessageReceived: door, onTaskSettled: door, steerTurn: door }), onWorkstreamOpened: workstreamOpenedEntry() } }
   } as never);
 }
 
@@ -109,7 +109,7 @@ function takerFlow(installation: WorkerInstallation, asked: Asked[], source: Run
     // A flow whose tasks work in a project's files says so on its work entry (FIX-2894).
     task: {
       actions: {
-        work: workerTaskEntry({
+        onTaskReceived: workerTaskEntry({
           name: "taker-task",
           turn,
           ...(project === undefined ? {} : { inputSchema: taskInputSchema(z.record(z.string(), z.unknown()), { project }) })

@@ -39,7 +39,7 @@ import {
 } from "@flow-state-dev/harness-manager";
 import { harnesses, type CoderFlowOptions } from "@flow-state-dev/harness-manager/kit";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
-import { filingConversationBoard, workerConfigOf } from "@flow-state-dev/workforce";
+import { filingTaskBoard, workerConfigOf } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { goalTmpDir, runGoal, runPatchedGoal, workforceFolders } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
@@ -138,7 +138,7 @@ async function boot(options: BootOptions) {
       const child = hooks.child;
       if (child === undefined || !input.prompt.includes(child.when)) return {};
       hooks.child = undefined;
-      const board = await filingConversationBoard(ctx as never);
+      const board = await filingTaskBoard(ctx as never);
       if (board === undefined) throw new Error("setup: the coding run found no board to file on");
       await board.tasks.createTask({ goal: child.goal, assignee: child.assignee, input: child.input });
       return {};

@@ -206,7 +206,7 @@ import {
   refreshCheckout,
   refuseUnusablePlace,
   releaseCheckout,
-  runBoardSegment,
+  runTaskBoardSegment,
   runIdentityKey,
   runName,
   taskIssueSegment,
@@ -666,7 +666,7 @@ const EMPTY_APPROVALS = managerApprovalSchema.parse({});
 const managerStateSchema = z.object({
   /** The board this run's task was claimed on, when read from the claim; every board read and write goes through it. */
   claim: stateClaimSchema.nullable().default(null),
-  /** The board segment of the run's identity (`runBoardSegment`). */
+  /** The board segment of the run's identity (`runTaskBoardSegment`). */
   epic: z.string().nullable().default(null),
   issue: z.string().nullable().default(null),
   /** The tracker issue the task names (`ModeRunContext.trackerIssue`); `null` for none. */
@@ -1741,7 +1741,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         claim = { ...claim, incarnationId: claim.incarnationId ?? row.incarnationId ?? null };
         assertDerivedIdentity("the claim's ledger id", claim.collectionId);
       }
-      const epic = claim === null ? boardCollectionId! : runBoardSegment(claim.collectionId, claim.session ?? undefined);
+      const epic = claim === null ? boardCollectionId! : runTaskBoardSegment(claim.collectionId, claim.session ?? undefined);
       // On state first, so a refusal settles under this attempt's own claim.
       await ctx.sequencer!.patchState({
         claim,

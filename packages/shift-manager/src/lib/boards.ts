@@ -3,14 +3,12 @@
  * row name it. A row's shape is workforce's own (`BoardTask`), the one mapper
  * the Inbox view reads tasks through too.
  */
+import { WORKER_TASK_BOARD_ID } from "@flow-state-dev/workforce/browser";
+
 export type { BoardTask as BoardTaskView } from "@flow-state-dev/workforce/browser";
 
-/**
- * The collection every conversation's board keeps its rows in: Workforce's
- * conversation ledger (`CONVERSATION_LEDGER_ID`), which its browser entry
- * doesn't export. `static.test.ts` pins the two together.
- */
-export const CONVERSATION_BOARD_COLLECTION = "tasks";
+/** The collection every conversation's board keeps its rows in: Workforce's worker task board. */
+export const CONVERSATION_BOARD_COLLECTION = WORKER_TASK_BOARD_ID;
 
 /**
  * A conversation board's ref: `<sessionId>.tasks`, so a task route and a row

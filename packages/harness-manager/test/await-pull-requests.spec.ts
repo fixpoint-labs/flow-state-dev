@@ -25,7 +25,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { untakenSteers } from "@flow-state-dev/orchestration/internal";
 import { openHolds, type Task } from "@flow-state-dev/orchestration/tasks";
 import { CLOSED_WITHOUT_MERGING, pullRequestWait, runTopic } from "../src";
-import { runBoardSegment } from "../src/workspace";
+import { runTaskBoardSegment } from "../src/workspace";
 import { CONVERSATIONS, PHASE, claimHost, cleanUpHosts, messageOf } from "./claim-host";
 
 const PR_7 = pullRequestKey({ host: "github.com", owner: "acme", name: "app", number: 7 });
@@ -123,7 +123,7 @@ const line = (lab: Lab, message: string) => lab.act("line", { ...AT, id: "t1", m
 /** The pull request's own news reaching the task's wait from outside, as a followed pull request's close does. */
 const deliver = (lab: Lab, message: string) => lab.act("deliver", { ...AT, id: "t1", message });
 /** The task's run record: the coding session it confirmed is what a later message to the task resumes. */
-const record = (lab: Lab) => lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
+const record = (lab: Lab) => lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
 const statusText = (result: { items?: unknown[] }) => JSON.stringify(result.items ?? []);
 /** The wait's pull requests, as a screen reads them. */
 const waitedOn = (task: Task) => pullRequestWait(task)?.pullRequests.map((pr) => pr.number);

@@ -67,7 +67,8 @@ import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { defineSessionBoard, finishedTasksAnswerAgain, MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
+import { finishedTasksAnswerAgain, MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { conversationLedgerAt } from "../src/conversation-board/ledger";
 import { takesNotice } from "../src/conversation-board/take-finished";
 import { TASK_RESULT_DATA_TYPE } from "../src/messages/keys";
@@ -93,7 +94,7 @@ type Controls = {
 
 /** An app's own worker flow on the filing factory: a door, a turn that files and answers, and the answer-again source under test. */
 function deskFlow(installation: WorkerInstallation, controls: Controls, source: BlockDefinition<any, any> | undefined, marksUserTurn: boolean) {
-  const board = defineSessionBoard({ installation, flowKind: "desk" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "desk" });
   const turn = handler({
     name: "desk-turn",
     inputSchema: doorInput,
@@ -147,7 +148,7 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
       },
       ...board.actions
     },
-    internal: { actions: board.entries(planned) }
+    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) }
   } as never);
 }
 

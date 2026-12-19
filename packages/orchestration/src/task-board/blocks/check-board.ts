@@ -52,7 +52,7 @@ export interface CheckBoardOptions extends BoardQuiescenceOptions {
   collection: (ctx: BlockContext) => Promise<TaskCollectionRef>;
 }
 
-export function createCheckBoard(options: CheckBoardOptions) {
+export function createCheckTaskBoard(options: CheckBoardOptions) {
   const { name, collection: collectionFactory, ...quiescence } = options;
 
   return handler({
