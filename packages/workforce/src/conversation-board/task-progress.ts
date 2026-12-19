@@ -10,7 +10,7 @@
  * conversation the task session was born for, its readonly
  * `filingSessionId`: server-set state, never input.
  */
-import { defineMixin } from "@flow-state-dev/core";
+import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createReportProgress } from "@flow-state-dev/orchestration";
 import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
@@ -31,5 +31,19 @@ export const taskProgress = defineMixin({
   presets: {
     tools: { controlTools: async (ctx) => ((await progress.offered(ctx)) ? [progress.tool] : []) },
     default: ["tools"]
+  }
+});
+
+/**
+ * A task turn's activity on its row's `statusNote`, so the task's card says
+ * what the turn is doing whether or not the model reports progress
+ * (orchestration's `notesActivity`). A `.tap` step before the turn answers;
+ * a turn holding no running task notes nothing.
+ */
+export const taskActivityNotes = handler({
+  name: "task-activity-notes",
+  resources: { ...conversationLedgerResources },
+  execute: async (_input: unknown, ctx) => {
+    await progress.notesActivity(ctx);
   }
 });

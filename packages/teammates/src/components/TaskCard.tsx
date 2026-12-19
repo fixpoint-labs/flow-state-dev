@@ -5,7 +5,7 @@ import { landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
 import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
-import { TerminalIcon } from "./marks";
+import { HarnessMark } from "./HarnessLogo";
 
 /** "Draft the PM role" as it reads after "Asked writer to". */
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -77,8 +77,8 @@ export function TaskRow({
 }
 
 /**
- * A task a conversation filed, as a card in the thread: a tile (a terminal
- * for a coding task, the teammate's avatar for a teammate's), its title, what
+ * A task a conversation filed, as a card in the thread: a tile (its harness's
+ * mark for a coding task, the teammate's avatar for a teammate's), its title, what
  * it runs on and spent, how it stands, and *Open*, which opens the task's
  * run in a popup, where its buttons are. Memoized, like a conversation's entries.
  */
@@ -114,7 +114,7 @@ export const TaskCard = memo(function TaskCard({
       data-entry="task"
       data-status={status}
       className="hover:border-border-strong"
-      tile={coding ? <TerminalIcon /> : avatar}
+      tile={coding ? <HarnessMark harness={task.harness} className="size-4" /> : avatar}
       title={title}
       // What it runs on and spent, then where it landed: mono, like every other model, token and path in the app.
       meta={

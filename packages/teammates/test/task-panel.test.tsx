@@ -18,7 +18,7 @@ import type { ConversationView } from "../src/lib/conversation";
 import { scriptedServer, rosterEntry } from "./scripted-server";
 import { Conversation } from "../src/components/Conversation";
 import { attemptStartedAt, timeSignalOf } from "../src/lib/task";
-import { codingTask, hold, POPUP_READ, standInFollower, stubServer, TestProvider } from "./stub-server";
+import { codingTask, hold, POPUP_READ, standInFollower, stubServer, TestProvider, lookById } from "./stub-server";
 import { TaskCard } from "../src/components/TaskCard";
 import { taskPresentation } from "../src/lib/task-presentation";
 import { TeammatePanel } from "../src/components/TeammatePanel";
@@ -58,7 +58,7 @@ async function renderPanel(tasks: CodingBoardTask[] = TASKS, workerEntry = worke
   const { client } = stubServer({ board: { s1: tasks } });
   render(
     <TestProvider client={client}>
-      <TeammatePanel worker={workerEntry} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+      <TeammatePanel worker={workerEntry} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => false} onOpen={() => {}} />
     </TestProvider>,
   );
   const panel = screen.getByRole("complementary", { name: `${workerEntry.name}'s panel` });

@@ -1432,7 +1432,9 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   const summarized = (ctx: BlockContext): boolean => summary !== undefined && summary.on(ctx);
   // The fold runs inside the answer's wrapper, so it starts after the
   // `answerStarted` fills, an app's own fold among them.
-  const answered = prepared
+  // On a task turn, its row's note follows what the turn does, as a harness run's does.
+  const noted = board === undefined ? prepared : prepared.tap(board.activityNotes);
+  const answered = noted
     .tap(answerStarted.block)
     .branch({
       unsummarized: [(value) => value, (_value, ctx: BlockContext) => !summarized(ctx), answerBranch],

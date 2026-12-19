@@ -1,14 +1,18 @@
 /**
- * A running task's progress note, from its harness run's activity.
+ * A running task's progress note, from its run's activity.
  *
- * The harness hands each assistant message and tool call to the manager's
- * `onActivity` feed. {@link progressNoteOf} turns one into the one-line note a
- * task view shows, and {@link throttledNotes} decides which of them reach the
- * task: the first at once, then at most one per {@link PROGRESS_NOTE_MS},
- * always the latest, so a long run writes the row a bounded number of times.
+ * A harness hands each assistant message and tool call to harness-manager's
+ * `onActivity` feed, and a worker's task turn hears its own tool calls
+ * (`createReportProgress`'s `notesActivity`). {@link progressNoteOf} turns one
+ * into the one-line note a task view shows, and {@link throttledNotes} decides
+ * which of them reach the task: the first at once, then at most one per
+ * {@link PROGRESS_NOTE_MS}, always the latest, so a long run writes the row a
+ * bounded number of times.
  */
 import type { HarnessActivity } from "@flow-state-dev/core/harness";
-import { STATUS_NOTE_LIMIT } from "@flow-state-dev/orchestration/internal";
+
+/** The longest status note a task takes, in characters: one line for a task view. */
+export const STATUS_NOTE_LIMIT = 280;
 
 /** The least time between two progress-note writes of one step, in ms. */
 export const PROGRESS_NOTE_MS = 30_000;
