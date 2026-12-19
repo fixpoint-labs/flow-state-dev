@@ -266,6 +266,7 @@ only from where the server was started (never from a key file), are read over th
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
 | `TEAMMATES_HARNESS` | the lab's default coder: a conversation with no *Code with* pick runs its coding tasks on this harness, and *Code with* starts there: `claude-code`, `codex` or `cursor` | `cursor` |
+| `TEAMMATES_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
 | `TEAMMATES_SETUP` | a command each fresh worktree runs before its coding run starts, such as `pnpm install --frozen-lockfile`; no shell | none |
@@ -309,7 +310,8 @@ search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_
 `@flow-state-dev/tools` takes); fetching a page needs none.
 
 The team works in the git repository holding the folder the server opened. A folder no repository
-holds stops the lab at start with an error that names it; it never falls back to another folder.
+holds, or a machine with no git, starts the lab with coding off: the start banner, `init` and
+`doctor`'s *Coding* row say why and what to do. It never falls back to another folder.
 Each coding run works in a worktree of the repository, under `.flow-state/data/teammates/runs/`. A run keeps its own notes under
 `.flow-state/data/harness-manager/` in its checkout; the host writes the line that keeps them out of
 git into the repository's `info/exclude`, so the checkout needs no `.gitignore` line, and a branch

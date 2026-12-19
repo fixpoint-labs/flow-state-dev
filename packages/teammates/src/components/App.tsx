@@ -24,6 +24,7 @@ import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
+import { useLineRenderers } from "./lines";
 
 /**
  * The screen: the teammates on the left, the chosen teammate's one
@@ -93,6 +94,8 @@ export function App() {
   const calls = useConversationCalls();
   const { client, pollIntervalMs } = useAppClient();
   const workforce = useWorkforce();
+  // The registry a conversation's lines are decided with: plugins' cards under Teammates' own (`PluginCards`, around the page).
+  const lineRenderers = useLineRenderers();
   const [workers, setWorkers] = useState<RosterEntry[]>([]);
   const [sessions, setSessions] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string>();
@@ -181,10 +184,12 @@ export function App() {
   // What the lab works on and with (its context view), and which harnesses can run (the harness kit's readiness view);
   // Re-check reads readiness again, checked anew.
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
-  const readiness = useView(READINESS_VIEW, {}, { client, pollIntervalMs });
+  // Coding off: the harness kit serves no readiness view, so nothing reads it and there are no chips.
+  const codingOff = context?.coding.on === false;
+  const readiness = useView(READINESS_VIEW, {}, { client, pollIntervalMs, enabled: !codingOff });
   const [rechecked, setRechecked] = useState<HarnessReadinessChipRow[]>();
   // A failed read draws no chips rather than "checking" forever.
-  const harnesses = rechecked ?? readiness.value ?? (readiness.stale ? [] : undefined);
+  const harnesses = codingOff ? [] : (rechecked ?? readiness.value ?? (readiness.stale ? [] : undefined));
   const recheck = async () => setRechecked((await client.view(READINESS_VIEW, { refresh: true })).value);
 
   const hire = async (teammate: HireWorkerInput) => {
@@ -368,7 +373,7 @@ export function App() {
         >
           {/* One follower per conversation: every screen on it reads what it read. */}
           {Object.values(sessions).map((id) => (
-            <ConversationFollower key={id} sessionId={id} />
+            <ConversationFollower key={id} sessionId={id} renderers={lineRenderers} />
           ))}
           <WorkersList
             workers={teammates}

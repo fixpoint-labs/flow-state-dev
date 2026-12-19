@@ -18,6 +18,7 @@ import {
 import { imageReader } from "../lib/files";
 import { runPatchReader } from "../lib/run-patch";
 import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { useCopy } from "../lib/use-copy";
 import { useNow } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
@@ -40,7 +41,7 @@ import { Steps } from "./Steps";
 import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, ReviewSkeleton, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
-import { teammatesRenderers } from "./lines";
+import { useLineRenderers } from "./lines";
 import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { durationText, tokenTotal } from "@flow-state-dev/ui/components/spend.tsx";
 import { knownToolVerbs } from "@flow-state-dev/ui/components/tool-grouping.ts";
@@ -241,7 +242,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
   useEffect(() => {
     if (missing) onMissing?.();
   }, [missing, onMissing]);
-  const work = useTaskWork(task, listed?.run?.sessionId);
+  const work = useTaskWork(task, listed?.run?.sessionId, useLineRenderers());
   // A review waits on you, and its body isn't read yet (the task's own read, or its run's history): the review's shape
   // holds its place, never the hold's prompt, which is for a run whose history holds no review.
   const known = task ?? listed;
@@ -709,27 +710,13 @@ function TaskSummary({ task, steps }: { task: CodingBoardTask; steps: readonly I
 /** Once a task ended: Copy its result (else its error), and ask the worker that filed it to follow up. */
 function TaskOutcomeActions({ task, followUp }: { task: CodingBoardTask; followUp?: FollowUp }) {
   const text = task.detail?.answer ?? task.error ?? undefined;
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const reset = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(reset);
-  }, [copied]);
+  const { copied, copy } = useCopy();
   if (text === undefined && followUp === undefined) return null;
-  const copy = async () => {
-    if (text === undefined || typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      // A refused clipboard leaves the text to select by hand.
-    }
-  };
   const button = "h-7 rounded-md border border-border-strong px-2.5 text-xs font-medium text-text-2 hover:bg-surface-raised hover:text-foreground";
   return (
     <div data-outcome-actions className="flex flex-wrap gap-1.5">
       {text === undefined ? null : (
-        <button type="button" onClick={() => void copy()} className={button}>
+        <button type="button" onClick={() => void copy(text)} className={button}>
           {copied ? "Copied" : "Copy"}
         </button>
       )}
@@ -846,7 +833,8 @@ function MessagePopup({ popup, nameOf, lookOf, onClose }: {
   const talk = useTalk(popup.to, [popup.messageId]) ?? [];
   const { client } = useAppClient();
   const feed = useSessionFeed(talk.find((m) => m.id === popup.messageId)?.toSession, { client });
-  const steps = useMemo(() => exchangeOf(conversationLines(feed?.items ?? [], [], { renderers: teammatesRenderers }), popup.messageId), [feed?.items, popup.messageId]);
+  const renderers = useLineRenderers();
+  const steps = useMemo(() => exchangeOf(conversationLines(feed?.items ?? [], [], { renderers }), popup.messageId), [feed?.items, popup.messageId, renderers]);
   const to = nameOf(popup.to);
   const line = `Messaged ${to}`;
   return (

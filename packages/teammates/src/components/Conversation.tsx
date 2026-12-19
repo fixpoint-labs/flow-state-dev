@@ -6,7 +6,7 @@ import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { delegatesOf, emptyLine, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf, useWorkforce } from "../lib/roster";
+import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
@@ -31,6 +31,9 @@ import { pickIn, useCodeWith } from "../lib/code-with";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
 import { errorText } from "@flow-state-dev/core/helpers";
+
+/** No harness list: the composer draws no Code with and no harness warning. */
+const NO_HARNESSES: readonly never[] = [];
 
 /** A borderless button in the conversation's header. */
 const HEADER_BUTTON =
@@ -133,6 +136,8 @@ export function Conversation({
   // The notch's own button, where focus goes when ⋯ closed with the notch.
   const notchToggle = useRef<HTMLButtonElement>(null);
   const delegates = delegatesOf(worker, workers, context);
+  // Code with picks where this teammate's coding tasks start: only one that hands work to a coder starts any.
+  const startsCoding = delegates.some(takesTasks);
   // A starter line picked from the empty conversation: the composer takes it as its text, and nothing is sent.
   const [seed, setSeed] = useState<{ text: string; at: number }>();
   const keep = useRef<HTMLButtonElement>(null);
@@ -440,12 +445,13 @@ export function Conversation({
         prefill={prefill}
         onPrefilled={onPrefilled}
         uploader={calls}
-        harnesses={harnesses}
+        harnesses={startsCoding ? harnesses : NO_HARNESSES}
         // The lab's default coder, where Lead starts coding work; the teammate's own model when it has one set (in Edit teammate), else the lab's.
         defaultHarness={context?.harness}
         codeWith={codeWith}
         readModels={readModels}
         replyModel={model}
+        codingOff={context?.coding.on === false ? context.coding : undefined}
         onSend={async (text, attachments, fields) => {
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();

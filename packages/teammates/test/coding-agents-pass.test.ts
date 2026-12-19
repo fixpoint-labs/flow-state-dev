@@ -28,31 +28,31 @@ afterEach(() => {
 });
 
 /** Each coder's run environment, as its block was handed it. */
-function envs(pass: readonly string[], account?: Parameters<typeof codingAgents>[0]) {
-  for (const harness of codingAgents(account, pass).harnesses()) harness.agent(feeds);
+async function envs(pass: readonly string[], account?: Parameters<typeof codingAgents>[0]) {
+  for (const harness of (await codingAgents(account, pass)).harnesses()) harness.agent(feeds);
   return { claude: seen.claude.env, codex: seen.codex.client.env, cursor: seen.cursor.env } as Record<string, Record<string, string>>;
 }
 
 describe("Teammates' coding agents", () => {
-  it("hand every coder's run the keys the operator named, and no key it didn't", () => {
+  it("hand every coder's run the keys the operator named, and no key it didn't", async () => {
     vi.stubEnv("LINEAR_API_KEY", "lin-named");
     vi.stubEnv("UNNAMED_SERVER_KEY", "server-only");
-    for (const [coder, env] of Object.entries(envs(["LINEAR_API_KEY"]))) {
+    for (const [coder, env] of Object.entries(await envs(["LINEAR_API_KEY"]))) {
       expect(env.LINEAR_API_KEY, coder).toBe("lin-named");
       expect(env, coder).not.toHaveProperty("UNNAMED_SERVER_KEY");
     }
-    for (const [coder, env] of Object.entries(envs([]))) expect(env, coder).not.toHaveProperty("LINEAR_API_KEY");
+    for (const [coder, env] of Object.entries(await envs([]))) expect(env, coder).not.toHaveProperty("LINEAR_API_KEY");
   });
 
-  it("let the GitHub account's variables win over a named key of the same name", () => {
+  it("let the GitHub account's variables win over a named key of the same name", async () => {
     vi.stubEnv("GH_TOKEN", "the-operators");
     const account = { token: "the-agents", name: "Agent", email: "agent@example.com" };
-    for (const [coder, env] of Object.entries(envs(["GH_TOKEN"], account))) expect(env.GH_TOKEN, coder).toBe("the-agents");
+    for (const [coder, env] of Object.entries(await envs(["GH_TOKEN"], account))) expect(env.GH_TOKEN, coder).toBe("the-agents");
   });
 
   // A model's own effort winning over this default is claude-code's to pin.
-  it("run Claude Code at high effort by default", () => {
-    const claude = codingAgents(undefined, []).harnesses().find((harness) => harness.id === "claude-code")!;
+  it("run Claude Code at high effort by default", async () => {
+    const claude = (await codingAgents(undefined, [])).harnesses().find((harness) => harness.id === "claude-code")!;
     claude.agent(feeds);
     expect(seen.claude.effort).toBe("high");
   });

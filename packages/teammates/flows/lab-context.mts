@@ -1,7 +1,7 @@
 // FIX-2624; FIX-2771.
 /**
  * What the lab works on and with, as a user-scope view the page reads with no
- * session: the working folder and the problem a coding run's checkout of it
+ * session: the working folder (if any), whether coding is on and why not, and the problem a coding run's checkout of it
  * would be refused with, the setup and checks a coding worktree runs, the model, the models a teammate may reply with and
  * where each one's calls would go (`describeModelRoute`: names only, never a key), the default harness, and each worker's
  * declared delegates. The page draws its context strip and first-run lines
@@ -36,10 +36,12 @@ export async function gitHubProblem(github: OperatorGitHubTokenRead | undefined,
 }
 
 const appContextSchema = z.object({
-  /** The working folder, as an absolute path. */
-  folder: z.string(),
-  /** Why a coding run's checkout of the folder would be refused, or `null` when it wouldn't. */
+  /** The working folder, as an absolute path: the repository that holds the folder Teammates opened, or `null` when none does. */
+  folder: z.string().nullable(),
+  /** Why a coding run's checkout of the folder would be refused, or `null` when it wouldn't (or coding is off). */
   folderProblem: z.string().nullable(),
+  /** Whether coding is on, as resolved at start; off says why (`reason`, a clause) and what to do (`remedy`, a sentence). */
+  coding: z.union([z.object({ on: z.literal(true) }), z.object({ on: z.literal(false), reason: z.string(), remedy: z.string() })]),
   /** Why the lab can't poll GitHub (no token at start, or one GitHub refused), or `null` when it can. */
   githubProblem: z.string().nullable(),
   /** The model the teammates answer on. */
