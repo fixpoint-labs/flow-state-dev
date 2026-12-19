@@ -23,6 +23,8 @@
  *     resources: { ...installation.resources },
  *     actions: { respond: { block: turn, ... } },
  *     onMessageReceived: turn,
+ *     // Optional: which of its sessions a tell by name lands in. Here, the planner's always in its conversation.
+ *     messageSession: (ctx, { from }) => (from === "planner" ? {} : undefined),
  *     onTaskReceived: turn,
  *     onTaskSettled: turn
  *   };
@@ -37,6 +39,7 @@ import type { MixinRef } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import type { WorkerInstallation } from "./installation";
+import type { MessageSessionPicker } from "../messages/received-mark";
 import { declareBuiltInRoles, type WorkerRole } from "../worker-roles";
 import { defineWorkerTaskBoard } from "../conversation-board/worker-task-board";
 import { workerTaskEntry } from "../conversation-board/task-entry";
@@ -86,6 +89,13 @@ export type WorkerEntryPoint = (typeof WORKER_ENTRY_POINTS)[number];
 export interface WorkerFlowEntryPoints {
   /** Another worker's message to this worker: the turn it wakes, with the message as its prompt. */
   readonly onMessageReceived?: BlockDefinition<any, any>;
+  /**
+   * Which of the worker's sessions a tell by name lands in, beside
+   * `onMessageReceived` ({@link MessageSessionPicker}). Absent, the default:
+   * its conversation with the user when the sender says the user should see
+   * it, and the pair's message board otherwise.
+   */
+  readonly messageSession?: MessageSessionPicker;
   /**
    * A task for this worker, filed by another worker or by itself for
    * `"self"`: the turn that works it (the task as the message, the answer as
@@ -208,7 +218,7 @@ function buildWorkerFlow(
   const built = build(installation, taskBoard);
   // A defined flow: it carries no task board.
   if (typeof built === "function" || built === null || typeof built !== "object") return built;
-  const { onMessageReceived, onTaskReceived, onTaskSettled, ...definition } = built as Record<string, unknown> & WorkerFlowEntryPoints;
+  const { onMessageReceived, messageSession, onTaskReceived, onTaskSettled, ...definition } = built as Record<string, unknown> & WorkerFlowEntryPoints;
   const name = definition.kind;
   if (typeof name !== "string" || name.length === 0) throw new Error("workerFlow: the definition names no flow.");
   if (roles !== undefined) {
@@ -235,6 +245,7 @@ function buildWorkerFlow(
         : workerTaskEntry({ name: `${name}-task`, turn: taskTurn });
   const boardEntries = parts.entries({
     ...(onMessageReceived === undefined ? {} : { onMessageReceived }),
+    ...(messageSession === undefined ? {} : { messageSession }),
     ...(onTaskSettled === undefined ? {} : { onTaskSettled }),
     // A late steer is owed the turn that works the task; else the flow's message turn.
     ...((taskTurn ?? onMessageReceived) === undefined ? {} : { steerTurn: (taskTurn ?? onMessageReceived)! })
