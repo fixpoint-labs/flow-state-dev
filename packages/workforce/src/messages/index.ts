@@ -29,7 +29,7 @@ export {
 } from "./message-log";
 // FIX-2771 D1: a worker's open messages, and the answers to the ones on screen.
 export { workerMessagesViewRef } from "./worker-messages-view-ref";
-export { DEFAULT_MESSAGE_BUDGET, DEFAULT_MESSAGES_PER_TURN, type MessageLimits } from "./message-limits";
+export { DEFAULT_MESSAGE_BUDGET, DEFAULT_MESSAGES_PER_TURN, type MessageLimits, type SessionResolver } from "./message-limits";
 export { MAX_LISTED_RECIPIENTS, rosterDisplayName, rosterTeamName, workerRecipients, type WorkerRecipients } from "./recipients";
 // The default worker layer: exported so a worker flow an app writes
 // itself puts the same first entry in its prompt as the built-in agent flow.
