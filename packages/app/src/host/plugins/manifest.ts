@@ -72,6 +72,8 @@ const pluginManifestSchema = z.object({
     const problem = segmentNameProblem(name);
     if (problem !== undefined) ctx.addIssue({ code: "custom", message: `"${name}" can't name a plugin (${problem})` });
   }),
+  // Two grammars on purpose: the version refuses prereleases (satisfiesSdkRange), the host range is
+  // npm's (semver: ^, ||). Keep them apart.
   version: z.string().refine((version) => satisfiesSdkRange(version, ">=0.0.0"), "use a version such as 1.2.0"),
   description: z.string().optional(),
   /** npm's own field: what pack ships, when it names anything. */
@@ -90,7 +92,7 @@ const pluginManifestSchema = z.object({
   flowState: flowStateSchema,
 });
 
-/** A plugin's `package.json`, as read: the keys FSD reads, and no other. */
+/** A plugin's `package.json` after the parse: the fields FSD keeps. The file itself holds the author's other npm keys too. */
 export type PluginManifest = z.infer<typeof pluginManifestSchema>;
 
 /** The FSD version this host runs: `@flow-state-dev/core`'s. */

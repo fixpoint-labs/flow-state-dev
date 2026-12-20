@@ -271,6 +271,20 @@ describe("pack", () => {
     expect(existsSync(join(box.root, "out"))).toBe(false);
   });
 
+  // A kit the archive dropped would install and then never load, with nothing said.
+  it("refuses a files list that leaves out the kit's bundle, naming it, and writes no archive", async () => {
+    const dir = plugin({ "kit/bundle.mjs": "export default {};" }, { files: ["notes"] });
+    await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(/"kit\/bundle\.mjs".*files/);
+    expect(existsSync(join(box.root, "out"))).toBe(false);
+  });
+
+  // A negated entry is order-dependent in npm; reading it as a lone pattern would ship what it means to keep out.
+  it("refuses a negated files entry by name, and writes no archive", async () => {
+    const dir = plugin({ "notes/a.draft.md": "draft" }, { files: ["notes", "!notes/**/*.draft.md"] });
+    await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(/"!notes\/\*\*\/\*\.draft\.md".*files/);
+    expect(existsSync(join(box.root, "out"))).toBe(false);
+  });
+
   it("refuses an archive that still carries plugin.json, naming it, before anything is shown", async () => {
     const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
     const tgz = join(box.root, "hand.fsd-plugin");
