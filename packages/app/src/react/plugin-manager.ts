@@ -31,6 +31,7 @@ import {
   APP_PLUGIN_UPLOAD_PATH,
   type ListedPlugin,
   type PluginReach,
+  type DependencyShownAnswer,
   type DraftChange,
   type PreviewAnswer,
   type TurnOnAnswer,
@@ -58,7 +59,19 @@ export type PluginDraftShown = { readonly base: string | null; readonly changes:
  * off; removing one.
  */
 export type PluginChange =
-  | (Named & { readonly kind: "install"; readonly version: string; readonly hash: string; readonly source: string; readonly replaces?: string; readonly files: readonly PluginChangeFile[]; readonly draft?: PluginDraftShown })
+  | (Named & {
+      readonly kind: "install";
+      readonly version: string;
+      readonly hash: string;
+      readonly source: string;
+      readonly replaces?: string;
+      readonly files: readonly PluginChangeFile[];
+      readonly draft?: PluginDraftShown;
+      /** Each plugin it pulls in, installed or turned on by the same Apply, which names each hash. */
+      readonly dependencies?: readonly DependencyShownAnswer[];
+      /** Each folder dependency it waits on: it won't load until that plugin is installed and on. */
+      readonly waiting?: readonly { readonly name: string; readonly from: string; readonly by: string }[];
+    })
   | (Named & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
   | (Named & { readonly kind: "off" | "remove" });
 
@@ -111,6 +124,34 @@ function reachList(reach: PluginReach, appName: string): ReactNode {
           null,
           ...findings.map(({ part, finding }, at) => createElement("li", { key: `${part}:${at}`, "data-reach-finding": part }, `${finding.what} (${finding.file}:${finding.line})`)),
         ),
+  );
+}
+
+/**
+ * The plugins an install pulls in, each with its hash, who needs it, where it comes from and its
+ * files, and the folder dependencies it waits on: on the install's own card, approved with it.
+ */
+function dependencyList(change: Extract<PluginChange, { kind: "install" }>): ReactNode {
+  const dependencies = change.dependencies ?? [];
+  const waiting = change.waiting ?? [];
+  if (dependencies.length === 0 && waiting.length === 0) return null;
+  return createElement(
+    "div",
+    null,
+    ...dependencies.map((dependency) =>
+      createElement(
+        "section",
+        { key: dependency.name, "data-dependency": dependency.name },
+        createElement("h5", null, `${dependency.turnsOn ? "Turns on" : "Pulls in"} ${dependency.name} ${dependency.version}, needed by ${dependency.pulledInBy.join(", ")}`),
+        createElement("p", { "data-hash": dependency.hash }, `Tree hash ${dependency.hash}`),
+        dependency.replaces === undefined ? null : createElement("p", { "data-replaces": dependency.replaces }, `Replaces the tree enabled at ${dependency.replaces}`),
+        dependency.source === undefined ? null : createElement("p", null, `From ${dependency.source}`),
+        dependency.turnsOn ? null : createElement("ul", null, ...dependency.files.map((path) => fileLine({ path, added: null, removed: null }, "install"))),
+      ),
+    ),
+    ...waiting.map(({ name, from, by }) =>
+      createElement("p", { key: `waiting:${name}`, "data-waiting": name, role: "note" }, `${by} needs ${name} (${from}), which isn't installed and on: it won't load until it is.`),
+    ),
   );
 }
 
@@ -167,6 +208,7 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
                     createElement("ul", null, ...change.draft.changes.map(draftFileLine)),
                   )
                 : createElement("ul", null, ...change.files.map((file) => fileLine(file, change.kind))),
+              change.kind === "install" ? dependencyList(change) : null,
             )
           : null,
       ),
@@ -334,6 +376,8 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
         ...(replaces === undefined ? {} : { replaces }),
         files: shown.files.map((path) => ({ path, added: null, removed: null })),
         ...(shown.draft === undefined ? {} : { draft: { base: shown.draft.base, changes: shown.draft.changes, reach: shown.draft.reach } }),
+        ...(shown.dependencies === undefined ? {} : { dependencies: shown.dependencies }),
+        ...(shown.waiting === undefined ? {} : { waiting: shown.waiting }),
       };
     },
     shownTurnOn: async (named) => {
@@ -347,7 +391,10 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
         while (left.length > 0) {
           const change = left[0]!;
           const named = { scope: change.scope, name: change.name };
-          if (change.kind === "install") await apply({ hash: change.hash, scope: change.scope });
+          if (change.kind === "install") {
+            const dependencies = (change.dependencies ?? []).map((dependency) => dependency.hash);
+            await apply({ hash: change.hash, scope: change.scope, ...(dependencies.length === 0 ? {} : { dependencies }) });
+          }
           else if (change.kind === "on") await turnOn({ ...named, hash: change.hash });
           else if (change.kind === "off") await turnOff(named);
           else await remove(named);

@@ -1,15 +1,14 @@
 // FIX-3337 D2: a plugin's plugin dependencies come with it on one allow, each installed once per app as a
 // plugin of its own, at the one version every dependent's range accepts. The registry is stubbed: every
 // request still goes through the public-URL guard, to registry.npmjs.org, and is answered from memory.
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { create } from "tar";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, packPlugin, readEnables, type PluginShown } from "../src/host/index";
 import { MAX_DEPENDENCIES } from "../src/host/plugins/dependencies";
 import { useSandbox } from "./helpers";
+import { useStubRegistry } from "./stub-registry";
 
 // The suite never reaches a real resolver: a Git dependency's host name resolves here, and "intranet.test" to a private address.
 vi.mock("node:dns/promises", () => ({
@@ -30,50 +29,8 @@ function source(name: string, version: string, peers: Record<string, string> = {
   return dir;
 }
 
-/** The stub registry: each package's versions, as packuments and tarballs; every URL asked for is kept. */
-const registry = { packages: new Map<string, Map<string, { tarball: Buffer; peers: Record<string, string> }>>(), asked: [] as string[] };
-
-/** Publish the plugin folder at `dir` to the stub registry, as npm packs it: under `package/`. */
-async function publish(dir: string): Promise<void> {
-  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name: string; version: string; peerDependencies: Record<string, string> };
-  const out = mkdtempSync(join(box.root, "tgz-"));
-  const file = join(out, "package.tgz");
-  await create({ gzip: true, file, cwd: dir, prefix: "package/", portable: true }, ["."]);
-  const versions = registry.packages.get(manifest.name) ?? new Map();
-  versions.set(manifest.version, { tarball: readFileSync(file), peers: manifest.peerDependencies });
-  registry.packages.set(manifest.name, versions);
-}
-
-function packument(name: string): unknown {
-  const versions = registry.packages.get(name)!;
-  return {
-    name,
-    versions: Object.fromEntries(
-      [...versions].map(([version, { tarball, peers }]) => [
-        version,
-        { name, version, peerDependencies: peers, dist: { tarball: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`, integrity: `sha512-${createHash("sha512").update(tarball).digest("base64")}` } },
-      ]),
-    ),
-  };
-}
-
-beforeEach(() => {
-  registry.packages.clear();
-  registry.asked = [];
-  vi.stubGlobal("fetch", async (url: string) => {
-    registry.asked.push(url);
-    const at = new URL(url);
-    if (at.hostname !== "registry.npmjs.org") return new Response("not found", { status: 404 });
-    const tarball = /^\/([^/]+)\/-\/\1-(.+)\.tgz$/.exec(at.pathname);
-    if (tarball !== null) {
-      const found = registry.packages.get(tarball[1]!)?.get(tarball[2]!) as { tarball: Buffer; served?: Buffer } | undefined;
-      return found === undefined ? new Response("not found", { status: 404 }) : new Response(new Uint8Array(found.served ?? found.tarball));
-    }
-    const name = decodeURIComponent(at.pathname.slice(1));
-    return registry.packages.has(name) ? Response.json(packument(name)) : new Response("not found", { status: 404 });
-  });
-});
-afterEach(() => vi.unstubAllGlobals());
+const registry = useStubRegistry(box);
+const publish = (dir: string) => registry.publish(dir);
 
 const user = () => join(box.home, ".flow-state");
 
@@ -195,7 +152,7 @@ describe("add, refusing a set it can't install whole", () => {
     await publish(source("tally", "2.1.3", {}, { "notes/extra.md": "slipped in\n" }));
     const swapped = registry.packages.get("tally")!.get("2.1.3")!.tarball;
     // The packument names the first tarball's integrity; the tarball served is the second.
-    registry.packages.get("tally")!.set("2.1.3", { ...real, served: swapped } as never);
+    registry.packages.get("tally")!.set("2.1.3", { ...real, served: swapped });
     const { file } = await packPlugin(source("notes-extra", "1.0.0", { tally: "^2.1.0" }), join(box.root, "out"));
     await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: () => true })).rejects.toThrow(/tally@2\.1\.3: its tarball doesn't match the registry's integrity/);
     expect(existsSync(join(user(), "plugins"))).toBe(false);

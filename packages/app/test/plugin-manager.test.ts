@@ -141,6 +141,43 @@ describe("PluginManager", () => {
     ]);
   });
 
+  // FIX-3337: the one preview carries every tree a plugin pulls in, and one Apply names every hash shown.
+  it("shows each plugin a staged one pulls in, with its hash and who needs it, and each folder dependency it waits on, and Apply names every hash", async () => {
+    const preview = {
+      ok: true,
+      name: "notes-extra",
+      version: "1.0.0",
+      files: ["package.json"],
+      hash: "h-top",
+      source: "notes-extra-1.0.0.fsd-plugin",
+      replaces: {},
+      dependencies: [
+        { name: "tally", version: "2.1.3", files: ["kit/bundle.mjs", "package.json"], hash: "h-tally", source: "npm:tally@2.1.3", turnsOn: false, pulledInBy: ["notes-extra"] },
+        { name: "board", version: "1.0.0", files: ["package.json"], hash: "h-board", turnsOn: true, pulledInBy: ["notes-extra"] },
+      ],
+      waiting: [{ name: "base", from: "file:../base", by: "notes-extra" }],
+    };
+    answers = { previewPlugin: preview, applyPlugin: { ok: true, name: "notes-extra", hash: "h-top", scope: "folder" } };
+    routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "notes-extra-1.0.0.fsd-plugin" }), { status: 200 });
+    const onRestart = vi.fn(async () => {});
+    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart }));
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File([new Uint8Array([1])], "notes-extra-1.0.0.fsd-plugin")] } });
+    const approval = await vi.waitFor(() => {
+      const found = container.querySelector("[data-plugin-approval]");
+      if (found === null) throw new Error("no approval yet");
+      return found as HTMLElement;
+    });
+    const pulled = [...approval.querySelectorAll("[data-dependency]")].map((section) => [section.getAttribute("data-dependency"), section.querySelector("[data-hash]")?.getAttribute("data-hash"), section.textContent]);
+    expect(pulled).toEqual([
+      ["tally", "h-tally", expect.stringMatching(/Pulls in tally 2\.1\.3, needed by notes-extra.*From npm:tally@2\.1\.3/)],
+      ["board", "h-board", expect.stringMatching(/Turns on board 1\.0\.0, needed by notes-extra/)],
+    ]);
+    expect(approval.querySelector("[data-waiting]")?.textContent).toMatch(/notes-extra needs base \(file:\.\.\/base\), which isn't installed and on: it won't load until it is/);
+    fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1));
+    expect(ran.at(-1)).toEqual({ action: "applyPlugin", input: { hash: "h-top", scope: "folder", dependencies: ["h-tally", "h-board"] } });
+  });
+
   it("collects off, remove and on into one batch, the on by the tree it showed, and approving makes each in order, then one restart", async () => {
     answers = { turnPluginOn: (input: { hash?: string }) => (input.hash === undefined ? { enabled: false, name: "dormant", files: ["package.json"], hash: "h-dormant" } : { enabled: true, name: "dormant", files: ["package.json"], hash: input.hash }) };
     const onRestart = vi.fn(async () => {});

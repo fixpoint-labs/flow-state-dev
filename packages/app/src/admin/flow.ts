@@ -341,9 +341,9 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
       [APP_PLUGIN_APPLY]: action(
         "apply-plugin",
         "Install and enable the staged plugin, only while it still hashes to the hash its preview showed. A restart applies it.",
-        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder") }).strict(),
+        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder"), dependencies: z.array(z.string().min(1)).default([]) }).strict(),
         appliedAnswer,
-        ({ hash, scope }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope)),
+        ({ hash, scope, dependencies }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies)),
       ),
       [APP_PLUGIN_ON]: action(
         "turn-plugin-on",

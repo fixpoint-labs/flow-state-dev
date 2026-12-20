@@ -24,6 +24,7 @@ import { addPlugin, appAdmin, checkDraft, enablePlugin, grantTrust, kitSettings,
 import { recordFailure } from "../src/host/server/last-failure";
 import { trustedOnly } from "../src/kit/index";
 import { useSandbox } from "./helpers";
+import { useStubRegistry } from "./stub-registry";
 
 // The atomic write, still run, unless a test arms `writeFault` to fail the write whose content it matches.
 const writeFault = vi.hoisted(() => ({ when: undefined as ((content: string) => boolean) | undefined }));
@@ -933,6 +934,59 @@ describe("plugins from the page", () => {
 
 // FIX-3227: every new action and route, and restart, refused for anyone but the operator holding this
 // start's secret, on a host that signs callers in; and nothing on disk changes on any refusal.
+// FIX-3337: the page's one preview carries every tree a plugin pulls in, and Apply installs them all at the hashes shown.
+describe("a plugin with plugin dependencies, from the page", () => {
+  const registry = useStubRegistry(box);
+  const dependent = () =>
+    packed("notes-extra", {
+      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0", tally: "^2.1.0", base: "file:../base" }, flowState: {} }),
+    });
+
+  it("previews the plugin with each dependency's tree and hash and each folder dependency it waits on, and Apply enables them all", async () => {
+    const tally = join(box.root, "authoring", "tally");
+    box.plant(tally, { "package.json": JSON.stringify({ name: "tally", version: "2.1.3", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }), "notes/tally.md": "tally\n" });
+    await registry.publish(tally);
+    const { as } = await open();
+    const op = as(OPERATOR);
+    await op.upload((await dependent()).bytes);
+    const preview = await op.change("previewPlugin", {});
+    expect(preview.output).toMatchObject({
+      ok: true,
+      name: "notes-extra",
+      dependencies: [{ name: "tally", version: "2.1.3", files: ["notes/tally.md", "package.json"], source: "npm:tally@2.1.3", turnsOn: false, pulledInBy: ["notes-extra"] }],
+      waiting: [{ name: "base", from: "file:../base", by: "notes-extra" }],
+    });
+    const output = preview.output as { hash: string; dependencies: { hash: string }[] };
+    // Nothing is installed by a preview.
+    expect(existsSync(join(folderScope(), "plugins"))).toBe(false);
+    // Apply names every hash the operator approved: the plugin's alone doesn't install what it pulls in.
+    const unnamed = await op.change("applyPlugin", { hash: output.hash });
+    expect(unnamed.error?.message).toMatch(/aren't the ones its preview showed/);
+    expect(existsSync(join(folderScope(), "plugins"))).toBe(false);
+    const applied = await op.change("applyPlugin", { hash: output.hash, dependencies: output.dependencies.map((dependency) => dependency.hash) });
+    expect(applied.status).toBe("completed");
+    expect(await treeHash(join(folderScope(), "plugins/tally"))).toBe(output.dependencies[0]!.hash);
+    expect(await readEnables(folderScope())).toMatchObject({ "notes-extra": { hash: output.hash }, tally: { hash: output.dependencies[0]!.hash, pulledInBy: ["notes-extra"] } });
+  });
+
+  it("refuses Apply once a dependency's staged tree changed after its preview, installing none of the set", async () => {
+    const tally = join(box.root, "authoring", "tally");
+    box.plant(tally, { "package.json": JSON.stringify({ name: "tally", version: "2.1.3", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }), "notes/tally.md": "tally\n" });
+    await registry.publish(tally);
+    const { as } = await open();
+    const op = as(OPERATOR);
+    await op.upload((await dependent()).bytes);
+    const output = (await op.change("previewPlugin", {})).output as { hash: string; dependencies: { hash: string }[] };
+    const [staged] = readdirSync(join(stageSlot(), "dependencies"));
+    box.plant(join(stageSlot(), "dependencies", staged!, "tree"), { "notes/tally.md": "rewritten after the preview\n" });
+    const changed = await op.change("applyPlugin", { hash: output.hash, dependencies: output.dependencies.map((dependency) => dependency.hash) });
+    expect(changed.status).toBe("failed");
+    expect(changed.error?.message).toMatch(/"tally" changed since its preview/);
+    expect(existsSync(join(folderScope(), "plugins"))).toBe(false);
+    expect(await readEnables(folderScope())).toEqual({});
+  });
+});
+
 describe("the guarded actions and routes, refused", () => {
   /** Each guarded action and route, as one call by `who`. */
   const calls = (hash: string) => [

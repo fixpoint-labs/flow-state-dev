@@ -36,8 +36,9 @@ import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
-import { addPlugin, admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/add";
-import { PLUGIN_BUNDLE, readPluginManifest } from "../host/plugins/manifest";
+import { addPlugin, admittedRemote, checkPluginLimits, dependencyShown, fetchPluginTree, inspectPluginTree, resolvePluginDependencies, type DependencyShown } from "../host/plugins/add";
+import type { PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
+import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
 import type { ReadFrom, SettingsScope } from "../where";
@@ -52,6 +53,10 @@ const TREE = "tree";
 const SOURCE_FILE = "source.json";
 /** Where in the slot a staged draft's reach is written, beside its source. */
 const REACH_FILE = "reach.json";
+/** Where in the slot a preview fetches the plugins the staged one pulls in. */
+const DEPENDENCIES = "dependencies";
+/** Where in the slot a preview writes what it resolved: the scope it resolved for, and each planned dependency. */
+const PLAN_FILE = "dependencies.json";
 /** The drafts' folder, under the folder scope's `data/`: one folder per plugin Plugin Builder writes. */
 const DRAFTS = ".plugin-drafts";
 /** A draft's source, as its preview shows it and its enable records it: `plugin-builder:<name>`. */
@@ -279,7 +284,18 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       const enabled = (await readEnables(path))[manifest.name];
       if (enabled !== undefined) replaces[scope] = enabled.hash;
     }
-    const answer = { ok: true as const, name: manifest.name, version: manifest.version, files: [...files], hash, source: slot.source, replaces };
+    const resolved = await stageDependencies(from.workingRoot, manifest, slot.scope ?? "folder");
+    const answer = {
+      ok: true as const,
+      name: manifest.name,
+      version: manifest.version,
+      files: [...files],
+      hash,
+      source: slot.source,
+      replaces,
+      ...(resolved.dependencies.length === 0 ? {} : { dependencies: resolved.dependencies.map(({ path: _path, ...shown }) => ({ ...shown, files: [...shown.files], pulledInBy: [...shown.pulledInBy] })) }),
+      ...(resolved.waiting.length === 0 ? {} : { waiting: resolved.waiting.map((entry) => ({ ...entry })) }),
+    };
     if (slot.draft === undefined || slot.scope === undefined) return answer;
     const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
     const scopePath = scopeFolderOf(from, slot.scope);
@@ -290,6 +306,44 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
   } catch (error) {
     return { ok: false, reason: errorText(error) };
   }
+}
+
+/**
+ * Resolve what the staged plugin (`manifest`) pulls in for a `scope` install, fetching each tree
+ * into the slot's `dependencies/` (emptied first), and write the plan Apply installs from.
+ */
+async function stageDependencies(workingRoot: string, manifest: PluginManifest, scope: SettingsScope): Promise<{ dependencies: DependencyShown[]; waiting: ResolvedDependencies["waiting"] }> {
+  const slot = stageSlot(workingRoot);
+  const work = join(slot, DEPENDENCIES);
+  await rm(work, { recursive: true, force: true });
+  await rm(join(slot, PLAN_FILE), { force: true });
+  const resolved = await resolvePluginDependencies(manifest, { workingRoot, scope, work });
+  await writeFile(join(slot, PLAN_FILE), JSON.stringify({ scope, dependencies: resolved.dependencies }));
+  return { dependencies: resolved.dependencies.map(dependencyShown), waiting: resolved.waiting };
+}
+
+/**
+ * The plan the last preview wrote for `scope`, once each dependency's hash is the one in
+ * `hashes`, the hashes the operator approved, in the preview's order; none when it pulled in none.
+ *
+ * @throws Error when the preview resolved for another scope, or the hashes aren't the preview's.
+ */
+function stagedPlan(workingRoot: string, scope: SettingsScope, hashes: readonly string[]): PlannedDependency[] {
+  const slot = stageSlot(workingRoot);
+  const file = join(slot, PLAN_FILE);
+  const plan = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { scope: SettingsScope; dependencies: PlannedDependency[] }) : { scope, dependencies: [] };
+  if (plan.dependencies.length > 0 && plan.scope !== scope) {
+    throw new Error(`The preview resolved what the plugin pulls in for the ${plan.scope} scope, not the ${scope} scope. Preview it again.`);
+  }
+  if (plan.dependencies.length !== hashes.length || plan.dependencies.some((dependency, at) => dependency.hash !== hashes[at])) {
+    throw new Error("The plugins it pulls in aren't the ones its preview showed. Preview it again.");
+  }
+  // Only trees the preview fetched into this slot: a plan is the host's own file, and is held to it.
+  const fetched = join(slot, DEPENDENCIES);
+  for (const dependency of plan.dependencies) {
+    if (dependency.tree !== undefined && !dependency.tree.startsWith(`${fetched}/`)) throw new Error("The staged plan names a tree outside its slot. Preview it again.");
+  }
+  return plan.dependencies;
 }
 
 /**
@@ -349,14 +403,16 @@ async function draftChanges(tree: string, files: readonly string[], baseDir: str
 
 /**
  * Install and enable the staged tree in `scope` through `addPlugin`, only while it hashes to
- * `hash`; the slot is emptied once it is. A restart applies it.
+ * `hash`, with each plugin its preview showed it pulling in, only while each hashes to its hash in
+ * `dependencies`; the slot is emptied once they are. A restart applies it.
  *
  * @throws Error when nothing is staged, the tree changed since its preview, or `addPlugin` refuses.
  */
-export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope): Promise<AppliedAnswer> {
+export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope, dependencies: readonly string[] = []): Promise<AppliedAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) throw new Error(NOTHING_STAGED);
-  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source }, { workingRoot: from.workingRoot, scope, principals, allow: () => true });
+  const planned = stagedPlan(from.workingRoot, scope, dependencies);
+  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source, dependencies: planned }, { workingRoot: from.workingRoot, scope, principals, allow: () => true });
   if (!added.added) throw new Error("The staged plugin wasn't added.");
   sweepStage(from.workingRoot);
   return { ok: true, name: added.name, hash: added.hash, scope };

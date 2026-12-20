@@ -193,13 +193,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     const resolved =
       from === undefined
         ? await stagedDependencies((source as StagedPlugin).dependencies ?? [], work)
-        : await resolveDependencies(
-            manifest,
-            scope,
-            join(scopePath, PLUGINS_DIR),
-            await installedPlugins(options.workingRoot, scope),
-            dependencyFetchers(join(work, "dependencies"), options.registry ?? PLUGIN_REGISTRY),
-          );
+        : await resolvePluginDependencies(manifest, { workingRoot: options.workingRoot, scope, work: join(work, "dependencies"), ...(options.registry === undefined ? {} : { registry: options.registry }) });
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
     const shown: PluginShown = {
@@ -226,8 +220,23 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
   }
 }
 
+/**
+ * The plugins `manifest`'s plugin needs that a `scope` add to the folder at `workingRoot` would
+ * install or turn on, each fetched tree written under `work` (made here), and the folder
+ * dependencies it waits on: what `add` shows, and what the Plugins page's preview shows.
+ *
+ * @throws Error as `resolveDependencies` does, or naming a fetch that fails or breaks a rule.
+ */
+export async function resolvePluginDependencies(
+  manifest: PluginManifest,
+  { workingRoot, scope, work, registry = PLUGIN_REGISTRY }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
+): Promise<ResolvedDependencies> {
+  const scopePath = resolveScopes({ workingRoot }).find((entry) => entry.scope === scope)!.path;
+  return resolveDependencies(manifest, scope, join(scopePath, PLUGINS_DIR), await installedPlugins(workingRoot, scope), dependencyFetchers(work, registry));
+}
+
 /** A planned dependency as the allow shows it. */
-function dependencyShown(dependency: PlannedDependency): DependencyShown {
+export function dependencyShown(dependency: PlannedDependency): DependencyShown {
   return {
     name: dependency.name,
     version: dependency.version,
@@ -245,7 +254,7 @@ function dependencyShown(dependency: PlannedDependency): DependencyShown {
  * The plugins installed where a plugin added to `scope` would read them: the user scope's, and for
  * a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable.
  */
-export async function installedPlugins(workingRoot: string, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
+async function installedPlugins(workingRoot: string, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
   const found: InstalledPlugin[] = [];
   for (const entry of resolveScopes({ workingRoot })) {
     if (scope === "user" && entry.scope !== "user") continue;

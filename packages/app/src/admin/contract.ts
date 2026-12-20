@@ -48,8 +48,10 @@ export const APP_PLUGIN_STAGE = "stagePlugin";
 export const APP_PLUGIN_PREVIEW = "previewPlugin";
 /**
  * The guarded action that installs and enables what is staged, through `addPlugin`, only while it
- * still hashes to `hash`, the hash its preview showed. Input `{ hash, scope? }` (`scope` default
- * `"folder"`). Answers {@link appliedAnswer}. A restart applies it.
+ * still hashes to `hash`, the hash its preview showed, with every plugin the preview showed it
+ * pulling in, each only while it hashes to its hash in `dependencies` (in the preview's order).
+ * Input `{ hash, scope?, dependencies? }` (`scope` default `"folder"`, the scope the preview
+ * resolved for). Answers {@link appliedAnswer}. A restart applies it.
  */
 export const APP_PLUGIN_APPLY = "applyPlugin";
 /**
@@ -267,6 +269,22 @@ export const stagedAnswer = z.object({ ok: z.literal(true), source: z.string() }
  * a link in it, past the limits, `package.json` doesn't read or names another FSD, a kit without
  * its bundle).
  */
+/** One plugin a staged plugin pulls in, as its preview shows it. */
+export const dependencyShown = z.object({
+  name: z.string(),
+  version: z.string(),
+  files: z.array(z.string()),
+  hash: z.string(),
+  /** Where its tree comes from (`npm:<name>@<version>`, or its Git address and ref); absent for an installed copy turned on. */
+  source: z.string().optional(),
+  /** The enabled hash of the copy it replaces. */
+  replaces: z.string().optional(),
+  /** Whether it is a copy already installed that Apply only turns on. */
+  turnsOn: z.boolean(),
+  /** The plugins in this change that need it. */
+  pulledInBy: z.array(z.string()),
+});
+
 export const previewAnswer = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
@@ -277,6 +295,13 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     source: z.string(),
     /** The hash enabled now under this name, by scope; absent where none is. */
     replaces: z.object({ user: z.string().optional(), folder: z.string().optional() }),
+    /**
+     * Each plugin it pulls in that the scope it lands in (a draft's own, else the folder) lacks or
+     * has off, as `add` shows it: installed or turned on with it, by one Apply. Absent: none.
+     */
+    dependencies: z.array(dependencyShown).optional(),
+    /** Each folder dependency that isn't installed and on there: the plugin won't load until it is. Absent: none. */
+    waiting: z.array(z.object({ name: z.string(), from: z.string(), by: z.string() })).optional(),
     /**
      * For a draft Plugin Builder wrote, and only then: the draft's name, the scope it lands in, the
      * installed plugin's hash it is diffed against (`null`: none installed there, so every file is
@@ -301,6 +326,8 @@ export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), h
 /** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
 export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), files: z.array(z.string()), hash: z.string() });
 
+/** One plugin a staged plugin pulls in, as its preview shows it. */
+export type DependencyShownAnswer = z.infer<typeof dependencyShown>;
 /** What staging answers. */
 export type StagedAnswer = z.infer<typeof stagedAnswer>;
 /** What a preview answers. */
