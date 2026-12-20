@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { fetchValidated, withoutCredential } from "@flow-state-dev/workspace/internal";
-import { clone, extractArchive, folderBytes, inspectPluginTree, publicGitRemote, testLoopbackRegistry } from "./add";
+import { clone, extractArchive, folderBytes, inspectPluginTree, publicGitRemote, testLoopbackRegistry } from "./fetch-tree";
 import type { DependencyFetchers, PluginDependency } from "./dependencies";
 import { NOT_PACKED } from "./pack";
 
