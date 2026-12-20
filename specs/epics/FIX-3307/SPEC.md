@@ -73,7 +73,7 @@ A reviewed snapshot; Linear holds live state. Issue specs follow as one spec-set
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| [FIX-3308](https://linear.app/fixpoint-labs/issue/FIX-3308) | `defineWorkstream`: milestones in key order, `act` and `judge` blocks, verdicts as data, loops with caps, `wait` and `ask` | The one model every workstream is written in | Backlog |
+| [FIX-3308](https://linear.app/fixpoint-labs/issue/FIX-3308) | `defineWorkstream`: milestones in key order, `act` and `judge` blocks, verdicts as data, loops with caps, `wait` and `ask` | The one model every workstream is written in | Backlog · merges after FIX-3310 |
 | [FIX-3309](https://linear.app/fixpoint-labs/issue/FIX-3309) | The kit package: one workstream flow, the progress entry, open by key, one per dispatch key | Makes config runnable and readable by the project | Backlog · blocked by FIX-3308, FIX-3310 |
 | [FIX-3315](https://linear.app/fixpoint-labs/issue/FIX-3315) | The Pull Request workstream, opened by each pull request a coding task opens | The substance: the goal's own workstream | Backlog · blocked by FIX-3309; merges after #6581 |
 | [FIX-3310](https://linear.app/fixpoint-labs/issue/FIX-3310) | Today's workstreams removed from Workforce, entries abandoned | Two meanings of one word, and Goal 4 | Backlog |
@@ -89,6 +89,7 @@ to the goal; [D1](DECISIONS.md#d1) holds its collapse trigger and FIX-3308's.
 ```mermaid
 flowchart LR
   R["FIX-3310 · remove today's workstreams"] -->|"frees the Workstream names"| K["FIX-3309 · the kit"]
+  R -->|"merges first"| C
   C["FIX-3308 · config and verdicts"] -->|"defineWorkstream and the verdict rules"| K
   K -->|"the flow, the entry, one per dispatch key"| P["FIX-3315 · Pull Request workstream"]
   K -->|"a workstream to open a workgroup from"| G["FIX-3311 · workgroups"]
@@ -104,8 +105,8 @@ flowchart LR
 ```
 
 An edge is what one issue hands the next; a dashed input is consumed, not owned. FIX-3310 and
-FIX-3308 start in parallel; FIX-3315, FIX-3311 and FIX-3312 are the second window. The closure
-waits on all six.
+FIX-3308 are built in parallel, and FIX-3310 merges first; FIX-3315, FIX-3311 and FIX-3312 are
+the second window. The closure waits on all six.
 
 ## What stays as it is
 
@@ -127,7 +128,7 @@ waits on all six.
 | The engine's keyed dispatch (`deriveDispatchRunSessionId`): the same key, from the same parent session, user and tenant, lands on the same session | **Builds on.** One workstream per dispatch key, so per recording session ([D3](DECISIONS.md#d3)) |
 | The session's pull request record (`writePullRequests` and `onRecorded`, core), and harness-manager's `onPullRequestRecorded` | **Builds on.** The one "a pull request was opened" signal, whoever opened it |
 | `followPullRequest`, its trusted-reviewer screen and subscriptions (FIX-2471, Workforce) | **Builds on.** The task keeps its follow; the workstream follows too, for CI, a push and the close (ER-7) |
-| `suspendForUser`, which the Inbox lists with no task | **Builds on.** `ask`, and the question past a loop's cap. FIX-3300's `askUser` replaces it, in its no-task form (ER-4) |
+| `suspendForUser`, which the Inbox lists with no task | **Builds on.** `ask`, and the question past a loop's cap: the stop `askUser`'s no-task form makes, since FIX-3300 merged (ER-4) |
 | The task board's `steer`, which wakes a task's pull-request wait; `taskSettled` | **Builds on.** The channel to the task, and the task's end (ER-7) |
 | #6581, open: Review Manager → Code Reviewer, aspect reviews on another harness | **Builds on** ([decided](DECISIONS.md#open)): Teammates passes its review as the `reviewed` act |
 | #6581's `harnesses.slots.hooks.reviewRequested`, at the Review dialog on each revision round | **Narrowed**: skips a round only while that round's pull request has a live workstream this session opened (FIX-3315's guard). Its rounds are revision rounds, not re-reviews |
@@ -144,7 +145,7 @@ waits on all six.
 | Open by key, one per dispatch key | The lab's key map and `opensOn` | **Reuses** keyed dispatch (ER-6) |
 | The Pull Request workstream (FIX-3315) | `awaitPullRequests`; `followPullRequest`; #6581's hook | **Extends** both, and GitHub's normalizer with a push. The task keeps its follow and wait (ER-7) |
 | The link and the channel to the task | A stored link; a worker message, which a coder's open task session refuses | **Reuses** the follower's `run.taskId` and `steer` |
-| `ask` | Task holds; a question field | **Reuses** `askUser`'s no-task form, `suspendForUser` today (ER-4) |
+| `ask` | Task holds; a question field | **Reuses** the stop `askUser`'s no-task form makes, `ctx.suspendForUser` (ER-4) |
 | Workgroups (FIX-3311) | FIX-3168; FIX-3318's boards; FIX-3300's `into`; `target`; FIX-2941 | **Composes** FIX-3318's message board and FIX-3300's `into`, plus `target` for tasks. A new noun is FIX-3311's to prove |
 
 | The debt | |

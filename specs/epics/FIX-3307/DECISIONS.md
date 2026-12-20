@@ -38,7 +38,7 @@ flowchart TD
 |---|---|
 | **Instead of** | The kit and the Pull Request workstream alone, with removal, Projects and workgroups left for later |
 | **Because** | Two workstreams side by side would share one name, one glossary entry and colliding exports. Projects can only be decided once workstreams are out of them. Workgroups is the owner's answer to teammates' sessions filling up, and a workstream is what opens one |
-| **Locks in** | FIX-3310 merges before FIX-3309. Two collapse triggers: FIX-3311 leaves the set if FIX-3318, or FIX-3300's `into`, doesn't land; FIX-3308 and FIX-3309 merge if FIX-3308 can't be tested without the flow |
+| **Locks in** | FIX-3310 merges before FIX-3308 and FIX-3309. Two collapse triggers: FIX-3311 leaves the set if FIX-3318, or FIX-3300's `into`, doesn't land; FIX-3308 and FIX-3309 merge if FIX-3308 can't be tested without the flow |
 
 **What would change my mind:** coding tasks in Teammates rarely open pull requests in practice.
 Then the Pull Request workstream proves nothing anyone uses, and the epic should be a removal.
@@ -95,7 +95,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 | ER-1 | **Milestones are an object in key order**, each named for what it achieves; integer-like keys are refused. Verdicts are data: `"next"`, `"done"`, `{ to, maxRounds }`, with `wait` and `ask`, which calls `askUser`, built in. A move to a milestone that already ran needs `maxRounds` | FIX-3308 · FIX-3309, FIX-3315 use | FIX-3309's and FIX-3315's spec review |
 | ER-2 | **`act` and `judge` are blocks**, and the turn is a sequencer whose routers pick them. No handler calls a block (BP-011) | FIX-3309 · FIX-3315, FIX-3311 use | Each spec review |
 | ER-3 | **Done is a verdict, never a write.** Only a judge's `done`, `next` from the last milestone, or the person's answer ends a workstream as done. A finish the turn doesn't end is refused. A workstream also ends **not done**, with its reason, and never waits on after: for the Pull Request workstream, a pull request closed without merging, or a coding task cancelled or failed | FIX-3309 · FIX-3315 uses · FIX-3316 checks | The closure's control |
-| ER-4 | **One way to ask the person.** `ask`, and a loop past its cap, call `askUser` with no task, kind `question` (so never `onReject`), owned by FIX-3300 (epic FIX-3298). It is `suspendForUser` today; whichever of FIX-3300 and FIX-3309 merges second renames the call. The answer is the verdict and may pass the cap. No second question field or answer route. Whether a workstream uses `askSession` is FIX-3309's call: no, until one needs it | FIX-3309 · FIX-3308, FIX-3315 use | FIX-3309's spec review |
+| ER-4 | **One way to ask the person.** `ask`, and a loop past its cap, call `askUser` with no task, kind `question` (so never `onReject`), owned by FIX-3300 (epic FIX-3298). FIX-3300 has merged: `askUser`'s no-task form stops with `ctx.suspendForUser({ kind: "input" })` and returns kind `question`, and the workstream makes that same stop, so no rename is owed. The answer is the verdict and may pass the cap. No second question field or answer route. Whether a workstream uses `askSession` is FIX-3309's call: no, until one needs it | FIX-3309 · FIX-3308, FIX-3315 use | FIX-3309's spec review |
 | ER-5 | **One progress entry per workstream**: org-scoped, only the owner writes, any flow reads (`flowIsolation: false`). Published after each turn from session state: milestone, history, the question it waits on | FIX-3309 · FIX-3315, FIX-3311 use · FIX-3316 checks | The closure, as a second principal |
 | ER-6 | **One workstream per dispatch key.** The kit opens by keyed dispatch and no other way: no `opensOn`, no key map ([D3](#d3)). A repeat open of a live workstream is a no-op. The Pull Request workstream's key is repository and pull request number, within the recording session: the run id is the one `deriveDispatchRunSessionId` mints from that session and the key, so another session, the same user's included, gets another. No stable parent, no key index | FIX-3309 · FIX-3315 uses · FIX-3316 checks | The closure, leg b |
 | ER-7 | **Linked to its task; GitHub carries the review, a steer the rest.** It opens only for a recording run that works a task, read from the trusted run, never from its input ([D3](#d3)). Reviews, CI and the close reach the task only on its own trusted follow; the workstream's reviewer, a block the app passes, posts there ([who reviews](#open)). The workstream steers the recording session's open task, read when it is sent (`"service"`, keyed), only for the cap reached, the person's answer, and an end not done the task wouldn't hear: a follow-up task in that session takes over, and no task outside it is ever steered. Its own follow is a second subscription, heard by its keyed child session; the task's follow stays as it was. It hears a push on that follow, the task's end through `taskSettled`. An outsider's comment is never a verdict | FIX-3315 · FIX-3316 checks | The closure, leg a |
@@ -106,7 +106,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 
 | Seam | Between | Rule |
 |---|---|---|
-| `Workstream` names and the glossary entry | FIX-3310 and FIX-3309 | 3310 merges first; 3309 coins the names after (ER-9) |
+| `Workstream` names and the glossary entry | FIX-3310, FIX-3308 and FIX-3309 | 3310 merges first; 3308's `defineWorkstream` and 3309's names and glossary entry come after (ER-9). 3308 builds in parallel with 3310 |
 | Task `target` routing | FIX-3310 and FIX-3311 | 3310 keeps `target` and removes only the workstream lead; 3311 uses it for a workgroup's tasks |
 | Projects' reads of workstream entries (`project-progress.ts`, `readProject`) | FIX-3310 and FIX-3312 | 3310 removes the workstream half; 3312 decides the rest |
 | Done at the merge | FIX-3315 and harness-manager's `awaitPullRequests` | Each hears the close on its own follow. The task's wait is released by its follow's close; the workstream ends on its judge's verdict, or not done (ER-3). Neither writes the other's state |
@@ -159,7 +159,7 @@ Seeds, not rules. Each binds one child.
   today's workstreams, is going away.
 - **The Pull Request workstream is the only one this epic ships.** Issue, project and release
   workstreams wait for a use.
-- **FIX-3310 goes before FIX-3309 merges**, so the names never mean two things (D1).
+- **FIX-3310 goes before FIX-3308 and FIX-3309 merge**, so the names never mean two things (D1).
 - **FIX-2092 and its six children (FIX-2232 to FIX-2237) are Canceled**, each pointing here: the
   owner's call, 2026-12-16.
 
@@ -181,6 +181,12 @@ Seeds, not rules. Each binds one child.
   recording could take the link, answer the cap and steer the task. The price: two sessions on one
   pull request get two workstreams, and both review each head. "One head, two reviewers" fails the
   epic only within one recording session.
+
+- **FIX-3308 merges after FIX-3310 too** (D1, seams). The spec set, 2026-12-20: FIX-3308 creates
+  the kit's package and exports `defineWorkstream`, so merged before FIX-3310 it would put a second
+  `Workstream` beside Workforce's on `main`. Found writing FIX-3308's spec.
+- **ER-4's rename is moot.** The spec set, 2026-12-20: FIX-3300 merged first, and `askUser`'s
+  no-task form already makes the stop the workstream makes. Found writing FIX-3309's spec.
 
 ## What the end-state POC showed
 
