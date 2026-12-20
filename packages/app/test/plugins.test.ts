@@ -200,6 +200,26 @@ describe("pack", () => {
     expect(bundle).not.toContain("TALLY_SOURCE_MARKER");
   });
 
+  // FIX-3337: a plugin dependency that needs a plugin of its own (tally needs board) is read the way the start reads it.
+  it("loads the kit against a plugin dependency that needs another, each resolved from where the author's npm install put it", () => {
+    hostLibraries();
+    const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", requires: [tally], install: () => ({ flows: [] }) });\n`;
+    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" } });
+    const kitOf = (name: string, imports: string, requires: string) => `${imports}export default Object.assign(() => ({ kitName: "${name}" }), { kitName: "${name}", slots: {}, requires: [${requires}] });\n`;
+    // As npm installs peers: flat, beside the plugin, each in plugin form.
+    box.plant(join(dir, "node_modules/tally"), {
+      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", board: "^1.0.0" }, flowState: {} }),
+      "kit/bundle.mjs": kitOf("tally", `import board from "board";\n`, "board"),
+    });
+    box.plant(join(dir, "node_modules/board"), {
+      "package.json": JSON.stringify({ name: "board", version: "1.0.0", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+      "kit/bundle.mjs": kitOf("board", "", ""),
+    });
+    const packed = runPack(dir);
+    expect(packed.stderr).toBe("");
+    expect(JSON.parse(packed.stdout)).toEqual({ name: "release-notes" });
+  });
+
   // FIX-3238: `--out` defaults to the folder `pack` runs in, so `pack .` twice would put the first archive in the second.
   it("packs a folder into itself twice to the same archive: an earlier archive is never part of the tree", async () => {
     const dir = plugin();
@@ -740,6 +760,13 @@ describe("a plugin's import of a plugin it needs, under plain node", () => {
 function runInstalled(): { status: number | null; stdout: string; stderr: string } {
   const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
   const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home }, encoding: "utf8" });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+/** Run `fixtures/pack-host.mts` under node for the plugin at `dir`: from the working root, with the test's `$HOME`. */
+function runPack(dir: string): { status: number | null; stdout: string; stderr: string } {
+  const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/pack-host.mts"), dir, join(box.root, "out")], { cwd: box.root, env: { ...process.env, HOME: box.home }, encoding: "utf8" });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 

@@ -16,7 +16,7 @@
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import picomatch from "picomatch";
 import { create } from "tar";
@@ -216,6 +216,50 @@ export async function sharePlugin(dir: string, outDir: string): Promise<{ file: 
 }
 
 /**
+/**
+ * The URL each plugin dependency of `plugin` (its folder `dir`) is imported from to read the kit
+ * here: the copy the author's `npm install` put where node resolves it from `dir`, marked with its
+ * own dependencies the same way (a dependency that needs a plugin of its own), as the start marks
+ * them. `urls` holds the URL of each package already marked, so each is one URL and one instance.
+ * A dependency not installed there is left out: an import of it is refused when the kit loads, naming it.
+ */
+function installedNeeds(dir: string, plugin: PluginManifest, urls: Map<string, string | undefined>): Record<string, string> {
+  const resolveFrom = createRequire(join(dir, PLUGIN_MANIFEST));
+  const needs: Record<string, string> = {};
+  for (const { name } of pluginNeeds(plugin)) {
+    if (!urls.has(name)) {
+      urls.set(name, undefined); // A loop (add refuses one) marks no URL for the plugin already being marked.
+      let resolved: string | undefined;
+      try {
+        resolved = resolveFrom.resolve(name);
+      } catch {
+        resolved = undefined;
+      }
+      if (resolved !== undefined) {
+        const root = packageRoot(resolved, name);
+        let manifest: PluginManifest | undefined;
+        try {
+          manifest = root === undefined ? undefined : readPluginManifest(root, { range: false });
+        } catch {
+          manifest = undefined; // Not in plugin form: marked as itself, with nothing of its own.
+        }
+        urls.set(name, manifest === undefined ? markedKitUrl(pathToFileURL(resolved).href, name) : markedKitUrl(pathToFileURL(resolved).href, name, installedNeeds(root!, manifest, urls)));
+      }
+    }
+    const url = urls.get(name);
+    if (url !== undefined) needs[name] = url;
+  }
+  return needs;
+}
+
+/** The folder of package `name` that holds the resolved file `file`: the nearest `node_modules/<name>/` above it; none outside one. */
+function packageRoot(file: string, name: string): string | undefined {
+  const marker = `${sep}node_modules${sep}${name}${sep}`;
+  const at = file.lastIndexOf(marker);
+  return at < 0 ? undefined : file.slice(0, at + marker.length - 1);
+}
+
+/**
  * Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `package.json` → `flowState.config` from the kit it exports.
  * Each plugin dependency stays an import, never a bundled copy (the host supplies its gated kit at load); to read the
  * kit here, an import of one resolves to the copy the author's `npm install` put in the folder.
@@ -231,17 +275,7 @@ async function buildKit(dir: string, plugin: PluginManifest): Promise<void> {
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }
-  const resolveFrom = createRequire(join(dir, PLUGIN_MANIFEST));
-  const needs: Record<string, string> = {};
-  for (const dependency of dependencies) {
-    let resolved: string;
-    try {
-      resolved = resolveFrom.resolve(dependency);
-    } catch {
-      continue; // Not installed beside the author's folder: an import of it is refused when the kit loads, naming it.
-    }
-    needs[dependency] = markedKitUrl(pathToFileURL(resolved).href, dependency);
-  }
+  const needs = installedNeeds(dir, plugin, new Map());
   const kit = await importKit(markedKitUrl(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, needs), name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   const manifestFile = join(dir, PLUGIN_MANIFEST);
   // Round-trip the author's keys (scripts, devDependencies…): do not parse through the manifest schema, which drops them.
