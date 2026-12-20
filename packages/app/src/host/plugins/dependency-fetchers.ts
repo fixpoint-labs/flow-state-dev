@@ -89,10 +89,10 @@ export function createDependencyFetchers(work: string, registry: string): Depend
       return { ...(await inspectPluginTree(tree, label)), tree, source: `npm:${name}@${version}`, bytes: bytes.byteLength };
     },
     async git(dependency) {
-      const { url, scheme } = await admittedDependencyRemote(dependency);
+      const { url, scheme, addresses } = await admittedDependencyRemote(dependency);
       const dir = await fresh(dependency.name);
       const tree = join(dir, "tree");
-      await clone(url, scheme, dir, tree, PLUGIN_MAX_BYTES, { ...(dependency.ref === undefined ? {} : { ref: dependency.ref }), hostCredentials: false });
+      await clone(url, scheme, dir, tree, PLUGIN_MAX_BYTES, { ...(dependency.ref === undefined ? {} : { ref: dependency.ref }), hostCredentials: false, pinned: addresses });
       for (const entry of NOT_PACKED) await rm(join(tree, entry), { recursive: true, force: true });
       const inspected = await inspectPluginTree(tree, `plugin dependency "${dependency.name}" (${dependency.from})`);
       return { ...inspected, tree, source: `${withoutCredential(url)}${dependency.ref === undefined ? "" : `#${dependency.ref}`}`, bytes: await folderBytes(tree) };
@@ -104,11 +104,13 @@ export function createDependencyFetchers(work: string, registry: string): Depend
 /**
  * A Git dependency's remote, once `add` would admit it and its host is public: its address was
  * written by its dependent's author, not typed by the person adding, so a loopback, private or
- * link-local host is refused, on the literal and on every address the name resolves to.
+ * link-local host is refused, on the literal and on every address the name resolves to. With the
+ * addresses it passed at (the literal, or every address the name resolved to), for the clone to
+ * dial and no other.
  *
  * @throws Error naming the dependency and why its remote is refused.
  */
-async function admittedDependencyRemote(dependency: Extract<PluginDependency, { via: "git" }>): Promise<{ url: string; scheme: "https" | "ssh" }> {
+async function admittedDependencyRemote(dependency: Extract<PluginDependency, { via: "git" }>): Promise<{ url: string; scheme: "https" | "ssh"; addresses: readonly string[] }> {
   const admitted = admittedRemote(dependency.url);
   if ("refused" in admitted) throw new Error(`plugin dependency "${dependency.name}": ${admitted.refused}`);
   const host = normalizeHostname(new URL(admitted.url).hostname);
@@ -116,13 +118,12 @@ async function admittedDependencyRemote(dependency: Extract<PluginDependency, { 
   if (host === "" || host === "localhost" || host.endsWith(".localhost")) throw refused();
   if (isIP(host) !== 0) {
     if (!isPublicIp(host)) throw refused();
-  } else {
-    try {
-      await resolvePublicAddresses(host);
-    } catch (error) {
-      if ((error as Error).name === "BlockedUrlError") throw refused();
-      throw new Error(`plugin dependency "${dependency.name}": its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
-    }
+    return { ...admitted, addresses: [host] };
   }
-  return admitted;
+  try {
+    return { ...admitted, addresses: (await resolvePublicAddresses(host)).map(({ address }) => address) };
+  } catch (error) {
+    if ((error as Error).name === "BlockedUrlError") throw refused();
+    throw new Error(`plugin dependency "${dependency.name}": its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
+  }
 }

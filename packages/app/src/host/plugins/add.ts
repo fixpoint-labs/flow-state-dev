@@ -34,13 +34,14 @@
  */
 import { constants, existsSync } from "node:fs";
 import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
+import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
 import { DATA_DIR, PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { hashFiles } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
-import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpers, remoteCallConfig, withoutCredential } from "@flow-state-dev/workspace/internal";
+import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, normalizeHostname, readCredentialHelpers, remoteCallConfig, withoutCredential } from "@flow-state-dev/workspace/internal";
 import { resolveScopes } from "../../scopes";
 import { enablePlugins, readEnables, resolveTrust, type PluginEnableWrite } from "../../trust";
 import type { FolderTrust } from "../../where";
@@ -478,7 +479,10 @@ const CLONE_POLL_MS = 50;
  * outside any repository (`readCredentialHelpers`), are replayed, and with `hostCredentials`
  * false (a dependency's remote, which its plugin's author wrote) not even those, nor any of
  * `HOST_REMOTE_PASS`. A `ref` (a name `readDependency` checked) clones that tag or branch,
- * as `--branch <ref>` before the `--`.
+ * as `--branch <ref>` before the `--`. `pinned` (a dependency's remote: the addresses its host
+ * was checked at) holds git to that host: over `https` it follows no redirect and dials only
+ * those addresses (`http.curloptResolve`), never resolving the name again; over `ssh` it connects
+ * to the first, checking the host key under the host's own name.
  *
  * Capped at `maxBytes` : the objects are received with no checkout, measured while they
  * arrive, and the clone is stopped once they pass the cap; then the tree's files are sized from
@@ -493,13 +497,14 @@ export async function clone(
   work: string,
   tree: string,
   maxBytes: number = PLUGIN_MAX_BYTES,
-  { ref, hostCredentials = true }: { readonly ref?: string; readonly hostCredentials?: boolean } = {},
+  { ref, hostCredentials = true, pinned }: { readonly ref?: string; readonly hostCredentials?: boolean; readonly pinned?: readonly string[] } = {},
 ): Promise<void> {
   const megabytes = `${Math.round((maxBytes / 1024 / 1024) * 100) / 100} MB`;
   const tooLarge = () => new Error(`${url} holds more than ${megabytes}; a plugin holds at most that.`);
+  const pin = pinned === undefined ? { config: [], sshCommand: "ssh" } : pinnedTo(url, scheme, pinned);
   // None of the host user's git config is read for a remote someone else chose: no global header
   // is sent to it, and no filter its .gitattributes names runs. Their credential helpers are replayed.
-  const env = { ...NO_HOST_CONFIG, GIT_ALLOW_PROTOCOL: scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" };
+  const env = { ...NO_HOST_CONFIG, GIT_ALLOW_PROTOCOL: scheme, GIT_SSH_COMMAND: pin.sshCommand, GIT_TERMINAL_PROMPT: "0" };
   const stop = new AbortController();
   let over = false;
   let measuring = false;
@@ -520,6 +525,7 @@ export async function clone(
       "git",
       [
         ...remoteCallConfig(scheme, hostCredentials ? readCredentialHelpers(work) : []),
+        ...pin.config,
         "clone",
         "--quiet",
         "--no-checkout",
@@ -551,6 +557,30 @@ export async function clone(
   const total = listed.reduce((sum, line) => sum + (Number(/^\S+ \S+ \S+ +(\d+)\t/.exec(line)?.[1]) || 0), 0);
   if (total > maxBytes) throw tooLarge();
   await run("git", [...noHooks, "checkout", "--quiet", "--force", "HEAD", "--", "."], local);
+}
+
+/**
+ * The settings that hold a clone of `url` to the `addresses` its host was checked at: over `https`,
+ * no redirect and only those addresses dialled; over `ssh`, a command connecting to the first and
+ * checking the host key under the name (and port) the remote gives. A literal host is dialled as it is.
+ */
+function pinnedTo(url: string, scheme: string, addresses: readonly string[]): { config: string[]; sshCommand: string } {
+  const { hostname, port } = new URL(url);
+  const host = normalizeHostname(hostname);
+  const literal = isIP(host) !== 0;
+  if (scheme === "ssh") {
+    if (literal) return { config: [], sshCommand: "ssh" };
+    // ssh's own known_hosts key for a port other than 22.
+    const alias = port === "" || port === "22" ? host : `[${host}]:${port}`;
+    return { config: [], sshCommand: `ssh -o ${shellQuoted(`HostName=${addresses[0]}`)} -o ${shellQuoted(`HostKeyAlias=${alias}`)}` };
+  }
+  const dialled = addresses.map((address) => (isIP(address) === 6 ? `[${address}]` : address)).join(",");
+  return { config: ["-c", "http.followRedirects=false", ...(literal ? [] : ["-c", `http.curloptResolve=${host}:${port === "" ? "443" : port}:${dialled}`])], sshCommand: "ssh" };
+}
+
+/** `value` as one word of a POSIX shell command: git runs `GIT_SSH_COMMAND` through the shell. */
+function shellQuoted(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 /** The bytes of every file under `dir`; `0` for a folder not there yet. */
