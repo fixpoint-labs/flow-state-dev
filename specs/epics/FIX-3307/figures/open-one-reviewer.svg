@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="Open fork: who reviews a coding task&#x27;s pull request once it is open? Recommended: one reviewer per moment. Before a pull request, the Review dialog hook from #6581; once it is open, the Pull Request workstream, running Code Reviewer as its review step and posting the findings as one GitHub review. Instead of: the Review dialog hook as the only reviewer, with the workstream watching only CI and the merge. It comes down to a fix pushed to an open pull request: recommended, it is re-reviewed on its push and once; instead, it is reviewed only if the task stops at its Review dialog again. Records: recommended, one review record per review and the entry naming it; instead, the same, but the entry shows no review. The cost of the recommendation: a change to #6581, whose hook skips a session with an open pull request and whose review runs as a block posting to GitHub. Locks in: re-review means a review of a new head on an open pull request. Flips if reviews must be read only in Teammates, not on GitHub; then the workstream steers the findings to the task."
+<svg viewBox="0 0 940 418" role="img" aria-label="Open fork: who reviews a coding task&#x27;s pull request once it is open? Recommended: one reviewer per moment. Before a pull request, the Review dialog hook from #6581; once it is open, the Pull Request workstream, running Code Reviewer as its review step and posting the findings as one GitHub review. Instead of: the Review dialog hook as the only reviewer, with the workstream watching only CI and the merge. It comes down to a fix pushed to an open pull request: recommended, it is re-reviewed on its push and once; instead, it is reviewed only if the task stops at its Review dialog again. Records: recommended, one review record per review and the entry naming it; instead, the same, but the entry shows no review. The cost of the recommendation: a change to #6581, whose review runs as a block posting to GitHub; the guard that hands an open pull request to its workstream is FIX-3315&#x27;s. Locks in: re-review means a review of a new head on an open pull request. Flips if reviews must be read only in Teammates, not on GitHub; then the workstream steers the findings to the task."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -83,7 +83,7 @@
     <text class="t-lbl" x="32" y="278">YOUR #6581</text>
     <text class="mark minus" x="228" y="284">−</text>
     <text class="t-b" x="248" y="283">Changes before it merges</text>
-    <text class="t-s" x="248" y="301">skips an open PR; posts to GitHub</text>
+    <text class="t-s" x="248" y="301">posts to GitHub; the guard is FIX-3315&#x27;s</text>
     <text class="mark plus" x="592" y="284">+</text>
     <text class="t-b" x="612" y="283">Lands as it is</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
