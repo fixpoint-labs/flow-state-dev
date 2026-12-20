@@ -13,11 +13,14 @@
  * landed in the session store. We assert that the verified delivery's
  * payload-derived effect (lastInvoice + the model's extracted company) is
  * present and graded against the fixture, and that the forged delivery was
- * rejected with no effect.
+ * rejected with no effect: leg a grades the verified delivery, leg b the
+ * forged one, both over the one harness run in setup. Built on the goal DSL
+ * (`goals/lib/goal.mts`).
  *
  * Run: pnpm tsx goals/webhook-transport/runs-the-bound-handler-on-a-verified-delivery/run.mts
  */
-import { KITCHEN_SINK, goalModel, loadFixture, runGoal, runHarness } from "../../lib/index.mts";
+import { KITCHEN_SINK, goalModel, loadFixture, runHarness } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const fixture = loadFixture<{
   invoiceId: string;
@@ -39,57 +42,49 @@ interface Observation {
   model: string;
 }
 
-await runGoal((failures) => {
-  const r = runHarness<Observation>({
-    app: KITCHEN_SINK,
-    harness: new URL("./harness.mts", import.meta.url),
-    env: {
-      GOAL_FIXTURE: JSON.stringify(fixture),
-      GOAL_SECRET: SECRET,
-      GOAL_MODEL: MODEL,
-    },
-  });
-
-  // The forged-signature negative is the anti-game guard: it proves verification
-  // is real, so the positive isn't just "any POST writes state".
-  if (r.forgedStatus !== 401) {
-    failures.push(`forged signature was not rejected: expected 401, got ${r.forgedStatus}`);
-  }
-  if (r.forgedSessionExists) {
-    failures.push("forged signature created a session — the handler ran without verification");
-  }
-
-  // The positive: assert the handler's payload-derived effect, read from the
-  // session store, graded against the held-out fixture — NOT the 202 ack.
-  if (r.verifiedStatus !== 202) {
-    failures.push(`verified delivery was not accepted: expected 202, got ${r.verifiedStatus}`);
-  }
-  if (r.state === null) {
-    failures.push("verified delivery produced no session state within 60s");
-  } else {
-    if (r.state.lastInvoice !== fixture.invoiceId) {
-      failures.push(
-        `lastInvoice mismatch: expected "${fixture.invoiceId}", got "${r.state.lastInvoice}" ` +
-          "— the handler did not run on this payload",
-      );
+await goal("webhook-transport › it runs the bound handler on a verified delivery", { model: MODEL, issue: "FIX-439" })
+  .setup(({ say }) => {
+    const r = runHarness<Observation>({
+      app: KITCHEN_SINK,
+      harness: new URL("./harness.mts", import.meta.url),
+      env: {
+        GOAL_FIXTURE: JSON.stringify(fixture),
+        GOAL_SECRET: SECRET,
+        GOAL_MODEL: MODEL,
+      },
+    });
+    say(`observations: ${JSON.stringify(r)}`);
+    return { r };
+  })
+  .leg("a", "a verified delivery runs the handler on its payload", ({ r, fail, check, evidence }) => {
+    // The positive: assert the handler's payload-derived effect, read from the
+    // session store, graded against the held-out fixture — NOT the 202 ack.
+    check("accepted", r.verifiedStatus === 202, `verified delivery was not accepted: expected 202, got ${r.verifiedStatus}`);
+    if (r.state === null) {
+      fail("effect", "verified delivery produced no session state within 60s");
+      return;
     }
+    check(
+      "effect",
+      r.state.lastInvoice === fixture.invoiceId,
+      `lastInvoice mismatch: expected "${fixture.invoiceId}", got "${r.state.lastInvoice}" — the handler did not run on this payload`,
+    );
     const company = String(r.state.company ?? "");
-    if (!company.toLowerCase().includes(fixture.expectCompany.toLowerCase())) {
-      failures.push(
-        `extracted company did not contain "${fixture.expectCompany}" — got "${company}" ` +
-          "— the model did not read the memo (or the handler dropped its output)",
-      );
-    }
-  }
-  if (failures.length > 0) failures.push(`observations: ${JSON.stringify(r)}`);
-
-  const s = r.state ?? {};
-  return {
-    failures,
-    evidence:
-      `verified delivery ran the bound handler: session state ` +
-      `{ lastInvoice: "${s.lastInvoice}", company: "${s.company}" } graded against fixture; ` +
-      `forged signature → ${r.forgedStatus} with no session. Asserted the payload-derived ` +
-      `effect from the session store, not the 202 ack. model: ${r.model}.`,
-  };
-});
+    check(
+      "effect",
+      company.toLowerCase().includes(fixture.expectCompany.toLowerCase()),
+      `extracted company did not contain "${fixture.expectCompany}" — got "${company}" — the model did not read the memo (or the handler dropped its output)`,
+    );
+    evidence(
+      `verified delivery ran the bound handler: session state { lastInvoice: "${r.state.lastInvoice}", company: "${r.state.company}" } ` +
+        `graded against fixture, from the session store, not the 202 ack. model: ${r.model}`,
+    );
+  })
+  .leg("b", "a forged delivery is refused and leaves no session", ({ r, check, evidence }) => {
+    // The forged-signature negative is the anti-game guard: it proves verification
+    // is real, so the positive isn't just "any POST writes state".
+    check("forged", r.forgedStatus === 401, `forged signature was not rejected: expected 401, got ${r.forgedStatus}`);
+    check("forged", !r.forgedSessionExists, "forged signature created a session — the handler ran without verification");
+    evidence(`forged signature → ${r.forgedStatus} with no session`);
+  })
+  .run();
