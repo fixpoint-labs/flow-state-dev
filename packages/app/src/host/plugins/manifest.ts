@@ -244,7 +244,7 @@ function kitUrls(passed: readonly PluginRoot[]): (root: PluginRoot) => string | 
 }
 
 /** `url` marked as plugin `plugin`'s, with `needs` (a dependency's name to its kit's URL) when it has any. */
-function markedKitUrl(url: string, plugin: string, needs: Readonly<Record<string, string>> = {}): string {
+export function markedKitUrl(url: string, plugin: string, needs: Readonly<Record<string, string>> = {}): string {
   const marked = new URL(url);
   marked.searchParams.set(PLUGIN_MARK, plugin);
   if (Object.keys(needs).length > 0) marked.searchParams.set(PLUGIN_NEEDS_MARK, JSON.stringify(needs));

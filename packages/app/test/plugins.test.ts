@@ -183,6 +183,23 @@ describe("pack", () => {
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
   });
 
+  // FIX-3337 "One module instance": a plugin dependency is the installed plugin's kit, so pack never bundles a copy of it.
+  it("leaves an import of a plugin dependency an import, never a bundled copy, and loads the kit against the author's installed one", async () => {
+    hostLibraries();
+    const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", install: () => ({ flows: [], tally: tally.kitName }) });\n`;
+    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" } });
+    // tally in plugin form, where the author's npm install put it.
+    box.plant(join(dir, "node_modules/tally"), {
+      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, flowState: {} }),
+      // Its built kit, as pack wrote it for tally's own author; no host import, so vitest's runner loads it as is.
+      "kit/bundle.mjs": `export default Object.assign(() => ({ kitName: "tally" }), { kitName: "tally", marker: "TALLY_SOURCE_MARKER" });\n`,
+    });
+    await packPlugin(dir, join(box.root, "out"));
+    const bundle = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
+    expect(bundle).toMatch(/from\s*"tally"/);
+    expect(bundle).not.toContain("TALLY_SOURCE_MARKER");
+  });
+
   // FIX-3238: `--out` defaults to the folder `pack` runs in, so `pack .` twice would put the first archive in the second.
   it("packs a folder into itself twice to the same archive: an earlier archive is never part of the tree", async () => {
     const dir = plugin();
