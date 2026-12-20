@@ -469,6 +469,7 @@ export function App() {
                 openTask={popup?.kind === "task" ? popup.taskId : undefined}
                 openedSheet={popup?.kind === "sheet" ? { sheet: popup.sheet, ...(popup.item === undefined ? {} : { item: popup.item }) } : undefined}
                 nameOf={nameOf}
+                lookOf={lookOf}
                 isCoding={isCoding}
                 onOpen={openFromPanel}
                 // In the drawer the panel is always open: folding it closes the drawer, and the wide window's fold is left as it was.
