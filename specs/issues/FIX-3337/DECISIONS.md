@@ -3,8 +3,9 @@
 [Spec](SPEC.md) · **Decisions**
 
 What was considered, what was chosen, why, and what each choice locks in. Three decisions are the
-sign-off surface. D2 and D3 each go against a point in the 12-19 Linear comment on this issue;
-their cards say why.
+sign-off surface. D2 goes against a point in the 12-19 Linear comment on this issue, and its card
+says why. D3 was reworked on Jake's 12-20 ask: its card says which restrictions a loaded plugin
+makes pointless and which are kept.
 
 ## The tree
 
@@ -14,8 +15,8 @@ flowchart TD
   D1 -.->|"rejected"| X1["keep plugin.json beside package.json<br/>two names and versions to keep in step"]
   I --> D2["D2 · a plugin dependency installs once per app<br/>as its own plugin · FSD picks the version"]
   D2 -.->|"rejected"| X2["each plugin's own node_modules<br/>nothing registers the kit once, and copies skew"]
-  I --> D3["D3 · nothing runs to install<br/>libraries bundled at pack"]
-  D3 -.->|"rejected"| X3["npm install on add, scripts on a yes<br/>code nobody was shown"]
+  I --> D3["D3 · libraries install with npm<br/>your folder: a normal project · others': scripts off by default"]
+  D3 -.->|"rejected"| X3["nothing runs · libraries bundled at pack<br/>guards what an enabled plugin can do anyway"]
 ```
 
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
@@ -50,31 +51,43 @@ of npm, pnpm or yarn do; `flowState` is the same pattern as `eslintConfig` or `p
 It comes down to one registration: the code a dependent calls must be the copy that was registered.
 
 **What would change my mind:** dependencies that are only ever libraries. They never needed
-sharing, and D3 bundles them.
+sharing, and npm installs them like any library (D3).
 
 <a name="d3"></a>
-## D3 · Nothing runs to install: no package manager and no install scripts; libraries are bundled at pack from `devDependencies`
+## D3 · Libraries install with npm: your own folder plugin is a normal npm project, and others' plugins install from their lockfile with scripts off until allowed
+
+**Are the old restrictions needed?** Mostly not. An enabled plugin's code already runs inside
+the app with the app's rights: it can import Node built-ins, `child_process` and `fs` included.
+The confined build limits what a Plugin Builder draft can import, not what it can do. So an
+install script grants nothing a plugin doesn't have once it is on, and refusing scripts,
+native modules and `npm install` cost authors far more than it protected. Three things are
+still worth keeping, because they are cheap and an install can break them where a load can't:
+nothing runs before the yes; what runs is what the card showed; and npm is never pointed at a
+private host or handed a credential. Scripts off for other people's plugins stays as a default
+with a switch, because a script runs at Add for every package in the tree, before the plugin
+has loaded once, and most libraries don't need one.
 
 | | |
 |---|---|
-| **Instead of** | Running `npm install --ignore-scripts` in each plugin folder on Add, with scripts allowed on a yes (the 12-19 comment's suggestion for FIX-3249) |
-| **Because** | Add never runs plugin code, and it enables exactly the bytes it showed ([FIX-3173 D1](../FIX-3173/DECISIONS.md#d1)). An install would put a `node_modules` tree beside the plugin that nobody was shown and no hash covers. Pack already bundles every package a kit imports, so a library needs nothing at the host. That leaves `dependencies` meaning one thing: the plugins that must be installed beside this one |
-| **Locks in** | A library goes in `devDependencies`; pack refuses one in `dependencies` and says where it goes. A library with native code (a `.node` binary) can't be used by a plugin. A plugin dependency is fetched as bytes (an npm tarball, a Git tree) and shown, never installed by a tool. FIX-3249's map gets no "allow scripts" entry, because there is nothing to allow |
+| **Instead of** | Nothing runs to install: libraries bundled at pack from `devDependencies`, no native modules, `dependencies` meaning plugins only (this card before 12-20) |
+| **Because** | The restriction guarded a door an enabled plugin already has open, and its price landed on building plugins: no native libraries, no normal install, drafts that can't be run under a harness. npm with a lockfile keeps the approval honest: the lockfile pins each library by integrity hash, the card shows it, and the installed tree's hash goes in the enable |
+| **Locks in** | Three modes. **Your own folder** (a plugin loaded in developer mode from its source folder, a Plugin Builder draft included): you run `npm install` yourself, so scripts, native modules, tests and the harness work as in any npm project; the Plugins page marks it *developer*, and it is re-checked by hash at each start. **A package or Git plugin**: after the yes, Add runs `npm ci --omit=dev --omit=peer` from its `package-lock.json`, with scripts off; prebuilt native libraries work; the card lists its libraries and marks those with an install script, and a switch on the card allows scripts for that plugin. **Safe mode**, an app setting on by default, is what keeps scripts off for package and Git plugins; turned off, they run for all of them, and the card still marks them. `dependencies` means libraries, as npm means it; plugin dependencies move to `peerDependencies` (D2's shared copy, which npm also gives an author for tests and `--omit=peer` keeps out of the install). A package or Git plugin with libraries ships its lockfile |
 
-![D3, how a plugin's dependencies reach the host. Chosen: nothing runs; libraries bundled at pack, plugin dependencies fetched as bytes and shown. Instead of: npm install on Add with scripts on a yes. Decides it: the approval covers exactly the bytes enabled, where an install adds a node_modules tree nobody was shown. Price: no native libraries. Locks in dependencies as plugins only; flips if a plugin needs a native module](figures/d3-nothing-runs.svg)
+![D3, how a plugin's libraries reach the host. Chosen: npm installs them; your own folder plugin is a normal npm project, and others' plugins install from their lockfile with scripts off until allowed. Instead of: nothing runs, libraries bundled at pack. Decides it: an enabled plugin already runs with the app's rights, so the old restriction protected little and cost every author native libraries, a normal install and a harness run. Price: Add needs npm, the network and a lockfile for a plugin with libraries. Locks in dependencies as libraries and plugin dependencies in peerDependencies; flips if plugins ever run confined from the app](figures/d3-install-by-owner.svg)
 
-It comes down to the approval card: an install adds code it never showed.
+It comes down to what a script adds: nothing an enabled plugin lacks.
 
-**What would change my mind:** a real plugin that needs a native module. Then an install step
-behind its own approval is worth its cost, and it lands with FIX-3249.
+**What would change my mind:** plugins running confined from the app (a worker, a VM). Then a
+script is new power, safe mode should not turn off, and the old card comes back for others'
+plugins.
 
 ## Decided, not asked
 
-- **Sources are the three Jake named, as `package.json` writes them.** A version range is an npm
+- **Sources are the three Jake named, as `package.json` writes them, under `peerDependencies`.** A version range is an npm
   package; `git+https:` / `git+ssh:` is a Git address (the same `https` / `ssh` admission add
   has); `file:` is a folder. A folder dependency is never fetched or copied: it names a plugin
   that must already be installed and on, in any scope the start reads. Every dependency is
-  matched by package name: the `dependencies` key must equal the installed plugin's
+  matched by package name: the `peerDependencies` key must equal the installed plugin's
   `package.json` name, and a `file:` path is only the author's local hint for `npm install`. If it isn't, that one
   plugin doesn't load and the install report names the folder; the rest of the start runs.
 - **One allow covers the whole set**, from the terminal and from the Plugins page (its one
@@ -95,13 +108,14 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
   twice. A file-only plugin dependency needs presence, not order.
 - **One module instance.** At pack, a declared plugin dependency stays an import. At start, the
   import hook resolves it to the exact URL the host imports that dependency's kit from, and only
-  for a dependency that passed the gate, so no ungated code runs. A plugin's undeclared bare
-  import is still refused.
+  for a dependency that passed the gate, so no ungated code runs. A bare import of a package in
+  the plugin's `dependencies` resolves from the plugin's own `node_modules`; host libraries still
+  resolve from the app; any other bare import is still refused.
 - **Host kits come from the app.** `@flow-state-dev/*` resolves from the app that runs (Teammates),
   not from `@flow-state-dev/app`, so a plugin can import `@flow-state-dev/workforce` instead of
   faking it. A package the app doesn't ship refuses the plugin by name.
-- **`dependencies` and `requires` agree, both ways.** Pack refuses a kit `requires` entry whose
-  kit no dependency or peer dependency provides, and a plugin dependency that carries a kit the
+- **`peerDependencies` and `requires` agree, both ways.** Pack refuses a kit `requires` entry whose
+  kit no peer dependency provides, and a plugin dependency that carries a kit the
   plugin's kit doesn't `require` (so the kit could install first out of order). A dependency
   with no kit needs presence only. Pack also refuses a `flowState.required` file that `files`
   would leave out.
@@ -116,12 +130,14 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
   the plugins that stop loading (the gate rule does the rest).
 - **Host kits.** A peer dependency on a `@flow-state-dev/*` kit is checked against the app's
   installed version. A kit the app ships but leaves out waits on FIX-3297's switch.
-- **Telling a plugin from a library.** Pack reads each dependency's `package.json` from the
-  author's `node_modules`, where pack already resolves the imports it bundles, and refuses one
-  without `flowState`, naming `devDependencies`. Add checks again on the fetched tree: a
-  dependency without `flowState` is refused before anything is enabled.
-- **What a plugin ships.** Pack honours `package.json` → `files` (npm's own field), and always
-  leaves out `node_modules` and lockfiles. `package.json` joins the walk's plugin layout, so it
+- **Telling a plugin from a library** is the field it sits in. A peer dependency is a plugin (its
+  `package.json` has `flowState`) or a host package (`@flow-state-dev/*`); pack refuses any
+  other peer, and a `dependencies` entry whose package has `flowState`, naming the other field.
+  Add checks the same on the fetched trees before anything is enabled.
+- **What a plugin ships.** Pack honours `package.json` → `files` (npm's own field), always
+  leaves out `node_modules`, and always includes `package-lock.json`; a plugin with `dependencies`
+  and no lockfile is refused at pack and at Add. Pack bundles the plugin's own files only; its
+  libraries stay imports, installed at Add. `package.json` joins the walk's plugin layout, so it
   is never reported as a file no slot reads.
 - **Git refs.** `clone` grows a ref: `#<ref>` on a Git address clones that tag or branch, under
   the same caps and admission. No ref clones the default branch, as `clone` does today. A ref is
@@ -158,17 +174,36 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
   a fixed count of plugins, and the fetch stops once the set's total bytes pass a fixed cap (each
   package still under add's own limits). The caps are the implementer's numbers, named in the
   refusal.
-- **Tests** are the author's: `scripts.test` and `devDependencies` run in their own folder.
-  Pack and add never run them, and `node_modules` stays out of every pack, as today.
+- **How Add runs npm** for a package or Git plugin. After the yes, never before: a refused card
+  leaves no `node_modules`. In a temp copy of the fetched tree: `npm ci --omit=dev --omit=peer`,
+  plus `--ignore-scripts` unless the card's switch or safe mode allows them. The same registry
+  rule as the plugin fetch: one registry passed on the command line, no user or global npm
+  config, a `.npmrc` in the tree refused by name, an environment with no tokens and a temp
+  `HOME`. Before npm starts, every `resolved` URL in the lockfile must be on the registry host or
+  a public Git host, so the lockfile can't send npm anywhere else. The enable records the
+  installed tree's hash, `node_modules` included, so a changed `node_modules` fails the gate. A
+  host with no `npm` refuses such a plugin by name; one with no libraries needs no npm.
+- **The script switch** is stored in the plugin's enable, by tree hash, so a new version asks
+  again. The card shows which libraries carry an install script (the lockfile's
+  `hasInstallScript`), so the person allows something named.
+- **Developer mode** loads a plugin from its source folder on this machine: a folder the person
+  links, or a Plugin Builder draft. FSD runs nothing in it; the author's own `npm install`,
+  `npm test` and harness runs work there. It is trusted as the folder's owner's, never shared
+  or packed as is (pack builds the shippable copy), and gated by the folder's hash at each
+  start like any plugin. A developer-mode plugin can be a folder dependency of another.
+- **Tests** are the author's: `scripts.test` and `devDependencies` run in their own folder, where
+  plain `npm install` also brings the peer plugins. Pack and Add never run them, and
+  `node_modules` stays out of every pack.
 
 ## Considered and dropped
 
 | Alternative | Why not |
 |---|---|
 | Two files, `plugin.json` and `package.json` (Grafana's split) | The simpler change, and Jake was open to it. Two names and versions to keep in step; D1 |
+| Nothing runs to install: libraries bundled at pack, no native modules (D3 before 12-20) | No npm at the host. Guards against scripts a plugin's own code could already run once on, and costs authors native libraries, a normal install and a harness run; D3 |
+| Plugin dependencies in `dependencies`, split from libraries by `flowState` | One field, as first drafted. Then `npm ci` installs a copy of each plugin dependency inside the dependent, which D2 rules out, unless FSD rewrites the manifest and the lockfile no longer matches |
 | Bundle every dependency, kits too, into the dependent's bundle | No install step at all. Nothing then registers the kit, and each dependent calls its own, possibly older, copy. The goal's control is this shape |
 | A separate `flowState.plugins` list for plugin dependencies, libraries in `dependencies` | Keeps npm's usual meaning of `dependencies`, but the author names each plugin dependency twice: once so `npm install` fetches it for tests, once for FSD |
-| A package manager with scripts off | Fewer lines of ours. Builds `node_modules` that no card showed; D3 |
 
 ## Analysis
 
@@ -178,11 +213,13 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
    pulled-in mark each extend an existing piece; the registry client is genuinely new. See
    [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt).
 2. **Prior art** — VS Code keeps its manifest in `package.json`, bundles npm libraries at package
-   time and installs `extensionDependencies` from its marketplace (D1, D3). JetBrains installs
+   time and installs `extensionDependencies` from its marketplace (D1). Node-hosted plugin systems
+   that install with npm (Backstage, Strapi, Eleventy) run it as a normal install; npm's own
+   answer to scripts is `--ignore-scripts` (D3). JetBrains installs
    required plugins by id. Grafana splits `plugin.json` from `package.json` (D1's loser).
    Obsidian has no dependencies. None solves version ranges between plugins (from memory).
-3. **Other shapes** — bundle everything; a separate plugins list; a package manager with scripts
-   off. All in *Considered and dropped*.
+3. **Other shapes** — bundle everything; a separate plugins list; nothing run at install (the
+   first D3). All in *Considered and dropped*.
 4. **New factors** — none since the issue was filed today.
 5. **Necessity** — earns its place: Jake names plugin limits as the blocker for what comes next.
 6. **Ergonomics** — an author writes a normal `package.json`; `npm install` and `npm test` work
@@ -211,5 +248,11 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
   public-URL guard; Git refs are names only; a dependency's Git host must be public and is
   cloned with no host credentials; the set is
   capped before fetch. Direction unchanged.
+- **D3 reworked (12-20)** — Jake found the no-install rule annoying, since it also stopped a plugin
+  being built and checked under a harness, and asked whether it was needed. It mostly wasn't: an
+  enabled plugin already runs with the app's rights. D3 now installs libraries with npm, with a
+  developer mode for your own folder, scripts off by default for others' plugins behind a card
+  switch, and a safe-mode setting. Plugin dependencies moved to `peerDependencies` so `npm ci`
+  doesn't copy them into the dependent.
 
 **Open: none.**

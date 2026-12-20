@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D3, how a plugin&#x27;s dependencies reach the host. Chosen: nothing runs; plugin dependencies are fetched as bytes and shown, libraries are bundled at pack. Instead of: npm install on Add with scripts allowed on a yes. It comes down to the first row: the card covers exactly the bytes enabled, where an install writes a node_modules tree nobody was shown. The price is the second row: native libraries can&#x27;t be used. Ordinary libraries work either way. Locks in dependencies meaning plugins only. Flips if a real plugin needs a native module."
+<svg viewBox="0 0 940 420" role="img" aria-label="D3, how a plugin&#x27;s libraries reach the host. Chosen: npm installs them; your own folder plugin is a normal npm project, and others&#x27; plugins install from their lockfile with scripts off until allowed. Instead of: nothing runs, libraries bundled at pack. It comes down to the first row: an enabled plugin already runs with the app&#x27;s rights, so a script adds nothing, while the old rule cost authors native libraries and a harness run. The price is the second row: Add needs npm, the network and a lockfile for a plugin with libraries. Others&#x27; scripts are off by default either way. Locks in libraries in dependencies and plugins in peerDependencies. Flips if plugins ever run confined from the app."
      xmlns="http://www.w3.org/2000/svg">
 <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -35,61 +35,61 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
-    <text class="t-q" x="32" y="52">How do a plugin&#x27;s dependencies reach the host?</text>
+    <text class="t-q" x="32" y="52">How do a plugin&#x27;s libraries reach the host?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Nothing runs · bytes shown</text>
+    <text class="t-h c-code" x="228" y="112">npm install · scripts per owner</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">npm install on Add · scripts on a yes</text>
+    <text class="t-h c-lost" x="592" y="112">Nothing runs · bundled at pack</text>
   </g>
   <g id="row-0">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">WHAT THE</text>
-    <text class="t-lbl" x="32" y="169">CARD COVERS</text>
+    <text class="t-lbl" x="32" y="156">WHAT A SCRIPT</text>
+    <text class="t-lbl" x="32" y="169">ADDS</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Exactly the bytes enabled</text>
-    <text class="t-s" x="248" y="179">each tree fetched, hashed and shown</text>
+    <text class="t-b" x="248" y="161">Nothing a plugin lacks</text>
+    <text class="t-s" x="248" y="179">an enabled plugin already runs with the app&#x27;s rights</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">A node_modules nobody saw</text>
-    <text class="t-s" x="612" y="179">no hash covers what the install wrote</text>
+    <text class="t-b" x="612" y="161">Guards a door that&#x27;s open</text>
+    <text class="t-s" x="612" y="179">and authors lose native libraries and a harness run</text>
   </g>
   <g id="row-1">
-    <text class="t-lbl" x="32" y="222">NATIVE</text>
-    <text class="t-lbl" x="32" y="235">LIBRARIES</text>
+    <text class="t-lbl" x="32" y="222">WHAT ADD</text>
+    <text class="t-lbl" x="32" y="235">NEEDS</text>
     <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">Can&#x27;t be used</text>
-    <text class="t-s" x="248" y="241">a .node binary can&#x27;t be bundled</text>
+    <text class="t-b" x="248" y="223">npm, the network, a lockfile</text>
+    <text class="t-s" x="248" y="241">for a plugin that has libraries</text>
     <text class="mark plus" x="592" y="224">+</text>
-    <text class="t-b" x="612" y="223">Work</text>
-    <text class="t-s" x="612" y="241">the package manager builds them</text>
+    <text class="t-b" x="612" y="223">Nothing at the host</text>
+    <text class="t-s" x="612" y="241">pack bundles every library</text>
     <line class="row" x1="16" y1="256" x2="924" y2="256"/>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="280">ORDINARY</text>
-    <text class="t-lbl" x="32" y="293">LIBRARIES</text>
+    <text class="t-lbl" x="32" y="280">OTHERS&#x27;</text>
+    <text class="t-lbl" x="32" y="293">SCRIPTS</text>
     <text class="mark tie" x="228" y="282">=</text>
-    <text class="t-b" x="248" y="281">Work</text>
-    <text class="t-s" x="248" y="299">pack bundles devDependencies</text>
+    <text class="t-b" x="248" y="281">Off until allowed</text>
+    <text class="t-s" x="248" y="299">card switch, or safe mode off</text>
     <text class="mark tie" x="592" y="282">=</text>
-    <text class="t-b" x="612" y="281">Work</text>
-    <text class="t-s" x="612" y="299">installed beside the plugin</text>
+    <text class="t-b" x="612" y="281">Never run</text>
+    <text class="t-s" x="612" y="299">no install at all</text>
     <line class="row" x1="16" y1="314" x2="924" y2="314"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">dependencies means plugins only</text>
-    <text class="t-s" x="32" y="389">libraries go in devDependencies; pack refuses one in dependencies</text>
+    <text class="t-b" x="32" y="371">Libraries in dependencies, plugins in peerDependencies</text>
+    <text class="t-s" x="32" y="389">a package or Git plugin with libraries ships its lockfile</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="351">FLIPS IF</text>
-    <text class="t-b" x="494" y="371">A real plugin needs a native module</text>
-    <text class="t-s" x="494" y="389">then an install step behind its own approval, with FIX-3249</text>
+    <text class="t-b" x="494" y="371">Plugins ever run confined from the app</text>
+    <text class="t-s" x="494" y="389">then a script is new power, and safe mode stays on</text>
   </g>
 </svg>
