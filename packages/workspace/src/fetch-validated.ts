@@ -84,6 +84,18 @@ export interface FetchValidatedOptions {
   timeoutMs?: number;
   /** Overrides the byte cap. Tests only. */
   maxBytes?: number;
+  /**
+   * Tests only: `host:port` pairs on a loopback literal (`127.0.0.1`, `[::1]`) the fetch may reach
+   * although they aren't public, a test's own server, named by the process that runs it and never
+   * by the URL's author. Checked on every hop like any other host. Unset: none.
+   */
+  loopbackHosts?: readonly string[];
+}
+
+/** Whether `url` is a loopback literal at a `host:port` the caller's `loopbackHosts` names. */
+function namedLoopback(url: URL, loopbackHosts: readonly string[] | undefined): boolean {
+  const host = normalizeHostname(url.hostname);
+  return (url.protocol === "http:" || url.protocol === "https:") && (host === "127.0.0.1" || host === "::1") && (loopbackHosts ?? []).includes(url.host);
 }
 
 /**
@@ -123,7 +135,8 @@ export async function fetchValidated(
 
   try {
     for (let redirects = 0; ; redirects++) {
-      const host = normalizeHostname(assertPublicHttpUrl(currentUrl).hostname);
+      const named = URL.canParse(currentUrl) && namedLoopback(new URL(currentUrl), options.loopbackHosts);
+      const host = normalizeHostname((named ? new URL(currentUrl) : assertPublicHttpUrl(currentUrl)).hostname);
       if (allowedHosts && !allowedHosts.has(host)) {
         const hop = redirects === 0 ? "the starting URL" : `redirect hop ${redirects}`;
         throw new BlockedUrlError(`Host "${host}" is not an allowed host (${hop}: ${currentUrl})`);
