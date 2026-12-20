@@ -536,6 +536,15 @@ jobs:
       - name: The length-guard check refuses its plants
         run: node goals/scripts/check-tell-suppress.mjs --control
 
+      # Goals are written on the goal DSL (goals/lib/goal.mts). Runners from
+      # before it are listed in goals/scripts/legacy-runners.txt, which only
+      # shrinks (FIX-3132); the script header owns the rules.
+      - name: Every new goal is on the goal DSL
+        run: node goals/scripts/check-goal-dsl.mjs --base HEAD^1
+
+      - name: The goal DSL check refuses its plants
+        run: node goals/scripts/check-goal-dsl.mjs --control
+
   fallow:
     name: Fallow (broken imports & new dead code)
     runs-on: ubuntu-latest
