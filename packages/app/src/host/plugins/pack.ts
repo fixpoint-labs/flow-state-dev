@@ -13,7 +13,7 @@
  * `<name>-<version>.fsd-plugin`. A source folder still on `plugin.json` is moved
  * into `package.json` first.
  */
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -103,13 +103,14 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
 function shippedFiles(files: readonly string[], manifest: PluginManifest): readonly string[] {
   if (manifest.files === undefined) return files;
   // A subset of npm's field: no negated entries (npm applies them in order), and README or LICENSE ship only when named.
-  const negated = manifest.files.filter((entry) => entry.startsWith("!"));
+  const negated = manifest.files.filter((entry) => normalEntry(entry).startsWith("!"));
   if (negated.length > 0) {
     throw new Error(`${negated.map((entry) => `"${entry}"`).join(", ")} in package.json's "files" is a negated entry, which pack does not read. Name the files to ship instead.`);
   }
   const matchers = manifest.files.map((entry) => {
-    const path = entry.replace(/^\.\//, "").replace(/\/+$/, "");
-    const glob = picomatch(path, { dot: true });
+    const path = normalEntry(entry);
+    // A glob matches a dotfile only when it names one, as npm's does: `*` never ships `.npmrc`.
+    const glob = picomatch(path, { nonegate: true, dot: path.split("/").some((segment) => segment.startsWith(".")) });
     return (file: string) => file === path || file.startsWith(`${path}/`) || glob(file);
   });
   const shipped = files.filter((file) => file === PLUGIN_MANIFEST || matchers.some((matches) => matches(file)));
@@ -123,6 +124,11 @@ function shippedFiles(files: readonly string[], manifest: PluginManifest): reado
     );
   }
   return shipped;
+}
+
+/** A `files` entry as pack matches it: no leading `./`, no trailing `/`. */
+function normalEntry(entry: string): string {
+  return entry.replace(/^\.\//, "").replace(/\/+$/, "");
 }
 
 /**
@@ -157,10 +163,12 @@ async function moveRetiredManifest(dir: string): Promise<string | undefined> {
   return `Moved ${RETIRED_PLUGIN_MANIFEST} into ${PLUGIN_MANIFEST}: its host range is peerDependencies["${HOST_PACKAGE}"], and required and config are under "flowState". ${RETIRED_PLUGIN_MANIFEST} is deleted.`;
 }
 
-/** The JSON object in `file`; `undefined` when there is no file. @throws Error naming the file when it isn't a JSON object. */
+/** The JSON object in `file`; `undefined` when there is no file. @throws Error naming the file when it is a link or isn't a JSON object. */
 async function readObject(file: string): Promise<Record<string, unknown> | undefined> {
   let text: string;
   try {
+    // The move runs before the listing refuses links: a link here must not be read or written through.
+    if ((await lstat(file)).isSymbolicLink()) throw new Error(`${file} is a link: a plugin's manifest is a regular file in its folder.`);
     text = await readFile(file, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;

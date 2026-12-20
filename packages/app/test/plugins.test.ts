@@ -2,7 +2,7 @@
 // and archives it, and `add` enables exactly the tree it showed, in a scope it
 // may write, from a source it judged before anything ran.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -227,6 +227,38 @@ describe("pack", () => {
     const dir = plugin({ "workers/a/WORKER.md": "a" }, { files: ["notes"], flowState: { required: ["notes/hello.md", "workers/a/WORKER.md"] } });
     await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(/"workers\/a\/WORKER\.md".*flowState\.required.*files/);
     expect(existsSync(join(box.root, "out"))).toBe(false);
+  });
+
+  // Pack moves plugin.json before it lists the folder; a link there must not write or read outside it.
+  it("refuses a package.json that is a link before the move writes through it, and leaves the target as it was", async () => {
+    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    const outside = join(box.root, "outside.json");
+    writeFileSync(outside, '{"keep":true}');
+    rmSync(join(dir, "package.json"));
+    symlinkSync(outside, join(dir, "package.json"));
+    await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(/package\.json.*link/);
+    expect(readFileSync(outside, "utf8")).toBe('{"keep":true}');
+    expect(existsSync(join(box.root, "out"))).toBe(false);
+  });
+
+  it("refuses a plugin.json that is a link, copying nothing from its target, and writes no archive", async () => {
+    const dir = plugin();
+    const outside = join(box.root, "outside.json");
+    writeFileSync(outside, JSON.stringify({ name: "release-notes", version: "1.2.0", config: { apiKey: "secret" } }));
+    symlinkSync(outside, join(dir, "plugin.json"));
+    await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(/plugin\.json.*link/);
+    expect(readFileSync(join(dir, "package.json"), "utf8")).not.toContain("secret");
+    expect(existsSync(join(box.root, "out"))).toBe(false);
+  });
+
+  // Normalised before the check, so "./!x" is refused like "!x"; a glob never picks up a dotfile it doesn't name.
+  it("refuses a negated entry written with ./, and a * glob leaves dotfiles out", async () => {
+    const negated = plugin({}, { files: ["notes", "./!notes/secret.md"] });
+    await expect(packPlugin(negated, join(box.root, "out"))).rejects.toThrow(/"\.\/!notes\/secret\.md".*negated/);
+    rmSync(negated, { recursive: true });
+    const dir = plugin({ ".npmrc": "//registry/:_authToken=x", "a.md": "a" }, { files: ["*", "notes"] });
+    const packed = await packPlugin(dir, join(box.root, "out"));
+    expect(execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n")).toEqual(["a.md", "notes/hello.md", "package.json"]);
   });
 
   // A kit the archive dropped would install and then never load, with nothing said.
