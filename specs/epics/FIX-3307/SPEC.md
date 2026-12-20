@@ -129,7 +129,7 @@ waits on all six.
 | `followPullRequest`, its trusted-reviewer screen and subscriptions (FIX-2471, Workforce) | **Builds on.** The task keeps its follow; the workstream follows too, for CI, a push and the close (ER-7) |
 | `suspendForUser`, which the Inbox lists with no task | **Builds on.** `ask`, and the question past a loop's cap. FIX-3300's `askUser` replaces it, in its no-task form (ER-4) |
 | The task board's `steer`, which wakes a task's pull-request wait; `taskSettled` | **Builds on.** The channel to the task, and the task's end (ER-7) |
-| #6581, open: Review Manager → Code Reviewer, aspect reviews on another harness | **Builds on**, if [Open](DECISIONS.md#open) goes as recommended: Teammates passes its review as the `reviewed` act |
+| #6581, open: Review Manager → Code Reviewer, aspect reviews on another harness | **Builds on** ([decided](DECISIONS.md#open)): Teammates passes its review as the `reviewed` act |
 | #6581's `harnesses.slots.hooks.reviewRequested`, at the Review dialog on each revision round | **Narrowed**: skips a round only while that round's pull request has a live workstream this session opened (FIX-3315's guard). Its rounds are revision rounds, not re-reviews |
 | #6581's `codeReviews/*`, one record per review, shown in the Review dialog | **Builds on.** The one review record; the entry names a review, never copies it |
 | `goalSeekLoop` (orchestration): a judge-gated loop with a `Verdict` | **Named against.** Judge and verdict mean what they mean there (ER-9) |
@@ -171,8 +171,8 @@ workstreams out. If wrong: two workstreams with one name.
 3. **[D3](DECISIONS.md#d3) · Open by key, linked to the task that opened it; GitHub carries the
    review, a steer the rest.** If wrong: the task misses the person's answer at a cap.
 
-**Open: [who reviews an open pull request](DECISIONS.md#open).** I recommend the workstream,
-running your Code Reviewer; the Review dialog hook keeps work with no pull request.
+**Decided: [who reviews an open pull request](DECISIONS.md#open).** The workstream, running your
+Code Reviewer; the Review dialog hook keeps work with no pull request. You approved it, 2026-12-20.
 
 Epic · 7 issues · Teammates and plugins · Goal 2, differentiate on hard problems · Goal 4, keep
 the foundation honest
