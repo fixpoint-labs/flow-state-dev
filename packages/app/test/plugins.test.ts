@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
-import { clone } from "../src/host/plugins/add";
+import { clone } from "../src/host/plugins/fetch-tree";
 import { useSandbox } from "./helpers";
 
 // FIX-3237: a fault injected into one step of add's replace, by the destination it writes to.

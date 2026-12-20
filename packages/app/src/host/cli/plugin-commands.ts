@@ -9,7 +9,8 @@
  */
 import { resolve } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { addPlugin, admittedRemote, type PluginAllow, type PluginShown } from "../plugins/add";
+import { addPlugin, type PluginAllow, type PluginShown } from "../plugins/add";
+import { admittedRemote } from "../plugins/fetch-tree";
 import { linkPlugin } from "../plugins/link";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
 import { AppHostError } from "../server/host-error";
