@@ -2,64 +2,68 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Settled with Jake before this spec (relayed by the product lead, 2026-12-16): the switch covers
-starting coding tasks on the coder only; it defaults to today's behaviour and can be turned off
-for Chief of Staff; it lives in *Hire a teammate* and *Edit teammate*; its label is **Can start
-coding tasks**.
+Settled before this spec, relayed by the product lead and not Jake's own words: the switch covers
+starting coding tasks on the coder only. It defaults to today's behaviour and can be turned off
+for Chief of Staff. It lives in *Hire a teammate* and *Edit teammate*, and its label is **Can start
+coding tasks**. The reshape (2026-12-20) puts the switch and *Code with* in a `coder` plugin
+through two Teammates slots, with per-worker `settings.delegates` as the one source. Merging this
+spec is the approval.
 
-## D1
+```mermaid
+flowchart LR
+  I["FIX-3295 · coding as a plugin"] --> D1["D1 · coder kit fills workerSettings and composerControls"]
+  I --> D2["D2 · fills get props, a notice through setNotice"]
+  I --> D3["D3 · settings.delegates is the switch; a read stops pinning"]
+  D1 -.->|"Code with stays baked into core"| X1["switch in Teammates core"]
+  D2 -.->|"a warning split from its picker"| X2["a third slot for notices"]
+  D3 -.->|"a second store for one grant"| X3["the conversation's list"]
+  D3 -.->|"a conversation already read ignores the switch"| X4["keep the pin on read"]
+```
 
-**The switch is the coder's place on the teammate's conversation delegate list, changed through
-workforce's existing `addDelegate` / `removeDelegate`.**
+Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
-- **Why:** that list is already the one grant: a teammate files a task only for a delegate on it
-  that takes one. Teammates holds one conversation per teammate, so the conversation's list is
-  the teammate's. A change applies from the next turn and is stored with the conversation, so it
-  survives a reload and a restart.
-- **Rejected: a new `codes` setting.** A second source for the same grant, which the board would
-  also have to read. One mechanism per job.
-- **Rejected: writing the worker's `delegates:` through Edit's `settingsPatch`.** A conversation
-  copies that list once, so an existing conversation would not change. And Chief of Staff's
-  `all` can't be written back by a tool.
-- **What it locks in:** turning it off for Chief of Staff turns its conversation's `all` into a
-  written list without the coder. That list then doesn't follow later hires: a teammate hired
-  afterwards is not one Chief of Staff can file a task for until the list is changed again.
-  Messaging any teammate is unaffected (FIX-1989). Turning the switch back on adds the coder.
-- **Would change my mind:** Teammates giving a teammate more than one conversation. Then the
-  switch would have to set the worker default too.
+<a name="d1"></a>
+## D1 · A `coder` kit fills two new Teammates slots, `workerSettings` and `composerControls`
 
-## D2
+| | |
+|---|---|
+| **Instead of** | The switch and *Code with* drawn by Teammates core (this spec's first draft) |
+| **Because** | Whether a teammate codes is the coding plugin's decision. An app on Teammates without coding then draws no picker and no warning, and `Composer.tsx` loses its `harness-manager` import. Both slots follow `panelTabs` (FIX-3319): keyed, `{ order?, entry }`, drawn in `inOrder` |
+| **Locks in** | `workerSettings` drawn in *Hire* and *Edit teammate*; `composerControls` drawn after *Mention*. The kit lives in `packages/teammates`, requires `teammates` and `harnesses`, and is installed by default as `options.coder ?? coder()`. The coder worker itself stays in the built-in team (moving it is a follow-up) |
+| **Would change my mind** | A second app wanting the same switch outside Teammates. Then the fills move to a shared package |
 
-**At hire, the switch sets the new teammate's default list (`settings.delegates: [coder]`); its
-conversation copies it on first read.**
+<a name="d2"></a>
+## D2 · A fill gets its teammate and a way to stage, not context hooks
 
-- **Why:** the new teammate has no conversation yet. The worker default is the same list's
-  starting value, not a second mechanism.
-- **Rejected:** hire, then open the conversation and `addDelegate`. Two writes that can half-fail.
+| | |
+|---|---|
+| **Instead of** | Fills reading Teammates' React context; a third slot for the "can't run here" warning |
+| **Because** | FIX-3319 D2 set props on `UiFill` as the contract. A setting fill stages through `setSetting`, so *Edit* stays one Save and one write. The picker's pick rides the send's existing `fields` through `setField`. Its warning goes through `setNotice`, so a fill owns its picker and its warning together |
+| **Locks in** | `TeammatesWorkerSettingsProps` `{ mode, workerId?, settings, setSetting }` and `TeammatesComposerControlProps` `{ workerId, sessionId, settings, replyModel?, setField, setNotice }`, exported from the kit. The composer's props carry `settings` too (the proposal left it out): *Code with* must read the same `delegates` as the switch |
 
-## D3
+<a name="d3"></a>
+## D3 · The switch is the worker's `settings.delegates`; a `listDelegates` read stops pinning the conversation's list
 
-**The page reads each conversation's live delegate list (the delegates view). *Code with*, the
-switch's value and the empty conversation's coder line all read it.**
-
-- **Why:** the lab context's declared map is the built-in team's files at start. It never sees a
-  hire or a flipped switch.
-- **Kept on the declared map:** the sidebar's Team / Contributors split. Moving Researcher into
-  Team when it can code is a separate call.
+| | |
+|---|---|
+| **Instead of** | The coder on the conversation's list through `addDelegate` / `removeDelegate` (first draft); keeping today's pin on read |
+| **Because** | One value per teammate, which hire already stores and an edit of a standard worker overrides (`copy-settings.ts` locks only `mixins` and `tools`). A conversation reads it as its defaults while its list is `null`. **But the proposal's "null until mutated" is not main.** `readDelegates` copies the defaults in on the first `listDelegates` read, and every turn offers that tool. So once Researcher's model has read its delegates, its conversation keeps `[]`, and turning the switch on would change nothing. A read that never writes, as the delegates view already reads (FIX-2776), keeps the switch and the next turn agreeing |
+| **Locks in** | Agent-flow conversations, in Shift Manager too, follow their worker's `delegates` until the conversation itself changes its list (an add, a remove, a fallback). The coordinator's routing read still seeds (`coordinator-flow.ts`), so its workstream records stay as today. A conversation that already holds a written list keeps it: the switch doesn't reach it until that list is cleared, a gap the PR names. Turning the switch off for Chief of Staff writes its `all` as the roster's ids without the coder, so a teammate hired later is not one Chief of Staff can file a task for until the switch or the list changes. Messaging is unaffected |
+| **What it retires** | FIX-1791 BR-1's "the first read copies the defaults in", as `coordinator-delegates.test.ts` checks it through the `listDelegates` action. A coordinator still pins on its first routed post, so Shift Manager's coordinators keep today's behaviour from their first message; that test changes to say so |
+| **Would change my mind** | Something else that relies on a model's read freezing its list. I found nothing beyond BR-1's test on main; the implementer confirms with the workforce suite |
+| **If wrong** | A conversation's delegates change under it when its worker is edited. That is the switch working as intended, and nothing else edits a worker's `delegates` from the app |
 
 ## Notes for the implementer
 
-- The coder is the roster worker on `CODER_FLOW` (`takesTasks`); look it up from the roster,
-  don't hard-code `teammates.coder`.
-- `addDelegate` refuses a worker already on the list, and `removeDelegate` one that isn't: send
-  only a real change.
-- The delegates view writes nothing (FIX-2776: a read leaves the list unwritten and never pins
-  `all`). Display through the view; persist only through `addDelegate` / `removeDelegate`, and
-  `settings.delegates` at hire. Don't call the `listDelegates` action to read: it pins the list.
-- Watch the view for the open conversation and the open *Edit teammate* only, not every
-  conversation.
-- *Edit teammate* saving both settings and the switch is two writes: send the delegate change
-  last, and say in the form which one failed.
-- *Reset* of a teammate resets its worker settings, not its conversation's state, so the switch
-  survives a Reset. Confirm in the PR.
-- If coding is switched off for the whole lab (FIX-3258), there is no coder: hide the switch.
+- The coder is the roster worker on `CODER_FLOW` (`takesTasks`): look it up, don't hard-code
+  `teammates.coder`. If coding is off for the lab (FIX-3258), or there is no coder, the fills draw
+  nothing.
+- `all` reads as on. Off from `all` writes the roster's worker ids minus the coder and the teammate
+  itself; on from a list appends the coder. Send `delegates` only when it changed.
+- A standard worker's first edit makes its copy: check that the copy's `settings.delegates` reaches
+  the turn (the real-host test covers Chief of Staff off).
+- The `readDelegates` change also touches its callers' comments and FIX-2081 D2 / FIX-2776's
+  wording in `worker-delegates.ts` ("only a change, or the action's or the tool's read, does").
+- Check what *Reset* of a teammate does to its copy's `settings.delegates`, and say in the PR
+  whether the switch survives it.
+- Screenshots are needed before and after. The PR also shows a composer with the plugin left out.
