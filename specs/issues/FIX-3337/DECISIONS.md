@@ -117,14 +117,21 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
 - **What a plugin ships.** Pack honours `package.json` → `files` (npm's own field), and always
   leaves out `node_modules` and lockfiles. `package.json` joins the walk's plugin layout, so it
   is never reported as a file no slot reads.
-- **Git refs.** `#<ref>` on a Git address clones that tag or branch; none clones the default
-  branch, as today.
+- **Git refs.** `clone` grows a ref: `#<ref>` on a Git address clones that tag or branch, under
+  the same caps and admission. No ref clones the default branch, as `clone` does today.
+- **Resolve, then fetch.** Add resolves the whole missing set first (dedupe by name, ranges,
+  scope, loops), then fetches each package at most once per Add or preview. The start never
+  contacts a registry or a Git host: it reads only what is on disk and enabled.
+- **A plugin's kit is named after the plugin.** Pack refuses a kit whose `kitName` isn't the
+  package name. That one rule is the mapping the `requires` check and the gate rule read.
 - **The plugin's name is the package name**, checked by the rules `plugin.json`'s name has today.
   Scoped names (`@acme/tally`) are refused by name in this issue; npm-style scoped folders are a
   follow-up only if a real plugin needs one.
-- **The registry** is `registry.npmjs.org`, or the one the folder's `.npmrc` names. Fetches check
-  the tarball's integrity and add's size limits. Credentials for a private registry are out of
-  scope.
+- **The registry** is `registry.npmjs.org`, or the one the folder's `.npmrc` names. The fetch
+  may use a maintained library that resolves a version and downloads a tarball and runs nothing
+  (the implementer's pick); v1 is bounded to a range, one version, one tarball, with integrity
+  and add's size limits checked. An npm tarball's `package/` folder is unwrapped before
+  inspection. Private-registry credentials, aliases and workspaces are out of scope.
 - **Tests** are the author's: `scripts.test` and `devDependencies` run in their own folder.
   Pack and add never run them, and `node_modules` stays out of every pack, as today.
 

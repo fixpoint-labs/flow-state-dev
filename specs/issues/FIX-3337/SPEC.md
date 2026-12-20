@@ -136,16 +136,16 @@ kit ordering the engine already has does the rest.
 | The debt | |
 |---|---|
 | **Removes** | `plugin.json`, its schema and the `host` field; the faked kit objects in the example plugin |
-| **Adds** | A registry client of our own, permanent by design ([D3](DECISIONS.md#d3)). Two places name a kit dependency, `dependencies` (what to install) and the kit's `requires` (order, slots); accepted because a file-only dependency has no kit, and pack checks they agree |
+| **Adds** | A registry fetch, kept to range → version → tarball, on a maintained library where one fits, permanent by design ([D3](DECISIONS.md#d3)). Two places name a kit dependency, `dependencies` (what to install) and the kit's `requires` (order, slots); accepted because a file-only dependency has no kit; pack checks they agree both ways, through one rule (a plugin's kit is named after the plugin) |
 | **Leaves** | Plugin Builder's confined drafts can't declare dependencies ([FIX-3338](https://linear.app/fixpoint-labs/issue/FIX-3338)). Switching on a shipped kit that's off ([FIX-3297](https://linear.app/fixpoint-labs/issue/FIX-3297)) |
 
-**Net: up.** One file and a workaround go; resolution, a multi-tree install, a registry client and a gate rule arrive. Each is the job itself, not a second way to do an existing one.
+**Net: up.** One file and a workaround go; resolution, a multi-tree install, a registry fetch and a gate rule arrive. Each is the job itself, not a second way to do an existing one.
 
 ## Sign off
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** one yes installs what a plugin needs, shared and loaded first, with nothing run; authors test from `package.json`. If wrong: we ship a manifest move that still leaves people adding pieces by hand.
 
-**[The debt](#whats-already-here-and-the-debt), net up:** `plugin.json` goes; resolution, a multi-tree install and a registry client arrive. If wrong: a registry client we keep in step with npm's.
+**[The debt](#whats-already-here-and-the-debt), net up:** `plugin.json` goes; resolution, a multi-tree install and a registry fetch arrive. If wrong: a registry fetch we keep in step with npm's.
 
 1. **[D2](DECISIONS.md#d2) · A plugin dependency installs once per app, as its own plugin, and FSD picks the one version.** If wrong: two plugins whose ranges don't overlap can't both be installed.
 2. **[D3](DECISIONS.md#d3) · Nothing runs to install: no package manager, no install scripts. Libraries are bundled at pack, from `devDependencies`.** If wrong: a plugin can't use a library with native code.
