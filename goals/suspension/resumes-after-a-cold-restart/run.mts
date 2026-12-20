@@ -21,21 +21,17 @@
  * resolve), sharing one throwaway on-disk store directory. This file owns the
  * grading and the cleanup.
  *
+ * Built on the goal DSL: setup runs both processes (a phase that fails ends the
+ * run there), leg (a) grades the reload, leg (b) the resumed request.
+ *
  * Run: pnpm tsx goals/suspension/resumes-after-a-cold-restart/run.mts
  */
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import {
-  KITCHEN_SINK,
-  goalTmpDir,
-  loadFixture,
-  runGoal,
-  runHarness,
-} from "../../lib/index.mts";
+import { KITCHEN_SINK, loadFixture, runHarness } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const fixture = loadFixture<{ request: string; note: string }>(import.meta.url, "approval.json");
-const SCRATCH = goalTmpDir("cold-restart");
-const DATA_DIR = join(SCRATCH, "stores");
 
 interface SuspendObservation {
   ok: boolean;
@@ -53,25 +49,27 @@ interface ResumeObservation {
   error?: unknown;
 }
 
-// Both harnesses build a minimal runtime with no declared model intents
-// (requestApproval has no generator), so the intent-ladder overrides are
-// stripped — runHarness does that by default.
-const baseEnv = {
-  FSD_ENV: "dev",
-  KS_GOAL_DIR: DATA_DIR,
-  KS_GOAL_REQUEST: fixture.request,
-  KS_GOAL_NOTE: fixture.note,
-};
 
-await runGoal(() => {
-  try {
+await goal("suspension › it resumes after a cold restart", { model: "n/a", issue: "FIX-276" })
+  .setup(({ scratch, defer }) => {
+    defer(() => rmSync(scratch, { recursive: true, force: true }));
+    // Both harnesses build a minimal runtime with no declared model intents
+    // (requestApproval has no generator), so the intent-ladder overrides are
+    // stripped — runHarness does that by default.
+    const baseEnv = {
+      FSD_ENV: "dev",
+      KS_GOAL_DIR: join(scratch, "stores"),
+      KS_GOAL_REQUEST: fixture.request,
+      KS_GOAL_NOTE: fixture.note,
+    };
+
     // Process A — suspend, persisted to disk.
     const a = runHarness<SuspendObservation>({
       app: KITCHEN_SINK,
       harness: new URL("./harness-suspend.mts", import.meta.url),
       env: baseEnv,
     });
-    if (a.ok !== true) return { failures: [a.reason ?? "suspend phase failed"], evidence: "" };
+    if (a.ok !== true) throw new Error(a.reason ?? "suspend phase failed");
 
     // Process B — cold restart: a fresh runtime over the persisted store dir.
     const b = runHarness<ResumeObservation>({
@@ -84,38 +82,26 @@ await runGoal(() => {
         KS_GOAL_SUSPENSION_ID: a.suspensionId!,
       },
     });
-    if (b.ok !== true) return { failures: [b.reason ?? "resume phase failed"], evidence: "" };
-    if (b.error) return { failures: [`resume errored: ${JSON.stringify(b.error)}`], evidence: "" };
-
-    // --- Grade -------------------------------------------------------------
-    const output = typeof b.output === "string" ? b.output : JSON.stringify(b.output ?? "");
-    const failures: string[] = [];
-    if (b.foundPending !== true) {
-      failures.push(
-        "the prior runtime's suspension did not reload as pending in the fresh runtime — it did not survive the cold restart",
-      );
-    }
-    if (!output.toLowerCase().includes(fixture.request.toLowerCase())) {
-      failures.push(`resumed output missing the original request "${fixture.request}"`);
-    }
-    if (!output.toLowerCase().includes(fixture.note.toLowerCase())) {
-      failures.push(
-        `resumed output missing the approver note "${fixture.note}" — approve payload did not flow through after the restart`,
-      );
-    }
-    if (b.status !== "completed") {
-      failures.push(`resumed request status is "${b.status}", expected "completed"`);
-    }
-    if (failures.length > 0) failures.push(`resumed output: ${output}`);
-
-    return {
-      failures,
-      evidence:
-        `suspension survived a cold restart: process A suspended and persisted to disk; a fresh ` +
-        `process B reloaded it as pending, approved, and resumed to completion. Resumed output carried ` +
-        `both the held-out request and note: ${output}. Graded on cross-restart persistence + output content.`,
-    };
-  } finally {
-    rmSync(SCRATCH, { recursive: true, force: true });
-  }
-});
+    if (b.ok !== true) throw new Error(b.reason ?? "resume phase failed");
+    if (b.error) throw new Error(`resume errored: ${JSON.stringify(b.error)}`);
+    return { b, output: typeof b.output === "string" ? b.output : JSON.stringify(b.output ?? "") };
+  })
+  .leg("a", "the prior runtime's suspension reloads as pending in the fresh one", ({ b, check, evidence }) => {
+    check(
+      "pending",
+      b.foundPending === true,
+      "the prior runtime's suspension did not reload as pending in the fresh runtime — it did not survive the cold restart",
+    );
+    evidence("process A suspended and persisted to disk; a fresh process B reloaded it as pending");
+  })
+  .leg("b", "approved, the resumed request completes carrying the request and the note", ({ b, output, check, evidence }) => {
+    check("request", output.toLowerCase().includes(fixture.request.toLowerCase()), `resumed output missing the original request "${fixture.request}": ${output}`);
+    check(
+      "note",
+      output.toLowerCase().includes(fixture.note.toLowerCase()),
+      `resumed output missing the approver note "${fixture.note}" — approve payload did not flow through after the restart: ${output}`,
+    );
+    check("completed", b.status === "completed", `resumed request status is "${b.status}", expected "completed": ${output}`);
+    evidence(`approved and resumed to completion; the resumed output carried both the held-out request and note: ${output}`);
+  })
+  .run();
