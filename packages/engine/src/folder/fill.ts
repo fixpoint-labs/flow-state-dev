@@ -46,9 +46,11 @@ import {
   DATA_DIR,
   ENV_FILE,
   FLOW_STATE_DIR,
+  PLUGIN_INSTALLED_MAX_BYTES,
   PLUGIN_KIT_DIR,
+  PLUGIN_LIBRARIES_DIR,
+  PLUGIN_LOCKFILE,
   PLUGIN_MANIFEST,
-  PLUGIN_MAX_BYTES,
   PLUGINS_DIR,
   SETTINGS_FILE,
   TRUST_FILE,
@@ -145,7 +147,7 @@ export interface FilledFromFiles {
 /** A scope's own entries, the host's: neither read nor reported. */
 const SCOPE_LAYOUT: ReadonlySet<string> = new Set([SETTINGS_FILE, ENV_FILE, DATA_DIR, TRUST_FILE, PLUGINS_DIR]);
 /** A plugin's own entries, the host's: neither read nor reported. */
-const PLUGIN_LAYOUT: ReadonlySet<string> = new Set([PLUGIN_MANIFEST, PLUGIN_KIT_DIR]);
+const PLUGIN_LAYOUT: ReadonlySet<string> = new Set([PLUGIN_MANIFEST, PLUGIN_KIT_DIR, PLUGIN_LOCKFILE, PLUGIN_LIBRARIES_DIR]);
 
 /** A root the gate passed. */
 interface OpenRoot {
@@ -550,13 +552,14 @@ async function pluginRoots(
       continue;
     }
     // Hashed only once it could pass: a plugin that can't is never read. Its bytes are kept, so what fills is what was hashed.
-    // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap.
+    // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap. Its installed libraries
+    // are hashed, so a changed one fails the gate, but their bytes aren't kept: no slot reads them.
     const tooLarge = new Error("over the cap");
     let tree: ReadTree;
     try {
-      tree = await readTree(pluginPath, { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge });
+      tree = await readTree(pluginPath, { maxBytes: PLUGIN_INSTALLED_MAX_BYTES, tooLarge: () => tooLarge, retain: (file) => !file.startsWith(`${PLUGIN_LIBRARIES_DIR}/`) });
     } catch (err) {
-      if (err === tooLarge) refuse(`its files total more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
+      if (err === tooLarge) refuse(`its files total more than ${PLUGIN_INSTALLED_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
       else {
         const reason = `plugin "${name}": ${(err as Error).message}`;
         problems.push(reason);

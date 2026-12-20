@@ -104,3 +104,12 @@ export const PLUGIN_MANIFEST = "package.json";
 export const PLUGIN_KIT_DIR = "kit";
 /** The most a plugin's files may total: `add` refuses a larger tree, and the walk's gate reads no further. */
 export const PLUGIN_MAX_BYTES = 20 * 1024 * 1024;
+/** A plugin's lockfile, at its root: what its libraries install from. Read by the host, never filled into a slot. */
+export const PLUGIN_LOCKFILE = "package-lock.json";
+/** A plugin's installed libraries, at its root: what `npm ci` wrote. Loaded by the host, never filled into a slot. */
+export const PLUGIN_LIBRARIES_DIR = "node_modules";
+/**
+ * The most a plugin's installed tree may total, its libraries (`node_modules`) included: `add`
+ * refuses a larger install, and the walk's gate reads no further.
+ */
+export const PLUGIN_INSTALLED_MAX_BYTES = 256 * 1024 * 1024;

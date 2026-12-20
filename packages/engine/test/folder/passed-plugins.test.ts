@@ -114,3 +114,37 @@ describe("the gate's dependency rule", () => {
     expect(report.notEnabled).toMatchObject([{ name: "notes-extra", scope: "user", reason: expect.stringMatching(/needs plugin "tally".*in the user scope: it is not installed/) }]);
   });
 });
+
+// FIX-3337 D3: a plugin's installed libraries are part of the tree it is enabled at, and the host's, never a slot's.
+describe("a plugin with installed libraries", () => {
+  /** Sources over a folder holding plugin `notes-extra` with `node_modules` and its lockfile, enabled at its tree as it is now. */
+  async function installed(extra: Record<string, string> = {}) {
+    const folder = scope({
+      "plugins/notes-extra/package.json": "{}",
+      "plugins/notes-extra/package-lock.json": "{}",
+      "plugins/notes-extra/node_modules/stamp/index.js": "module.exports = 1;",
+      ...extra,
+    });
+    const enables = { "notes-extra": { hash: await treeHash(join(folder, "plugins/notes-extra")) } };
+    const sources: FolderSources = { scopes: [{ path: folder, scope: "folder" }], trusted: () => true, enables: () => enables, plugin: () => ({ fills: true }) };
+    return { folder, sources };
+  }
+
+  it("passes, and its node_modules and lockfile are never reported as files no slot reads", async () => {
+    const { sources } = await installed();
+    expect((await passedPlugins(sources)).map((root) => root.name)).toEqual(["notes-extra"]);
+    const { report } = await fillFromFiles([], sources);
+    expect(report.skipped).toEqual([]);
+  });
+
+  it("drops once a file in its node_modules changes after the enable", async () => {
+    const { folder, sources } = await installed();
+    writeFileSync(join(folder, "plugins/notes-extra/node_modules/stamp/index.js"), "module.exports = 2;");
+    expect(await passedPlugins(sources)).toEqual([]);
+  });
+
+  it("passes past a plugin's own 20 MB, when the bytes past it are its installed libraries", async () => {
+    const { sources } = await installed({ "plugins/notes-extra/node_modules/big/blob.bin": "x".repeat(21 * 1024 * 1024) });
+    expect((await passedPlugins(sources)).map((root) => root.name)).toEqual(["notes-extra"]);
+  });
+});

@@ -94,6 +94,8 @@ export interface ReadTree {
 export interface TreeCap {
   readonly maxBytes: number;
   readonly tooLarge: () => Error;
+  /** Which files' bytes are handed back in `contents`; every file's when absent. Every file is hashed either way. */
+  readonly retain?: (file: string) => boolean;
 }
 
 /**
@@ -114,7 +116,7 @@ export async function readTree(root: string, cap?: TreeCap): Promise<ReadTree> {
 
 /**
  * The {@link treeHash} of `files` under `root`, as {@link listFiles} listed
- * them, their total size, and the bytes hashed: each file read once. For a
+ * them, their total size, and the bytes hashed (those `cap.retain` keeps): each file read once. For a
  * caller that has the listing already (`add`), so the hash it records is of
  * exactly the files it shows and installs.
  *
@@ -132,7 +134,7 @@ export async function hashFiles(root: string, files: readonly string[], cap?: Tr
     const bytes = await fs.readFile(absolute);
     total += bytes.length;
     if (cap !== undefined && total > cap.maxBytes) throw cap.tooLarge(); // grew between the size check and the read
-    contents.set(file, bytes);
+    if (cap?.retain === undefined || cap.retain(file)) contents.set(file, bytes);
     tree.update(`${file}\0${createHash("sha256").update(bytes).digest("hex")}\n`);
   }
   return { hash: tree.digest("hex"), bytes: total, contents };
