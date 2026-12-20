@@ -20,7 +20,7 @@ import { AttentionDot } from "./marks";
 import { RailTip, RailTips } from "./RailTip";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
-import { TaskAnchor } from "./task-anchors";
+import { AnchorsOff, TaskAnchor } from "./task-anchors";
 import { PanelCard } from "./PanelCard";
 import { PanelSheetsProvider, SheetItem, type PanelSheets } from "./SheetItem";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
@@ -329,6 +329,8 @@ export function TeammatePanel({
 
   return (
     <aside aria-label={`${name}'s panel`} data-folded={folded ? "" : undefined} className="flex h-full min-h-0 flex-row border-l border-border bg-inspector">
+      {/* Folded, its cards stay mounted out of sight and show no task: a popup centres rather than docking beside the rail. */}
+      <AnchorsOff off={folded}>
       <div
         role={rail ? "tabpanel" : "region"}
         id="panel-tabpanel"
@@ -447,6 +449,7 @@ export function TeammatePanel({
           )}
         </div>
       </div>
+      </AnchorsOff>
       <div role="tablist" aria-label="Panel" aria-orientation="vertical" hidden={!rail} className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
         <RailTips>
         {visibleTabs.map((id) => {

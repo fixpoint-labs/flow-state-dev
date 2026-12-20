@@ -64,7 +64,7 @@ function renderPanel(data: StubData = { board: { s1: TASKS }, recorded: RECORDED
 
 /** The panel with its fold kept as the page keeps it, in this browser. */
 function FoldablePanel({ workerId, onOpen, openedSheet }: { workerId: string; onOpen: (popup: Popup) => void; openedSheet?: { sheet: string; item?: string } }) {
-  const [folded, setFolded] = usePanelFolded();
+  const { folded, setFolded } = usePanelFolded();
   return <TeammatePanel worker={rosterEntry({ id: workerId, name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} openedSheet={openedSheet} nameOf={(id) => id} isCoding={() => true} onOpen={onOpen} folded={folded} onFold={setFolded} />;
 }
 
