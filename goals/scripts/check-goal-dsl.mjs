@@ -144,6 +144,27 @@ export function control(runners, listed) {
   return { results, ok: clean && results.every((r) => r.right), clean };
 }
 
+/**
+ * The legacy list as it was at `ref`, or `undefined` when `ref` is a commit
+ * without one: the change that adds the list is the one that seeds it.
+ *
+ * `git cat-file` takes a single object name, so nothing in the working tree
+ * can be read as a path in its place. A `git show <ref>:<path>` that failed on
+ * an ambiguous argument was once taken for "no list" and skipped the check.
+ * Any failure other than a real commit lacking the file throws.
+ */
+function listAt(ref) {
+  const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const commit = git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).trim();
+  const object = `${commit}:${relative(join(GOALS_ROOT, ".."), LIST)}`;
+  try {
+    git("cat-file", "-e", object);
+  } catch {
+    return undefined;
+  }
+  return parseList(git("cat-file", "blob", object));
+}
+
 function main() {
   const runners = readRunners(GOALS_ROOT);
   const listed = parseList(readFileSync(LIST, "utf8"));
@@ -159,12 +180,7 @@ function main() {
   let baseListed;
   if (at !== -1) {
     const ref = process.argv[at + 1];
-    const path = relative(join(GOALS_ROOT, ".."), LIST);
-    try {
-      baseListed = parseList(execFileSync("git", ["show", `${ref}:${path}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
-    } catch {
-      baseListed = undefined; // no list at that ref: the change that adds it is the one that seeds it
-    }
+    baseListed = listAt(ref);
   }
 
   const refusals = check(runners, listed, baseListed);
