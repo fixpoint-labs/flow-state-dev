@@ -84,10 +84,13 @@ export function readLibraries(tree: string, files: readonly string[], manifest: 
   }
   const libraries: PluginLibrary[] = [];
   const resolved: { name: string; url: string }[] = [];
-  for (const [path, value] of Object.entries(lock.packages as Record<string, LockEntry>)) {
+  const packages = lock.packages as Record<string, LockEntry>;
+  for (const [path, value] of Object.entries(packages)) {
     if (path === "") continue;
     const at = path.lastIndexOf(`${PLUGIN_LIBRARIES_DIR}/`);
     const name = at < 0 ? path : path.slice(at + PLUGIN_LIBRARIES_DIR.length + 1);
+    // A folder dependency (`file:`) in peerDependencies: npm links it, and flags the folder it links to (keyed by its path from the plugin) as a peer.
+    if (value.link === true && typeof value.resolved === "string" && packages[posix.normalize(value.resolved)]?.peer === true) continue;
     if (value.link === true) throw new Error(`${label}'s ${PLUGIN_LOCKFILE} links "${name}" to a folder (${String(value.resolved)}): a plugin's libraries install from a registry or a public Git host, never a folder.`);
     // Left out by `--omit=dev --omit=peer`: never fetched, never installed.
     if (value.dev === true || value.peer === true) continue;
