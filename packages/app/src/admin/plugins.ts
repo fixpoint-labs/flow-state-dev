@@ -47,6 +47,7 @@ async function untrustedPluginNames(scopePath: string): Promise<string[]> {
 function readConfig(pluginDir: string): Record<string, unknown> | null {
   const file = join(pluginDir, PLUGIN_MANIFEST);
   if (!existsSync(file)) throw new Error(`${file} is missing.`);
+  // Not readPluginManifest: the gate already passed this plugin, and the form needs only its config schema, read with unsafe keys refused.
   const manifest: unknown = JSON.parse(readFileSync(file, "utf8"), (key, value: unknown) => (isUnsafeObjectKey(key) ? undefined : value));
   if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) throw new Error(`${file} is not a JSON object.`);
   const config = ((manifest as { flowState?: unknown }).flowState as Record<string, unknown> | undefined)?.config;

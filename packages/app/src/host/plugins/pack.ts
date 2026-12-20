@@ -97,16 +97,25 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
  * The `files` of a plugin that ship: those `manifest.files` names (a file, a folder's files, or a
  * glob), as npm reads that field, and `package.json` always; every file when it names none.
  *
- * @throws Error naming each `flowState.required` file it leaves out: the plugin would not fill.
+ * @throws Error naming a negated entry, the kit's bundle when it is left out (the kit would not
+ *   load), or each `flowState.required` file it leaves out (the plugin would not fill).
  */
 function shippedFiles(files: readonly string[], manifest: PluginManifest): readonly string[] {
   if (manifest.files === undefined) return files;
+  // A subset of npm's field: no negated entries (npm applies them in order), and README or LICENSE ship only when named.
+  const negated = manifest.files.filter((entry) => entry.startsWith("!"));
+  if (negated.length > 0) {
+    throw new Error(`${negated.map((entry) => `"${entry}"`).join(", ")} in package.json's "files" is a negated entry, which pack does not read. Name the files to ship instead.`);
+  }
   const matchers = manifest.files.map((entry) => {
     const path = entry.replace(/^\.\//, "").replace(/\/+$/, "");
     const glob = picomatch(path, { dot: true });
     return (file: string) => file === path || file.startsWith(`${path}/`) || glob(file);
   });
   const shipped = files.filter((file) => file === PLUGIN_MANIFEST || matchers.some((matches) => matches(file)));
+  if (files.includes(PLUGIN_BUNDLE) && !shipped.includes(PLUGIN_BUNDLE)) {
+    throw new Error(`"${PLUGIN_BUNDLE}" is the plugin's kit, and package.json's "files" leaves it out: the kit would not load. Add it to "files".`);
+  }
   const left = (manifest.flowState.required ?? []).filter((file) => !shipped.includes(file));
   if (left.length > 0) {
     throw new Error(
@@ -209,6 +218,7 @@ async function buildKit(dir: string, name: string): Promise<void> {
   }
   const kit = await importKit(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   const manifestFile = join(dir, PLUGIN_MANIFEST);
+  // Round-trip the author's keys (scripts, devDependencies…): do not parse through the manifest schema, which drops them.
   const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as { flowState: Record<string, unknown> };
   // The start refuses a `config` that isn't the kit's, so a kit with none drops one written by hand.
   const config = kitConfigJson(kit.configSchema);
