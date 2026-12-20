@@ -477,7 +477,7 @@ export async function turnOff(from: ReadFrom, principals: Principals, scope: Set
  * What turning plugin `name` off or removing it does to the others, as its card names it: each
  * enabled plugin that stops loading with it (needing it, or a plugin that does), and each plugin
  * the remove offers too, one `add` pulled in only as a dependency of `name` that nothing else
- * installed needs. A plugin added on its own, or a folder dependency, is never offered.
+ * installed needs, on or off. A plugin added on its own, or a folder dependency, is never offered.
  *
  * @param all The plugins installed in every scope, as `installedPlugins` reads them: read here
  *   when absent, so a caller asking for many plugins reads them once.
@@ -485,7 +485,8 @@ export async function turnOff(from: ReadFrom, principals: Principals, scope: Set
 export async function removalOffer(from: ReadFrom, scope: SettingsScope, name: string, all?: readonly InstalledPlugin[]): Promise<{ stopsLoading: string[]; offers: string[] }> {
   all ??= await installedPlugins(from.workingRoot, "folder");
   const needs = (plugin: InstalledPlugin) => (plugin.manifest === undefined ? [] : pluginNeeds(plugin.manifest).map((need) => need.name));
-  const enabled = all.filter((plugin) => plugin.enabled !== undefined && !(plugin.name === name && plugin.scope === scope));
+  const others = all.filter((plugin) => !(plugin.name === name && plugin.scope === scope));
+  const enabled = others.filter((plugin) => plugin.enabled !== undefined);
   const stopsLoading = new Set<string>();
   for (let grew = true; grew; ) {
     grew = false;
@@ -499,7 +500,8 @@ export async function removalOffer(from: ReadFrom, scope: SettingsScope, name: s
   const offers = (self === undefined ? [] : needs(self)).filter((need) => {
     const dependency = all.find((plugin) => plugin.name === need && plugin.scope === scope);
     if (dependency?.enabled?.pulledInBy === undefined) return false;
-    return !enabled.some((plugin) => plugin.name !== need && needs(plugin).includes(need));
+    // Every other plugin installed counts, on or off: one turned off still needs it when it is turned on again.
+    return !others.some((plugin) => plugin.name !== need && needs(plugin).includes(need));
   });
   return { stopsLoading: [...stopsLoading].sort(), offers };
 }

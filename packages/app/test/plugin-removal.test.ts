@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { removalOffer, removePlugin } from "../src/admin/plugin-changes";
+import { removalOffer, removePlugin, turnOff } from "../src/admin/plugin-changes";
 import { listPlugins } from "../src/admin/plugins";
 import { readPluginManifest } from "../src/host/plugins/manifest";
 import { addPlugin, packPlugin, readEnables } from "../src/host/index";
@@ -59,6 +59,16 @@ describe("removing a plugin that pulled others in", () => {
     await expect(removePlugin(from(), "single", "user", "notes-extra", ["base"])).rejects.toThrow(/"base" isn't offered with "notes-extra"/);
     expect(existsSync(join(plugins(), "notes-extra"))).toBe(true);
     expect(existsSync(join(plugins(), "base"))).toBe(true);
+  });
+});
+
+describe("what removing a plugin offers, with a plugin turned off", () => {
+  it("never offers a dependency a plugin that is installed but off still needs", async () => {
+    await registry.publish(source("tally", "2.1.3"));
+    await add("notes-extra", { tally: "^2.1.0" });
+    await add("board-extra", { tally: "^2.0.0" });
+    await turnOff(from(), "single", "user", "board-extra");
+    expect(await removalOffer(from(), "user", "notes-extra")).toEqual({ stopsLoading: [], offers: [] });
   });
 });
 
