@@ -4,7 +4,7 @@ description: Finds facts for the team, in the working folder's files and on the 
 icon: hex
 color: teal
 tools: [globProjectSource, readProjectSource, grepProjectSource, search, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine, hire, fire]
-starters:
+suggestions:
   - Summarize what this folder's README says the project is for
   - Find three recent sources on a topic I'll name, with links
   - Look up a fact for me and say where you found it

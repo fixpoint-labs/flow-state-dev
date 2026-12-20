@@ -132,8 +132,8 @@ export async function openTeammates(options: TeammatesOptions) {
   const kits = [
     workforce({
       agent: {
-        settings: { icon: z.string().optional(), color: z.string().optional(), starters: z.array(z.string()).optional() },
-        showSettings: ["icon", "color", "model", "starters"],
+        settings: { icon: z.string().optional(), color: z.string().optional(), suggestions: z.array(z.string().trim().min(1)).max(3).optional() },
+        showSettings: ["icon", "color", "model", "suggestions"],
         retiredSettings: ["harness"],
         model: options.model,
         catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },

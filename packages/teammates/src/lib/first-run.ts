@@ -5,7 +5,7 @@
  */
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { displayName, startersOf, takesTasks } from "./roster";
+import { displayName, suggestionsOf, takesTasks } from "./roster";
 
 /** The workers `worker` hands work to, by name: its declared delegates, from the roster as read. */
 export function delegatesOf(worker: RosterEntry, workers: readonly RosterEntry[], context: AppContext | undefined): RosterEntry[] {
@@ -47,11 +47,11 @@ export function emptyLine(worker: RosterEntry, delegates: readonly RosterEntry[]
 
 /**
  * Lines the empty conversation offers; a click puts one in the composer and nothing is sent.
- * The worker's own first asks when its file sets `starters`, so each teammate shows what it is
- * good at; otherwise lines from who it hands work to, or two that fit anyone.
+ * The worker's own when its file sets `suggestions`, so each teammate shows what it is good at, in
+ * place of the lines from who it hands work to; otherwise those, or two that fit anyone.
  */
 export function starterLines(worker: RosterEntry, delegates: readonly RosterEntry[]): string[] {
-  const own = startersOf(worker);
+  const own = suggestionsOf(worker);
   if (own.length > 0) return own;
   const talker = delegates.find((w) => !takesTasks(w));
   const coder = delegates.find(takesTasks);

@@ -326,8 +326,8 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   it reads, and its capture records each turn on the flow's `answerCompleted` point. What was said before the history window is kept by
   the built-in flow, which folds older turns into a summary by default, so the lab wires none of
   its own. The flow's tool catalog holds web search and fetch, and the working folder's source
-  reads; each worker's `tools:` line picks its own from them. Each teammate's `icon:` and `color:`
-  lines ride on its roster row (`settings` and `showSettings`), so the page draws them.
+  reads; each worker's `tools:` line picks its own from them. Each teammate's `icon:`, `color:`
+  and `suggestions:` lines ride on its roster row (`settings` and `showSettings`), so the page draws them.
 - **Coder** is the one coding worker, on the harness kit's coding worker flow (`coder`): it takes
   the tasks a teammate files and runs each through the harness the server filled on it (the
   conversation's *Code with* pick, else the default), in a worktree of the working folder. Before a task starts, the harness's
@@ -424,6 +424,7 @@ follower (`ConversationFollower`, in `src/app/conversations.ts`): its items on `
 | Task lines | the conversation board's rows |
 | Stop, and the stopped line | the workforce client's `stopTurns`: each turn running when it reads them, and each line you sent before the press; a line you send after it runs on. The line is the UI registry's `request-recovery` stopped look, imported from `@flow-state-dev/ui`, after each turn the session turns view lists as `aborted`, with the session stream's unfinished runs as its count |
 | A teammate's icon and color | its `WORKER.md`'s `icon:` and `color:` lines, declared on the `agent` flow with `settings` and shown on its `roster()` row with `showSettings` |
+| The lines an empty conversation suggests | its `WORKER.md`'s `suggestions:` list, up to three, on the same route as `icon:`; a worker whose file sets none offers lines from who it hands work to |
 | The status line | the worker sessions view and the conversation's items for what it is answering, the board's rows for a running coding task, the worker messages view for a message waiting on a reply |
 | A message's popup | the session the message's row says it was delivered to, followed with `react`'s `useSessionFeed`: the turn whose received-message item carries the message's id |
 | The working folder | `localWorkspaceHost` with a constant run source, `{ kind: "repo", repo }`, and the folder in `localRepositories`; `projectSourceTools` read it |
