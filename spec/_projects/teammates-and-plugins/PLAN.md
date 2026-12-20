@@ -3,16 +3,16 @@
 [Spec](SPEC.md) · [Decisions](DECISIONS.md) · [Rules](BUSINESS-RULES.md) · **Plan**
 
 The order the epics run in, what each hands the next, and what is deliberately not next. Status is
-[the epics table](SPEC.md#the-epics--derived-live-2026-12-19)'s; this page does not repeat it.
+[the epics table](SPEC.md#the-epics--derived-live-2026-12-20)'s; this page does not repeat it.
 
 ## The arc
 
 ![The arc](figures/arc.svg)
 
 Four bars are closed. Teammates 1.0 ran Dec 8 to Dec 13, the app kit and plugins Dec 10 to Dec 15,
-and a smaller task API Dec 17 to Dec 19, from its approved epic spec to its wrap. Plugin Builder's
-bar has run since Dec 13. Four lanes are empty: the security epic (filed Dec 14), the workstream
-kit (its epic spec in review as #6614), the workstation layout (two children shipped while the epic
+and a smaller task API Dec 17 to Dec 19, from its approved epic spec to its wrap. Two bars run to now:
+Plugin Builder's since Dec 13, and the workstream kit's since Dec 20, when its epic spec (#6614)
+merged. Three lanes are empty: the security epic (filed Dec 14), the workstation layout (two children shipped while the epic
 reads Backlog), and a coordinator that only routes (filed Dec 18). Multi-session conversations is
 dashed because it is a backlog issue, not an epic.
 
@@ -23,7 +23,7 @@ dashed because it is a backlog issue, not an epic.
 | **plugins** · FIX-3166, *done* | `defineKit`'s slots and the hooks epic's kit fills, Workforce's loaders, `resolveScopes` and the trust record from FIX-3165, code borrowed from FIX-3153's draft (#6284) | Released: slots filled from files, required fills and the install report, the plugin folder with `plugin.json` and a bundled `kit/`, pack, add and share, and the start secret on every admin write. Gaps carried ([below](#carried-from-plugins)) |
 | **Plugin Builder** · FIX-3167 | Both kits above, code borrowed from Kit Builder's draft (#6297) | A teammate that changes Teammates through a plugin, safely (FIX-3161), with skills (FIX-3320) and builds in background tasks (FIX-3321); installing, exporting and managing plugins from inside Teammates (FIX-3227) |
 | **one security model** · FIX-3249, *not started* | The security findings plugins deferred, plugin gate hardening (FIX-3225), the desktop window's guard (FIX-3253) | One security model for the app kit and Teammates |
-| **the workstream kit** · FIX-3307, *spec in review* | Today's Workforce workstreams, which it removes; `askUser`'s no-task question and message boards from FIX-3298 | Workstreams as their own kit, with phases to a checked done; workgroups as N-member message boards (FIX-3311) |
+| **the workstream kit** · FIX-3307, *in flight* | Today's Workforce workstreams, which it removes; `askUser`'s no-task question and message boards from FIX-3298 | Workstreams as their own kit, with phases to a checked done; workgroups as N-member message boards (FIX-3311) |
 | **a smaller task API** · FIX-3298, *done* | Today's task tools and the three ways to ask a person | Released: four verbs (`tell`, a task, `askUser`, `askSession`), message boards, one `parent` field, the `waiting` status, open tasks on a board. Closure miss F8 carried to FIX-3327 |
 | **the workstation layout** · FIX-3271, *not started* | Teammates' sidebar and plugin tabs | A rail and two panels, pins, Inbox and ⌘K. FIX-3272 merged, FIX-3319 done |
 | **a coordinator that only routes** · FIX-3327, *not started* | FIX-3298's four verbs, Workforce's coordinator flow | The Teammates chief of staff on that flow: its routing step can only file, so work goes out as a task |
@@ -33,8 +33,8 @@ dashed because it is a backlog issue, not an epic.
 The app kit and plugins ran beside Teammates 1.0, and their seam is pinned in both merged specs:
 the app kit's `./host` and `./kit` contract (scopes, settings, keys, trust, the bundler), which
 plugins builds against. Teammates' move onto `.flow-state/` (FIX-3169) was where all three met, and
-it is done. Plugin Builder is under way: FIX-3227 and FIX-3320 are done, and the PRs of FIX-3161
-and FIX-3321 are merged. A smaller task API wrapped on Dec 19, and the workstream kit and the
+it is done. Plugin Builder is under way: FIX-3161, FIX-3227 and FIX-3320 are done, and the PRs of
+FIX-3321 are merged. A smaller task API wrapped on Dec 19, and the workstream kit and the
 coordinator that only routes build on it. Also in the owner's
 queue: the desktop app (FIX-3156, then Windows and Linux in FIX-3228), and FIX-3234, Teammates'
 environment-only settings moved into settings. Those three sit in no epic.
