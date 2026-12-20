@@ -69,3 +69,48 @@ describe("passedPlugins", () => {
     expect(report.skipped).toEqual([]);
   });
 });
+
+// FIX-3337 "One gate rule": a plugin passes only if each plugin it needs passed, whatever kept the dependency out.
+describe("the gate's dependency rule", () => {
+  /** Sources over `folder` where every plugin's tree is enabled and `needs` names what each one needs. */
+  async function sources(folder: string, names: readonly string[], needs: Record<string, { name: string; from: string }[]>, off: readonly string[] = []): Promise<FolderSources> {
+    const enables: Record<string, { hash: string }> = {};
+    for (const name of names) if (!off.includes(name)) enables[name] = { hash: await treeHash(join(folder, "plugins", name)) };
+    return { scopes: [{ path: folder, scope: "folder" }], trusted: () => true, enables: () => enables, plugin: (root) => ({ fills: true, needs: needs[root.name] ?? [] }) };
+  }
+
+  it("drops a plugin whose dependency is off, and the one that needs that, naming the dependency and where it was written", async () => {
+    const folder = scope({ "plugins/base/package.json": "{}", "plugins/tally/package.json": "{}", "plugins/notes-extra/package.json": "{}", "plugins/desk-notes/package.json": "{}" });
+    const needs = { tally: [{ name: "base", from: "file:../base" }], "notes-extra": [{ name: "tally", from: "^2.1.0" }] };
+    const off = await sources(folder, ["base", "tally", "notes-extra", "desk-notes"], needs, ["base"]);
+    expect((await passedPlugins(off)).map((root) => root.name)).toEqual(["desk-notes"]);
+    const { report } = await fillFromFiles([], off);
+    expect(report.notEnabled).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "tally", reason: expect.stringMatching(/needs plugin "base" \(file:\.\.\/base\).*didn't load/) }),
+        expect.objectContaining({ name: "notes-extra", reason: expect.stringMatching(/needs plugin "tally" \(\^2\.1\.0\)/) }),
+      ]),
+    );
+    const on = await sources(folder, ["base", "tally", "notes-extra", "desk-notes"], needs);
+    expect((await passedPlugins(on)).map((root) => root.name)).toEqual(["base", "desk-notes", "notes-extra", "tally"]);
+  });
+
+  it("passes a user-scope plugin only on a user-scope dependency: the next folder wouldn't have a folder-scope one", async () => {
+    const user = scope({ "plugins/notes-extra/package.json": "{}" });
+    const folder = scope({ "plugins/tally/package.json": "{}" });
+    const enables = new Map([
+      [user, { "notes-extra": { hash: await treeHash(join(user, "plugins/notes-extra")) } }],
+      [folder, { tally: { hash: await treeHash(join(folder, "plugins/tally")) } }],
+    ]);
+    const needs = { "notes-extra": [{ name: "tally", from: "^2.1.0" }] };
+    const sources: FolderSources = {
+      scopes: [{ path: user, scope: "user" }, { path: folder, scope: "folder" }],
+      trusted: () => true,
+      enables: (path) => enables.get(path)!,
+      plugin: (root) => ({ fills: true, needs: needs[root.name as keyof typeof needs] ?? [] }),
+    };
+    expect((await passedPlugins(sources)).map((root) => root.name)).toEqual(["tally"]);
+    const { report } = await fillFromFiles([], sources);
+    expect(report.notEnabled).toMatchObject([{ name: "notes-extra", scope: "user", reason: expect.stringMatching(/needs plugin "tally".*in the user scope: it is not installed/) }]);
+  });
+});

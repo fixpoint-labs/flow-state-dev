@@ -13,6 +13,9 @@
  *   no `enables` or no `plugin`, no plugin is read. The gate reads each of its
  *   files once and keeps the bytes it hashed, and the walk fills the plugin
  *   from those bytes, so what fills is exactly what was hashed.
+ * - a plugin that needs other plugins (the host's answer names them) passes
+ *   only once each of them passed too; otherwise it is reported with the
+ *   dependency and why that one didn't load, and the rest of the start runs.
  *
  * A scope whose folder is not a `.flow-state/` is an app's own folder (its
  * source tree, which holds `workforce/` beside everything else): it has no
@@ -74,6 +77,13 @@ export interface PluginAnswer {
   readonly required?: readonly string[];
   /** Why it may not, shown in the install report as given. */
   readonly reason?: string;
+  /**
+   * The plugins it needs, by name, each with how its manifest wrote it (`from`, a range, a Git
+   * address or a `file:` folder) for the report. It passes only once each passed too: in its own
+   * scope or, for a folder-scope plugin, the user scope, since the next folder wouldn't have a
+   * folder-scope dependency of a user-scope plugin.
+   */
+  readonly needs?: readonly { readonly name: string; readonly from: string }[];
 }
 
 /**
@@ -145,6 +155,8 @@ interface OpenRoot {
   readonly plugin?: string;
   readonly skip: ReadonlySet<string>;
   readonly required: readonly string[];
+  /** A plugin's dependencies, as the host's answer named them (`PluginAnswer.needs`). */
+  readonly needs?: PluginAnswer["needs"];
   /** A plugin's files as the gate read and hashed them: the walk fills from these bytes, never from disk again. */
   readonly contents?: ReadonlyMap<string, Buffer>;
 }
@@ -454,7 +466,35 @@ async function gate(sources: FolderSources): Promise<GateVerdict> {
     verdict.roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
     verdict.roots.push(...(await pluginRoots(scope, scopeIndex, sources, verdict)));
   }
+  dropUnmetNeeds(verdict);
   return verdict;
+}
+
+/**
+ * The gate's dependency rule (FIX-3337): a plugin passes only if each plugin it needs passed, in
+ * its own scope or, for a folder-scope plugin, the user scope. Applied until nothing more drops,
+ * so a plugin whose dependency dropped for its own dependency drops too, each with the reason.
+ */
+function dropUnmetNeeds(verdict: GateVerdict): void {
+  for (let dropped = true; dropped; ) {
+    dropped = false;
+    for (const root of [...verdict.roots]) {
+      if (root.plugin === undefined) continue;
+      const unmet = (root.needs ?? []).find(
+        (need) => !verdict.roots.some((other) => other.plugin === need.name && (other.scope.scope === root.scope.scope || other.scope.scope === "user")),
+      );
+      if (unmet === undefined) continue;
+      const why = verdict.notEnabled.find((entry) => entry.name === unmet.name && (entry.scope === root.scope.scope || entry.scope === "user"))?.reason;
+      verdict.roots.splice(verdict.roots.indexOf(root), 1);
+      verdict.notEnabled.push({
+        name: root.plugin,
+        path: root.path,
+        scope: root.scope.scope,
+        reason: `it needs plugin "${unmet.name}" (${unmet.from}), which didn't load${root.scope.scope === "user" ? " in the user scope" : ""}: ${why ?? "it is not installed"}`,
+      });
+      dropped = true;
+    }
+  }
 }
 
 /** Whether a scope's own folder is read: absent, not trusted (a folder scope the host doesn't trust), or read. */
@@ -534,7 +574,7 @@ async function pluginRoots(
       refuse(answer.reason ?? "the host refused its manifest");
       continue;
     }
-    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], contents: tree.contents });
+    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], needs: answer.needs ?? [], contents: tree.contents });
   }
   return roots;
 }
