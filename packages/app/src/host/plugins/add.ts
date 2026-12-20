@@ -20,24 +20,45 @@
  *    `node_modules` are dropped, as `pack` never ships them.
  * 4. **Inspect** the tree: no link, the limits, `package.json` reads and its host
  *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
- * 5. **Show** the tree and its hash (and the hash it replaces) to `allow`.
- * 6. **On allow**, stage exactly the listed files, swap them in for `<scope>/plugins/<name>/` and record
- *    the hash, with where the tree came from; the copy it replaces is deleted only then, and put back
- *    if any of those steps fails.
+ * 5. **Resolve** the plugins it needs that this app lacks (`dependencies`): each fetched once,
+ *    an npm package from the registry through the public-URL guard, a Git one cloned at its ref
+ *    from a public host with none of the host's credentials, and each inspected as in step 4.
+ * 6. **Show** the tree and its hash (and the hash it replaces), with every tree it pulls in, each
+ *    with its hash, to one `allow`.
+ * 7. **On allow**, stage exactly the listed files of each tree, swap them in for
+ *    `<scope>/plugins/<name>/` and record every hash in one write, with where each tree came from
+ *    and, for a dependency, who pulled it in; the copies they replace are deleted only then, and
+ *    all are put back if any of those steps fails: all of the set is enabled, or none.
  *
- * `add` never builds or runs the plugin's code: it shows and enables bytes.
+ * `add` never builds or runs a plugin's code: it shows and enables bytes.
  */
+import { createHash } from "node:crypto";
 import { constants, existsSync } from "node:fs";
-import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
 import { DATA_DIR, PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { hashFiles } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
-import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpers, remoteCallConfig, withoutCredential } from "@flow-state-dev/workspace/internal";
+import {
+  HOST_REMOTE_PASS,
+  NO_HOST_CONFIG,
+  checkRemoteShape,
+  fetchValidated,
+  isPublicIp,
+  normalizeHostname,
+  readCredentialHelpers,
+  remoteCallConfig,
+  resolvePublicAddresses,
+  withoutCredential,
+} from "@flow-state-dev/workspace/internal";
 import { resolveScopes } from "../../scopes";
-import { enablePlugin, readEnables, resolveTrust } from "../../trust";
+import { enablePlugins, readEnables, resolveTrust, type PluginEnableWrite } from "../../trust";
+import type { FolderTrust } from "../../where";
+import { resolveDependencies, type DependencyFetchers, type InstalledPlugin, type PlannedDependency, type PluginDependency, type ResolvedDependencies } from "./dependencies";
 import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { NOT_PACKED, pluginFiles } from "./pack";
@@ -46,6 +67,10 @@ import { NOT_PACKED, pluginFiles } from "./pack";
 const MAX_PLUGIN_FILES = 2000;
 /** The longest a clone may take. */
 const CLONE_TIMEOUT_MS = 120_000;
+/** The registry plugin dependencies come from, unless `add`'s caller names another. */
+export const PLUGIN_REGISTRY = "https://registry.npmjs.org";
+/** The most bytes a registry's metadata for one package may be. */
+const MAX_PACKUMENT_BYTES = 16 * 1024 * 1024;
 
 /**
  * A tree already on this machine, staged by the app's Apply or the folder of an installed plugin
@@ -58,6 +83,12 @@ export interface StagedPlugin {
   readonly hash: string;
   /** Where the tree came from, recorded with its enable; absent records none. */
   readonly source?: string;
+  /**
+   * The plugins it pulls in, as a preview resolved and showed them, each tree (`tree`) staged on
+   * this machine too: installed only while each still hashes to its shown hash. Absent: none, and
+   * none is resolved, as for Turn on, where the gate says what a plugin still needs.
+   */
+  readonly dependencies?: readonly PlannedDependency[];
 }
 
 /** A source `add` fetches from: an archive file, or an admitted git remote. */
@@ -75,6 +106,29 @@ export interface PluginShown {
   readonly path: string;
   /** The hash of the plugin by this name already there, which it replaces. */
   readonly replaces?: string;
+  /** Every plugin it pulls in that this app lacks or has off, each installed or turned on with it, on the same allow. */
+  readonly dependencies: readonly DependencyShown[];
+  /** Each folder dependency that isn't installed and on here: the plugin won't load until it is. */
+  readonly waiting: ResolvedDependencies["waiting"];
+}
+
+/** One plugin a plugin pulls in, as `add` shows it. */
+export interface DependencyShown {
+  readonly name: string;
+  readonly version: string;
+  /** Its files; a copy that is only turned on lists the files it has. */
+  readonly files: readonly string[];
+  /** The tree's hash: what is enabled. */
+  readonly hash: string;
+  readonly path: string;
+  /** Where its tree comes from (`npm:<name>@<version>`, or its Git address and ref); absent for an installed copy turned on. */
+  readonly source?: string;
+  /** The enabled hash of the copy it replaces. */
+  readonly replaces?: string;
+  /** Whether it is a copy already installed that the allow only turns on. */
+  readonly turnsOn: boolean;
+  /** The plugins in this add that need it. */
+  readonly pulledInBy: readonly string[];
 }
 
 /** Where `add` writes, and who allows it. */
@@ -89,8 +143,13 @@ export interface AddPluginOptions {
    * folder is read yet.
    */
   readonly principals: "single" | "multi";
-  /** Shown the tree and its hash; `true` enables that tree. */
+  /** Shown the tree and its hash, and every tree it pulls in; `true` enables them all. */
   readonly allow: (shown: PluginShown) => boolean | Promise<boolean>;
+  /**
+   * The registry plugin dependencies come from: `registry.npmjs.org` unless named. Only ever this
+   * option, never an `.npmrc`: no npm config or credential is read or sent.
+   */
+  readonly registry?: string;
 }
 
 /**
@@ -131,53 +190,192 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     if (from === undefined && hash !== (source as StagedPlugin).hash) {
       throw new Error(`The staged tree changed since its preview: it hashes to ${hash} now, not ${(source as StagedPlugin).hash}. Preview it again.`);
     }
+    const resolved =
+      from === undefined
+        ? await stagedDependencies((source as StagedPlugin).dependencies ?? [], work)
+        : await resolveDependencies(
+            manifest,
+            scope,
+            join(scopePath, PLUGINS_DIR),
+            await installedPlugins(options.workingRoot, scope),
+            dependencyFetchers(join(work, "dependencies"), options.registry ?? PLUGIN_REGISTRY),
+          );
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
-    const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash, path, ...(enabled ? { replaces: enabled.hash } : {}) };
+    const shown: PluginShown = {
+      name: manifest.name,
+      version: manifest.version,
+      files,
+      hash,
+      path,
+      ...(enabled ? { replaces: enabled.hash } : {}),
+      dependencies: resolved.dependencies.map(dependencyShown),
+      waiting: resolved.waiting,
+    };
     if (!(await options.allow(shown))) return { added: false };
-    // FIX-3237: the new tree is staged, swapped in by rename, and enabled before the old copy is deleted;
-    // a failure at any step puts the old copy back, so the plugin that was there keeps working.
-    // Staged in the scope's data/, on the same file system as plugins/ so each rename is atomic. The walk
-    // (`fillFromFiles`) passes over data/ as the scope's own layout and treats every folder in plugins/ as a
-    // plugin, and a name starting with "." can never be an app's data folder, so nothing reads the staging.
-    await mkdir(join(scopePath, DATA_DIR), { recursive: true });
-    const staging = await mkdtemp(join(scopePath, DATA_DIR, ".plugin-add-"));
-    const staged = join(staging, "new");
-    const aside = join(staging, "old");
-    let movedAside = false;
-    let swapped = false;
-    let keepAside = false;
-    try {
-      // Exactly the files listed: what is installed is what was shown and hashed, whatever the listing skipped.
-      for (const file of files) {
-        await mkdir(dirname(join(staged, file)), { recursive: true });
-        await copyFile(join(tree, file), join(staged, file), constants.COPYFILE_EXCL);
-      }
-      await mkdir(dirname(path), { recursive: true });
-      if (existsSync(path)) {
-        await rename(path, aside);
-        movedAside = true;
-      }
-      await rename(staged, path);
-      swapped = true;
-      // The last step that can fail: its record write is atomic, so when it throws the old enable is still the record.
-      await enablePlugin({ workingRoot: options.workingRoot, trust }, scope, manifest.name, shown.hash, recorded);
-    } catch (error) {
-      try {
-        if (swapped) await rm(path, { recursive: true, force: true });
-        if (movedAside) await rename(aside, path);
-      } catch {
-        // Putting the old copy back failed too: it stays where it was moved aside, and the first error is the one reported.
-        keepAside = true;
-        throw new Error(`${(error as Error).message} The plugin that was there could not be put back; its files are kept at ${aside}.`, { cause: error });
-      }
-      throw error;
-    } finally {
-      if (!keepAside) await rm(staging, { recursive: true, force: true });
-    }
+    await installPluginSet(
+      [
+        ...resolved.dependencies,
+        { name: manifest.name, scope, tree, files, hash, path, ...(recorded === undefined ? {} : { source: recorded }) },
+      ],
+      { workingRoot: options.workingRoot, trust },
+    );
     return { added: true, name: manifest.name, hash: shown.hash, path };
   } finally {
     await rm(work, { recursive: true, force: true });
+  }
+}
+
+/** A planned dependency as the allow shows it. */
+function dependencyShown(dependency: PlannedDependency): DependencyShown {
+  return {
+    name: dependency.name,
+    version: dependency.version,
+    files: dependency.files,
+    hash: dependency.hash,
+    path: dependency.path,
+    ...(dependency.source === undefined ? {} : { source: dependency.source }),
+    ...(dependency.replaces === undefined ? {} : { replaces: dependency.replaces }),
+    turnsOn: dependency.tree === undefined,
+    pulledInBy: dependency.pulledInBy,
+  };
+}
+
+/**
+ * The plugins installed where a plugin added to `scope` would read them: the user scope's, and for
+ * a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable.
+ */
+export async function installedPlugins(workingRoot: string, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
+  const found: InstalledPlugin[] = [];
+  for (const entry of resolveScopes({ workingRoot })) {
+    if (scope === "user" && entry.scope !== "user") continue;
+    const enables = await readEnables(entry.path);
+    let names: string[];
+    try {
+      names = (await readdir(join(entry.path, PLUGINS_DIR), { withFileTypes: true })).filter((dirent) => dirent.isDirectory()).map((dirent) => dirent.name);
+    } catch {
+      continue;
+    }
+    for (const name of names.sort()) {
+      const path = join(entry.path, PLUGINS_DIR, name);
+      let manifest: PluginManifest | undefined;
+      try {
+        manifest = readPluginManifest(path, { range: false });
+      } catch {
+        manifest = undefined;
+      }
+      const enabled = Object.hasOwn(enables, name) ? enables[name] : undefined;
+      found.push({ name, scope: entry.scope, path, ...(manifest === undefined ? {} : { manifest }), ...(enabled === undefined ? {} : { enabled }) });
+    }
+  }
+  return found;
+}
+
+/**
+ * A preview's planned dependencies, each staged tree copied into `work` and inspected again, and
+ * each installed copy it turns on inspected where it is: refused unless each still hashes to the
+ * hash shown.
+ *
+ * @throws Error naming the first tree whose hash changed since its preview.
+ */
+async function stagedDependencies(dependencies: readonly PlannedDependency[], work: string): Promise<ResolvedDependencies> {
+  const checked: PlannedDependency[] = [];
+  for (const dependency of dependencies) {
+    let tree = dependency.tree;
+    if (tree !== undefined) {
+      const copy = join(work, "staged-dependencies", dependency.name);
+      await cp(tree, copy, { recursive: true, verbatimSymlinks: true });
+      tree = copy;
+    }
+    const at = tree ?? dependency.path;
+    const { files, hash } = await inspectPluginTree(at, `"${dependency.name}"`);
+    if (hash !== dependency.hash) throw new Error(`"${dependency.name}" changed since its preview: it hashes to ${hash} now, not ${dependency.hash}. Preview it again.`);
+    checked.push({ ...dependency, files, ...(tree === undefined ? {} : { tree }) });
+  }
+  return { dependencies: checked, waiting: [] };
+}
+
+/** One plugin {@link installPluginSet} installs: a tree to swap in at `path`, or (no `tree`) one already there it only enables. */
+interface SetEntry {
+  readonly name: string;
+  readonly scope: "user" | "folder";
+  readonly path: string;
+  readonly tree?: string;
+  readonly files: readonly string[];
+  readonly hash: string;
+  readonly source?: string;
+  readonly mark?: readonly string[];
+}
+
+/**
+ * Install `entries` as one set: stage exactly the listed files of each tree, swap each in for its
+ * plugin folder, then record every enable in one write. Any step failing puts every copy it
+ * replaced back, so the set is installed whole or not at all.
+ */
+async function installPluginSet(entries: readonly SetEntry[], from: { readonly workingRoot: string; readonly trust: FolderTrust }): Promise<void> {
+  // FIX-3237: each new tree is staged, swapped in by rename, and enabled before the old copy is deleted;
+  // a failure at any step puts the old copies back, so the plugins that were there keep working.
+  // Staged in the scope's data/, on the same file system as plugins/ so each rename is atomic. The walk
+  // (`fillFromFiles`) passes over data/ as the scope's own layout and treats every folder in plugins/ as a
+  // plugin, and a name starting with "." can never be an app's data folder, so nothing reads the staging.
+  const stagings = new Map<string, string>();
+  const swaps: { path: string; staged: string; aside: string; movedAside: boolean; swapped: boolean }[] = [];
+  let keepAside = false;
+  try {
+    for (const entry of entries) {
+      if (entry.tree === undefined) continue;
+      const scopePath = dirname(dirname(entry.path));
+      if (!stagings.has(scopePath)) {
+        await mkdir(join(scopePath, DATA_DIR), { recursive: true });
+        stagings.set(scopePath, await mkdtemp(join(scopePath, DATA_DIR, ".plugin-add-")));
+      }
+      const staging = join(stagings.get(scopePath)!, entry.name);
+      const swap = { path: entry.path, staged: join(staging, "new"), aside: join(staging, "old"), movedAside: false, swapped: false };
+      swaps.push(swap);
+      // Exactly the files listed: what is installed is what was shown and hashed, whatever the listing skipped.
+      for (const file of entry.files) {
+        await mkdir(dirname(join(swap.staged, file)), { recursive: true });
+        await copyFile(join(entry.tree, file), join(swap.staged, file), constants.COPYFILE_EXCL);
+      }
+    }
+    try {
+      for (const swap of swaps) {
+        await mkdir(dirname(swap.path), { recursive: true });
+        if (existsSync(swap.path)) {
+          await rename(swap.path, swap.aside);
+          swap.movedAside = true;
+        }
+        await rename(swap.staged, swap.path);
+        swap.swapped = true;
+      }
+      // The last step that can fail: its record write is atomic, so when it throws the old enables are still the record.
+      const writes: PluginEnableWrite[] = entries.map((entry) => ({
+        scope: entry.scope,
+        name: entry.name,
+        hash: entry.hash,
+        ...(entry.source === undefined ? {} : { source: entry.source }),
+        ...(entry.mark === undefined ? {} : { pulledInBy: entry.mark }),
+      }));
+      await enablePlugins(from, writes);
+    } catch (error) {
+      const kept: string[] = [];
+      for (const swap of [...swaps].reverse()) {
+        try {
+          if (swap.swapped) await rm(swap.path, { recursive: true, force: true });
+          if (swap.movedAside) await rename(swap.aside, swap.path);
+        } catch {
+          // Putting this copy back failed too: it stays where it was moved aside, and the first error is the one reported.
+          kept.push(swap.aside);
+        }
+      }
+      if (kept.length > 0) {
+        keepAside = true;
+        throw new Error(`${(error as Error).message} The plugin that was there could not be put back; its files are kept at ${kept.join(", ")}.`, { cause: error });
+      }
+      throw error;
+    }
+  } finally {
+    if (!keepAside) for (const staging of stagings.values()) await rm(staging, { recursive: true, force: true });
   }
 }
 
@@ -237,6 +435,116 @@ function tooManyFiles(label: string, count: number): Error {
 
 function tooLarge(label: string): Error {
   return new Error(`${label} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
+}
+
+/**
+ * The fetchers dependency resolution reaches the world through, writing each tree under `work`:
+ * the registry at `registry` (its metadata, then a tarball on its own host whose integrity
+ * matches, both through the public-URL guard on every hop, no npm config or credential read or
+ * sent), and Git (a public host only, cloned at the ref with none of the host's credentials).
+ */
+function dependencyFetchers(work: string, registry: string): DependencyFetchers {
+  const dists = new Map<string, { tarball: string; integrity?: string }>();
+  const registryHost = new URL(registry).host;
+  let count = 0;
+  const fresh = async (name: string) => {
+    const dir = join(work, `${count++}-${name}`);
+    await mkdir(dir, { recursive: true });
+    return dir;
+  };
+  return {
+    async versions(name) {
+      const url = `${registry.replace(/\/+$/, "")}/${encodeURIComponent(name)}`;
+      let body: string;
+      try {
+        const fetched = await fetchValidated(url, { accept: "application/json", maxBytes: MAX_PACKUMENT_BYTES });
+        if (fetched.response.status === 404) {
+          await fetched.response.body?.cancel();
+          throw new Error(`the registry has no package "${name}"`);
+        }
+        if (!fetched.response.ok) {
+          await fetched.response.body?.cancel();
+          throw new Error(`the registry answered ${fetched.response.status}`);
+        }
+        body = await fetched.readBody();
+      } catch (error) {
+        throw new Error(`could not fetch plugin dependency "${name}" from ${registry}: ${errorText(error)}`, { cause: error });
+      }
+      const packument = JSON.parse(body) as { versions?: Record<string, { peerDependencies?: Record<string, string>; dist?: { tarball?: string; integrity?: string } }> };
+      return Object.entries(packument.versions ?? {}).flatMap(([version, meta]) => {
+        if (typeof meta.dist?.tarball !== "string") return [];
+        dists.set(`${name}@${version}`, { tarball: meta.dist.tarball, ...(meta.dist.integrity === undefined ? {} : { integrity: meta.dist.integrity }) });
+        return [{ version, peers: meta.peerDependencies ?? {} }];
+      });
+    },
+    async npm(name, version) {
+      const dist = dists.get(`${name}@${version}`)!;
+      const label = `plugin dependency ${name}@${version}`;
+      if (new URL(dist.tarball).host !== registryHost) throw new Error(`${label}: its tarball is on ${new URL(dist.tarball).host}, not the registry's host ${registryHost}, so it isn't fetched.`);
+      const [algorithm, digest] = (dist.integrity ?? "").split("-", 2);
+      if (algorithm !== "sha512" || digest === undefined) throw new Error(`${label}: the registry names no sha512 integrity for its tarball, so it isn't fetched.`);
+      let bytes: Uint8Array;
+      try {
+        const fetched = await fetchValidated(dist.tarball, { accept: "application/octet-stream", maxBytes: PLUGIN_MAX_BYTES });
+        if (!fetched.response.ok) {
+          await fetched.response.body?.cancel();
+          throw new Error(`the registry answered ${fetched.response.status}`);
+        }
+        bytes = await fetched.readBytes();
+      } catch (error) {
+        throw new Error(`could not fetch ${label} from ${registry}: ${errorText(error)}`, { cause: error });
+      }
+      if (createHash("sha512").update(bytes).digest("base64") !== digest) throw new Error(`${label}: its tarball doesn't match the registry's integrity, so it isn't installed.`);
+      const dir = await fresh(name);
+      const file = join(dir, "package.tgz");
+      await writeFile(file, bytes);
+      const raw = join(dir, "raw");
+      await extractArchive(file, raw);
+      // An npm tarball holds its package under `package/`: unwrapped before it is inspected.
+      const entries = await readdir(raw);
+      if (entries.length !== 1 || entries[0] !== "package") throw new Error(`${label}: its tarball holds ${entries.map((entry) => `"${entry}"`).join(", ")}, not one package/ folder.`);
+      const tree = join(dir, "tree");
+      await rename(join(raw, "package"), tree);
+      for (const entry of NOT_PACKED) await rm(join(tree, entry), { recursive: true, force: true });
+      return { ...(await inspectPluginTree(tree, label)), tree, source: `npm:${name}@${version}`, bytes: bytes.byteLength };
+    },
+    async git(dependency) {
+      const { url, scheme } = await admittedDependencyRemote(dependency);
+      const dir = await fresh(dependency.name);
+      const tree = join(dir, "tree");
+      await clone(url, scheme, dir, tree, PLUGIN_MAX_BYTES, { ...(dependency.ref === undefined ? {} : { ref: dependency.ref }), hostCredentials: false });
+      for (const entry of NOT_PACKED) await rm(join(tree, entry), { recursive: true, force: true });
+      const inspected = await inspectPluginTree(tree, `plugin dependency "${dependency.name}" (${dependency.from})`);
+      return { ...inspected, tree, source: `${withoutCredential(url)}${dependency.ref === undefined ? "" : `#${dependency.ref}`}`, bytes: await folderBytes(tree) };
+    },
+    inspect: (installed) => inspectPluginTree(installed.path, `"${installed.name}"`),
+  };
+}
+
+/**
+ * A Git dependency's remote, once `add` would admit it and its host is public: its address was
+ * written by its dependent's author, not typed by the person adding, so a loopback, private or
+ * link-local host is refused, on the literal and on every address the name resolves to.
+ *
+ * @throws Error naming the dependency and why its remote is refused.
+ */
+export async function admittedDependencyRemote(dependency: Extract<PluginDependency, { via: "git" }>): Promise<{ url: string; scheme: "https" | "ssh" }> {
+  const admitted = admittedRemote(dependency.url);
+  if ("refused" in admitted) throw new Error(`plugin dependency "${dependency.name}": ${admitted.refused}`);
+  const host = normalizeHostname(new URL(admitted.url).hostname);
+  const refused = () => new Error(`plugin dependency "${dependency.name}" (${dependency.from}): its Git host "${host}" is not a public host, so it isn't cloned. A dependency's address is written by its plugin's author: only a public host is reached for it.`);
+  if (host === "" || host === "localhost" || host.endsWith(".localhost")) throw refused();
+  if (isIP(host) !== 0) {
+    if (!isPublicIp(host)) throw refused();
+  } else {
+    try {
+      await resolvePublicAddresses(host);
+    } catch (error) {
+      if ((error as Error).name === "BlockedUrlError") throw refused();
+      throw new Error(`plugin dependency "${dependency.name}": its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
+    }
+  }
+  return admitted;
 }
 
 /** A source by its shape alone: an archive file, or a remote git may be handed. @throws Error for any other. */
@@ -299,7 +607,10 @@ const CLONE_POLL_MS = 50;
  * the remote after `--`, under the settings every host remote call runs with
  * (no hooks, no askpass, only `scheme`), no submodules, and none of the host
  * user's system or global git config: only their credential helpers, read
- * outside any repository (`readCredentialHelpers`), are replayed.
+ * outside any repository (`readCredentialHelpers`), are replayed, and with `hostCredentials`
+ * false (a dependency's remote, which its plugin's author wrote) not even those, nor any of
+ * `HOST_REMOTE_PASS`. A `ref` (a name `readDependency` checked) clones that tag or branch,
+ * as `--branch <ref>` before the `--`.
  *
  * Capped at `maxBytes` : the objects are received with no checkout, measured while they
  * arrive, and the clone is stopped once they pass the cap; then the tree's files are sized from
@@ -308,7 +619,14 @@ const CLONE_POLL_MS = 50;
  *
  * @throws Error naming the remote: past the cap, past the file limit, or git's own failure.
  */
-export async function clone(url: string, scheme: string, work: string, tree: string, maxBytes: number = PLUGIN_MAX_BYTES): Promise<void> {
+export async function clone(
+  url: string,
+  scheme: string,
+  work: string,
+  tree: string,
+  maxBytes: number = PLUGIN_MAX_BYTES,
+  { ref, hostCredentials = true }: { readonly ref?: string; readonly hostCredentials?: boolean } = {},
+): Promise<void> {
   const megabytes = `${Math.round((maxBytes / 1024 / 1024) * 100) / 100} MB`;
   const tooLarge = () => new Error(`${url} holds more than ${megabytes}; a plugin holds at most that.`);
   // None of the host user's git config is read for a remote someone else chose: no global header
@@ -332,8 +650,21 @@ export async function clone(url: string, scheme: string, work: string, tree: str
   try {
     await run(
       "git",
-      [...remoteCallConfig(scheme, readCredentialHelpers(work)), "clone", "--quiet", "--no-checkout", "--depth", "1", "--no-recurse-submodules", "--upload-pack=git-upload-pack", "--", url, tree],
-      { cwd: work, timeoutMs: CLONE_TIMEOUT_MS, env, pass: HOST_REMOTE_PASS, signal: stop.signal },
+      [
+        ...remoteCallConfig(scheme, hostCredentials ? readCredentialHelpers(work) : []),
+        "clone",
+        "--quiet",
+        "--no-checkout",
+        "--depth",
+        "1",
+        "--no-recurse-submodules",
+        "--upload-pack=git-upload-pack",
+        ...(ref === undefined ? [] : ["--branch", ref]),
+        "--",
+        url,
+        tree,
+      ],
+      { cwd: work, timeoutMs: CLONE_TIMEOUT_MS, env, ...(hostCredentials ? { pass: HOST_REMOTE_PASS } : {}), signal: stop.signal },
     );
   } catch (error) {
     if (over) throw tooLarge();

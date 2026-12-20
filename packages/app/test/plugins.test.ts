@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
@@ -206,7 +206,7 @@ describe("pack", () => {
         host: { "flow-state-dev": ">=0.7.0 <0.8.0" },
         required: ["notes/hello.md"],
       }),
-      "package.json": JSON.stringify({ name: "old-name", scripts: { test: "vitest run" }, peerDependencies: { tally: "^2.1.0" } }),
+      "package.json": JSON.stringify({ name: "old-name", scripts: { test: "vitest run" }, peerDependencies: { base: "file:../base" } }),
       "notes/hello.md": "hello\n",
     });
     const packed = await packPlugin(dir, join(box.root, "out"));
@@ -216,14 +216,14 @@ describe("pack", () => {
       version: "1.2.0",
       description: "Notes for each release",
       scripts: { test: "vitest run" },
-      peerDependencies: { tally: "^2.1.0", "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+      peerDependencies: { base: "file:../base", "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
       flowState: { required: ["notes/hello.md"] },
     });
     expect(packed.moved).toMatch(/plugin\.json.*package\.json/);
     expect(execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n")).toEqual(["notes/hello.md", "package.json"]);
     // The archive is a plugin the start reads: added, its tree fills.
     const added = await addPlugin(packed.file, { workingRoot: box.root, principals: "single", scope: "user", allow });
-    expect(await checkPlugin({ name: "release-notes", path: (added as { path: string }).path, scope: "user" })).toEqual({ fills: true, required: ["notes/hello.md"], needs: [{ name: "tally", from: "^2.1.0" }] });
+    expect(await checkPlugin({ name: "release-notes", path: (added as { path: string }).path, scope: "user" })).toEqual({ fills: true, required: ["notes/hello.md"], needs: [{ name: "base", from: "file:../base" }] });
   });
 
   it("moves a plugin.json with no package.json beside it into a new one", async () => {
@@ -463,6 +463,20 @@ describe("add's clone, capped", () => {
     await expect(clone(url, "file", join(box.root, "work"), tree, 256 * KB)).rejects.toThrow(/holds more than/);
     expect(existsSync(join(tree, "zeros.bin"))).toBe(false);
   });
+
+  // FIX-3337 "Git refs": a dependency's `#<ref>` clones that tag, not the default branch.
+  it("clones the tag a ref names, with no host credentials, rather than the default branch", async () => {
+    const url = repository({ "package.json": "{}", "notes/a.md": "v1\n" });
+    const dir = fileURLToPath(url);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+    git("tag", "v1");
+    writeFileSync(join(dir, "notes/a.md"), "after v1\n");
+    git("commit", "--quiet", "-am", "after");
+    const tree = join(box.root, "work", "tree");
+    mkdirSync(join(box.root, "work"));
+    await clone(url, "file", join(box.root, "work"), tree, 64 * KB, { ref: "v1", hostCredentials: false });
+    expect(readFileSync(join(tree, "notes/a.md"), "utf8")).toBe("v1\n");
+  });
 });
 
 // FIX-3237: replacing a plugin is one step: a failure anywhere leaves the plugin that was there working.
@@ -542,7 +556,7 @@ describe("add, replacing a plugin already there", () => {
     fault.rename = (dest) => dest === target() && ++intoPlace === 2;
     await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON[\s\S]*could not be put back/);
     const [kept] = staged();
-    expect(readFileSync(join(scope(), "data", kept!, "old/notes/hello.md"), "utf8")).toBe("hello from the plugin\n");
+    expect(readFileSync(join(scope(), "data", kept!, "release-notes/old/notes/hello.md"), "utf8")).toBe("hello from the plugin\n");
   });
 
   it("a first add whose enable fails leaves no plugin folder and nothing staged", async () => {
