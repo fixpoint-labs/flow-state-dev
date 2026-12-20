@@ -124,7 +124,9 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
   leaves out `node_modules` and lockfiles. `package.json` joins the walk's plugin layout, so it
   is never reported as a file no slot reads.
 - **Git refs.** `clone` grows a ref: `#<ref>` on a Git address clones that tag or branch, under
-  the same caps and admission. No ref clones the default branch, as `clone` does today.
+  the same caps and admission. No ref clones the default branch, as `clone` does today. A ref is
+  a name only (`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`, no `..`, no `:`), refused by name
+  otherwise, and reaches git only as `--branch <ref>` before the `--` that precedes the URL.
 - **Resolve, then fetch.** Add resolves the whole missing set first (dedupe by name, ranges,
   scope, loops), then fetches each package at most once per Add or preview. The start never
   contacts a registry or a Git host: it reads only what is on disk and enabled.
@@ -133,11 +135,25 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
 - **The plugin's name is the package name**, checked by the rules `plugin.json`'s name has today.
   Scoped names (`@acme/tally`) are refused by name in this issue; npm-style scoped folders are a
   follow-up only if a real plugin needs one.
-- **The registry** is `registry.npmjs.org`, or the one the folder's `.npmrc` names. The fetch
-  may use a maintained library that resolves a version and downloads a tarball and runs nothing
-  (the implementer's pick); v1 is bounded to a range, one version, one tarball, with integrity
-  and add's size limits checked. An npm tarball's `package/` folder is unwrapped before
-  inspection. Private-registry credentials, aliases and workspaces are out of scope.
+- **The registry** is `registry.npmjs.org`. No `.npmrc` is read, from the working folder or the
+  plugin's tree, and no npm credential is read or sent: a plugin's author, not the person adding
+  it, writes those files. Another registry is an explicit option of Add's caller (the goal
+  check's loopback registry is one), never a file. The fetch may use a maintained library that
+  resolves a version and downloads a tarball and runs nothing (the implementer's pick), but
+  every request, the packument and the tarball, goes through the public-URL guard on each
+  redirect (`fetchValidated` and `assertPublicHttpUrl`, in `packages/tools/src/_internal/`
+  today, shared rather than copied), and a tarball whose host isn't the registry's is refused.
+  v1 is bounded to a range, one version, one tarball, with integrity and add's size limits
+  checked. An npm tarball's `package/` folder is unwrapped before inspection. Private-registry
+  credentials, aliases and workspaces are out of scope.
+- **A dependency's Git host is a public one.** The user typed the top plugin's address; a
+  dependency's address was written by that plugin's author. So beyond `checkRemoteShape`, a
+  dependency's Git host passes the same public-host check: a loopback, private or link-local
+  host is refused by name.
+- **The set is capped before anything is fetched.** Resolution refuses a missing set of more than
+  a fixed count of plugins, and the fetch stops once the set's total bytes pass a fixed cap (each
+  package still under add's own limits). The caps are the implementer's numbers, named in the
+  refusal.
 - **Tests** are the author's: `scripts.test` and `devDependencies` run in their own folder.
   Pack and add never run them, and `node_modules` stays out of every pack, as today.
 
@@ -187,5 +203,8 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
 - **Analysis** — D2 re-argued on one registration; a scope rule and one gate rule added; the
   Plugins page, host kits and Git refs brought in; net flat → up. The goal check gained the
   range, loop, page and author legs.
+- **Security review** — the registry fetch no longer reads `.npmrc` and goes through the
+  public-URL guard; Git refs are names only; a dependency's Git host must be public; the set is
+  capped before fetch. Direction unchanged.
 
 **Open: none.**
