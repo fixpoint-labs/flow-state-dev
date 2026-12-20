@@ -471,7 +471,7 @@ async function gate(sources: FolderSources): Promise<GateVerdict> {
 }
 
 /**
- * The gate's dependency rule (FIX-3337): a plugin passes only if each plugin it needs passed, in
+ * The gate's dependency rule: a plugin passes only if each plugin it needs passed, in
  * its own scope or, for a folder-scope plugin, the user scope. Applied until nothing more drops,
  * so a plugin whose dependency dropped for its own dependency drops too, each with the reason.
  */

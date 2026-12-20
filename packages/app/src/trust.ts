@@ -53,7 +53,7 @@ export interface PluginEnable {
   /** Where the tree came from: a git address without its credential, or the pack's file name. Absent on an enable that recorded none. */
   readonly source?: string;
   /**
-   * The plugins whose add brought this one in only as their dependency (FIX-3337): a remove of
+   * The plugins whose add brought this one in only as their dependency: a remove of
    * the last of them offers it too. Absent on a plugin added on its own.
    */
   readonly pulledInBy?: string[];

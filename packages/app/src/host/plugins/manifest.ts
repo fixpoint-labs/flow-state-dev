@@ -213,7 +213,7 @@ export async function pluginKits(sources: FolderSources): Promise<PluginKit[]> {
  * The URL each passed plugin's kit is imported from, `undefined` for one with no bundle: its
  * bundle, marked as its plugin's, and with the URL of each dependency's kit, among `passed`, that
  * its bare import of the dependency's name resolves to. One URL per plugin, so an import of a
- * dependency is the module the host imported for it (FIX-3337 "One module instance"), and only of
+ * dependency is the module the host imported for it, and only of
  * a dependency the gate passed, so no ungated code runs.
  *
  * @throws Error naming the plugins in a loop of dependencies (add refuses one; a hand-made one is refused here).
