@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { UiFill } from "@flow-state-dev/app/react";
@@ -233,6 +233,13 @@ export function TeammatePanel({
   const pluginProps = useMemo(() => ({ workerId: worker.id, sessionId, openSheet: sheets.open, SheetItem }), [worker.id, sessionId, sheets.open]);
   // The rail shows once there is more than one tab to pick, or as the way back into a folded panel; with one tab its header folds it.
   const rail = visibleTabs.length > 1 || folded;
+  // Set by the header's fold, which hides itself.
+  const refocusTab = useRef(false);
+  useEffect(() => {
+    if (!folded || !refocusTab.current) return;
+    refocusTab.current = false;
+    panelTabs.current[panelTab]?.focus();
+  }, [folded, panelTab]);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
   // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
@@ -347,7 +354,11 @@ export function TeammatePanel({
               type="button"
               aria-label="Fold the panel"
               title="Fold the panel"
-              onClick={() => onFold(true)}
+              onClick={() => {
+                // The button hides itself: the cursor goes to the open tab on the rail that folding brings back.
+                refocusTab.current = true;
+                onFold(true);
+              }}
               className="ml-auto grid size-7 place-items-center rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               <PanelRightCloseIcon aria-hidden className="size-4" />

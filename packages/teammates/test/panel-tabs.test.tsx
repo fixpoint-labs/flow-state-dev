@@ -297,9 +297,12 @@ describe("a teammate's panel tabs", () => {
     const region = document.getElementById("panel-tabpanel")!;
     expect(region.getAttribute("role")).toBe("region");
     expect(within(region).getByRole("heading", { level: 2 }).textContent).toBe("Routines");
-    // Folded, the rail comes back with the one tab on it, the way back in.
-    fireEvent.click(within(region).getByRole("button", { name: "Fold the panel" }));
+    // Folded, the rail comes back with the one tab on it, the way back in, and the cursor moves onto it from the button that hid itself.
+    const fold = within(region).getByRole("button", { name: "Fold the panel" });
+    fold.focus();
+    fireEvent.click(fold);
     expect(top("Routines").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(top("Routines"));
     fireEvent.click(top("Routines"));
     expect(document.getElementById("panel-tabpanel")!.hidden).toBe(false);
     expect(screen.queryByRole("tablist", { name: "Panel" })).toBeNull();
