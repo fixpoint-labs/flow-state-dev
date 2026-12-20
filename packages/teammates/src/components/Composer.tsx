@@ -212,10 +212,12 @@ export function Composer({
               type="button"
               onClick={mention}
               title="Name a teammate in your line"
+              aria-label="Mention"
               className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               <AtSignIcon aria-hidden className="size-3.5" />
-              Mention
+              {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
+              <span className="hidden sm:inline">Mention</span>
             </button>
             {codingOff === undefined && harnesses !== undefined && harnesses.length > 0 ? (
               <HarnessPicker rows={harnesses} current={coding} fallback={defaultHarness} onPick={choose} readModels={readModels} workerName={workerName} replyModel={replyModel} />
@@ -372,7 +374,8 @@ function HarnessPicker({
   return (
     <div
       ref={root}
-      className="relative"
+      // The one control in the row that gives way on a phone: its harness name truncates, so Stop and Send stay on screen.
+      className="relative min-w-0"
       onKeyDown={(event) => {
         if (!open) return;
         if (event.key === "Escape") {
@@ -400,14 +403,14 @@ function HarnessPicker({
         aria-label={`Code with ${name}${model === undefined ? "" : `, ${model}`}, ${STATE_WORDS[state]}`}
         title={`Coding tasks start on this harness. ${replies}`}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
-        {/* The task cards' terminal mark: this picks where coding tasks start. */}
-        <TerminalIcon aria-hidden className="size-3.5 text-text-3" />
-        <span className="text-text-3">Code with</span>
+        {/* The task cards' terminal mark: this picks where coding tasks start. On a phone it and the harness say it. */}
+        <TerminalIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
+        <span className="hidden text-text-3 sm:inline">Code with</span>
         <span aria-hidden className={cn("size-1.5 rounded-full", DOT[state])} />
-        <span className="text-foreground">{name}</span>
-        {model === undefined ? null : <span className="font-mono text-text-3">{model}</span>}
+        <span className="min-w-0 truncate text-foreground">{name}</span>
+        {model === undefined ? null : <span className="hidden font-mono text-text-3 sm:inline">{model}</span>}
         <ChevronDownIcon aria-hidden className="size-3.5" />
       </button>
       {open ? (

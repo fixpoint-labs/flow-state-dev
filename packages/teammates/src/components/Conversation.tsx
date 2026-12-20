@@ -1,5 +1,5 @@
 import { FlowProvider, useInterruptKeys, useJumpToLatest, type ItemLine } from "@flow-state-dev/react";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon, PanelRightOpenIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
@@ -82,6 +82,7 @@ export function Conversation({
   harnesses,
   onRecheck,
   onViewTasks,
+  onShowPanel,
   pin,
 }: {
   worker: RosterEntry;
@@ -105,6 +106,8 @@ export function Conversation({
   onPrefilled?: () => void;
   /** Show where this conversation's tasks are listed. */
   onViewTasks?: () => void;
+  /** Opens the teammate's panel, when it is a drawer rather than a column beside the conversation. */
+  onShowPanel?: () => void;
   /** Whether this teammate is pinned to the rail, and the header's Pin / Unpin; no button without it. */
   pin?: { readonly pinned: boolean; readonly onToggle: () => void };
 }) {
@@ -313,6 +316,20 @@ export function Conversation({
           onRecheck={onRecheck}
           model={model}
           toggleRef={notchToggle}
+          aside={
+            onShowPanel === undefined ? undefined : (
+              <button
+                type="button"
+                data-panel-toggle
+                onClick={onShowPanel}
+                aria-label={`Open ${displayName(worker)}'s panel`}
+                title="Tasks and routines"
+                className="grid size-9 place-items-center rounded-full border border-border bg-card/95 text-text-2 shadow-(--shadow-card) backdrop-blur hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <PanelRightOpenIcon aria-hidden className="size-4" />
+              </button>
+            )
+          }
           pin={pin}
           actions={
             <>
