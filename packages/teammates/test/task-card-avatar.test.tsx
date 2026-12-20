@@ -7,7 +7,7 @@
  *
  * Red state: the card before this drew no tile, so every case finds none.
  */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { rosterEntry } from "./scripted-server";
@@ -58,6 +58,17 @@ describe("a task card's tile", () => {
     const shown = await panel([running("a", CODER, { harness: "claude-code" })]);
     const card = await within(shown).findByRole("button", { name: "Coding task: Task a, on Claude Code" });
     expect(card.textContent).not.toMatch(/Claude Code/);
+  });
+
+  it("slims a done card to one line: what ran it and what it spent stay on a running card, and in the sheet", async () => {
+    const spend = { harness: "codex", model: "gpt-5.5-codex", inputTokens: 1200, outputTokens: 300, costUsd: null, unreported: false, live: false };
+    const shown = await panel([running("r", CODER, { harness: "codex", spend }), running("d", CODER, { harness: "codex", status: "done", spend, completedAt: Date.now() })]);
+    const live = await within(shown).findByRole("button", { name: /^Coding task: Task r/ });
+    expect(live.textContent).toContain("GPT-5.5 Codex");
+    fireEvent.click(within(shown).getByRole("button", { name: /^Done\s*\d+$/ }));
+    const done = await within(shown).findByRole("button", { name: /^Coding task: Task d/ });
+    expect(done.textContent).not.toContain("GPT-5.5 Codex");
+    expect(done.querySelector("[data-harness-mark]")).not.toBeNull();
   });
 
   it("is the teammate's bot for a teammate's task, running while its task runs", async () => {

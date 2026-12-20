@@ -270,6 +270,7 @@ export function TeammatePanel({
     const line = taskLine({ title: t.title, to: workerOf(t) }, coding, nameOf);
     const status = taskStatus(t);
     const active = isActive(t);
+    const slim = status === "done" || isIdle(t);
     const runs = { harness: harnessOf(t), model: modelOf(t) };
     const { view, run } = timeSignalOf(t);
     const signal = taskSignal(view, run, now, { stale });
@@ -318,21 +319,24 @@ export function TeammatePanel({
               {doing}
             </span>
           ) : null}
-          <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
-            {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
-            <span className="ml-auto flex shrink-0 items-center gap-2">
-              {words === undefined ? null : (
-                <span className={cn("max-w-[14rem] truncate rounded-full px-1.5 py-px", words.pill, stale && STALE_CLASS)} data-status title={words.text}>
-                  {words.text}
-                </span>
-              )}
-              {long ? (
-                <span className="rounded-full bg-muted px-1.5 py-px text-text-2" data-long-running>
-                  Long-running
-                </span>
-              ) : null}
+          {/* A done or idle card is one line: what it was and how long it took. What it ran on and spent is in its sheet. */}
+          {slim ? null : (
+            <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
+              {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
+              <span className="ml-auto flex shrink-0 items-center gap-2">
+                {words === undefined ? null : (
+                  <span className={cn("max-w-[14rem] truncate rounded-full px-1.5 py-px", words.pill, stale && STALE_CLASS)} data-status title={words.text}>
+                    {words.text}
+                  </span>
+                )}
+                {long ? (
+                  <span className="rounded-full bg-muted px-1.5 py-px text-text-2" data-long-running>
+                    Long-running
+                  </span>
+                ) : null}
+              </span>
             </span>
-          </span>
+          )}
           {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
           {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </PanelCard>
