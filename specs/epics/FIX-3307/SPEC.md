@@ -75,7 +75,7 @@ A reviewed snapshot; Linear holds live state. Issue specs follow as one spec-set
 |---|---|---|---|
 | [FIX-3308](https://linear.app/fixpoint-labs/issue/FIX-3308) | `defineWorkstream`: milestones in key order, `act` and `judge` blocks, verdicts as data, loops with caps, `wait` and `ask` | The one model every workstream is written in | Backlog |
 | [FIX-3309](https://linear.app/fixpoint-labs/issue/FIX-3309) | The kit package: one workstream flow, the progress entry, open by key, one per key | Makes config runnable and readable by the project | Backlog · blocked by FIX-3308, FIX-3310 |
-| [FIX-3315](https://linear.app/fixpoint-labs/issue/FIX-3315) | The Pull Request workstream, opened by each pull request a coding task opens | The substance: the goal's own workstream | Backlog · blocked by FIX-3309 |
+| [FIX-3315](https://linear.app/fixpoint-labs/issue/FIX-3315) | The Pull Request workstream, opened by each pull request a coding task opens | The substance: the goal's own workstream | Backlog · blocked by FIX-3309; merges after #6581 |
 | [FIX-3310](https://linear.app/fixpoint-labs/issue/FIX-3310) | Today's workstreams removed from Workforce, entries abandoned | Two meanings of one word, and Goal 4 | Backlog |
 | [FIX-3311](https://linear.app/fixpoint-labs/issue/FIX-3311) | Workgroups: a workstream's members talk on one of FIX-3318's message boards, FIX-3300's `into` target | The owner's answer to teammates' sessions filling up | Backlog · blocked by FIX-3309, FIX-3318, FIX-3300 |
 | [FIX-3312](https://linear.app/fixpoint-labs/issue/FIX-3312) | A decision, carried out: Projects move to their own package, or go | Once workstreams leave, Projects have no reason to stay in Workforce | Backlog · blocked by FIX-3310 |
@@ -94,6 +94,7 @@ flowchart LR
   K -->|"a workstream to open a workgroup from"| G["FIX-3311 · workgroups"]
   R -->|"workstreams out of projects"| J["FIX-3312 · Projects, decided"]
   S["FIX-2471 · subscriptions · consumed"] -.-> P
+  H["#6581 · Code Reviewer · merges first"] -.-> P
   M["FIX-3318 · message boards · blocks"] -.-> G
   T["FIX-3300 · into · blocks"] -.-> G
   P --> Z["FIX-3316 · closure · required"]
@@ -129,7 +130,7 @@ waits on all six.
 | `suspendForUser`, which the Inbox lists with no task | **Builds on.** `ask`, and the question past a loop's cap. FIX-3300's `askUser` replaces it, in its no-task form (ER-4) |
 | The task board's `steer`, which wakes a task's pull-request wait; `taskSettled` | **Builds on.** The channel to the task, and the task's end (ER-7) |
 | #6581, open: Review Manager → Code Reviewer, aspect reviews on another harness | **Builds on**, if [Open](DECISIONS.md#open) goes as recommended: Teammates passes its review as the `reviewed` act |
-| #6581's `harnesses.slots.hooks.reviewRequested`, at the Review dialog on each revision round | **Narrowed**: skips a review only while a workstream holds the session's open pull request (FIX-3315's guard). Its rounds are revision rounds, not re-reviews |
+| #6581's `harnesses.slots.hooks.reviewRequested`, at the Review dialog on each revision round | **Narrowed**: skips a round only while a live workstream holds that round's pull request (FIX-3315's guard). Its rounds are revision rounds, not re-reviews |
 | #6581's `codeReviews/*`, one record per review, shown in the Review dialog | **Builds on.** The one review record; the entry names a review, never copies it |
 | `goalSeekLoop` (orchestration): a judge-gated loop with a `Verdict` | **Named against.** Judge and verdict mean what they mean there (ER-9) |
 | `router`, `sequencer`, `doWhile`, `tapIf`; `defineResourceCollection` with `ownerWrites` | **Builds on.** The one flow and the entry |

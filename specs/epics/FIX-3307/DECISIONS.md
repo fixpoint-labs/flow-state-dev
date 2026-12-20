@@ -110,7 +110,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 | Done at the merge | FIX-3315 and harness-manager's `awaitPullRequests` | Each hears the close on its own follow. The task's wait is released by its follow's close; the workstream ends on its judge's verdict, or not done (ER-3). Neither writes the other's state |
 | A pull request's feedback | FIX-3315, `followPullRequest` and the task board's `steer` | ER-7: reviews, CI and the close reach the task through GitHub only. A steer never repeats one; on a task holding its pull-request wait it answers that wait with one more turn |
 | Two caps on one fix loop | FIX-3315 and the task's steer limit (`MAX_STEERS`, 20) | The review loop's `maxRounds` bounds the fix loop, and past it the person is asked (ER-4). Every steer counts against the limit: GitHub's wakes and the workstream's own. The limit stays a backstop that fails the task; FIX-3315 sets `maxRounds` so a full run stays under it |
-| Review before and after a pull request | FIX-3315 and #6581's `reviewRequested` hook ([Open](#open)) | Before a pull request, the hook at the task's Review dialog; once one is open, the workstream, which re-reviews each new head. The hook skips a review only while a live workstream holds the session's open pull request: FIX-3315's guard, added with the workstream's review so the two switch on together. One record per review, `codeReviews/*`; the entry names it |
+| Review before and after a pull request | FIX-3315 and #6581's `reviewRequested` hook ([Open](#open)) | Before a pull request, the hook at the task's Review dialog; once one is open, the workstream, which re-reviews each new head. The hook skips a round only while a live workstream holds that round's pull request: FIX-3315's guard, added with the workstream's review so the two switch on together, after #6581 merges. One record per review, `codeReviews/*`; the entry names it |
 | Workgroup sessions | FIX-3311, FIX-3318 and FIX-3300 (epic FIX-3298) | 3318 owns message boards (a pair's by default) and the N-member board; 3300 keeps `askSession` and `into`. Both merge first. A workgroup is one with N parties, reached `into` a session carrying its `messageBoardId`. 3311 owns who is in it and its sessions |
 | A teammate's extra sessions | FIX-3318, FIX-3168 and FIX-3311 | One key scheme, `WorkerSessionCriteria`, on `main`: FIX-3318 (#6619) adds the message board's id, a pair's from the sorted pair. 3311 needs no key; 3168's conversations carry only the worker |
 | Where each piece lives | FIX-3309 and FIX-3315 | The kit depends on core, engine and orchestration only. The Pull Request workstream, which needs GitHub and subscriptions, lives outside the kit |
@@ -130,7 +130,9 @@ Seeds, not rules. Each binds one child.
   `followPullRequest`. Prove the workstream's session can steer the task on the task board. Add a push
   (`synchronize`) to GitHub's normalizer, and take the `reviewed` act from the app (Code Reviewer in Teammates), listed by the workstream's follow only; fill
   `taskSettled` to end a failed or cancelled task's workstreams not done. Keep `awaitPullRequests`,
-  the task's follow and `replies` as they are. Set `maxRounds` under the steer limit.
+  the task's follow and `replies` as they are. Set `maxRounds` under the steer limit. The guard:
+  one predicate, pull request key to live workstream, shared by opener and `reviewRequested` fill.
+  Open synchronously with recording, or say what the hook does until then.
 - **FIX-3310** · Steps 1 to 4 of the teardown plan. `workstreamOpenedEntry` goes.
 - **FIX-3311** · The open question stays its own: is `askSession` between teammates right in a
   workgroup session, or always a task? FIX-3318's message boards make a scoped reply possible.
@@ -202,10 +204,10 @@ No end-state POC was built. The five design POCs behind [D2](#d2) are on #6589 (
 - **If wrong.** A poster in #6581 and a guard in FIX-3315, both small; nothing in this epic's
   shape moves.
 - **The handover is one guard, FIX-3315's.** If you take the recommendation, the `reviewRequested`
-  hook skips a review only while a live Pull Request workstream holds the session's open pull
-  request, not whenever one is open. FIX-3315 adds the guard in the PR that makes the workstream
-  review, so the guard and its replacement switch on together whichever of #6581 and FIX-3315
-  merges first, and the two reviewers never overlap or leave a gap. A pull request no workstream
+  hook skips a round only while a live Pull Request workstream holds that round's pull request,
+  not whenever one is open. FIX-3315 merges after #6581 and adds the guard in the PR that makes
+  the workstream review, so the guard and its replacement switch on together, and the two
+  reviewers never overlap or leave a gap. A pull request no workstream
   holds (recorded with no task, or never recorded) keeps the hook's review.
 
 ![Open fork: who reviews an open pull request. Recommended, the workstream running Code Reviewer, beside the Review dialog hook only; decided by a fix pushed to an open pull request](figures/open-one-reviewer.svg)
