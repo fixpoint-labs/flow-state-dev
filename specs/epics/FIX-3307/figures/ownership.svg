@@ -1,0 +1,158 @@
+<svg viewBox="0 0 940 394" role="img" aria-label="Who owns what: nine rules by seven issues. FIX-3308 owns ER-1, milestones in key order and verdicts as data, which FIX-3309 and FIX-3315 use. FIX-3309 owns ER-2, act and judge are blocks; ER-3, done is a verdict, never a write; ER-4, one way to ask the person, which FIX-3315 uses with ER-3; ER-5, one entry only the owner writes; ER-6, one workstream per key; and ER-9, one vocabulary, which every other child uses. FIX-3315 owns ER-7, linked to the task that opened the pull request, GitHub carrying the review and a steer the rest. FIX-3310 owns ER-8, removed, not migrated, which FIX-3309 and FIX-3312 use. The closure, FIX-3316, checks ER-3, ER-5, ER-6 and ER-7. Every rule has exactly one owner."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="394"/>
+  <g id="header">
+    <text class="t-h c-lost" x="372" y="40" text-anchor="middle">FIX-3308</text>
+    <text class="t-s" x="372" y="58" text-anchor="middle">config</text>
+    <text class="t-h c-lost" x="458" y="40" text-anchor="middle">FIX-3309</text>
+    <text class="t-s" x="458" y="58" text-anchor="middle">the kit</text>
+    <text class="t-h c-lost" x="544" y="40" text-anchor="middle">FIX-3315</text>
+    <text class="t-s" x="544" y="58" text-anchor="middle">PR workstream</text>
+    <text class="t-h c-lost" x="630" y="40" text-anchor="middle">FIX-3310</text>
+    <text class="t-s" x="630" y="58" text-anchor="middle">removal</text>
+    <text class="t-h c-lost" x="716" y="40" text-anchor="middle">FIX-3311</text>
+    <text class="t-s" x="716" y="58" text-anchor="middle">workgroups</text>
+    <text class="t-h c-lost" x="802" y="40" text-anchor="middle">FIX-3312</text>
+    <text class="t-s" x="802" y="58" text-anchor="middle">Projects</text>
+    <text class="t-h c-lost" x="888" y="40" text-anchor="middle">FIX-3316</text>
+    <text class="t-s" x="888" y="58" text-anchor="middle">closure</text>
+  </g>
+  <g id="er-1">
+    <text class="t-tag c-mute" x="16" y="97">ER-1</text>
+    <text class="t-b" x="62" y="97">milestones in key order, verdicts as data</text>
+    <rect class="own" x="335" y="80" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="372" y="97" text-anchor="middle">OWNS</text>
+    <rect class="use" x="421" y="80" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="458" y="97" text-anchor="middle">USES</text>
+    <rect class="use" x="507" y="80" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="544" y="97" text-anchor="middle">USES</text>
+  </g>
+  <g id="er-2">
+    <text class="t-tag c-mute" x="16" y="131">ER-2</text>
+    <text class="t-b" x="62" y="131">act and judge are blocks</text>
+    <rect class="own" x="421" y="114" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="458" y="131" text-anchor="middle">OWNS</text>
+    <rect class="use" x="507" y="114" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="544" y="131" text-anchor="middle">USES</text>
+    <rect class="use" x="679" y="114" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="716" y="131" text-anchor="middle">USES</text>
+  </g>
+  <g id="er-3">
+    <text class="t-tag c-mute" x="16" y="165">ER-3</text>
+    <text class="t-b" x="62" y="165">done is a verdict, never a write</text>
+    <rect class="own" x="421" y="148" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="458" y="165" text-anchor="middle">OWNS</text>
+    <rect class="use" x="507" y="148" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="544" y="165" text-anchor="middle">USES</text>
+    <rect class="cell" x="851" y="148" width="74" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="888" y="165" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-4">
+    <text class="t-tag c-mute" x="16" y="199">ER-4</text>
+    <text class="t-b" x="62" y="199">one way to ask the person</text>
+    <rect class="use" x="335" y="182" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="372" y="199" text-anchor="middle">USES</text>
+    <rect class="own" x="421" y="182" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="458" y="199" text-anchor="middle">OWNS</text>
+    <rect class="use" x="507" y="182" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="544" y="199" text-anchor="middle">USES</text>
+  </g>
+  <g id="er-5">
+    <text class="t-tag c-mute" x="16" y="233">ER-5</text>
+    <text class="t-b" x="62" y="233">one entry, only the owner writes</text>
+    <rect class="own" x="421" y="216" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="458" y="233" text-anchor="middle">OWNS</text>
+    <rect class="use" x="507" y="216" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="544" y="233" text-anchor="middle">USES</text>
+    <rect class="use" x="679" y="216" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="716" y="233" text-anchor="middle">USES</text>
+    <rect class="cell" x="851" y="216" width="74" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="888" y="233" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-6">
+    <text class="t-tag c-mute" x="16" y="267">ER-6</text>
+    <text class="t-b" x="62" y="267">one workstream per key</text>
+    <rect class="own" x="421" y="250" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="458" y="267" text-anchor="middle">OWNS</text>
+    <rect class="use" x="507" y="250" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="544" y="267" text-anchor="middle">USES</text>
+    <rect class="cell" x="851" y="250" width="74" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="888" y="267" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-7">
+    <text class="t-tag c-mute" x="16" y="301">ER-7</text>
+    <text class="t-b" x="62" y="301">linked task; GitHub, then a steer</text>
+    <rect class="own" x="507" y="284" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="544" y="301" text-anchor="middle">OWNS</text>
+    <rect class="cell" x="851" y="284" width="74" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="888" y="301" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-8">
+    <text class="t-tag c-mute" x="16" y="335">ER-8</text>
+    <text class="t-b" x="62" y="335">removed, not migrated</text>
+    <rect class="use" x="421" y="318" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="458" y="335" text-anchor="middle">USES</text>
+    <rect class="own" x="593" y="318" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="630" y="335" text-anchor="middle">OWNS</text>
+    <rect class="use" x="765" y="318" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="802" y="335" text-anchor="middle">USES</text>
+  </g>
+  <g id="er-9">
+    <text class="t-tag c-mute" x="16" y="369">ER-9</text>
+    <text class="t-b" x="62" y="369">one vocabulary</text>
+    <rect class="use" x="335" y="352" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="372" y="369" text-anchor="middle">USES</text>
+    <rect class="own" x="421" y="352" width="74" height="26" rx="4"/>
+    <text class="t-tag c-code" x="458" y="369" text-anchor="middle">OWNS</text>
+    <rect class="use" x="507" y="352" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="544" y="369" text-anchor="middle">USES</text>
+    <rect class="use" x="593" y="352" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="630" y="369" text-anchor="middle">USES</text>
+    <rect class="use" x="679" y="352" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="716" y="369" text-anchor="middle">USES</text>
+    <rect class="use" x="765" y="352" width="74" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="802" y="369" text-anchor="middle">USES</text>
+  </g>
+</svg>
