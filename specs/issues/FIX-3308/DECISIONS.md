@@ -70,7 +70,8 @@ docs review only when a pull request touches `apps/docs`.
 - **Every define-time mistake is reported at once**, one error naming each milestone and verdict
   at fault: no milestones; an integer-like milestone name; a move to an unknown milestone; a move
   to a milestone at or before its own with no `maxRounds`; a verdict named `wait` or `ask`, which
-  are built in; `verdicts` on a milestone with no judge. A `maxRounds` below 1 is refused.
+  are built in; `verdicts` on a milestone with no judge; a last milestone with no judge, which
+  would end the workstream on an act alone. A `maxRounds` below 1 is refused.
 - **The convergence point for "a loop has a cap"** is `defineWorkstream`. FIX-3309's flow counts
   rounds against the cap and asks past it; it trusts that every backward move carries one.
 - **The verdict type is not named `Verdict`**, so it never shadows orchestration's (ER-9). The
@@ -95,6 +96,20 @@ with `reuse-review` (no sub-agent dispatch was available). Reuse: the
 [Adds table](SPEC.md#whats-already-here-and-the-debt), one new definer. Should it exist: yes, ER-1
 needs one model. Other shapes: `goalSeekLoop` reuse, dropped above. Changed: D2 and D3 subtract the
 lab's `on` and the asked-for dynamic milestones. Concern: none open.
+
+## Notes from review
+
+Recorded for the implementer, not folded into the design.
+
+- **cursor[bot], #6685:** "You already record a collapse trigger: merge FIX-3308 and FIX-3309 when
+  3308 cannot be tested without the flow. For **implementation** simplicity, I'd treat that as the
+  default plan unless there is a hard reason to land two direction PRs — one issue / one vertical
+  PR reduces ordering mistakes (3310 → {3308,3309} → 3315) without changing architecture."
+- **Second look on #6685:** "Folding the definer into 3309 as its first module keeps D1–D3 of 3308
+  as decisions on 3309 and removes one serialization point. If the split exists for review size,
+  say so in 3308; if not, merge." Answer: the split lets the definer and its table tests build
+  beside FIX-3310 rather than after it; epic D1's trigger governs the collapse, and the
+  implementer pulls it if this issue's tests can't stand without the flow.
 
 ## How it got here
 

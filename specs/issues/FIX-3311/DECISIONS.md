@@ -22,7 +22,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Every request between members as a task |
 | **Because** | The owner's worry was asks landing in long sessions: "asks might be appropriate, but if they are then it requires some sort of workgroup concept". FIX-3318's board makes the answer land where every member reads it, scoped to the work. A task for a one-line answer costs a row, a lease and a settle, and its answer sits in one task session. Work that runs long, or that a person must see, still has a task's holds and status |
-| **Locks in** | Inside a workgroup, `askSession` goes `into` the asked member's workgroup session and is answered on the board. A task for a member goes there by `target`. Outside one, nothing changes |
+| **Locks in** | Inside a workgroup, `askSession` goes `into` the asked member's workgroup session and is answered on the board. A turn in a workgroup session may ask unless it is answering a waited question, so no wait chains; on a pair's board nothing changes. A task for a member goes there by a `target` naming the workgroup. Outside one, nothing changes |
 
 ![D1 trade-off: askSession inside a workgroup, chosen, beside always a task; decided by where the answer lands; the price is that a quick answer has no task status](figures/d1-asksession-ok.svg)
 
@@ -53,8 +53,8 @@ mid-run.
   (BP-011).
 - **Inside a workgroup session, a tell or `askSession` to another member by id goes on the
   workgroup's board**, not the pair's. Outside one, a pair's board, as FIX-3318 has it.
-- **A workgroup starts with a task**, filed by the act with `target` set to one member's workgroup
-  session. No one posts on the board who isn't a member, so no `system` sender is added.
+- **A workgroup starts with a task**, filed by the act for one member with `target` naming the
+  workgroup; the filing resolves that member's workgroup session, server-side. No one posts on the board who isn't a member, so no `system` sender is added.
 - **The worker sessions view lists no workgroup session**, as it lists no board session (FIX-3318).
 - **A member who isn't a worker of the owner is refused by name**, at open.
 - **Names:** *Workgroup* coined in the glossary here; never `workGroupId` in a contract (ER-9).
@@ -75,3 +75,4 @@ the epic's goal (epic D1); kept because its dependencies landed and it is small.
 ## How it got here
 
 - **2026-12-20** — drafted in the epic's spec set, answering the issue's open question.
+- **2026-12-20** — review of #6685: D1 couldn't run as drafted, since a board-session turn may not ask and `target` resolves only a workstream. D1 now narrows the first rule to an answering turn, and `target` gains a workgroup meaning.

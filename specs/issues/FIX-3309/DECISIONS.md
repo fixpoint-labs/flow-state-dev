@@ -70,7 +70,7 @@ It comes down to Teammates: it has no project to put in the key.
 |---|---|
 | **Who owns the value?** | The user whose session runs the workstream |
 | **Where is it persisted?** | One org-scoped record per workstream, `workstream-progress/[owner]/[session]` |
-| **Who can change it?** | Only the owner's workstream session, after each turn (`ownerWrites`) |
+| **Who can change it?** | Only the owner's workstream session, after each turn and at each stop (`ownerWrites`) |
 | **Which apps read it?** | Any flow in the org (`flowIsolation: false`); Teammates' members, and the closure |
 | **What happens to values that exist today?** | Today's `workstreams/…` entries are abandoned by FIX-3310 (ER-8); none is read or moved |
 
@@ -82,6 +82,11 @@ It comes down to Teammates: it has no project to put in the key.
   person's answer ends a workstream done. `end` ends it not done with a reason, and an ended
   workstream takes no event, answer or step. `finish` runs a turn and is refused unless that turn ends it.
 - **An event while asked is kept**, in the session's state, and judged after the answer.
+- **A delivered message is an event.** The flow answers `onMessageReceived` by running an `event`
+  turn, so a subscription aimed at a workstream's session reaches its judge. Who subscribes is the
+  opener's (FIX-3315).
+- **Published at each stop.** The entry is written before the flow stops for the person, so a
+  second reader sees the question while it waits, not only after the answer.
 - **The convergence point for the cap** is the flow's apply step: every move, the person's answer
   excepted, passes the round count there.
 - **No `askSession`** in a workstream (ER-4): no workstream needs one.
@@ -95,6 +100,7 @@ It comes down to Teammates: it has no project to put in the key.
 |---|---|
 | The lab's `WorkstreamHost`, a key-to-session map | A second record of what keyed dispatch derives (ER-6) |
 | One workstream per key per org | It would run as someone other than its recorder (epic, Decided in review) |
+| Reopen an ended-not-done workstream on a repeat open, keep a done one ended | `end` also records the person's *stop* and a failed or cancelled task, and the next refollow would undo either. A pull request reopened after an unmerged close is the gap D2 prices; its remedy is the judged event in D2's *what would change my mind* |
 
 ## Analysis
 
@@ -102,6 +108,15 @@ It comes down to Teammates: it has no project to put in the key.
 the set. Reuse: [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt); open reuses keyed
 dispatch and its birth state. New since the epic: FIX-3300 merged, so ER-4's rename is moot (an
 epic amendment in this PR); FIX-3312 may remove Projects, which is D3. Concern: none open.
+
+## Notes from review
+
+Recorded for the implementer, not folded into the design.
+
+- **cursor[bot], #6685:** "Unbounded entry `history` after each turn (ER-5) | Consider
+  pagination/cap when implementer hits FIX-3309 entry writes — spec does not forbid it."
+- **cursor[bot], #6685:** "`refollowSessionPullRequests` × idempotent `openWorkstream` | Fast path
+  when key already live/ended — behavior is locked (no second turn), cost is not."
 
 ## How it got here
 

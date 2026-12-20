@@ -6,10 +6,10 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **maintains Workforce** | Carries about 3,800 lines of Projects, once workstreams go: membership, files, MCP servers and credentials, repositories, the project workspace, the project coordinator, which project a session works in | Carries none of it. Workforce depends on `@flow-state-dev/projects`; Projects never import Workforce ([D1](DECISIONS.md#d1)) |
+| **maintains Workforce** | Carries about 3,800 lines of Projects, once workstreams go: membership, files, MCP servers and credentials, repositories, the project workspace, the project coordinator, which project a session works in | Carries only what runs a project's work on Workforce's own machinery: `run-project` and the coordinator's delegate defaults. Workforce depends on `@flow-state-dev/projects`; Projects never import Workforce ([D1](DECISIONS.md#d1)) |
 | **runs Shift Manager's devteam host or the Claude Code style lab** | Works in projects | The same, importing Projects from their package |
 | **runs Teammates** | Reads the folder it works in with `projectSourceTools`, which lives with Projects though Teammates has none | The same tools, kept in Workforce beside the workspace they read, not in Projects |
-| **later removes Shift Manager or the lab** | Would unpick Projects from 56 Workforce files | Deletes one package, if nothing else uses it |
+| **later removes Shift Manager or the lab** | Would unpick Projects from the 22 Workforce source files that import them | Deletes one package, if nothing else uses it |
 
 ## The goal, and how we'll know it's met
 
@@ -26,7 +26,7 @@
 
 | How we verify | |
 |---|---|
-| **Signal** | `packages/workforce/src/projects/` is gone; `@flow-state-dev/projects` has no Workforce import (a dependency check in its lint); `goals/projects`, `goals/claude-code-style-lab` and Shift Manager's goals pass unchanged; Teammates' source-tool tests pass |
+| **Signal** | `packages/workforce/src/projects/` is gone; `@flow-state-dev/projects` has no Workforce import (a `projects` rule denying `workforce` in the existing `scripts/validate-package-boundaries.mjs`); `goals/projects`, `goals/claude-code-style-lab` and Shift Manager's goals pass unchanged; Teammates' source-tool tests pass |
 | **Control that must fail** | The dependency check on today's `main`, where Projects import `conversation-board`, `delegates`, `workers` and `declared-collection` |
 | **Anti-game** | A goal edited to stop asserting is not a pass |
 
@@ -44,12 +44,19 @@ flowchart LR
 
 The arrow turns around: Workforce uses Projects, never the reverse.
 
-The teardown plan named four seams: `declared-collection` moves to core or the new package;
-`run-project` stays in Workforce, calling Projects; `project-workspace` takes the conversation
-ledger as an argument; `work-project` takes the session keys from Workforce. Today's `main` has
-more: Projects' files import about fifteen Workforce modules (delegates, worker keys and
-installation, `shared-resource`, `written-by`), some of which go with FIX-3310. Each one left is
-turned around the same way. `projectSourceTools` stays in Workforce.
+Six of Projects' files import 13 Workforce modules on today's `main`. Sorted:
+
+- **Go with FIX-3310:** `lead-fit.ts` (`fit-check`) and the coordinator's workstream half.
+- **Leaf, moved down** to where both read it: `declared-collection`, used by four files.
+- **Passed in by Workforce:** the session keys `work-project` reads (`workers/keys`), and the
+  conversation ledger `project-workspace` reads (`conversation-board/ledger`), as the teardown
+  plan has it.
+- **Stay in Workforce, calling Projects:** `run-project` (`filing-session`, `held-task`), and the
+  coordinator's delegate defaults (`delegates/*`, `workers/installation`, `verified-worker`,
+  `coordinator-keys`). The coordinator's project helpers and setup view are Projects', and move.
+
+So the move writes one moved-down module and two parameters, and no injected port.
+`projectSourceTools` stays in Workforce.
 
 **Docs:** the Projects pages name the new package, at release. Projects' changeset says the move;
 the glossary's `Project` and `Project coordinator` entries change only their package.
@@ -64,7 +71,7 @@ the glossary's `Project` and `Project coordinator` entries change only their pac
 
 | Already here | What this does with it |
 |---|---|
-| Projects in `packages/workforce/src/projects/` (FIX-1793 and after) | **Moves**, whole |
+| Projects in `packages/workforce/src/projects/` (FIX-1793 and after) | **Moves**, but for `run-project` and the coordinator's delegate defaults, which stay in Workforce |
 | Projects' imports of Workforce modules | **Turns around**, every one |
 | The teardown plan's last section (Linear, 2026-12-16) | **Carries out** its move |
 | `projectSourceTools` (Teammates uses it) | **Leaves** in Workforce |
@@ -72,7 +79,8 @@ the glossary's `Project` and `Project coordinator` entries change only their pac
 
 | Adds | Existing piece considered | Verdict |
 |---|---|---|
-| `@flow-state-dev/projects` | Leaving them in Workforce; removing them ([D1](DECISIONS.md#d1)) | **New package**, moved code; nothing new written |
+| `@flow-state-dev/projects` | Leaving them in Workforce; removing them ([D1](DECISIONS.md#d1)) | **New package**, moved code; one module moved down and two parameters passed in |
+| Its dependency rule | A lint of its own | **Extends** `scripts/validate-package-boundaries.mjs` with a `projects` entry |
 
 | The debt | |
 |---|---|

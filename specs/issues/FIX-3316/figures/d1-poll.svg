@@ -71,7 +71,7 @@
   <text class="t-lbl" x="32" y="222">LEG B&#x27;S</text>
   <text class="t-lbl" x="32" y="235">REPEAT</text>
   <text class="mark tie" x="228" y="228">=</text>
-  <text class="t-b" x="248" y="227">The same event, polled and posted</text>
+  <text class="t-b" x="248" y="227">A refollow in the recording session</text>
   <text class="mark plus" x="592" y="228">+</text>
   <text class="t-b" x="612" y="227">GitHub&#x27;s own redeliver</text>
   <line class="row" x1="16" y1="254" x2="924" y2="254"/>
@@ -88,7 +88,7 @@
   <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
   <text class="t-lbl" x="32" y="349">LOCKS IN</text>
   <text class="t-b" x="32" y="369">Waits sized to the poll&#x27;s interval</text>
-  <text class="t-s" x="32" y="387">both delivery paths seen to open nothing</text>
+  <text class="t-s" x="32" y="387">a refollow seen to open nothing</text>
   </g>
   <g id="flips-if">
   <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>

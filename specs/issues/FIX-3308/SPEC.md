@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **writes work that runs in milestones** | Writes a state machine by hand, or files each step as a task | Writes `defineWorkstream({ name, milestones })`: per milestone an `act` block and a `judge` block, and `verdicts` mapping what the judge said to where it goes |
-| **makes a mistake in that config** | Finds it at run time, if a run reaches it | Is refused when the config is defined, with every mistake named: an unknown target, a loop with no `maxRounds`, a number for a milestone name, a reserved verdict redefined |
+| **makes a mistake in that config** | Finds it at run time, if a run reaches it | Is refused when the config is defined, with every mistake named: an unknown target, a loop with no `maxRounds`, a last milestone with no judge, a number for a milestone name, a reserved verdict redefined |
 | **writes a milestone's work as a sequencer, a generator, or a block that places hooks** | Has no slot for it | Passes that block as `act`. A judge is a block too, so it can be a model call |
 | **tests one act or judge on its own** | n/a | Runs it with a plain milestone input, with no workstream session ([D1](DECISIONS.md#d1)) |
 
@@ -21,7 +21,7 @@ without a verdict, or move to a milestone that doesn't exist is refused before a
 | **The real need** | One model every workstream is written in ([epic](../../epics/FIX-3307/SPEC.md#the-set--as-of-2026-12-17), ER-1) |
 | **Smaller, and rejected** | "The lab's `define.ts`, renamed." It accepts `opensOn` and an `on` map, both of which the epic drops (ER-6, [D2](DECISIONS.md#d2)) |
 | **Bigger, and not this issue's** | Running a workstream, the progress entry, open by key: FIX-3309. The Pull Request workstream: FIX-3315 |
-| **Not done if** | A config whose loop has no `maxRounds` defines · a judge's verdict that isn't in `verdicts` and isn't built in is found only at run time · the verdict type shadows `goalSeekLoop`'s exported `Verdict` (ER-9) |
+| **Not done if** | A config whose loop has no `maxRounds` defines · a config whose last milestone has no judge defines · a judge's verdict that isn't in `verdicts` and isn't built in is found only at run time · the verdict type shadows `goalSeekLoop`'s exported `Verdict` (ER-9) |
 
 ```mermaid
 flowchart LR
@@ -73,7 +73,8 @@ The lab's shape, with the two event routes taken out and *milestone* for *phase*
 
 Built in, never declared: `"next"` and `"done"` as moves; a judge's `wait` (end the turn, a later
 event judges again) and `ask` (the person's answer is the verdict); a milestone with no judge
-moves `"next"` once its act has run, and one with no act is judged straight away.
+moves `"next"` once its act has run, and one with no act is judged straight away. The last
+milestone must have a judge, so `"next"` from it, and so done, is always a verdict.
 
 **Docs:** no page of its own. FIX-3309's changeset carries the shared story ("a workstream is
 config of blocks; it is done when a judge says so"), and `defineWorkstream` is in it.

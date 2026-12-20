@@ -24,7 +24,7 @@ session that recorded it, which tells the task only what GitHub can't.**
 | **The real need** | The epic's goal at child size: the harness's own pull request, reviewed and re-reviewed ([epic](../../epics/FIX-3307/SPEC.md#the-goal-and-how-well-know-its-met)) |
 | **Smaller, and rejected** | "A workstream for a pull request our flow opens." The harness's own is the one nobody reviews today |
 | **Bigger, and not this issue's** | One review across two sessions recording one pull request (epic D3 accepts two). Issue or release workstreams |
-| **Not done if** | A redelivered event or a refollow opens a second workstream · a review, CI or the close is steered to the task · the task stops hearing its trusted reviews · a fix merges with no re-review · one head gets the hook's review and the workstream's in one session · a closed pull request or a cancelled task leaves it waiting |
+| **Not done if** | A redelivered event or a refollow opens a second workstream · the workstream steers a review, CI or the close to the task · a push with nothing after it goes unreviewed on the poll · `checksGreen` passes while a required check runs or fails · the task stops hearing its trusted reviews · a fix merges with no re-review · one head gets the hook's review and the workstream's in one session · a closed pull request or a cancelled task leaves it waiting |
 
 ```mermaid
 flowchart LR
@@ -42,7 +42,7 @@ The check reads GitHub's record of the pull request and the task's steers, never
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workstream-kit/pull-request-reviewed-to-merge/` · no model (scripted harness and reviewer) · Teammates' host with `githubApiUrl` at a scripted GitHub · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | One workstream session per pull request; a review on the first head and another on the pushed head; the task's steers hold none of the reviews, CI or close, and exactly one *cap reached* and one *answer*; done only after the merge; the hook ran on the round before the pull request and not after; a cancelled task's workstream ends not done |
+| **Signal** | One workstream session per pull request; a review on the first head and another on the pushed head, the push heard by the poll with no review or check after it; `checksGreen` stays while one of two required checks runs, and passes when both have; the workstream's steers to the task are exactly one *cap reached* and one *answer*, and each GitHub wake the task's own follow gives is in its steers once, with no copy from the workstream; in the cap leg the task's steers stay under 20 with room; done only after the merge; the hook ran on the round before the pull request and not after; a cancelled task's workstream ends not done |
 | **Input** | A harness that opens its own pull request, then a second. A reviewer that leaves threads on the first pass, and in the cap leg on every pass |
 | **Anti-game** | Assert on the scripted GitHub's reviews per head, the task's `steers`, and the entry as a second user reads it. Don't open a workstream by hand |
 | **Control that must fail** | `GOAL_CONTROL=no-workstream` (the follower without it): FAILS *a review on the pushed head*. Today's `main` fails the same way |
@@ -89,7 +89,8 @@ line on harness-manager's `onPullRequestRecorded`. Its changeset says it.
 | The lab's `pull-request.ts` on #6589 | **Starting point.** Dropped: its `address` milestone and forwarding (ER-7) |
 | `followPullRequest` and `subscribe` (Workforce) | **Extends** with one option. The workstream's follow is a second subscription, targeted at its own session, never a second untargeted one on the recording `ctx`, whose id is the task's follow |
 | `onPullRequestRecorded` and `FollowingRun.taskId` (harness-manager, core) | **Builds on.** The one *recorded* signal, and the link |
-| GitHub's normalizer | **Extends** with a push (`synchronize`), heard by the workstream's follow only |
+| GitHub's normalizer, and its poll (`service-flows/github/poll.ts`), which keeps the head's sha but reports no change to it | **Extends** both with a push: the normalizer with `synchronize`, the poll with a new head, once per head; heard by the workstream's follow only |
+| Subscription delivery to a session's `onMessageReceived` | **Builds on.** The workstream's follow is delivered to its session, which FIX-3309's flow takes as an `event` |
 | The task board's `steer`, `"service"` and keyed | **Reuses.** The channel to the task |
 | `taskSettled` (orchestration) | **Builds on.** A fill ends the task's workstreams not done |
 | `reviewRequested` and `codeReviews/*` (#6581) | **Narrows** the hook with one guard ([decided](../../epics/FIX-3307/DECISIONS.md#open)) |
@@ -100,12 +101,12 @@ line on harness-manager's `onPullRequestRecorded`. Its changeset says it.
 | `pullRequestWorkstream({ review })` | `awaitPullRequests`; a second follower ([D1](DECISIONS.md#d1)) | **New config**, on FIX-3308's definer |
 | The `workstream` option on `followPullRequest` | A follower the host composes | **Extends** `followPullRequest` |
 | The guard | #6581's own check | **New**, one predicate shared by opener and hook |
-| A push in the normalizer | Polling the head | **Extends** the normalizer |
+| A push, from the webhook and from the poll | The head sha the poll already keeps | **Extends** the normalizer and the poll |
 
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
-| **Adds** | One option, one config, one predicate, one normalizer kind, one `taskSettled` fill. Two sessions recording one pull request review it twice: accepted (epic D3) |
+| **Adds** | One option, one config, one predicate, one normalizer kind and its poll report, one `taskSettled` fill. Two sessions recording one pull request review it twice: accepted (epic D3) |
 | **Leaves** | Who posts the reviewer's review decides whether the task's screen hears it; Teammates' answer is proved here, not generalised |
 
 **Net: up, small**, paid across the epic by FIX-3310.

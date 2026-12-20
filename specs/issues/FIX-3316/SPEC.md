@@ -9,11 +9,11 @@ every other child merges, in packed Teammates installed outside the workspace.
 
 | A team that… | The journey | It passes when |
 |---|---|---|
-| **runs coding tasks** | A scripted harness opens its own pull request on a scratch repository; the reviewer leaves threads; the task fixes; CI goes red, then green; the pull request merges | One workstream; a review of each head; the task's steers hold no review, CI or close; done only after the merge (leg a) |
+| **runs coding tasks** | A scripted harness opens its own pull request on a scratch repository; the reviewer leaves threads; the task fixes; CI goes red, then green; the pull request merges | One workstream; a review of each head; the workstream steers no review, CI or close to the task; done only after the merge (leg a) |
 | **reads progress on work they don't own** | A second user in the org reads the entry at each milestone, then tries to write it | They see each milestone and the history; the write is refused ([D2](DECISIONS.md#d2)) |
 | **builds work in milestones into an app** | FIX-3309's goal check, re-run on this commit | Its verdict is PASS, and its control FAILS |
 | **works with several teammates on one thing** | FIX-3311's goal check, re-run | The same |
-| **maintains Workforce** | `rg -i workstream packages/workforce/src`, the export scan, and FIX-3312's dependency check | Each prints nothing |
+| **maintains Workforce** | FIX-3310's scan of today's workstream surface, its export scan, and FIX-3312's dependency check | Each prints nothing; FIX-3315's `pullRequestWorkstream`, new code on the kit, is not that surface |
 
 ## The goal, and how we'll know it's met
 
@@ -31,7 +31,7 @@ and cannot change it.** This is the epic's goal, run whole.
 ```mermaid
 flowchart LR
   A["packed Teammates · a scratch repository · a scripted harness"] --> L1["leg a · the harness opens a PR on its own"]
-  A --> L2["leg b · a second PR · a repeated event"]
+  A --> L2["leg b · a second PR · a refollow"]
   A --> L3["leg c · a reviewer that never approves"]
   L1 --> W["review · fix · re-review · CI · merge"]
   L2 --> W
@@ -46,7 +46,7 @@ The check reads GitHub's own record and the entry as the second user, never a ch
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workstream-kit/closure-a-coding-tasks-pull-request-to-a-checked-done/` · no model (scripted harness and reviewer) · a real scratch GitHub repository · run by the closure's implementer after every other child merges · verdict in this issue's PR and on the epic |
-| **Signal** | Leg a: one workstream for the pull request; a review on each head; red CI then green; done after the merge and not before. Leg b: a second workstream for the second pull request; the same event delivered twice opens nothing and starts no turn. Leg c: past three rounds the person is asked; their *one more round* reaches the task once as a steer. A second recording session of the same user: the first session's hook still reviews, and the second never steers or follows the first. The second user reads every milestone, and their write is refused |
+| **Signal** | Leg a: one workstream for the pull request; a review on each head; red CI then green; done after the merge and not before. Leg b: a second workstream for the second pull request; a refollow of both in the same recording session (`refollowSessionPullRequests`) opens nothing and starts no turn. Leg c: past three rounds the person is asked; their *one more round* reaches the task once as a steer. A second recording session of the same user: the first session's hook still reviews, and the second never steers or follows the first. The second user reads every milestone, and their write is refused |
 | **Input** | The scripted harness and reviewer the epic names. A different scratch repository must pass too |
 | **Anti-game** | Assert on GitHub's reviews per head, the task's steers, the session store, and the entry as the second user reads it. Don't open a workstream by hand |
 | **Control that must fail** | Today's `main` (FAILS *a review on the pushed head* and *the second user reads*); on the commit, `GOAL_CONTROL=finish-writes-done` and a pull request never merged (each FAILS *done only after the merge*) |

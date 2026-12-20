@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · **Decisions**
 
 When the removal happens, and what goes with it. The epic fixed that nothing is migrated (ER-8)
-and that `target` stays.
+and that orchestration's `target` stays.
 
 ```mermaid
 flowchart TD
@@ -49,7 +49,8 @@ follows this one. If FIX-3312 removes Projects, the coordinator goes there.
 
 ## Decided, not asked
 
-- **Order of the work is the teardown plan's**, steps 1 to 3, with step 4 answered: `target` stays.
+- **Order of the work is the teardown plan's**, steps 1 to 3, with step 4 answered: orchestration's `target`
+  stays, and Workforce's workstream resolver for it goes (FIX-3311 gives `target` its next meaning).
   The riskiest step is unthreading the id from filing and delivery; their existing tests cover the
   path without it and keep their assertions.
 - **Stored entries and lead sessions are abandoned** (BP-034): no reader for `workstreams/…`, no

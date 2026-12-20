@@ -24,7 +24,7 @@ only its owner can change it.**
 | **The real need** | A checked done that others can read without opening the owner's session (epic goal, Goal 2) |
 | **Smaller, and rejected** | "The flow runs a config to done in a test." It says nothing of the second reader or the repeat open, the two things the Pull Request workstream rests on |
 | **Bigger, and not this issue's** | The Pull Request workstream (FIX-3315). A Workstreams tab (FIX-3279). Workgroups (FIX-3311) |
-| **Not done if** | A finish call ends a workstream · a repeat open, or one re-sent by `refollowSessionPullRequests`, starts a turn · a second session's open lands on the first's run · an event that arrives while it waits on the person is lost · a second user can't read the entry, or can write it · the loop passes its cap with no question |
+| **Not done if** | A finish call ends a workstream · a repeat open, or one re-sent by `refollowSessionPullRequests`, starts a turn · a second session's open lands on the first's run · an event that arrives while it waits on the person is lost · the entry doesn't show the question while it waits · a second user can't read the entry, or can write it · the loop passes its cap with no question |
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ The check reads the entry as a second principal, and the session list, never the
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workstream-kit/opens-by-key-to-a-checked-done/` · no model, scripted blocks · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | One session per key per recording session, and a second for a second session; the repeat open adds no turn; the loop asks at its cap through the Inbox, and the answer moves it on; an event sent while asked is judged after the answer; the entry, read by a second user, shows each milestone, and their upsert is refused; done appears only after the last judge's verdict |
+| **Signal** | One session per key per recording session, and a second for a second session; the repeat open adds no turn; the loop asks at its cap through the Inbox, the second user reads that question in the entry before the owner answers, and the answer moves it on; an event sent while asked is judged after the answer; the entry, read by a second user, shows each milestone, and their upsert is refused; done appears only after the last judge's verdict |
 | **Input** | A config with a back-move capped at one round. Another config, or a cap of two, must pass too |
 | **Anti-game** | Don't assert on the flow's view or the dispatch handle. Read the entry through the resource route as the second user, and the session store's list |
 | **Control that must fail** | `GOAL_CONTROL=finish-writes-done` (finish sets done): FAILS *done only after a verdict*. Today's `main`: nothing to install, so the check can't open one |
@@ -52,7 +52,7 @@ flowchart LR
   E["the app's own event"] -->|"open by key"| K["keyed dispatch · one session per key per parent"]
   K --> F["the workstream flow · a turn of routers"]
   F -->|"act · judge · verdict"| F
-  F -->|"after each turn"| P["progress entry · owner writes · org reads"]
+  F -->|"after each turn · at each stop"| P["progress entry · owner writes · org reads"]
   F -->|"wait · ask"| Q["an Inbox question · no task"]
 ```
 
@@ -68,7 +68,10 @@ A workstream is one session of one flow; its entry is the copy others read.
 ```
 
 The flow's actions: `open`, `event`, `answer`, `step`, `end` (not done, with a reason, for the
-app's own reasons: a pull request closed unmerged), and `finish`, refused unless the turn ends it.
+app's own reasons: a pull request closed unmerged), and `finish`, refused unless the turn ends it. A service message delivered to a workstream's
+session, such as its own follow's (FIX-3315), runs as an `event` turn. The entry is published after
+each turn, and at each stop for the person before it stops, since a stop resumes only after the
+answer.
 
 **Docs:** a new page, *Workstreams*, under the guides: config of blocks, open by key, the entry.
 FIX-3309's changeset carries the epic's shared story. The glossary's `Workstream` entry is
@@ -85,11 +88,12 @@ rewritten, and **Milestone**, **Verdict** and **Judge** are coined, in this PR (
 
 | Already here | What this does with it |
 |---|---|
-| The lab's `flow.ts` and `entries.ts` on #6589 | **Starting point.** Kept: a turn as a sequencer of routers, publish after each turn. Dropped: `host.ts`, its key map, `opensOn` (ER-6), the `[project]` key segment ([D3](DECISIONS.md#d3)) |
+| The lab's `flow.ts` and `entries.ts` on #6589 | **Starting point.** Kept: a turn as a sequencer of routers, publish after each turn. Added: publish at each stop. Dropped: `host.ts`, its key map, `opensOn` (ER-6), the `[project]` key segment ([D3](DECISIONS.md#d3)) |
 | `defineKit` (core) | **Extends.** The kit installs one flow and one collection |
 | Keyed dispatch, `deriveDispatchRunSessionId` and `evaluateAdoption` (engine), core's `dispatcher` | **Builds on.** Open is a keyed dispatch whose session is born holding the open state, so it is live the moment the call returns |
 | `defineResourceCollection` with `ownerWrites` and `flowIsolation: false` (core, engine) | **Builds on.** The entry |
 | `ctx.suspendForUser`, as `askUser`'s no-task form uses it (FIX-3300) | **Reuses.** One way to ask the person |
+| Subscription delivery to a session's `onMessageReceived` (Workforce messages) | **Builds on.** The flow takes a delivered message as an `event` |
 | `router`, `sequencer`, `doWhile`, `tapIf` (core) | **Builds on.** A turn |
 | FIX-3308's `defineWorkstream` | **Uses.** The config this runs |
 | Today's Workforce workstreams (FIX-1793) | **Removed** by FIX-3310 first. Nothing imported from them (ER-8) |

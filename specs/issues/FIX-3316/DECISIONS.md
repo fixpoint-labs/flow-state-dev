@@ -22,7 +22,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | GitHub's webhooks, delivered to the host through a public tunnel |
 | **Because** | Teammates installs Workforce with `github: { provider, poll: true }`: a person running it locally hears GitHub by polling. The closure should prove the host as people run it. A tunnel adds a secret and a moving part the product doesn't have |
-| **Locks in** | The run's waits allow for the poll's interval. Leg b's repeat is the same event delivered twice: polled, then the same payload posted to the webhook route with its delivery id, so both paths are seen to open nothing |
+| **Locks in** | The run's waits allow for the poll's interval. Leg b's repeat is a refollow in the recording session, the path a second open really takes: a replayed GitHub delivery never reaches the opener, and the packed host has no webhook verifier by default |
 
 ![D1 trade-off: Teammates' poll, chosen, beside webhooks through a tunnel; decided by what the run proves; the price is waits sized to the poll](figures/d1-poll.svg)
 
