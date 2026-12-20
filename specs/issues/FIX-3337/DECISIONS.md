@@ -149,7 +149,11 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
 - **A dependency's Git host is a public one.** The user typed the top plugin's address; a
   dependency's address was written by that plugin's author. So beyond `checkRemoteShape`, a
   dependency's Git host passes the same public-host check: a loopback, private or link-local
-  host is refused by name.
+  host is refused by name, judged on the address actually connected to as well as the literal.
+  `git+` and the `#<ref>` fragment are stripped before the check. A dependency is cloned with
+  none of the host's credentials: no `HOST_REMOTE_PASS` variables, no credential helpers. Those
+  are for a remote the operator typed. A loopback Git server for the goal check is the host's
+  opt-in for that run, never a URL the plugin named.
 - **The set is capped before anything is fetched.** Resolution refuses a missing set of more than
   a fixed count of plugins, and the fetch stops once the set's total bytes pass a fixed cap (each
   package still under add's own limits). The caps are the implementer's numbers, named in the
@@ -204,7 +208,8 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
   Plugins page, host kits and Git refs brought in; net flat → up. The goal check gained the
   range, loop, page and author legs.
 - **Security review** — the registry fetch no longer reads `.npmrc` and goes through the
-  public-URL guard; Git refs are names only; a dependency's Git host must be public; the set is
+  public-URL guard; Git refs are names only; a dependency's Git host must be public and is
+  cloned with no host credentials; the set is
   capped before fetch. Direction unchanged.
 
 **Open: none.**
