@@ -42,7 +42,7 @@ A worker picks the tool by naming it in its `WORKER.md`'s `tools:` line, or pick
 - A tool's answer is recorded: keep it small, never a whole file or an unbounded list.
 - A handler never calls another block; compose in a sequencer.
 - A `config` the kit takes is a zod `configSchema` (`config:` in `defineKit`), written into
-  `plugin.json` by hand to match (plugin-manifest).
+  `package.json` → `flowState.config` by hand to match (plugin-manifest).
 
 ## Teammates' slots
 

@@ -18,7 +18,7 @@
  *    whose objects are capped at 20 MB while they arrive and whose tree is sized
  *    before it is checked out, or a staged tree copied; then `.git` and
  *    `node_modules` are dropped, as `pack` never ships them.
- * 4. **Inspect** the tree: no link, the limits, `plugin.json` reads and its host
+ * 4. **Inspect** the tree: no link, the limits, `package.json` reads and its host
  *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
  * 5. **Show** the tree and its hash (and the hash it replaces) to `allow`.
  * 6. **On allow**, stage exactly the listed files, swap them in for `<scope>/plugins/<name>/` and record
@@ -200,7 +200,7 @@ export async function fetchPluginTree(from: PluginSource, work: string, tree: st
 /**
  * The tree at `tree` as `add` shows it: one listing, and one pass over it, each file's size
  * checked before it is read, then read once for the hash, so a file past the cap is never read
- * and the hash is of exactly the files installed; `plugin.json` read and its host range held; a
+ * and the hash is of exactly the files installed; `package.json` read and its host range held; a
  * `kit/` carrying its bundle. `label` names the tree in each refusal.
  *
  * @throws Error naming the rule the tree breaks.

@@ -33,7 +33,7 @@ files-only teammate never loads `plugin-flow` or `plugin-ui`. `plugin-review` is
 Before you file the build, say the plan to the user in a few lines:
 
 - **What it adds**, in their words: who or what appears, and where (the team, a panel tab, a sheet).
-- **The files**, one line each, by path: `plugin.json`, `README.md`, each `WORKER.md` and skill,
+- **The files**, one line each, by path: `package.json`, `README.md`, each `WORKER.md` and skill,
   `kit/index.ts` and the kit files it imports, each `ui/` component.
 - **The names that tie them together**: tool names a `WORKER.md` lists, the flow's `kind`, its views
   and actions, the resource, slot keys and sheet keys. Pick each once and use it everywhere.

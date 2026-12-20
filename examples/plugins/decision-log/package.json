@@ -1,0 +1,27 @@
+{
+  "name": "decision-log",
+  "version": "1.0.0",
+  "description": "Adds an Archivist teammate, decision-tracking tools, and a live Decisions tab on the right panel and sheets to Teammates.",
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "idPrefix": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]{1,7}$",
+          "description": "Prefix for generated decision IDs (default: DEC)."
+        },
+        "defaultAuthor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Default author name used when a decision does not name decidedBy."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

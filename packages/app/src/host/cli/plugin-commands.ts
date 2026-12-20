@@ -67,6 +67,7 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
       async run({ values, positionals }, io) {
         const { dir, outDir } = packArgs("pack", positionals, values.out, io);
         const packed = await plugin(() => packPlugin(dir, outDir));
+        if (packed.moved !== undefined) io.write(packed.moved);
         io.write(`Packed ${packed.name} ${packed.version}: ${packed.file}`);
         return 0;
       },
@@ -77,6 +78,7 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
       async run({ values, positionals }, io) {
         const { dir, outDir } = packArgs("share", positionals, values.out, io);
         const shared = await plugin(() => sharePlugin(dir, outDir));
+        if (shared.moved !== undefined) io.write(shared.moved);
         io.write(`Packed: ${shared.file}`);
         io.write(`Add it from the file: ${app} add ${shellQuote(shared.file)}`);
         if (shared.remote === undefined) return 0;

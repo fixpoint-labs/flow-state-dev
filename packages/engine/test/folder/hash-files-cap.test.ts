@@ -56,7 +56,7 @@ describe("hashFiles with maxBytes", () => {
     const scope = join(tmp, ".flow-state");
     const plugin = join(scope, "plugins/big");
     mkdirSync(plugin, { recursive: true });
-    writeFileSync(join(plugin, "plugin.json"), "{}");
+    writeFileSync(join(plugin, "package.json"), "{}");
     writeFileSync(join(plugin, "huge.bin"), "");
     truncateSync(join(plugin, "huge.bin"), 64 * 1024 * 1024);
     read.mockClear();

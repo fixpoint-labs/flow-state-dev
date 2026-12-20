@@ -6,15 +6,18 @@
  * imports, into `kit/bundle.mjs` through `bundleEntry` (platform `node`, the
  * host libraries left out), so the bundle is part of the tree `add` shows,
  * hashes and enables, and `add` never builds or runs anything. It writes
- * `plugin.json`'s `config` from the kit's `configSchema` (`kitConfigJson`),
+ * `package.json` → `flowState.config` from the kit's `configSchema` (`kitConfigJson`),
  * and drops a `config` for a kit that takes none: the start refuses one that
- * disagrees with its kit. Then it archives the
- * folder as `<name>-<version>.fsd-plugin`.
+ * disagrees with its kit. Then it archives the files `package.json` → `files`
+ * names (every file when it names none, `node_modules` never) as
+ * `<name>-<version>.fsd-plugin`. A source folder still on `plugin.json` is moved
+ * into `package.json` first.
  */
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import picomatch from "picomatch";
 import { create } from "tar";
 import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
 import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
@@ -22,7 +25,7 @@ import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { bundleEntry } from "../../ui/bundle-entry";
-import { PLUGIN_BUNDLE, importKit, kitConfigJson, readPluginManifest } from "./manifest";
+import { HOST_PACKAGE, PLUGIN_BUNDLE, RETIRED_PLUGIN_MANIFEST, importKit, kitConfigJson, readPluginManifest, type PluginManifest } from "./manifest";
 
 /** A plugin's own top-level entries that are never part of its tree: its repository, and installed packages. */
 export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
@@ -66,25 +69,102 @@ export function escapeControls(text: string): string {
 
 /**
  * Pack the plugin at `dir` into `<outDir>/<name>-<version>.fsd-plugin`,
- * rebuilding `kit/bundle.mjs` and `plugin.json`'s `config` first when it has a
- * `kit/index.ts`.
+ * moving a `plugin.json` into `package.json` first, and rebuilding `kit/bundle.mjs`
+ * and `package.json` → `flowState.config` when it has a `kit/index.ts`. Only the files
+ * `package.json` → `files` names are archived, when it names any, and `package.json` always.
  *
- * @throws Error when `plugin.json` does not read, the kit does not build or
- *   export a kit, or the folder holds a link.
+ * @throws Error when `package.json` does not read, the kit does not build or
+ *   export a kit, a `flowState.required` file is one `files` leaves out, or the folder holds a link.
  */
-export async function packPlugin(dir: string, outDir: string): Promise<{ file: string; name: string; version: string }> {
+export async function packPlugin(dir: string, outDir: string): Promise<{ file: string; name: string; version: string; moved?: string }> {
+  const moved = await moveRetiredManifest(dir);
   let manifest = readPluginManifest(dir, { range: false });
-  // Listed once, before the rebuild: it rewrites `plugin.json` and writes only the bundle, which joins the list if it is new.
+  // Listed once, before the rebuild: it rewrites `package.json` and writes only the bundle, which joins the list if it is new.
   let files = await pluginFiles(dir);
   if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
     await buildKit(dir, manifest.name);
     manifest = readPluginManifest(dir, { range: false });
     if (!files.includes(PLUGIN_BUNDLE)) files = [...files, PLUGIN_BUNDLE].sort();
   }
+  files = shippedFiles(files, manifest);
   const file = join(outDir, archiveName(manifest));
   await mkdir(outDir, { recursive: true });
   await archivePlugin(dir, files, file);
-  return { file, name: manifest.name, version: manifest.version };
+  return { file, name: manifest.name, version: manifest.version, ...(moved === undefined ? {} : { moved }) };
+}
+
+/**
+ * The `files` of a plugin that ship: those `manifest.files` names (a file, a folder's files, or a
+ * glob), as npm reads that field, and `package.json` always; every file when it names none.
+ *
+ * @throws Error naming each `flowState.required` file it leaves out: the plugin would not fill.
+ */
+function shippedFiles(files: readonly string[], manifest: PluginManifest): readonly string[] {
+  if (manifest.files === undefined) return files;
+  const matchers = manifest.files.map((entry) => {
+    const path = entry.replace(/^\.\//, "").replace(/\/+$/, "");
+    const glob = picomatch(path, { dot: true });
+    return (file: string) => file === path || file.startsWith(`${path}/`) || glob(file);
+  });
+  const shipped = files.filter((file) => file === PLUGIN_MANIFEST || matchers.some((matches) => matches(file)));
+  const left = (manifest.flowState.required ?? []).filter((file) => !shipped.includes(file));
+  if (left.length > 0) {
+    throw new Error(
+      `${left.map((file) => `"${file}"`).join(", ")} ${left.length === 1 ? "is" : "are"} in flowState.required, and package.json's "files" leaves ${left.length === 1 ? "it" : "them"} out. Add ${left.length === 1 ? "it" : "them"} to "files", or drop ${left.length === 1 ? "it" : "them"} from "required".`,
+    );
+  }
+  return shipped;
+}
+
+/**
+ * Move a source folder's `plugin.json` into its `package.json` (made when there is none), then
+ * delete it: name, version and description at the top, the host range into
+ * `peerDependencies["@flow-state-dev/core"]`, `required` and `config` under `flowState`. The
+ * author's other `package.json` keys stay. Only pack moves it; the start refuses a `plugin.json`.
+ *
+ * @returns What was moved, for the person packing; `undefined` when there was no `plugin.json`.
+ * @throws Error naming `plugin.json` or `package.json` when either does not read as an object.
+ */
+async function moveRetiredManifest(dir: string): Promise<string | undefined> {
+  const retiredFile = join(dir, RETIRED_PLUGIN_MANIFEST);
+  const retired = await readObject(retiredFile);
+  if (retired === undefined) return undefined;
+  const manifestFile = join(dir, PLUGIN_MANIFEST);
+  const existing = (await readObject(manifestFile)) ?? {};
+  const host = (retired.host as Record<string, unknown> | undefined)?.["flow-state-dev"];
+  const flowState = { ...(existing.flowState as Record<string, unknown> | undefined) };
+  if (retired.required !== undefined) flowState.required = retired.required;
+  if (retired.config !== undefined) flowState.config = retired.config;
+  const moved: Record<string, unknown> = {
+    ...existing,
+    name: retired.name,
+    version: retired.version,
+    ...(retired.description === undefined ? {} : { description: retired.description }),
+    peerDependencies: { ...(existing.peerDependencies as Record<string, unknown> | undefined), ...(host === undefined ? {} : { [HOST_PACKAGE]: host }) },
+    flowState,
+  };
+  await writeFile(manifestFile, `${JSON.stringify(moved, null, 2)}\n`);
+  await rm(retiredFile);
+  return `Moved ${RETIRED_PLUGIN_MANIFEST} into ${PLUGIN_MANIFEST}: its host range is peerDependencies["${HOST_PACKAGE}"], and required and config are under "flowState". ${RETIRED_PLUGIN_MANIFEST} is deleted.`;
+}
+
+/** The JSON object in `file`; `undefined` when there is no file. @throws Error naming the file when it isn't a JSON object. */
+async function readObject(file: string): Promise<Record<string, unknown> | undefined> {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${file} does not read: ${(error as Error).message}`);
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`${file} does not read: it is not a JSON object.`);
+  return value as Record<string, unknown>;
 }
 
 /** The file name a plugin is packed and exported as: `<name>-<version>.fsd-plugin`. */
@@ -105,8 +185,8 @@ export async function archivePlugin(dir: string, files: readonly string[], file:
  * folder's git remote (`origin`, any credential removed) when it is a
  * repository with one. Uploads nothing.
  */
-export async function sharePlugin(dir: string, outDir: string): Promise<{ file: string; remote?: string }> {
-  const { file } = await packPlugin(dir, outDir);
+export async function sharePlugin(dir: string, outDir: string): Promise<{ file: string; remote?: string; moved?: string }> {
+  const { file, moved } = await packPlugin(dir, outDir);
   const remote = await run("git", ["-c", "core.hooksPath=/dev/null", "config", "--get", "remote.origin.url"], {
     cwd: dir,
     timeoutMs: 10_000,
@@ -114,10 +194,10 @@ export async function sharePlugin(dir: string, outDir: string): Promise<{ file: 
     (out) => out.stdout.trim(),
     () => "",
   );
-  return remote === "" ? { file } : { file, remote: withoutCredential(remote) };
+  return { file, ...(remote === "" ? {} : { remote: withoutCredential(remote) }), ...(moved === undefined ? {} : { moved }) };
 }
 
-/** Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `plugin.json`'s `config` from the kit it exports. */
+/** Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `package.json` → `flowState.config` from the kit it exports. */
 async function buildKit(dir: string, name: string): Promise<void> {
   const outDir = await mkdtemp(join(tmpdir(), "fsd-plugin-pack-"));
   try {
@@ -129,12 +209,12 @@ async function buildKit(dir: string, name: string): Promise<void> {
   }
   const kit = await importKit(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   const manifestFile = join(dir, PLUGIN_MANIFEST);
-  const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as Record<string, unknown>;
+  const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as { flowState: Record<string, unknown> };
   // The start refuses a `config` that isn't the kit's, so a kit with none drops one written by hand.
   const config = kitConfigJson(kit.configSchema);
   if (config === undefined) {
-    if (!("config" in manifest)) return;
-    delete manifest.config;
-  } else manifest.config = config;
+    if (!("config" in manifest.flowState)) return;
+    delete manifest.flowState.config;
+  } else manifest.flowState.config = config;
   await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
 }

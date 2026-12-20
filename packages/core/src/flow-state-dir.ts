@@ -99,7 +99,7 @@ function isDirectory(path: string): boolean {
 /** The folder of plugins in a scope's `.flow-state/`, one folder per plugin. */
 export const PLUGINS_DIR = "plugins";
 /** A plugin's manifest, at its root: read by the host, never filled into a slot. */
-export const PLUGIN_MANIFEST = "plugin.json";
+export const PLUGIN_MANIFEST = "package.json";
 /** A plugin's bundled kit, at its root: loaded by the host, never filled into a slot. */
 export const PLUGIN_KIT_DIR = "kit";
 /** The most a plugin's files may total: `add` refuses a larger tree, and the walk's gate reads no further. */

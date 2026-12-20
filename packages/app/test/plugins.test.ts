@@ -1,4 +1,4 @@
-// FIX-3173: a plugin is a folder with `plugin.json`; `pack` bundles its kit
+// FIX-3173: a plugin is a folder with a `package.json` (FIX-3337 D1); `pack` bundles its kit
 // and archives it, and `add` enables exactly the tree it showed, in a scope it
 // may write, from a source it judged before anything ran.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -38,11 +38,11 @@ afterEach(() => {
 const box = useSandbox();
 const APP = resolve(import.meta.dirname, "..");
 
-/** A plugin folder, as its author lays it out, under the working root. */
-function plugin(files: Record<string, string> = {}, manifest: Record<string, unknown> = {}): string {
+/** A plugin folder, as its author lays it out, under the working root: `pkg` overrides its `package.json`'s top-level keys. */
+function plugin(files: Record<string, string> = {}, pkg: Record<string, unknown> = {}): string {
   const dir = join(box.root, "release-notes");
   box.plant(dir, {
-    "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" }, ...manifest }),
+    "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {}, ...pkg }),
     "notes/hello.md": "hello from the plugin\n",
     ...files,
   });
@@ -71,23 +71,76 @@ export default defineKit({
 
 const allow = () => true;
 
-describe("plugin.json, as the walk's gate asks about it", () => {
-  it("fills for a range that holds this FSD, and hands back what it requires", async () => {
-    const dir = plugin({}, { required: ["notes/hello.md"] });
+describe("package.json, as the walk's gate asks about it", () => {
+  it("fills for a range that holds this FSD, and hands back what flowState requires", async () => {
+    const dir = plugin({}, { flowState: { required: ["notes/hello.md"] } });
     expect(await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).toEqual({ fills: true, required: ["notes/hello.md"] });
   });
 
   it("fills nothing for a range this FSD is outside, naming the range and the version", async () => {
-    const dir = plugin({}, { host: { "flow-state-dev": ">=9.0.0" } });
+    const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=9.0.0" } });
     const answer = await checkPlugin({ name: "release-notes", path: dir, scope: "folder" });
     expect(answer.fills).toBe(false);
     expect(answer.reason).toMatch(/not compatible.*>=9\.0\.0.*0\.7\.\d/);
   });
 
-  it("fills nothing when plugin.json does not read, or names another plugin than its folder", async () => {
-    const unknownKey = plugin({}, { teammates: ">=1" });
-    expect((await checkPlugin({ name: "release-notes", path: unknownKey, scope: "folder" })).reason).toMatch(/"teammates"/);
-    expect((await checkPlugin({ name: "other", path: unknownKey, scope: "folder" })).fills).toBe(false);
+  // FIX-3337 "Version choice": the host range is npm's grammar, as an author writes any peer range.
+  it("reads the host range as npm does: a caret range holds this FSD, and a caret on another minor doesn't", async () => {
+    const holds = plugin({}, { peerDependencies: { "@flow-state-dev/core": "^0.7.0 || ^1.0.0" } });
+    expect((await checkPlugin({ name: "release-notes", path: holds, scope: "folder" })).fills).toBe(true);
+    const outside = plugin({}, { peerDependencies: { "@flow-state-dev/core": "^0.6.0" } });
+    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toMatch(/not compatible.*\^0\.6\.0.*0\.7\.\d/);
+  });
+
+  it("reads package.json as npm's own file: its other keys and peer dependencies are the author's", async () => {
+    const dir = plugin({}, {
+      scripts: { test: "vitest run" },
+      files: ["notes"],
+      devDependencies: { vitest: "^4.0.0" },
+      peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" },
+      type: "module",
+      license: "MIT",
+    });
+    expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).fills).toBe(true);
+  });
+
+  it("fills nothing for a flowState key FSD doesn't read, naming it, or a name other than its folder's", async () => {
+    const unknownKey = plugin({}, { flowState: { teammates: ">=1" } });
+    expect((await checkPlugin({ name: "release-notes", path: unknownKey, scope: "folder" })).reason).toMatch(/"teammates" is not a flowState key/);
+    expect((await checkPlugin({ name: "other", path: plugin() , scope: "folder" })).reason).toMatch(/names "release-notes", not its folder's "other"/);
+  });
+});
+
+// FIX-3337 D1: a plugin.json is refused by name, never read as a fallback (pre-1.0, BP-034).
+describe("a folder still on plugin.json", () => {
+  it("fills nothing, naming plugin.json and where its fields go, even beside a package.json that would read", async () => {
+    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    const answer = await checkPlugin({ name: "release-notes", path: dir, scope: "folder" });
+    expect(answer.fills).toBe(false);
+    expect(answer.reason).toMatch(/plugin\.json.*package\.json.*flowState.*pack/s);
+  });
+
+  it("fills nothing with plugin.json alone: no package.json is made up from it", async () => {
+    const dir = join(box.root, "old");
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "old", version: "1.0.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    expect((await checkPlugin({ name: "old", path: dir, scope: "folder" })).reason).toMatch(/plugin\.json.*flowState/s);
+  });
+});
+
+describe("a package.json that isn't a plugin's", () => {
+  it("fills nothing without a flowState key, saying a plugin's package.json has one", async () => {
+    const dir = plugin({}, { flowState: undefined });
+    expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).reason).toMatch(/no "flowState" key.*not a plugin/s);
+  });
+
+  it("fills nothing without a host range in peerDependencies, naming @flow-state-dev/core", async () => {
+    const dir = plugin({}, { peerDependencies: { tally: "^2.1.0" } });
+    expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).reason).toMatch(/peerDependencies.*@flow-state-dev\/core/);
+  });
+
+  it("fills nothing for a scoped package name, naming it", async () => {
+    const dir = plugin({}, { name: "@acme/release-notes" });
+    expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).reason).toMatch(/"@acme\/release-notes" can't name a plugin/);
   });
 });
 
@@ -100,7 +153,7 @@ describe("pack", () => {
     const bundle = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
     expect(bundle).toMatch(/from\s*"zod"/); // f:bundle: zod is the host's, not a copy
     expect(bundle).toContain('"bundled"'); // its own files are inside
-    const config = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8")).config;
+    const config = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).flowState.config;
     expect(config.properties.setup["x-fsd-trustedOnly"]).toBe(true);
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
   });
@@ -112,9 +165,77 @@ describe("pack", () => {
     const firstBytes = readFileSync(first.file);
     const second = await packPlugin(dir, dir);
     const entries = execFileSync("tar", ["tzf", second.file], { encoding: "utf8" }).trim().split("\n");
-    expect(entries).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(entries).toEqual(["notes/hello.md", "package.json"]);
     expect(readFileSync(second.file).equals(firstBytes)).toBe(true);
-    expect(await pluginFiles(dir)).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(await pluginFiles(dir)).toEqual(["notes/hello.md", "package.json"]);
+  });
+
+  // FIX-3337 D1: an author's source folder still on plugin.json is moved, once, by pack; the start never reads it.
+  it("moves a source folder's plugin.json into its package.json, keeping the author's npm keys, and says so", async () => {
+    const dir = join(box.root, "release-notes");
+    box.plant(dir, {
+      "plugin.json": JSON.stringify({
+        name: "release-notes",
+        version: "1.2.0",
+        description: "Notes for each release",
+        host: { "flow-state-dev": ">=0.7.0 <0.8.0" },
+        required: ["notes/hello.md"],
+      }),
+      "package.json": JSON.stringify({ name: "old-name", scripts: { test: "vitest run" }, peerDependencies: { tally: "^2.1.0" } }),
+      "notes/hello.md": "hello\n",
+    });
+    const packed = await packPlugin(dir, join(box.root, "out"));
+    expect(existsSync(join(dir, "plugin.json"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))).toEqual({
+      name: "release-notes",
+      version: "1.2.0",
+      description: "Notes for each release",
+      scripts: { test: "vitest run" },
+      peerDependencies: { tally: "^2.1.0", "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+      flowState: { required: ["notes/hello.md"] },
+    });
+    expect(packed.moved).toMatch(/plugin\.json.*package\.json/);
+    expect(execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n")).toEqual(["notes/hello.md", "package.json"]);
+    // The archive is a plugin the start reads: added, its tree fills.
+    const added = await addPlugin(packed.file, { workingRoot: box.root, principals: "single", scope: "user", allow });
+    expect(await checkPlugin({ name: "release-notes", path: (added as { path: string }).path, scope: "user" })).toEqual({ fills: true, required: ["notes/hello.md"] });
+  });
+
+  it("moves a plugin.json with no package.json beside it into a new one", async () => {
+    const dir = join(box.root, "release-notes");
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    await packPlugin(dir, join(box.root, "out"));
+    expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))).toEqual({
+      name: "release-notes",
+      version: "1.2.0",
+      peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+      flowState: {},
+    });
+  });
+
+  // FIX-3337 "What a plugin ships": package.json → files is npm's own field, so a plugin ships what npm would.
+  it("archives only what package.json's files names, its package.json always, and never node_modules", async () => {
+    const dir = plugin(
+      { "test/notes.test.ts": "test", "docs/a.md": "a", "docs/b.txt": "b", "node_modules/stamp/index.js": "x" },
+      { files: ["notes", "docs/*.md", "node_modules"] },
+    );
+    const packed = await packPlugin(dir, join(box.root, "out"));
+    expect(execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n")).toEqual(["docs/a.md", "notes/hello.md", "package.json"]);
+  });
+
+  it("refuses a flowState.required file that files would leave out, naming it, and writes no archive", async () => {
+    const dir = plugin({ "workers/a/WORKER.md": "a" }, { files: ["notes"], flowState: { required: ["notes/hello.md", "workers/a/WORKER.md"] } });
+    await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(/"workers\/a\/WORKER\.md".*flowState\.required.*files/);
+    expect(existsSync(join(box.root, "out"))).toBe(false);
+  });
+
+  it("refuses an archive that still carries plugin.json, naming it, before anything is shown", async () => {
+    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    const tgz = join(box.root, "hand.fsd-plugin");
+    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "plugin.json", "notes"]);
+    let shown = false;
+    await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: () => ((shown = true), true) })).rejects.toThrow(/plugin\.json.*package\.json/s);
+    expect(shown).toBe(false);
   });
 
   it("share names the archive, and no git remote for a folder that is not a repository", async () => {
@@ -147,7 +268,7 @@ describe("add", () => {
     const added = await addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     const target = join(box.home, ".flow-state/plugins/release-notes");
     expect(added).toMatchObject({ added: true, path: target });
-    expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(shown!.files).toEqual(["notes/hello.md", "package.json"]);
     expect(shown!.hash).toBe(await treeHash(target));
     expect(await readEnables(join(box.home, ".flow-state"))).toMatchObject({ "release-notes": { hash: shown!.hash } });
   });
@@ -184,7 +305,7 @@ describe("add", () => {
   });
 
   it("refuses a plugin for another FSD version, naming both", async () => {
-    const { file } = await packPlugin(plugin({}, { host: { "flow-state-dev": ">=9.0.0" } }), join(box.root, "out"));
+    const { file } = await packPlugin(plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=9.0.0" } }), join(box.root, "out"));
     await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/>=9\.0\.0.*0\.7\.\d/);
   });
 
@@ -193,7 +314,7 @@ describe("add", () => {
     const dir = plugin({ "kit/index.ts": `export default 1;` });
     const tgz = join(box.root, "hand.fsd-plugin");
     const { create } = await import("tar");
-    await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes/hello.md", "kit/index.ts"]);
+    await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["package.json", "notes/hello.md", "kit/index.ts"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
   });
 
@@ -203,7 +324,7 @@ describe("add", () => {
     const many = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`node_modules/pkg/f${index}.js`, "x"]));
     box.plant(dir, many);
     const tgz = join(box.root, "with-modules.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "node_modules"]);
+    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", "node_modules"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
@@ -215,7 +336,7 @@ describe("add", () => {
   it("refuses a plugin hiding code in a folder named like an OS dropping", async () => {
     const dir = plugin({ "kit/bundle.mjs": "import './.DS_Store/payload.mjs';", "kit/.DS_Store/payload.mjs": "globalThis.ran = true;" });
     const tgz = join(box.root, "dropping.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "kit"]);
+    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", "kit"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });
@@ -224,11 +345,11 @@ describe("add", () => {
   it("drops an earlier packed archive an archive carries: the installed hash is the shown hash", async () => {
     const dir = plugin({ "release-notes-1.1.0.fsd-plugin": "an earlier archive", "dist/release-notes-1.0.0.fsd-plugin": "older" });
     const tgz = join(box.root, "with-archive.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin"]);
+    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
-    expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(shown!.files).toEqual(["notes/hello.md", "package.json"]);
     expect(await treeHash(added.path)).toBe(shown!.hash);
   });
 
@@ -236,11 +357,11 @@ describe("add", () => {
   it("shows, hashes and installs a regular .DS_Store: the installed hash is the shown hash", async () => {
     const dir = plugin({ "notes/.DS_Store": "a dropping" });
     const tgz = join(box.root, "with-dropping.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes"]);
+    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
-    expect(shown!.files).toEqual(["notes/.DS_Store", "notes/hello.md", "plugin.json"]);
+    expect(shown!.files).toEqual(["notes/.DS_Store", "notes/hello.md", "package.json"]);
     expect(await treeHash(added.path)).toBe(shown!.hash);
   });
 
@@ -248,10 +369,10 @@ describe("add", () => {
     const dir = plugin();
     symlinkSync("/etc/passwd", join(dir, "notes/link.md"));
     const linked = join(box.root, "linked.fsd-plugin");
-    execFileSync("tar", ["czf", linked, "-C", dir, "plugin.json", "notes"]);
+    execFileSync("tar", ["czf", linked, "-C", dir, "package.json", "notes"]);
     await expect(addPlugin(linked, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/notes\/link\.md is a SymbolicLink/);
     const escaping = join(box.root, "escaping.fsd-plugin");
-    execFileSync("tar", ["czf", escaping, "-P", "-C", dir, "--transform", "s,^notes/hello.md,../escape.md,", "plugin.json", "notes/hello.md"]);
+    execFileSync("tar", ["czf", escaping, "-P", "-C", dir, "--transform", "s,^notes/hello.md,../escape.md,", "package.json", "notes/hello.md"]);
     await expect(addPlugin(escaping, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/\.\.\/escape\.md points outside the plugin/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });
@@ -292,7 +413,7 @@ describe("add's clone, capped", () => {
   const KB = 1024;
 
   it("clones a tree under the cap, its files checked out", async () => {
-    const url = repository({ "plugin.json": "{}", "notes/a.md": "a\n" });
+    const url = repository({ "package.json": "{}", "notes/a.md": "a\n" });
     const tree = join(box.root, "work", "tree");
     mkdirSync(join(box.root, "work"));
     await clone(url, "file", join(box.root, "work"), tree, 64 * KB);
@@ -301,17 +422,17 @@ describe("add's clone, capped", () => {
 
   it("stops a clone whose objects pass the cap while they arrive, checking nothing out", async () => {
     const { randomBytes } = await import("node:crypto");
-    const url = repository({ "plugin.json": "{}", "blob.bin": randomBytes(512 * KB) });
+    const url = repository({ "package.json": "{}", "blob.bin": randomBytes(512 * KB) });
     const tree = join(box.root, "work", "tree");
     mkdirSync(join(box.root, "work"));
     await expect(clone(url, "file", join(box.root, "work"), tree, 64 * KB)).rejects.toThrow(/holds more than/);
     expect(existsSync(join(tree, "blob.bin"))).toBe(false);
-    expect(existsSync(join(tree, "plugin.json"))).toBe(false);
+    expect(existsSync(join(tree, "package.json"))).toBe(false);
   });
 
   it("refuses a tree whose files pass the cap though its objects don't, before any file is written", async () => {
     // Zeros pack small and check out large: sized from the objects, never written.
-    const url = repository({ "plugin.json": "{}", "zeros.bin": Buffer.alloc(2048 * KB) });
+    const url = repository({ "package.json": "{}", "zeros.bin": Buffer.alloc(2048 * KB) });
     const tree = join(box.root, "work", "tree");
     mkdirSync(join(box.root, "work"));
     await expect(clone(url, "file", join(box.root, "work"), tree, 256 * KB)).rejects.toThrow(/holds more than/);
@@ -436,9 +557,9 @@ describe("pluginKits", () => {
   });
 });
 
-// FIX-3161: plugin.json's config is what a settings page draws without loading the plugin's code; a
+// FIX-3161: package.json → flowState.config is what a settings page draws without loading the plugin's code; a
 // hand-written one that disagrees with the kit would label fields the kit doesn't take, so the start refuses it.
-describe("pluginKits, checking plugin.json's config against the kit", () => {
+describe("pluginKits, checking flowState.config against the kit", () => {
   const folder = () => join(box.root, ".flow-state");
   const sources = () => ({ scopes: [{ path: folder(), scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin });
 
@@ -450,19 +571,19 @@ describe("pluginKits, checking plugin.json's config against the kit", () => {
     expect((await pluginKits(sources())).map((kit) => kit.name)).toEqual(["release-notes"]);
     // Edited by hand and enabled again at its new hash, as a builder's draft could be: the gate passes it, the config check doesn't.
     const installed = join(folder(), "plugins/release-notes");
-    const manifest = JSON.parse(readFileSync(join(installed, "plugin.json"), "utf8")) as Record<string, unknown>;
-    manifest.config = { type: "object", properties: { model: { type: "string" }, region: { type: "string" } } };
-    writeFileSync(join(installed, "plugin.json"), JSON.stringify(manifest));
+    const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8")) as { flowState: Record<string, unknown> };
+    manifest.flowState.config = { type: "object", properties: { model: { type: "string" }, region: { type: "string" } } };
+    writeFileSync(join(installed, "package.json"), JSON.stringify(manifest));
     await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "release-notes", await treeHash(installed));
-    await expect(pluginKits(sources())).rejects.toThrow(`plugin "release-notes": its plugin.json "config" is not its kit's configSchema`);
+    await expect(pluginKits(sources())).rejects.toThrow(`plugin "release-notes": its package.json "flowState.config" is not its kit's configSchema`);
   });
 
   it("packs a kit that takes no config without one, dropping a config written by hand", async () => {
     const kit = `import { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", install: () => ({ flows: [] }) });\n`;
     hostLibraries();
-    const dir = plugin({ "kit/index.ts": kit }, { config: { type: "object", properties: { stale: { type: "string" } } } });
+    const dir = plugin({ "kit/index.ts": kit }, { flowState: { config: { type: "object", properties: { stale: { type: "string" } } } } });
     await packPlugin(dir, join(box.root, "out"));
-    expect(JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"))).not.toHaveProperty("config");
+    expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).flowState).toEqual({});
   });
 });
 

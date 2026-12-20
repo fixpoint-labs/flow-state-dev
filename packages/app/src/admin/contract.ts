@@ -12,7 +12,7 @@ import { z } from "zod";
 export const APP_ADMIN_FLOW = "app-admin";
 /**
  * The view a Settings screen reads: the app's own settings by scope, each
- * plugin in the read's scopes with its `plugin.json` → `config` and saved
+ * plugin in the read's scopes with its `package.json` → `flowState.config` and saved
  * value, whether a change waits for a restart, and the last failed start.
  */
 export const APP_ADMIN_SETTINGS_VIEW = "settings";
@@ -107,10 +107,10 @@ export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
 
 /**
  * Where a plugin is in the read, as the app's start answers it: `ready` (the
- * start's gate passes it; `config` is its `plugin.json` → `config`, `null`
+ * start's gate passes it; `config` is its `package.json` → `flowState.config`, `null`
  * with none), `untrusted` (a folder plugin on a folder the operator hasn't
  * trusted: nothing in it is read), `refused` (the gate refuses it: never
- * added, files changed since, or its `plugin.json` names another plugin or
+ * added, files changed since, or its `package.json` names another plugin or
  * another FSD; `problem` is the start's reason) or `unreadable` (it is
  * enabled and its files don't read, so the start fails on it, or the gate
  * passes it and its `config` is not a JSON Schema object; `problem` says which).
@@ -264,7 +264,7 @@ export const stagedAnswer = z.object({ ok: z.literal(true), source: z.string() }
  * What a preview answers: the staged tree, as `add` shows it before it enables anything (its
  * files, its hash, its name and version, where it lands in each scope, the hash it replaces
  * there, and where it came from); or, with `ok: false`, why it can't be applied (nothing staged,
- * a link in it, past the limits, `plugin.json` doesn't read or names another FSD, a kit without
+ * a link in it, past the limits, `package.json` doesn't read or names another FSD, a kit without
  * its bundle).
  */
 export const previewAnswer = z.discriminatedUnion("ok", [
