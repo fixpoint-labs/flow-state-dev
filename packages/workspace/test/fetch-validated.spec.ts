@@ -10,8 +10,8 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, LookupFunction } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../src/_internal/public-url", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../src/_internal/public-url")>();
+vi.mock("../src/public-url", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/public-url")>();
   const loopback: LookupFunction = (_hostname, options, callback) => {
     if (options.all) callback(null, [{ address: "127.0.0.1", family: 4 }]);
     else callback(null, "127.0.0.1", 4);
@@ -20,7 +20,7 @@ vi.mock("../../src/_internal/public-url", async (importOriginal) => {
 });
 
 const { fetchValidated, ResponseTooLargeError } = await import(
-  "../../src/_internal/fetch-validated"
+  "../src/fetch-validated"
 );
 
 const routes: Record<string, (res: ServerResponse) => void> = {
