@@ -11,7 +11,7 @@ import { PopupView } from "../src/components/Popups";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { TaskCard } from "../src/components/TaskCard";
 import { rosterEntry } from "./scripted-server";
-import { codingTask, hold, stubServer, TestProvider } from "./stub-server";
+import { codingTask, hold, stubServer, TestProvider, lookById } from "./stub-server";
 
 afterEach(() => {
   cleanup();
@@ -45,7 +45,7 @@ describe("a task waiting on you shows a stopped clock", () => {
     const { client } = stubServer({ board: { s1: [waiting] } });
     render(
       <TestProvider client={client}>
-        <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={() => {}} />
+        <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => true} onOpen={() => {}} />
       </TestProvider>,
     );
     const panel = await screen.findByRole("complementary", { name: "Lead's panel" });
@@ -61,7 +61,7 @@ describe("a task waiting on you shows a stopped clock", () => {
     const { client } = stubServer({ board: { s1: [task()] } });
     render(
       <TestProvider client={client}>
-        <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={() => {}} />
+        <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => true} onOpen={() => {}} />
       </TestProvider>,
     );
     const panel = await screen.findByRole("complementary", { name: "Lead's panel" });

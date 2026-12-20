@@ -2,12 +2,10 @@
 /**
  * The progress note a run's activity becomes, and how often it reaches the
  * task. The row write is a stub here; the fenced write on a
- * real board is `progress-from-a-run.spec.ts`.
+ * real board is harness-manager's `progress-from-a-run.spec.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STATUS_NOTE_LIMIT } from "@flow-state-dev/orchestration/internal";
-import { PROGRESS_NOTE_MS } from "../src";
-import { progressNoteOf, throttledNotes } from "../src/progress-note";
+import { PROGRESS_NOTE_MS, progressNoteOf, STATUS_NOTE_LIMIT, throttledNotes } from "../../src/skills/progress-note";
 
 describe("a run's activity as a note", () => {
   it("reads a message as its first non-empty line", () => {

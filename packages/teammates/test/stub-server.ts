@@ -13,6 +13,7 @@
  * merged with the scripted server's when a test hands it one, inside an area
  * a task's sheet draws over.
  */
+import { lookOf } from "../src/lib/looks";
 import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createClient, type Client, type ClientFetch, type SessionConnectionStatus, type WireTopic } from "@flow-state-dev/client";
 import { runReport, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -420,3 +421,6 @@ export function standInFollower(sessionId: string, view: ConversationView, conne
   }
   return { Follower, show: (next: ConversationView) => set({ view: next }), connect: (next: SessionConnectionStatus) => set({ connection: next }) };
 }
+
+/** A teammate's look by its id alone, as the app draws one with no roster settings: for a panel's `lookOf`. */
+export const lookById = (id: string) => lookOf({ id, name: id });

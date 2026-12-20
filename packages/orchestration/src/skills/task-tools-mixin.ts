@@ -18,10 +18,10 @@
  */
 
 import { defineMixin, FlowError, handler, SuspensionTimeoutError, type DefinedMixin } from "@flow-state-dev/core";
-import type { ActionConfig, BlockContext, BlockDefinition, ViewRunContext } from "@flow-state-dev/core/types";
+import type { ActionConfig, BlockContext, BlockDefinition, ResponseEmitterHandle, ViewRunContext } from "@flow-state-dev/core/types";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { discardAttachmentsForUser, keepAttachmentsForUser, requestHostOf, runningSessionOf } from "@flow-state-dev/core/internal";
+import { discardAttachmentsForUser, keepAttachmentsForUser, onRequestEnded, requestHostOf, runningSessionOf } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import {
   ticketForClaim,
@@ -73,6 +73,7 @@ import { taskTitle } from "../tasks/derived-title";
 import { matchesFilter } from "../tasks/schema/task-init";
 import { tasksUnderOnBoard } from "../tasks/helpers/task-tree";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { progressNoteOf, STATUS_NOTE_LIMIT, throttledNotes } from "./progress-note";
 
 /**
  * Whether the running request's caller reaches `row`: same user, tenant (none matching none),
@@ -553,9 +554,6 @@ async function claimedRowOf(
   return { claim: ticketForClaim(ledger.collectionId, row, ledger.session), ledger, row };
 }
 
-/** The longest status note `reportProgress` takes, in characters: one line for a task view. */
-export const STATUS_NOTE_LIMIT = 280;
-
 /**
  * The worker's `reportProgress({ statusNote?, output? })` tool for a task turn, and when it is
  * `offered` (a task turn holding a running row). Writes to the row the turn holds, never an id
@@ -636,8 +634,68 @@ export function createReportProgress(options: ReportProgressOptions) {
       const held = await claimedRowOf(options.resolve, ctx);
       return held !== undefined && held.row?.status === "running";
     },
+    /**
+     * Keep the row's `statusNote` on what this task turn is doing, as harness-manager does
+     * for a harness run: *Thinking…* as the turn starts, then each tool call it makes
+     * (`progressNoteOf`: *Reading …*, *Editing …*, *Using <tool>*), throttled
+     * (`throttledNotes`) and written through the claim-fenced `reportProgress`, so a
+     * replaced attempt's note declines. A call to `reportProgress` is the model's own note:
+     * it becomes the latest, so an activity note pending from before it never overwrites it.
+     * Hears the request's items (`ctx.response`) until the request ends, a suspension
+     * included; call it before each model call, so a turn that resumes notes again. Once per
+     * running request: a second call while it hears starts nothing. Does nothing on a turn
+     * that holds no running row.
+     */
+    notesActivity: async (ctx: BlockContext): Promise<void> => {
+      const response = ctx.response;
+      if (activityNoted.has(response)) return;
+      // Marked before the read, so two calls in flight start one listener.
+      activityNoted.add(response);
+      const held = await claimedRowOf(options.resolve, ctx);
+      const report = held?.ledger.reportProgress?.bind(held.ledger);
+      if (held === undefined || held.row?.status !== "running" || report === undefined) {
+        activityNoted.delete(response);
+        return;
+      }
+      const { claim } = held;
+      const notes = throttledNotes(async (statusNote) => (await report(claim.taskId, { statusNote }, { claim }))?.outcome !== "declined");
+      let unsubscribe = () => {};
+      const ended = onRequestEnded(ctx, () => {
+        unsubscribe();
+        notes.stop();
+        activityNoted.delete(response);
+      });
+      if (!ended) {
+        activityNoted.delete(response);
+        return;
+      }
+      notes.report(progressNoteOf({ kind: "thinking" })!);
+      unsubscribe = response.subscribeToItems(
+        (item) => {
+          const call = (item as { toolCall?: { name?: unknown; arguments?: unknown } }).toolCall;
+          if (typeof call?.name !== "string") return;
+          const args = typeof call.arguments === "string" ? call.arguments : "";
+          const note = call.name === tool.name ? modelNoteOf(args) : progressNoteOf({ kind: "tool", name: call.name, arguments: args });
+          if (note !== null) notes.report(note);
+        },
+        { filter: (item, kind) => item.type === "tool_output" && kind !== "done" },
+      );
+    },
   };
 }
+
+/** The `statusNote` a `reportProgress` call's arguments carry, or `null` while they name none, are still being written, or carry one the tool would refuse (over `STATUS_NOTE_LIMIT`). */
+function modelNoteOf(args: string): string | null {
+  try {
+    const note = (JSON.parse(args) as { statusNote?: unknown } | null)?.statusNote;
+    return typeof note === "string" && note.trim() !== "" && note.length <= STATUS_NOTE_LIMIT ? note : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The requests whose task turn already notes its activity (`notesActivity`): one listener a request. */
+const activityNoted = new WeakSet<ResponseEmitterHandle>();
 
 /** The fields every question to a person carries: what they are asked, and a short heading. */
 const promptFields = {

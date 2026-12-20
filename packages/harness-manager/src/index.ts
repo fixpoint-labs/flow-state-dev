@@ -50,7 +50,6 @@ export {
   type AnsweredQuestion,
   type RequestIdentityContext,
 } from "./manager";
-export { PROGRESS_NOTE_MS } from "./progress-note";
 
 // ── A task waiting on its pull requests (`awaitPullRequests`) ───────────────
 export { CLOSED_WITHOUT_MERGING } from "./await-pull-requests";
