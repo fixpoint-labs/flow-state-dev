@@ -6,12 +6,14 @@
  * coding off, the team has no worker on the coding flow. Node-only.
  */
 import { join } from "node:path";
+import { listSlots } from "@flow-state-dev/app/host";
+import type { KitInstance } from "@flow-state-dev/core";
 import { fileLabel, type FolderSources } from "@flow-state-dev/engine/folder";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import type { CodingState } from "./coding-state.ts";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { assembleRoster, readWorkforceFills, teamKey, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
-import { PLUGINS_FLOW, PLUGINS_MIXIN, PLUGIN_BUILDER_WORKER, pluginsFlow, pluginsMixin, type PluginsFolder } from "./plugin-manager.ts";
+import { PLUGINS_FLOW, PLUGINS_MIXIN, PLUGIN_BUILDER_WORKER, pluginsFlow, pluginsMixin, type PluginSlot, type PluginsFolder } from "./plugin-manager.ts";
 import { PLUGIN_MANAGER_WORKER } from "../src/lib/plugin-draft.ts";
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
@@ -29,6 +31,8 @@ export interface BuiltInTeam {
   readonly delegates: Readonly<Record<string, "all" | string[]>>;
   /** The built-in workers whose own file picks `mixin`. */
   holders(mixin: string): string[];
+  /** Read the slots `kits` declare once `fill` is merged, `plugins` among them, for Plugin Manager's slot tools: the host calls it once its kits are known. */
+  listSlots(kits: readonly KitInstance[], fill: Readonly<Record<string, unknown>>, plugins: readonly KitInstance[]): void;
 }
 
 /** Plugin Manager, as the host opens the built-in team with it. */
@@ -77,13 +81,18 @@ async function readBuiltInTeam(tree: string, options: BuiltInTeamOptions, coding
   const roster = assembleRoster(fills);
   const holders = (mixin: string) => roster.workers.filter((worker) => Object.hasOwn(worker.declared.mixins ?? {}, mixin)).map((worker) => worker.id);
   const delegates = Object.fromEntries(roster.workers.flatMap((worker) => (worker.declared.delegates === "all" || Array.isArray(worker.declared.delegates) ? [[worker.id, worker.declared.delegates]] : []))) as Record<string, "all" | string[]>;
+  let slots: readonly PluginSlot[] | undefined;
   // Its tools, held only by the built-in workers whose file picks them; on their own flow, with no memory.
-  const builder = pluginsMixin({ folder: options.folder, holders: holders(PLUGINS_MIXIN) });
+  const builder = pluginsMixin({ folder: options.folder, holders: holders(PLUGINS_MIXIN), slots: () => slots ?? [] });
   return {
     names: new Set(Object.values(read.workers).map((worker) => worker.id)),
     roster,
     delegates,
     holders,
+    listSlots: (kits, fill, plugins) => {
+      const names = new Set(plugins.map((kit) => kit.kitName));
+      slots = listSlots(kits, fill).map((each) => ({ ...each, plugin: names.has(each.kit) }));
+    },
     fill: {
       [workforce.slots.workerFlows]: off ? {} : { [PLUGINS_FLOW]: pluginsFlow({ model: options.model, mixin: builder }) },
       [workforce.slots.workers]: fills.workers,

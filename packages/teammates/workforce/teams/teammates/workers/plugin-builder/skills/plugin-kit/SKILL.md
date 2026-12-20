@@ -46,7 +46,10 @@ A worker picks the tool by naming it in its `WORKER.md`'s `tools:` line, or pick
 
 ## Teammates' slots
 
-What a plugin can fill, by the key it writes in `contributes`:
+What a plugin can fill, by the key it writes in `contributes`. The table holds Teammates' usual
+slots; `listPluginSlots` lists every slot on this server, another plugin's among them, and
+`readPluginSlot` gives the shape one fill takes. To fill another plugin's slot, name its kit in
+`requires` the same way: `{ kitName: "<kit>", slots: { <slot>: "<kit>.<slot>" } }`.
 
 | Slot | Fills |
 |---|---|

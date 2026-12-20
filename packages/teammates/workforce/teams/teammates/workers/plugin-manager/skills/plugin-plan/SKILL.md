@@ -10,7 +10,16 @@ with `grepTeammatesSource`, then read the file): never ask another teammate how 
 flows, workers or UI fills work. Ask the user only about what they want, and only when two readings
 would build different plugins.
 
-## 1. Pick the shape
+## 1. See where it can plug in
+
+`listPluginSlots` lists every slot a plugin can fill on this server: Teammates' own and those
+other installed plugins declare, each with its key, whether the page draws it, and what fills it
+now. `readPluginSlot` gives one slot's fill shape. Call it before you pick a shape, and name only
+slots it lists: a slot it doesn't list doesn't exist here. A hooks slot is filled under one of its
+`points` keys (`workforce.hooks.taskSettled`), never its own key. Where a slot is `complete: false`,
+part of a fill is code: read what it takes in its kit's source.
+
+## 2. Pick the shape
 
 Find the smallest shape that does what was asked, and climb only as far as the ask needs:
 
@@ -28,7 +37,7 @@ A row's skills are all its build needs: add `plugin-workers` only when it adds a
 These skills are Plugin Builder's. Name only the ones the shape needs in the build task: a
 files-only teammate never loads `plugin-flow` or `plugin-ui`. `plugin-review` is always on the list.
 
-## 2. Write the plan, then say it
+## 3. Write the plan, then say it
 
 Before you file the build, say the plan to the user in a few lines:
 
@@ -36,14 +45,15 @@ Before you file the build, say the plan to the user in a few lines:
 - **The files**, one line each, by path: `plugin.json`, `README.md`, each `WORKER.md` and skill,
   `kit/index.ts` and the kit files it imports, each `ui/` component.
 - **The names that tie them together**: tool names a `WORKER.md` lists, the flow's `kind`, its views
-  and actions, the resource, slot keys and sheet keys. Pick each once and use it everywhere.
+  and actions, the resource, slot keys (as `listPluginSlots` names them) and sheet keys. Pick each
+  once and use it everywhere.
 - **What it reaches outside Teammates**: hosts, programs, files, environment variables, or nothing.
 - **What you don't know**, if anything: a choice that changes the build.
 
 If the plan has a question, ask it once and end your turn without filing the build: file it when
 the user answers. With no question, file the build at once, in the same turn.
 
-## 3. File the build
+## 4. File the build
 
 One `createTask` for `teammates.plugin-builder`, whose goal holds everything the build needs, since
 Plugin Builder sees nothing of this conversation:

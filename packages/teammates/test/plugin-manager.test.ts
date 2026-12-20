@@ -23,7 +23,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { enablePlugin, pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
+import { defineKit, slot, type KitInstance } from "@flow-state-dev/core";
 import { createInProcessFetch } from "@flow-state-dev/engine";
+import { z } from "zod";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
 import { teammates } from "../kit.mts";
@@ -193,6 +195,8 @@ async function openHost(options: {
   calls?: Record<string, Call[]>;
   /** In place of `calls`: each step's call for a worker, from its turn's messages; none answers. */
   script?: (worker: string, messages: Message[]) => Call | undefined | Promise<Call | undefined>;
+  /** Plugins' kits, installed beside Teammates' own. */
+  kits?: readonly KitInstance[];
 }) {
   const data = mkdtempSync(join(tmpdir(), "teammates-plugin-builder-host-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
@@ -239,6 +243,7 @@ async function openHost(options: {
     workdir: repo,
     runsRoot: join(data, "runs"),
     scriptedHarnessStepMs: 50,
+    ...(options.kits === undefined ? {} : { kits: options.kits }),
     pluginManager: { ...(options.on === undefined ? {} : { on: options.on }), ...(options.folder === undefined ? {} : { folder: options.folder }) },
     modelResolver: Object.assign(generate, { resolveId: (id: string) => id }) as never,
   });
@@ -322,6 +327,37 @@ describe("Plugin Manager on the team", () => {
     expect(outside).toMatchObject({ kind: "refused", reason: "invalid-path" });
   });
 
+  // A plan names the slots its plugin fills: read off the running server, so Teammates' own and
+  // another plugin's are both there, and a slot that doesn't exist is refused rather than guessed.
+  it("lists every slot a plugin can fill, another plugin's own among them, and reads one's fill shape", async () => {
+    const s = scratch();
+    const meters = defineKit({ name: "meters", requires: [teammates], slots: { gauges: slot.keyed(z.object({ label: z.string().describe("The gauge's label.") })) }, install: () => ({ flows: [] }) });
+    const host = await openHost({
+      folder: { workingRoot: s.repo, trusted: true, scopes: s.scopes },
+      kits: [meters()],
+      calls: {
+        [PLUGIN_MANAGER_WORKER]: [
+          { toolName: "listPluginSlots", args: {} },
+          { toolName: "readPluginSlot", args: { slot: "meters.gauges" } },
+          { toolName: "readPluginSlot", args: { slot: "teammates.nowhere" } },
+        ],
+      },
+    });
+    await host.say(PLUGIN_MANAGER_WORKER, "Where can a plugin plug in?");
+    const [listed, gauges, missing] = host.results.slice(-3).map((result) => JSON.parse(result)[0].output.value);
+    const bySlot = Object.fromEntries((listed.slots as Array<{ slot: string }>).map((each) => [each.slot, each]));
+    // Teammates' own: the sidebar's sections, a UI slot the sidebar kit already fills.
+    expect(bySlot["teammates.sections"]).toMatchObject({ kit: "teammates", plugin: false, kind: "keyed", ui: true });
+    expect((bySlot["teammates.sections"] as unknown as { filled: { keys: string[] } }).filled.keys.length).toBeGreaterThan(0);
+    expect(bySlot["meters.gauges"]).toMatchObject({ kit: "meters", plugin: true, kind: "keyed", ui: false, filled: { keys: [] } });
+    // A fill that is code (workforce's flow builders) is said to be, and a hooks slot names the keys its fills go under.
+    expect(bySlot["workforce.flows"]).toMatchObject({ complete: false });
+    expect(bySlot["workforce.hooks"]).toMatchObject({ kind: "hooks", points: expect.arrayContaining(["workforce.hooks.taskSettled"]) });
+    expect(gauges).toMatchObject({ slot: "meters.gauges", plugin: true });
+    expect(String(gauges.schema)).toContain("The gauge's label.");
+    expect(JSON.stringify(missing)).toContain("There is no slot teammates.nowhere here");
+  });
+
   // Every worker on the agent's turn carries the conversation's own tools (messages, its task list,
   // standing rules, a question to the user); beyond those, the builder holds its drafts tools alone.
   // Plugin Manager plans and offers the cards but writes no file, so it can't build in its own turn;
@@ -330,7 +366,7 @@ describe("Plugin Manager on the team", () => {
     const host = await openHost({});
     await host.say(PLUGIN_MANAGER_WORKER, "hi");
     await host.say(PLUGIN_BUILDER_WORKER, "hi");
-    const reading = ["globTeammatesSource", "grepTeammatesSource", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "readInstalledPluginFile", "readPluginDraftFile", "readTeammatesSource"];
+    const reading = ["globTeammatesSource", "grepTeammatesSource", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "listPluginSlots", "readInstalledPluginFile", "readPluginDraftFile", "readPluginSlot", "readTeammatesSource"];
     const everyWorkers = ["askSession", "askUser", "createTask", "getTask", "listDelegates", "listTasks", "loadSkill", "rules_add", "rules_change", "rules_read", "rules_remove", "tell", "updateTask"];
     expect(host.offered[PLUGIN_MANAGER_WORKER]).toEqual([...reading, "offerPluginChange", "offerPluginDraft", ...everyWorkers].sort());
     expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...reading, "checkPluginDraft", "deletePluginDraftFile", "startPluginDraft", "writePluginDraftFile", ...everyWorkers].sort());
