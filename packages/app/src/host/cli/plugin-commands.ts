@@ -1,15 +1,16 @@
 // FIX-3173 (epic FIX-3166).
 /**
- * `add`, `pack` and `share`: the plugin commands every app built on
+ * `add`, `pack`, `share` and `link`: the plugin commands every app built on
  * `createAppCli` has, mounted as `AppCommand`s beside `init`, `start` and
  * `doctor`. Each parses its arguments, resolves the folder as `init` and
- * `start` do, calls `addPlugin`, `packPlugin` or `sharePlugin`, and prints what
+ * `start` do, calls `addPlugin`, `packPlugin`, `sharePlugin` or `linkPlugin`, and prints what
  * it did; the rules (the source's shape, trust, the fetch, the limits) are
  * those functions', and their refusals are printed as they are, exit 1.
  */
 import { resolve } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { addPlugin, admittedRemote, type PluginAllow, type PluginShown } from "../plugins/add";
+import { linkPlugin } from "../plugins/link";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
@@ -28,8 +29,8 @@ export interface PluginCommandsOptions {
   readonly principals: Principals;
 }
 
-/** `add`, `pack` and `share`, as `AppCommand`s. */
-export function pluginCommands({ app, defaultFolder, principals }: PluginCommandsOptions): Readonly<Record<"add" | "pack" | "share", AppCommand>> {
+/** `add`, `pack`, `share` and `link`, as `AppCommand`s. */
+export function pluginCommands({ app, defaultFolder, principals }: PluginCommandsOptions): Readonly<Record<"add" | "pack" | "share" | "link", AppCommand>> {
   return {
     add: {
       summary: "Add a plugin, shown first: <source> [folder] (--scope folder|user)",
@@ -97,6 +98,39 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
         const admitted = admittedRemote(shared.remote);
         if ("refused" in admitted) io.write(`The folder's git remote can't be shared as a command: ${escapeControls(admitted.refused)}`);
         else io.write(`Add it from git: ${app} add ${shellQuote(shared.remote)}`);
+        return 0;
+      },
+    },
+    link: {
+      summary: "Load a plugin from its source folder, in developer mode, shown first: <plugin-dir> [folder] (--scope folder|user)",
+      options: { scope: { type: "string" } },
+      async run({ values, positionals }, io) {
+        const [dir, folder] = positionals;
+        if (dir === undefined) throw new AppHostError(`Name the plugin's source folder: ${app} link <plugin-dir> [folder]`, EXIT_USAGE);
+        const scope = values.scope ?? "folder";
+        if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
+        const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder });
+        const canPrompt = io.prompt !== undefined;
+        const linked = await plugin(() =>
+          linkPlugin(resolve(io.cwd, dir), {
+            workingRoot,
+            scope,
+            principals,
+            allow: async (shown) => {
+              io.write(`${shown.name} ${shown.version}, in developer mode from ${escapeControls(shown.folder)}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, its node_modules and .git left to you`);
+              for (const file of shown.files) io.write(`  ${escapeControls(file)}`);
+              io.write(`Hash: ${shown.hash}`);
+              io.write("It loads from this folder at this hash: an edit turns it off until you link it again.");
+              if (!canPrompt) return false;
+              return /^y(es)?$/i.test((await io.prompt!("Link this folder? [y/N] ")).trim());
+            },
+          }),
+        );
+        if (!linked.linked) {
+          io.write(canPrompt ? "Nothing linked." : "Nothing linked: there is no terminal to ask on.");
+          return canPrompt ? 0 : 1;
+        }
+        io.write(`Linked ${linked.name} from ${escapeControls(linked.folder)}, enabled at ${linked.hash}.`);
         return 0;
       },
     },

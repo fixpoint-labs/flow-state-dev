@@ -62,6 +62,8 @@ export interface PluginEnable {
    * shown at another hash, asks again. Absent when the switch was off.
    */
   readonly scripts?: string;
+  /** For a plugin linked in developer mode: the source folder on this machine it loads from, by its real path. */
+  readonly developer?: string;
 }
 
 /** One enable {@link enablePlugins} writes: plugin `name` in `scope`, at `hash`. */
@@ -72,13 +74,14 @@ export interface PluginEnableWrite {
   readonly source?: string;
   readonly pulledInBy?: readonly string[];
   readonly scripts?: string;
+  readonly developer?: string;
 }
 
 const entrySchema = z.object({
   trusted: z.boolean().optional(),
   grantedAt: z.string().optional(),
   trustedOnlyHash: z.record(z.string()).optional(),
-  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string(), source: z.string().optional(), pulledInBy: z.array(z.string()).optional(), scripts: z.string().optional() })).default({}),
+  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string(), source: z.string().optional(), pulledInBy: z.array(z.string()).optional(), scripts: z.string().optional(), developer: z.string().optional() })).default({}),
 });
 const fileSchema = z.record(entrySchema);
 type TrustRecord = z.infer<typeof fileSchema>;
@@ -261,6 +264,7 @@ export async function enablePlugins(from: ReadFrom, writes: readonly PluginEnabl
         ...(write.source === undefined ? {} : { source: write.source }),
         ...(write.pulledInBy === undefined ? {} : { pulledInBy: [...write.pulledInBy] }),
         ...(write.scripts === undefined ? {} : { scripts: write.scripts }),
+        ...(write.developer === undefined ? {} : { developer: write.developer }),
       };
       record[key] = { ...entry, plugins: { ...entry.plugins, [write.name]: enable } };
     }

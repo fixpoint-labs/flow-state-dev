@@ -101,6 +101,14 @@ describe("PluginManager", () => {
     expect(drawnPlugin(container, "far").textContent).toContain("far is untrusted");
   });
 
+  // FIX-3337 D3: a developer plugin loads from its author's folder: marked so, and only unlinked from here, never removed or exported.
+  it("marks a plugin linked in developer mode, and offers only turning it off", () => {
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [{ ...plugin("mine", "ready"), developer: true }, { ...plugin("edited", "refused"), developer: true }] }) }));
+    expect(buttons(drawnPlugin(container, "mine"))).toEqual(["Turn off"]);
+    expect(buttons(drawnPlugin(container, "edited"))).toEqual(["Turn off"]);
+    expect(drawnPlugin(container, "mine").querySelector("[data-developer]")?.textContent).toBe("developer");
+  });
+
   // `unreadable` is an enabled plugin whose files don't read: it can still be turned off, keeping its files.
   it("offers off and remove on an enabled plugin whose files don't read", () => {
     const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("broken", "unreadable")] }) }));

@@ -1,0 +1,84 @@
+// FIX-3337 D3: developer mode loads a plugin from its own source folder on this machine. FSD runs nothing
+// there (the author's npm install and tests are theirs); the folder is held to its hash at each start.
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { DEVELOPER_SKIP, readTree, passedPlugins } from "@flow-state-dev/engine/folder";
+import { addPlugin, checkPlugin, linkPlugin, packPlugin, readEnables, type PluginShown } from "../src/host/index";
+import { listPlugins } from "../src/admin/plugins";
+import { turnOff } from "../src/admin/plugin-changes";
+import { resolveTrust } from "../src/trust";
+import { useSandbox } from "./helpers";
+
+/** A source folder's hash as developer mode links it: past its repository and the author's install. */
+const developerHash = async (dir: string) => (await readTree(dir, undefined, DEVELOPER_SKIP)).hash;
+
+const box = useSandbox();
+const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+const user = () => join(box.home, ".flow-state");
+const sources = () => ({ scopes: [{ path: user(), scope: "user" as const }], enables: readEnables, plugin: checkPlugin });
+
+/** An author's source folder for plugin `name`, with the author's own install and repository beside its files. */
+function sourceFolder(name: string, peers: Record<string, string> = {}): string {
+  const dir = join(box.root, "src", name);
+  box.plant(dir, {
+    "package.json": JSON.stringify({ name, version: "1.0.0", peerDependencies: { ...HOST_RANGE, ...peers }, scripts: { test: "vitest run" }, flowState: {} }),
+    "notes/hello.md": "hello\n",
+    "node_modules/vitest/package.json": "{}",
+    ".git/HEAD": "ref: refs/heads/main\n",
+  });
+  return dir;
+}
+
+const link = (dir: string, allow: () => boolean = () => true) => linkPlugin(dir, { workingRoot: box.root, principals: "single", scope: "user", allow });
+
+describe("link, developer mode", () => {
+  it("enables the source folder where it is at its hash, and the gate loads it from there as a developer plugin", async () => {
+    const dir = sourceFolder("notes-extra");
+    const linked = await link(dir);
+    expect(linked).toMatchObject({ linked: true, name: "notes-extra", hash: await developerHash(dir) });
+    expect((await readEnables(user()))["notes-extra"]).toMatchObject({ hash: await developerHash(dir), developer: dir });
+    expect(await passedPlugins(sources())).toEqual([{ name: "notes-extra", path: dir, scope: "user", developer: true }]);
+  });
+
+  it("is held to the folder's hash at each start: an edit drops it until it is linked again; the author's own install doesn't", async () => {
+    const dir = sourceFolder("notes-extra");
+    await link(dir);
+    writeFileSync(join(dir, "node_modules/vitest/package.json"), `{"version":"4.0.0"}`);
+    expect((await passedPlugins(sources())).map((root) => root.name)).toEqual(["notes-extra"]);
+    writeFileSync(join(dir, "notes/hello.md"), "edited\n");
+    expect(await passedPlugins(sources())).toEqual([]);
+    await link(dir);
+    expect((await passedPlugins(sources())).map((root) => root.name)).toEqual(["notes-extra"]);
+  });
+
+  it("enables nothing when its card is refused", async () => {
+    expect(await link(sourceFolder("notes-extra"), () => false)).toEqual({ linked: false });
+    expect(await readEnables(user())).toEqual({});
+  });
+
+  it("is a folder dependency another plugin's add counts as installed, and the gate passes both", async () => {
+    await link(sourceFolder("base"));
+    const { file } = await packPlugin(sourceFolder("notes-extra", { base: "file:../base" }), join(box.root, "out"));
+    let card: PluginShown | undefined;
+    await addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: (shown) => ((card = shown), true) });
+    expect(card!.waiting).toEqual([]);
+    expect((await passedPlugins(sources())).map((root) => root.name).sort()).toEqual(["base", "notes-extra"]);
+  });
+});
+
+describe("the Plugins page, on a developer plugin", () => {
+  const from = async () => ({ workingRoot: box.root, trust: await resolveTrust(box.root, []) });
+
+  it("lists it marked developer, changed or not, and turning it off unlinks it, leaving its folder as it is", async () => {
+    const dir = sourceFolder("notes-extra");
+    await link(dir);
+    expect((await listPlugins(await from())).find((plugin) => plugin.name === "notes-extra")).toMatchObject({ state: "ready", developer: true });
+    writeFileSync(join(dir, "notes/hello.md"), "edited\n");
+    expect((await listPlugins(await from())).find((plugin) => plugin.name === "notes-extra")).toMatchObject({ state: "refused", developer: true });
+    await turnOff(await from(), "single", "user", "notes-extra");
+    expect(await readEnables(user())).toEqual({});
+    expect(existsSync(join(dir, "notes/hello.md"))).toBe(true);
+  });
+});
+

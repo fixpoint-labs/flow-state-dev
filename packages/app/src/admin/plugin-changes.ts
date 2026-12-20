@@ -486,9 +486,17 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
   return { enabled: true, name, files: [...files], hash: added.added ? added.hash : hash };
 }
 
-/** Drop plugin `name`'s enable in `scope`; its files stay. @throws Error as {@link installed} does. */
+/**
+ * Drop plugin `name`'s enable in `scope`; its files stay. One linked in developer mode is unlinked:
+ * its source folder is its author's, and is left as it is.
+ *
+ * @throws Error as {@link installed} does, for a plugin that isn't linked.
+ */
 export async function turnOff(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string): Promise<void> {
-  installed(from, principals, scope, name);
+  const scopePath = scopeFolderOf(from, scope);
+  const enable = scopePath === undefined || segmentNameProblem(name) !== undefined ? undefined : (await readEnables(scopePath))[name];
+  if (enable?.developer === undefined) installed(from, principals, scope, name);
+  else if (scope === "user" && principals === "multi") throw new Error("Plugins in your own folder are not yet on shared servers: this server reads no person's own folder.");
   await disablePlugin(from, scope, name);
 }
 

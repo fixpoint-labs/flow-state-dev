@@ -7,7 +7,7 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -961,6 +961,21 @@ describe("add, pack and share", () => {
     expect(existsSync(join(box.root, ".flow-state/plugins/release-notes"))).toBe(false);
   });
 
+  // FIX-3337 D3: developer mode, a plugin's source folder linked where it is, by the hash it shows.
+  it("link shows a source folder's files and hash, and on a yes enables it there in developer mode", async () => {
+    expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+    const dir = pluginDir();
+    box.plant(dir, { "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }), "node_modules/vitest/package.json": "{}" });
+    const out = io("y");
+    expect(await cli().run(["link", dir, box.root], out)).toBe(0);
+    const enable = (await readEnables(join(box.root, ".flow-state")))["release-notes"]!;
+    expect(enable.developer).toBe(realpathSync(dir));
+    const text = out.lines.join("\n");
+    expect(text).toContain(`release-notes 1.2.0, in developer mode from ${realpathSync(dir)}`);
+    expect(text).not.toContain("node_modules/vitest");
+    expect(text).toContain(`Linked release-notes from ${realpathSync(dir)}, enabled at ${enable.hash}.`);
+  });
+
   it("add into an untrusted folder fails naming the folder and init, and leaves nothing in plugins/", async () => {
     expect(await cli().run(["init", box.root], io())).toBe(0);
     const { file } = await packPlugin(pluginDir(), join(box.home, "out"));
@@ -1126,6 +1141,6 @@ describe("add, pack and share", () => {
   });
 
   it("are built-in: an app's own command by one of their names is refused when the cli is made", () => {
-    for (const name of ["add", "pack", "share"]) expect(() => cliWith({ [name]: greet }), name).toThrow(`"${name}" is a built-in one`);
+    for (const name of ["add", "pack", "share", "link"]) expect(() => cliWith({ [name]: greet }), name).toThrow(`"${name}" is a built-in one`);
   });
 });

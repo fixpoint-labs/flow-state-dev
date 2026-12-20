@@ -82,6 +82,13 @@ export async function treeHash(root: string): Promise<string> {
   return (await readTree(root)).hash;
 }
 
+/**
+ * What a developer-mode plugin's source folder is hashed and read past: its repository, and the
+ * author's own `npm install`, which runs there with scripts, dev libraries and links. The rest of
+ * the folder is the plugin, held to its hash like any.
+ */
+export const DEVELOPER_SKIP: ReadonlySet<string> = new Set([".git", "node_modules"]);
+
 /** A tree as one pass read it: its {@link treeHash}, its total size, and each file's bytes, the ones hashed. */
 export interface ReadTree {
   readonly hash: string;
@@ -103,11 +110,14 @@ export interface TreeCap {
  * each file read once, and the bytes hashed handed back, so a caller uses
  * exactly the content the hash is of, never a later read.
  *
+ * With `skip`, those top-level names are left out, as {@link listFiles} leaves them
+ * ({@link DEVELOPER_SKIP} for a developer-mode plugin's source folder).
+ *
  * @throws Error as {@link treeHash} does, or `cap.tooLarge()` (see {@link hashFiles}).
  */
-export async function readTree(root: string, cap?: TreeCap): Promise<ReadTree> {
+export async function readTree(root: string, cap?: TreeCap, skip: ReadonlySet<string> = new Set()): Promise<ReadTree> {
   await openRoot(root, "plugin folder");
-  const { files, refused } = await listFiles(root, new Set(), { droppings: true });
+  const { files, refused } = await listFiles(root, skip, { droppings: true });
   if (refused.length > 0) {
     throw new Error(`${refused.map((report) => report.error.message).join("; ")} (${root})`);
   }

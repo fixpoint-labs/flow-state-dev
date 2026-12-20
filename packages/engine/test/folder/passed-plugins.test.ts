@@ -8,7 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { fillFromFiles } from "../../src/folder/fill";
-import { passedPlugins, treeHash, type FolderSources } from "../../src/folder/index";
+import { DEVELOPER_SKIP, readTree, passedPlugins, treeHash, type FolderSources } from "../../src/folder/index";
+
+/** A source folder's hash as developer mode links it: past its repository and the author's install. */
+const developerHash = async (dir: string) => (await readTree(dir, undefined, DEVELOPER_SKIP)).hash;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -148,3 +151,43 @@ describe("a plugin with installed libraries", () => {
     expect((await passedPlugins(sources)).map((root) => root.name)).toEqual(["notes-extra"]);
   });
 });
+
+// FIX-3337 D3: developer mode loads a plugin from its own source folder on this machine, gated by that folder's hash.
+describe("a developer-mode plugin", () => {
+  /** A scope with no plugins/ of its own, and a source folder `notes-extra` outside it with `files`. */
+  function linked(files: Record<string, string>) {
+    const folder = scope({ "settings.json": "{}" });
+    const source = join(folder, "..", "src", "notes-extra");
+    for (const [file, body] of Object.entries({ "package.json": "{}", ...files })) {
+      mkdirSync(join(source, file, ".."), { recursive: true });
+      writeFileSync(join(source, file), body);
+    }
+    return { folder, source };
+  }
+
+  it("loads from the folder its enable names, past the author's own node_modules and .git, and drops once the folder's files change", async () => {
+    const { folder, source } = linked({ "kit/bundle.mjs": "export default 1;", "node_modules/vitest/index.js": "", ".git/HEAD": "ref" });
+    const enables = { "notes-extra": { hash: await developerHash(source), developer: source } };
+    const sources: FolderSources = { scopes: [{ path: folder, scope: "folder" }], trusted: () => true, enables: () => enables, plugin: () => ({ fills: true }) };
+    expect(await passedPlugins(sources)).toEqual([{ name: "notes-extra", path: source, scope: "folder", developer: true }]);
+    // The author's own install changes nothing the gate holds it to.
+    writeFileSync(join(source, "node_modules/vitest/index.js"), "changed");
+    expect((await passedPlugins(sources)).map((root) => root.name)).toEqual(["notes-extra"]);
+    writeFileSync(join(source, "kit/bundle.mjs"), "export default 2;");
+    expect(await passedPlugins(sources)).toEqual([]);
+    const { report } = await fillFromFiles([], sources);
+    expect(report.notEnabled).toMatchObject([{ name: "notes-extra", reason: expect.stringMatching(/files changed since it was linked/) }]);
+  });
+
+  it("is refused by name beside an installed copy of the same name: one plugin, one folder", async () => {
+    const { folder, source } = linked({});
+    mkdirSync(join(folder, "plugins/notes-extra"), { recursive: true });
+    writeFileSync(join(folder, "plugins/notes-extra/package.json"), "{}");
+    const enables = { "notes-extra": { hash: await developerHash(source), developer: source } };
+    const sources: FolderSources = { scopes: [{ path: folder, scope: "folder" }], trusted: () => true, enables: () => enables, plugin: () => ({ fills: true }) };
+    expect(await passedPlugins(sources)).toEqual([]);
+    const { report } = await fillFromFiles([], sources);
+    expect(report.notEnabled).toMatchObject([{ name: "notes-extra", reason: expect.stringMatching(/linked in developer mode and installed in plugins\/ too/) }]);
+  });
+});
+

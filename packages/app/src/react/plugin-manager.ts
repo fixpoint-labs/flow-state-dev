@@ -322,6 +322,8 @@ type Offer = "Turn off" | "Turn on" | "Remove" | "Export" | `Remove with ${strin
  */
 function offers(listed: ListedPlugin): readonly Offer[] {
   if (listed.state === "untrusted") return [];
+  // Its folder is its author's: unlinked from here, never removed or exported.
+  if (listed.developer === true) return ["Turn off"];
   const removes: Offer[] = listed.removeOffers === undefined || listed.removeOffers.length === 0 ? ["Remove"] : ["Remove", `Remove with ${listed.removeOffers.join(", ")}`];
   if (listed.state === "ready") return ["Turn off", ...removes, "Export"];
   if (listed.state === "unreadable") return ["Turn off", ...removes];
@@ -602,6 +604,7 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
           "li",
           { key: `${listed.scope}/${listed.name}`, "data-plugin-row": listed.name, "data-scope": listed.scope, "data-state": listed.state },
           createElement("span", null, listed.name),
+          listed.developer === true ? createElement("span", { "data-developer": "" }, "developer") : null,
           listed.problem === null ? null : createElement("span", null, listed.problem),
           ...offers(listed).map((label) => createElement("button", { key: label, type: "button", disabled: busy, onClick: () => void offer(listed, label) }, label)),
         ),

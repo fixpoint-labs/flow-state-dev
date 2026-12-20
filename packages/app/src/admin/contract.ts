@@ -137,6 +137,11 @@ const listedPlugin = z.object({
   stopsLoading: z.array(z.string()).optional(),
   /** The plugins `add` pulled in only for it, which nothing else installed needs: offered with its remove. Absent: none. */
   removeOffers: z.array(z.string()).optional(),
+  /**
+   * Linked in developer mode: it loads from its author's source folder on this machine, held to
+   * that folder's hash. Turning it off unlinks it; it is never removed or exported from here. Absent: installed.
+   */
+  developer: z.literal(true).optional(),
 });
 
 /** One plugin as the plugins view lists it. */

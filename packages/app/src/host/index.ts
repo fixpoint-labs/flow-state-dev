@@ -42,3 +42,4 @@ export { startSources } from "./plugins/sources";
 export { packPlugin, sharePlugin } from "./plugins/pack";
 export { PLUGIN_PACK_EXTENSION } from "../admin/contract";
 export { addPlugin, type AddPluginOptions, type PluginShown, type StagedPlugin } from "./plugins/add";
+export { linkPlugin, type LinkPluginOptions, type LinkShown } from "./plugins/link";

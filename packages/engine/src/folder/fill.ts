@@ -55,7 +55,7 @@ import {
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { listFiles, readTree, type ReadTree } from "./tree";
+import { DEVELOPER_SKIP, listFiles, readTree, type ReadTree } from "./tree";
 import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -69,6 +69,17 @@ export interface PluginRoot {
   readonly name: string;
   readonly path: string;
   readonly scope: "user" | "folder";
+  /** Set for a plugin loaded in developer mode, from the source folder its enable names (`path`). */
+  readonly developer?: true;
+}
+
+/**
+ * One plugin a scope enabled: the tree hash recorded when it was added, and for a plugin linked in
+ * developer mode the source folder on this machine it loads from, hashed past `DEVELOPER_SKIP`.
+ */
+export interface PluginEnableView {
+  readonly hash: string;
+  readonly developer?: string;
 }
 
 /** The host's answer about one plugin's manifest. */
@@ -99,9 +110,7 @@ export interface FolderSources {
   /** Whether a folder scope is trusted. Omitted: no folder scope is. The user scope needs no answer. */
   readonly trusted?: (scopePath: string) => boolean | Promise<boolean>;
   /** The plugins a scope enabled, by name, each with the tree hash recorded when it was added. Omitted: none is. */
-  readonly enables?: (
-    scopePath: string,
-  ) => Readonly<Record<string, { readonly hash: string }>> | Promise<Readonly<Record<string, { readonly hash: string }>>>;
+  readonly enables?: (scopePath: string) => Readonly<Record<string, PluginEnableView>> | Promise<Readonly<Record<string, PluginEnableView>>>;
   /** The host's check of a plugin's manifest. Omitted: no plugin fills anything. */
   readonly plugin?: (root: PluginRoot) => PluginAnswer | Promise<PluginAnswer>;
 }
@@ -161,6 +170,8 @@ interface OpenRoot {
   readonly needs?: PluginAnswer["needs"];
   /** A plugin's files as the gate read and hashed them: the walk fills from these bytes, never from disk again. */
   readonly contents?: ReadonlyMap<string, Buffer>;
+  /** Set for a plugin loaded in developer mode. */
+  readonly developer?: true;
 }
 
 /** Whether a scope's folder is a `.flow-state/`, the host's layout, rather than an app's own folder. */
@@ -433,7 +444,7 @@ export async function pluginVerdicts(sources: FolderSources): Promise<{ passed: 
 
 /** The plugins among a verdict's roots. */
 function passedOf(verdict: GateVerdict): PluginRoot[] {
-  return verdict.roots.flatMap((root) => (root.plugin === undefined ? [] : [{ name: root.plugin, path: root.path, scope: root.scope.scope }]));
+  return verdict.roots.flatMap((root) => (root.plugin === undefined ? [] : [{ name: root.plugin, path: root.path, scope: root.scope.scope, ...(root.developer === undefined ? {} : { developer: true as const }) }]));
 }
 
 /** What the gate decided for a set of sources: the roots it passed, and what it refused and why. */
@@ -520,7 +531,8 @@ async function pluginRoots(
     return [];
   }
   const roots: OpenRoot[] = [];
-  let enables: Readonly<Record<string, { readonly hash: string }>> | undefined;
+  let enables: Readonly<Record<string, PluginEnableView>> | undefined;
+  const installed = new Set<string>();
   for (const name of (opened.entries ?? []).sort()) {
     const pluginPath = path.join(dir, name);
     const entry = await classify(pluginPath);
@@ -540,6 +552,7 @@ async function pluginRoots(
       else if (entry.kind === "unreadable") problems.push(`Entry "${name}" could not be read (${dir})`);
       continue;
     }
+    installed.add(name);
     const refuse = (reason: string) => notEnabled.push({ name, path: pluginPath, scope: scope.scope, reason });
     enables ??= sources.enables === undefined ? {} : await sources.enables(scope.path);
     const enabled = Object.hasOwn(enables, name) ? enables[name] : undefined;
@@ -547,39 +560,68 @@ async function pluginRoots(
       refuse("it was never added here; add it to enable it");
       continue;
     }
-    if (sources.plugin === undefined) {
-      refuse("this host does not check plugin manifests");
+    if (enabled.developer !== undefined) {
+      refuse(`it is linked in developer mode and installed in plugins/ too; remove one: a plugin loads from one folder`);
       continue;
     }
-    // Hashed only once it could pass: a plugin that can't is never read. Its bytes are kept, so what fills is what was hashed.
-    // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap. Its installed libraries
-    // are hashed, so a changed one fails the gate, but their bytes aren't kept: no slot reads them.
-    const tooLarge = new Error("over the cap");
-    let tree: ReadTree;
-    try {
-      tree = await readTree(pluginPath, { maxBytes: PLUGIN_INSTALLED_MAX_BYTES, tooLarge: () => tooLarge, retain: (file) => !file.startsWith(`${PLUGIN_LIBRARIES_DIR}/`) });
-    } catch (err) {
-      if (err === tooLarge) refuse(`its files total more than ${PLUGIN_INSTALLED_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
-      else {
-        const reason = `plugin "${name}": ${(err as Error).message}`;
-        problems.push(reason);
-        unreadable.push({ name, path: pluginPath, scope: scope.scope, reason });
-      }
+    const root = await gatedRoot(name, pluginPath, enabled, scope, scopeIndex, sources, { problems, notEnabled, unreadable });
+    if (root !== undefined) roots.push(root);
+  }
+  // Each plugin linked in developer mode, from its source folder on this machine, held to that folder's hash.
+  enables ??= sources.enables === undefined ? {} : await sources.enables(scope.path);
+  for (const [name, enabled] of Object.entries(enables).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (enabled.developer === undefined || installed.has(name)) continue;
+    const entry = await classify(enabled.developer);
+    if (entry.kind !== "directory") {
+      notEnabled.push({ name, path: enabled.developer, scope: scope.scope, reason: entry.kind === "symlink" ? `its developer folder ${enabled.developer} is a link, and a link is never followed` : `its developer folder ${enabled.developer} isn't there` });
       continue;
     }
-    const hash = tree.hash;
-    if (enabled.hash !== hash) {
-      refuse("its files changed since it was added; add it again to see the change and enable it");
-      continue;
-    }
-    const answer = await sources.plugin({ name, path: pluginPath, scope: scope.scope });
-    if (!answer.fills) {
-      refuse(answer.reason ?? "the host refused its manifest");
-      continue;
-    }
-    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], needs: answer.needs ?? [], contents: tree.contents });
+    const root = await gatedRoot(name, enabled.developer, enabled, scope, scopeIndex, sources, { problems, notEnabled, unreadable });
+    if (root !== undefined) roots.push({ ...root, developer: true });
   }
   return roots;
+}
+
+/**
+ * Plugin `name` at `pluginPath`, once its tree hashes to its enable and the host takes its
+ * manifest; otherwise `undefined`, with the reason reported. A developer-mode plugin's source
+ * folder is read past `DEVELOPER_SKIP`.
+ */
+async function gatedRoot(
+  name: string,
+  pluginPath: string,
+  enabled: PluginEnableView,
+  scope: FolderScope,
+  scopeIndex: number,
+  sources: FolderSources,
+  { problems, notEnabled, unreadable }: Pick<GateVerdict, "problems" | "notEnabled" | "unreadable">,
+): Promise<OpenRoot | undefined> {
+  const refuse = (reason: string) => void notEnabled.push({ name, path: pluginPath, scope: scope.scope, reason });
+  if (sources.plugin === undefined) return refuse("this host does not check plugin manifests");
+  // Hashed only once it could pass: a plugin that can't is never read. Its bytes are kept, so what fills is what was hashed.
+  // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap. Its installed libraries
+  // are hashed, so a changed one fails the gate, but their bytes aren't kept: no slot reads them.
+  const tooLarge = new Error("over the cap");
+  let tree: ReadTree;
+  try {
+    tree = await readTree(
+      pluginPath,
+      { maxBytes: PLUGIN_INSTALLED_MAX_BYTES, tooLarge: () => tooLarge, retain: (file) => !file.startsWith(`${PLUGIN_LIBRARIES_DIR}/`) },
+      enabled.developer === undefined ? new Set() : DEVELOPER_SKIP,
+    );
+  } catch (err) {
+    if (err === tooLarge) return refuse(`its files total more than ${PLUGIN_INSTALLED_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
+    const reason = `plugin "${name}": ${(err as Error).message}`;
+    problems.push(reason);
+    unreadable.push({ name, path: pluginPath, scope: scope.scope, reason });
+    return undefined;
+  }
+  if (enabled.hash !== tree.hash) {
+    return refuse(enabled.developer === undefined ? "its files changed since it was added; add it again to see the change and enable it" : "its files changed since it was linked; link it again to see the change and enable it");
+  }
+  const answer = await sources.plugin({ name, path: pluginPath, scope: scope.scope });
+  if (!answer.fills) return refuse(answer.reason ?? "the host refused its manifest");
+  return { path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], needs: answer.needs ?? [], contents: tree.contents };
 }
 
 /** How a file is named in a message: its path under its scope, and the scope's folder. */

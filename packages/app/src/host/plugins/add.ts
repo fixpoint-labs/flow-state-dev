@@ -317,7 +317,8 @@ function dependencyShown(dependency: PlannedDependency): Omit<DependencyShown, "
 
 /**
  * The plugins installed where a plugin added to `scope` would read them: the user scope's, and for
- * a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable.
+ * a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable;
+ * one linked in developer mode at its source folder.
  */
 export async function installedPlugins(workingRoot: string, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
   const found: InstalledPlugin[] = [];
@@ -328,10 +329,12 @@ export async function installedPlugins(workingRoot: string, scope: "user" | "fol
     try {
       names = (await readdir(join(entry.path, PLUGINS_DIR), { withFileTypes: true })).filter((dirent) => dirent.isDirectory()).map((dirent) => dirent.name);
     } catch {
-      continue;
+      names = [];
     }
-    for (const name of names.sort()) {
-      const path = join(entry.path, PLUGINS_DIR, name);
+    // A plugin linked in developer mode is installed where its source folder is.
+    const linked = Object.entries(enables).flatMap(([name, enable]) => (enable.developer === undefined || names.includes(name) ? [] : [name]));
+    for (const name of [...names, ...linked].sort()) {
+      const path = Object.hasOwn(enables, name) && enables[name]!.developer !== undefined && !names.includes(name) ? enables[name]!.developer! : join(entry.path, PLUGINS_DIR, name);
       let manifest: PluginManifest | undefined;
       try {
         manifest = readPluginManifest(path, { range: false });
