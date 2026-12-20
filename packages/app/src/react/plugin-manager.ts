@@ -32,6 +32,7 @@ import {
   type ListedPlugin,
   type PluginReach,
   type DependencyShownAnswer,
+  type PluginLibraryAnswer,
   type DraftChange,
   type PreviewAnswer,
   type TurnOnAnswer,
@@ -71,6 +72,12 @@ export type PluginChange =
       readonly dependencies?: readonly DependencyShownAnswer[];
       /** Each folder dependency it waits on: it won't load until that plugin is installed and on. */
       readonly waiting?: readonly { readonly name: string; readonly from: string; readonly by: string }[];
+      /** The libraries its lockfile installs after Apply, each marked when it carries an install script. */
+      readonly libraries?: readonly PluginLibraryAnswer[];
+      /** Whether safe mode is on: install scripts run only for the plugins in `scripts`. */
+      readonly safeMode?: boolean;
+      /** The plugins (it, or one it pulls in) whose script switch is on: Apply names them. */
+      readonly scripts?: readonly string[];
     })
   | (Named & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
   | (Named & {
@@ -95,6 +102,8 @@ export interface PluginApprovalProps {
   readonly appName?: string;
   readonly onApprove: () => void;
   readonly onDiscard: () => void;
+  /** A change the operator changed on the card (an install's script switch); without it, the switches are shown and can't be changed. */
+  readonly onChange?: (change: PluginChange) => void;
 }
 
 /** The reach a tick must acknowledge: outside the app. The host libraries a plugin uses are inside it, so they are listed, never ticked. */
@@ -161,6 +170,52 @@ function dependencyList(change: Extract<PluginChange, { kind: "install" }>): Rea
   );
 }
 
+/**
+ * The libraries of each tree an install enables, each marked when it carries an install script,
+ * and with safe mode on a switch per plugin whose libraries carry one: on, Apply lets them run.
+ */
+function libraryList(change: Extract<PluginChange, { kind: "install" }>, busy: boolean, onChange: PluginApprovalProps["onChange"]): ReactNode {
+  const trees = [{ name: change.name, libraries: change.libraries ?? [] }, ...(change.dependencies ?? []).map((dependency) => ({ name: dependency.name, libraries: dependency.libraries ?? [] }))].filter((tree) => tree.libraries.length > 0);
+  if (trees.length === 0) return null;
+  const scripts = change.scripts ?? [];
+  const scripted = trees.filter((tree) => tree.libraries.some((library) => library.installScript));
+  return createElement(
+    "div",
+    { "data-libraries": "" },
+    ...trees.map((tree) =>
+      createElement(
+        "section",
+        { key: tree.name },
+        createElement("p", null, `${tree.name}'s libraries, installed from its lockfile after Apply:`),
+        createElement(
+          "ul",
+          null,
+          ...tree.libraries.map((library) =>
+            createElement("li", { key: library.name, "data-library": library.name, ...(library.installScript ? { "data-install-script": "" } : {}) }, `${library.name} ${library.version}${library.installScript ? " (install script)" : ""}`),
+          ),
+        ),
+        change.safeMode === true && scripted.includes(tree)
+          ? createElement(
+              "label",
+              { "data-scripts-switch": tree.name },
+              createElement("input", {
+                type: "checkbox",
+                checked: scripts.includes(tree.name),
+                disabled: busy || onChange === undefined,
+                onChange: (event: { currentTarget: HTMLInputElement }) =>
+                  onChange?.({ ...change, scripts: event.currentTarget.checked ? [...scripts, tree.name] : scripts.filter((name) => name !== tree.name) }),
+              }),
+              ` Allow install scripts for ${tree.name}`,
+            )
+          : null,
+      ),
+    ),
+    scripted.length === 0
+      ? null
+      : createElement("p", { role: "note" }, change.safeMode === true ? "Safe mode is on: install scripts stay off unless you allow them for a plugin." : "Safe mode is off: every install script runs."),
+  );
+}
+
 /** What a change does, as a heading. */
 function changeTitle(change: PluginChange): string {
   if (change.kind === "install") return `Install ${change.name} ${change.version} (${change.scope})`;
@@ -183,7 +238,7 @@ function fileLine(file: PluginChangeFile, kind: PluginChange["kind"]): ReactNode
  * hash, what it replaces, where it came from and every file in it, which an install adds. Plugin
  * code runs with the operator's rights after the restart, so the view says so.
  */
-export function PluginApproval({ changes, busy = false, problem, restarts = false, appName = "the app", onApprove, onDiscard }: PluginApprovalProps): ReactNode {
+export function PluginApproval({ changes, busy = false, problem, restarts = false, appName = "the app", onApprove, onDiscard, onChange }: PluginApprovalProps): ReactNode {
   const runsCode = changes.some((change) => change.kind === "install" || change.kind === "on");
   // The trees the tick is for, by hash: a tree staged again after the tick needs its own.
   const toTick = changes.flatMap((change) => (reachesOutside(change) && change.kind === "install" ? [change.hash] : [])).join(" ");
@@ -216,6 +271,7 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
                   )
                 : createElement("ul", null, ...change.files.map((file) => fileLine(file, change.kind))),
               change.kind === "install" ? dependencyList(change) : null,
+              change.kind === "install" ? libraryList(change, busy, onChange) : null,
             )
           : change.stopsLoading !== undefined && change.stopsLoading.length > 0
             ? createElement("p", { "data-stops-loading": "", role: "note" }, `${change.stopsLoading.join(", ")} ${change.stopsLoading.length === 1 ? "stops" : "stop"} loading with it.`)
@@ -389,6 +445,10 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
         ...(shown.draft === undefined ? {} : { draft: { base: shown.draft.base, changes: shown.draft.changes, reach: shown.draft.reach } }),
         ...(shown.dependencies === undefined ? {} : { dependencies: shown.dependencies }),
         ...(shown.waiting === undefined ? {} : { waiting: shown.waiting }),
+        ...(shown.libraries === undefined ? {} : { libraries: shown.libraries }),
+        safeMode: shown.safeMode,
+        // Each switch as its enable stored it for the same tree.
+        scripts: [...(shown.scriptsAllowed === true ? [shown.name] : []), ...(shown.dependencies ?? []).filter((dependency) => dependency.scriptsAllowed === true).map((dependency) => dependency.name)],
       };
     },
     shownTurnOn: async (named) => {
@@ -404,7 +464,8 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
           const named = { scope: change.scope, name: change.name };
           if (change.kind === "install") {
             const dependencies = (change.dependencies ?? []).map((dependency) => dependency.hash);
-            await apply({ hash: change.hash, scope: change.scope, ...(dependencies.length === 0 ? {} : { dependencies }) });
+            const scripts = change.scripts ?? [];
+            await apply({ hash: change.hash, scope: change.scope, ...(dependencies.length === 0 ? {} : { dependencies }), ...(scripts.length === 0 ? {} : { scripts }) });
           }
           else if (change.kind === "on") await turnOn({ ...named, hash: change.hash });
           else if (change.kind === "off") await turnOff(named);
@@ -585,6 +646,6 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
       ? problem === undefined
         ? null
         : createElement("p", { role: "alert", "data-plugin-problem": "" }, problem)
-      : createElement(PluginApproval, { changes: batch, busy, problem, restarts: onRestart !== undefined, ...(appName === undefined ? {} : { appName }), onApprove: () => void approve(), onDiscard: () => setBatch([]) }),
+      : createElement(PluginApproval, { changes: batch, busy, problem, restarts: onRestart !== undefined, ...(appName === undefined ? {} : { appName }), onApprove: () => void approve(), onDiscard: () => setBatch([]), onChange: (changed) => setBatch((before) => before.map((change) => (change.kind === changed.kind && change.scope === changed.scope && change.name === changed.name ? changed : change))) }),
   );
 }

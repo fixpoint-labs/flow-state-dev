@@ -4,12 +4,12 @@
  *
  * `pack` always rebuilds the kit first: `kit/index.ts`, with every file it
  * imports, into `kit/bundle.mjs` through `bundleEntry` (platform `node`, the
- * host libraries and the plugin's plugin dependencies left as imports), so the bundle is part of the tree `add` shows,
+ * host libraries, the plugin's plugin dependencies and its libraries left as imports), so the bundle is part of the tree `add` shows,
  * hashes and enables, and `add` never builds or runs anything. It writes
  * `package.json` → `flowState.config` from the kit's `configSchema` (`kitConfigJson`),
  * and drops a `config` for a kit that takes none: the start refuses one that
  * disagrees with its kit. Then it archives the files `package.json` → `files`
- * names (every file when it names none, `node_modules` never) as
+ * names (every file when it names none, `package-lock.json` always, `node_modules` never) as
  * `<name>-<version>.fsd-plugin`. A source folder still on `plugin.json` is moved
  * into `package.json` first.
  */
@@ -20,13 +20,14 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import picomatch from "picomatch";
 import { create } from "tar";
-import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
+import { PLUGIN_KIT_DIR, PLUGIN_LOCKFILE, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
 import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { bundleEntry } from "../../ui/bundle-entry";
-import { HOST_PACKAGE, PLUGIN_BUNDLE, RETIRED_PLUGIN_MANIFEST, importKit, kitConfigJson, markedKitUrl, pluginNeeds, readPluginManifest, type PluginManifest } from "./manifest";
+import { readLibraries } from "./libraries";
+import { HOST_PACKAGE, PLUGIN_BUNDLE, RETIRED_PLUGIN_MANIFEST, importKit, kitConfigJson, libraryMark, markedKitUrl, pluginNeeds, readPluginManifest, type PluginManifest } from "./manifest";
 
 /** A plugin's own top-level entries that are never part of its tree: its repository, and installed packages. */
 export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
@@ -72,7 +73,7 @@ export function escapeControls(text: string): string {
  * Pack the plugin at `dir` into `<outDir>/<name>-<version>.fsd-plugin`,
  * moving a `plugin.json` into `package.json` first, and rebuilding `kit/bundle.mjs`
  * and `package.json` → `flowState.config` when it has a `kit/index.ts`. Only the files
- * `package.json` → `files` names are archived, when it names any, and `package.json` always.
+ * `package.json` → `files` names are archived, when it names any, and `package.json` and `package-lock.json` always. A plugin with libraries ships its lockfile.
  *
  * @throws Error when `package.json` does not read, the kit does not build or
  *   export a kit, a `flowState.required` file is one `files` leaves out, or the folder holds a link.
@@ -88,6 +89,8 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
     if (!files.includes(PLUGIN_BUNDLE)) files = [...files, PLUGIN_BUNDLE].sort();
   }
   files = shippedFiles(files, manifest);
+  // The rule Add holds a plugin with libraries to, held here first: its lockfile ships, and no `.npmrc` does.
+  readLibraries(dir, files, manifest, `The plugin at ${dir}`);
   const file = join(outDir, archiveName(manifest));
   await mkdir(outDir, { recursive: true });
   await archivePlugin(dir, files, file);
@@ -96,7 +99,7 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
 
 /**
  * The `files` of a plugin that ship: those `manifest.files` names (a file, a folder's files, or a
- * glob), as npm reads that field, and `package.json` always; every file when it names none.
+ * glob), as npm reads that field, and `package.json` and `package-lock.json` always; every file when it names none.
  *
  * @throws Error naming a negated entry, the kit's bundle when it is left out (the kit would not
  *   load), or each `flowState.required` file it leaves out (the plugin would not fill).
@@ -114,7 +117,7 @@ function shippedFiles(files: readonly string[], manifest: PluginManifest): reado
     const glob = picomatch(path, { nonegate: true, dot: path.split("/").some((segment) => segment.startsWith(".")) });
     return (file: string) => file === path || file.startsWith(`${path}/`) || glob(file);
   });
-  const shipped = files.filter((file) => file === PLUGIN_MANIFEST || matchers.some((matches) => matches(file)));
+  const shipped = files.filter((file) => file === PLUGIN_MANIFEST || file === PLUGIN_LOCKFILE || matchers.some((matches) => matches(file)));
   if (files.includes(PLUGIN_BUNDLE) && !shipped.includes(PLUGIN_BUNDLE)) {
     throw new Error(`"${PLUGIN_BUNDLE}" is the plugin's kit, and package.json's "files" leaves it out: the kit would not load. Add it to "files".`);
   }
@@ -217,15 +220,16 @@ export async function sharePlugin(dir: string, outDir: string): Promise<{ file: 
 
 /**
  * Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `package.json` → `flowState.config` from the kit it exports.
- * Each plugin dependency stays an import, never a bundled copy (the host supplies its gated kit at load); to read the
- * kit here, an import of one resolves to the copy the author's `npm install` put in the folder.
+ * Each plugin dependency stays an import, never a bundled copy (the host supplies its gated kit at load), and so does
+ * each library (`dependencies`, installed from the lockfile at Add); to read the kit here, an import of either resolves
+ * to the copy the author's `npm install` put in the folder.
  */
 async function buildKit(dir: string, plugin: PluginManifest): Promise<void> {
   const { name } = plugin;
   const dependencies = pluginNeeds(plugin).map((need) => need.name);
   const outDir = await mkdtemp(join(tmpdir(), "fsd-plugin-pack-"));
   try {
-    const built = await bundleEntry({ entry: join(dir, PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir, external: dependencies });
+    const built = await bundleEntry({ entry: join(dir, PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir, external: [...dependencies, ...Object.keys(plugin.dependencies ?? {})] });
     if (!built.ok) throw new Error(`the plugin's kit does not build: ${built.error}`);
     await copyFile(built.files.find((path) => path.endsWith(".js"))!, join(dir, PLUGIN_BUNDLE));
   } finally {
@@ -242,7 +246,7 @@ async function buildKit(dir: string, plugin: PluginManifest): Promise<void> {
     }
     needs[dependency] = markedKitUrl(pathToFileURL(resolved).href, dependency);
   }
-  const kit = await importKit(markedKitUrl(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, needs), name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
+  const kit = await importKit(markedKitUrl(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, needs, libraryMark(dir, plugin)), name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   const manifestFile = join(dir, PLUGIN_MANIFEST);
   // Round-trip the author's keys (scripts, devDependencies…): do not parse through the manifest schema, which drops them.
   const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as { flowState: Record<string, unknown> };

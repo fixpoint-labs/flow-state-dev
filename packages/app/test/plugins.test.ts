@@ -200,6 +200,34 @@ describe("pack", () => {
     expect(bundle).not.toContain("TALLY_SOURCE_MARKER");
   });
 
+  // FIX-3337 D3: a library installs with npm at Add, so pack leaves it an import and loads the kit against the author's copy.
+  it("leaves an import of a library an import, never a bundled copy, a subpath included", async () => {
+    hostLibraries();
+    const kit = `import stamp from "stamp";\nimport { part } from "stamp/part.mjs";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", install: () => ({ flows: [], stamp: stamp + part }) });\n`;
+    const dependencies = { stamp: "^1.0.0" };
+    const dir = plugin({ "kit/index.ts": kit }, { dependencies });
+    box.plant(dir, {
+      "package-lock.json": JSON.stringify({
+        lockfileVersion: 3,
+        packages: { "": { name: "release-notes", dependencies }, "node_modules/stamp": { version: "1.0.0", resolved: "https://registry.npmjs.org/stamp/-/stamp-1.0.0.tgz", integrity: "sha512-AAAA" } },
+      }),
+    });
+    box.plant(join(dir, "node_modules/stamp"), {
+      "package.json": JSON.stringify({ name: "stamp", version: "1.0.0", type: "module", exports: { ".": "./index.mjs", "./part.mjs": "./part.mjs" } }),
+      "index.mjs": `export default "STAMP_SOURCE_MARKER";\n`,
+      "part.mjs": `export const part = "PART_SOURCE_MARKER";\n`,
+    });
+    const { file } = await packPlugin(dir, join(box.root, "out"));
+    const bundle = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
+    expect(bundle).toMatch(/from\s*"stamp"/);
+    expect(bundle).toMatch(/from\s*"stamp\/part\.mjs"/);
+    expect(bundle).not.toContain("STAMP_SOURCE_MARKER");
+    // Its lockfile ships; its node_modules never does.
+    const entries = execFileSync("tar", ["tzf", file], { encoding: "utf8" }).trim().split("\n");
+    expect(entries).toContain("package-lock.json");
+    expect(entries.some((entry) => entry.startsWith("node_modules"))).toBe(false);
+  });
+
   // FIX-3238: `--out` defaults to the folder `pack` runs in, so `pack .` twice would put the first archive in the second.
   it("packs a folder into itself twice to the same archive: an earlier archive is never part of the tree", async () => {
     const dir = plugin();
@@ -733,6 +761,49 @@ describe("a plugin's import of a plugin it needs, under plain node", () => {
       { name: "notes-extra", imports: { tally: "tally", board: "board" } },
       { name: "tally", imports: {} },
     ]);
+  });
+});
+
+// FIX-3337 D3: a plugin's libraries are its own: a bare import of one resolves from its own node_modules.
+describe("a plugin's import of one of its libraries, under plain node", () => {
+  /** Install notes-extra in the user scope with `bundle` as its kit, `dependencies` its libraries, and `modules` its node_modules. */
+  async function installed(bundle: string, dependencies: Record<string, string>, modules: Record<string, string>): Promise<void> {
+    const dir = join(box.home, ".flow-state/plugins/notes-extra");
+    box.plant(dir, {
+      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, dependencies, flowState: {} }),
+      "kit/bundle.mjs": bundle,
+      ...Object.fromEntries(Object.entries(modules).map(([file, text]) => [`node_modules/${file}`, text])),
+    });
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: false } }, "user", "notes-extra", await treeHash(dir));
+  }
+  const stamp = {
+    "stamp/package.json": JSON.stringify({ name: "stamp", version: "1.0.0", main: "index.js" }),
+    // A library's own imports, a file of its own and a package it needs, resolve as node resolves them: from where it is.
+    "stamp/index.js": `module.exports = "stamped " + require("./part.js") + " " + require("inner");\n`,
+    "stamp/part.js": `module.exports = "part";\n`,
+    "stamp/sub.js": `module.exports = "sub";\n`,
+    "inner/package.json": JSON.stringify({ name: "inner", version: "1.0.0", main: "index.js" }),
+    "inner/index.js": `module.exports = "inner";\n`,
+  };
+
+  it("resolves from the plugin's own node_modules, a subpath and the library's own imports included", async () => {
+    await installed(`import stamp from "stamp";\nimport sub from "stamp/sub.js";\nexport default Object.assign(() => ({}), { kitName: "notes-extra", values: { stamp, sub } });\n`, { stamp: "^1.0.0" }, stamp);
+    const host = runInstalled();
+    expect(host.stderr).toBe("");
+    expect(JSON.parse(host.stdout)).toEqual([{ name: "notes-extra", imports: {}, values: { stamp: "stamped part inner", sub: "sub" } }]);
+  });
+
+  it("refuses a library its own node_modules lacks, never one node would find above the plugin's folder", async () => {
+    box.plant(join(box.home, ".flow-state/plugins/node_modules"), Object.fromEntries(Object.entries(stamp).filter(([file]) => file.startsWith("inner/"))));
+    await installed(`import inner from "inner";\nexport default Object.assign(() => ({}), { kitName: "notes-extra", values: { inner } });\n`, { inner: "^1.0.0" }, {});
+    const host = runInstalled();
+    expect(host.stderr).toMatch(/plugin "notes-extra" imports its library "inner", which isn't installed in its own node_modules/);
+  });
+
+  it("still refuses a bare import of a package its dependencies don't name, even one in its node_modules", async () => {
+    await installed(`import inner from "inner";\nexport default Object.assign(() => ({}), { kitName: "notes-extra", values: { inner } });\n`, { stamp: "^1.0.0" }, stamp);
+    const host = runInstalled();
+    expect(host.stderr).toMatch(/plugin "notes-extra" imports "inner", which is not a host library/);
   });
 });
 

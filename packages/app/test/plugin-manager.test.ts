@@ -178,6 +178,51 @@ describe("PluginManager", () => {
     expect(ran.at(-1)).toEqual({ action: "applyPlugin", input: { hash: "h-top", scope: "folder", dependencies: ["h-tally", "h-board"] } });
   });
 
+  // FIX-3337 D3: the card lists each tree's libraries, marks the ones with an install script, and has a switch per plugin.
+  it("lists each plugin's libraries, marks install scripts, and Apply names the plugins whose script switch is on", async () => {
+    const preview = {
+      ok: true,
+      name: "notes-extra",
+      version: "1.0.0",
+      files: ["package-lock.json", "package.json"],
+      hash: "h-top",
+      source: "notes-extra-1.0.0.fsd-plugin",
+      replaces: {},
+      libraries: [
+        { name: "stamp", version: "1.0.0", installScript: true },
+        { name: "plain", version: "2.0.0", installScript: false },
+      ],
+      dependencies: [
+        { name: "tally", version: "2.1.3", files: ["package.json"], hash: "h-tally", source: "npm:tally@2.1.3", turnsOn: false, pulledInBy: ["notes-extra"], libraries: [{ name: "beep", version: "3.0.0", installScript: true }], scriptsAllowed: true },
+      ],
+      safeMode: true,
+    };
+    answers = { previewPlugin: preview, applyPlugin: { ok: true, name: "notes-extra", hash: "h-top", scope: "folder" } };
+    routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "notes-extra-1.0.0.fsd-plugin" }), { status: 200 });
+    const onRestart = vi.fn(async () => {});
+    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart }));
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File([new Uint8Array([1])], "notes-extra-1.0.0.fsd-plugin")] } });
+    const approval = await vi.waitFor(() => {
+      const found = container.querySelector("[data-plugin-approval]");
+      if (found === null) throw new Error("no approval yet");
+      return found as HTMLElement;
+    });
+    const libraries = [...approval.querySelectorAll("[data-library]")].map((line) => [line.getAttribute("data-library"), line.hasAttribute("data-install-script")]);
+    expect(libraries).toEqual([
+      ["stamp", true],
+      ["plain", false],
+      ["beep", true],
+    ]);
+    const switches = Object.fromEntries([...approval.querySelectorAll<HTMLInputElement>("[data-scripts-switch] input")].map((input) => [input.closest("[data-scripts-switch]")!.getAttribute("data-scripts-switch"), input.checked]));
+    // One switch per plugin with an install script, set as its enable stored it for the same tree.
+    expect(switches).toEqual({ "notes-extra": false, tally: true });
+    expect(approval.textContent).toContain("Safe mode is on");
+    fireEvent.click(approval.querySelector<HTMLInputElement>('[data-scripts-switch="notes-extra"] input')!);
+    fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1));
+    expect(ran.at(-1)).toEqual({ action: "applyPlugin", input: { hash: "h-top", scope: "folder", dependencies: ["h-tally"], scripts: ["tally", "notes-extra"] } });
+  });
+
   it("collects off, remove and on into one batch, the on by the tree it showed, and approving makes each in order, then one restart", async () => {
     answers = { turnPluginOn: (input: { hash?: string }) => (input.hash === undefined ? { enabled: false, name: "dormant", files: ["package.json"], hash: "h-dormant" } : { enabled: true, name: "dormant", files: ["package.json"], hash: input.hash }) };
     const onRestart = vi.fn(async () => {});

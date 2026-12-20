@@ -9,7 +9,7 @@
  */
 import { resolve } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { addPlugin, admittedRemote, type PluginShown } from "../plugins/add";
+import { addPlugin, admittedRemote, type PluginAllow, type PluginShown } from "../plugins/add";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
@@ -46,11 +46,21 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
             workingRoot,
             scope,
             principals,
-            allow: async (shown) => {
+            allow: async (shown): Promise<boolean | PluginAllow> => {
               writeShown(shown, io);
               if (!canPrompt) return false;
+              const yes = async (question: string) => /^y(es)?$/i.test((await io.prompt!(question)).trim());
+              // The card's switch, one per plugin whose libraries carry an install script, asked before the yes;
+              // with safe mode off every script runs, so there is nothing to switch.
+              const scripts: string[] = [];
+              if (shown.safeMode) {
+                for (const tree of [shown, ...shown.dependencies]) {
+                  const scripted = tree.libraries.filter((library) => library.installScript).map((library) => library.name);
+                  if (scripted.length > 0 && (tree.scriptsAllowed || (await yes(`Allow install scripts for ${tree.name} (${scripted.join(", ")})? [y/N] `)))) scripts.push(tree.name);
+                }
+              }
               const question = shown.dependencies.length === 0 ? "Enable this tree? [y/N] " : `Enable these ${shown.dependencies.length + 1} trees? [y/N] `;
-              return /^y(es)?$/i.test((await io.prompt!(question)).trim());
+              return (await yes(question)) && { scripts };
             },
           }),
         );
@@ -109,6 +119,7 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
   for (const file of shown.files) io.write(`  ${file}`);
   io.write(`Hash: ${shown.hash}`);
   if (shown.replaces !== undefined) io.write(`Replaces the enabled tree: ${shown.replaces}`);
+  writeLibraries(shown, "", io);
   for (const dependency of shown.dependencies) {
     const needed = `needed by ${dependency.pulledInBy.join(", ")}`;
     if (dependency.turnsOn) io.write(`Pulls in ${dependency.name} ${dependency.version}, ${needed}: turns on the copy installed at ${dependency.path}`);
@@ -116,10 +127,21 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
     if (!dependency.turnsOn) for (const file of dependency.files) io.write(`  ${file}`);
     io.write(`  Hash: ${dependency.hash}`);
     if (dependency.replaces !== undefined) io.write(`  Replaces the enabled tree: ${dependency.replaces}`);
+    writeLibraries(dependency, "  ", io);
+  }
+  if ([shown, ...shown.dependencies].some((tree) => tree.libraries.some((library) => library.installScript))) {
+    io.write(shown.safeMode ? "Safe mode is on: install scripts stay off unless you allow them for this plugin." : "Safe mode is off: every install script runs.");
   }
   for (const { name, from, by } of shown.waiting) {
     io.write(`Waits on ${name} (${escapeControls(from)}), needed by ${by}: it isn't installed and on, so ${by} won't load until it is.`);
   }
+}
+
+/** A tree's libraries, as one line under it: each name and version, marked when it carries an install script. */
+function writeLibraries(tree: Pick<PluginShown, "libraries">, indent: string, io: AppCliIo): void {
+  if (tree.libraries.length === 0) return;
+  const listed = tree.libraries.map((library) => `${escapeControls(library.name)} ${escapeControls(library.version)}${library.installScript ? " (install script)" : ""}`);
+  io.write(`${indent}Libraries, installed from its lockfile after the yes: ${listed.join(", ")}`);
 }
 
 /** A plugin function's refusal, printed as it is: exit 1, or the exit code an `AppHostError` carries. */

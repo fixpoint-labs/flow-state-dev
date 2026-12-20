@@ -59,6 +59,7 @@ import { resolveScopes } from "../../scopes";
 import { enablePlugins, readEnables, resolveTrust, type PluginEnableWrite } from "../../trust";
 import type { FolderTrust } from "../../where";
 import { resolveDependencies, type DependencyFetchers, type InstalledPlugin, type PlannedDependency, type PluginDependency, type ResolvedDependencies } from "./dependencies";
+import { hostNpm, installLibraries, readLibraries, safeModeOn, type LibraryPlan, type PluginLibrary } from "./libraries";
 import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { NOT_PACKED, pluginFiles } from "./pack";
@@ -110,6 +111,21 @@ export interface PluginShown {
   readonly dependencies: readonly DependencyShown[];
   /** Each folder dependency that isn't installed and on here: the plugin won't load until it is. */
   readonly waiting: ResolvedDependencies["waiting"];
+  /** The libraries its lockfile installs after the allow, each marked when it carries an install script; none without `dependencies`. */
+  readonly libraries: readonly PluginLibrary[];
+  /** Whether its install scripts were allowed for this same tree before: the switch's position, stored in its enable. */
+  readonly scriptsAllowed: boolean;
+  /** Whether safe mode is on: install scripts run only for a plugin whose switch the allow turns on. Off: they run for every plugin. */
+  readonly safeMode: boolean;
+}
+
+/**
+ * A yes that also turns on the card's script switch for some plugins: `scripts` names each plugin
+ * (the one added, or one it pulls in) whose libraries' install scripts may run. `true` alone turns
+ * on only the switches already stored for the same trees.
+ */
+export interface PluginAllow {
+  readonly scripts: readonly string[];
 }
 
 /** One plugin a plugin pulls in, as `add` shows it. */
@@ -129,6 +145,10 @@ export interface DependencyShown {
   readonly turnsOn: boolean;
   /** The plugins in this add that need it. */
   readonly pulledInBy: readonly string[];
+  /** The libraries its lockfile installs after the allow, as {@link PluginShown.libraries}. */
+  readonly libraries: readonly PluginLibrary[];
+  /** As {@link PluginShown.scriptsAllowed}. */
+  readonly scriptsAllowed: boolean;
 }
 
 /** Where `add` writes, and who allows it. */
@@ -143,11 +163,14 @@ export interface AddPluginOptions {
    * folder is read yet.
    */
   readonly principals: "single" | "multi";
-  /** Shown the tree and its hash, and every tree it pulls in; `true` enables them all. */
-  readonly allow: (shown: PluginShown) => boolean | Promise<boolean>;
   /**
-   * The registry plugin dependencies come from: `registry.npmjs.org` unless named. Only ever this
-   * option, never an `.npmrc`: no npm config or credential is read or sent.
+   * Shown the tree and its hash, and every tree it pulls in; `true` enables them all, and a
+   * {@link PluginAllow} does too, with the script switch on for the plugins it names.
+   */
+  readonly allow: (shown: PluginShown) => boolean | PluginAllow | Promise<boolean | PluginAllow>;
+  /**
+   * The registry plugin dependencies and libraries come from: `registry.npmjs.org` unless named.
+   * Only ever this option, never an `.npmrc`: no npm config or credential is read or sent.
    */
   readonly registry?: string;
 }
@@ -196,6 +219,8 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
         : await resolvePluginDependencies(manifest, { workingRoot: options.workingRoot, scope, work: join(work, "dependencies"), ...(options.registry === undefined ? {} : { registry: options.registry }) });
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
+    const registry = options.registry ?? PLUGIN_REGISTRY;
+    const libraries = await showLibraries({ tree, files, hash, manifest, label }, resolved.dependencies, { workingRoot: options.workingRoot, scope, registry });
     const shown: PluginShown = {
       name: manifest.name,
       version: manifest.version,
@@ -203,18 +228,31 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
       hash,
       path,
       ...(enabled ? { replaces: enabled.hash } : {}),
-      dependencies: resolved.dependencies.map(dependencyShown),
+      dependencies: libraries.dependencies,
       waiting: resolved.waiting,
+      libraries: libraries.libraries,
+      scriptsAllowed: libraries.scriptsAllowed,
+      safeMode: libraries.safeMode,
     };
-    if (!(await options.allow(shown))) return { added: false };
-    await installPluginSet(
-      [
-        ...resolved.dependencies,
-        { name: manifest.name, scope, tree, files, hash, path, ...(recorded === undefined ? {} : { source: recorded }) },
-      ],
-      { workingRoot: options.workingRoot, trust },
-    );
-    return { added: true, name: manifest.name, hash: shown.hash, path };
+    const answer = await options.allow(shown);
+    if (answer === false) return { added: false };
+    const { plans, safeMode } = libraries;
+    const switched = new Set(answer === true ? [shown, ...shown.dependencies].filter((tree) => tree.scriptsAllowed).map((tree) => tree.name) : answer.scripts);
+    const entries: SetEntry[] = [...resolved.dependencies, { name: manifest.name, scope, tree, files, hash, path, ...(recorded === undefined ? {} : { source: recorded }) }];
+    // After the yes, never before: each tree with libraries is installed in a copy, scripts per its switch or safe mode,
+    // and enabled at the installed tree's hash.
+    const installed: SetEntry[] = [];
+    for (const entry of entries) {
+      if (plans.get(entry.name) === undefined) {
+        installed.push(entry);
+        continue;
+      }
+      const label = `"${entry.name}"`;
+      const done = await installLibraries({ tree: entry.tree ?? entry.path, files: entry.files, hash: entry.hash }, { work, label, registry, scripts: !safeMode || switched.has(entry.name) });
+      installed.push({ ...entry, ...done, ...(switched.has(entry.name) ? { scripts: entry.hash } : {}) });
+    }
+    await installPluginSet(installed, { workingRoot: options.workingRoot, trust });
+    return { added: true, name: manifest.name, hash: installed.at(-1)!.hash, path };
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -235,8 +273,35 @@ export async function resolvePluginDependencies(
   return resolveDependencies(manifest, scope, join(scopePath, PLUGINS_DIR), await installedPlugins(workingRoot, scope), dependencyFetchers(work, registry));
 }
 
-/** A planned dependency as the allow shows it. */
-export function dependencyShown(dependency: PlannedDependency): DependencyShown {
+/**
+ * What the lockfiles of a plugin (`top`, its shown tree) and of each of `dependencies` install, as
+ * the card shows it: read, with every address checked, before anything runs. Each tree's plan by
+ * name, for the install after the yes; whether safe mode is on; and the switch each tree's enable
+ * stored for the same tree.
+ *
+ * @throws Error as `readLibraries` does, on a host with no npm when a tree has libraries, or for a
+ *   lockfile address that is neither the registry's host nor a public Git host.
+ */
+export async function showLibraries(
+  top: { readonly tree: string; readonly files: readonly string[]; readonly hash: string; readonly manifest: PluginManifest; readonly label: string },
+  dependencies: readonly PlannedDependency[],
+  { workingRoot, scope, registry = PLUGIN_REGISTRY }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly registry?: string },
+): Promise<{ plans: Map<string, LibraryPlan | undefined>; libraries: readonly PluginLibrary[]; scriptsAllowed: boolean; safeMode: boolean; dependencies: DependencyShown[] }> {
+  const plans = new Map<string, LibraryPlan | undefined>();
+  plans.set(top.manifest.name, await librariesOf(top.tree, top.files, top.label, registry, top.manifest));
+  for (const dependency of dependencies) plans.set(dependency.name, await librariesOf(dependency.tree ?? dependency.path, dependency.files, `"${dependency.name}"`, registry));
+  const allowed = await scriptsAllowedBefore(workingRoot, scope, [{ name: top.manifest.name, hash: top.hash }, ...dependencies]);
+  return {
+    plans,
+    libraries: plans.get(top.manifest.name)?.libraries ?? [],
+    scriptsAllowed: allowed.has(top.manifest.name),
+    safeMode: safeModeOn(),
+    dependencies: dependencies.map((dependency) => ({ ...dependencyShown(dependency), libraries: plans.get(dependency.name)?.libraries ?? [], scriptsAllowed: allowed.has(dependency.name) })),
+  };
+}
+
+/** A planned dependency as the allow shows it, less what its lockfile installs. */
+function dependencyShown(dependency: PlannedDependency): Omit<DependencyShown, "libraries" | "scriptsAllowed"> {
   return {
     name: dependency.name,
     version: dependency.version,
@@ -314,6 +379,8 @@ interface SetEntry {
   readonly hash: string;
   readonly source?: string;
   readonly mark?: readonly string[];
+  /** The shown tree's hash its install scripts were allowed for, by the card's switch. */
+  readonly scripts?: string;
 }
 
 /**
@@ -364,6 +431,7 @@ async function installPluginSet(entries: readonly SetEntry[], from: { readonly w
         hash: entry.hash,
         ...(entry.source === undefined ? {} : { source: entry.source }),
         ...(entry.mark === undefined ? {} : { pulledInBy: entry.mark }),
+        ...(entry.scripts === undefined ? {} : { scripts: entry.scripts }),
       }));
       await enablePlugins(from, writes);
     } catch (error) {
@@ -538,10 +606,20 @@ function dependencyFetchers(work: string, registry: string): DependencyFetchers 
  * @throws Error naming the dependency and why its remote is refused.
  */
 async function admittedDependencyRemote(dependency: Extract<PluginDependency, { via: "git" }>): Promise<{ url: string; scheme: "https" | "ssh" }> {
-  const admitted = admittedRemote(dependency.url);
-  if ("refused" in admitted) throw new Error(`plugin dependency "${dependency.name}": ${admitted.refused}`);
+  return publicGitRemote(dependency.url, `plugin dependency "${dependency.name}"`, `(${dependency.from})`, "it isn't cloned. A dependency's address is written by its plugin's author: only a public host is reached for it.");
+}
+
+/**
+ * Git remote `url`, once `add` would admit it and its host is public, on the literal and on every
+ * address the name resolves to. `label` names who wrote it, `from` how, `outcome` what is refused.
+ *
+ * @throws Error naming `label` and why the remote is refused.
+ */
+async function publicGitRemote(url: string, label: string, from: string, outcome: string): Promise<{ url: string; scheme: "https" | "ssh" }> {
+  const admitted = admittedRemote(url);
+  if ("refused" in admitted) throw new Error(`${label}: ${admitted.refused}`);
   const host = normalizeHostname(new URL(admitted.url).hostname);
-  const refused = () => new Error(`plugin dependency "${dependency.name}" (${dependency.from}): its Git host "${host}" is not a public host, so it isn't cloned. A dependency's address is written by its plugin's author: only a public host is reached for it.`);
+  const refused = () => new Error(`${label} ${from}: its Git host "${host}" is not a public host, so ${outcome}`);
   if (host === "" || host === "localhost" || host.endsWith(".localhost")) throw refused();
   if (isIP(host) !== 0) {
     if (!isPublicIp(host)) throw refused();
@@ -550,10 +628,47 @@ async function admittedDependencyRemote(dependency: Extract<PluginDependency, { 
       await resolvePublicAddresses(host);
     } catch (error) {
       if ((error as Error).name === "BlockedUrlError") throw refused();
-      throw new Error(`plugin dependency "${dependency.name}": its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
+      throw new Error(`${label}: its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
     }
   }
   return admitted;
+}
+
+/**
+ * What the lockfile of the plugin at `dir` (`files` its listing) installs, `undefined` for one with
+ * no libraries, once npm can run here and every address the lockfile would send npm to is the
+ * registry's host or a public Git host. `manifest`, given, is its `package.json` already read.
+ *
+ * @throws Error as `readLibraries` and `hostNpm` do, or naming an address elsewhere.
+ */
+async function librariesOf(dir: string, files: readonly string[], label: string, registry: string, manifest: PluginManifest = readPluginManifest(dir, { range: false })): Promise<LibraryPlan | undefined> {
+  const plan = readLibraries(dir, files, manifest, label);
+  if (plan === undefined) return undefined;
+  hostNpm(label);
+  const registryHost = new URL(registry).host;
+  for (const { name, url } of plan.resolved) {
+    if (url.startsWith("git+")) {
+      const hash = url.indexOf("#");
+      await publicGitRemote(url.slice("git+".length, hash < 0 ? undefined : hash), `${label}'s library "${name}"`, `(${url})`, "nothing is installed. A lockfile is written by its plugin's author: only a public host is reached for it.");
+      continue;
+    }
+    const at = URL.canParse(url) ? new URL(url) : undefined;
+    if (at === undefined || (at.protocol !== "https:" && at.protocol !== "http:") || at.host !== registryHost) {
+      throw new Error(`${label}'s lockfile resolves library "${name}" to ${url}, not the registry ${registry} or a public Git host, so nothing is installed: a lockfile never sends npm anywhere else.`);
+    }
+  }
+  return plan;
+}
+
+/** Which of `trees` (each named, at its shown hash, in its scope or `scope`) an enable here already allowed install scripts for. */
+async function scriptsAllowedBefore(workingRoot: string, scope: "user" | "folder", trees: readonly { readonly name: string; readonly hash: string; readonly scope?: "user" | "folder" }[]): Promise<Set<string>> {
+  const paths = new Map(resolveScopes({ workingRoot }).map((entry) => [entry.scope, entry.path]));
+  const allowed = new Set<string>();
+  for (const tree of trees) {
+    const enables = await readEnables(paths.get(tree.scope ?? scope)!);
+    if (Object.hasOwn(enables, tree.name) && enables[tree.name]!.scripts === tree.hash) allowed.add(tree.name);
+  }
+  return allowed;
 }
 
 /** A source by its shape alone: an archive file, or a remote git may be handed. @throws Error for any other. */

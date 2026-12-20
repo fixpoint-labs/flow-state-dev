@@ -57,6 +57,11 @@ export interface PluginEnable {
    * the last of them offers it too. Absent on a plugin added on its own.
    */
   readonly pulledInBy?: string[];
+  /**
+   * The shown tree's hash the card's script switch allowed install scripts for: a new version,
+   * shown at another hash, asks again. Absent when the switch was off.
+   */
+  readonly scripts?: string;
 }
 
 /** One enable {@link enablePlugins} writes: plugin `name` in `scope`, at `hash`. */
@@ -66,13 +71,14 @@ export interface PluginEnableWrite {
   readonly hash: string;
   readonly source?: string;
   readonly pulledInBy?: readonly string[];
+  readonly scripts?: string;
 }
 
 const entrySchema = z.object({
   trusted: z.boolean().optional(),
   grantedAt: z.string().optional(),
   trustedOnlyHash: z.record(z.string()).optional(),
-  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string(), source: z.string().optional(), pulledInBy: z.array(z.string()).optional() })).default({}),
+  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string(), source: z.string().optional(), pulledInBy: z.array(z.string()).optional(), scripts: z.string().optional() })).default({}),
 });
 const fileSchema = z.record(entrySchema);
 type TrustRecord = z.infer<typeof fileSchema>;
@@ -254,6 +260,7 @@ export async function enablePlugins(from: ReadFrom, writes: readonly PluginEnabl
         enabledAt,
         ...(write.source === undefined ? {} : { source: write.source }),
         ...(write.pulledInBy === undefined ? {} : { pulledInBy: [...write.pulledInBy] }),
+        ...(write.scripts === undefined ? {} : { scripts: write.scripts }),
       };
       record[key] = { ...entry, plugins: { ...entry.plugins, [write.name]: enable } };
     }
