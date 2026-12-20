@@ -69,5 +69,5 @@ export { readCredentialHelpers } from "./repository";
 // The one network policy for a server-side fetch of a URL someone else chose: every hop checked as a
 // public address, the address connected to included, under a deadline and a byte cap. tools' built-in
 // fetch and crawl providers and the app kit's plugin-dependency registry fetch go through it.
-export { assertPublicHttpUrl, BlockedUrlError, isPublicIp, resolvePublicAddresses } from "./public-url";
+export { assertPublicHttpUrl, BlockedUrlError, isPublicIp, normalizeHostname, resolvePublicAddresses } from "./public-url";
 export { fetchValidated, ResponseTooLargeError, type FetchValidatedOptions, type ValidatedFetchResult } from "./fetch-validated";
