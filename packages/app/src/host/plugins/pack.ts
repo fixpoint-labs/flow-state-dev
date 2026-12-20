@@ -13,10 +13,11 @@
  * `<name>-<version>.fsd-plugin`. A source folder still on `plugin.json` is moved
  * into `package.json` first.
  */
+import { existsSync } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import picomatch from "picomatch";
 import { create } from "tar";
@@ -216,6 +217,44 @@ export async function sharePlugin(dir: string, outDir: string): Promise<{ file: 
 }
 
 /**
+ * Each plugin dependency `manifest` names, as node resolves it from `from` (a file of the plugin
+ * that needs it): its URL marked as its plugin's, with the map of its own dependencies, resolved
+ * from it the same way, as the start marks an installed one. A dependency node doesn't find, or one
+ * already among `visiting` (a loop, which the start refuses by name), is left out: an import of it
+ * is refused when the kit loads, naming it.
+ */
+function authoredNeeds(from: string, manifest: PluginManifest, visiting: readonly string[]): Record<string, string> {
+  const resolveFrom = createRequire(from);
+  const needs: Record<string, string> = {};
+  for (const { name } of pluginNeeds(manifest)) {
+    if (visiting.includes(name)) continue;
+    let resolved: string;
+    try {
+      resolved = resolveFrom.resolve(name);
+    } catch {
+      continue;
+    }
+    const own = owningManifest(resolved);
+    needs[name] = markedKitUrl(pathToFileURL(resolved).href, name, own === undefined ? {} : authoredNeeds(resolved, own, [...visiting, name]));
+  }
+  return needs;
+}
+
+/** The plugin manifest of the package `file` is in: the nearest `package.json` above it; `undefined` when that isn't a plugin's. */
+function owningManifest(file: string): PluginManifest | undefined {
+  for (let at = dirname(file); ; at = dirname(at)) {
+    if (existsSync(join(at, PLUGIN_MANIFEST))) {
+      try {
+        return readPluginManifest(at, { range: false });
+      } catch {
+        return undefined;
+      }
+    }
+    if (dirname(at) === at) return undefined;
+  }
+}
+
+/**
  * Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `package.json` → `flowState.config` from the kit it exports.
  * Each plugin dependency stays an import, never a bundled copy (the host supplies its gated kit at load); to read the
  * kit here, an import of one resolves to the copy the author's `npm install` put in the folder.
@@ -231,17 +270,7 @@ async function buildKit(dir: string, plugin: PluginManifest): Promise<void> {
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }
-  const resolveFrom = createRequire(join(dir, PLUGIN_MANIFEST));
-  const needs: Record<string, string> = {};
-  for (const dependency of dependencies) {
-    let resolved: string;
-    try {
-      resolved = resolveFrom.resolve(dependency);
-    } catch {
-      continue; // Not installed beside the author's folder: an import of it is refused when the kit loads, naming it.
-    }
-    needs[dependency] = markedKitUrl(pathToFileURL(resolved).href, dependency);
-  }
+  const needs = authoredNeeds(join(dir, PLUGIN_MANIFEST), plugin, [name]);
   const kit = await importKit(markedKitUrl(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, needs), name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   const manifestFile = join(dir, PLUGIN_MANIFEST);
   // Round-trip the author's keys (scripts, devDependencies…): do not parse through the manifest schema, which drops them.
