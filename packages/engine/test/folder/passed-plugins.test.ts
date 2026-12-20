@@ -98,7 +98,7 @@ describe("the gate's dependency rule", () => {
   it("passes a user-scope plugin only on a user-scope dependency: the next folder wouldn't have a folder-scope one", async () => {
     const user = scope({ "plugins/notes-extra/package.json": "{}" });
     const folder = scope({ "plugins/tally/package.json": "{}" });
-    const enables = new Map([
+    const enables = new Map<string, Record<string, { hash: string }>>([
       [user, { "notes-extra": { hash: await treeHash(join(user, "plugins/notes-extra")) } }],
       [folder, { tally: { hash: await treeHash(join(folder, "plugins/tally")) } }],
     ]);
