@@ -103,13 +103,21 @@ describe("the teammate's panel on a narrow window", () => {
     fireEvent.click(backdrop()!);
     expect(folded()).toBe(true);
 
-    // The open tab folds it, as on a wide window, and the cursor stays on it.
+  });
+
+  it("folds from its open tab with the cursor on that tab, though a click needn't focus it (Safari's doesn't)", async () => {
+    fakeWindow(true);
+    renderApp();
+    await waitFor(() => expect(tab("Tasks")).toBeTruthy(), { timeout: 3000 });
     fireEvent.click(tab("Tasks"));
-    tab("Tasks").focus();
+    await waitFor(() => expect(document.activeElement).toBe(over()));
+    // The cursor is in the panel's body, which folds away; this test's click, like Safari's, leaves it there.
+    const card = within(document.getElementById("panel-tabpanel")!).getAllByRole("button")[0]!;
+    card.focus();
     fireEvent.click(tab("Tasks"));
     expect(folded()).toBe(true);
     expect(over()).toBeNull();
-    expect(document.activeElement).toBe(tab("Tasks"));
+    await waitFor(() => expect(document.activeElement).toBe(tab("Tasks")));
   });
 
   it("holds the cursor while open: the page's `/` leaves it be, and Tab past its last stop comes round to its first", async () => {

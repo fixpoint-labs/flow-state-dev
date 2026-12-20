@@ -245,7 +245,7 @@ export function TeammatePanel({
   const pluginProps = useMemo(() => ({ workerId: worker.id, sessionId, openSheet: sheets.open, SheetItem }), [worker.id, sessionId, sheets.open]);
   // The rail shows once there is more than one tab to pick, or as the way back into a folded panel; with one tab its header folds it.
   const rail = visibleTabs.length > 1 || folded;
-  // Set by the header's fold, which hides itself.
+  // Set by a fold from the header, which hides itself, or a click on the open tab, which needn't focus it.
   const refocusTab = useRef(false);
   useEffect(() => {
     if (!folded || !refocusTab.current) return;
@@ -507,8 +507,11 @@ export function TeammatePanel({
               aria-label={builtIn ? `${tabName(id)} ${count}` : tabName(id)}
               tabIndex={selected ? 0 : -1}
               onClick={() => {
-                if (selected && !folded) onFold?.(true);
-                else {
+                if (selected && !folded) {
+                  // A click needn't focus the tab (Safari's doesn't): the cursor goes to it, off the body that folds away.
+                  refocusTab.current = true;
+                  onFold?.(true);
+                } else {
                   setPanelTab(id);
                   if (folded) onFold?.(false);
                 }
