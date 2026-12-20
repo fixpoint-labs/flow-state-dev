@@ -180,8 +180,10 @@ plugins.
   rule as the plugin fetch: one registry passed on the command line, no user or global npm
   config, a `.npmrc` in the tree refused by name, an environment with no tokens and a temp
   `HOME`. Before npm starts, every `resolved` URL in the lockfile must be on the registry host or
-  a public Git host, so the lockfile can't send npm anywhere else. The enable records the
-  installed tree's hash, `node_modules` included, so a changed `node_modules` fails the gate. A
+  a public Git host, so the lockfile can't send npm anywhere else. Two hashes, one per stage:
+  the card shows the fetched tree's hash (plugin files and lockfile, no `node_modules`); Add
+  checks the tree still has that hash before `npm ci`; the enable then records the installed
+  tree's hash, `node_modules` included, so a changed `node_modules` fails the gate. A
   host with no `npm` refuses such a plugin by name; one with no libraries needs no npm.
 - **The script switch** is stored in the plugin's enable, by tree hash, so a new version asks
   again. The card shows which libraries carry an install script (the lockfile's
