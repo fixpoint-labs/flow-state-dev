@@ -110,7 +110,7 @@ re-decide it; a *checks* cell is where the closure proves it.
 | Done at the merge | FIX-3315 and harness-manager's `awaitPullRequests` | Each hears the close on its own follow. The task's wait is released by its follow's close; the workstream ends on its judge's verdict, or not done (ER-3). Neither writes the other's state |
 | A pull request's feedback | FIX-3315, `followPullRequest` and the task board's `steer` | ER-7: reviews, CI and the close reach the task through GitHub only. A steer never repeats one; on a task holding its pull-request wait it answers that wait with one more turn |
 | Two caps on one fix loop | FIX-3315 and the task's steer limit (`MAX_STEERS`, 20) | The review loop's `maxRounds` bounds the fix loop, and past it the person is asked (ER-4). Every steer counts against the limit: GitHub's wakes and the workstream's own. The limit stays a backstop that fails the task; FIX-3315 sets `maxRounds` so a full run stays under it |
-| Review before and after a pull request | FIX-3315 and #6581's `reviewRequested` hook ([Open](#open)) | Before a pull request, the hook at the task's Review dialog; once one is open, the workstream, which re-reviews each new head. The hook skips a session with an open pull request. One record per review, `codeReviews/*`; the entry names it |
+| Review before and after a pull request | FIX-3315 and #6581's `reviewRequested` hook ([Open](#open)) | Before a pull request, the hook at the task's Review dialog; once one is open, the workstream, which re-reviews each new head. The hook skips a review only while a live workstream holds the session's open pull request: FIX-3315's guard, added with the workstream's review so the two switch on together. One record per review, `codeReviews/*`; the entry names it |
 | Workgroup sessions | FIX-3311, FIX-3318 and FIX-3300 (epic FIX-3298) | 3318 owns message boards (a pair's by default) and the N-member board; 3300 keeps `askSession` and `into`. Both merge first. A workgroup is one with N parties, reached `into` a session carrying its `messageBoardId`. 3311 owns who is in it and its sessions |
 | A teammate's extra sessions | FIX-3318, FIX-3168 and FIX-3311 | One key scheme, `WorkerSessionCriteria`, on `main`: FIX-3318 (#6619) adds the message board's id, a pair's from the sorted pair. 3311 needs no key; 3168's conversations carry only the worker |
 | Where each piece lives | FIX-3309 and FIX-3315 | The kit depends on core, engine and orchestration only. The Pull Request workstream, which needs GitHub and subscriptions, lives outside the kit |
@@ -157,6 +157,10 @@ Seeds, not rules. Each binds one child.
   achieved, not the kind of work. Taken: achievement names suit verdict-gated steps, and phase sits
   beside the `Mode` entry's retired `PhaseSpec`. A loop re-enters a milestone not yet reached.
 
+## What the end-state POC showed
+
+No end-state POC was built. The five design POCs behind [D2](#d2) are on #6589 (`labs/workstreams`).
+
 ## Analysis · 2026-12-17
 
 **Verdict:** right approach, with changes, folded. An independent analyst ran `analysis` and
@@ -177,6 +181,8 @@ Seeds, not rules. Each binds one child.
   after five POCs.
 - **2026-12-17** — drafted; analysed; the owner's answers folded: the link and the steer (D3),
   milestone, FIX-2092 closed.
+- **2026-12-20** — after merge, review found the open-PR guard left review gaps; it became
+  FIX-3315's, keyed on a live workstream ([Open](#open), seams).
 
 <a name="open"></a>
 ## Open · Who reviews a coding task's pull request once it is open?
@@ -184,19 +190,23 @@ Seeds, not rules. Each binds one child.
 - **Plain terms.** Your #6581 runs Code Reviewer at a coding task's Review dialog, on each
   revision round, into `codeReviews/*`. This epic's workstream reviews the pull request and each
   pushed fix. Both as they stand: two reviewers, two records, two meanings of "re-review".
-- **The trade-off.** One reviewer per moment costs #6581 a change before it merges: its hook skips
-  a session with an open pull request, and its review runs as a block on a given head, posting one
-  GitHub review. Keeping the hook as the only reviewer changes nothing in #6581, but a fix pushed
-  outside a Review dialog stop is never reviewed.
+- **The trade-off.** One reviewer per moment costs #6581 a change before it merges: its review
+  runs as a block on a given head, posting one GitHub review. Keeping the hook as the only
+  reviewer changes nothing in #6581, but a fix pushed outside a Review dialog stop is never
+  reviewed.
 - **My recommendation.** Before a pull request, the hook. Once open, the workstream, with Code
   Reviewer as the `reviewed` milestone's `act`, which Teammates passes in. Re-review means only a
   new head on an open pull request; the dialog's are revision rounds. The entry names each review.
 - **What would change my mind.** You want reviews read in Teammates only, not on GitHub. Then the
   workstream steers the findings to the task, and ER-7's "never a review" goes.
-- **If wrong.** A guard and a poster in #6581, both small; nothing in this epic's shape moves.
-- **Whoever lands second adds the guard.** If you take the recommendation, #6581 adds "skip a
-  session with an open pull request" to its `reviewRequested` hook before it merges. If #6581
-  merges first without it, FIX-3315 adds it, so the two reviewers never overlap.
+- **If wrong.** A poster in #6581 and a guard in FIX-3315, both small; nothing in this epic's
+  shape moves.
+- **The handover is one guard, FIX-3315's.** If you take the recommendation, the `reviewRequested`
+  hook skips a review only while a live Pull Request workstream holds the session's open pull
+  request, not whenever one is open. FIX-3315 adds the guard in the PR that makes the workstream
+  review, so the guard and its replacement switch on together whichever of #6581 and FIX-3315
+  merges first, and the two reviewers never overlap or leave a gap. A pull request no workstream
+  holds (recorded with no task, or never recorded) keeps the hook's review.
 
 ![Open fork: who reviews an open pull request. Recommended, the workstream running Code Reviewer, beside the Review dialog hook only; decided by a fix pushed to an open pull request](figures/open-one-reviewer.svg)
 

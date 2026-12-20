@@ -129,7 +129,7 @@ waits on all six.
 | `suspendForUser`, which the Inbox lists with no task | **Builds on.** `ask`, and the question past a loop's cap. FIX-3300's `askUser` replaces it, in its no-task form (ER-4) |
 | The task board's `steer`, which wakes a task's pull-request wait; `taskSettled` | **Builds on.** The channel to the task, and the task's end (ER-7) |
 | #6581, open: Review Manager → Code Reviewer, aspect reviews on another harness | **Builds on**, if [Open](DECISIONS.md#open) goes as recommended: Teammates passes its review as the `reviewed` act |
-| #6581's `harnesses.slots.hooks.reviewRequested`, at the Review dialog on each revision round | **Narrowed**: reviews only work with no open pull request. Its rounds are revision rounds, not re-reviews |
+| #6581's `harnesses.slots.hooks.reviewRequested`, at the Review dialog on each revision round | **Narrowed**: skips a review only while a workstream holds the session's open pull request (FIX-3315's guard). Its rounds are revision rounds, not re-reviews |
 | #6581's `codeReviews/*`, one record per review, shown in the Review dialog | **Builds on.** The one review record; the entry names a review, never copies it |
 | `goalSeekLoop` (orchestration): a judge-gated loop with a `Verdict` | **Named against.** Judge and verdict mean what they mean there (ER-9) |
 | `router`, `sequencer`, `doWhile`, `tapIf`; `defineResourceCollection` with `ownerWrites` | **Builds on.** The one flow and the entry |
