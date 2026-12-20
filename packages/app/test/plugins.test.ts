@@ -133,7 +133,7 @@ describe("package.json's plugin dependencies, as the gate's answer names them", 
     const dir = plugin({}, {
       peerDependencies: {
         "@flow-state-dev/core": ">=0.7.0 <0.8.0",
-        "@flow-state-dev/workforce": "*",
+        "@flow-state-dev/tools": "*",
         tally: "^2.1.0",
         board: "git+https://github.com/acme/board.git#v1",
         base: "file:../base",
