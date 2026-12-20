@@ -256,5 +256,11 @@ plugins.
   developer mode for your own folder, scripts off by default for others' plugins behind a card
   switch, and a safe-mode setting. Plugin dependencies moved to `peerDependencies` so `npm ci`
   doesn't copy them into the dependent.
+- **peerDependencies confirmed (12-20)** — Jake confirmed: plugin dependencies on other plugins go
+  in `peerDependencies`, and `dependencies` stays for libraries. The spec already said so;
+  nothing else changed.
 
 **Open: none.**
+
+**Settled:** `peerDependencies` for plugin dependencies, `dependencies` for libraries (Jake,
+12-20). Don't reopen.
