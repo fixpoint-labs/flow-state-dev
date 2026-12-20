@@ -201,8 +201,9 @@ export async function resolvePluginDependencies(
   manifest: PluginManifest,
   { workingRoot, scope, work, registry = PLUGIN_REGISTRY }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
 ): Promise<ResolvedDependencies> {
-  const scopePath = resolveScopes({ workingRoot }).find((entry) => entry.scope === scope)!.path;
-  return resolveDependencies(manifest, scope, join(scopePath, PLUGINS_DIR), await installedPlugins(workingRoot, scope), createDependencyFetchers(work, registry));
+  const scopes = resolveScopes({ workingRoot });
+  const pluginsDirs = { user: join(scopes.find((entry) => entry.scope === "user")!.path, PLUGINS_DIR), folder: join(scopes.find((entry) => entry.scope === "folder")!.path, PLUGINS_DIR) };
+  return resolveDependencies(manifest, scope, pluginsDirs, await installedPlugins(workingRoot, scope), createDependencyFetchers(work, registry));
 }
 
 /** A planned dependency as the allow shows it. */
