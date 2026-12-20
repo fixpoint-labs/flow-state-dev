@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { fetchValidated, isPublicIp, normalizeHostname, resolvePublicAddresses, withoutCredential } from "@flow-state-dev/workspace/internal";
-import { admittedRemote, clone, extractArchive, folderBytes, inspectPluginTree } from "./add";
+import { admittedRemote, clone, extractArchive, folderBytes, inspectPluginTree } from "./fetch-tree";
 import type { DependencyFetchers, PluginDependency } from "./dependencies";
 import { NOT_PACKED } from "./pack";
 
