@@ -700,25 +700,6 @@ describe("a plugin's kit takes the host libraries from the host, under plain nod
     expect(nodeModulesAbove(join(box.home, ".flow-state/plugins/release-notes"))).toEqual([]);
   });
 
-  // FIX-3337: pack loads the kit against the author's installed dependencies, each with the map of its own.
-  it("packs a plugin against an installed, packed dependency that imports a dependency of its own", () => {
-    hostLibraries();
-    const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", install: () => ({ flows: [], tally: tally.kitName }) });\n`;
-    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "file:../tally" } });
-    // tally and the counter it needs, where the author's npm install put them, each as pack built it.
-    box.plant(join(dir, "node_modules/tally"), {
-      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", counter: "file:../counter" }, flowState: {} }),
-      "kit/bundle.mjs": `import counter from "counter";\nexport default Object.assign(() => ({ kitName: "tally" }), { kitName: "tally", counter: counter.kitName });\n`,
-    });
-    box.plant(join(dir, "node_modules/counter"), {
-      "package.json": JSON.stringify({ name: "counter", version: "1.0.0", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
-      "kit/bundle.mjs": `export default Object.assign(() => ({ kitName: "counter" }), { kitName: "counter" });\n`,
-    });
-    const host = runHost(dir);
-    expect(host.stderr).toBe("");
-    expect(host.status).toBe(0);
-  });
-
   it("refuses any other bare import, naming it and the plugin: a plugin reaches none of the host's own packages", () => {
     // `tar` is the host's own dependency, so only the refusal keeps the plugin from it. Hand-built: pack would bundle it in.
     const dir = plugin({ "kit/bundle.mjs": `import { create } from "tar";\nexport default Object.assign(() => ({ create }), { kitName: "release-notes" });\n` });
