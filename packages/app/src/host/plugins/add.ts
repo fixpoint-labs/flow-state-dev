@@ -20,7 +20,7 @@
  *    `node_modules` are dropped, as `pack` never ships them.
  * 4. **Inspect** the tree: no link, the limits, `package.json` reads and its host
  *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
- * 5. **Resolve** the plugins it needs that this app lacks (`dependencies`): each fetched once,
+ * 5. **Resolve** the plugins it needs that this app lacks (`dependencies`, through `dependency-fetchers`): each fetched once,
  *    an npm package from the registry through the public-URL guard, a Git one cloned at its ref
  *    from a public host with none of the host's credentials, and each inspected as in step 4.
  * 6. **Show** the tree and its hash (and the hash it replaces), with every tree it pulls in, each
@@ -32,9 +32,8 @@
  *
  * `add` never builds or runs a plugin's code: it shows and enables bytes.
  */
-import { createHash } from "node:crypto";
 import { constants, existsSync } from "node:fs";
-import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -47,7 +46,6 @@ import {
   HOST_REMOTE_PASS,
   NO_HOST_CONFIG,
   checkRemoteShape,
-  fetchValidated,
   isPublicIp,
   normalizeHostname,
   readCredentialHelpers,
@@ -58,10 +56,11 @@ import {
 import { resolveScopes } from "../../scopes";
 import { enablePlugins, readEnables, resolveTrust, type PluginEnableWrite } from "../../trust";
 import type { FolderTrust } from "../../where";
-import { resolveDependencies, type DependencyFetchers, type InstalledPlugin, type PlannedDependency, type PluginDependency, type ResolvedDependencies } from "./dependencies";
+import { createDependencyFetchers } from "./dependency-fetchers";
+import { resolveDependencies, type InstalledPlugin, type PlannedDependency, type ResolvedDependencies } from "./dependencies";
 import { hostNpm, installLibraries, readLibraries, safeModeOn, type LibraryPlan, type PluginLibrary } from "./libraries";
 import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "./manifest";
-import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
+import { PLUGIN_PACK_EXTENSION, type DependencyShownAnswer } from "../../admin/contract";
 import { NOT_PACKED, pluginFiles } from "./pack";
 
 /** The most files a plugin may hold; its bytes are capped by `PLUGIN_MAX_BYTES`. */
@@ -78,8 +77,6 @@ const PLUGIN_REGISTRY = "https://registry.npmjs.org";
 const TEST_LOOPBACK_REGISTRY = "FSD_TEST_ONLY_LOOPBACK_PLUGIN_REGISTRY";
 /** Test-only: the loopback Git host (`127.0.0.1:<port>`) a plugin dependency may be cloned from, named as {@link TEST_LOOPBACK_REGISTRY} is. */
 const TEST_LOOPBACK_GIT = "FSD_TEST_ONLY_LOOPBACK_PLUGIN_GIT";
-/** The most bytes a registry's metadata for one package may be. */
-const MAX_PACKUMENT_BYTES = 16 * 1024 * 1024;
 
 /**
  * A tree already on this machine, staged by the app's Apply or the folder of an installed plugin
@@ -136,28 +133,17 @@ export interface PluginAllow {
   readonly scripts: readonly string[];
 }
 
-/** One plugin a plugin pulls in, as `add` shows it. */
-export interface DependencyShown {
-  readonly name: string;
-  readonly version: string;
-  /** Its files; a copy that is only turned on lists the files it has. */
-  readonly files: readonly string[];
-  /** The tree's hash: what is enabled. */
-  readonly hash: string;
+/**
+ * One plugin a plugin pulls in, as `add` shows it: the preview's shape, with where it lands, and
+ * its libraries and script switch always named (the preview leaves out none and off).
+ */
+export type DependencyShown = Omit<DependencyShownAnswer, "libraries" | "scriptsAllowed"> & {
   readonly path: string;
-  /** Where its tree comes from (`npm:<name>@<version>`, or its Git address and ref); absent for an installed copy turned on. */
-  readonly source?: string;
-  /** The enabled hash of the copy it replaces. */
-  readonly replaces?: string;
-  /** Whether it is a copy already installed that the allow only turns on. */
-  readonly turnsOn: boolean;
-  /** The plugins in this add that need it. */
-  readonly pulledInBy: readonly string[];
   /** The libraries its lockfile installs after the allow, as {@link PluginShown.libraries}. */
   readonly libraries: readonly PluginLibrary[];
   /** As {@link PluginShown.scriptsAllowed}. */
   readonly scriptsAllowed: boolean;
-}
+};
 
 /** Where `add` writes, and who allows it. */
 export interface AddPluginOptions {
@@ -277,8 +263,9 @@ export async function resolvePluginDependencies(
   manifest: PluginManifest,
   { workingRoot, scope, work, registry = defaultRegistry() }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
 ): Promise<ResolvedDependencies> {
-  const scopePath = resolveScopes({ workingRoot }).find((entry) => entry.scope === scope)!.path;
-  return resolveDependencies(manifest, scope, join(scopePath, PLUGINS_DIR), await installedPlugins(workingRoot, scope), dependencyFetchers(work, registry));
+  const scopes = resolveScopes({ workingRoot });
+  const pluginsDirs = { user: join(scopes.find((entry) => entry.scope === "user")!.path, PLUGINS_DIR), folder: join(scopes.find((entry) => entry.scope === "folder")!.path, PLUGINS_DIR) };
+  return resolveDependencies(manifest, scope, pluginsDirs, await installedPlugins(workingRoot, scope), createDependencyFetchers(work, registry));
 }
 
 /**
@@ -313,13 +300,13 @@ function dependencyShown(dependency: PlannedDependency): Omit<DependencyShown, "
   return {
     name: dependency.name,
     version: dependency.version,
-    files: dependency.files,
+    files: [...dependency.files],
     hash: dependency.hash,
     path: dependency.path,
     ...(dependency.source === undefined ? {} : { source: dependency.source }),
     ...(dependency.replaces === undefined ? {} : { replaces: dependency.replaces }),
     turnsOn: dependency.tree === undefined,
-    pulledInBy: dependency.pulledInBy,
+    pulledInBy: [...dependency.pulledInBy],
   };
 }
 
@@ -526,126 +513,30 @@ function tooLarge(label: string): Error {
 }
 
 /**
- * The fetchers dependency resolution reaches the world through, writing each tree under `work`:
- * the registry at `registry` (its metadata, then a tarball on its own host whose integrity
- * matches, both through the public-URL guard on every hop, no npm config or credential read or
- * sent), and Git (a public host only, cloned at the ref with none of the host's credentials).
- */
-function dependencyFetchers(work: string, registry: string): DependencyFetchers {
-  const dists = new Map<string, { tarball: string; integrity?: string }>();
-  const registryHost = new URL(registry).host;
-  const testRegistry = testLoopbackRegistry();
-  const loopbackHosts = testRegistry === undefined ? [] : [new URL(testRegistry).host];
-  let count = 0;
-  const fresh = async (name: string) => {
-    const dir = join(work, `${count++}-${name}`);
-    await mkdir(dir, { recursive: true });
-    return dir;
-  };
-  return {
-    async versions(name) {
-      const url = `${registry.replace(/\/+$/, "")}/${encodeURIComponent(name)}`;
-      let body: string;
-      try {
-        const fetched = await fetchValidated(url, { accept: "application/json", maxBytes: MAX_PACKUMENT_BYTES, loopbackHosts });
-        if (fetched.response.status === 404) {
-          await fetched.response.body?.cancel();
-          throw new Error(`the registry has no package "${name}"`);
-        }
-        if (!fetched.response.ok) {
-          await fetched.response.body?.cancel();
-          throw new Error(`the registry answered ${fetched.response.status}`);
-        }
-        body = await fetched.readBody();
-      } catch (error) {
-        throw new Error(`could not fetch plugin dependency "${name}" from ${registry}: ${errorText(error)}`, { cause: error });
-      }
-      const packument = JSON.parse(body) as { versions?: Record<string, { peerDependencies?: Record<string, string>; dist?: { tarball?: string; integrity?: string } }> };
-      return Object.entries(packument.versions ?? {}).flatMap(([version, meta]) => {
-        if (typeof meta.dist?.tarball !== "string") return [];
-        dists.set(`${name}@${version}`, { tarball: meta.dist.tarball, ...(meta.dist.integrity === undefined ? {} : { integrity: meta.dist.integrity }) });
-        return [{ version, peers: meta.peerDependencies ?? {} }];
-      });
-    },
-    async npm(name, version) {
-      const dist = dists.get(`${name}@${version}`)!;
-      const label = `plugin dependency ${name}@${version}`;
-      if (new URL(dist.tarball).host !== registryHost) throw new Error(`${label}: its tarball is on ${new URL(dist.tarball).host}, not the registry's host ${registryHost}, so it isn't fetched.`);
-      const [algorithm, digest] = (dist.integrity ?? "").split("-", 2);
-      if (algorithm !== "sha512" || digest === undefined) throw new Error(`${label}: the registry names no sha512 integrity for its tarball, so it isn't fetched.`);
-      let bytes: Uint8Array;
-      try {
-        const fetched = await fetchValidated(dist.tarball, { accept: "application/octet-stream", maxBytes: PLUGIN_MAX_BYTES, loopbackHosts });
-        if (!fetched.response.ok) {
-          await fetched.response.body?.cancel();
-          throw new Error(`the registry answered ${fetched.response.status}`);
-        }
-        bytes = await fetched.readBytes();
-      } catch (error) {
-        throw new Error(`could not fetch ${label} from ${registry}: ${errorText(error)}`, { cause: error });
-      }
-      if (createHash("sha512").update(bytes).digest("base64") !== digest) throw new Error(`${label}: its tarball doesn't match the registry's integrity, so it isn't installed.`);
-      const dir = await fresh(name);
-      const file = join(dir, "package.tgz");
-      await writeFile(file, bytes);
-      const raw = join(dir, "raw");
-      await extractArchive(file, raw);
-      // An npm tarball holds its package under `package/`: unwrapped before it is inspected.
-      const entries = await readdir(raw);
-      if (entries.length !== 1 || entries[0] !== "package") throw new Error(`${label}: its tarball holds ${entries.map((entry) => `"${entry}"`).join(", ")}, not one package/ folder.`);
-      const tree = join(dir, "tree");
-      await rename(join(raw, "package"), tree);
-      for (const entry of NOT_PACKED) await rm(join(tree, entry), { recursive: true, force: true });
-      return { ...(await inspectPluginTree(tree, label)), tree, source: `npm:${name}@${version}`, bytes: bytes.byteLength };
-    },
-    async git(dependency) {
-      const { url, scheme } = await admittedDependencyRemote(dependency);
-      const dir = await fresh(dependency.name);
-      const tree = join(dir, "tree");
-      await clone(url, scheme, dir, tree, PLUGIN_MAX_BYTES, { ...(dependency.ref === undefined ? {} : { ref: dependency.ref }), hostCredentials: false });
-      for (const entry of NOT_PACKED) await rm(join(tree, entry), { recursive: true, force: true });
-      const inspected = await inspectPluginTree(tree, `plugin dependency "${dependency.name}" (${dependency.from})`);
-      return { ...inspected, tree, source: `${withoutCredential(url)}${dependency.ref === undefined ? "" : `#${dependency.ref}`}`, bytes: await folderBytes(tree) };
-    },
-    inspect: (installed) => inspectPluginTree(installed.path, `"${installed.name}"`),
-  };
-}
-
-/**
- * A Git dependency's remote, once `add` would admit it and its host is public: its address was
- * written by its dependent's author, not typed by the person adding, so a loopback, private or
- * link-local host is refused, on the literal and on every address the name resolves to.
- *
- * @throws Error naming the dependency and why its remote is refused.
- */
-async function admittedDependencyRemote(dependency: Extract<PluginDependency, { via: "git" }>): Promise<{ url: string; scheme: "https" | "ssh" }> {
-  return publicGitRemote(dependency.url, `plugin dependency "${dependency.name}"`, `(${dependency.from})`, "it isn't cloned. A dependency's address is written by its plugin's author: only a public host is reached for it.");
-}
-
-/**
  * Git remote `url`, once `add` would admit it and its host is public, on the literal and on every
- * address the name resolves to. `label` names who wrote it, `from` how, `outcome` what is refused.
+ * address the name resolves to: with those addresses (the literal, or each one the name resolved
+ * to), for a clone to dial and no other. `label` names who wrote it, `from` how, `outcome` what is
+ * refused.
  *
  * @throws Error naming `label` and why the remote is refused.
  */
-async function publicGitRemote(url: string, label: string, from: string, outcome: string): Promise<{ url: string; scheme: "https" | "ssh" }> {
+export async function publicGitRemote(url: string, label: string, from: string, outcome: string): Promise<{ url: string; scheme: "https" | "ssh"; addresses: readonly string[] }> {
   const admitted = admittedRemote(url);
   if ("refused" in admitted) throw new Error(`${label}: ${admitted.refused}`);
-  if (isTestLoopbackGit(admitted.url)) return admitted;
+  if (isTestLoopbackGit(admitted.url)) return { ...admitted, addresses: [new URL(admitted.url).hostname.replace(/^\[|\]$/g, "")] };
   const host = normalizeHostname(new URL(admitted.url).hostname);
   const refused = () => new Error(`${label} ${from}: its Git host "${host}" is not a public host, so ${outcome}`);
   if (host === "" || host === "localhost" || host.endsWith(".localhost")) throw refused();
   if (isIP(host) !== 0) {
     if (!isPublicIp(host)) throw refused();
-  } else {
-    try {
-      await resolvePublicAddresses(host);
-    } catch (error) {
-      if ((error as Error).name === "BlockedUrlError") throw refused();
-      throw new Error(`${label}: its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
-    }
+    return { ...admitted, addresses: [host] };
   }
-  return admitted;
+  try {
+    return { ...admitted, addresses: (await resolvePublicAddresses(host)).map(({ address }) => address) };
+  } catch (error) {
+    if ((error as Error).name === "BlockedUrlError") throw refused();
+    throw new Error(`${label}: its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
+  }
 }
 
 /**
@@ -696,7 +587,7 @@ function defaultRegistry(): string {
  * @throws Error when it names anything but an http address on a loopback literal: it is never a
  *   way to pick another registry.
  */
-function testLoopbackRegistry(): string | undefined {
+export function testLoopbackRegistry(): string | undefined {
   const value = process.env[TEST_LOOPBACK_REGISTRY];
   if (value === undefined || value === "") return undefined;
   const at = URL.canParse(value) ? new URL(value) : undefined;
@@ -741,7 +632,7 @@ export function admittedRemote(remote: string): { url: string; scheme: "https" |
 }
 
 /** Extract the archive at `file` into `tree`, once every entry is a regular file or folder inside it, within the limits. */
-async function extractArchive(file: string, tree: string): Promise<void> {
+export async function extractArchive(file: string, tree: string): Promise<void> {
   const problems: string[] = [];
   let bytes = 0;
   let count = 0;
@@ -777,12 +668,15 @@ const CLONE_POLL_MS = 50;
  * outside any repository (`readCredentialHelpers`), are replayed, and with `hostCredentials`
  * false (a dependency's remote, which its plugin's author wrote) not even those, nor any of
  * `HOST_REMOTE_PASS`. A `ref` (a name `readDependency` checked) clones that tag or branch,
- * as `--branch <ref>` before the `--`.
+ * as `--branch <ref>` before the `--`. `pinned` (a dependency's remote: the addresses its host
+ * was checked at) holds git to that host: over `https` it follows no redirect and dials only
+ * those addresses (`http.curloptResolve`), never resolving the name again; over `ssh` it connects
+ * to the first, checking the host key under the host's own name.
  *
  * Capped at `maxBytes` : the objects are received with no checkout, measured while they
  * arrive, and the clone is stopped once they pass the cap; then the tree's files are sized from
  * the received listing, and checked out only when they fit the cap and the file limit, so no tree
- * past the cap is ever written. Exported for its test, which clones over `file`.
+ * past the cap is ever written. The dependency fetchers clone with it too; its test clones over `file`.
  *
  * @throws Error naming the remote: past the cap, past the file limit, or git's own failure.
  */
@@ -792,13 +686,14 @@ export async function clone(
   work: string,
   tree: string,
   maxBytes: number = PLUGIN_MAX_BYTES,
-  { ref, hostCredentials = true }: { readonly ref?: string; readonly hostCredentials?: boolean } = {},
+  { ref, hostCredentials = true, pinned }: { readonly ref?: string; readonly hostCredentials?: boolean; readonly pinned?: readonly string[] } = {},
 ): Promise<void> {
   const megabytes = `${Math.round((maxBytes / 1024 / 1024) * 100) / 100} MB`;
   const tooLarge = () => new Error(`${url} holds more than ${megabytes}; a plugin holds at most that.`);
+  const pin = pinned === undefined ? { config: [], sshCommand: "ssh" } : pinnedTo(url, scheme, pinned);
   // None of the host user's git config is read for a remote someone else chose: no global header
   // is sent to it, and no filter its .gitattributes names runs. Their credential helpers are replayed.
-  const env = { ...NO_HOST_CONFIG, GIT_ALLOW_PROTOCOL: scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" };
+  const env = { ...NO_HOST_CONFIG, GIT_ALLOW_PROTOCOL: scheme, GIT_SSH_COMMAND: pin.sshCommand, GIT_TERMINAL_PROMPT: "0" };
   const stop = new AbortController();
   let over = false;
   let measuring = false;
@@ -819,6 +714,7 @@ export async function clone(
       "git",
       [
         ...remoteCallConfig(scheme, hostCredentials ? readCredentialHelpers(work) : []),
+        ...pin.config,
         "clone",
         "--quiet",
         "--no-checkout",
@@ -853,8 +749,32 @@ export async function clone(
   await run("git", [...noHooks, "checkout", "--quiet", "--force", "HEAD", "--", "."], local);
 }
 
+/**
+ * The settings that hold a clone of `url` to the `addresses` its host was checked at: over `https`,
+ * no redirect and only those addresses dialled; over `ssh`, a command connecting to the first and
+ * checking the host key under the name (and port) the remote gives. A literal host is dialled as it is.
+ */
+function pinnedTo(url: string, scheme: string, addresses: readonly string[]): { config: string[]; sshCommand: string } {
+  const { hostname, port } = new URL(url);
+  const host = normalizeHostname(hostname);
+  const literal = isIP(host) !== 0;
+  if (scheme === "ssh") {
+    if (literal) return { config: [], sshCommand: "ssh" };
+    // ssh's own known_hosts key for a port other than 22.
+    const alias = port === "" || port === "22" ? host : `[${host}]:${port}`;
+    return { config: [], sshCommand: `ssh -o ${shellQuoted(`HostName=${addresses[0]}`)} -o ${shellQuoted(`HostKeyAlias=${alias}`)}` };
+  }
+  const dialled = addresses.map((address) => (isIP(address) === 6 ? `[${address}]` : address)).join(",");
+  return { config: ["-c", "http.followRedirects=false", ...(literal ? [] : ["-c", `http.curloptResolve=${host}:${port === "" ? "443" : port}:${dialled}`])], sshCommand: "ssh" };
+}
+
+/** `value` as one word of a POSIX shell command: git runs `GIT_SSH_COMMAND` through the shell. */
+function shellQuoted(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
 /** The bytes of every file under `dir`; `0` for a folder not there yet. */
-async function folderBytes(dir: string): Promise<number> {
+export async function folderBytes(dir: string): Promise<number> {
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });

@@ -5,8 +5,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
-import { addPlugin, packPlugin, readEnables, type PluginShown } from "../src/host/index";
+import { removePlugin } from "../src/admin/plugin-changes";
+import { addPlugin, grantTrust, packPlugin, readEnables, type PluginShown } from "../src/host/index";
 import { MAX_DEPENDENCIES } from "../src/host/plugins/dependencies";
+import { createDependencyFetchers } from "../src/host/plugins/dependency-fetchers";
 import { useSandbox } from "./helpers";
 import { useStubRegistry } from "./stub-registry";
 
@@ -109,6 +111,46 @@ describe("add, choosing the one version of a dependency every plugin accepts", (
   });
 });
 
+describe("add, keeping what is installed loading", () => {
+  /** Add the plugin folder `dir` to `scope`, allowing whatever it shows; the card it showed. */
+  async function addFolder(dir: string, scope: "user" | "folder" = "user"): Promise<PluginShown> {
+    const { file } = await packPlugin(dir, join(box.root, "out"));
+    let card: PluginShown | undefined;
+    await addPlugin(file, { workingRoot: box.root, principals: "single", scope, allow: (shown) => ((card = shown), true) });
+    return card!;
+  }
+
+  it("refuses a plugin added on its own at a version an installed plugin that needs it doesn't accept, naming that plugin and its range", async () => {
+    await publish(source("tally", "2.1.3"));
+    await addFolder(source("notes-extra", "1.0.0", { tally: "^2.1.0" }));
+    const enables = await readEnables(user());
+    await expect(addFolder(source("tally", "3.0.0"))).rejects.toThrow(/plugin "tally" 3\.0\.0.*"notes-extra" needs \^2\.1\.0/);
+    expect(await readEnables(user())).toEqual(enables);
+    expect(readFileSync(join(user(), "plugins/tally/notes/tally.md"), "utf8")).toBe("tally 2.1.3\n");
+  });
+
+  it("installs what a user-scope plugin it reuses needs in the user scope, where that plugin's start reads it", async () => {
+    await publish(source("tally", "2.1.3"));
+    await addFolder(source("board", "1.0.0", { tally: "^2.0.0" }));
+    await removePlugin({ workingRoot: box.root, trust: { trusted: false } }, "single", "user", "tally");
+    await grantTrust(box.root, []);
+    const card = await addFolder(source("notes-extra", "1.0.0", { board: "^1.0.0" }), "folder");
+    expect(card.dependencies.map(({ name, path }) => ({ name, path }))).toEqual([{ name: "tally", path: join(user(), "plugins/tally") }]);
+    expect(existsSync(join(user(), "plugins/tally"))).toBe(true);
+    expect(existsSync(join(box.root, ".flow-state/plugins/tally"))).toBe(false);
+  });
+
+  it("judges a conflict on the versions chosen now, not on what a version it moved off needed", async () => {
+    // a@1.2.0 needs x@^2, but b needs a@~1.0.0: once a moves to 1.0.0, which needs x@^1, x@1 suits everyone.
+    await publish(source("a", "1.0.0", { x: "^1.0.0" }));
+    await publish(source("a", "1.2.0", { x: "^2.0.0" }));
+    await publish(source("b", "1.0.0", { a: "~1.0.0", x: "^1.0.0" }));
+    for (const version of ["1.0.0", "2.0.0"]) await publish(source("x", version));
+    const card = await addFolder(source("notes-extra", "1.0.0", { a: "^1.0.0", b: "^1.0.0" }));
+    expect(Object.fromEntries(card.dependencies.map(({ name, version }) => [name, version]))).toEqual({ a: "1.0.0", b: "1.0.0", x: "1.0.0" });
+  });
+});
+
 describe("add, refusing a set it can't install whole", () => {
   it("refuses two plugins that need each other by name, before any tarball is fetched", async () => {
     await publish(source("board", "1.0.0", { "notes-extra": "^1.0.0" }));
@@ -201,5 +243,14 @@ describe("add, with a plugin dependency from Git", () => {
   it("refuses a dependency written as none of a range, a Git address and a folder, naming it", async () => {
     const { file } = await packPlugin(source("notes-extra", "1.0.0", { board: "github:acme/board" }), join(box.root, "out"));
     await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: () => true })).rejects.toThrow(/plugin dependency "board": "github:acme\/board" is not a version range, a git\+https:\/\/ or git\+ssh:\/\/ address, or a file: folder/);
+  });
+});
+
+describe("the registry fetcher", () => {
+  it("refuses a tarball asked for before the package's metadata was read, naming the plugin and version", async () => {
+    await publish(source("tally", "2.1.3"));
+    const fetchers = createDependencyFetchers(join(box.root, "work"), "https://registry.npmjs.org");
+    await expect(fetchers.npm("tally", "2.1.3")).rejects.toThrow(/plugin dependency tally@2\.1\.3: its registry metadata wasn't read first/);
+    expect(registry.asked).toEqual([]);
   });
 });
