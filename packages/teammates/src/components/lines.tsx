@@ -16,6 +16,7 @@ import { CheckIcon, CopyIcon, MinusIcon, XIcon } from "lucide-react";
 import { createContext, memo, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { DataItem, FileContent, MessageItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
+import { CLAUDE_CODE_LOADED, readClaudeCodeLoaded } from "@flow-state-dev/claude-code/browser";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { ItemsRenderer, useFlowContext, useSessionFeed, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
 import {
@@ -276,6 +277,52 @@ function ReplyLine({ item }: { item: DataItem }) {
         )}
         <CollapsibleContent data-part="body" className="border-t border-border px-4 py-3">
           <MarkdownText compact text={text} />
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
+  );
+}
+
+/** A path as its last two segments: the folder a CLAUDE.md is in, and its name. */
+const fileOf = (path: string) => path.split("/").filter((part) => part !== "").slice(-2).join("/");
+
+/**
+ * A Claude Code run's first line (`claude-code-loaded`): what the run reported
+ * it loaded, as one quiet line. It names each CLAUDE.md, the skill count, the
+ * model and the effort (marked asked until the run reports it), and unfolds
+ * to the skills by name and each CLAUDE.md's full path.
+ */
+function LoadedLine({ item }: { item: DataItem }) {
+  const [open, setOpen] = useState(false);
+  const loaded = readClaudeCodeLoaded(item.value);
+  if (loaded === undefined) return null;
+  const { model, instructions, skills, effort } = loaded;
+  const parts = [
+    instructions.length === 0 ? "no CLAUDE.md" : instructions.map(fileOf).join(", "),
+    `${skills.length} ${skills.length === 1 ? "skill" : "skills"}`,
+    ...(model === null ? [] : [model]),
+    ...(effort === null ? [] : [`effort ${effort.level}${!effort.reported ? " (asked)" : ""}`]),
+  ];
+  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <section aria-label="What Claude Code loaded" data-line="claude-code-loaded" className="w-full overflow-hidden rounded-lg border border-dashed border-border">
+        <FoldTrigger aria-label={open ? "Hide what Claude Code loaded" : "Show what Claude Code loaded"} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
+          <span className="shrink-0 font-medium text-foreground">Loaded</span>
+          <span className="min-w-0 truncate">{parts.join(" · ")}</span>
+          <span className="flex-1" />
+        </FoldTrigger>
+        <CollapsibleContent asChild>
+          <dl data-part="body" className="flex flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
+            <div>
+              <dt className="text-xs text-text-3">CLAUDE.md</dt>
+              {instructions.length === 0 ? <dd className="text-xs">none</dd> : instructions.map((path) => <dd key={path} className="font-mono text-xs break-all">{path}</dd>)}
+            </div>
+            <div>
+              <dt className="text-xs text-text-3">Skills</dt>
+              <dd className="font-mono text-xs">{skills.length === 0 ? "none" : skills.join(", ")}</dd>
+            </div>
+          </dl>
         </CollapsibleContent>
       </section>
     </Collapsible>
@@ -689,8 +736,9 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
 /**
  * The lab's registry: the registry's failed, stopped and approval lines and
  * workforce's lines, the lab's bubbles for messages (a task's brief folded),
- * and its own live card for a filed task. Module level, so the registry is
- * one object. A status, source or trace item draws nothing in the lab.
+ * its own live card for a filed task, and the line a Claude Code run writes
+ * naming what it loaded. Module level, so the registry is one object. A
+ * status, source or trace item draws nothing in the lab.
  */
 export const teammatesRenderers: RendererRegistry = {
   ...conversationLineRenderers,
@@ -706,6 +754,7 @@ export const teammatesRenderers: RendererRegistry = {
     [TASK_RESULT_DATA_TYPE]: ResultReportLine,
     [PLUGIN_DRAFT_DATA_TYPE]: DraftLine,
     [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
+    [CLAUDE_CODE_LOADED]: LoadedLine,
   },
 };
 
