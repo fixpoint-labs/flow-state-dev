@@ -100,7 +100,8 @@ export const TaskCard = memo(function TaskCard({
 }) {
   const line = taskLine({ title: task.title, to: workerOf(task) }, coding, nameOf);
   const runs = { harness: harnessOf(task), model: modelOf(task) };
-  const on = coding ? runsOn(runs) : undefined;
+  // The tile's mark names the harness, so the line names only the model.
+  const on = coding ? runs.model : undefined;
   const state = taskPresentation(task);
   const status = taskStatus(task);
   const active = isActive(task);

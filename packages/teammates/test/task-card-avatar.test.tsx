@@ -54,6 +54,12 @@ describe("a task card's tile", () => {
     }
   });
 
+  it("leaves the harness's name to its mark: the card's text doesn't repeat it, its accessible name does", async () => {
+    const shown = await panel([running("a", CODER, { harness: "claude-code" })]);
+    const card = await within(shown).findByRole("button", { name: "Coding task: Task a, on Claude Code" });
+    expect(card.textContent).not.toMatch(/Claude Code/);
+  });
+
   it("is the teammate's bot for a teammate's task, running while its task runs", async () => {
     const shown = await panel([running("t", "plugin-builder")]);
     // A teammate's card reads as what was asked of whom.

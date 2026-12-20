@@ -276,7 +276,8 @@ export function TeammatePanel({
     const long = isLongRunning(t, now);
     const elapsed = elapsedOf(t, now, signal);
     const tokens = tokenTotal(t.spend);
-    const meta = [runs.harness, runs.model, tokens].filter((x): x is string => x !== undefined);
+    // The harness's mark already names it, so the line carries only the model and spend (its accessible name keeps the harness).
+    const meta = [runs.model, tokens].filter((x): x is string => x !== undefined);
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
     // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
     const doing = !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
