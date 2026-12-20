@@ -165,7 +165,7 @@ describe("a task held on a question (FIX-2131)", () => {
       await touch(host, "alice", conv);
       // Nothing ended: the filer is told the question (FIX-2241), and no notice.
       const held = (await host.row("alice", filing, filed.taskId!))!;
-      expect(held.status).toBe("in_progress");
+      expect(held.status).toBe("waiting");
       const question = held.holds!.find((hold) => hold.source.kind === "task")!;
       expect(await linesAbout(host, conv, goal)).toEqual([expect.stringContaining(`answers: "${question.id}"`)]);
       const answered = await host.act("alice", conv, "updateTask_tasks", { id: filed.taskId, answers: question.id, message: "eu" });
@@ -174,7 +174,7 @@ describe("a task held on a question (FIX-2131)", () => {
       await touch(host, "alice", conv);
       await touch(host, "alice", conv);
       expect(await linesAbout(host, conv, goal)).toEqual([expect.stringContaining("asks:"), expect.stringContaining("completed by eng.tasker")]);
-      expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({ status: "completed", attempts: 1 });
+      expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({ status: "done", attempts: 1 });
     } finally {
       await host.dispose();
     }
@@ -288,7 +288,7 @@ describe("a notice that arrives mid-reply (BR-27)", () => {
         if (blockName !== "coordinator-judgment" || ++calls !== 1) return;
         // The task's own send is lost; touching the board mid-reply, once it is
         // past due, sends what the row still owes.
-        await until(async () => (await host.rows("alice")).some((row) => row.status === "completed"));
+        await until(async () => (await host.rows("alice")).some((row) => row.status === "done"));
         await until(() => lost.lost() > 0);
         lost.restore();
         await pastDue();
@@ -460,7 +460,7 @@ describe("the process dies between an ending and its notice (BR-26a)", () => {
       expect(lost.lost()).toBeGreaterThan(0);
       // The ending stands, and its notice is still owed: nothing landed.
       const ended = await host.row("alice", filing, filed.taskId!);
-      expect(ended?.status).toBe("completed");
+      expect(ended?.status).toBe("done");
       expect(ended?.metadata?.["noticeOwed:1:completed"]).toMatchObject({ attempt: 1, ending: "completed" });
       expect(await linesAbout(host, conv, "survives")).toEqual([]);
 
@@ -494,7 +494,7 @@ describe("a notice that can't land (BR-28)", () => {
       // The conversation's record is gone, so its board is read from the store directly.
       void filing;
       const row = (await stores.resourceState.get("session", conv, `tasks/${filed.taskId!}`))?.state as Task | undefined;
-      expect(row?.status).toBe("completed");
+      expect(row?.status).toBe("done");
       expect(row?.metadata?.["noticeOwed:1:completed"]).toBeNull();
       const said = (await host.messages(host.runs[0]!.sessionId)).map((message) => message.text);
       // The task as filed is the session's first message; then the refusal, said here.
@@ -530,7 +530,7 @@ describe("a notice that can't land (BR-28)", () => {
       const refused = await settledRequests(host, conv);
       expect(refused.map((request) => request.status)).toEqual(["failed"]);
       const row = await host.row("alice", filing, filed.taskId!);
-      expect(row?.status).toBe("completed");
+      expect(row?.status).toBe("done");
       expect(row?.metadata?.["noticeOwed:1:completed"]).toBeNull();
       expect(row?.metadata?.["noticeUndeliverable:1:completed"]).toMatchObject({ detail: "its worker was fired" });
       expect(await linesAbout(host, conv, "orphaned [slow:150]")).toEqual([

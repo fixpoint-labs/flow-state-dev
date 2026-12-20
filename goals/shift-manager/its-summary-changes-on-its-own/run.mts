@@ -51,7 +51,6 @@ import type { TaskInit } from "@flow-state-dev/orchestration/tasks";
 import { PROJECTS_FLOW, ROUTINE_VERBS, SCHEDULES_PATTERN, projectsResource, routinesView } from "@flow-state-dev/workforce/browser";
 import {
   defineProjectBlocks,
-  defineSessionBoard,
   defineWorkerInventoryCollection,
   inventoryWorkers,
   inventoryWriterActions,
@@ -60,6 +59,7 @@ import {
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest,
 } from "@flow-state-dev/workforce";
 import { crossingBus } from "../../lib/crossing-bus.mts";
@@ -191,17 +191,15 @@ const WORKERS: WorkerManifest[] = [
 
 type Script = { op: "file"; tasks: TaskInit[] } | { op: "chat"; count: number; ms: number };
 
-/** The desk's and the doer's flows, built on the installation that runs their workers. */
-function workerFlowsOn(installation: WorkerInstallation) {
+/** The desk's or the doer's flow, built on the installation that runs its workers and its task board. */
+function workerFlowOn(kind: "desk" | "doer", installation: WorkerInstallation, taskBoard: WorkerTaskBoard) {
   const doorInput = z.object({ message: z.string() });
-  const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-  const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
   const deskTurn = handler({
     name: "summary-desk-turn",
     inputSchema: doorInput,
     outputSchema: z.unknown(),
-    resources: { ...installation.resources, ...deskBoard.resources },
+    resources: { ...installation.resources },
     execute: async (input, rawCtx) => {
       const ctx = rawCtx as unknown as BlockContext;
       if (!input.message.startsWith("{")) return "heard";
@@ -214,8 +212,8 @@ function workerFlowsOn(installation: WorkerInstallation) {
         }
         return "chatted";
       }
-      const ref = await deskBoard.board.resolver(ctx as never);
-      return { ids: (await ref!.createTasks(script.tasks)).map((t) => t.id) };
+      const ref = await taskBoard.tasks(ctx);
+      return { ids: (await ref.createTasks(script.tasks)).map((t) => t.id) };
     },
   });
 
@@ -241,29 +239,25 @@ function workerFlowsOn(installation: WorkerInstallation) {
       resources: { ...installation.resources },
       execute: async (_input, ctx) => ({ worker: (await installation.resolveWorker(ctx, kind)).id }),
     });
-  const flowOf = (kind: string, board: ReturnType<typeof defineSessionBoard>, turn: unknown) =>
-    defineFlow({
+  const flowOf = (turn: unknown) => ({
       kind,
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
+      session: installation.session(),
       // The org's worker inventory on the conversation's flow, where Shift Manager's read finds it.
-      resources: { ...installation.resources, ...board.resources, ...(kind === "desk" ? { inventoryWorkers: defineWorkerInventoryCollection() } : {}) },
+      resources: { ...installation.resources, ...(kind === "desk" ? { inventoryWorkers: defineWorkerInventoryCollection() } : {}) },
       request: { hooks: { requestStarted: [resolveWorker(kind)] } },
-      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-      views: { ...board.views },
-      internal: { actions: board.entries(turn as never) },
-      task: { actions: { work: workerTaskEntry({ name: `summary-${kind}-task`, turn: turn as never }) } },
-    } as never);
-  return { desk: flowOf("desk", deskBoard, deskBoard.planned(deskTurn)), doer: flowOf("doer", doerBoard, doerTurn) };
+      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: turn as never,
+      onTaskSettled: turn as never,
+      onTaskReceived: workerTaskEntry({ name: `summary-${kind}-task`, turn: turn as never }),
+    });
+  return kind === "desk" ? flowOf(deskTurn) : flowOf(doerTurn);
 }
 
 async function buildHost(stores: StoreAdapter): Promise<{ state: FlowState; flows: Record<string, unknown>; open: () => Promise<void> }> {
-  // The two flows share their boards, so both are built once, on the one installation the kit hires.
-  let built: ReturnType<typeof workerFlowsOn> | undefined;
-  const on = (installation: WorkerInstallation) => (built ??= workerFlowsOn(installation));
   const { installation, copies } = await installWorkers(workforceTree(WORKERS), {
-    desk: workerFlow((installation) => on(installation).desk, { roles: ["contributor", "manager"] }),
-    doer: workerFlow((installation) => on(installation).doer, { roles: ["contributor", "manager"] }),
+    desk: workerFlow((installation, taskBoard) => workerFlowOn("desk", installation, taskBoard)),
+    doer: workerFlow((installation, taskBoard) => workerFlowOn("doer", installation, taskBoard)),
   });
 
   const flows: Record<string, unknown> = {

@@ -26,16 +26,11 @@
  *      as onTaskSettled; killed mid-wait, the deadline still resumes it; the
  *      task whose request waits is cancelled, and that request ends with no
  *      further model call and no recorded return
- *   d  a step filed `session: "new"` is waited on through two deadlines, and the
- *      next step sees a value only it produced; filed as the plan's last step,
- *      the worker still answers once after it, told that value
  *   e  `dispatcher({ wait: true })` outputs the child's output
  *
  * Controls (a scratch patch to the code under test as it loads):
  *   GOAL_CONTROL=deadline-cancels  the deadline cancels the task again. Must
  *     FAIL leg c on "in_progress on attempt 1" and "a second wait gets it".
- *   GOAL_CONTROL=drain-moves-on    a drain takes its deadline as an ending.
- *     Must FAIL leg d.
  *
  * Run: pnpm tsx goals/task-board/waits-on-a-task-it-filed/run.mts   (GOAL_LEGS=a,c to run some)
  */
@@ -50,11 +45,11 @@ import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
-  defineSessionBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -77,7 +72,7 @@ const ORG = "org_waits";
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const PHASE = process.env.GOAL_PHASE ?? "main";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("waits-on-a-task-it-filed");
-const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,d,e").split(",").map((leg) => leg.trim()));
+const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,e").split(",").map((leg) => leg.trim()));
 /** The kill leg's store, and what its second process left there. */
 const KILL_DB = join(SCRATCH, "kill.sqlite");
 const KILL_PLAN = join(SCRATCH, "kill-plan.json");
@@ -92,14 +87,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
       module: WAIT_ON_TASK,
       from: String.raw`    const lapsed = await collection\.lapseWait!\(taskId, planned\.gateId, requestId\);`,
       to: '    await collection.cancel(taskId, "The wait timed out."); const lapsed = await collection.lapseWait!(taskId, planned.gateId, requestId);'
-    }
-  ],
-  // A drain that takes its deadline as an ending: it stops waiting on the row.
-  "drain-moves-on": [
-    {
-      module: "packages/orchestration/src/task-board/blocks/dispatch-task.ts",
-      from: String.raw`      waitAgain: true,`,
-      to: "      waitAgain: false,"
     }
   ]
 };
@@ -148,8 +135,6 @@ function gate(name: string) {
 }
 /** Each labelled answer's token: a value only that turn produced. */
 const PRODUCED = new Map<string, string>();
-/** How a plan's answering turn is told its steps ended (`plan.ts`). */
-const ANSWERING = "The steps you filed for yourself have ended";
 /** Every model call, by the label its script answers with: when it ran. */
 const CALLS: Array<{ label: string; at: number; last: string }> = [];
 
@@ -258,12 +243,8 @@ const WORKERS: WorkerManifest[] = [
 const TREE = workforceTree(WORKERS);
 
 function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs: number }) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     const doorInput = z.object({ message: z.string() });
     const model = scriptModel();
 
@@ -282,19 +263,17 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
         wait: true
       });
 
-    const flowOf = (kind: string) => {
-      const board = defineSessionBoard({ installation, flowKind: kind });
+    const flowOf = () => {
       const turn = generator({
         name: `${kind}-turn`,
         model,
         prompt: "Work the turn its script describes.",
         inputSchema: doorInput,
-        uses: [board.tools],
+        uses: [taskBoard.tools],
         tools: [probeWait(`${kind}_probe_wait`)],
         maxIterations: 150,
         user: (input: { message: string }) => input.message
       });
-      const planned = board.planned(turn);
       const probe = generator({
         name: `${kind}-probe`,
         model,
@@ -303,30 +282,31 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
         tools: [probeWait(`${kind}_probe_again`)],
         user: (input: { message: string }) => input.message
       });
-      return defineFlow({
+      return {
         kind,
         configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
+        session: installation.session(),
+        resources: { ...installation.resources },
         actions: {
-          respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (i: { message: string }) => i.message },
+          respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message },
           // Leg e: an action that is a waited dispatch.
-          askProbe: { inputSchema: doorInput.strict(), block: probeWait(`${kind}-ask-probe`) },
-          ...board.actions
+          askProbe: { inputSchema: doorInput.strict(), block: probeWait(`${kind}-ask-probe`) }
         },
-        internal: { actions: { ...board.entries(planned), probe: { block: probe } } },
-        task: { actions: { work: workerTaskEntry({ name: `${kind}-task`, turn: planned }) } }
-      } as never);
+        internal: { actions: { probe: { block: probe } } },
+        onMessageReceived: turn,
+        onTaskSettled: turn,
+        onTaskReceived: workerTaskEntry({ name: `${kind}-task`, turn })
+      };
     };
-    return (built = { desk: flowOf("desk"), doer: flowOf("doer") });
+    return flowOf();
   };
 
   const state = createFlowState({
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     stores: { default: { primary: sqliteStores({ filename }) } },
@@ -346,7 +326,6 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
     /** Every stored row of the user's conversation ledgers. */
     const rows = async (prefix = "tasks/"): Promise<Task[]> =>
       Object.values(await runtime.stores.resourceState.getByPrefix("user", `${USER}:~org:${ORG}`, prefix)).map((value) => value.state as Task);
-    const steps = () => rows("plan/");
     const byGoal = async (words: string) => (await rows()).filter((row) => row.goal.startsWith(words));
     const byId = async (id: string) => (await rows()).find((row) => row.id === id);
     /** Send an action and wait until it stops running: `suspended` is stopped too. Its request id. */
@@ -378,7 +357,7 @@ function buildHost(filename: string, waitDeadlines?: { defaultMs: number; minMs:
       return check();
     };
     const parked = async () => (await runtime.stores.suspensions.list({ status: "pending" } as never)) as Array<{ requestId: string; reason: string; data?: any }>;
-    return { runtime, http, rows, steps, byGoal, byId, send, record, status, requestsOf, answerOf, toolOutputs, until, parked, idle: () => untilIdle(runtime.stores) };
+    return { runtime, http, rows, byGoal, byId, send, record, status, requestsOf, answerOf, toolOutputs, until, parked, idle: () => untilIdle(runtime.stores) };
   };
   return { state, connect };
 }
@@ -472,10 +451,10 @@ await runGoal(async (failures, tell) => {
       const read = (await h.toolOutputs(waiting, "getTask")).join(" ");
       const ended = await h.byId(row.id);
       const heard = (await h.requestsOf(conversation)).filter((r) => r.actionName === "onTaskSettled");
-      if ((await h.status(waiting)) !== "completed" || !read.includes('"status":"completed"') || !read.includes(PRODUCED.get("a-work") ?? "<none>")) {
+      if ((await h.status(waiting)) !== "completed" || !read.includes('"status":"done"') || !read.includes(PRODUCED.get("a-work") ?? "<none>")) {
         failures.push(`a:the wait gets the task completed with its output — request ${await h.status(waiting)}, read ${read.slice(0, 300)}`);
       }
-      if (ended?.status !== "completed") failures.push(`a:the task completed — it is ${ended?.status}`);
+      if (ended?.status !== "done") failures.push(`a:the task completed — it is ${ended?.status}`);
       tell.over("a · onTaskSettled for a waited task", heard, { emptyIs: "the claim: the waiting request had the ending" });
       if (heard.length !== 0) failures.push(`a:the ending reached its waiter, not onTaskSettled — ${heard.length} onTaskSettled request(s)`);
       notes.push(`a: the later request read ${PRODUCED.get("a-work")}; another session: ${/"error":"([a-z_]+)/.exec(otherSaid)?.[1]}; the filing session's second request: wait_taken`);
@@ -503,9 +482,9 @@ await runGoal(async (failures, tell) => {
           { answer: "a-quick-filer" }
         ])
       });
-      const endedFirst = await h.until(async () => (await h.byGoal(pieceGoal))[0]?.status === "completed", 20_000);
+      const endedFirst = await h.until(async () => (await h.byGoal(pieceGoal))[0]?.status === "done", 20_000);
       gate("a-quick").open();
-      await h.until(async () => (await h.byGoal(topGoal))[0]?.status === "completed", 20_000);
+      await h.until(async () => (await h.byGoal(topGoal))[0]?.status === "done", 20_000);
       await h.idle();
       // Past the notice's due time, so a resend by the filer's pass has had its chance too.
       await sleep(2_500);
@@ -520,13 +499,13 @@ await runGoal(async (failures, tell) => {
         notices.filter((r) => r.result?.output?.owed === true && r.result.output.notice?.taskId === piece?.id),
         { emptyIs: "the claim: the wait's answer was the delivery" }
       );
-      if (!endedFirst || !quickRead.includes('"status":"completed"') || !quickRead.includes(PRODUCED.get("a-quick-piece") ?? "<none>")) {
+      if (!endedFirst || !quickRead.includes('"status":"done"') || !quickRead.includes(PRODUCED.get("a-quick-piece") ?? "<none>")) {
         failures.push(`a:a task that ended before the wait is returned by it — ended first: ${endedFirst}; read ${quickRead.slice(0, 300)}`);
       }
       if (delivered.length !== 0) {
         failures.push(`a:an ending read by the filer's wait starts no notice turn — ${delivered.length} onTaskSettled delivered it too`);
       }
-      if (top?.status !== "completed" || !JSON.stringify(top.output ?? "").includes(PRODUCED.get("a-quick-waiter") ?? "<none>")) {
+      if (top?.status !== "done" || !JSON.stringify(top.output ?? "").includes(PRODUCED.get("a-quick-waiter") ?? "<none>")) {
         failures.push(`a:the waiting turn's answer is the task's result — task ${top?.status}, output ${JSON.stringify(top?.output ?? "").slice(0, 200)}`);
       }
       notes.push(`a: a piece that ended before its wait was read by it; ${notices.length} onTaskSettled request(s) in the task's session, ${delivered.length} delivering it`);
@@ -595,7 +574,7 @@ await runGoal(async (failures, tell) => {
       gate("b-late").open();
       await h.idle();
 
-      // The 101st filing under a top task, a plan row, is refused.
+      // The 101st filing under a top task, a step for itself, is refused.
       const plans = await h.http.open("desk", { workerId: "lead" });
       const steps = scripted(word("b-steps"), [
         { repeat: 101, op: { tool: "createTask", args: { goal: scripted(`b-step {i} ${RUN_STAMP}`, [{ answer: "b-step" }]), assignee: "doer.a" } } },
@@ -604,16 +583,16 @@ await runGoal(async (failures, tell) => {
       await h.send("desk", plans, "respond", {
         message: scripted("b-plan-file", [{ tool: "createTask", args: { goal: steps, assignee: "doer.a" } }, { answer: "b-plan-file" }])
       });
-      await h.until(async () => (await h.byGoal(word("b-steps")))[0]?.status === "completed", 60_000);
+      await h.until(async () => (await h.byGoal(word("b-steps")))[0]?.status === "done", 60_000);
       await h.idle();
-      const filedSteps = (await h.steps()).filter((row) => row.goal.startsWith("b-step ") && row.goal.includes(RUN_STAMP));
+      const filedSteps = (await h.rows()).filter((row) => row.goal.startsWith("b-step ") && row.goal.includes(RUN_STAMP));
       const stepsTask = (await h.byGoal(word("b-steps")))[0];
       const filings = stepsTask?.run?.requestId === undefined ? [] : await h.toolOutputs(stepsTask.run.requestId, "createTask");
       const refusedFiling = filings.filter((said) => said.includes('"ok":false'));
       if (filedSteps.length !== 100 || filings.length !== 101 || refusedFiling.length !== 1 || !/cap|limit/i.test(refusedFiling[0] ?? "")) {
-        failures.push(`b:the 101st filing under a top task, a plan row, is refused — ${filedSteps.length} steps filed of ${filings.length} filings; refused: ${(refusedFiling[0] ?? "none").slice(0, 300)}`);
+        failures.push(`b:the 101st filing under a top task, a step for itself, is refused — ${filedSteps.length} steps filed of ${filings.length} filings; refused: ${(refusedFiling[0] ?? "none").slice(0, 300)}`);
       }
-      notes.push(`b: the top request read ${PRODUCED.get("b-probe")}; the sixth answered wait_too_deep, 1 probe request; a late wait on five below: wait_too_deep; ${filedSteps.length} plan rows under one top task`);
+      notes.push(`b: the top request read ${PRODUCED.get("b-probe")}; the sixth answered wait_too_deep, 1 probe request; a late wait on five below: wait_too_deep; ${filedSteps.length} steps under one top task`);
     });
 
     // ---- c. the deadline ------------------------------------------------------------
@@ -631,10 +610,10 @@ await runGoal(async (failures, tell) => {
       await h.until(async () => (await h.status(first)) === "completed", 20_000);
       const reads = await h.toolOutputs(first, "getTask");
       const [work] = await h.byGoal(word("c-work"));
-      if (!/"status":"in_progress"/.test(reads[0] ?? "") || !/"attempts":1/.test(reads[0] ?? "")) {
+      if (!/"status":"running"/.test(reads[0] ?? "") || !/"attempts":1/.test(reads[0] ?? "")) {
         failures.push(`c:at the deadline the task is in_progress on attempt 1 — the first read was ${(reads[0] ?? "").slice(0, 300)}`);
       }
-      if (!/"status":"completed"/.test(reads[1] ?? "") || work?.status !== "completed" || work.attempts !== 1) {
+      if (!/"status":"done"/.test(reads[1] ?? "") || work?.status !== "done" || work.attempts !== 1) {
         failures.push(`c:a second wait gets it completed — the second read was ${(reads[1] ?? "").slice(0, 300)}; the row ${work?.status} on attempt ${work?.attempts}`);
       }
 
@@ -662,7 +641,7 @@ await runGoal(async (failures, tell) => {
           )
         ).filter((input) => taskId !== undefined && input.includes(taskId)).length;
       tell.over("c · the conversation's requests", heldHeard);
-      if (!/"status":"completed"/.test(heldReads[1] ?? "") || (await heardFor(heldWork?.id)) !== 0) {
+      if (!/"status":"done"/.test(heldReads[1] ?? "") || (await heardFor(heldWork?.id)) !== 0) {
         failures.push(`c:an ending after the deadline reaches the running request once, on its next read — read ${(heldReads[1] ?? "").slice(0, 200)}; onTaskSettled heard it ${await heardFor(heldWork?.id)} time(s)`);
       }
 
@@ -696,7 +675,7 @@ await runGoal(async (failures, tell) => {
       const [togetherWork] = await h.byGoal(word("c-together-work"));
       const resumes = (((await h.record(together))?.items ?? []) as Array<{ type: string }>).filter((item) => item.type === "suspension_resume").length;
       const togetherRead = (await h.toolOutputs(together, "getTask")).join(" ");
-      const delivered = (togetherRead.includes('"status":"completed"') ? 1 : 0) + (await heardFor(togetherWork?.id));
+      const delivered = (togetherRead.includes('"status":"done"') ? 1 : 0) + (await heardFor(togetherWork?.id));
       if (resumes !== 1 || delivered !== 1) {
         failures.push(`c:an ending and a deadline due together resume once and deliver once — ${resumes} resume(s), delivered ${delivered} time(s)`);
       }
@@ -779,86 +758,10 @@ await runGoal(async (failures, tell) => {
       const asked = await h.send("desk", conversation, "askProbe", { message: scripted("e-probe", [{ answer: "e-probe" }]) });
       await h.until(async () => (await h.status(asked)) === "completed", 15_000);
       const output = (await h.runtime.stores.request.get(asked))?.result?.output as { status?: string; output?: unknown } | undefined;
-      if (output?.status !== "completed" || !String(output.output ?? "").includes(PRODUCED.get("e-probe") ?? "<none>")) {
+      if (output?.status !== "done" || !String(output.output ?? "").includes(PRODUCED.get("e-probe") ?? "<none>")) {
         failures.push(`e:dispatcher({ wait: true }) outputs the child's output — it output ${JSON.stringify(output)?.slice(0, 300)}`);
       }
       notes.push(`e: the dispatcher output ${output?.status} with ${PRODUCED.get("e-probe")}`);
-    });
-
-    // ---- d. a step in a session of its own -------------------------------------------
-    await leg("d", async () => {
-      // Its own host: the drain waits at the host's default deadline, made short here.
-      const short = open(join(SCRATCH, "steps.sqlite"), { defaultMs: 1_000, minMs: 1_000 });
-      const s = await short.connect();
-      const conversation = await s.http.open("desk", { workerId: "lead" });
-      const plan = scripted(word("d-plan"), [
-        { tool: "createTask", args: { goal: scripted(word("d-step-1"), [{ answer: "d-1" }]), assignee: "doer.a" } },
-        {
-          tool: "createTask",
-          args: { goal: scripted(word("d-step-2"), [{ hold: "d" }, { answer: "d-2" }]), assignee: "doer.a", session: "new", deps: ["$0"] }
-        },
-        { tool: "createTask", args: { goal: scripted(word("d-step-3"), [{ answer: "d-3" }]), assignee: "doer.a", deps: ["$1"] } },
-        { answer: "d-plan" }
-      ]);
-      await s.send("desk", conversation, "respond", {
-        message: scripted("d-file", [{ tool: "createTask", args: { goal: plan, assignee: "doer.a" } }, { answer: "d-file" }])
-      });
-      const step = (n: number) => s.steps().then((rows) => rows.find((row) => row.goal.startsWith(word(`d-step-${n}`))));
-      await s.until(async () => (await step(2))?.status === "in_progress", 15_000);
-      // Two deadlines pass while the step runs in its own session.
-      await sleep(2_800);
-      const [task] = await s.byGoal(word("d-plan"));
-      const drain = task?.run?.requestId;
-      const parks = drain === undefined ? 0 : (((await s.record(drain))?.items ?? []) as Array<{ type: string }>).filter((item) => item.type === "suspension").length;
-      const third = await step(3);
-      if (parks < 3 || third?.status !== "pending") {
-        failures.push(`d:the drain waits on the running step through two deadlines — it parked ${parks} time(s); the next step is ${third?.status}`);
-      }
-      gate("d").open();
-      await s.until(async () => (await s.byGoal(word("d-plan")))[0]?.status === "completed", 20_000);
-      await s.idle();
-      const second = await step(2);
-      const ran = String((await step(3))?.output ?? "");
-      const own = PRODUCED.get("d-2") ?? "<none>";
-      if (second?.status !== "completed" || !String(second.output ?? "").includes(own) || !ran.includes(own)) {
-        failures.push(`d:the next step sees a value only the step in its own session produced — step 2 ${second?.status}, its token ${own}; step 3 read ${ran.slice(0, 300)}`);
-      }
-      const ownSession = (await s.runtime.stores.request.list({})).find(
-        (r: { actionName: string; input?: unknown }) => r.actionName === "work" && JSON.stringify(r.input ?? "").includes(`"goal":"${word("d-step-2")}`)
-      ) as { sessionId?: string } | undefined;
-      if (ownSession?.sessionId === undefined || ownSession.sessionId === task?.run?.sessionId) {
-        failures.push(`d:the step ran in a session of its own — it ran in ${ownSession?.sessionId}, its task in ${task?.run?.sessionId}`);
-      }
-      notes.push(`d: the drain parked ${parks} times while step 2 ran in ${ownSession?.sessionId}; step 3 read ${own}`);
-
-      // The step in its own session is the plan's last: when it ends nothing is left open, and
-      // the request that waited on it still owes the worker's answering turn, once (FIX-2110).
-      const lastPlan = scripted(word("d-last-plan"), [
-        { tool: "createTask", args: { goal: scripted(word("d-last-1"), [{ answer: "d-last-1" }]), assignee: "doer.a" } },
-        {
-          tool: "createTask",
-          args: { goal: scripted(word("d-last-2"), [{ hold: "d-last" }, { answer: "d-last-2" }]), assignee: "doer.a", session: "new", deps: ["$0"] }
-        },
-        { answer: "d-last-plan" }
-      ]);
-      await s.send("desk", conversation, "respond", {
-        message: scripted("d-last-file", [{ tool: "createTask", args: { goal: lastPlan, assignee: "doer.a" } }, { answer: "d-last-file" }])
-      });
-      const lastStep = () => s.steps().then((rows) => rows.find((row) => row.goal.startsWith(word("d-last-2"))));
-      await s.until(async () => (await lastStep())?.status === "in_progress", 15_000);
-      const answeredBefore = CALLS.filter((call) => call.last.startsWith(ANSWERING)).length;
-      gate("d-last").open();
-      await s.until(async () => (await s.byGoal(word("d-last-plan")))[0]?.status === "completed", 20_000);
-      await s.idle();
-      const lastOwn = PRODUCED.get("d-last-2") ?? "<none>";
-      const landed = String((await s.byGoal(word("d-last-plan")))[0]?.output ?? "");
-      const answered = CALLS.filter((call) => call.last.startsWith(ANSWERING)).length - answeredBefore;
-      if ((await lastStep())?.status !== "completed" || !landed.includes(`read=${ANSWERING}`) || !landed.includes(lastOwn) || answered !== 1) {
-        failures.push(
-          `d:with the step in its own session last, the worker answers once after it, told its result — step ${(await lastStep())?.status}; ${answered} answering turn(s); its task landed ${landed.slice(0, 300)}`
-        );
-      }
-      notes.push(`d: with that step last, ${answered} answering turn, its task landed the answer told ${lastOwn}`);
     });
   } finally {
     for (const host of hosts) await host.state.dispose().catch(() => undefined);

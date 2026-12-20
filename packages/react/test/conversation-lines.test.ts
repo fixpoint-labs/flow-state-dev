@@ -94,38 +94,38 @@ describe("steps", () => {
 
 describe("a tool call that wrote a line", () => {
   it("is that line and not a step: a data item keyed by the call it was written in stands for it", () => {
-    const lines = conversationLines([call("c1", "r1", "search"), call("c2", "r1", "sendMessage", "tc_A"), lineOfCall("d1", "r1", "sendMessage", "tc_A"), call("c3", "r1", "read")]);
+    const lines = conversationLines([call("c1", "r1", "search"), call("c2", "r1", "tell", "tc_A"), lineOfCall("d1", "r1", "tell", "tc_A"), call("c3", "r1", "read")]);
     expect(kinds(lines)).toEqual(["steps:c1", "data:d1", "steps:c3"]);
   });
 
   it("is matched by a provider's call id after the model step's index, as the tool executor writes it", () => {
-    const lines = conversationLines([call("c2", "r1", "sendMessage", "tc_A", {}, { stepNumber: 3 }), lineOfCall("d1", "r1", "sendMessage", "3%3Atc_A")]);
+    const lines = conversationLines([call("c2", "r1", "tell", "tc_A", {}, { stepNumber: 3 }), lineOfCall("d1", "r1", "tell", "3%3Atc_A")]);
     expect(kinds(lines)).toEqual(["data:d1"]);
   });
 
   it("is told apart from a call in another model step that reused its call id and wrote no line", () => {
     // A provider may reuse a call id across steps; only the step-1 call wrote a line, so the step-0 one is still a step.
     const lines = conversationLines([
-      call("c1", "r1", "sendMessage", "tc_A", {}, { stepNumber: 0 }),
-      call("c2", "r1", "sendMessage", "tc_A", {}, { stepNumber: 1 }),
-      lineOfCall("d1", "r1", "sendMessage", "1%3Atc_A")
+      call("c1", "r1", "tell", "tc_A", {}, { stepNumber: 0 }),
+      call("c2", "r1", "tell", "tc_A", {}, { stepNumber: 1 }),
+      lineOfCall("d1", "r1", "tell", "1%3Atc_A")
     ]);
     expect(kinds(lines)).toEqual(["steps:c1", "data:d1"]);
   });
 
   it("is told apart from a call with the same id made by another generator in the same turn", () => {
-    const lines = conversationLines([call("c1", "r1", "sendMessage", "tc_A", {}, { generatorPath: "root/step[1]" }), lineOfCall("d1", "r1", "sendMessage", "tc_A")]);
+    const lines = conversationLines([call("c1", "r1", "tell", "tc_A", {}, { generatorPath: "root/step[1]" }), lineOfCall("d1", "r1", "tell", "tc_A")]);
     expect(kinds(lines)).toEqual(["steps:c1", "data:d1"]);
   });
 
   it("is that line when a block the call runs inside it wrote the line, keyed by the call", () => {
-    // A tool that is a sequencer (sendMessage runs its loop check, then the send): the send's own block writes the line.
-    const path = "root/step[0]/tool[sendMessage][tc_A]";
-    const nested = data("d1", "r1", { dataType: "workforce:sent", key: `r1:${path}`, provenance: { blockName: "sendMessage-send", blockInstanceId: `r1:${path}/step[2]:0`, phase: "main" } });
-    expect(kinds(conversationLines([call("c1", "r1", "sendMessage", "tc_A"), nested]))).toEqual(["data:d1"]);
+    // A tool that is a sequencer (tell runs its loop check, then the send): the send's own block writes the line.
+    const path = "root/step[0]/tool[tell][tc_A]";
+    const nested = data("d1", "r1", { dataType: "workforce:sent", key: `r1:${path}`, provenance: { blockName: "tell-send", blockInstanceId: `r1:${path}/step[2]:0`, phase: "main" } });
+    expect(kinds(conversationLines([call("c1", "r1", "tell", "tc_A"), nested]))).toEqual(["data:d1"]);
     // A key that is only a prefix of the segment's text, not of the path, names another call.
     const other = data("d2", "r1", { dataType: "workforce:sent", key: `r1:${path.slice(0, -2)}`, provenance: { blockName: "x", blockInstanceId: `r1:${path}/step[2]:0`, phase: "main" } });
-    expect(kinds(conversationLines([call("c1", "r1", "sendMessage", "tc_A"), other]))[0]).toBe("steps:c1");
+    expect(kinds(conversationLines([call("c1", "r1", "tell", "tc_A"), other]))[0]).toBe("steps:c1");
   });
 
   it("stays a step when the data item written in it carries no such key (a task board's change record)", () => {
@@ -134,7 +134,7 @@ describe("a tool call that wrote a line", () => {
   });
 
   it("stays a step when the line names another call, another tool or another turn", () => {
-    const items = [call("c1", "r1", "sendMessage", "tc_A"), lineOfCall("d1", "r1", "sendMessage", "tc_Z"), lineOfCall("d2", "r1", "createTask", "tc_A"), lineOfCall("d3", "r2", "sendMessage", "tc_A")];
+    const items = [call("c1", "r1", "tell", "tc_A"), lineOfCall("d1", "r1", "tell", "tc_Z"), lineOfCall("d2", "r1", "createTask", "tc_A"), lineOfCall("d3", "r2", "tell", "tc_A")];
     expect(kinds(conversationLines(items))[0]).toBe("steps:c1");
   });
 });

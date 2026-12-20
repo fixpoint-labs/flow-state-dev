@@ -12,7 +12,7 @@
  */
 import { defineMixin } from "@flow-state-dev/core";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
-import { sourceReadTools } from "./projects/project-source";
+import { readProjectSourceFor, sourceReadTools } from "./projects/project-source";
 
 /** The mixin's name, as a worker's file names it under `mixins:`. */
 const SOURCE_READ_MIXIN = "sourceRead";
@@ -40,7 +40,7 @@ export function sourceReadMixin(options: SourceReadMixinOptions) {
         "read its source. Pass a host that has one, such as `localWorkspaceHost`.",
     );
   }
-  const tools = sourceReadTools(workspace, {
+  const tools = sourceReadTools((ctx, request) => readProjectSourceFor(workspace, ctx, request), {
     names: { glob: "globSource", read: "readSource", grep: "grepSource" },
     what: "the source you work on",
     root: "its root",

@@ -29,7 +29,7 @@ import { createFlowApiRouter, createFlowRegistry } from "@flow-state-dev/engine"
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import {
   harnessSessionFlow,
-  runBoardSegment,
+  runTaskBoardSegment,
   runTopic,
   type HarnessSessionPlace,
 } from "@flow-state-dev/harness-manager";
@@ -154,7 +154,7 @@ await runGoal(async (failures, tell) => {
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-goal", id: "task_goal", goal: "implement the issue", input: { issue: ISSUE } });
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_goal", "conv-goal");
     if (result.error !== undefined) failures.push(`b:ran — ${messageOf(result.error)}`);
-    const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-goal"), "task_goal", PHASE));
+    const record = await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-goal"), "task_goal", PHASE));
     const boardPrompts = tell.over("b:prompts", lab.seen.map((s) => s.prompt));
     if (!(boardPrompts[0] ?? "").includes(MARKER)) failures.push("b:spec — the board run's brief lacks the issue's spec");
     if (!(record?.branch ?? "").includes("fix-9001")) failures.push(`b:branch — the run's branch does not name the issue: ${record?.branch}`);

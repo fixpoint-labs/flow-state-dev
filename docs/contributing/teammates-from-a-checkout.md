@@ -266,6 +266,7 @@ only from where the server was started (never from a key file), are read over th
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
 | `TEAMMATES_HARNESS` | the lab's default coder: a conversation with no *Code with* pick runs its coding tasks on this harness, and *Code with* starts there: `claude-code`, `codex` or `cursor` | `cursor` |
+| `TEAMMATES_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
 | `TEAMMATES_SETUP` | a command each fresh worktree runs before its coding run starts, such as `pnpm install --frozen-lockfile`; no shell | none |
@@ -308,7 +309,8 @@ search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_
 `@flow-state-dev/tools` takes); fetching a page needs none.
 
 The team works in the git repository holding the folder the server opened. A folder no repository
-holds stops the lab at start with an error that names it; it never falls back to another folder.
+holds, or a machine with no git, starts the lab with coding off: the start banner, `init` and
+`doctor`'s *Coding* row say why and what to do. It never falls back to another folder.
 Each coding run works in a worktree of the repository, under `.flow-state/data/teammates/runs/`. A run keeps its own notes under
 `.flow-state/data/harness-manager/` in its checkout; the host writes the line that keeps them out of
 git into the repository's `info/exclude`, so the checkout needs no `.gitignore` line, and a branch
@@ -322,7 +324,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 (`server/kit.ts`) and the variables above. What each piece is for:
 
 - **Lead, researcher and writer** run on the workforce kit's built-in `agent` flow, so each has
-  `sendMessage` and one conversation where messages land. Memory is listed once in `uses`:
+  `tell` and one conversation where messages land. Memory is listed once in `uses`:
   it reads, and its capture records each turn on the flow's `answerCompleted` point. What was said before the history window is kept by
   the built-in flow, which folds older turns into a summary by default, so the lab wires none of
   its own. The flow's tool catalog holds web search and fetch, and the working folder's source
@@ -419,7 +421,7 @@ follower (`ConversationFollower`, in `src/app/conversations.ts`): its items on `
 | Busy status: the dot and the *Idle* age | workforce's worker sessions view (the default conversation, and whether a turn runs in it) and session turns view (when the last turn ended, else started) |
 | The context strip and the harness chips | the lab's `lab-context` view (`flows/lab-context.mts`) and the harness kit's readiness view; *Re-check* reads readiness again with `{ refresh: true }` |
 | A failed turn and *Retry* | the engine's `error` item for the turn, drawn by the UI registry's `request-recovery`, imported from `@flow-state-dev/ui`; Retry is the workforce client's `retryTurn`, on the newest turn only, and only for a turn the session turns view names as one the engine retries |
-| Workers messaging each other | `sendMessage`, the received-message item (`workforce:received`), and workforce's worker messages view: a worker's open messages, and the row and answer of each line on screen, found through the message log's indexes |
+| Workers telling each other news | `tell`, the received-message item (`workforce:received`), and workforce's worker messages view: a worker's open messages, and the row and answer of each line on screen, found through the message log's indexes |
 | Hiring, changing and firing your own teammates | the workforce client's `hire`, `edit`, `reset` and `fire`, on the roster flow |
 | Task lines | the conversation board's rows |
 | Stop, and the stopped line | the workforce client's `stopTurns`: each turn running when it reads them, and each line you sent before the press; a line you send after it runs on. The line is the UI registry's `request-recovery` stopped look, imported from `@flow-state-dev/ui`, after each turn the session turns view lists as `aborted`, with the session stream's unfinished runs as its count |

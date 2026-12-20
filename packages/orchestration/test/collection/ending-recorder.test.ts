@@ -99,9 +99,9 @@ describe("an ending written with its recorder's metadata, in one write", () => {
     const { ticket, revision } = await claimed(ref, { id: "t1" });
     expect(await ref.complete("t1", { done: true }, { claim: ticket })).toEqual({ outcome: "recorded" });
     const row = ref.get("t1")!;
-    expect(row).toMatchObject({ status: "completed", output: { done: true }, metadata: { owed: "completed" } });
+    expect(row).toMatchObject({ status: "done", output: { done: true }, metadata: { owed: "completed" } });
     expect(row.revision).toBe(revision + 1);
-    expect(r.seen).toEqual([{ status: "completed", ending: { kind: "completed", output: { done: true } } }]);
+    expect(r.seen).toEqual([{ status: "done", ending: { kind: "completed", output: { done: true } } }]);
   });
 
   it("errored: a failure with no attempts left", async () => {
@@ -109,7 +109,7 @@ describe("an ending written with its recorder's metadata, in one write", () => {
     const { ref } = await ledgerWith(r.recordEnding);
     const { ticket, revision } = await claimed(ref, { id: "t1" });
     await ref.fail("t1", "broke", { claim: ticket });
-    expect(ref.get("t1")).toMatchObject({ status: "errored", metadata: { owed: "errored" } });
+    expect(ref.get("t1")).toMatchObject({ status: "failed", metadata: { owed: "errored" } });
     expect(ref.get("t1")!.revision).toBe(revision + 1);
     expect(r.seen.map((s) => s.ending)).toEqual([{ kind: "errored", error: "broke" }]);
   });
@@ -119,7 +119,7 @@ describe("an ending written with its recorder's metadata, in one write", () => {
     const { ref } = await ledgerWith(r.recordEnding);
     const { ticket, revision } = await claimed(ref, { id: "t1", maxAttempts: 2 });
     await ref.fail("t1", "flaky", { claim: ticket });
-    expect(ref.get("t1")).toMatchObject({ status: "pending", metadata: { owed: "retried" } });
+    expect(ref.get("t1")).toMatchObject({ status: "queued", metadata: { owed: "retried" } });
     expect(ref.get("t1")!.revision).toBe(revision + 1);
     expect(r.seen.map((s) => s.ending)).toEqual([{ kind: "retried", error: "flaky" }]);
   });
@@ -143,15 +143,15 @@ describe("an ending written with its recorder's metadata, in one write", () => {
       clock += 5_000;
     }
     await ref.claim("w", { leaseDurationMs: 1_000 });
-    expect(ref.get("t1")).toMatchObject({ status: "errored", metadata: { owed: "errored" } });
+    expect(ref.get("t1")).toMatchObject({ status: "failed", metadata: { owed: "errored" } });
     expect(r.seen.map((s) => s.ending.kind)).toEqual(["errored"]);
   });
 
   it("takes only metadata from the recorder: the transition decides every other field", async () => {
-    const { ref } = await ledgerWith((row) => ({ ...row, status: "pending", output: "forged", metadata: { owed: 1 } }));
+    const { ref } = await ledgerWith((row) => ({ ...row, status: "queued", output: "forged", metadata: { owed: 1 } }));
     const { ticket } = await claimed(ref, { id: "t1" });
     await ref.complete("t1", "real", { claim: ticket });
-    expect(ref.get("t1")).toMatchObject({ status: "completed", output: "real", metadata: { owed: 1 } });
+    expect(ref.get("t1")).toMatchObject({ status: "done", output: "real", metadata: { owed: 1 } });
   });
 
   it("removes the metadata when the recorder returns none: its metadata is what the row keeps", async () => {
@@ -162,7 +162,7 @@ describe("an ending written with its recorder's metadata, in one write", () => {
     await ref.createTask({ goal: "g", id: "t1", metadata: { stale: true } });
     const task = (await ref.claim("w"))!;
     await ref.complete("t1", "done", { claim: ticketForClaim(ref.collectionId, task) });
-    expect(ref.get("t1")).toMatchObject({ status: "completed", output: "done" });
+    expect(ref.get("t1")).toMatchObject({ status: "done", output: "done" });
     expect(ref.get("t1")!.metadata).toBeUndefined();
   });
 

@@ -17,13 +17,13 @@ import {
   defineProjectBlocks,
   defineProjectFilesCollection,
   definePrivateProjectFilesCollection,
-  defineSessionBoard,
   defineWorkstreamBlocks,
   projectWorkspace,
   projectWorkspaceMixin,
   workerConfigSchema,
   workstreamOpenedEntry
 } from "../src/index";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { PROJECT_ENTRY_RESOURCES, projectResourcesAt } from "../src/projects/project-address";
@@ -217,7 +217,7 @@ describe("projectWorkspace for a task filed from a workstream session", () => {
 
   /** The lead's flow: it leads workstreams, and its workers file for their delegates. */
   function filerFlow(installation: WorkerInstallation) {
-    const board = defineSessionBoard({ installation, flowKind: "filer" });
+    const board = defineWorkerTaskBoard({ installation, flowKind: "filer" });
     const door = handler({
       name: "filer-run",
       inputSchema: doorInput,
@@ -230,7 +230,7 @@ describe("projectWorkspace for a task filed from a workstream session", () => {
       session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
       resources: { ...installation.resources, ...board.resources },
       actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-      internal: { actions: { ...board.entries(door), onWorkstreamOpened: workstreamOpenedEntry() } }
+      internal: { actions: { ...board.entries({ onMessageReceived: door, onTaskSettled: door, steerTurn: door }), onWorkstreamOpened: workstreamOpenedEntry() } }
     } as never);
   }
 
@@ -253,7 +253,7 @@ describe("projectWorkspace for a task filed from a workstream session", () => {
       session: installation.session(),
       resources: { ...installation.resources },
       actions: { respond: { block: turn, userMessage: (i: { message: string }) => i.message } },
-      task: { actions: { work: workerTaskEntry({ name: "taker-task", turn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn }) } }
     } as never);
   }
 

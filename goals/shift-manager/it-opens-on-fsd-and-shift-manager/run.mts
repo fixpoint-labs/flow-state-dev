@@ -165,7 +165,7 @@ const ITEMS = [
 ].map((p) => ({ ...p, file: `goal-scratch/${RUN_STAMP.replace(/[^A-Za-z0-9-]/g, "-")}-${p.id}.txt`, stamp: `${p.id} ${RUN_STAMP}` }));
 /** How long one item may take: the Claude Code run's ten minutes, and the Shift Coordinator's turn. */
 const ITEM_BUDGET_MS = 14 * 60_000;
-const SETTLED = new Set(["completed", "errored", "failed", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 
 await runGoal(async (failures) => {
   const evidence: string[] = [];
@@ -266,7 +266,7 @@ await runGoal(async (failures) => {
           if (task !== undefined && SETTLED.has(task.status)) break;
         }
         const said = JSON.stringify(task ?? null);
-        if (task?.status !== "completed") note(`b:${item.id}:completed`, `the task is ${task === undefined ? "never filed" : `${task.status}: ${said.slice(0, 600)}`}`);
+        if (task?.status !== "done") note(`b:${item.id}:completed`, `the task is ${task === undefined ? "never filed" : `${task.status}: ${said.slice(0, 600)}`}`);
         found.push({ task, places: ours().filter((w) => !before.has(w.path)) });
         if (CONTROL === "no-checkout") {
           // The control's own evidence: refused by name, and nothing fetched.

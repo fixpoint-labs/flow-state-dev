@@ -20,8 +20,9 @@ import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
-import { segmentNameProblem } from "@flow-state-dev/core/helpers";
-import { readInstalledSdkVersion, satisfiesSdkRange } from "@flow-state-dev/core/internal";
+import { deepEqual, segmentNameProblem } from "@flow-state-dev/core/helpers";
+import { inlinedJsonSchema, readInstalledSdkVersion, satisfiesSdkRange } from "@flow-state-dev/core/internal";
+import { TRUSTED_ONLY_MARK } from "@flow-state-dev/contracts/types/suspension";
 import { passedPlugins, type FolderSources, type PluginAnswer, type PluginRoot } from "@flow-state-dev/engine/folder";
 import { PLUGIN_MARK, type HostLibraryHooksData } from "./host-library-hooks";
 
@@ -109,18 +110,42 @@ export interface PluginKit {
 }
 
 /**
+ * A kit's `configSchema` as `plugin.json` → `config` carries it: JSON Schema, inlined, its draft
+ * dropped, each `trustedOnly` field marked `"x-fsd-trustedOnly": true`, so a settings page labels
+ * it without loading the plugin's code. `undefined` for a kit with no config.
+ */
+export function kitConfigJson(configSchema: unknown): Record<string, unknown> | undefined {
+  if (configSchema === undefined) return undefined;
+  const { $schema: _draft, ...config } = inlinedJsonSchema(configSchema as never, {
+    extend: (def) => ((def as Record<string, unknown> | undefined)?.[TRUSTED_ONLY_MARK] === true ? { [TRUSTED_ONLY_MARK]: true } : undefined),
+  });
+  return config;
+}
+
+/**
  * Import the bundled kit (`kit/bundle.mjs`) of each plugin the walk's gate
  * passes for `sources`, and of no other: the same gate, asked first, so no
- * plugin's code runs unless its tree is the one enabled.
+ * plugin's code runs unless its tree is the one enabled. A plugin whose
+ * `plugin.json` → `config` is not its kit's `configSchema` as `pack` writes it
+ * fails the start: the settings page reads that `config`, so a hand-written
+ * one would label fields the kit doesn't take.
  *
- * @throws Error naming a bundle whose default export is not a kit.
+ * @throws Error naming a bundle whose default export is not a kit, or a plugin whose `config` disagrees with its kit.
  */
 export async function pluginKits(sources: FolderSources): Promise<PluginKit[]> {
   const kits: PluginKit[] = [];
   for (const root of await passedPlugins(sources)) {
     const bundle = join(root.path, PLUGIN_BUNDLE);
     if (!existsSync(bundle)) continue;
-    kits.push({ name: root.name, scope: root.scope, kit: await importKit(pathToFileURL(bundle).href, root.name, bundle) });
+    const kit = await importKit(pathToFileURL(bundle).href, root.name, bundle);
+    const written = readPluginManifest(root.path, { range: false }).config;
+    // Compared as `pack` writes it: through JSON.
+    if (!deepEqual(written ?? null, JSON.parse(JSON.stringify(kitConfigJson(kit.configSchema) ?? null)))) {
+      throw new Error(
+        `plugin "${root.name}": its plugin.json "config" is not its kit's configSchema, so the settings page would show fields the kit doesn't take. Write "config" from the kit (pack does), or drop it when the kit takes none.`,
+      );
+    }
+    kits.push({ name: root.name, scope: root.scope, kit });
   }
   return kits;
 }

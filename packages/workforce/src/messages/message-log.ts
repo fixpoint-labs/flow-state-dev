@@ -8,6 +8,7 @@ import { defineResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { collectionAt } from "../declared-collection";
+import { MESSAGE_BOARDS_RESOURCE, messageBoardsCollection } from "./message-board";
 import { isOpenMessage, WORKER_MESSAGES_PATTERN, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, type WorkerMessageResourceState } from "./log-row";
 
 export * from "./log-row";
@@ -94,10 +95,11 @@ export const messageChainsCollection = defineResourceCollection({
   stateSchema: messageChainResourceStateSchema
 });
 
-/** The flow resources that install the log and the chain rows. */
+/** The flow resources that install the log, the chain rows and the message boards. */
 export const workerMessagesResources = {
   [WORKER_MESSAGES_RESOURCE]: workerMessagesCollection,
-  [MESSAGE_CHAINS_RESOURCE]: messageChainsCollection
+  [MESSAGE_CHAINS_RESOURCE]: messageChainsCollection,
+  [MESSAGE_BOARDS_RESOURCE]: messageBoardsCollection
 } as const;
 
 /** The log, as the running block declared it. */

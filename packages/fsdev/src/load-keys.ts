@@ -16,18 +16,15 @@
  * stopped loading says why.
  */
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
-import { launchEnv, readKeys, resolveTrust } from "@flow-state-dev/app/host";
+import { isAbsolute, join, resolve } from "node:path";
+import { dotGitHolder, launchEnv, readKeys, resolveTrust } from "@flow-state-dev/app/host";
 import { ENV_FILE, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { CliError } from "./resolve-block";
 import { EXIT_CONFIG_ERROR } from "./exit-codes";
 
 /** The git root holding `cwd`, or `cwd` itself outside a repository: the folder trust is granted to. The install-fsd plugin twins it (`cliTrust`). */
 export function trustRoot(cwd: string): string {
-  for (let dir = cwd; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return dir;
-    if (dirname(dir) === dir) return cwd;
-  }
+  return dotGitHolder(cwd) ?? cwd;
 }
 
 /**

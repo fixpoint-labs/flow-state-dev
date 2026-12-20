@@ -4,11 +4,10 @@
  * Contributes:
  * - `workforce.uses`: the `decisionLog` mixin (`recordDecision`,
  *   `updateDecision`, `listDecisions` tools + `brief` context preset)
- * - `teammates.tabs`: a collapsible `Decisions` sidebar section (`order: 15`)
- * - `teammates.tabItems`: two items inside `Decisions` opening the ledger and
- *   proposed-triage sheets
- * - `teammates.sheets`: two interactive sheets (`Decision Log` and
- *   `Proposed Decisions`) backed by the `decision-log` flow
+ * - `teammates.panelTabs`: a `Decisions` tab on every teammate's right panel,
+ *   listing every decision by status, each opening its own sheet
+ * - `teammates.sheets`: `Decision`, one decision opened from the tab, and
+ *   `Decision Log`, the whole ledger, both backed by the `decision-log` flow
  *
  * Kit refs are declared inline (`AnyKitFactory` shape) so the packed bundle
  * imports only `@flow-state-dev/core` and `zod`, which every Teammates host
@@ -24,8 +23,7 @@ import { decisionLogConfigSchema } from "./schema";
 const TEAMMATES_KIT = {
   kitName: "teammates",
   slots: {
-    tabs: "teammates.tabs",
-    tabItems: "teammates.tabItems",
+    panelTabs: "teammates.panelTabs",
     sheets: "teammates.sheets",
   },
 } as const;
@@ -48,21 +46,10 @@ export default defineKit({
   requires: [TEAMMATES_KIT, WORKFORCE_KIT],
   contributes: ({ config }) => ({
     [WORKFORCE_KIT.slots.uses]: [createDecisionLogMixin(config)],
-    [TEAMMATES_KIT.slots.tabs]: {
+    [TEAMMATES_KIT.slots.panelTabs]: {
       decisions: {
         title: "Decisions",
-        order: 15,
         entry: uiEntry("decisions-tab.tsx"),
-      },
-    },
-    [TEAMMATES_KIT.slots.tabItems]: {
-      "decisions/ledger": {
-        opens: "decision-log/ledger",
-        entry: uiEntry("ledger-item.tsx"),
-      },
-      "decisions/proposed": {
-        opens: "decision-log/proposed",
-        entry: uiEntry("proposed-item.tsx"),
       },
     },
     [TEAMMATES_KIT.slots.sheets]: {
@@ -70,9 +57,9 @@ export default defineKit({
         title: "Decision Log",
         entry: uiEntry("ledger-sheet.tsx"),
       },
-      "decision-log/proposed": {
-        title: "Proposed Decisions",
-        entry: uiEntry("proposed-sheet.tsx"),
+      "decision-log/decision": {
+        title: "Decision",
+        entry: uiEntry("decision-sheet.tsx"),
       },
     },
   }),

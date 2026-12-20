@@ -1,12 +1,10 @@
 /**
- * Server-side, for `host.mts`: the lab's coding harnesses, and the pieces that
+ * Server-side, for `host.mts` and `doctor`: the lab's coding harnesses, and the pieces that
  * make the coding agents act on GitHub as their own account when the host has
- * one (`TEAMMATES_AGENT_*`). The page never imports it.
+ * one (`TEAMMATES_AGENT_*`). The page never imports it. The agents' packages load only when
+ * this is called, which only coding on does.
  */
-import { claudeCodeHarness, claudeCodeStateRemover } from "@flow-state-dev/claude-code";
-import { codexHarness } from "@flow-state-dev/codex";
 import { gitHubAccountEnv, type GitHubAccount } from "@flow-state-dev/core/harness";
-import { cursorHarness, cursorStateRemover } from "@flow-state-dev/cursor";
 
 /**
  * The coding agents as `account`, or as the operator when there is none:
@@ -19,7 +17,12 @@ import { cursorHarness, cursorStateRemover } from "@flow-state-dev/cursor";
  * Claude Code prefers the machine's `claude` login over the server's
  * `ANTHROPIC_API_KEY` unless `FSD_CLAUDE_CODE_AUTH` says otherwise.
  */
-export function codingAgents(account: GitHubAccount | undefined) {
+export async function codingAgents(account: GitHubAccount | undefined) {
+  const [{ claudeCodeHarness, claudeCodeStateRemover }, { codexHarness }, { cursorHarness, cursorStateRemover }] = await Promise.all([
+    import("@flow-state-dev/claude-code"),
+    import("@flow-state-dev/codex"),
+    import("@flow-state-dev/cursor"),
+  ]);
   const runAs = account === undefined ? {} : { extraEnv: gitHubAccountEnv(account) };
   return {
     workspace: { onRemoved: [cursorStateRemover(), claudeCodeStateRemover()], ...(account === undefined ? {} : { pullRequestsAs: { token: account.token } }) },

@@ -155,7 +155,7 @@ const doerFlow = workerFlow(
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: doer, userMessage: (i: { message: string }) => i.message } },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "doer", hears: "task-sessions" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "doer-task", turn: doer }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "doer-task", turn: doer }) } }
     }),
   { roles: ["contributor"] }
 );
@@ -172,7 +172,7 @@ const followerFlow = workerFlow(
         saveRoutine: { inputSchema: tools.saveRoutine.inputSchema, block: tools.saveRoutine }
       },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: doer }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: doer }) } }
     });
   },
   { roles: ["contributor"] }
@@ -182,7 +182,7 @@ const coordinator = workerFlow((installation) => defineCoordinatorFlow({ install
 
 /**
  * The judgment turn: on the latest forwarded event it reads, it files one
- * task for the delegate with `questions: []` (the anti-game: the model asks
+ * task for the delegate with no `askUser` (the anti-game: the model asks
  * nothing itself); on a `multi` event, three filings. Every call is kept with
  * its desk and the event it answered.
  */
@@ -207,7 +207,7 @@ const judgment = mockGenerator({
         const filing = (id: string, extra: Record<string, unknown> = {}) => ({
           toolCallId: `${key}:${id}`,
           toolName: "createTask",
-          args: { goal: `Triage ${mark} (${id})`, assignee: "eng.doer", questions: [], ...extra }
+          args: { goal: `Triage ${mark} (${id})`, assignee: "eng.doer", ...extra }
         });
         step.toolCalls = mark.startsWith("[evt-multi")
           ? [filing("plain"), filing("held", { held: true }), { ...filing("step"), args: { goal: `Triage ${mark} (step)`, assignee: `desk.${deskOf}` } }]
@@ -313,7 +313,7 @@ await runGoal(async (failures, tell) => {
   const deskOf = (task: any) => Object.entries(sessions).find(([, id]) => decodeURIComponent(String(task.board)).includes(id))?.[0];
   const tasksFor = (key: string) => all.filter((task) => deskOf(task) === key);
   const isAsk = (task: any) => ORACLE.asks.some((mark) => String(task.goal).includes(mark));
-  const confirms = (task: any) => (task.holds ?? []).filter((h: any) => h.ask?.kind === "confirm");
+  const confirms = (task: any) => (task.holds ?? []).filter((h: any) => h.ask?.kind === "approval");
 
   // (a) The service flow files no task.
   const runtime = await state.getRuntime();

@@ -13,36 +13,6 @@
   color: var(--ink2);
 }
 
-.dl-rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 0;
-}
-
-.dl-rail-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm, 5px);
-  border: 1px solid var(--line2);
-  background: var(--card);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.dl-rail-pill[data-attention="true"] {
-  border-color: transparent;
-  background: var(--hl);
-  color: var(--onhl);
-}
-
 .dl-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -150,6 +120,27 @@
   width: 100%;
   font-size: 13px;
   color: var(--ink);
+}
+
+/* In the panel tab the item is its own button: a row that opens a sheet. */
+button.dl-item {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 6px);
+  background: var(--card);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.dl-item:hover {
+  background: var(--wash);
+}
+
+button.dl-item:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }
 
 .dl-item-label {
@@ -507,4 +498,50 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* The Decisions tab's sections and cards, laid out as the Tasks tab's. */
+.dl-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dl-panel-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink2);
+  cursor: pointer;
+}
+
+.dl-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dl-card-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.dl-card-tags {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink4);
 }

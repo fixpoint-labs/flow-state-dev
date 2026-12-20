@@ -35,6 +35,8 @@ export type {
   EvictionPolicy,
   ResourceCollectionConfig,
   ResourceCollectionRef,
+  ResourceFindPage,
+  ResourceFoundPage,
 } from "./types/resource-collection";
 export type {
   ResourceIndexDeclaration,
@@ -113,6 +115,8 @@ export type {
   HookFileFill,
   HookSlotFill,
   HookSlotKeys,
+  AuthoredEntry,
+  AuthoredListSlot,
   KeyedSlot,
   KitDefinition,
   KitFactory,
@@ -423,6 +427,7 @@ export type {
 
 export {
   FlowError,
+  ContextLengthError,
   OutputValidationError,
   StrictSchemaError,
   SequencerOutputSchemaError,

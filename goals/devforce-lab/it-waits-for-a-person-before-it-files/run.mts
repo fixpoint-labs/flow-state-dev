@@ -207,7 +207,7 @@ async function rowSettles(lab: Lab): Promise<Task | undefined> {
   for (let waited = 0; waited < wait.timeoutMs; waited += wait.pollMs) {
     const rows = Object.values(await lab.rows());
     const row = rows[0];
-    if (row !== undefined && row.status !== "pending" && row.status !== "in_progress") return row;
+    if (row !== undefined && row.status !== "queued" && row.status !== "running" && row.status !== "waiting") return row;
     await sleep(wait.pollMs);
   }
   return Object.values(await lab.rows())[0];
@@ -336,7 +336,7 @@ await runGoal(async (failures) => {
         if (row !== undefined && (row.input as { issue?: string } | undefined)?.issue !== feature.issue) {
           note("2", `the row "${row.id}" names ${JSON.stringify(row.input)}, not "${feature.issue}"`);
         }
-        if (row?.status !== "completed") note("2", `the row settled "${row?.status}", wanted "completed"`);
+        if (row?.status !== "done") note("2", `the row settled "${row?.status}", wanted "done"`);
         const reached = (await lab.dispatched(fixture.coordinatorSeat)).map((d) => d.workerId);
         if (reached.length !== 1 || reached[0] !== fixture.assignedSeat) {
           note("2", `the board handed the row to ${JSON.stringify(reached)}, wanted ["${fixture.assignedSeat}"]`);

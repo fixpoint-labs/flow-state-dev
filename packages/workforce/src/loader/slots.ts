@@ -12,6 +12,7 @@
 import { slot, type SlotFile } from "@flow-state-dev/core";
 import { z } from "zod";
 import { readReference, readResource, type DocumentEntry } from "./read-document";
+import { instructionFillSchema, readInstructionFill } from "./read-instruction-fill";
 import { readPackageFile, type PackageEntry } from "./read-package";
 import { readSkillFile, type SkillFileEntry } from "./read-skill";
 import { readTeam, type TeamEntry } from "./read-team";
@@ -60,6 +61,12 @@ export const workforceFileSlots = {
   resources: slot.keyed(record<DocumentEntry>(), { files: under(`${LEVELS}/resources/*.md`), read: readResource }),
   /** Each document in a `references/` folder, by ref. */
   references: slot.keyed(record<DocumentEntry>(), { files: under(`${LEVELS}/references/*.md`), read: readReference }),
+  /**
+   * Lines kits and plugins add to a worker's instruction slots, each handed on
+   * with who gave it: a file at `<worker folder>/slots/<slot>.md`, or a kit's
+   * `{ worker, slot, text }`.
+   */
+  instructionFills: slot.list(instructionFillSchema, { files: under("{org,teams/*}/workers/*/slots/*.md"), read: readInstructionFill, authored: true }),
   /** The code `fsdev gen` registers, and `workforce.gen.ts` itself: checked against the generated module the app hands the kit. */
   code: slot.list(z.string(), { files: under(`{workforce.gen.ts,${CODE_FOLDERS}/*.${CODE}}`), read: readCodeFile }),
 } as const;

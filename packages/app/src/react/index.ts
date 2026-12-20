@@ -15,8 +15,9 @@
  * names (restart and the plugin changes), the upload and export routes, and
  * `withStartSecret`, the fetch the page's one client takes so every admin
  * request carries the start secret `start` opened the page with. `PluginManager` is the
- * Plugins screen over `useAppSettings`' list, and `PluginApproval` the one view a batch of plugin
- * changes is approved in. And `APP_DESKTOP_BRIDGE`, where a desktop app hands the page a pack
+ * Plugins screen over `useAppSettings`' list, `PluginApproval` the one view a batch of plugin
+ * changes is approved in, and `usePluginChanges` the steps both run on (stage, preview, Apply by
+ * hash, restart), for another place that approves a plugin. And `APP_DESKTOP_BRIDGE`, where a desktop app hands the page a pack
  * opened or dropped on it.
  */
 export { UiSlot, UiFill, useUiSlot, UiRenderers, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
@@ -52,5 +53,17 @@ export {
   type TurnOnAnswer,
 } from "../admin/contract";
 export { withStartSecret, readStartSecret } from "./start-secret";
-export { PluginManager, PluginApproval, type PluginManagerProps, type PluginApprovalProps, type PluginChange, type PluginChangeFile } from "./plugin-manager";
+export {
+  PluginManager,
+  PluginApproval,
+  usePluginChanges,
+  type PluginManagerProps,
+  type PluginApprovalProps,
+  type PluginChange,
+  type PluginChangeFile,
+  type PluginDraftShown,
+  type PluginStageSource,
+  type PluginChangeSteps,
+  type PluginApproveOutcome,
+} from "./plugin-manager";
 export { signInMeta } from "../sign-in-meta";

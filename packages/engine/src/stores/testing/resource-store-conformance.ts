@@ -1273,6 +1273,24 @@ function createIndexConformanceTests(options: CreateResourceStateStoreConformanc
       });
     });
 
+    it("reads one page of keys at a time, after a cursor, in either order", async () => {
+      await withIndexes(async (store, indexes) => {
+        for (const key of ["work/c", "work/a", "work/e", "work/b", "work/d"]) {
+          await store.set("session", "s1", key, state(1), 0, byId("open"));
+        }
+        await store.set("session", "s1", "work/z", state(1), 0, byId("done"));
+        const page = (order: "asc" | "desc", after?: string) =>
+          indexes.findKeys("session", "s1", WORK, BY_ID, "open", { limit: 2, order, ...(after !== undefined ? { after } : {}) });
+        expect(await page("asc")).toEqual(["work/a", "work/b"]);
+        expect(await page("asc", "work/b")).toEqual(["work/c", "work/d"]);
+        expect(await page("asc", "work/d")).toEqual(["work/e"]);
+        expect(await page("desc")).toEqual(["work/e", "work/d"]);
+        expect(await page("desc", "work/d")).toEqual(["work/c", "work/b"]);
+        expect(await page("desc", "work/b")).toEqual(["work/a"]);
+        expect(await page("desc", "work/a")).toEqual([]);
+      });
+    });
+
     it("finds a row by a long, poorly compressible value, written by a set and by a build", async () => {
       await withIndexes(async (store, indexes) => {
         // Random hex well past a B-tree entry's ~2.7 KB limit: a store that

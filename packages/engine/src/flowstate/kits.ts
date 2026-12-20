@@ -38,7 +38,7 @@ import { parseHookSlotKey, REQUEST_FINISHED, REQUEST_STARTED } from "@flow-state
 import { resolveSharedUserCellKey } from "../stores/scope-keys";
 import type { StoreRegistry } from "../stores/types";
 import { FlowStateConfigError } from "../errors/flow-error";
-import { checkEntry, deadHookLine, fillFromFiles, NOT_PARSED, formatInstallReport, keyedByScope, type FileFill, type FileSlot, type FolderSources, type InstallReport } from "../folder/fill";
+import { authorOf, checkEntry, deadHookLine, fillFromFiles, NOT_PARSED, formatInstallReport, keyedByScope, type FileFill, type FileSlot, type FolderSources, type InstallReport } from "../folder/fill";
 
 /** What construction settled about the kits, for start-up to install. */
 export interface KitPlan {
@@ -212,10 +212,12 @@ function settleSlots(
     }
     if (slot.kind === "list") {
       const list: unknown[] = [];
-      for (const { from, value } of given) {
+      for (const { from, value, origin } of given) {
         for (const entry of Array.isArray(value) ? value : [value]) {
           const parsed = check(entry, from, "an entry");
-          if (parsed !== NOT_PARSED) list.push(parsed);
+          if (parsed === NOT_PARSED) continue;
+          // An authored slot hands each entry on with who gave it, as the merge knows it.
+          list.push(slot.authored === true ? { author: authorOf(from, origin), value: parsed } : parsed);
         }
       }
       return list;
@@ -348,7 +350,8 @@ function fileContributions(
       continue;
     }
     if (declaration.kind !== "keyed") {
-      contributions.set(key, given.map(({ from, value }) => ({ from, value })));
+      // A list's file fills keep where the walk found them: an authored list names the plugin.
+      contributions.set(key, given.map(({ from, value, origin }) => ({ from, value, origin })));
       continue;
     }
     contributions.set(key, keyedByScope(key, given, problems));

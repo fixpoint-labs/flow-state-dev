@@ -128,7 +128,7 @@ function itemOfTask(items: readonly InboxViewItem[], task: Pick<InboxBoardTask, 
 
 // FIX-2131.
 /**
- * Whether a task holds on a question or confirm for you: its Inbox item has a
+ * Whether a task holds on a question or approval for you: its Inbox item has a
  * hold the board keeps on the row. A task waiting on its run's stop for you
  * shows that stop as an ask instead ({@link taskAsks}).
  */
@@ -148,9 +148,9 @@ export function everyAsk(items: readonly InboxViewItem[]): InboxViewHold[] {
 }
 
 /** The word an ask is drawn with: an input is a question. */
-export function askWord(hold: InboxViewHold): "approval" | "review" | "question" | "confirm" {
+export function askWord(hold: InboxViewHold): "approval" | "review" | "question" {
   const asked = hold.ask.kind;
-  return asked === "approval" || asked === "review" || asked === "confirm" ? asked : "question";
+  return asked === "approval" || asked === "review" ? asked : "question";
 }
 
 

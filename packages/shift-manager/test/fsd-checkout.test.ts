@@ -131,7 +131,7 @@ async function fileOnBoard(lab: Lab, issue: string, project: string) {
   const filed = await lab.file("eng.em", { issue, goal: `Note the row on ${project}.`, maxAttempts: 1, project: { visibility: "shared", id: project } });
   expect(filed.error).toBeUndefined();
   let row = await lab.featureRow(issue);
-  for (let i = 0; i < 100 && (row === undefined || row.status === "pending" || row.status === "in_progress"); i += 1) {
+  for (let i = 0; i < 100 && (row === undefined || row.status === "queued" || row.status === "running"); i += 1) {
     await lab.drain("eng.em");
     row = await lab.featureRow(issue);
   }
@@ -252,11 +252,11 @@ describe("a coding run on the fsd profile's projects", () => {
     let task: Record<string, any> | undefined;
     for (const deadline = Date.now() + 30_000; Date.now() < deadline; await new Promise((r) => setTimeout(r, 50))) {
       task = ((await act(LIST_TASKS_ACTION, {})).output as { tasks: Array<Record<string, any>> }).tasks?.[0];
-      if (["completed", "errored", "cancelled"].includes(task?.status)) break;
+      if (["done", "failed", "cancelled"].includes(task?.status)) break;
     }
     expect(stub.runs, `the task ended ${task?.status}: ${JSON.stringify(task?.error ?? null)}`).toHaveLength(1);
     expectWorktreeFromMain(user, stub.runs[0]!.cwd);
-    expect(task?.status).toBe("completed");
+    expect(task?.status).toBe("done");
   }, 120_000);
 
   it("BR-14: a shared project of the Lab the mapping doesn't name is refused by its remote, with no worktree and nothing cloned", async () => {
@@ -266,7 +266,7 @@ describe("a coding run on the fsd profile's projects", () => {
     const before = worktrees(user.repo);
 
     const row = await fileOnBoard(lab, "on-mine", "mine");
-    expect(row?.status).toBe("errored");
+    expect(row?.status).toBe("failed");
     expect(stub.runs).toEqual([]);
     const said = JSON.stringify(row);
     expect(said).toContain("remote-not-allowed");

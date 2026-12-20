@@ -1369,8 +1369,8 @@ describe("plan-and-execute pattern", () => {
 
       expect(result.error).toBeNull();
       const final = lastTaskState(result.items);
-      expect(final.get("a")).toBe("completed");
-      expect(final.get("b")).toBe("completed");
+      expect(final.get("a")).toBe("done");
+      expect(final.get("b")).toBe("done");
     });
 
     it("emits task-board-meta items for phase transitions", async () => {

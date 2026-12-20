@@ -2,13 +2,15 @@
  * A worker flow's roles, and the one table of the entries each role needs.
  *
  * Every worker takes a user's message on `respond` (`./worker-door`). Beside
- * that, a worker flow declares what else it does, with its registration
- * (`workerFlow(build, { roles })` or a `workerFlows` entry `{ flow, roles }`):
+ * that, a worker flow does more. A flow `workerFlow` builds from a definition
+ * declares it with its entry points, and its roles are read from them; a
+ * defined flow declares them with its registration (`workerFlow(build, { roles })`
+ * or a `workerFlows` entry `{ flow, roles }`):
  *
- * - `contributor` takes tasks, on the `work` task entry `workerTaskEntry`
- *   builds;
+ * - `contributor` takes tasks, on the `onTaskReceived` task entry
+ *   `workerTaskEntry` builds;
  * - `manager` runs its delegation board, on the `dispatch` and
- *   `onTaskSettled` internal entries `defineSessionBoard` builds;
+ *   `onTaskSettled` internal entries `workerFlow` installs;
  * - `coordinator` is a manager that routes messages: a manager's entries,
  *   plus `routeOn`, `roundDeadline` and `changeWorkstreamDelegate`, which
  *   only `defineCoordinatorFlow` builds.
@@ -17,7 +19,7 @@
  * are there, in their section, built by the role's factory, and take what
  * their caller sends; and no piece of a role's factory sits on a flow that
  * doesn't declare that role. Both read the factory's mark, never a bare name,
- * so a flow's own unmarked `dispatch` or `work` is its own action.
+ * so a flow's own unmarked `dispatch` or `onTaskReceived` is its own action.
  *
  * This table is the only place that lists a role's entries: the hire's
  * contract check, `workerFlowProblems` and the delegate check all read it.
@@ -34,6 +36,7 @@ import { ROUND_DEADLINE_ACTION, ROUTE_ON_ACTION, WORKSTREAM_DELEGATE_ACTION } fr
 import { MESSAGE_RECEIVED_ENTRY } from "./messages/keys";
 import { RECEIVED_MARK } from "./messages/received-mark";
 import { WORKSTREAM_OPENED_ENTRY } from "./projects/workstream-ref";
+import { WORKER_TASK_BOARD_ID } from "./task-board-id";
 import { WORKER_TASK_ENTRY, takesConversationTasks } from "./worker-task-entry";
 
 /** The roles a worker flow may declare, beside every worker's door. */
@@ -44,9 +47,9 @@ export type WorkerRole = (typeof WORKER_ROLES)[number];
 
 /**
  * The mark on what a role's factory builds: an entry, or an action the
- * factory spreads. Enumerable, so it survives the spreads a flow is built
+ * factory adds. Enumerable, so it survives the spreads a flow is built
  * with; a registered symbol, so two installed copies of this package read each
- * other's mark. The contributor's `work` keeps its own older mark, on its
+ * other's mark. The contributor's task entry keeps its own older mark, on its
  * binding (`takesConversationTasks`).
  */
 const ROLE_PIECE = Symbol.for("@flow-state-dev/workforce/role-piece");
@@ -81,13 +84,13 @@ function rolePieceOf(piece: unknown): WorkerRole | undefined {
 
 /**
  * What each role entry's caller sends it, for the entry's input schema to be
- * probed with: core's task envelope for `work`, orchestration's notice for
+ * probed with: core's task envelope for `onTaskReceived`, orchestration's notice for
  * `onTaskSettled`, nothing for a pass or a deadline. A test keeps each parsing
  * against its source schema. A probe runs no block.
  */
 export const ROLE_PROBES = Object.freeze({
   [WORKER_TASK_ENTRY]: {
-    boardId: "tasks",
+    boardId: WORKER_TASK_BOARD_ID,
     assignee: "worker-role-probe",
     taskId: "worker-role-probe",
     attempt: 0,
@@ -95,7 +98,7 @@ export const ROLE_PROBES = Object.freeze({
     payload: { taskId: "worker-role-probe", goal: "probe", attempts: 0 }
   },
   [DISPATCH_ENTRY]: {},
-  [TASK_SETTLED_ENTRY]: { boardId: "tasks", taskId: "worker-role-probe", attempt: 0, ending: "completed" },
+  [TASK_SETTLED_ENTRY]: { boardId: WORKER_TASK_BOARD_ID, taskId: "worker-role-probe", attempt: 0, ending: "completed" },
   [ROUTE_ON_ACTION]: { messageRequestId: "worker-role-probe", round: 1, answers: [] },
   [ROUND_DEADLINE_ACTION]: {},
   [WORKSTREAM_DELEGATE_ACTION]: { change: "add", worker: "worker-role-probe", target: "worker-role-probe" }
@@ -141,8 +144,8 @@ const ROLE_TABLE: Readonly<Record<WorkerRole, RoleSpec>> = {
   },
   manager: {
     entries: MANAGER_ENTRIES,
-    factory: "defineSessionBoard",
-    fix: "Build them with `defineSessionBoard`: spread `board.entries(turn)` into `internal.actions`."
+    factory: "workerFlow",
+    fix: "Return the flow's definition from `workerFlow((installation, taskBoard) => ({ ... }))`, with its entry points: the builder installs its task board."
   },
   coordinator: {
     entries: [

@@ -77,7 +77,7 @@ function anyReasonSlot(): boolean {
 const notedRow: Task = {
   id: "task-a",
   goal: "ship the thing",
-  status: "pending",
+  status: "queued",
   feedback: "Needs your call on the retry budget",
 };
 
@@ -85,7 +85,7 @@ const notedRow: Task = {
 const heldOnQuestion: Task = {
   id: "task-q",
   goal: "pick a region",
-  status: "in_progress",
+  status: "waiting",
   holds: [{ id: "q1", source: { kind: "task" }, ask: { kind: "question", prompt: "Which region, eu-west or us-east?" } }],
 };
 
@@ -106,7 +106,7 @@ describe("the reason on a task", () => {
     renderBoard(notedRow, {
       id: "task-b",
       goal: "the other thing",
-      status: "pending",
+      status: "queued",
     });
 
     // Read the dash out of the reason slot specifically. Two other slots
@@ -122,7 +122,7 @@ describe("the reason on a task", () => {
     renderBoard({
       id: "task-d",
       goal: "flaky step",
-      status: "pending",
+      status: "queued",
       feedback: "attempt 1 timed out",
     });
 
@@ -139,7 +139,7 @@ describe("the reason on a task", () => {
           taskItem(
             {
               ...notedRow,
-              status: "in_progress",
+              status: "waiting",
               feedback: "resumed: budget raised",
             },
             1
@@ -166,7 +166,7 @@ describe("the reason on a task", () => {
     renderBoard({
       id: "task-blank",
       goal: "a blank note",
-      status: "pending",
+      status: "queued",
       feedback: "   ",
     });
 
@@ -213,8 +213,8 @@ describe("the reason on a task", () => {
     // Including running rows. An always-present slot would be an empty
     // one apologising for itself on every board that never notes anything.
     renderBoard(
-      { id: "task-e", goal: "a", status: "in_progress" },
-      { id: "task-f", goal: "b", status: "completed" }
+      { id: "task-e", goal: "a", status: "running" },
+      { id: "task-f", goal: "b", status: "done" }
     );
 
     expect(anyReasonSlot()).toBe(false);
@@ -244,7 +244,7 @@ describe("a task waiting on a person", () => {
     renderBoard({
       id: "task-r",
       goal: "draft the post",
-      status: "in_progress",
+      status: "waiting",
       holds: [{ id: "susp_1", source: { kind: "suspension" }, ask: { kind: "review", prompt: "Does this draft read right?" } }],
     });
 
@@ -270,6 +270,6 @@ describe("what row 4 may not do", () => {
     renderBoard(heldOnQuestion);
 
     expect(document.body.textContent ?? "").not.toMatch(/waiting on you/i);
-    expect(screen.getByText("in_progress")).toBeInTheDocument();
+    expect(screen.getByText("waiting")).toBeInTheDocument();
   });
 });

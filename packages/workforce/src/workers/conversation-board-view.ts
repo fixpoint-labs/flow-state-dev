@@ -1,9 +1,8 @@
 // FIX-2946.
 /**
  * One conversation's board as a user view on the roster flow: the rows its
- * board's `listTasks` lists, for a screen of that one conversation. That list
- * is the conversation ledger's rows and then the plan ledger's steps, as the
- * board's merged read (`withSteps`) lists them.
+ * board's `listTasks` lists, for a screen of that one conversation: the
+ * conversation ledger's rows, a worker's own steps among them.
  *
  * It runs at user scope, so it needs no session of the conversation's and no
  * flow it runs on: the board is read across the user's sessions, narrowed to
@@ -20,7 +19,6 @@ import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { listedTaskSchema, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { boardTasksIn, CONVERSATION_LEDGER_ID, conversationLedgerResources } from "../conversation-board/ledger";
-import { PLAN_LEDGER_ID, planLedgerResources } from "../conversation-board/plan";
 
 const conversationBoardSchema = z.array(listedTaskSchema);
 const conversationBoardInputSchema = z.object({ sessionId: z.string().min(1) });
@@ -41,12 +39,9 @@ export function defineConversationBoardView(): ConversationBoardView {
       name: "workforce-conversation-board",
       inputSchema: conversationBoardInputSchema,
       outputSchema: conversationBoardSchema,
-      resources: { ...conversationLedgerResources, ...planLedgerResources },
+      resources: { ...conversationLedgerResources },
       execute: async (input, ctx) =>
-        taskListEntriesOfBoard([
-          ...(await boardTasksIn(ctx, CONVERSATION_LEDGER_ID, input.sessionId)),
-          ...(await boardTasksIn(ctx, PLAN_LEDGER_ID, input.sessionId))
-        ])
+        taskListEntriesOfBoard(await boardTasksIn(ctx, CONVERSATION_LEDGER_ID, input.sessionId))
     })
   });
 }

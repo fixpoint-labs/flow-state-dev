@@ -112,9 +112,9 @@ describe("V8", () => {
   });
 
   it("reads conversation boards from the collection their task actions are named for", async () => {
-    // Workforce's conversation ledger id isn't exported; the boards' own
-    // action name is, by the task tools' rule (`<tool>_<ledger id>`), and the
-    // Lab tests that read a board end to end fail if either drifts.
+    // The board id is Workforce's exported `WORKER_TASK_BOARD_ID`; the boards'
+    // own action name follows it by the task tools' rule (`<tool>_<board id>`),
+    // and the Lab tests that read a board end to end fail if either drifts.
     const { CONVERSATION_BOARD_COLLECTION } = await import("../src/lib/boards");
     const { LIST_TASKS_ACTION } = await import("../src/lib/conversation-tasks");
     expect(LIST_TASKS_ACTION).toBe(`listTasks_${CONVERSATION_BOARD_COLLECTION}`);
