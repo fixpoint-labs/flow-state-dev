@@ -84,6 +84,17 @@ describe("package.json, as the walk's gate asks about it", () => {
     expect(answer.reason).toMatch(/not compatible.*>=9\.0\.0.*0\.7\.\d/);
   });
 
+  // FIX-3337 "Host kits": a peer on another @flow-state-dev/* package is the host's, checked against the version installed.
+  it("checks a peer on another @flow-state-dev/* package against the host's installed version, and refuses one the host doesn't ship", async () => {
+    const core = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+    const holds = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/engine": ">=0.7.0 <0.8.0" } });
+    expect((await checkPlugin({ name: "release-notes", path: holds, scope: "folder" })).fills).toBe(true);
+    const outside = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/engine": ">=9.0.0" } });
+    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toMatch(/not compatible: plugin "release-notes" needs @flow-state-dev\/engine >=9\.0\.0, and this host has 0\.7\.\d/);
+    const absent = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/not-shipped": "*" } });
+    expect((await checkPlugin({ name: "release-notes", path: absent, scope: "folder" })).reason).toMatch(/plugin "release-notes" needs @flow-state-dev\/not-shipped, which this host doesn't ship/);
+  });
+
   // FIX-3337 "Version choice": the host range is npm's grammar, as an author writes any peer range.
   it("reads the host range as npm does: a caret range holds this FSD, and a caret on another minor doesn't", async () => {
     const holds = plugin({}, { peerDependencies: { "@flow-state-dev/core": "^0.7.0 || ^1.0.0" } });
@@ -133,7 +144,7 @@ describe("package.json's plugin dependencies, as the gate's answer names them", 
     const dir = plugin({}, {
       peerDependencies: {
         "@flow-state-dev/core": ">=0.7.0 <0.8.0",
-        "@flow-state-dev/tools": "*",
+        "@flow-state-dev/engine": "*",
         tally: "^2.1.0",
         board: "git+https://github.com/acme/board.git#v1",
         base: "file:../base",
@@ -186,7 +197,7 @@ describe("pack", () => {
   // FIX-3337 "One module instance": a plugin dependency is the installed plugin's kit, so pack never bundles a copy of it.
   it("leaves an import of a plugin dependency an import, never a bundled copy, and loads the kit against the author's installed one", async () => {
     hostLibraries();
-    const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", install: () => ({ flows: [], tally: tally.kitName }) });\n`;
+    const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", requires: [tally], install: () => ({ flows: [], tally: tally.kitName }) });\n`;
     const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" } });
     // tally in plugin form, where the author's npm install put it.
     box.plant(join(dir, "node_modules/tally"), {
@@ -198,6 +209,37 @@ describe("pack", () => {
     const bundle = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
     expect(bundle).toMatch(/from\s*"tally"/);
     expect(bundle).not.toContain("TALLY_SOURCE_MARKER");
+  });
+
+  // FIX-3337 "peerDependencies and requires agree, both ways", through one rule: a plugin's kit is named after the plugin.
+  describe("checks the kit against package.json", () => {
+    /** A release-notes plugin whose kit is `kit`, needing `peers`, with tally's kit where the author's npm install put it. */
+    function withTally(kit: string, peers: Record<string, string>): string {
+      hostLibraries();
+      const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", ...peers } });
+      box.plant(join(dir, "node_modules/tally"), {
+        "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, flowState: {} }),
+        "kit/bundle.mjs": `export default Object.assign(() => ({ kitName: "tally" }), { kitName: "tally", slots: {}, requires: [] });\n`,
+      });
+      return dir;
+    }
+    const kitOf = (name: string, requires: string) => `${requires}import { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "${name}", requires: [${requires === "" ? "" : "tally"}], install: () => ({ flows: [] }) });\n`;
+
+    it("refuses a kit not named after its plugin", async () => {
+      await expect(packPlugin(withTally(kitOf("notes", ""), {}), join(box.root, "out"))).rejects.toThrow(/the kit is named "notes", not "release-notes": a plugin's kit is named after the plugin/);
+    });
+
+    it("refuses a plugin dependency that carries a kit the plugin's kit doesn't require", async () => {
+      await expect(packPlugin(withTally(kitOf("release-notes", ""), { tally: "^2.1.0" }), join(box.root, "out"))).rejects.toThrow(/peerDependencies names plugin "tally", whose kit the plugin's kit doesn't require/);
+    });
+
+    it("refuses a kit requires entry no peer dependency provides", async () => {
+      await expect(packPlugin(withTally(kitOf("release-notes", `import tally from "tally";\n`), {}), join(box.root, "out"))).rejects.toThrow(/the kit requires kit "tally", and no peer dependency provides it/);
+    });
+
+    it("packs a kit that requires each plugin dependency's kit, by its plugin's name", async () => {
+      await expect(packPlugin(withTally(kitOf("release-notes", `import tally from "tally";\n`), { tally: "^2.1.0" }), join(box.root, "out"))).resolves.toMatchObject({ name: "release-notes" });
+    });
   });
 
   // FIX-3337 D3: a library installs with npm at Add, so pack leaves it an import and loads the kit against the author's copy.

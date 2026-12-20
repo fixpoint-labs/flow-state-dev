@@ -106,7 +106,8 @@ function fsdVersion(): string {
 
 /**
  * Read and check the `package.json` in `dir`, refusing a `plugin.json` beside it by name. With `range` (default), also its
- * host range against this FSD; `pack` reads it without, on the author's FSD.
+ * host range against this FSD, and each other `@flow-state-dev/*` peer against the version this host has installed;
+ * `pack` reads it without, on the author's FSD.
  *
  * @throws Error naming the file and every problem, or the range and this version.
  */
@@ -140,6 +141,16 @@ export function readPluginManifest(dir: string, { range: checkRange = true }: { 
   if (checkRange && !satisfies(version, range)) {
     throw new Error(`not compatible: plugin "${parsed.data.name}" runs on flow-state-dev ${range}, and this is ${version}.`);
   }
+  // Every other host package it names comes from the host too: checked against the version installed here.
+  for (const [name, wanted] of checkRange ? Object.entries(parsed.data.peerDependencies) : []) {
+    if (!isHostPackage(name) || name === HOST_PACKAGE) continue;
+    const installed = readInstalledSdkVersion(name, import.meta.url);
+    if (installed.kind === "absent") throw new Error(`plugin "${parsed.data.name}" needs ${name}, which this host doesn't ship.`);
+    if (installed.kind !== "version") throw new Error(`plugin "${parsed.data.name}" needs ${name}, and the version installed here could not be read: ${installed.reason}.`);
+    if (validRange(wanted) === null || !satisfies(installed.version, wanted)) {
+      throw new Error(`not compatible: plugin "${parsed.data.name}" needs ${name} ${wanted}, and this host has ${installed.version}.`);
+    }
+  }
   return parsed.data;
 }
 
@@ -164,7 +175,7 @@ export interface PluginKit {
   readonly name: string;
   readonly scope: "user" | "folder";
   /** The bundle's default export, a kit factory (`defineKit`'s return). */
-  readonly kit: ((config?: Record<string, unknown>) => unknown) & { readonly kitName: string; readonly configSchema: unknown };
+  readonly kit: ((config?: Record<string, unknown>) => unknown) & { readonly kitName: string; readonly configSchema: unknown; readonly requires?: readonly { readonly kitName: string }[] };
 }
 
 /**

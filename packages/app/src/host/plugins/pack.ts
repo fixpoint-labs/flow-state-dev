@@ -13,6 +13,7 @@
  * `<name>-<version>.fsd-plugin`. A source folder still on `plugin.json` is moved
  * into `package.json` first.
  */
+import { readFileSync } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -20,7 +21,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import picomatch from "picomatch";
 import { create } from "tar";
-import { PLUGIN_KIT_DIR, PLUGIN_LOCKFILE, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
+import { PLUGIN_KIT_DIR, PLUGIN_LIBRARIES_DIR, PLUGIN_LOCKFILE, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
 import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
@@ -219,6 +220,38 @@ export async function sharePlugin(dir: string, outDir: string): Promise<{ file: 
 }
 
 /**
+ * Refuse a kit that disagrees with its plugin's `package.json`, through one rule, a plugin's kit is
+ * named after the plugin: a kit not named so; a plugin dependency that carries a kit (`carrying`,
+ * those the author's install resolved) the kit doesn't require, which could then load after it; and
+ * a kit `requires` entry naming a plugin installed in the author's folder (`<dir>/node_modules/<name>`,
+ * with `flowState`) that no peer dependency names. A host kit (`@flow-state-dev/*`) comes from the app.
+ *
+ * @throws Error naming the kit, the plugin and the field to change.
+ */
+function checkKitAgrees(kit: { readonly kitName: string; readonly requires?: readonly { readonly kitName: string }[] }, plugin: PluginManifest, carrying: readonly string[], dir: string): void {
+  if (kit.kitName !== plugin.name) {
+    throw new Error(`the kit is named "${kit.kitName}", not "${plugin.name}": a plugin's kit is named after the plugin, so the plugins that need it find it. Name it "${plugin.name}" in kit/index.ts, or rename the plugin.`);
+  }
+  const required = (kit.requires ?? []).map((entry) => entry.kitName);
+  const unrequired = carrying.filter((name) => !required.includes(name));
+  if (unrequired.length > 0) {
+    throw new Error(`package.json's peerDependencies names plugin ${unrequired.map((name) => `"${name}"`).join(", ")}, whose kit the plugin's kit doesn't require, so it could load after this one. Add it to the kit's requires.`);
+  }
+  const peers = pluginNeeds(plugin).map((need) => need.name);
+  for (const name of required) {
+    if (peers.includes(name)) continue;
+    // Only a plugin installed beside the author's folder is one a peer must name; a host kit comes from the app.
+    let isPlugin: boolean;
+    try {
+      isPlugin = "flowState" in (JSON.parse(readFileSync(join(dir, PLUGIN_LIBRARIES_DIR, name, PLUGIN_MANIFEST), "utf8")) as object);
+    } catch {
+      isPlugin = false;
+    }
+    if (isPlugin) throw new Error(`the kit requires kit "${name}", and no peer dependency provides it: add "${name}" to package.json's peerDependencies, so Add installs it first.`);
+  }
+}
+
+/**
  * Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `package.json` → `flowState.config` from the kit it exports.
  * Each plugin dependency stays an import, never a bundled copy (the host supplies its gated kit at load), and so does
  * each library (`dependencies`, installed from the lockfile at Add); to read the kit here, an import of either resolves
@@ -247,6 +280,7 @@ async function buildKit(dir: string, plugin: PluginManifest): Promise<void> {
     needs[dependency] = markedKitUrl(pathToFileURL(resolved).href, dependency);
   }
   const kit = await importKit(markedKitUrl(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, needs, libraryMark(dir, plugin)), name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
+  checkKitAgrees(kit, plugin, Object.keys(needs), dir);
   const manifestFile = join(dir, PLUGIN_MANIFEST);
   // Round-trip the author's keys (scripts, devDependencies…): do not parse through the manifest schema, which drops them.
   const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as { flowState: Record<string, unknown> };
