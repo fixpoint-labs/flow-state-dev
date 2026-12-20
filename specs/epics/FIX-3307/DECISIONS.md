@@ -70,11 +70,11 @@ It comes down to the task board: phases on it change three rules every flow depe
 |---|---|
 | **Instead of** | The lab's key map (`WorkstreamHost`) and `opensOn`. GitHub as the only channel, with no link to the task (this card's last revision). The workstream as the only listener, forwarding reviews and CI (its first draft) |
 | **Because** | Keyed dispatch already lands the same key on the same session. The follower harness-manager calls on each newly recorded pull request already gets the recording session and its task (`run.taskId`): that is the link, stored nowhere new. The task already hears trusted reviews, red CI and the close on its own follow, whose close releases its wait: forwarding them would move that wake. What GitHub can't carry is the workstream's own decisions, and the task's `steer` verb already puts words into an open task, keyed, waking its pull-request wait |
-| **Locks in** | **The link:** FIX-3315's follower opens the workstream by keyed dispatch from the recording request itself, keyed on the pull request. Keyed dispatch binds the run to that request's tenant, user, org and parent session, so the workstream is the recording session's, and its task is the recording run's (`followingRun(ctx).taskId`), never an id passed in. One pull request has one workstream per recording session; one task may own several. Another session or user recording the same pull request opens its own, and never resumes, steers or follows with this one. A follow-up task in that session takes over, because each send goes to the session's open task, read when it is sent. A pull request recorded with no task, or never recorded, opens none. **The channel:** a `"service"` steer from the workstream, for three things only: the loop at its cap and the person asked; the person's answer; an end not done the task wouldn't hear. Never a review, CI or the close. **Back:** nothing from the task. A pushed fix reaches the workstream as GitHub's push event on its own follow; the task's end, as orchestration's `taskSettled` notice |
+| **Locks in** | **The link:** FIX-3315's follower opens the workstream by keyed dispatch from the recording request itself, keyed on the pull request. Keyed dispatch binds the run to that request's tenant, user, org and parent session, so the workstream is the recording session's. It opens only when the recording run works a task (`followingRun(ctx).taskId`, never an id passed in). One pull request has one workstream per recording session; one task may own several. Another session or user recording the same pull request opens its own, and never resumes, steers or follows with this one; both review it, the price this card accepts. Each steer goes to the recording session's open task, read when it is sent (ER-7), so a follow-up task in that session takes over. A pull request recorded with no task, or never recorded, opens none. **The channel:** a `"service"` steer from the workstream, for three things only: the loop at its cap and the person asked; the person's answer; an end not done the task wouldn't hear. Never a review, CI or the close. **Back:** nothing from the task. A pushed fix reaches the workstream as GitHub's push event on its own follow; the task's end, as orchestration's `taskSettled` notice |
 
-**What would change my mind:** if two sessions recording one pull request turn out common, two
-reviewers post on it. Then a second session's workstream reads the first's entry and skips its
-review, still in its own session. Never one run shared across principals: a stable parent
+**What would change my mind:** two sessions recording one pull request turning out common, so two
+reviewers post on it often. Then a second session's workstream could read the first's entry and
+skip its review, still in its own session; this epic doesn't build that. Never one run shared across principals: a stable parent
 or a key index would answer, steer and follow as someone other than the user who recorded it. If a
 full run's steers near the task's limit, only the person's answer is steered.
 
@@ -96,8 +96,8 @@ re-decide it; a *checks* cell is where the closure proves it.
 | ER-3 | **Done is a verdict, never a write.** Only a judge's `done`, `next` from the last milestone, or the person's answer ends a workstream as done. A finish the turn doesn't end is refused. A workstream also ends **not done**, with its reason, and never waits on after: for the Pull Request workstream, a pull request closed without merging, or a coding task cancelled or failed | FIX-3309 · FIX-3315 uses · FIX-3316 checks | The closure's control |
 | ER-4 | **One way to ask the person.** `ask`, and a loop past its cap, call `askUser` with no task, kind `question` (so never `onReject`), owned by FIX-3300 (epic FIX-3298). It is `suspendForUser` today; whichever of FIX-3300 and FIX-3309 merges second renames the call. The answer is the verdict and may pass the cap. No second question field or answer route. Whether a workstream uses `askSession` is FIX-3309's call: no, until one needs it | FIX-3309 · FIX-3308, FIX-3315 use | FIX-3309's spec review |
 | ER-5 | **One progress entry per workstream**: org-scoped, only the owner writes, any flow reads (`flowIsolation: false`). Published after each turn from session state: milestone, history, the question it waits on | FIX-3309 · FIX-3315, FIX-3311 use · FIX-3316 checks | The closure, as a second principal |
-| ER-6 | **One workstream per key, by keyed dispatch.** The kit opens by key and no other way: no `opensOn`, no key map ([D3](#d3)). A repeat open of a live workstream is a no-op. The Pull Request workstream's key is repository and pull request number, within the recording session: keyed dispatch binds it to that session's user, org and tenant. No stable parent, no key index | FIX-3309 · FIX-3315 uses · FIX-3316 checks | The closure, leg b |
-| ER-7 | **Linked to its task; GitHub carries the review, a steer the rest.** Its task is the recording run's, read from the trusted run, never from its input ([D3](#d3)). Reviews, CI and the close reach the task only on its own trusted follow; the workstream's reviewer, a block the app passes, posts there ([who reviews](#open)). The workstream steers the session's open task (`"service"`, keyed) only for the cap reached, the person's answer, and an end not done the task wouldn't hear. It hears a push on its own follow, the task's end through `taskSettled`. An outsider's comment is never a verdict | FIX-3315 · FIX-3316 checks | The closure, leg a |
+| ER-6 | **One workstream per dispatch key.** The kit opens by keyed dispatch and no other way: no `opensOn`, no key map ([D3](#d3)). A repeat open of a live workstream is a no-op. The Pull Request workstream's key is repository and pull request number, within the recording session: keyed dispatch binds it to that session's user, org and tenant. No stable parent, no key index | FIX-3309 · FIX-3315 uses · FIX-3316 checks | The closure, leg b |
+| ER-7 | **Linked to its task; GitHub carries the review, a steer the rest.** It opens only for a recording run that works a task, read from the trusted run, never from its input ([D3](#d3)). Reviews, CI and the close reach the task only on its own trusted follow; the workstream's reviewer, a block the app passes, posts there ([who reviews](#open)). The workstream steers the recording session's open task, read when it is sent (`"service"`, keyed), only for the cap reached, the person's answer, and an end not done the task wouldn't hear: a follow-up task in that session takes over, and no task outside it is ever steered. Its own follow is a second subscription, heard by its keyed child session; the task's follow stays as it was. It hears a push on that follow, the task's end through `taskSettled`. An outsider's comment is never a verdict | FIX-3315 · FIX-3316 checks | The closure, leg a |
 | ER-8 | **Removed, not migrated.** Today's workstream entries are abandoned (BP-034); the kit imports nothing from `workforce/src/projects/` | FIX-3310 · FIX-3309, FIX-3312 use | FIX-3310's PR |
 | ER-9 | **One vocabulary.** FIX-3309 rewrites the `Workstream` glossary entry and coins **Milestone**, **Verdict** and **Judge** in one PR. A milestone is not Linear's or GitHub's; the `Mode` entry's note says phase stays unused. Judge and Verdict mean what they mean in `goalSeekLoop`, and FIX-3308's verdict type doesn't shadow its exported `Verdict`. No child uses a retired name: `PhaseSpec` and the other `Mode` retirements, `waitingOn` and the other hold names, `.ask`, a `row` name, `work` as a verb, tier or worker entry (`onTaskReceived`), `workGroupId` in a contract | FIX-3309 · every child uses | Each PR's vocabulary checks |
 
@@ -129,19 +129,25 @@ Seeds, not rules. Each binds one child.
   Prove a pull request event that arrives while the workstream is suspended is not lost.
 - **FIX-3315** · Start from the lab's `pull-request.ts`; drop its forwarding (ER-7). Milestones
   named as achievements: `reviewed`, `checksGreen`, `merged`. Open from the follower, beside
-  `followPullRequest`, on the recording request's `ctx`; subscribe on that same `ctx`. Prove the workstream's session can steer the task on the task board. Add a push
+  `followPullRequest`, on the recording request's `ctx`. Its own follow targets the keyed child,
+  the dispatch's `sessionId`, or subscribes from inside it, whose user, org and tenant it inherits;
+  never a second untargeted `subscribe` on the recording `ctx`, whose id (`subscriptionIdOf`, from
+  hearing session and thread) is the task's follow and would rewrite it. Prove both subscriptions
+  exist and the task still hears its trusted reviews. Prove the workstream's session can steer the task on the task board. Add a push
   (`synchronize`) to GitHub's normalizer, and take the `reviewed` act from the app (Code Reviewer in Teammates), listed by the workstream's follow only; fill
   `taskSettled` to end a failed or cancelled task's workstreams not done. Keep `awaitPullRequests`,
   the task's follow and `replies` as they are. Set `maxRounds` under the steer limit. The guard:
   one predicate, pull request key to a live workstream whose recording session is the hook's
   (same user, org, tenant), shared by opener and `reviewRequested` fill. Prove another's leaves the hook.
-  Open synchronously with recording, or say what the hook does until then.
+  Open synchronously with recording, before the follower returns, or say what the hook does until
+  the workstream exists.
 - **FIX-3310** · Steps 1 to 4 of the teardown plan. `workstreamOpenedEntry` goes.
 - **FIX-3311** · The open question stays its own: is `askSession` between teammates right in a
   workgroup session, or always a task? FIX-3318's message boards make a scoped reply possible.
 - **FIX-3312** · Put the choice to the owner in the six-part shape, then carry it out.
 - **FIX-3316** · The goal check runs in Teammates against a scratch repository; it needs a host
-  that receives GitHub's events.
+  that receives GitHub's events. It doesn't run two principals on one pull request: an accepted
+  gap, since D3 accepts their duplicate review. FIX-3309's proof covers their isolation.
 
 ## Decided while drafting, recorded so no child reopens them
 
@@ -169,7 +175,8 @@ Seeds, not rules. Each binds one child.
   (`deriveDispatchRunSessionId`), and `githubPullRequestRule` records an "already exists" link,
   so one run per org meant opening from a parent that is not the recorder, and another user's
   recording could take the link, answer the cap and steer the task. The price: two sessions on one
-  pull request get two workstreams.
+  pull request get two workstreams, and both review each head. "One head, two reviewers" fails the
+  epic only within one recording session.
 
 ## What the end-state POC showed
 
