@@ -8,8 +8,10 @@
  * bundle's URL with {@link PLUGIN_MARK} (the plugin's name), and each file it
  * imports by path carries the mark on. From a marked module, a bare import of
  * one of `HOST_LIBRARIES` resolves from the host's own location, a node
- * builtin as itself, and any other bare import is refused, naming it and the
- * plugin: a plugin reaches none of the host's own packages.
+ * builtin as itself, a plugin dependency's package name as the URL the host
+ * imported that dependency's gated kit from (carried in {@link PLUGIN_NEEDS_MARK}),
+ * so every plugin that needs it shares one instance, and any other bare import
+ * is refused, naming it and the plugin: a plugin reaches none of the host's own packages.
  *
  * Imports only node builtins until `initialize` loads the host's library list,
  * so node loads this file in its hooks thread as it is.
@@ -18,6 +20,11 @@ import { builtinModules } from "node:module";
 
 /** The URL query parameter that marks a module as a plugin's, holding the plugin's name. */
 export const PLUGIN_MARK = "fsd-plugin";
+/**
+ * The URL query parameter beside {@link PLUGIN_MARK} holding the plugin's dependencies that
+ * passed the gate, as JSON: each package name to the URL its kit is imported from.
+ */
+export const PLUGIN_NEEDS_MARK = "fsd-needs";
 
 /** What the host hands the hooks: where it resolves host libraries from, and the module that names them. */
 export interface HostLibraryHooksData {
@@ -32,7 +39,7 @@ interface ResolveContext {
   readonly conditions: readonly string[];
   readonly importAttributes: Record<string, string>;
 }
-type NextResolve = (specifier: string, context?: Partial<ResolveContext>) => Promise<{ url: string; format?: string | null }>;
+type NextResolve = (specifier: string, context?: Partial<ResolveContext>) => Promise<{ url: string; format?: string | null; shortCircuit?: boolean }>;
 
 let hostUrl = "";
 let isHostLibrary: (specifier: string) => boolean = () => false;
@@ -49,11 +56,15 @@ export async function initialize(data: HostLibraryHooksData): Promise<void> {
  *
  * @throws Error naming the plugin and the specifier, for a bare import of a package that is not a host library.
  */
-export async function resolve(specifier: string, context: ResolveContext, nextResolve: NextResolve): Promise<{ url: string; format?: string | null }> {
-  const plugin = context.parentURL === undefined ? null : URL.canParse(context.parentURL) ? new URL(context.parentURL).searchParams.get(PLUGIN_MARK) : null;
+export async function resolve(specifier: string, context: ResolveContext, nextResolve: NextResolve): Promise<{ url: string; format?: string | null; shortCircuit?: boolean }> {
+  const parent = context.parentURL !== undefined && URL.canParse(context.parentURL) ? new URL(context.parentURL) : undefined;
+  const plugin = parent?.searchParams.get(PLUGIN_MARK) ?? null;
   if (plugin === null) return nextResolve(specifier, context);
+  const needs = parent!.searchParams.get(PLUGIN_NEEDS_MARK);
   if (isBare(specifier)) {
     if (builtinModules.includes(specifier)) return nextResolve(specifier, context);
+    const needed = needs === null ? undefined : (JSON.parse(needs) as Record<string, string>)[specifier];
+    if (needed !== undefined) return { url: needed, format: "module", shortCircuit: true };
     if (!isHostLibrary(specifier)) {
       throw new Error(`plugin "${plugin}" imports "${specifier}", which is not a host library: a plugin's kit bundles every package but the host's (react, react-dom, zod, @flow-state-dev/*). Pack it again.`);
     }
@@ -63,6 +74,7 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
   if (!resolved.url.startsWith("file:")) return resolved;
   const url = new URL(resolved.url);
   url.searchParams.set(PLUGIN_MARK, plugin);
+  if (needs !== null) url.searchParams.set(PLUGIN_NEEDS_MARK, needs);
   return { ...resolved, url: url.href };
 }
 

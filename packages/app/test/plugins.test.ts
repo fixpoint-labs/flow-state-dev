@@ -74,7 +74,7 @@ const allow = () => true;
 describe("package.json, as the walk's gate asks about it", () => {
   it("fills for a range that holds this FSD, and hands back what flowState requires", async () => {
     const dir = plugin({}, { flowState: { required: ["notes/hello.md"] } });
-    expect(await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).toEqual({ fills: true, required: ["notes/hello.md"] });
+    expect(await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).toEqual({ fills: true, required: ["notes/hello.md"], needs: [] });
   });
 
   it("fills nothing for a range this FSD is outside, naming the range and the version", async () => {
@@ -124,6 +124,31 @@ describe("a folder still on plugin.json", () => {
     const dir = join(box.root, "old");
     box.plant(dir, { "plugin.json": JSON.stringify({ name: "old", version: "1.0.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
     expect((await checkPlugin({ name: "old", path: dir, scope: "folder" })).reason).toMatch(/plugin\.json.*flowState/s);
+  });
+});
+
+// FIX-3337: a plugin dependency is a peer dependency that isn't a host package; the gate's answer names each.
+describe("package.json's plugin dependencies, as the gate's answer names them", () => {
+  it("names each peer that is not a host package, with how it was written, and no @flow-state-dev/* package", async () => {
+    const dir = plugin({}, {
+      peerDependencies: {
+        "@flow-state-dev/core": ">=0.7.0 <0.8.0",
+        "@flow-state-dev/workforce": "*",
+        tally: "^2.1.0",
+        board: "git+https://github.com/acme/board.git#v1",
+        base: "file:../base",
+      },
+    });
+    expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).needs).toEqual([
+      { name: "tally", from: "^2.1.0" },
+      { name: "board", from: "git+https://github.com/acme/board.git#v1" },
+      { name: "base", from: "file:../base" },
+    ]);
+  });
+
+  it("fills nothing for a scoped plugin dependency, naming it: a plugin's name is never scoped", async () => {
+    const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", "@acme/tally": "^2.1.0" } });
+    expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).reason).toMatch(/"@acme\/tally" can't name a plugin/);
   });
 });
 
@@ -198,7 +223,7 @@ describe("pack", () => {
     expect(execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n")).toEqual(["notes/hello.md", "package.json"]);
     // The archive is a plugin the start reads: added, its tree fills.
     const added = await addPlugin(packed.file, { workingRoot: box.root, principals: "single", scope: "user", allow });
-    expect(await checkPlugin({ name: "release-notes", path: (added as { path: string }).path, scope: "user" })).toEqual({ fills: true, required: ["notes/hello.md"] });
+    expect(await checkPlugin({ name: "release-notes", path: (added as { path: string }).path, scope: "user" })).toEqual({ fills: true, required: ["notes/hello.md"], needs: [{ name: "tally", from: "^2.1.0" }] });
   });
 
   it("moves a plugin.json with no package.json beside it into a new one", async () => {
@@ -606,6 +631,40 @@ describe("a plugin's kit takes the host libraries from the host, under plain nod
     expect(host.stderr).toMatch(/plugin "release-notes" imports "tar", which is not a host library/);
   });
 });
+
+// FIX-3337 "One module instance": an import of a plugin dependency is the kit the host loaded for it, never a copy.
+describe("a plugin's import of a plugin it needs, under plain node", () => {
+  /** Install `name` in the user scope with `bundle` as its kit and `peers` beside the host range, and enable it at its tree's hash. */
+  async function installed(name: string, bundle: string, peers: Record<string, string> = {}): Promise<void> {
+    const dir = join(box.home, ".flow-state/plugins", name);
+    box.plant(dir, {
+      "package.json": JSON.stringify({ name, version: "2.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", ...peers }, flowState: {} }),
+      "kit/bundle.mjs": bundle,
+    });
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: false } }, "user", name, await treeHash(dir));
+  }
+  const kit = (name: string, imports = "") => `export default Object.assign(() => ({}), { kitName: "${name}", imports: { ${imports} } });\n`;
+
+  it("resolves a dependency's package name to the kit its own plugin loaded: one instance, shared by each plugin that needs it", async () => {
+    await installed("tally", kit("tally"));
+    await installed("board", `import tally from "tally";\n${kit("board", "tally")}`, { tally: "^2.0.0" });
+    await installed("notes-extra", `import tally from "tally";\nimport board from "board";\n${kit("notes-extra", "tally, board")}`, { tally: "^2.1.0", board: "git+https://github.com/acme/board.git#v1" });
+    const host = runInstalled();
+    expect(host.stderr).toBe("");
+    expect(JSON.parse(host.stdout)).toEqual([
+      { name: "board", imports: { tally: "tally" } },
+      { name: "notes-extra", imports: { tally: "tally", board: "board" } },
+      { name: "tally", imports: {} },
+    ]);
+  });
+});
+
+/** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME`. */
+function runInstalled(): { status: number | null; stdout: string; stderr: string } {
+  const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home }, encoding: "utf8" });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+}
 
 /** Run `fixtures/plugin-host.mts` under node for the plugin at `dir`: from the working root, with the test's `$HOME`. */
 function runHost(dir: string): { status: number | null; stdout: string; stderr: string } {
