@@ -43,7 +43,7 @@ of npm, pnpm or yarn do; `flowState` is the same pattern as `eslintConfig` or `p
 |---|---|
 | **Instead of** | Each plugin's own `node_modules`, with the package manager settling version conflicts (the 12-19 comment's "kits live in the plugin's own install") |
 | **Because** | A kit is registered once per app (`createFlowState` refuses one listed twice), so something has to install and register it exactly once, and that is Add installing it as a plugin. A copy inside each dependent would still let the dependent's code run, since kits match by name, but that code is whatever version the dependent was packed with, not the registered one, and any state the kit's module holds splits in two. A package manager settles a conflict by keeping two copies, which is the same skew. So every dependent shares one installed plugin, at a version every dependent's range accepts |
-| **Locks in** | A kit someone else depends on is published in plugin form: a `package.json` with `flowState` and a built `kit/bundle.mjs`. Two plugins whose ranges for one dependency don't overlap can't be installed in one folder; the second Add is refused, naming both plugins and both ranges. Each dependency shows on the Plugins page as a plugin of its own |
+| **Locks in** | A kit someone else depends on is published in plugin form: a `package.json` with `flowState`, a built `kit/bundle.mjs`, and an `exports` entry pointing at it, so `npm install` and an author's tests import the same kit FSD loads. Two plugins whose ranges for one dependency don't overlap can't be installed in one folder; the second Add is refused, naming both plugins and both ranges. Each dependency shows on the Plugins page as a plugin of its own |
 
 ![D2, where a plugin's kit dependency lives. Chosen: installed once per app as its own plugin. Instead of: each plugin's own node_modules. Decides it: the kit is registered once, so the code a dependent calls has to be that copy; a copy per dependent skews in version and splits its state. Price: ranges that don't overlap are refused. Locks in plugin form for shared kits; flips if dependencies were only ever libraries](figures/d2-once-per-app.svg)
 
@@ -80,7 +80,8 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
   with source, version, hash and what it replaces. Refused or failed, nothing is enabled: add's
   one-tree put-back covers the set. Trust rules are add's.
 - **Scope.** A dependency installs into its dependent's scope. A copy already in any scope the
-  start reads counts when it satisfies the range, and is never installed a second time; one that
+  start reads counts when it satisfies the range, and is never installed a second time (if it is
+  off, the same card turns it on); one that
   doesn't is refused by name, not shadowed. A user-scope plugin can't depend on a folder-scope
   one, because the next folder wouldn't have it.
 - **One gate rule** (the convergence point for "a dependency is there"): a plugin passes the gate
@@ -97,11 +98,16 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
 - **Host kits come from the app.** `@flow-state-dev/*` resolves from the app that runs (Teammates),
   not from `@flow-state-dev/app`, so a plugin can import `@flow-state-dev/workforce` instead of
   faking it. A package the app doesn't ship refuses the plugin by name.
-- **`dependencies` and `requires` agree.** Pack refuses a kit `requires` entry whose kit no
-  dependency or peer dependency provides, so the two can't drift silently.
-- **Version choice.** Add takes the highest published version that every installed dependent's
-  range accepts. An installed copy that still satisfies the new range is kept. Upgrading an
-  installed dependency shows as a replacement on the same card.
+- **`dependencies` and `requires` agree, both ways.** Pack refuses a kit `requires` entry whose
+  kit no dependency or peer dependency provides, and a plugin dependency that carries a kit the
+  plugin's kit doesn't `require` (so the kit could install first out of order). A dependency
+  with no kit needs presence only. Pack also refuses a `flowState.required` file that `files`
+  would leave out.
+- **Version choice.** Ranges are npm's (`^`, `~`, `||`, `*`); today's range check takes only
+  plain comparators, so it grows to npm's grammar. Add resolves the whole proposed set together:
+  for each dependency, the highest version every dependent's range accepts, installed or new. An
+  installed copy that still satisfies every range is kept; a newer one that satisfies them all
+  shows as a replacement on the same card; none is a refusal naming the plugins and ranges.
 - **Removal.** An enable records whether Add brought the plugin in only as a dependency. The
   remove card offers such a plugin once nothing installed needs it; a plugin added on its own
   is never offered. Turning off or removing a plugin others need is allowed, and the card names
