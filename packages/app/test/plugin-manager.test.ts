@@ -209,6 +209,30 @@ describe("PluginManager", () => {
     expect(container.querySelector("[data-plugin-approval]")).toBeNull();
   });
 
+  // FIX-3337 "Removal": the cards name the plugins that stop loading, and a remove offers what add pulled in for it.
+  it("names the plugins that stop loading on off and remove, and offers removing what add pulled in with it", async () => {
+    const listed = settings({
+      plugins: [
+        { ...plugin("tally", "ready"), stopsLoading: ["notes-extra"] },
+        { ...plugin("notes-extra", "ready"), removeOffers: ["tally"] },
+      ],
+    });
+    const onRestart = vi.fn(async () => {});
+    const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
+    expect(buttons(drawnPlugin(container, "notes-extra"))).toEqual(["Turn off", "Remove", "Remove with tally", "Export"]);
+    const click = (name: string, label: string) => fireEvent.click([...drawnPlugin(container, name).querySelectorAll("button")].find((b) => b.textContent === label)!);
+    click("tally", "Turn off");
+    click("notes-extra", "Remove with tally");
+    expect(container.querySelector('[data-change-kind="off"] [data-stops-loading]')?.textContent).toBe("notes-extra stops loading with it.");
+    expect(container.querySelector('[data-change-kind="remove"] h4')?.textContent).toBe("Remove notes-extra (folder) with tally: their files are deleted");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
+    await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1));
+    expect(ran).toEqual([
+      { action: "turnPluginOff", input: { scope: "folder", name: "tally" } },
+      { action: "removePlugin", input: { scope: "folder", name: "notes-extra", alsoRemove: ["tally"] } },
+    ]);
+  });
+
   it("stops at a change the server refuses, says why, keeps what wasn't made, and restarts nothing", async () => {
     answers = { previewPlugin: { ok: true, name: "p", version: "1.0.0", files: ["package.json"], hash: "h1", source: "p.fsd-plugin", replaces: {} }, applyPlugin: new Error("The staged tree changed since its preview.") };
     routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "p.fsd-plugin" }), { status: 200 });

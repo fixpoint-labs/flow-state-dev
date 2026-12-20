@@ -62,7 +62,11 @@ export const APP_PLUGIN_APPLY = "applyPlugin";
 export const APP_PLUGIN_ON = "turnPluginOn";
 /** The guarded action that drops a plugin's enable, keeping its files: input `{ scope, name }`. Answers `{ ok: true }`. */
 export const APP_PLUGIN_OFF = "turnPluginOff";
-/** The guarded action that drops a plugin's enable, then deletes its folder: input `{ scope, name }`. Answers `{ ok: true }`. */
+/**
+ * The guarded action that drops a plugin's enable, then deletes its folder: input `{ scope, name,
+ * alsoRemove? }`, `alsoRemove` naming plugins its listing offers with it (`removeOffers`), removed
+ * the same way. Answers `{ ok: true }`.
+ */
 export const APP_PLUGIN_REMOVE = "removePlugin";
 /**
  * Where a plugin pack is staged: a route of its own, since an action's input is kept in the
@@ -128,6 +132,10 @@ const listedPlugin = z.object({
   config: z.record(z.string(), z.unknown()).nullable(),
   /** Its scope's own saved value, unmerged; `null` when unset or not read. */
   value: z.unknown(),
+  /** The enabled plugins that stop loading when it is turned off or removed (they need it). Absent: none. */
+  stopsLoading: z.array(z.string()).optional(),
+  /** The plugins `add` pulled in only for it, which nothing else installed needs: offered with its remove. Absent: none. */
+  removeOffers: z.array(z.string()).optional(),
 });
 
 /** One plugin as the plugins view lists it. */

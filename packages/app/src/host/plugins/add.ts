@@ -254,7 +254,7 @@ export function dependencyShown(dependency: PlannedDependency): DependencyShown 
  * The plugins installed where a plugin added to `scope` would read them: the user scope's, and for
  * a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable.
  */
-async function installedPlugins(workingRoot: string, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
+export async function installedPlugins(workingRoot: string, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
   const found: InstalledPlugin[] = [];
   for (const entry of resolveScopes({ workingRoot })) {
     if (scope === "user" && entry.scope !== "user") continue;

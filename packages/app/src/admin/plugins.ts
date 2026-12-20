@@ -24,6 +24,7 @@ import { startSources } from "../host/plugins/sources";
 import { getAt, readSettingsFile } from "../settings";
 import type { ReadFrom } from "../where";
 import type { ListedPlugin } from "./contract";
+import { removalOffer } from "./plugin-changes";
 
 /** A plugin's settings key in `settings.json` (epic ER-10). */
 export function pluginSettingsKey(name: string): string {
@@ -97,6 +98,12 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
       }
     }
     listed.push(...scoped.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
+  }
+  // FIX-3337: what turning each off or removing it does to the others, for its cards to name.
+  for (const [at, plugin] of listed.entries()) {
+    if (plugin.state === "untrusted") continue;
+    const { stopsLoading, offers } = await removalOffer(from, plugin.scope, plugin.name);
+    listed[at] = { ...plugin, ...(stopsLoading.length === 0 ? {} : { stopsLoading }), ...(offers.length === 0 ? {} : { removeOffers: offers }) };
   }
   return listed;
 }

@@ -36,9 +36,9 @@ import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
-import { addPlugin, admittedRemote, checkPluginLimits, dependencyShown, fetchPluginTree, inspectPluginTree, resolvePluginDependencies, type DependencyShown } from "../host/plugins/add";
+import { addPlugin, admittedRemote, checkPluginLimits, dependencyShown, fetchPluginTree, inspectPluginTree, installedPlugins, resolvePluginDependencies, type DependencyShown } from "../host/plugins/add";
 import type { PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
-import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
+import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
 import type { ReadFrom, SettingsScope } from "../where";
@@ -473,11 +473,50 @@ export async function turnOff(from: ReadFrom, principals: Principals, scope: Set
   await disablePlugin(from, scope, name);
 }
 
-/** Drop plugin `name`'s enable in `scope`, then delete its folder. @throws Error as {@link installed} does. */
-export async function removePlugin(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string): Promise<void> {
+/**
+ * What turning plugin `name` off or removing it does to the others, as its card names it: each
+ * enabled plugin that stops loading with it (needing it, or a plugin that does), and each plugin
+ * the remove offers too, one `add` pulled in only as a dependency of `name` that nothing else
+ * installed needs. A plugin added on its own, or a folder dependency, is never offered.
+ */
+export async function removalOffer(from: ReadFrom, scope: SettingsScope, name: string): Promise<{ stopsLoading: string[]; offers: string[] }> {
+  const all = await installedPlugins(from.workingRoot, "folder");
+  const needs = (plugin: (typeof all)[number]) => (plugin.manifest === undefined ? [] : pluginNeeds(plugin.manifest).map((need) => need.name));
+  const enabled = all.filter((plugin) => plugin.enabled !== undefined && !(plugin.name === name && plugin.scope === scope));
+  const stopsLoading = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const plugin of enabled) {
+      if (stopsLoading.has(plugin.name) || !needs(plugin).some((need) => need === name || stopsLoading.has(need))) continue;
+      stopsLoading.add(plugin.name);
+      grew = true;
+    }
+  }
+  const self = all.find((plugin) => plugin.name === name && plugin.scope === scope);
+  const offers = (self === undefined ? [] : needs(self)).filter((need) => {
+    const dependency = all.find((plugin) => plugin.name === need && plugin.scope === scope);
+    if (dependency?.enabled?.pulledInBy === undefined) return false;
+    return !enabled.some((plugin) => plugin.name !== need && needs(plugin).includes(need));
+  });
+  return { stopsLoading: [...stopsLoading].sort(), offers };
+}
+
+/**
+ * Drop plugin `name`'s enable in `scope`, then delete its folder, and the same for each of
+ * `alsoRemove`, which must be plugins {@link removalOffer} offers with it.
+ *
+ * @throws Error as {@link installed} does, or naming a plugin in `alsoRemove` that isn't offered, before anything changes.
+ */
+export async function removePlugin(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, alsoRemove: readonly string[] = []): Promise<void> {
   const dir = installed(from, principals, scope, name);
-  await disablePlugin(from, scope, name);
-  await rm(dir, { recursive: true, force: true });
+  if (alsoRemove.length > 0) {
+    const { offers } = await removalOffer(from, scope, name);
+    const refused = alsoRemove.find((other) => !offers.includes(other));
+    if (refused !== undefined) throw new Error(`"${escapeControls(refused)}" isn't offered with "${name}": only a plugin add pulled in for it, which nothing else installed needs, is removed with it.`);
+  }
+  const dirs = [dir, ...alsoRemove.map((other) => installed(from, principals, scope, other))];
+  for (const plugin of [name, ...alsoRemove]) await disablePlugin(from, scope, plugin);
+  for (const folder of dirs) await rm(folder, { recursive: true, force: true });
 }
 
 /**

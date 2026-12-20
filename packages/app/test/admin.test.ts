@@ -967,6 +967,14 @@ describe("a plugin with plugin dependencies, from the page", () => {
     expect(applied.status).toBe("completed");
     expect(await treeHash(join(folderScope(), "plugins/tally"))).toBe(output.dependencies[0]!.hash);
     expect(await readEnables(folderScope())).toMatchObject({ "notes-extra": { hash: output.hash }, tally: { hash: output.dependencies[0]!.hash, pulledInBy: ["notes-extra"] } });
+
+    // The list names what turning each off does, and offers tally with notes-extra's remove.
+    const listed = (await op.plugins()).plugins;
+    expect(listed.find((plugin) => plugin.name === "tally")).toMatchObject({ stopsLoading: ["notes-extra"] });
+    expect(listed.find((plugin) => plugin.name === "notes-extra")).toMatchObject({ removeOffers: ["tally"] });
+    expect((await op.change("removePlugin", { scope: "folder", name: "notes-extra", alsoRemove: ["tally"] })).status).toBe("completed");
+    expect(existsSync(join(folderScope(), "plugins/tally"))).toBe(false);
+    expect(await readEnables(folderScope())).toEqual({});
   });
 
   it("refuses Apply once a dependency's staged tree changed after its preview, installing none of the set", async () => {

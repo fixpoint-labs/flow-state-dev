@@ -73,7 +73,13 @@ export type PluginChange =
       readonly waiting?: readonly { readonly name: string; readonly from: string; readonly by: string }[];
     })
   | (Named & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
-  | (Named & { readonly kind: "off" | "remove" });
+  | (Named & {
+      readonly kind: "off" | "remove";
+      /** The enabled plugins that stop loading with it. */
+      readonly stopsLoading?: readonly string[];
+      /** For a remove: the plugins its listing offered, removed with it. */
+      readonly alsoRemove?: readonly string[];
+    });
 
 /** Props for {@link PluginApproval}. */
 export interface PluginApprovalProps {
@@ -160,6 +166,7 @@ function changeTitle(change: PluginChange): string {
   if (change.kind === "install") return `Install ${change.name} ${change.version} (${change.scope})`;
   if (change.kind === "on") return `Turn on ${change.name} (${change.scope})`;
   if (change.kind === "off") return `Turn off ${change.name} (${change.scope}): its files stay`;
+  if (change.alsoRemove !== undefined && change.alsoRemove.length > 0) return `Remove ${change.name} (${change.scope}) with ${change.alsoRemove.join(", ")}: their files are deleted`;
   return `Remove ${change.name} (${change.scope}): its files are deleted`;
 }
 
@@ -210,7 +217,9 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
                 : createElement("ul", null, ...change.files.map((file) => fileLine(file, change.kind))),
               change.kind === "install" ? dependencyList(change) : null,
             )
-          : null,
+          : change.stopsLoading !== undefined && change.stopsLoading.length > 0
+            ? createElement("p", { "data-stops-loading": "", role: "note" }, `${change.stopsLoading.join(", ")} ${change.stopsLoading.length === 1 ? "stops" : "stop"} loading with it.`)
+            : null,
       ),
     ),
     runsCode ? createElement("p", { role: "note" }, "A plugin's code runs on this machine, with your rights, from the next start.") : null,
@@ -247,18 +256,20 @@ export interface PluginManagerProps {
   readonly appName?: string;
 }
 
-/** What a plugin's row offers: one of these, by where the start puts it. */
-type Offer = "Turn off" | "Turn on" | "Remove" | "Export";
+/** What a plugin's row offers: one of these, by where the start puts it, or a remove with what add pulled in for it. */
+type Offer = "Turn off" | "Turn on" | "Remove" | "Export" | `Remove with ${string}`;
 
 /**
  * What each plugin's row offers: an enabled one, off, remove and export; an enabled one whose files
  * don't read (`unreadable`), off and remove; any other, on and remove; an untrusted one, nothing.
+ * Beside Remove, a remove with the plugins its listing offers with it, when it offers any.
  */
 function offers(listed: ListedPlugin): readonly Offer[] {
   if (listed.state === "untrusted") return [];
-  if (listed.state === "ready") return ["Turn off", "Remove", "Export"];
-  if (listed.state === "unreadable") return ["Turn off", "Remove"];
-  return ["Turn on", "Remove"];
+  const removes: Offer[] = listed.removeOffers === undefined || listed.removeOffers.length === 0 ? ["Remove"] : ["Remove", `Remove with ${listed.removeOffers.join(", ")}`];
+  if (listed.state === "ready") return ["Turn off", ...removes, "Export"];
+  if (listed.state === "unreadable") return ["Turn off", ...removes];
+  return ["Turn on", ...removes];
 }
 
 /** A guarded action, as one call that answers its output or throws its reason. */
@@ -397,7 +408,7 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
           }
           else if (change.kind === "on") await turnOn({ ...named, hash: change.hash });
           else if (change.kind === "off") await turnOff(named);
-          else await remove(named);
+          else await remove(change.alsoRemove === undefined || change.alsoRemove.length === 0 ? named : { ...named, alsoRemove: change.alsoRemove });
           left = left.slice(1);
         }
         if (onRestart === undefined) return { left, restartNeeded: true };
@@ -493,8 +504,10 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
   const offer = async (listed: ListedPlugin, label: Offer) => {
     setProblem(undefined);
     const named = { scope: listed.scope, name: listed.name };
-    if (label === "Turn off") return queue({ kind: "off", ...named });
-    if (label === "Remove") return queue({ kind: "remove", ...named });
+    const stops = listed.stopsLoading === undefined ? {} : { stopsLoading: listed.stopsLoading };
+    if (label === "Turn off") return queue({ kind: "off", ...named, ...stops });
+    if (label === "Remove") return queue({ kind: "remove", ...named, ...stops });
+    if (label.startsWith("Remove with ")) return queue({ kind: "remove", ...named, ...stops, alsoRemove: listed.removeOffers ?? [] });
     if (label === "Export") return exportPlugin(listed);
     return busyWhile(async () => queue(await steps.shownTurnOn(named)));
   };
