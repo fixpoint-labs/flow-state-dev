@@ -73,7 +73,9 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
 - **Sources are the three Jake named, as `package.json` writes them.** A version range is an npm
   package; `git+https:` / `git+ssh:` is a Git address (the same `https` / `ssh` admission add
   has); `file:` is a folder. A folder dependency is never fetched or copied: it names a plugin
-  that must already be installed and on, in any scope the start reads. If it isn't, that one
+  that must already be installed and on, in any scope the start reads. Every dependency is
+  matched by package name: the `dependencies` key must equal the installed plugin's
+  `package.json` name, and a `file:` path is only the author's local hint for `npm install`. If it isn't, that one
   plugin doesn't load and the install report names the folder; the rest of the start runs.
 - **One allow covers the whole set**, from the terminal and from the Plugins page (its one
   preview carries every tree). The card lists the plugin and every dependency it lacks, each
@@ -114,6 +116,10 @@ behind its own approval is worth its cost, and it lands with FIX-3249.
   the plugins that stop loading (the gate rule does the rest).
 - **Host kits.** A peer dependency on a `@flow-state-dev/*` kit is checked against the app's
   installed version. A kit the app ships but leaves out waits on FIX-3297's switch.
+- **Telling a plugin from a library.** Pack reads each dependency's `package.json` from the
+  author's `node_modules`, where pack already resolves the imports it bundles, and refuses one
+  without `flowState`, naming `devDependencies`. Add checks again on the fetched tree: a
+  dependency without `flowState` is refused before anything is enabled.
 - **What a plugin ships.** Pack honours `package.json` → `files` (npm's own field), and always
   leaves out `node_modules` and lockfiles. `package.json` joins the walk's plugin layout, so it
   is never reported as a file no slot reads.
