@@ -13,7 +13,6 @@ import { TeammatePanel } from "./TeammatePanel";
 import { WorkersList } from "./WorkersList";
 import { useSidebars } from "./SidebarSections";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
-import { usePanelDrawer } from "../lib/panel";
 import { useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
 import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/components/connection-screen.tsx";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
@@ -59,8 +58,9 @@ import { useLineRenderers } from "./lines";
  * this browser (`lib/rail`).
  *
  * Below a wide window the panel gives up its column, so a tablet or a phone
- * keeps the conversation: it opens as a drawer from a button on the
- * conversation's header, and a task picked there closes it for the task's sheet.
+ * keeps the conversation: as the left side does, its rail stays, the panel
+ * starts folded, and it opens over the conversation from the rail. A task
+ * picked there folds it again for the task's sheet.
  *
  * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
  * steps through the teammates, ⌥0 opens the first pin and ⌥1–⌥9 the sidebars, `/` puts the cursor in the composer, `?` lists
@@ -336,27 +336,27 @@ export function App() {
   const railShown = sidebars.length > 1 || rail.pins.some((id) => teammates.some((w) => w.id === id)) || sidebar.collapsed || sidebar.narrow;
   // On a narrow window an opened list panel lies over the conversation, so its column keeps the rail's width.
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : railShown ? SIDEBAR_WIDTH.open : SIDEBAR_WIDTH.panel;
-  const [panelFolded, setPanelFolded] = usePanelFolded();
-  // Below a wide window the panel is a drawer over the conversation, opened from the conversation's header, and holds no column.
-  const drawer = usePanelDrawer();
-  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown && !drawer.narrow ? [panelFolded ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
-  // Escape or the backdrop: the drawer closes and the cursor goes back to the button that opened it.
-  const dismissDrawer = useCallback(() => {
-    drawer.hide();
-    document.querySelector<HTMLElement>("[data-panel-toggle]")?.focus();
-  }, [drawer.hide]);
-  // A pick in the drawer shows what was picked: the task's sheet, or the composer, over the conversation it covered.
-  const fromDrawer = useCallback(<A extends unknown[]>(act: (...args: A) => void) => (...args: A) => {
-    if (drawer.narrow) drawer.hide();
+  const { folded: panelFolded, narrow: panelNarrow, setFolded: setPanelFolded } = usePanelFolded();
+  // On a narrow window an open panel lies over the conversation, so its column keeps the rail's width.
+  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? [panelFolded || panelNarrow ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
+  const panelOver = panelNarrow && !panelFolded;
+  // Escape or the backdrop: the panel folds to its rail, and the cursor goes to the rail's open tab.
+  const dismissPanel = useCallback(() => {
+    setPanelFolded(true);
+    focusWhenDrawn('[role="tablist"][aria-label="Panel"] [aria-selected="true"]');
+  }, [setPanelFolded]);
+  // A pick in the panel over the conversation shows what was picked: the task's sheet, or the composer, it covered.
+  const fromPanel = useCallback(<A extends unknown[]>(act: (...args: A) => void) => (...args: A) => {
+    if (panelOver) setPanelFolded(true);
     act(...args);
-  }, [drawer.narrow, drawer.hide]);
+  }, [panelOver, setPanelFolded]);
   // Stable, as the panel's sheet context reads it.
-  const openFromPanel = useMemo(() => fromDrawer(togglePopup), [fromDrawer, togglePopup]);
-  const drawerRef = useRef<HTMLDivElement>(null);
+  const openFromPanel = useMemo(() => fromPanel(togglePopup), [fromPanel, togglePopup]);
+  const panelOverRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // Opened, the cursor goes into it: onto the drawer itself, which stays while the panel's tabs settle under it.
-    if (drawer.open) drawerRef.current?.focus();
-  }, [drawer.open]);
+    // Opened over the conversation, the cursor goes into it: onto the panel's place, which stays while its tabs settle.
+    if (panelOver) panelOverRef.current?.focus();
+  }, [panelOver]);
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
@@ -444,23 +444,18 @@ export function App() {
                 harnesses={harnesses}
                 onRecheck={recheck}
                 pin={{ pinned: rail.pins.includes(worker.id), onToggle: () => rail.toggle(worker.id) }}
-                // The panel beside the conversation lists its tasks: View opens the panel (its drawer on a narrow window) and brings that list into sight.
-                onViewTasks={
-                  drawer.narrow
-                    ? drawer.show
-                    : () => {
-                        setPanelFolded(false);
-                        document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" });
-                      }
-                }
-                onShowPanel={drawer.narrow ? drawer.show : undefined}
+                // The panel beside the conversation lists its tasks: View opens the panel (over the conversation on a narrow window) and brings that list into sight.
+                onViewTasks={() => {
+                  setPanelFolded(false);
+                  document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" });
+                }}
               />
             ) : (
               <main aria-label="Conversation" />
             )}
           </SessionOverlayArea>
-          {panelShown && (!drawer.narrow || drawer.open) ? (
-            <PanelPlace drawer={drawer.narrow} drawerRef={drawerRef} onDismiss={dismissDrawer}>
+          {panelShown ? (
+            <PanelPlace over={panelOver} placeRef={panelOverRef} onDismiss={dismissPanel}>
               <TeammatePanel
                 // One panel per teammate: an opened group or an edit doesn't carry over to another.
                 key={worker.id}
@@ -472,11 +467,10 @@ export function App() {
                 lookOf={lookOf}
                 isCoding={isCoding}
                 onOpen={openFromPanel}
-                // In the drawer the panel is always open: folding it closes the drawer, and the wide window's fold is left as it was.
-                folded={drawer.narrow ? false : panelFolded}
-                onFold={drawer.narrow ? (fold) => fold && dismissDrawer() : setPanelFolded}
+                folded={panelFolded}
+                onFold={setPanelFolded}
                 // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
-                onNewRoutine={fromDrawer(() => {
+                onNewRoutine={fromPanel(() => {
                   followUps.current += 1;
                   setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
                 })}
@@ -511,31 +505,39 @@ export function App() {
 }
 
 /**
- * Where the panel draws: its grid column on a wide window, or, as a `drawer`, over the conversation from the right
- * edge, over a dimmed backdrop that always shows a strip on a phone. Escape or the backdrop dismisses the drawer.
+ * Where the panel draws: its grid column, or, `over` the conversation on a narrow window, from the right edge (its
+ * rail where the column's rail was) over a dimmed backdrop that always shows a strip on a phone. Escape or the
+ * backdrop dismisses it. The same elements either way, so folding from inside keeps the cursor on the tab.
  */
-function PanelPlace({ drawer, drawerRef, onDismiss, children }: { drawer: boolean; drawerRef: Ref<HTMLDivElement>; onDismiss: () => void; children: ReactNode }) {
-  if (!drawer) return children;
+function PanelPlace({ over, placeRef, onDismiss, children }: { over: boolean; placeRef: Ref<HTMLDivElement>; onDismiss: () => void; children: ReactNode }) {
   return (
     <div
-      className="fixed inset-0 z-30"
-      onKeyDown={(event) => {
-        if (event.key === "Tab") return holdTab(event);
-        if (event.key !== "Escape" || event.defaultPrevented) return;
-        event.stopPropagation();
-        onDismiss();
-      }}
+      className={over ? "fixed inset-0 z-30" : "contents"}
+      onKeyDown={
+        over
+          ? (event) => {
+              if (event.key === "Tab") return holdTab(event);
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              event.stopPropagation();
+              onDismiss();
+            }
+          : undefined
+      }
     >
-      <div aria-hidden data-panel-backdrop onClick={onDismiss} className="absolute inset-0 bg-black/50" />
+      {over ? <div aria-hidden data-panel-backdrop onClick={onDismiss} className="absolute inset-0 bg-black/50" /> : null}
       {/* A dialog while it covers the conversation: the page's keys (`/`, Alt+arrows) leave it be, and Tab stays in it. */}
-      <div ref={drawerRef} role="dialog" aria-modal="true" aria-label="Panel" tabIndex={-1} data-panel-drawer className="absolute inset-y-0 right-0 w-[min(25rem,calc(100%-3rem))] shadow-2xl outline-none">
+      <div
+        ref={placeRef}
+        {...(over ? { role: "dialog", "aria-modal": true, "aria-label": "Panel", tabIndex: -1, "data-panel-drawer": "" } : {})}
+        className={over ? "absolute inset-y-0 right-0 w-[min(25rem,calc(100%-3rem))] shadow-2xl outline-none" : "contents"}
+      >
         {children}
       </div>
     </div>
   );
 }
 
-/** Tab past either end of an open drawer comes round to its other end, so the covered page can't take the cursor. */
+/** Tab past either end of the panel over the conversation comes round to its other end, so the covered page can't take the cursor. */
 function holdTab(event: KeyboardEvent<HTMLElement>) {
   // Only what Tab can reach: a stop inside a hidden part (the panel's one-tab rail) is no stop.
   const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, textarea, select, [tabindex="0"]')].filter((el) => el.closest("[hidden]") === null);
