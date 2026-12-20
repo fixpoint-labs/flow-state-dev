@@ -68,7 +68,7 @@ const MAX_PLUGIN_FILES = 2000;
 /** The longest a clone may take. */
 const CLONE_TIMEOUT_MS = 120_000;
 /** The registry plugin dependencies come from, unless `add`'s caller names another. */
-export const PLUGIN_REGISTRY = "https://registry.npmjs.org";
+const PLUGIN_REGISTRY = "https://registry.npmjs.org";
 /** The most bytes a registry's metadata for one package may be. */
 const MAX_PACKUMENT_BYTES = 16 * 1024 * 1024;
 
@@ -537,7 +537,7 @@ function dependencyFetchers(work: string, registry: string): DependencyFetchers 
  *
  * @throws Error naming the dependency and why its remote is refused.
  */
-export async function admittedDependencyRemote(dependency: Extract<PluginDependency, { via: "git" }>): Promise<{ url: string; scheme: "https" | "ssh" }> {
+async function admittedDependencyRemote(dependency: Extract<PluginDependency, { via: "git" }>): Promise<{ url: string; scheme: "https" | "ssh" }> {
   const admitted = admittedRemote(dependency.url);
   if ("refused" in admitted) throw new Error(`plugin dependency "${dependency.name}": ${admitted.refused}`);
   const host = normalizeHostname(new URL(admitted.url).hostname);

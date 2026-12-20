@@ -278,7 +278,7 @@ export const stagedAnswer = z.object({ ok: z.literal(true), source: z.string() }
  * its bundle).
  */
 /** One plugin a staged plugin pulls in, as its preview shows it. */
-export const dependencyShown = z.object({
+const dependencyShown = z.object({
   name: z.string(),
   version: z.string(),
   files: z.array(z.string()),

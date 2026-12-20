@@ -29,7 +29,7 @@ import { isHostPackage, type PluginManifest } from "./manifest";
 /** The most plugins one add may pull in. */
 export const MAX_DEPENDENCIES = 32;
 /** The most bytes the fetched dependencies of one add may total; each is under a plugin's own cap too. */
-export const MAX_DEPENDENCY_BYTES = 100 * 1024 * 1024;
+const MAX_DEPENDENCY_BYTES = 100 * 1024 * 1024;
 /** How many rounds resolution takes before it stops: each round follows the versions the last one chose. */
 const MAX_ROUNDS = 16;
 /** A Git ref, as a dependency's address may name one: a name only, no `..` and no `:`. */
@@ -47,7 +47,7 @@ export type PluginDependency =
  * @throws Error naming it, for a ref that isn't a name, or a value that is none of a range, a
  *   `git+https:` / `git+ssh:` address and a `file:` folder.
  */
-export function readDependency(name: string, from: string): PluginDependency {
+function readDependency(name: string, from: string): PluginDependency {
   if (from.startsWith("file:")) return { name, from, via: "folder", path: from.slice("file:".length) };
   if (/^git\+(https|ssh):\/\//.test(from)) {
     const hash = from.indexOf("#");
