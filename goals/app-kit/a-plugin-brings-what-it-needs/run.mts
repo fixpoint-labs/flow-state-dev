@@ -396,7 +396,7 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
     check("card", enabled.tally?.hash === fetched.tally && enabled.board?.hash === fetched.board, `tally and board are enabled at ${enabled.tally?.hash}, ${enabled.board?.hash}`);
     const installedHash = await treeHash(plugin);
     const shownPart = (await hashFiles(plugin, card.files)).hash;
-    check("card", enabled["notes-extra"]?.hash === installedHash && existsSync(join(plugin, "node_modules", "stamp", "index.js")), `notes-extra's enable ${enabled["notes-extra"]?.hash} isn't its installed tree's hash ${installedHash}, node_modules included`);
+    check("card", enabled["notes-extra"]?.hash === installedHash && existsSync(join(plugin, "node_modules", "stamp", "index.mjs")), `notes-extra's enable ${enabled["notes-extra"]?.hash} isn't its installed tree's hash ${installedHash}, node_modules included`);
     check("card", shownPart === card.hash, `the installed notes-extra's own files hash to ${shownPart}, not the ${card.hash} shown`);
     equal("folder", card.waiting, [{ name: "base", from: "file:../base", by: "notes-extra" }], "the folder dependency the card names as waiting");
     check("folder", !installed(folderA).includes("base"), "base was copied in, though it's a folder dependency");
@@ -441,7 +441,7 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
   })
   .leg("d", "one file edited in notes-extra's node_modules drops it at the next start", async ({ check, evidence, host, ...rest }) => {
     const world = rest as unknown as World;
-    const file = join(pluginsDir(world.folderA), "notes-extra", "node_modules", "stamp", "index.js");
+    const file = join(pluginsDir(world.folderA), "notes-extra", "node_modules", "stamp", "index.mjs");
     const text = readFileSync(file, "utf8");
     writeFileSync(file, `${text}// changed after the install\n`);
     const served = await serve({ host }, world.folderA, world.env);
@@ -452,7 +452,7 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
     writeFileSync(file, text);
     check("lock", notes === undefined && row?.state === "refused", `notes-extra loaded with a changed node_modules: ${JSON.stringify({ notes, row })}`);
     check("lock", desk?.answer === "desk notes are served", "desk-notes stopped loading too");
-    evidence(`a changed node_modules/stamp/index.js: notes-extra ${row?.state}, ${JSON.stringify(row?.problem?.slice(0, 120))}`);
+    evidence(`a changed node_modules/stamp/index.mjs: notes-extra ${row?.state}, ${JSON.stringify(row?.problem?.slice(0, 120))}`);
   })
   .leg("d", "a second plugin whose tally range shares a version gets it as a shown replacement; one sharing none is refused naming both, and nothing changes", async ({ check, evidence, host, ...rest }) => {
     const world = rest as unknown as World & { publishTally(version: string): Promise<unknown> };
