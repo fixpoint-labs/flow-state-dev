@@ -51,6 +51,8 @@ type NextResolve = (specifier: string, context?: Partial<ResolveContext>) => Pro
 
 let hostUrl = "";
 let isHostLibrary: (specifier: string) => boolean = () => false;
+/** Each `fsd-needs` value read, by its text: every module of one plugin carries the same one, so it is parsed once. */
+const parsedNeeds = new Map<string, Readonly<Record<string, string>>>();
 
 /** Called once by `module.register` with the host's {@link HostLibraryHooksData}. */
 export async function initialize(data: HostLibraryHooksData): Promise<void> {
@@ -72,7 +74,7 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
   const libraries = parent!.searchParams.get(PLUGIN_LIBRARIES_MARK);
   if (isBare(specifier)) {
     if (builtinModules.includes(specifier)) return nextResolve(specifier, context);
-    const needed = needs === null ? undefined : (JSON.parse(needs) as Record<string, string>)[specifier];
+    const needed = needs === null ? undefined : neededBy(plugin, needs)[specifier];
     if (needed !== undefined) return { url: needed, format: "module", shortCircuit: true };
     const own = libraries === null ? undefined : (JSON.parse(libraries) as { root: string; names: string[] });
     if (own !== undefined && own.names.includes(packageName(specifier))) {
@@ -102,6 +104,25 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
 function packageName(specifier: string): string {
   const parts = specifier.split("/");
   return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
+}
+
+/**
+ * Plugin `plugin`'s dependency map, from its `fsd-needs` text, parsed the first time it is read.
+ *
+ * @throws Error naming the plugin, for a map that isn't a JSON object.
+ */
+function neededBy(plugin: string, needs: string): Readonly<Record<string, string>> {
+  const known = parsedNeeds.get(needs);
+  if (known !== undefined) return known;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(needs);
+  } catch (error) {
+    throw new Error(`plugin "${plugin}": its ${PLUGIN_NEEDS_MARK} mark, the dependencies the host imported for it, isn't JSON: ${(error as Error).message}`, { cause: error });
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`plugin "${plugin}": its ${PLUGIN_NEEDS_MARK} mark, the dependencies the host imported for it, isn't a JSON object.`);
+  parsedNeeds.set(needs, parsed as Record<string, string>);
+  return parsed as Record<string, string>;
 }
 
 /** Whether `specifier` names a package: not a path, and not a URL such as `node:fs` or `file:`. */
