@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { hostGit } from "@flow-state-dev/workspace/internal";
-import { createAppCli, repositoryTop, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
+import { createAppCli, dotGitHolder, repositoryTop, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
 import { packPlugin } from "../src/host/plugins/pack";
 import { dataDir } from "../src/scopes";
@@ -34,7 +34,7 @@ const kit = {
   configSchema: z.object({ title: z.string().default("Notes"), setup: trustedOnly(z.string()).optional() }).strict(),
 };
 
-function cli(extra: { readiness?: () => Promise<readonly { label: string; ready: boolean; reason: string | null; remedy: string | null }[]>; oldLayout?: readonly string[] } = {}) {
+function cli(extra: { readiness?: (workingRoot: string) => Promise<readonly { label: string; ready: boolean; reason: string | null; remedy: string | null }[]>; oldLayout?: readonly string[] } = {}) {
   return createAppCli({
     app: "note-app",
     kit,
@@ -124,6 +124,26 @@ describe("init", () => {
 
 // Epic FIX-3165 ER-4: an old layout is refused by name and never read; `.fsdev/` for every app, and
 // each app's own old paths beside it, so a folder half-moved never runs on stale data.
+// FIX-3258: what the app says about the folder (a part that is off, and why) once init is done.
+describe("an app's notices", () => {
+  it("init prints them for the folder it made, after the folder line and anything it made", async () => {
+    const out = io();
+    const seen: string[] = [];
+    const code = await createAppCli({
+      app: "note-app",
+      kit,
+      defaultFolder: join(box.home, "NoteApp"),
+      notices: async (folder) => (seen.push(folder), ["Sharing is off: no account. Sign in and restart."]),
+      start: () => {
+        throw new Error("not started in these tests");
+      },
+    }).run(["init", box.root, "--trust"], out);
+    expect(code).toBe(0);
+    expect(seen).toEqual([box.root]);
+    expect(out.lines.at(-1)).toBe("Sharing is off: no account. Sign in and restart.");
+  });
+});
+
 describe("the old layout", () => {
   it("init refuses a folder holding the app's own old path, naming it, and makes nothing", async () => {
     box.plant(box.root, { "notes.json": "{}" });
@@ -178,6 +198,14 @@ describe("doctor", () => {
     expect(text).toMatch(/Trust.*not trusted/);
     expect(text).toMatch(/Codex.*not signed in/);
     expect(code).toBe(0);
+  });
+
+  // FIX-3258: a row may depend on the folder (Teammates' coding state does), so readiness is asked for it.
+  it("asks the app's readiness for the folder doctor opened", async () => {
+    await cli().run(["init", box.root], io());
+    const readiness = vi.fn(async () => []);
+    await cli({ readiness }).run(["doctor", box.root], io());
+    expect(readiness).toHaveBeenCalledWith(box.root);
   });
 
   it("names a key left in ~/.flow-state/.env as not read, and where this folder's keys go, without failing", async () => {
@@ -275,6 +303,21 @@ describe("an app's own commands", () => {
 
   it("refuses, when the cli is made, a command that takes a built-in's name, naming it", () => {
     expect(() => cliWith({ init: greet })).toThrow(/"init"/);
+  });
+});
+
+// FIX-3258: the one upward `.git` walk. It asks git nothing, so a refusal that rests on it holds with no git.
+describe("dotGitHolder", () => {
+  it("finds a parent's .git folder, and a .git file, from a folder below it that may not exist yet", () => {
+    mkdirSync(join(box.root, ".git"));
+    expect(dotGitHolder(join(box.root, "a", "b"))).toBe(box.root);
+    const linked = join(box.root, "linked");
+    box.plant(linked, { ".git": "gitdir: ../.git\n" });
+    expect(dotGitHolder(join(linked, "sub"))).toBe(linked);
+  });
+
+  it("is undefined when no .git is at the folder or above it", () => {
+    expect(dotGitHolder(join(box.root, "a"))).toBeUndefined();
   });
 });
 
@@ -451,17 +494,49 @@ describe("init with gitRepository", () => {
     expect(call?.[1].env).toMatchObject({ LC_ALL: "C" });
   });
 
-  // With no git on the machine, every app's init and start say so and how to get it.
-  it("says git isn't installed, and how to install it, when there is no git", async () => {
-    const path = process.env.PATH;
-    process.env.PATH = "";
-    try {
+  // FIX-3258 D1: with no git on the machine and no .git at or above the folder, init makes the app
+  // folder and no repository: it makes one when git can, and never refuses for want of one.
+  it("makes the folder and no repository, exit 0, when there is no git and no .git above it", async () => {
+    vi.stubEnv("PATH", "");
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
+    expect(existsSync(join(box.root, FLOW_STATE_DIR, SETTINGS_FILE))).toBe(true);
+    expect(isRepository(box.root)).toBe(false);
+  });
+
+  // FIX-3258: with no git that runs (the macOS stub `git` only opens an installer, exit 1), a `.git` at or
+  // above the folder is refused: nothing without git can tell whether it is a home repository or another
+  // user's, so nothing is written there.
+  it("refuses, writing nothing, when git doesn't run and a .git is above the folder, naming git and that .git", async () => {
+    const stub = join(box.home, "stub-bin");
+    box.plant(stub, { git: "#!/bin/sh\nexit 1\n" });
+    chmodSync(join(stub, "git"), 0o755);
+    vi.stubEnv("PATH", stub);
+    const above = dirname(box.root);
+    mkdirSync(join(above, ".git"));
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+    expect(readdirSync(box.root)).toEqual([]);
+    expect(out.lines.join("\n")).toContain(`git isn't installed, or doesn't run, and ${join(above, ".git")} is at or above ${box.root}`);
+    expect(out.lines.join("\n")).toMatch(/xcode-select --install/);
+  });
+
+  // A link is no way around that refusal: the walk follows the folder's real path too, so a link (or a folder
+  // still to be made under one) into a repository's subfolder is refused as the subfolder itself is.
+  it("refuses, writing nothing, when git doesn't run and the folder links into a repository", async () => {
+    vi.stubEnv("PATH", "");
+    const repository = join(box.home, "dotfiles");
+    const inside = join(repository, "team");
+    mkdirSync(join(repository, ".git"), { recursive: true });
+    mkdirSync(inside);
+    const linked = join(box.root, "linked");
+    symlinkSync(inside, linked);
+    for (const folder of [linked, join(linked, "new")]) {
       const out = io();
-      expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
-      expect(out.lines.join("\n")).toMatch(/git is not installed.*xcode-select --install/);
-    } finally {
-      process.env.PATH = path;
+      expect(await repoCli(true).run(["init", folder, "--trust"], out)).toBe(1);
+      expect(out.lines.join("\n")).toContain(`${join(repository, ".git")} is at or above ${folder}`);
     }
+    expect(readdirSync(inside)).toEqual([]);
   });
 
   it("makes the trusted folder a git repository when none holds it", async () => {

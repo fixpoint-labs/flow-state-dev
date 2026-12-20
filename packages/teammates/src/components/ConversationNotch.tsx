@@ -74,6 +74,7 @@ export function ConversationNotch({
   actions,
   pin,
   toggleRef,
+  aside,
 }: {
   name: string;
   look: Look;
@@ -96,6 +97,8 @@ export function ConversationNotch({
   pin?: { readonly pinned: boolean; readonly onToggle: () => void };
   /** The button that opens and closes it. */
   toggleRef?: Ref<HTMLButtonElement>;
+  /** Drawn at the header's right end, beside the notch: the notch keeps clear of it. */
+  aside?: ReactNode;
 }) {
   // Pinned by a click (it stays until Escape or a click outside); hover opens it only while the pointer is on it.
   const [open, setOpen] = useState<false | "hover" | "pinned">(false);
@@ -138,7 +141,8 @@ export function ConversationNotch({
   const hidden = line === "";
 
   return (
-    <header className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-4">
+    <header className={cn("pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center", aside === undefined ? "px-4" : "pr-14 pl-3")}>
+      {aside === undefined ? null : <div className="pointer-events-auto absolute top-0 right-3">{aside}</div>}
       <MotionConfig reducedMotion="user" transition={{ type: "spring", bounce: 0.18, duration: 0.38 }}>
         <motion.div
           layout
@@ -236,7 +240,7 @@ export function ConversationNotch({
                     // Its harness's How to fix in the list below, which says what to do.
                     onSignIn={() => harnessList.current?.querySelector<HTMLElement>(`[data-harness="${context?.harness}"] button`)?.focus()}
                     model={model}
-                    harness={context?.harness}
+                    harness={context?.coding.on === false ? undefined : context?.harness}
                   />
                   <div ref={harnessList} className="-mx-2">
                     <HarnessesPill rows={harnesses} recheck={onRecheck} />

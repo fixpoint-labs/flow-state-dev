@@ -21,7 +21,8 @@ settings, the keys or the trust record, and your tools can't reach them.
 1. **Load the skills the goal names**, and only those. They hold how plugins, workers, kits, flows
    and UI fills are written. What they don't answer, read in the code: `grepTeammatesSource`,
    `globTeammatesSource` and `readTeammatesSource` read Teammates' own code and the flow-state-dev
-   packages it runs on, such as a slot's props or a block's options. Don't ask anyone.
+   packages it runs on, such as a slot's props or a block's options; `listPluginSlots` and
+   `readPluginSlot` list the slots there are and the shape each fill takes. Don't ask anyone.
 2. **Pick the draft.** A draft that changes an installed plugin starts under its own name with
    `startPluginDraft` and `from`, as the goal says; a new one under the name the goal gives. In a
    follow-up the draft is already there: read it with `readPluginDraftFile` before you change it.

@@ -1,12 +1,12 @@
 import { FlowProvider, useInterruptKeys, useJumpToLatest, type ItemLine } from "@flow-state-dev/react";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon, PanelRightOpenIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { delegatesOf, emptyLine, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf, useWorkforce } from "../lib/roster";
+import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
@@ -31,6 +31,9 @@ import { pickIn, useCodeWith } from "../lib/code-with";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
 import { errorText } from "@flow-state-dev/core/helpers";
+
+/** No harness list: the composer draws no Code with and no harness warning. */
+const NO_HARNESSES: readonly never[] = [];
 
 /** A borderless button in the conversation's header. */
 const HEADER_BUTTON =
@@ -79,6 +82,7 @@ export function Conversation({
   harnesses,
   onRecheck,
   onViewTasks,
+  onShowPanel,
   pin,
 }: {
   worker: RosterEntry;
@@ -102,6 +106,8 @@ export function Conversation({
   onPrefilled?: () => void;
   /** Show where this conversation's tasks are listed. */
   onViewTasks?: () => void;
+  /** Opens the teammate's panel, when it is a drawer rather than a column beside the conversation. */
+  onShowPanel?: () => void;
   /** Whether this teammate is pinned to the rail, and the header's Pin / Unpin; no button without it. */
   pin?: { readonly pinned: boolean; readonly onToggle: () => void };
 }) {
@@ -133,6 +139,8 @@ export function Conversation({
   // The notch's own button, where focus goes when ⋯ closed with the notch.
   const notchToggle = useRef<HTMLButtonElement>(null);
   const delegates = delegatesOf(worker, workers, context);
+  // Code with picks where this teammate's coding tasks start: only one that hands work to a coder starts any.
+  const startsCoding = delegates.some(takesTasks);
   // A starter line picked from the empty conversation: the composer takes it as its text, and nothing is sent.
   const [seed, setSeed] = useState<{ text: string; at: number }>();
   const keep = useRef<HTMLButtonElement>(null);
@@ -308,6 +316,20 @@ export function Conversation({
           onRecheck={onRecheck}
           model={model}
           toggleRef={notchToggle}
+          aside={
+            onShowPanel === undefined ? undefined : (
+              <button
+                type="button"
+                data-panel-toggle
+                onClick={onShowPanel}
+                aria-label={`Open ${displayName(worker)}'s panel`}
+                title="Tasks and routines"
+                className="grid size-9 place-items-center rounded-full border border-border bg-card/95 text-text-2 shadow-(--shadow-card) backdrop-blur hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <PanelRightOpenIcon aria-hidden className="size-4" />
+              </button>
+            )
+          }
           pin={pin}
           actions={
             <>
@@ -440,12 +462,13 @@ export function Conversation({
         prefill={prefill}
         onPrefilled={onPrefilled}
         uploader={calls}
-        harnesses={harnesses}
+        harnesses={startsCoding ? harnesses : NO_HARNESSES}
         // The lab's default coder, where Lead starts coding work; the teammate's own model when it has one set (in Edit teammate), else the lab's.
         defaultHarness={context?.harness}
         codeWith={codeWith}
         readModels={readModels}
         replyModel={model}
+        codingOff={context?.coding.on === false ? context.coding : undefined}
         onSend={async (text, attachments, fields) => {
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();
