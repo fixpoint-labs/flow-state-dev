@@ -9,7 +9,7 @@
 | **builds work in milestones into an app** | Writes its own state machine, and its own record for others to read | Installs `workstreams({ workstreams: [config] })` and opens one by key from its own event. One flow runs every workstream |
 | **reads progress on work they don't own** | Reads a status label someone typed, in a Workforce entry tied to a project | Reads the workstream's entry: its milestone, its history, the question it waits on, and how it ended. Their write is refused |
 | **owns a workstream that hits a loop's cap** | n/a | Gets an Inbox question. Their answer is the verdict, and may pass the cap |
-| **sends the same event twice** | n/a | Reaches the same workstream; a repeat open starts no turn ([D2](DECISIONS.md#d2)) |
+| **sends the same event twice** | n/a | Reaches the same workstream; a repeat open runs no judge turn ([D2](DECISIONS.md#d2)) |
 | **records the same key in a second session**, theirs or another user's | n/a | Gets that session's own workstream, which never touches the first ([epic D3](../../epics/FIX-3307/DECISIONS.md#d3)) |
 | **calls finish before a judge said done** | Today's workstreams take `status: "done"` from anyone who can write | Is refused. Done is a verdict, never a write (ER-3) |
 
@@ -24,7 +24,7 @@ only its owner can change it.**
 | **The real need** | A checked done that others can read without opening the owner's session (epic goal, Goal 2) |
 | **Smaller, and rejected** | "The flow runs a config to done in a test." It says nothing of the second reader or the repeat open, the two things the Pull Request workstream rests on |
 | **Bigger, and not this issue's** | The Pull Request workstream (FIX-3315). A Workstreams tab (FIX-3279). Workgroups (FIX-3311) |
-| **Not done if** | A finish call ends a workstream · a repeat open, or one re-sent by `refollowSessionPullRequests`, starts a turn · a second session's open lands on the first's run · an event that arrives while it waits on the person is lost · the entry doesn't show the question while it waits · a second user can't read the entry, or can write it · the loop passes its cap with no question |
+| **Not done if** | A finish call ends a workstream · a repeat open, or one re-sent by `refollowSessionPullRequests`, runs a judge turn · two concurrent opens run two opening turns · a retry after the first open's enqueue failed never runs one · a second session's open lands on the first's run · an event that arrives while it waits on the person is lost · the entry doesn't show the question while it waits · a second user can't read the entry, or can write it · the loop passes its cap with no question |
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ The check reads the entry as a second principal, and the session list, never the
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workstream-kit/opens-by-key-to-a-checked-done/` · no model, scripted blocks · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | One session per key per recording session, and a second for a second session; the repeat open adds no turn; the loop asks at its cap through the Inbox, the second user reads that question in the entry before the owner answers, and the answer moves it on; an event sent while asked is judged after the answer; the entry, read by a second user, shows each milestone, and their upsert is refused; done appears only after the last judge's verdict |
+| **Signal** | One session per key per recording session, and a second for a second session; the repeat open adds no judge turn, two concurrent opens run one opening turn, and a retry after a failed enqueue runs it; the loop asks at its cap through the Inbox, the second user reads that question in the entry before the owner answers, and the answer moves it on; an event sent while asked is judged after the answer; the entry, read by a second user, shows each milestone, and their upsert is refused; done appears only after the last judge's verdict |
 | **Input** | A config with a back-move capped at one round. Another config, or a cap of two, must pass too |
 | **Anti-game** | Don't assert on the flow's view or the dispatch handle. Read the entry through the resource route as the second user, and the session store's list |
 | **Control that must fail** | `GOAL_CONTROL=finish-writes-done` (finish sets done): FAILS *done only after a verdict*. Today's `main`: nothing to install, so the check can't open one |

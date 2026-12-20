@@ -39,8 +39,8 @@ kind. Then one subpath for both.
 | | |
 |---|---|
 | **Instead of** | Reopening an ended workstream when its key is opened again |
-| **Because** | A key is opened again often and for no reason: a redelivered event, and `refollowSessionPullRequests` re-sending every open pull request on each run of a task. If that could revive an ended workstream, a checked done could be undone by noise. Keyed dispatch already adopts the existing session, so a no-op is what the engine gives |
-| **Locks in** | One workstream per key per recording session, for that session's life. An open of a live or ended one starts no turn and returns where it stands. A reopened pull request gets no second workstream; the task's own follow still hears it |
+| **Because** | A key is opened again often and for no reason: a redelivered event, and `refollowSessionPullRequests` re-sending every open pull request on each run of a task. If that could revive an ended workstream, a checked done could be undone by noise. The engine doesn't give the no-op: keyed dispatch adopts the existing session and still submits the open into it (`create-request-host.ts`), so the flow's `open` makes it one |
+| **Locks in** | One workstream per key per recording session, for that session's life. An open of one whose opening turn already ran, live or ended, runs no judge turn and returns where it stands. The check reads a mark that opening turn writes, not the birth state, so a session born by an open whose enqueue failed runs its opening turn on the retry. The engine's default policy is `allow`, so `open` declares `concurrency: "queue"` on its session: two concurrent opens run one after the other, and the second sees the first's mark. A reopened pull request gets no second workstream; the task's own follow still hears it |
 
 ![D2 trade-off: a repeat open does nothing and ended stays ended, chosen, beside reopening an ended one; decided by what a redelivered event does; the price is that a reopened pull request isn't watched again](figures/d2-ended-stays-ended.svg)
 
@@ -121,3 +121,4 @@ Recorded for the implementer, not folded into the design.
 ## How it got here
 
 - **2026-12-20** — drafted in the epic's spec set from the lab's `flow.ts` and the epic's seeds.
+- **2026-12-20** — review round 2 of #6685 (Greptile, confirmed against `create-request-host.ts`): an adopted child is still submitted the open, so D2's no-op moved from the engine into the flow's `open`, keyed on the opening turn's mark. The decision is unchanged.

@@ -55,6 +55,11 @@ follows this one. If FIX-3312 removes Projects, the coordinator goes there.
   path without it and keep their assertions.
 - **Stored entries and lead sessions are abandoned** (BP-034): no reader for `workstreams/…`, no
   migration, no error. A lead session's leftover `workstreamId` stays in its state, never read.
+- **Saved workstream delegates are abandoned too** (BP-034). A coordinator session's `delegates` state
+  can hold `{ worker, target }` records the removed entry wrote, and `currentDelegates` reads that
+  list over the seed. Nothing strips them: handing one work files a `target`, refused by name here,
+  and after FIX-3311 a stale target names no workgroup, so it stays refused. Ordinary delegates
+  carry no `target` and are untouched. The person removes a stale one like any delegate.
 - **Merge order:** before FIX-3308 and FIX-3309 (an epic amendment in this PR), and FIX-3312.
 - **No changeset beyond Workforce's:** a downstream user of `openWorkstream` must know it is gone.
 
@@ -72,3 +77,4 @@ exist: yes, ER-8 and D1. New since the plan: the coordinator is also Projects' c
 ## How it got here
 
 - **2026-12-20** — drafted in the epic's spec set from the teardown plan.
+- **2026-12-20** — review round 2 of #6685 (Greptile, confirmed against `project-coordinator.ts` and `delegate-list.ts`): saved workstream delegate records named as abandoned, no shim.
