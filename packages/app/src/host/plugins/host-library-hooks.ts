@@ -43,6 +43,8 @@ type NextResolve = (specifier: string, context?: Partial<ResolveContext>) => Pro
 
 let hostUrl = "";
 let isHostLibrary: (specifier: string) => boolean = () => false;
+/** Each `fsd-needs` value read, by its text: every module of one plugin carries the same one, so it is parsed once. */
+const parsedNeeds = new Map<string, Readonly<Record<string, string>>>();
 
 /** Called once by `module.register` with the host's {@link HostLibraryHooksData}. */
 export async function initialize(data: HostLibraryHooksData): Promise<void> {
@@ -63,7 +65,7 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
   const needs = parent!.searchParams.get(PLUGIN_NEEDS_MARK);
   if (isBare(specifier)) {
     if (builtinModules.includes(specifier)) return nextResolve(specifier, context);
-    const needed = needs === null ? undefined : (JSON.parse(needs) as Record<string, string>)[specifier];
+    const needed = needs === null ? undefined : neededBy(plugin, needs)[specifier];
     if (needed !== undefined) return { url: needed, format: "module", shortCircuit: true };
     if (!isHostLibrary(specifier)) {
       throw new Error(`plugin "${plugin}" imports "${specifier}", which is not a host library: a plugin's kit bundles every package but the host's (react, react-dom, zod, @flow-state-dev/*). Pack it again.`);
@@ -76,6 +78,25 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
   url.searchParams.set(PLUGIN_MARK, plugin);
   if (needs !== null) url.searchParams.set(PLUGIN_NEEDS_MARK, needs);
   return { ...resolved, url: url.href };
+}
+
+/**
+ * Plugin `plugin`'s dependency map, from its `fsd-needs` text, parsed the first time it is read.
+ *
+ * @throws Error naming the plugin, for a map that isn't a JSON object.
+ */
+function neededBy(plugin: string, needs: string): Readonly<Record<string, string>> {
+  const known = parsedNeeds.get(needs);
+  if (known !== undefined) return known;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(needs);
+  } catch (error) {
+    throw new Error(`plugin "${plugin}": its ${PLUGIN_NEEDS_MARK} mark, the dependencies the host imported for it, isn't JSON: ${(error as Error).message}`, { cause: error });
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`plugin "${plugin}": its ${PLUGIN_NEEDS_MARK} mark, the dependencies the host imported for it, isn't a JSON object.`);
+  parsedNeeds.set(needs, parsed as Record<string, string>);
+  return parsed as Record<string, string>;
 }
 
 /** Whether `specifier` names a package: not a path, and not a URL such as `node:fs` or `file:`. */

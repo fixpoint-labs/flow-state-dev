@@ -20,6 +20,8 @@ import { join } from "node:path";
 import { PLUGIN_MANIFEST, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { pluginVerdicts } from "@flow-state-dev/engine/internal";
+import { installedPlugins } from "../host/plugins/add";
+import type { InstalledPlugin } from "../host/plugins/dependencies";
 import { startSources } from "../host/plugins/sources";
 import { getAt, readSettingsFile } from "../settings";
 import type { ReadFrom } from "../where";
@@ -101,9 +103,12 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
     listed.push(...scoped.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
   }
   // FIX-3337: what turning each off or removing it does to the others, for its cards to name.
+  // Read once, and only when a row needs it, so a list costs one read of each manifest.
+  let installed: InstalledPlugin[] | undefined;
   for (const [at, plugin] of listed.entries()) {
     if (plugin.state === "untrusted") continue;
-    const { stopsLoading, offers } = await removalOffer(from, plugin.scope, plugin.name);
+    installed ??= await installedPlugins(from.workingRoot, "folder");
+    const { stopsLoading, offers } = await removalOffer(from, plugin.scope, plugin.name, installed);
     listed[at] = { ...plugin, ...(stopsLoading.length === 0 ? {} : { stopsLoading }), ...(offers.length === 0 ? {} : { removeOffers: offers }) };
   }
   return listed;

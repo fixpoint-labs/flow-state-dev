@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, packPlugin, readEnables, type PluginShown } from "../src/host/index";
 import { MAX_DEPENDENCIES } from "../src/host/plugins/dependencies";
+import { createDependencyFetchers } from "../src/host/plugins/dependency-fetchers";
 import { useSandbox } from "./helpers";
 import { useStubRegistry } from "./stub-registry";
 
@@ -201,5 +202,14 @@ describe("add, with a plugin dependency from Git", () => {
   it("refuses a dependency written as none of a range, a Git address and a folder, naming it", async () => {
     const { file } = await packPlugin(source("notes-extra", "1.0.0", { board: "github:acme/board" }), join(box.root, "out"));
     await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: () => true })).rejects.toThrow(/plugin dependency "board": "github:acme\/board" is not a version range, a git\+https:\/\/ or git\+ssh:\/\/ address, or a file: folder/);
+  });
+});
+
+describe("the registry fetcher", () => {
+  it("refuses a tarball asked for before the package's metadata was read, naming the plugin and version", async () => {
+    await publish(source("tally", "2.1.3"));
+    const fetchers = createDependencyFetchers(join(box.root, "work"), "https://registry.npmjs.org");
+    await expect(fetchers.npm("tally", "2.1.3")).rejects.toThrow(/plugin dependency tally@2\.1\.3: its registry metadata wasn't read first/);
+    expect(registry.asked).toEqual([]);
   });
 });

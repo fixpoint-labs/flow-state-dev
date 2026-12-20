@@ -2,11 +2,19 @@
 // brought it in as one; turning off or removing a plugin others need names the plugins that stop loading.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { removalOffer, removePlugin } from "../src/admin/plugin-changes";
+import { listPlugins } from "../src/admin/plugins";
+import { readPluginManifest } from "../src/host/plugins/manifest";
 import { addPlugin, packPlugin, readEnables } from "../src/host/index";
 import { useSandbox } from "./helpers";
 import { useStubRegistry } from "./stub-registry";
+
+// Each manifest read counted, so a list is held to one read of each plugin's package.json.
+vi.mock("../src/host/plugins/manifest", async (original) => {
+  const actual = await original<typeof import("../src/host/plugins/manifest")>();
+  return { ...actual, readPluginManifest: vi.fn(actual.readPluginManifest) };
+});
 
 const box = useSandbox();
 const registry = useStubRegistry(box);
@@ -51,5 +59,21 @@ describe("removing a plugin that pulled others in", () => {
     await expect(removePlugin(from(), "single", "user", "notes-extra", ["base"])).rejects.toThrow(/"base" isn't offered with "notes-extra"/);
     expect(existsSync(join(plugins(), "notes-extra"))).toBe(true);
     expect(existsSync(join(plugins(), "base"))).toBe(true);
+  });
+});
+
+describe("listing plugins with what removing each does", () => {
+  it("reads each installed plugin's manifest once per list, however many plugins it lists", async () => {
+    await registry.publish(source("tally", "2.1.3"));
+    await add("base");
+    await add("notes-extra", { tally: "^2.1.0", base: "file:../base" });
+    await add("desk-notes");
+    const read = vi.mocked(readPluginManifest);
+    read.mockClear();
+    const listed = await listPlugins(from());
+    expect(listed.map((plugin) => plugin.name)).toEqual(["base", "desk-notes", "notes-extra", "tally"]);
+    expect(listed.find((plugin) => plugin.name === "tally")?.stopsLoading).toEqual(["notes-extra"]);
+    // Four plugins, four reads: one snapshot for the list, not one per row.
+    expect(read.mock.calls.filter(([dir]) => dir.startsWith(plugins())).length).toBe(4);
   });
 });

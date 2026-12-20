@@ -37,7 +37,7 @@ import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
 import { addPlugin, admittedRemote, checkPluginLimits, dependencyShown, fetchPluginTree, inspectPluginTree, installedPlugins, resolvePluginDependencies, type DependencyShown } from "../host/plugins/add";
-import type { PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
+import type { InstalledPlugin, PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
 import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
@@ -478,10 +478,13 @@ export async function turnOff(from: ReadFrom, principals: Principals, scope: Set
  * enabled plugin that stops loading with it (needing it, or a plugin that does), and each plugin
  * the remove offers too, one `add` pulled in only as a dependency of `name` that nothing else
  * installed needs. A plugin added on its own, or a folder dependency, is never offered.
+ *
+ * @param all The plugins installed in every scope, as `installedPlugins` reads them: read here
+ *   when absent, so a caller asking for many plugins reads them once.
  */
-export async function removalOffer(from: ReadFrom, scope: SettingsScope, name: string): Promise<{ stopsLoading: string[]; offers: string[] }> {
-  const all = await installedPlugins(from.workingRoot, "folder");
-  const needs = (plugin: (typeof all)[number]) => (plugin.manifest === undefined ? [] : pluginNeeds(plugin.manifest).map((need) => need.name));
+export async function removalOffer(from: ReadFrom, scope: SettingsScope, name: string, all?: readonly InstalledPlugin[]): Promise<{ stopsLoading: string[]; offers: string[] }> {
+  all ??= await installedPlugins(from.workingRoot, "folder");
+  const needs = (plugin: InstalledPlugin) => (plugin.manifest === undefined ? [] : pluginNeeds(plugin.manifest).map((need) => need.name));
   const enabled = all.filter((plugin) => plugin.enabled !== undefined && !(plugin.name === name && plugin.scope === scope));
   const stopsLoading = new Set<string>();
   for (let grew = true; grew; ) {

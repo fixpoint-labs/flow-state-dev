@@ -156,9 +156,9 @@ export async function resolveDependencies(
   fetchers: DependencyFetchers,
 ): Promise<ResolvedDependencies> {
   const packuments = new Map<string, Awaited<ReturnType<DependencyFetchers["versions"]>>>();
-  const cloned = new Map<string, FetchedTree>();
   const versionsOf = async (name: string) => packuments.get(name) ?? packuments.set(name, await fetchers.versions(name)).get(name)!;
   const counted = installed.filter((plugin) => plugin.name !== top.name);
+  const add: Resolution = { top, scope, pluginsDir, counted, fetchers, cloned: new Map() };
   let previous = new Map<string, Decision>();
   for (let round = 0; ; round++) {
     if (round === MAX_ROUNDS) throw new Error(`plugin "${top.name}": its dependencies' versions don't settle after ${MAX_ROUNDS} rounds of resolution.`);
@@ -181,7 +181,7 @@ export async function resolveDependencies(
         if (dependency.via === "npm") want.ranges.push({ by, range: dependency.range });
         if (seen.has(name)) continue;
         seen.add(name);
-        const decision = await decide(dependency, previous.get(name));
+        const decision = await decide(add, dependency, previous.get(name));
         decisions.set(name, decision);
         const next = decision.use === "installed" ? decision.installed.manifest?.peerDependencies : decision.use === "npm" ? decision.peers : decision.use === "git" ? decision.fetched.manifest.peerDependencies : undefined;
         if (next !== undefined) queue.push([name, next]);
@@ -201,7 +201,7 @@ export async function resolveDependencies(
     let settled = true;
     for (const [name, want] of wants) {
       if (want.dependency.via !== "npm") continue;
-      const copy = installedCopy(name);
+      const copy = installedCopy(add, name);
       if (copy?.manifest !== undefined && want.ranges.every(({ range }) => satisfies(copy.manifest!.version, range))) {
         decisions.set(name, { use: "installed", installed: copy });
       } else {
@@ -224,87 +224,101 @@ export async function resolveDependencies(
     }
     previous = decisions;
     if (!settled) continue;
-    return plan(wants, decisions);
+    return plan(add, wants, decisions);
   }
+}
 
-  /** The copy of `name` installed where the dependent's start reads it: in the add's scope first, then the user scope. */
-  function installedCopy(name: string): InstalledPlugin | undefined {
-    return counted.find((plugin) => plugin.name === name && plugin.scope === scope) ?? counted.find((plugin) => plugin.name === name && plugin.scope === "user");
-  }
+/** One add's resolution: what every round reads, and the Git trees fetched so far, each once. */
+interface Resolution {
+  readonly top: PluginManifest;
+  readonly scope: "user" | "folder";
+  readonly pluginsDir: string;
+  /** The plugins installed where the dependent's start reads them, less the one being added. */
+  readonly counted: readonly InstalledPlugin[];
+  readonly fetchers: DependencyFetchers;
+  readonly cloned: Map<string, FetchedTree>;
+}
 
-  /** How `dependency` resolves this round, from what the last round chose. */
-  async function decide(dependency: PluginDependency, before: Decision | undefined): Promise<Decision> {
-    if (dependency.via === "folder") return { use: "folder" };
-    if (dependency.via === "npm") return before ?? { use: "pending" };
-    const copy = installedCopy(dependency.name);
-    if (copy !== undefined) return { use: "installed", installed: copy };
-    let fetched = cloned.get(dependency.name);
-    if (fetched === undefined) {
-      if (cloned.size + 1 > MAX_DEPENDENCIES) throw capPassed();
-      fetched = await fetchers.git(dependency);
-      if (fetched.manifest.name !== dependency.name) {
-        throw new Error(`plugin dependency "${dependency.name}" (${dependency.from}) is a plugin named "${fetched.manifest.name}": a dependency's package.json names it as its dependent does.`);
-      }
-      cloned.set(dependency.name, fetched);
+/** The copy of `name` installed where the dependent's start reads it: in the add's scope first, then the user scope. */
+function installedCopy({ counted, scope }: Resolution, name: string): InstalledPlugin | undefined {
+  return counted.find((plugin) => plugin.name === name && plugin.scope === scope) ?? counted.find((plugin) => plugin.name === name && plugin.scope === "user");
+}
+
+/** How `dependency` resolves this round, from what the last round chose. */
+async function decide(add: Resolution, dependency: PluginDependency, before: Decision | undefined): Promise<Decision> {
+  if (dependency.via === "folder") return { use: "folder" };
+  if (dependency.via === "npm") return before ?? { use: "pending" };
+  const { cloned, fetchers } = add;
+  const copy = installedCopy(add, dependency.name);
+  if (copy !== undefined) return { use: "installed", installed: copy };
+  let fetched = cloned.get(dependency.name);
+  if (fetched === undefined) {
+    if (cloned.size + 1 > MAX_DEPENDENCIES) throw capPassed(add.top);
+    fetched = await fetchers.git(dependency);
+    if (fetched.manifest.name !== dependency.name) {
+      throw new Error(`plugin dependency "${dependency.name}" (${dependency.from}) is a plugin named "${fetched.manifest.name}": a dependency's package.json names it as its dependent does.`);
     }
-    return { use: "git", fetched };
+    cloned.set(dependency.name, fetched);
   }
+  return { use: "git", fetched };
+}
 
-  /** The settled set: what to fetch, install and turn on, and the folder dependencies that wait. */
-  async function plan(wants: Map<string, { dependency: PluginDependency; by: string[] }>, decisions: Map<string, Decision>): Promise<ResolvedDependencies> {
-    // The plugins this add installs or turns on, with the plugin added: who pulls each dependency in.
-    const members = new Set([
-      top.name,
-      ...[...decisions].filter(([, decision]) => decision.use === "npm" || decision.use === "git" || (decision.use === "installed" && decision.installed.enabled === undefined)).map(([name]) => name),
-    ]);
-    if (members.size - 1 > MAX_DEPENDENCIES) throw capPassed();
-    const dependencies: PlannedDependency[] = [];
-    const waiting: { name: string; from: string; by: string }[] = [];
-    let bytes = 0;
-    for (const [name, want] of wants) {
-      const decision = decisions.get(name)!;
-      const pulledInBy = [...new Set(want.by.filter((by) => members.has(by)))];
-      if (decision.use === "folder" || decision.use === "pending") {
-        const copy = installedCopy(name);
-        if (copy?.enabled === undefined) waiting.push({ name, from: want.dependency.from, by: want.by[0]! });
-        continue;
-      }
-      if (decision.use === "installed") {
-        if (decision.installed.enabled !== undefined) continue;
-        const { files, hash } = await fetchers.inspect(decision.installed);
-        dependencies.push({ name, version: decision.installed.manifest?.version ?? "", via: want.dependency.via === "git" ? "git" : "npm", scope: decision.installed.scope, path: decision.installed.path, files, hash, pulledInBy });
-        continue;
-      }
-      const fetched = decision.use === "git" ? decision.fetched : await fetchers.npm(name, decision.version);
-      if (decision.use === "npm" && (fetched.manifest.name !== name || fetched.manifest.version !== decision.version)) {
-        throw new Error(`the registry's tarball for ${name}@${decision.version} is a plugin named "${fetched.manifest.name}" at ${fetched.manifest.version}.`);
-      }
-      bytes += fetched.bytes;
-      if (bytes > MAX_DEPENDENCY_BYTES) throw new Error(`plugin "${top.name}"'s dependencies total more than ${MAX_DEPENDENCY_BYTES / 1024 / 1024} MB, the most one add fetches. Nothing was added.`);
-      const copy = installedCopy(name);
-      const replaced = copy?.scope === scope ? copy.enabled : undefined;
-      dependencies.push({
-        name,
-        version: fetched.manifest.version,
-        via: decision.use,
-        scope,
-        path: join(pluginsDir, name),
-        tree: fetched.tree,
-        files: fetched.files,
-        hash: fetched.hash,
-        source: fetched.source,
-        pulledInBy,
-        ...(replaced === undefined ? {} : { replaces: replaced.hash }),
-        // A copy added on its own stays so once replaced; a pulled-in one keeps who pulled it in.
-        ...(replaced !== undefined && replaced.pulledInBy === undefined ? {} : { mark: [...new Set([...(replaced?.pulledInBy ?? []), ...pulledInBy])] }),
-      });
+/** The settled set: what to fetch, install and turn on, and the folder dependencies that wait. */
+async function plan(add: Resolution, wants: Map<string, { dependency: PluginDependency; by: string[] }>, decisions: Map<string, Decision>): Promise<ResolvedDependencies> {
+  const { top, scope, pluginsDir, fetchers } = add;
+  // The plugins this add installs or turns on, with the plugin added: who pulls each dependency in.
+  const members = new Set([
+    top.name,
+    ...[...decisions].filter(([, decision]) => decision.use === "npm" || decision.use === "git" || (decision.use === "installed" && decision.installed.enabled === undefined)).map(([name]) => name),
+  ]);
+  if (members.size - 1 > MAX_DEPENDENCIES) throw capPassed(top);
+  const dependencies: PlannedDependency[] = [];
+  const waiting: { name: string; from: string; by: string }[] = [];
+  let bytes = 0;
+  for (const [name, want] of wants) {
+    const decision = decisions.get(name)!;
+    const pulledInBy = [...new Set(want.by.filter((by) => members.has(by)))];
+    if (decision.use === "folder" || decision.use === "pending") {
+      const copy = installedCopy(add, name);
+      if (copy?.enabled === undefined) waiting.push({ name, from: want.dependency.from, by: want.by[0]! });
+      continue;
     }
-    return { dependencies, waiting };
+    if (decision.use === "installed") {
+      if (decision.installed.enabled !== undefined) continue;
+      const { files, hash } = await fetchers.inspect(decision.installed);
+      dependencies.push({ name, version: decision.installed.manifest?.version ?? "", via: want.dependency.via === "git" ? "git" : "npm", scope: decision.installed.scope, path: decision.installed.path, files, hash, pulledInBy });
+      continue;
+    }
+    const fetched = decision.use === "git" ? decision.fetched : await fetchers.npm(name, decision.version);
+    if (decision.use === "npm" && (fetched.manifest.name !== name || fetched.manifest.version !== decision.version)) {
+      throw new Error(`the registry's tarball for ${name}@${decision.version} is a plugin named "${fetched.manifest.name}" at ${fetched.manifest.version}.`);
+    }
+    bytes += fetched.bytes;
+    if (bytes > MAX_DEPENDENCY_BYTES) throw new Error(`plugin "${top.name}"'s dependencies total more than ${MAX_DEPENDENCY_BYTES / 1024 / 1024} MB, the most one add fetches. Nothing was added.`);
+    const copy = installedCopy(add, name);
+    const replaced = copy?.scope === scope ? copy.enabled : undefined;
+    dependencies.push({
+      name,
+      version: fetched.manifest.version,
+      via: decision.use,
+      scope,
+      path: join(pluginsDir, name),
+      tree: fetched.tree,
+      files: fetched.files,
+      hash: fetched.hash,
+      source: fetched.source,
+      pulledInBy,
+      ...(replaced === undefined ? {} : { replaces: replaced.hash }),
+      // A copy added on its own stays so once replaced; a pulled-in one keeps who pulled it in.
+      ...(replaced !== undefined && replaced.pulledInBy === undefined ? {} : { mark: [...new Set([...(replaced?.pulledInBy ?? []), ...pulledInBy])] }),
+    });
   }
+  return { dependencies, waiting };
+}
 
-  function capPassed(): Error {
-    return new Error(`plugin "${top.name}" pulls in more than ${MAX_DEPENDENCIES} plugins, the most one add installs. Nothing was fetched or added.`);
-  }
+/** The refusal for `top` pulling in more than {@link MAX_DEPENDENCIES} plugins. */
+function capPassed(top: PluginManifest): Error {
+  return new Error(`plugin "${top.name}" pulls in more than ${MAX_DEPENDENCIES} plugins, the most one add installs. Nothing was fetched or added.`);
 }
 
 /**
