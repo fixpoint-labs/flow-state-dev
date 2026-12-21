@@ -32,7 +32,7 @@
  * `onMessageReceived` where it lands: an answer
  * in the session that sent the original, even after its task ended; a message
  * from a task's session (or a delegate's) to the worker that filed it, in the
- * session that filed it; one from a workgroup's session to another member,
+ * session that filed it; one from a workgroup's session to another worker in it,
  * on the workgroup's board; any other on the pair's message board, in the
  * recipient's own session there (its derived address, opened by the dispatch
  * when absent), never either worker's long session. An answer to a
@@ -61,7 +61,7 @@ import { carriesPass, dispatchMessage, dropOwed, endMessage, isFinalRefusal, owe
 import { messageLimitsOf } from "./message-limits";
 import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
-import { boardPostRefusal, boardSessionAddress, messageBoardMembers, messageBoardOfState, openPairMessageBoard, workgroupOfSession } from "./message-board";
+import { boardPostRefusal, boardSessionAddress, messageBoardWorkers, messageBoardOfState, openPairMessageBoard, workgroupOfSession } from "./message-board";
 import {
   chainPaused,
   MAX_MESSAGE_CHARS,
@@ -368,7 +368,7 @@ export async function sendMessage(
         destination = { sessionId: answered.fromSession, flow: answered.fromFlow };
       }
     } else {
-      // In a workgroup's session, to another member: on the workgroup's board, in the member's
+      // In a workgroup's session, to another worker in it: on the workgroup's board, in the recipient's
       // session there (FIX-3311). Else, to the worker that filed this session's work: in the session
       // that filed it. Any other worker by name: on the pair's message board, in the recipient's own
       // session there (FIX-3318). A question its sender waits on always goes on a board, where the
@@ -405,11 +405,11 @@ export async function sendMessage(
 }
 
 // FIX-3311.
-/** The workgroup board the running session is on, when `to` is another member of it; `undefined` otherwise. */
+/** The workgroup board the running session is on, when `to` is another worker in it; `undefined` otherwise. */
 async function workgroupWith(ctx: BlockContext, to: string): Promise<string | undefined> {
   const group = workgroupOfSession(ctx);
   if (group === undefined) return undefined;
-  return (await messageBoardMembers(ctx, group))?.includes(to) === true ? group : undefined;
+  return (await messageBoardWorkers(ctx, group))?.includes(to) === true ? group : undefined;
 }
 
 // FIX-2534, epic D9.

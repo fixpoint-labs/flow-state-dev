@@ -33,7 +33,7 @@ import { sendMessage, type ChainPause } from "./send-message";
 import { defineLoopCheck, loopCheckDue } from "./loop-check";
 import { messageLimitsOf } from "./message-limits";
 import { workerRecipients } from "./recipients";
-import { answersWaitedQuestion, defineSessionQuestionTool, onPairBoard, SESSION_QUESTION_DESCRIPTION } from "./session-question";
+import { answersWaitedQuestion, defineSessionQuestionTool, onPairMessageBoard, SESSION_QUESTION_DESCRIPTION } from "./session-question";
 
 /** The longest description the list quotes for one worker. */
 const MAX_DESCRIPTION = 160;
@@ -208,7 +208,7 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: () =
           // a turn answering a waited question is held to that, and it was left with no tools above
           // (FIX-3311). A host that can't hold a wait would refuse every question `wait_unavailable`, so
           // it isn't offered there (FIX-3300).
-          if (list === undefined || onPairBoard(ctx) || !canHoldWait(ctx)) return [tool];
+          if (list === undefined || onPairMessageBoard(ctx) || !canHoldWait(ctx)) return [tool];
           const questionText = `${SESSION_QUESTION_DESCRIPTION}\n\nWorkers you can put a question to:\n${list}`;
           let question = questions.get(questionText);
           if (question === undefined) {

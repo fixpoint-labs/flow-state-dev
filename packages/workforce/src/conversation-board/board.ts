@@ -1,4 +1,4 @@
-// FIX-1794 S3 to S5, FIX-1802 S1 and S2; FIX-1802 D1, FIX-2081; FIX-2076 D1; FIX-1802 S5; FIX-2080; FIX-2083; FIX-2078.
+// FIX-1794 S3 to S5, FIX-1802 S1 and S2; FIX-1802 D1, FIX-2081; FIX-2076 D1; FIX-1802 S5; FIX-2080; FIX-2083; FIX-2078; FIX-3311.
 /**
  * A session's task board: where a
  * session files tasks for its delegates, who takes each one, and how a filing
@@ -54,7 +54,7 @@
  *   result goes to its filer, or, filed `resultTo: "conversation"`, to the
  *   conversation, with one attempt. A task's session takes neither:
  *   `createTask` refuses them there, naming the setting.
- * - **A workgroup's target** (FIX-3311). A filing whose `target` names a
+ * - **A workgroup's target**. A filing whose `target` names a
  *   workgroup the assignee is in runs in the assignee's session on the
  *   workgroup's board: the filing resolves that session, server-written on the
  *   row (`targetSessionId`, with `session: "ongoing"`), and the hand-over
@@ -178,8 +178,8 @@ import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
 import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
 import { MAX_TASK_PAGE, taskTitle } from "@flow-state-dev/orchestration/tasks";
-import { boardSessionAddress, boardSessionState, isWorkgroupBoard, messageBoardMembers, workgroupOfSession } from "../messages/message-board";
-import { answersWaitedQuestion, onPairBoard } from "../messages/session-question";
+import { boardSessionAddress, boardSessionState, isWorkgroupMessageBoard, messageBoardWorkers, workgroupOfSession } from "../messages/message-board";
+import { answersWaitedQuestion, onPairMessageBoard } from "../messages/session-question";
 
 /**
  * How many attempts a filed task gets: a failure with one left runs the task
@@ -389,18 +389,18 @@ async function withWorkgroupTarget(
 ): Promise<TaskInit> {
   const { target } = init;
   if (target === undefined) return init;
-  const members = isWorkgroupBoard(target) && init.followUpOf === undefined ? await messageBoardMembers(ctx, target) : undefined;
-  if (members === undefined) {
+  const workers = isWorkgroupMessageBoard(target) && init.followUpOf === undefined ? await messageBoardWorkers(ctx, target) : undefined;
+  if (workers === undefined) {
     throw new TaskWriteRefusedError(
       "target_unavailable",
       `target "${target}" names no workgroup of yours a task can run in. Leave target out. Nothing was filed.`
     );
   }
-  const flow = assignee === undefined || !members.includes(assignee) ? undefined : await flowOf(assignee);
+  const flow = assignee === undefined || !workers.includes(assignee) ? undefined : await flowOf(assignee);
   if (assignee === undefined || flow === undefined) {
     throw new TaskWriteRefusedError(
       "not_a_member",
-      `a task for workgroup "${target}" goes to one of its members you can file for (${members.join(", ")}): name it as the assignee. Nothing was filed.`
+      `a task for workgroup "${target}" goes to one of its workers you can file for (${workers.join(", ")}): name it as the assignee. Nothing was filed.`
     );
   }
   const { sessionId } = await boardSessionAddress(ctx, assignee, flow, target);
@@ -411,11 +411,11 @@ async function withWorkgroupTarget(
 /** In a workgroup's session, the line that says who is in it and how a task for one of them names it. */
 async function workgroupLine(ctx: BlockContext): Promise<string | undefined> {
   const group = workgroupOfSession(ctx);
-  const members = group === undefined ? undefined : await messageBoardMembers(ctx, group);
-  if (group === undefined || members === undefined) return undefined;
+  const workers = group === undefined ? undefined : await messageBoardWorkers(ctx, group);
+  if (group === undefined || workers === undefined) return undefined;
   return (
-    `This session is in workgroup ${JSON.stringify(group)}, with ${members.join(", ")}. A tell or askSession to one of them goes on ` +
-    `the workgroup's board. A task for one of them names target ${JSON.stringify(group)}, so it runs in that member's session here.`
+    `This session is in workgroup ${JSON.stringify(group)}, with ${workers.join(", ")}. A tell or askSession to one of them goes on ` +
+    `the workgroup's board. A task for one of them names target ${JSON.stringify(group)}, so it runs in that worker's session here.`
   );
 }
 
@@ -1115,9 +1115,9 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
         // names (FIX-2083), read off the row the board claimed.
         const setting = await sessionSettingOf(ctx, task.taskId);
         if (setting.session === "ongoing") {
-          // A member's session on a workgroup's board, opened as a message opens it when absent (FIX-3311):
+          // A worker's session on a workgroup's board, opened as a message opens it when absent (FIX-3311):
           // its derived id is its worker and board, so it is born carrying only those and its flow.
-          if (setting.targetSessionId !== undefined && setting.target !== undefined && isWorkgroupBoard(setting.target)) {
+          if (setting.targetSessionId !== undefined && setting.target !== undefined && isWorkgroupMessageBoard(setting.target)) {
             const flow = handedFlowOrRefuse(await handedFlowOf(ctx, task.taskId, worker), task.taskId, worker);
             return { id: setting.targetSessionId, state: boardSessionState(worker, flow, setting.target) };
           }
@@ -1790,8 +1790,8 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     presets: {
       tools: {
         // A turn on a pair's message board files nothing (FIX-3318), nor one answering a waited
-        // question in a workgroup's session; any other turn there may file for a member (FIX-3311).
-        controlTools: async (ctx) => (!onPairBoard(ctx) && !(await answersWaitedQuestion(ctx)) && (await turnFiles(ctx)) ? eight(ctx) : []),
+        // question in a workgroup's session; any other turn there may file for a worker in it (FIX-3311).
+        controlTools: async (ctx) => (!onPairMessageBoard(ctx) && !(await answersWaitedQuestion(ctx)) && (await turnFiles(ctx)) ? eight(ctx) : []),
         // The session's project, read from its server-written fields (BP-031),
         // so a filer in a project's conversation never has to
         // guess one: the board writes it on every task filed here anyway. On

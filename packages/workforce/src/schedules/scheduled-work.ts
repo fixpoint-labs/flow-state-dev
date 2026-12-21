@@ -47,7 +47,7 @@ import {
   type ScheduleIndex
 } from "@flow-state-dev/scheduled";
 import { z } from "zod";
-import { fileOnFilersBoard } from "../conversation-board/file-on-filers-board";
+import { fileOnFilersTaskBoard } from "../conversation-board/file-on-filers-task-board";
 import type { WorkerInstallation } from "../workers/installation";
 import { ROSTER_FLOW } from "../workers/keys";
 import { SCHEDULES_PATTERN, SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER } from "./keys";
@@ -167,7 +167,7 @@ function scheduledTaskBlock(installation: WorkerInstallation) {
     inputSchema: scheduledTaskInputSchema,
     outputSchema: z.object({ sessionId: z.string() }),
     resources: { ...installation.resources },
-    execute: (input, ctx) => fileOnFilersBoard(ctx, installation, input, "The scheduled task wasn't filed:")
+    execute: (input, ctx) => fileOnFilersTaskBoard(ctx, installation, input, "The scheduled task wasn't filed:")
   });
 }
 

@@ -16,7 +16,7 @@
  * message board (an answering turn), or one in a workgroup's session that is
  * answering a question its sender waits on, so no chain or cycle of waits
  * forms; a turn in a workgroup's session that a tell or a task started may
- * ask another member (FIX-3311); a second
+ * ask another worker in it; a second
  * wait in the same turn (`one_wait_per_turn`, shared with `askUser`); an
  * `into` that names no session on a board, or one `to` doesn't work in.
  */
@@ -65,7 +65,7 @@ export const SESSION_QUESTION_DESCRIPTION =
   "can answer goes to askUser.";
 
 /** Whether the running turn is on a pair's message board, where every turn answers and puts no question. */
-export function onPairBoard(ctx: Pick<BlockContext, "session">): boolean {
+export function onPairMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
   return onMessageBoard(ctx) && workgroupOfSession(ctx) === undefined;
 }
 
@@ -116,7 +116,7 @@ export function defineSessionQuestionTool(
       };
       // An answering turn waits on no one: no chain of waits, and no cycle. On a pair's board every
       // turn answers; in a workgroup's session, only one a waited question started (FIX-3311).
-      if (onPairBoard(ctx) || (await answersWaitedQuestion(ctx))) {
+      if (onPairMessageBoard(ctx) || (await answersWaitedQuestion(ctx))) {
         return refuse(
           "answering_turn: this turn is on a message board, answering another worker, so it can't wait on a third. " +
             "Answer from what you know, or say you don't know. Nothing was sent."

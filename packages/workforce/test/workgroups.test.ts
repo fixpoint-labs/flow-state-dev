@@ -1,12 +1,13 @@
 /**
- * Workgroups (FIX-3311): a workstream's members talk on one message board of
+ * Workgroups (FIX-3311): a workstream's workers talk on one message board of
  * their own, each in a session of its own for it. An act opens it naming the
  * owner's workers and starts the work with a task whose `target` names it;
- * inside it a tell or `askSession` to a member goes on its board, a turn may
- * ask unless it answers a waited question, and a task for a member runs in
- * the member's session there. No member's long session gains any of it.
+ * inside it a tell or `askSession` to another worker in it goes on its board,
+ * a turn may ask unless it answers a waited question, and a task for one of
+ * them runs in the assignee's session there. None of their long sessions
+ * gains any of it.
  *
- * Read from the store (the message log, the board record, the task rows and
+ * Read from the store (the message log, the board record, the tasks and
  * each session's requests), never from a tool's return alone.
  */
 import { describe, expect, it } from "vitest";
@@ -21,26 +22,26 @@ import type { WorkerMessageResourceState } from "../src/messages/log-row";
 import { boardWorkers, bootBoardHost, ORG, type BoardHost } from "./conversation-board-harness";
 
 const textOf = (input: unknown) => JSON.stringify(input).replaceAll("\\", "");
-const MEMBERS = ["helper-a", "otto", "helper-b"];
+const IN_GROUP = ["helper-a", "otto", "helper-b"];
 /** The workstream's session, and so its workgroup's board. */
 const WS = "ws-launch";
 const BOARD = workgroupBoardId(WS);
 
-/** The board workers, an opener whose delegates are the three members, and the members; helper-a files on helper-b. */
+/** The board workers, an opener whose delegates are the three in the workgroup, and those three; helper-a files on helper-b. */
 function workers(): WorkerManifest[] {
   const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "You help.", skills: [] });
   return [
     ...boardWorkers(),
-    worker("opener", { description: "Starts the work.", delegates: MEMBERS }),
+    worker("opener", { description: "Starts the work.", delegates: IN_GROUP }),
     worker("helper-a", { description: "Knows colours.", delegates: ["helper-b"] }),
     worker("helper-b", { description: "Knows numbers." })
   ];
 }
 
-/** The "workstream": an act that opens the workgroup, its work started with a task for helper-a; and one that opens it again with other members. */
-function workstreamFlow(members = MEMBERS): FlowInstance {
+/** The "workstream": an act that opens the workgroup, its work started with a task for helper-a; and one that opens it again with other workers. */
+function workstreamFlow(group = IN_GROUP): FlowInstance {
   const start = { filer: "opener", assignee: "helper-a", goal: "KICKOFF: tell otto the colour" };
-  const act = sequencer({ name: "act", inputSchema: z.object({}).passthrough() }).step(openWorkgroup({ members, start }));
+  const act = sequencer({ name: "act", inputSchema: z.object({}).passthrough() }).step(openWorkgroup({ members: group, start }));
   const reopen = sequencer({ name: "reopen", inputSchema: z.object({}).passthrough() }).step(openWorkgroup({ members: ["helper-a", "helper-b"], start }));
   return defineFlow({ kind: "ws", actions: { open: { block: act }, reopen: { block: reopen } } } as never)() as unknown as FlowInstance;
 }
@@ -78,13 +79,13 @@ function onceOn(marker: string, toolCalls: Array<{ toolName: string; args: Recor
   ];
 }
 
-async function bootWithWorkstream(script: MockGeneratorScriptEntry[], members = MEMBERS) {
+async function bootWithWorkstream(script: MockGeneratorScriptEntry[], group = IN_GROUP) {
   const tools: string[][] = [];
   const h = bootBoardHost({
     durable: true,
     standard: workers(),
     agentAnswer: mockGenerator({ script: [...script, { when: () => true, then: { text: "" } }] }),
-    plainFlows: { ws: workstreamFlow(members) },
+    plainFlows: { ws: workstreamFlow(group) },
     observeTools: (_block: string | undefined, names: string[]) => void tools.push(names)
   });
   await h.state.getRouter();
@@ -94,7 +95,7 @@ async function bootWithWorkstream(script: MockGeneratorScriptEntry[], members = 
 }
 
 describe("a workgroup", { timeout: 40_000 }, () => {
-  it("talks on its own board: a tell, a question from a member's workgroup session and its answer, and a task for a member run there; no long session gains any of it", async () => {
+  it("talks on its own board: a tell, a question from a worker's workgroup session and its answer, and a task for one of them run there; no long session gains any of it", async () => {
     const { h, ws } = await bootWithWorkstream([
       // helper-a's task, in its workgroup session: tell otto, and file helper-b a task naming the workgroup.
       ...onceOn(
@@ -117,12 +118,12 @@ describe("a workgroup", { timeout: 40_000 }, () => {
       await h.settled(30_000);
       // A task's ending reaches a filer in another workgroup session by the filer's wake, due 2s on.
       for (const until = Date.now() + 15_000; Date.now() < until; ) {
-        if ((await h.rows("alice")).every((row) => row.status === "done")) break;
+        if ((await h.rows("alice")).every((task) => task.status === "done")) break;
         await new Promise((r) => setTimeout(r, 250));
       }
       await h.settled(30_000);
 
-      // One board, the three members, fixed at open.
+      // One board, its three workers fixed at open.
       expect(await boardRecord(h, board)).toMatchObject({ id: board, members: ["helper-a", "helper-b", "otto"] });
 
       const alice = h.client("alice");
@@ -143,17 +144,17 @@ describe("a workgroup", { timeout: 40_000 }, () => {
       expect(await boardRecord(h, pairBoardId("helper-a", "otto"))).toBeUndefined();
 
       // The task for helper-b names the workgroup, and ran in helper-b's session there.
-      const rows = await h.rows("alice");
-      const check = rows.find((row) => row.goal === "CHECK: confirm the colour");
+      const tasks = await h.rows("alice");
+      const check = tasks.find((task) => task.goal === "CHECK: confirm the colour");
       expect(check).toMatchObject({ assignee: "helper-b", target: board, targetSessionId: bOn.id, status: "done" });
       expect(check?.partition).toBe(aOn.id);
       expect((await h.requestsOf(bOn.id)).map((r) => r.actionName)).toContain("onTaskReceived");
-      const kickoff = rows.find((row) => row.goal === "KICKOFF: tell otto the colour");
+      const kickoff = tasks.find((task) => task.goal === "KICKOFF: tell otto the colour");
       // The work the act started ran in helper-a's workgroup session, and ended once its piece did.
       expect(kickoff).toMatchObject({ assignee: "helper-a", target: board, targetSessionId: aOn.id, status: "done" });
 
-      // No member's long session gains a turn or a message.
-      for (const worker of MEMBERS) {
+      // None of their long sessions gains a turn or a message.
+      for (const worker of IN_GROUP) {
         const long = await alice.findWorkerSession({ worker });
         if (long !== undefined) expect(await h.requestsOf(long.id)).toEqual([]);
       }
@@ -188,7 +189,7 @@ describe("a workgroup", { timeout: 40_000 }, () => {
 });
 
 describe("opening a workgroup", { timeout: 40_000 }, () => {
-  it("refuses a member that isn't a worker on the user's roster, by name, and opens and files nothing", async () => {
+  it("refuses a name that isn't a worker on the user's roster, by name, and opens and files nothing", async () => {
     const { h, ws } = await bootWithWorkstream([], ["helper-a", "nobody"]);
     try {
       await h.post("alice", ws, "open", {}, "ws");
@@ -202,14 +203,14 @@ describe("opening a workgroup", { timeout: 40_000 }, () => {
     }
   });
 
-  it("keeps its members fixed: a repeat open reaches the same board and files nothing more, and one naming others is refused", async () => {
+  it("keeps who is in it fixed: a repeat open reaches the same board and files nothing more, and one naming others is refused", async () => {
     const { h, ws } = await bootWithWorkstream([]);
     try {
       await h.post("alice", ws, "open", {}, "ws");
       await h.settled(30_000);
       await h.post("alice", ws, "open", {}, "ws");
       await h.settled(30_000);
-      expect((await h.rows("alice")).filter((row) => row.goal.startsWith("KICKOFF"))).toHaveLength(1);
+      expect((await h.rows("alice")).filter((task) => task.goal.startsWith("KICKOFF"))).toHaveLength(1);
       await h.post("alice", ws, "reopen", {}, "ws");
       const requests = await h.settled(30_000);
       expect(JSON.stringify(requests.filter((r) => r.actionName === "openWorkgroup"))).toMatch(/members_fixed: workgroup/);
@@ -219,17 +220,17 @@ describe("opening a workgroup", { timeout: 40_000 }, () => {
     }
   });
 
-  it("refuses a task naming it for a worker who isn't a member, and a target that names no workgroup", async () => {
+  it("refuses a task naming it for a worker who isn't in it, and a target that names no workgroup", async () => {
     const { h, ws } = await bootWithWorkstream([], ["helper-a", "otto"]);
     try {
       await h.post("alice", ws, "open", {}, "ws");
       await h.settled(30_000);
       const conv = (await h.client("alice").ensureWorkerSession({ worker: "opener" })).id;
-      const notMember = await h.act("alice", conv, "createTask_tasks", { goal: "x", assignee: "helper-b", target: BOARD }, "agent");
-      expect(JSON.stringify(notMember.output ?? notMember.error)).toMatch(/not_a_member: a task for workgroup/);
+      const outside = await h.act("alice", conv, "createTask_tasks", { goal: "x", assignee: "helper-b", target: BOARD }, "agent");
+      expect(JSON.stringify(outside.output ?? outside.error)).toMatch(/not_a_member: a task for workgroup/);
       const nowhere = await h.act("alice", conv, "createTask_tasks", { goal: "x", assignee: "otto", target: "ws-billing" }, "agent");
       expect(JSON.stringify(nowhere.output ?? nowhere.error)).toMatch(/target_unavailable: target \\"ws-billing\\" names no workgroup/);
-      expect((await h.rows("alice")).map((row) => row.goal)).toEqual(["KICKOFF: tell otto the colour"]);
+      expect((await h.rows("alice")).map((task) => task.goal)).toEqual(["KICKOFF: tell otto the colour"]);
     } finally {
       await h.dispose();
     }

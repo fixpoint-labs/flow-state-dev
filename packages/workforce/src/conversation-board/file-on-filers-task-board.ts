@@ -38,7 +38,7 @@ export interface FilersBoardFiling {
  * @throws Error naming why, before anything is dispatched: the assignee is the filer itself, the filer isn't on
  *   the roster or can't run, its flow keeps no board, or the run names no user; or the dispatch was refused.
  */
-export async function fileOnFilersBoard(
+export async function fileOnFilersTaskBoard(
   ctx: BlockContext,
   installation: WorkerInstallation,
   filing: FilersBoardFiling,

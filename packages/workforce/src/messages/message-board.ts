@@ -83,7 +83,7 @@ export function workgroupBoardId(sessionId: string): string {
 }
 
 /** Whether `boardId` names a workgroup's board, not a pair's. */
-export function isWorkgroupBoard(boardId: string): boolean {
+export function isWorkgroupMessageBoard(boardId: string): boolean {
   return boardId.startsWith(WORKGROUP_PREFIX);
 }
 
@@ -101,20 +101,20 @@ export function onMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
 /** The workgroup board the running session is on, or `undefined` on a pair's board or none. */
 export function workgroupOfSession(ctx: Pick<BlockContext, "session">): string | undefined {
   const board = messageBoardOfState(ctx.session.state);
-  return board !== undefined && isWorkgroupBoard(board) ? board : undefined;
+  return board !== undefined && isWorkgroupMessageBoard(board) ? board : undefined;
 }
 
 /** The workers on board `boardId`, or `undefined` for no board of the user's by that id. */
-export async function messageBoardMembers(ctx: BlockContext, boardId: string): Promise<readonly string[] | undefined> {
+export async function messageBoardWorkers(ctx: BlockContext, boardId: string): Promise<readonly string[] | undefined> {
   return (await messageBoardsOf(ctx).getOptional(boardId))?.state.members;
 }
 
 /**
  * The workgroup board `id`, created with `members` the first time (`created`),
- * or why it can't be opened with them: its members are fixed when it opens, so
+ * or why it can't be opened with them: who is in it is fixed when it opens, so
  * a repeat open naming others is refused.
  */
-export async function openWorkgroupBoard(
+export async function openWorkgroupMessageBoard(
   ctx: BlockContext,
   id: string,
   members: readonly string[]
@@ -126,7 +126,7 @@ export async function openWorkgroupBoard(
   const stored = [...board.state.members].sort();
   if (stored.length !== named.length || stored.some((worker, i) => worker !== named[i])) {
     return {
-      error: `members_fixed: workgroup "${id}" was opened with ${stored.join(", ")}; its members are fixed when it opens. Nothing was changed.`
+      error: `members_fixed: workgroup "${id}" was opened with ${stored.join(", ")}; who is in a workgroup is fixed when it opens. Nothing was changed.`
     };
   }
   return { id, created: found === undefined };
@@ -184,11 +184,10 @@ export async function boardSessionAddress(ctx: BlockContext, worker: string, flo
 /**
  * The state `worker`'s session on board `boardId` is born with, whether a
  * message or a task opens it: its worker and board, and, on a workgroup's
- * board, where a member's tasks run too, the flow it is handed tasks for
- * (FIX-3311).
+ * board, where its workers' tasks run too, the flow it is handed tasks for.
  */
 export function boardSessionState(worker: string, flow: string, boardId: string): Record<string, string> {
-  return { ...criteriaState({ worker, messageBoardId: boardId }), ...(isWorkgroupBoard(boardId) ? { [TASK_FLOW_STATE_KEY]: flow } : {}) };
+  return { ...criteriaState({ worker, messageBoardId: boardId }), ...(isWorkgroupMessageBoard(boardId) ? { [TASK_FLOW_STATE_KEY]: flow } : {}) };
 }
 
 /**
