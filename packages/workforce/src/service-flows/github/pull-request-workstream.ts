@@ -181,7 +181,7 @@ async function steerTask(ctx: BlockContext, input: PullRequestWorkstreamInput, m
   if (open.length === 0) return;
   // The open task running in the recording session, else the latest open one in its chain, as a line there reaches it.
   const here = open.filter((task) => task.run?.sessionId === input.recordedIn);
-  const task = (here.length > 0 ? here : open).reduce((last, row) => (row.createdAt > last.createdAt ? row : last));
+  const task = (here.length > 0 ? here : open).reduce((latest, next) => (next.createdAt > latest.createdAt ? next : latest));
   await ledger.steer(task.id, { message, from: "service", by: STEER_SENDER, key });
 }
 

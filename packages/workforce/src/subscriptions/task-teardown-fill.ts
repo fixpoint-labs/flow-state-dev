@@ -4,7 +4,7 @@
  * task's events. A completed task's stay, so its session hears its pull
  * request until the pull request closes (`endTaskSubscriptions`).
  *
- * The task's Pull Request workstreams end too, not done (FIX-3315): first, while their follows
+ * The task's Pull Request workstreams end too, not done: first, while their follows
  * still name the task.
  *
  * The reach is today's: a notice the conversation hears, on its own board.

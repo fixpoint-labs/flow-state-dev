@@ -142,12 +142,12 @@ describe("the Pull Request workstream", () => {
       const opened = await workstreamSessions(host, "alice");
       expect(opened).toHaveLength(1);
       const ws = opened[0]!;
-      const rows = await host.subscriptionRows("alice");
-      expect(rows.filter((r) => r.flow === WORKSTREAM_FLOW).map((r) => ({ kinds: r.kinds, hearsClose: r.hearsClose, anySender: r.anySender, taskId: r.taskId }))).toEqual([
+      const subscriptions = await host.subscriptionRows("alice");
+      expect(subscriptions.filter((r) => r.flow === WORKSTREAM_FLOW).map((r) => ({ kinds: r.kinds, hearsClose: r.hearsClose, anySender: r.anySender, taskId: r.taskId }))).toEqual([
         { kinds: ["review", "check", "push"], hearsClose: true, anySender: true, taskId: "task-7" },
       ]);
       // The task's own follow is as it was.
-      expect(rows.filter((r) => r.flow !== WORKSTREAM_FLOW).map((r) => r.kinds)).toEqual([["review", "comment", "check"]]);
+      expect(subscriptions.filter((r) => r.flow !== WORKSTREAM_FLOW).map((r) => r.kinds)).toEqual([["review", "comment", "check"]]);
 
       const first = gh.pr(412).head;
       expect((await stateOf(host, ws)).milestone).toBe("checksGreen");

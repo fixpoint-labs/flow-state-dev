@@ -23,8 +23,8 @@
  * recorded already closed or merged, nor one whose close the session already heard.
  *
  * With `workstream` (`pullRequestWorkstream`), a run that works a task also opens that pull
- * request's workstream, by key, in the session that recorded it, before the follower returns
- * (FIX-3315). Its own follow is a second subscription, written for the workstream's session: it
+ * request's workstream, by key, in the session that recorded it, before the follower returns.
+ * Its own follow is a second subscription, written for the workstream's session: it
  * hears reviews, checks, a push and the close, whoever sent them, and the task's follow is as it was.
  * A pull request recorded by a run with no task opens none.
  */
