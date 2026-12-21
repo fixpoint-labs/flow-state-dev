@@ -43,7 +43,7 @@ import { GITHUB_PROVIDER, githubThreadKey } from "./normalize";
 export const FOLLOWED_PULL_REQUEST_KINDS = ["review", "comment", "check"] as const;
 
 /** The kinds a pull request's workstream hears on its own follow, beside its close. */
-export const WORKSTREAM_FOLLOWED_KINDS = ["review", "check", "push"] as const;
+const WORKSTREAM_FOLLOWED_KINDS = ["review", "check", "push"] as const;
 
 /** Who a workstream's follow names as the session that hears: no worker runs there. */
 const WORKSTREAM_HEARER = "workstream";

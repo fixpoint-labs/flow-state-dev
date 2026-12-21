@@ -26,6 +26,8 @@ const REQUIRED = ["ci / test", "ci / lint"];
 function scriptedGitHub() {
   const prs = new Map<number, { head: string; state: "open" | "closed" | "merged"; reviews: Array<{ commit_id: string; state: string }>; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null }> }>();
   let runId = 0;
+  /** Whether the base branch's protection can be read (a token without admin reads none). */
+  let protection = true;
   const pr = (n: number) => {
     if (!prs.has(n)) prs.set(n, { head: sha(n * 100 + 1), state: "open", reviews: [], runs: [] });
     return prs.get(n)!;
@@ -39,16 +41,21 @@ function scriptedGitHub() {
       return json({ number: Number(m[1]), head: { sha: p.head }, base: { ref: "main" }, state: p.state === "open" ? "open" : "closed", merged: p.state === "merged" });
     }
     if ((m = /^pulls\/(\d+)\/reviews$/.exec(at))) return json(pr(Number(m[1])).reviews);
-    if (at === "branches/main/protection/required_status_checks") return json({ contexts: REQUIRED });
+    if (at === "branches/main/protection/required_status_checks") return protection ? json({ contexts: REQUIRED }) : json({ message: "Not Found" }, 404);
     if ((m = /^commits\/([0-9a-f]{40})\/check-runs$/.exec(at))) {
+      // A hundred a page, oldest first, the last page named in `link` as GitHub names it.
       const runs = [...prs.values()].flatMap((p) => p.runs).filter((r) => r.head === m![1]);
-      return json({ check_runs: runs });
+      const page = Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1);
+      const last = Math.max(1, Math.ceil(runs.length / 100));
+      const link = `<https://api.github.com/repos/acme/api/commits/${m[1]}/check-runs?per_page=100&page=${last}>; rel="last"`;
+      return new Response(JSON.stringify({ total_count: runs.length, check_runs: runs.slice((page - 1) * 100, page * 100) }), { status: 200, headers: { "content-type": "application/json", ...(last > 1 ? { link } : {}) } });
     }
     return json({ message: "Not Found" }, 404);
   };
   return {
     call,
     pr,
+    unprotected: () => void (protection = false),
     push: (n: number, head: string) => void (pr(n).head = head),
     check: (n: number, name: string, status: "in_progress" | "completed", conclusion: string | null = null) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status, conclusion }),
     /** The reviews on each head, oldest first. */
@@ -174,6 +181,44 @@ describe("the Pull Request workstream", () => {
       await host.route(mergedEvent(412));
       expect(await stateOf(host, ws)).toMatchObject({ milestone: "merged", status: "done" });
       expect(gh.reviewsPerHead(412)).toEqual({ [first]: 1, [second]: 1 });
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("waits in checksGreen when the base branch's required checks can't be read, though every run so far passed", async () => {
+    const { host, gh } = bootHost();
+    try {
+      gh.unprotected();
+      const session = await host.follower("alice");
+      await host.act("alice", session, "respond", { message: "opened it [follow-pr:415] [run-task:task-8]" }, "follower");
+      const [ws] = await workstreamSessions(host, "alice");
+      // Lint finished first; the tests haven't registered a run yet.
+      gh.check(415, "ci / lint", "completed", "success");
+      await host.route(checkEvent(415));
+      expect((await stateOf(host, ws!)).milestone).toBe("checksGreen");
+      // The merge still ends it done.
+      gh.pr(415).state = "merged";
+      await host.route(mergedEvent(415));
+      expect(await stateOf(host, ws!)).toMatchObject({ milestone: "merged", status: "done" });
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("reads every page of the head's check runs: a required check's latest run past the first hundred decides", async () => {
+    const { host, gh } = bootHost();
+    try {
+      const session = await host.follower("alice");
+      await host.act("alice", session, "respond", { message: "opened it [follow-pr:416] [run-task:task-9]" }, "follower");
+      const [ws] = await workstreamSessions(host, "alice");
+      gh.check(416, "ci / test", "completed", "success");
+      gh.check(416, "ci / lint", "completed", "success");
+      for (let n = 0; n < 98; n += 1) gh.check(416, `matrix / ${n}`, "completed", "success");
+      // Run 101: the tests ran again, and failed.
+      gh.check(416, "ci / test", "completed", "failure");
+      await host.route(checkEvent(416));
+      expect((await stateOf(host, ws!)).milestone).toBe("checksGreen");
     } finally {
       await host.dispose();
     }

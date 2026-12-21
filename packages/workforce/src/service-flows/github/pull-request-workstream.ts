@@ -9,8 +9,9 @@
  *   and posts one GitHub review on it. Its judge passes once GitHub holds a review on the current
  *   head; with none there after the act ran, the head moved, so it goes again.
  * - **`checksGreen`**: its judge reads the current head's required checks as a whole, on entry and
- *   on each event: it passes only when every one has passed, waits while any runs, and on red
- *   waits for the push. One run's conclusion is never its verdict.
+ *   on each event (the base branch's, every page of the head's runs): it passes only when every one
+ *   has passed, waits while any runs, on red waits for the push, and with none it can read waits
+ *   for the merge. One run's conclusion is never its verdict.
  * - **`merged`**: its judge waits for the merge, and the workstream is done.
  *
  * From any of them, a head with no review on it (a push) goes back to `reviewed`, three rounds at
@@ -48,7 +49,7 @@ import { messageReceivedEntry, messageReceivedSchema, type MessageReceived } fro
 import { sha256Hex } from "../../sha256-hex";
 import type { WorkerInstallation } from "../../workers/installation";
 import { subscriptionsOf } from "../../subscriptions/rows";
-import type { GitHubCall } from "./poll";
+import { lastPageOf, MAX_PAGES, type GitHubCall } from "./poll";
 
 /** The Pull Request workstream's name. */
 export const PULL_REQUEST_WORKSTREAM = "pull-request";
@@ -58,13 +59,13 @@ export const PULL_REQUEST_WORKSTREAM = "pull-request";
  * task's steer limit (20), GitHub's wakes included: three rounds of a review wake and a CI wake,
  * plus the cap and the answer, stay near 10.
  */
-export const REVIEW_ROUNDS = 3;
+const REVIEW_ROUNDS = 3;
 
 /** Who the workstream's steers are from, as the task reads them. */
 const STEER_SENDER = "workstream:pull-request";
 
 /** What a Pull Request workstream is opened with: the pull request, and where its task is. Server-written by `followPullRequest`. */
-export const pullRequestWorkstreamInputSchema = z.object({
+const pullRequestWorkstreamInputSchema = z.object({
   owner: z.string().min(1),
   name: z.string().min(1),
   number: z.number().int().positive(),
@@ -94,8 +95,8 @@ interface PullRequestRead {
   readonly state: "open" | "closed" | "merged";
   /** Whether GitHub holds a submitted review on the current head. */
   readonly reviewedHead: boolean;
-  /** The head's required checks, as a whole: `green` when every one passed, `running` while any runs or none has reported, `red` when one failed. */
-  readonly checks: "green" | "running" | "red";
+  /** The head's required checks, as a whole: `green` when every one passed, `running` while any runs or none has reported, `red` when one failed, `unknown` when GitHub names none this token reads. */
+  readonly checks: "green" | "running" | "red" | "unknown";
 }
 
 const list = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(value) ? value.filter((v) => typeof v === "object" && v !== null) : []);
@@ -126,22 +127,31 @@ async function readPullRequest(call: GitHubCall, ctx: BlockContext, input: PullR
 }
 
 /**
- * The head's required checks as a whole: the base branch's required checks when GitHub names
- * them, else every check run on the head. Each by its latest run.
+ * The head's required checks as a whole: the base branch's required checks, each by its latest
+ * run on the head. `unknown` when GitHub names none (no protection, or none this token can read),
+ * or when the head has more runs than the pages read: never green on a guess.
  */
 async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head: string, base: string | undefined): Promise<PullRequestRead["checks"]> {
-  let required: string[] | undefined;
+  let required: string[] = [];
   if (base !== undefined) {
     const res = await call(ctx, `${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`);
     if (res?.ok === true) {
       const body = (await res.json()) as { contexts?: unknown; checks?: unknown };
-      const named = [...list(body.checks).map((c) => c.context), ...(Array.isArray(body.contexts) ? body.contexts : [])].filter((c): c is string => typeof c === "string");
-      if (named.length > 0) required = [...new Set(named)];
+      required = [...new Set([...list(body.checks).map((c) => c.context), ...(Array.isArray(body.contexts) ? body.contexts : [])].filter((c): c is string => typeof c === "string"))];
     }
   }
-  const res = await call(ctx, `${repo}/commits/${head}/check-runs?per_page=100`);
-  if (res === undefined || !res.ok) throw new Error(`GitHub ${repo}/commits/${head}/check-runs answered ${res?.status ?? "nothing"}`);
-  const runs = list(((await res.json()) as { check_runs?: unknown }).check_runs);
+  if (required.length === 0) return "unknown";
+  // Every page, as the poll reads this list: a re-run past the first hundred is the latest.
+  const path = `${repo}/commits/${head}/check-runs?per_page=100`;
+  const runs: Array<Record<string, unknown>> = [];
+  let last = 1;
+  for (let page = 1; page <= last; page += 1) {
+    if (page > MAX_PAGES) return "unknown";
+    const res = await call(ctx, page === 1 ? path : `${path}&page=${page}`);
+    if (res === undefined || !res.ok) throw new Error(`GitHub ${path} page ${page} answered ${res?.status ?? "nothing"}`);
+    runs.push(...list(((await res.json()) as { check_runs?: unknown }).check_runs));
+    last = Math.max(last, lastPageOf(res.headers.get("link")) ?? last);
+  }
   // Each check by its latest run: a re-run replaces the one before it.
   const latest = new Map<string, Record<string, unknown>>();
   for (const run of runs) {
@@ -149,10 +159,8 @@ async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head:
     const was = latest.get(name);
     if (was === undefined || Number(run.id ?? 0) > Number(was.id ?? 0)) latest.set(name, run);
   }
-  const names = required ?? [...latest.keys()];
-  if (names.length === 0) return "running";
   let running = false;
-  for (const name of names) {
+  for (const name of required) {
     const run = latest.get(name);
     if (run === undefined || run.status !== "completed") running = true;
     else if (!PASSED.has(String(run.conclusion))) return "red";
@@ -233,6 +241,7 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
           const first = ended(pr) ?? pushed(pr);
           if (first !== undefined) return first;
           if (pr.checks === "green") return { verdict: "green", reason: "every required check passed" };
+          if (pr.checks === "unknown") return { verdict: "wait", reason: "the base branch's required checks can't be read: waiting for the merge" };
           return { verdict: "wait", reason: pr.checks === "red" ? "a required check failed: waiting for the push" : "a required check is still running" };
         }),
         verdicts: { green: "next", push: back, merged: { to: "merged" }, closed: "end", stop: "end" },

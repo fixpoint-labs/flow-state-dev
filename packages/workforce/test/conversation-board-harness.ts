@@ -18,7 +18,8 @@
  * block name (`coordinator-judgment`), from the script a test hands in.
  */
 import { defineFlow, handler } from "@flow-state-dev/core";
-import type { FlowInstance, GeneratorModel, KitInstance } from "@flow-state-dev/core/types";
+import type { KitInstance } from "@flow-state-dev/core";
+import type { FlowInstance, GeneratorModel } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores, runAction, type StoreRegistry } from "@flow-state-dev/engine";
 import type { SchedulerAdapter } from "@flow-state-dev/engine/host";
 import { createClient } from "@flow-state-dev/client";

@@ -79,7 +79,7 @@ const UNKNOWN_SENDER = { login: "ghost", type: "User" };
 const GITHUB_TIME_RESOLUTION_MS = 1_000;
 
 /** The most pages one list is read to in one poll, its first included. */
-const MAX_PAGES = 5;
+export const MAX_PAGES = 5;
 
 /** Where the head commit of the pull request is kept between polls, beside the ETags. */
 const HEAD_KEY = "#head";
@@ -107,7 +107,7 @@ const PAGE = 100;
 const validatorKey = (path: string) => path.replace(/&since=[^&]*/, "");
 
 /** The last page a `Link` header names, or `undefined`. */
-function lastPageOf(link: string | null): number | undefined {
+export function lastPageOf(link: string | null): number | undefined {
   const match = link === null ? null : /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(link);
   return match === null ? undefined : Number(match[1]);
 }
