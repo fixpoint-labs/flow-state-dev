@@ -90,6 +90,8 @@ describe("the workstream flow", () => {
     expect(again).toEqual({ sessionId: first.sessionId, adopted: true });
     await app.quiet("alice", first.sessionId);
     expect(runs.get("reviewed-judge")).toBe(before);
+    // Nothing changed, so the entry keeps its time: reopening a stalled workstream doesn't hide it from quiet.
+    expect((await app.entries("bob"))[0].updatedAt).toBe(entry!.updatedAt);
 
     // An event while it waits is kept, and judged after the answer.
     await app.act("alice", "workstream", first.sessionId, "event", { kind: "merged" });

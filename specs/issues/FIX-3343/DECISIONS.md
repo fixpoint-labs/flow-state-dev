@@ -16,7 +16,7 @@ graph TD
 |---|---|
 | **Instead of** | Reading the store record's own `updatedAt`, or dating history lines |
 | **Because** | Neither the collection's `list` nor the browser's entries route returns the record's time, and history lines carry none. A quiet workstream can't be told without a time, and widening an engine route for one reader is more than this needs |
-| **Locks in** | Every published entry has an ISO `updatedAt`, set by the flow on each publish. A reader can rely on it being there |
+| **Locks in** | Every published entry has an ISO `updatedAt`, set by the flow on each publish that changes the entry, so a turn that changes nothing (a repeat open) leaves it alone. A reader can rely on it being there |
 
 ## Decided, not asked
 

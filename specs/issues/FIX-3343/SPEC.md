@@ -2,8 +2,6 @@
 
 [Decisions](DECISIONS.md) · Epic [FIX-3307](../../epics/FIX-3307/SPEC.md) · Linear [FIX-3343](https://linear.app/fixpoint-labs/issue/FIX-3343)
 
-A short retained spec, written in the implementation PR: the product owner asked for this directly, and it is a small read folded into the signed Workstream Kit epic, so it had no separate spec PR.
-
 ## People, before and after
 
 | Someone who… | Today | After |
@@ -27,7 +25,7 @@ One pure function, `rollupWorkstreams(entries, { now?, quietAfterMs? })`, export
  workstreamProgressSchema = z.object({
    …
    endedBecause: z.string().nullable(),
-+  updatedAt: z.string(), // ISO; stamped on every publish
++  updatedAt: z.string(), // ISO; stamped on each publish that changes the entry
  })
 ```
 
@@ -40,6 +38,8 @@ The caller reads the entries (one prefix read on the server, the resource route 
 Who writes and reads the entry (owner writes, the org reads). When it is published (after each turn and before each stop). The package has no browser entry, and this adds none.
 
 ## What's already here, and the debt
+
+A short retained spec, written in the implementation PR: the product owner asked for this directly, and it is a small read folded into the signed Workstream Kit epic, so it had no separate spec PR.
 
 Workforce's `project-progress.ts` did this over its own entries and was removed with them. This is the same shape over the kit's entry: counts by status, where the open ones stand, and the quiet list. It drops objectives and due dates, which the kit's entry doesn't have. **Debt:** net neutral. It adds one function and one entry field, and nothing in the kit has to change to use it.
 
