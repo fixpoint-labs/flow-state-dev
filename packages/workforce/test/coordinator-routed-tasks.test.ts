@@ -318,13 +318,16 @@ describe("the judgment turn's filing on a turn routing a message", () => {
     expect(host.heard).toEqual([]);
   });
 
-  it("hands a saved record's worker the message as an ordinary delegate when the filing names no target", async () => {
-    // The record's target is abandoned data: nothing reads it into the task (BP-034).
+  it("refuses handing work to a saved record that carries a target, by name, before anything is written", async () => {
+    // The record is an abandoned workstream delegate (BP-034): refused, never
+    // tolerated as an ordinary delegate. The refusal comes ahead of the
+    // routing step, so no task is filed and the worker hears nothing.
     const { host, outputs } = await savedTargetHost({ goal: "Draft it", assignee: "eng.em", resultTo: "conversation" });
-    expect(outputs).toEqual([{ ok: true, taskId: expect.stringMatching(/^routed:/) }]);
-    expect(host.heard.map((h) => h.worker)).toEqual(["eng.em"]);
-    const [task] = await host.routedRows("alice");
-    expect(task.target).toBeUndefined();
+    expect(outputs).toEqual([
+      { ok: false, error: expect.stringMatching(/^target_unavailable: the saved delegate "eng\.em \(ws-billing\)" is an abandoned workstream delegate/) }
+    ]);
+    expect(await host.routedRows("alice")).toEqual([]);
+    expect(host.heard).toEqual([]);
   });
 });
 

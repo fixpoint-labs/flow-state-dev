@@ -517,8 +517,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * derived from the message, the round and the record, so a delegate already
    * handed this message in this round files nothing. In a round below the
    * limit, its round's first task sets the round's deadline, owed as a wake. A
-   * saved record's target is never filed: nothing resolves one, so the
-   * record's worker takes the message as an ordinary delegate.
+   * saved record with a target is an abandoned workstream delegate: refused
+   * by name before anything is written.
    *
    * @param filing What the judgment turn's model filed with, kept beside the
    *   brief: its goal and the rest. A policy files the message as the goal.
@@ -530,6 +530,17 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     filing?: TaskInit
   ): Promise<{ routed: RoutedDelegate; taskId?: string }> => {
     const named = bare(request.delegate);
+    // An old stored shape is refused by name, never tolerated (BP-034).
+    if (named.target !== undefined) {
+      const refusal = new TaskWriteRefusedError(
+        "target_unavailable",
+        `the saved delegate "${delegateLabel(named)}" is an abandoned workstream delegate, so nothing can run there. ` +
+          `Remove it and add "${named.worker}" again. Nothing was filed.`
+      );
+      // The judgment turn's model reads the refusal; a policy's pick records it.
+      if (filing !== undefined) throw refusal;
+      return { routed: { ...named, outcome: "failed", reason: refusal.message } };
+    }
     const now = Date.now();
     // The judgment turn's tool call: the same on its replay. A policy's filing has none.
     const call = filing === undefined ? undefined : logicalBlockIdOf(ctx);
