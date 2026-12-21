@@ -594,11 +594,12 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return rosterEntries();
     },
-    context: () => ({ folder: "/work/launch-site", folderProblem: null, githubProblem: null, model: "openai/gpt-6-luna", models: [], harness: "cursor", setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
+    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },
-      { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false },
+      // The lab's `harness` setting names Cursor: the readiness view marks it chosen.
+      { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false, chosen: true },
     ],
     // Only a teammate has a conversation; it runs while a turn of its does.
     workerSessions: ({ worker: id }) => {

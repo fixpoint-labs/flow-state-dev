@@ -40,9 +40,11 @@ const SETTING_VARIABLES = {
   name: "TEAMMATES_NAME",
   model: "TEAMMATES_MODEL",
   models: "TEAMMATES_MODELS",
+  coding: "TEAMMATES_CODING",
   harness: "TEAMMATES_HARNESS",
   setup: "TEAMMATES_SETUP",
   checks: "TEAMMATES_CHECKS",
+  pass: "TEAMMATES_PASS",
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
 } as const satisfies Partial<Record<keyof TeammatesConfig, string>>;
@@ -58,9 +60,14 @@ export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
   readonly models: readonly string[];
-  readonly harness: (typeof HARNESSES)[number];
+  /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
+  readonly coding: boolean;
+  /** The coding agent the setting names; absent: none is chosen, and each conversation picks one in *Code with*. */
+  readonly harness: (typeof HARNESSES)[number] | undefined;
   readonly setup: string | undefined;
   readonly checks: readonly string[];
+  /** The server's variables every coding run is handed by name, beyond its coding agent's own. */
+  readonly pass: readonly string[];
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   /** Plugin Manager on the team. */
@@ -102,9 +109,11 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     name: s.name ?? "Teammates",
     model,
     models: [...new Set([model, ...(s.models ?? [])])],
-    harness: s.harness ?? "cursor",
+    coding: s.coding ?? true,
+    harness: s.harness,
     setup: s.setup,
     checks: s.checks ?? [],
+    pass: s.pass ?? [],
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
     pluginManager: s.pluginManager ?? true,
@@ -112,15 +121,19 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
   };
 }
 
-/** A variable's text as the value its setting takes: lists split, numbers read. */
+/** A variable's text as the value its setting takes: lists split, numbers and `true`/`false` read. */
 function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
   switch (setting) {
     case "models":
       return value.split(",").map((m) => m.trim()).filter((m) => m !== "");
     case "checks":
       return value.split(";").map((c) => c.trim()).filter((c) => c !== "");
+    case "pass":
+      return value.split(",");
     case "runTimeoutMs":
       return /^\d+$/.test(value) ? Number(value) : value;
+    case "coding":
+      return value === "true" ? true : value === "false" ? false : value;
     default:
       return value;
   }

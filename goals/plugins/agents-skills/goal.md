@@ -19,7 +19,7 @@
 - `GOAL_CONTROL=plugin-folder-hash`: the enable hash is the plugin folder's only. Must fail `b:changed`.
 - `GOAL_CONTROL=same-root-skills`: no library skills; a worker gets skills from its own root only. Must fail `a:fills`.
 - `GOAL_CONTROL=no-allow-list`: `workingRoot` may name any path. Must fail `g:named-secret`.
-- Today's `main` fails `a:fills`: its `plugin.json` schema refuses `workingRoot` by name, so neither plugin packs or adds (read off `main`'s `manifest.ts`, not run).
+- Today's `main` fails `a:fills`: its manifest schema refuses `workingRoot` by name, so neither plugin packs or adds (read off `main`'s `manifest.ts`, not run).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

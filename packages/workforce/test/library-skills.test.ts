@@ -43,7 +43,7 @@ function lender(folder: string, name: string, skills: readonly string[]): Record
     mkdirSync(join(dirname(folder), ".agents/skills", found), { recursive: true });
     writeFileSync(join(dirname(folder), ".agents/skills", found, "SKILL.md"), skill(found));
   }
-  return { [`plugins/${name}/plugin.json`]: JSON.stringify({ name, workingRoot: { "workforce/org/skills/": ".agents/skills/" } }) };
+  return { [`plugins/${name}/package.json`]: JSON.stringify({ name, flowState: { workingRoot: { "workforce/org/skills/": ".agents/skills/" } } }) };
 }
 
 /** The roster of a user scope and a folder scope, with every plugin in the folder enabled at the gate's hash. */
@@ -78,7 +78,7 @@ describe("library skills", () => {
     const user = flowState({ "workforce/org/workers/mine/WORKER.md": worker("my own worker") });
     const folder = flowState({
       "workforce/org/workers/desk/WORKER.md": worker("the front desk"),
-      "plugins/library/plugin.json": JSON.stringify({ name: "library" }),
+      "plugins/library/package.json": JSON.stringify({ name: "library", flowState: {} }),
       "plugins/library/workforce/org/skills/review/SKILL.md": skill("review"),
     });
     const { workers } = await roster(user, folder, ["library"]);
@@ -99,7 +99,7 @@ describe("library skills", () => {
   it("tells the user to turn one plugin off when two plugins lend the same skill", async () => {
     const folder = flowState({ "workforce/org/workers/desk/WORKER.md": worker("the front desk") });
     plant(folder, lender(folder, "agents", ["review"]));
-    plant(folder, { "plugins/claude/plugin.json": JSON.stringify({ name: "claude", workingRoot: { "workforce/org/skills/": ".claude/skills/" } }) });
+    plant(folder, { "plugins/claude/package.json": JSON.stringify({ name: "claude", flowState: { workingRoot: { "workforce/org/skills/": ".claude/skills/" } } }) });
     plant(dirname(folder), { ".claude/skills/review/SKILL.md": skill("review") });
     await expect(roster(flowState({}), folder, ["agents", "claude"])).rejects.toThrow(
       /plugin "agents"'s org\/skills\/review and plugin "claude"'s org\/skills\/review\. Turn one of the plugins off/,
@@ -110,7 +110,7 @@ describe("library skills", () => {
   it("never lend from a user-scope plugin", async () => {
     const user = flowState({
       "workforce/org/workers/mine/WORKER.md": worker("my own worker"),
-      "plugins/library/plugin.json": JSON.stringify({ name: "library" }),
+      "plugins/library/package.json": JSON.stringify({ name: "library", flowState: {} }),
       "plugins/library/workforce/org/skills/review/SKILL.md": skill("review"),
     });
     const folder = flowState({ "workforce/org/workers/desk/WORKER.md": worker("the front desk") });
@@ -144,7 +144,7 @@ describe("references a plugin reads through workingRoot", () => {
   it("read a file with no frontmatter under a default description", async () => {
     const folder = flowState({
       "workforce/org/workers/desk/WORKER.md": worker("the front desk"),
-      "plugins/agents/plugin.json": JSON.stringify({ name: "agents", workingRoot: { "workforce/org/references/agents.md": "AGENTS.md" } }),
+      "plugins/agents/package.json": JSON.stringify({ name: "agents", flowState: { workingRoot: { "workforce/org/references/agents.md": "AGENTS.md" } } }),
     });
     writeFileSync(join(dirname(folder), "AGENTS.md"), "Ship small.\n");
     const { references } = await roster(flowState({}), folder, ["agents"]);

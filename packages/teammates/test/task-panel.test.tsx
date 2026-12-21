@@ -18,7 +18,7 @@ import type { ConversationView } from "../src/lib/conversation";
 import { scriptedServer, rosterEntry } from "./scripted-server";
 import { Conversation } from "../src/components/Conversation";
 import { attemptStartedAt, timeSignalOf } from "../src/lib/task";
-import { codingTask, hold, POPUP_READ, standInFollower, stubServer, TestProvider } from "./stub-server";
+import { codingTask, hold, POPUP_READ, standInFollower, stubServer, TestProvider, lookById } from "./stub-server";
 import { TaskCard } from "../src/components/TaskCard";
 import { taskPresentation } from "../src/lib/task-presentation";
 import { TeammatePanel } from "../src/components/TeammatePanel";
@@ -58,7 +58,7 @@ async function renderPanel(tasks: CodingBoardTask[] = TASKS, workerEntry = worke
   const { client } = stubServer({ board: { s1: tasks } });
   render(
     <TestProvider client={client}>
-      <TeammatePanel worker={workerEntry} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+      <TeammatePanel worker={workerEntry} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => false} onOpen={() => {}} />
     </TestProvider>,
   );
   const panel = screen.getByRole("complementary", { name: `${workerEntry.name}'s panel` });
@@ -141,13 +141,14 @@ describe("a teammate's tasks in its panel", () => {
     expect(sections(panel).map(([text]) => text)).toEqual(["Waiting on You2"]);
   });
 
-  it("keeps a task waiting on its pull request out of Running: Idle lists it, says PR open, with no clock counting up or Long-running", async () => {
+  it("keeps a task waiting on its pull request out of Running: Idle lists it on one slim line, with no clock counting up or Long-running", async () => {
     const panel = await renderPanel();
     expect(rows(within(panel).getByRole("list", { name: "Running" }))).not.toContain("Asked researcher to task i-pr");
     const idle = within(panel).getByRole("list", { name: "Idle" });
     expect(rows(idle)).toEqual(["Asked researcher to task i-pr"]);
-    expect(statusOf(idle, 0)).toBe("PR open");
     const card = within(idle).getAllByRole("button")[0]!;
+    // Its section says it is idle: the card carries no status line of its own.
+    expect(card.querySelector("[data-status]")).toBeNull();
     // Its age is since it last moved, not its three days open, and in the quiet colour: it is not working.
     expect(card.querySelector("[data-elapsed]")?.textContent).toBe("2d 0h");
     expect(card.querySelector("[data-elapsed]")?.className).toContain("text-text-3");

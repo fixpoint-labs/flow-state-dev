@@ -65,6 +65,8 @@ export const TOOL_VERB_MAP: Record<string, ToolVerbs> = {
   grep:       { singular: "searched the code", present: "searching the code", plural: (n) => `searched the code ${n} times` },
   glob:       { singular: "looked for files", present: "looking for files", plural: (n) => `looked for files ${n} times` },
   load_tools: { singular: "loaded tools", present: "loading tools", plural: () => "loaded tools" },
+  // A harness's skill call (Claude Code's `Skill`).
+  skill:      { singular: "used a skill", present: "using a skill", plural: (n) => `used ${n} skills` },
   // Workforce's project reads, which merge with any other read, search or listing.
   readProjectSource: { singular: "read a file", present: "reading a file", plural: (n) => `read ${n} files` },
   grepProjectSource: { singular: "searched the code", present: "searching the code", plural: (n) => `searched the code ${n} times` },

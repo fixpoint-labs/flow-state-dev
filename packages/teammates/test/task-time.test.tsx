@@ -21,7 +21,7 @@ import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { rosterEntry } from "./scripted-server";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { elapsedText, isLongRunning, LONG_RUNNING_MS, timeSignalOf } from "../src/lib/task";
-import { codingTask, hold, standInFollower, stubServer, TestProvider, type StubData } from "./stub-server";
+import { codingTask, hold, standInFollower, stubServer, TestProvider, type StubData, lookById } from "./stub-server";
 
 afterEach(cleanup);
 
@@ -48,7 +48,7 @@ async function panel(rows: CodingBoardTask[], connection: SessionConnectionStatu
   render(
     <TestProvider client={client}>
       <Follower />
-      <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+      <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => false} onOpen={() => {}} />
     </TestProvider>,
   );
   const shown = screen.getByRole("complementary", { name: "Lead's panel" });

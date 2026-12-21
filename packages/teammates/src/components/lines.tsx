@@ -12,10 +12,11 @@
  * shows as a coding task, under a gear ({@link linesNames}). Outside a
  * conversation (a popup) the lines draw with no action.
  */
-import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, MinusIcon, XIcon } from "lucide-react";
 import { createContext, memo, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { DataItem, FileContent, MessageItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
+import { CLAUDE_CODE_LOADED, readClaudeCodeLoaded } from "@flow-state-dev/claude-code/browser";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { ItemsRenderer, useFlowContext, useSessionFeed, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
 import {
@@ -29,6 +30,7 @@ import {
   type TaskResultValue,
 } from "@flow-state-dev/workforce/browser";
 // The provider and not the app's index: the read model draws its lines with this registry.
+import { UiRenderers } from "@flow-state-dev/app/react";
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
 import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
@@ -52,6 +54,7 @@ import {
   fitsWorkerReplyPreview,
   workerReplyTextOf,
 } from "./worker-reply-body";
+import { useCopy } from "../lib/use-copy";
 import { cn } from "../lib/utils";
 import { Collapsible, CollapsibleContent } from "./ui/collapsible";
 
@@ -118,11 +121,31 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
     );
   }
   const incomplete = line?.kind === "assistant" && line.incomplete === true;
+  const text = textOf(item);
   return (
-    <div className="py-1 text-base leading-[1.65]" data-entry="assistant" data-incomplete={incomplete ? "true" : undefined}>
-      <MarkdownText compact={compact} text={textOf(item)} />
+    <div className="group/reply py-1 text-base leading-[1.65]" data-entry="assistant" data-incomplete={incomplete ? "true" : undefined}>
+      <MarkdownText compact={compact} text={text} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
+      {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
+      {compact || text.trim() === "" ? null : <CopyReply text={text} />}
     </div>
+  );
+}
+
+/** A reply's Copy: its Markdown to the clipboard. Shown on hover or focus, and always where there is no hover. */
+function CopyReply({ text }: { text: string }) {
+  const { copied, copy } = useCopy();
+  return (
+    <button
+      type="button"
+      onClick={() => void copy(text)}
+      aria-label={copied ? "Copied" : "Copy reply"}
+      data-part="copy-reply"
+      className="mt-1 inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-text-3 opacity-0 transition-opacity group-hover/reply:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:opacity-100"
+    >
+      {copied ? <CheckIcon aria-hidden className="size-3" /> : <CopyIcon aria-hidden className="size-3" />}
+      {copied ? "Copied" : "Copy"}
+    </button>
   );
 }
 
@@ -254,6 +277,52 @@ function ReplyLine({ item }: { item: DataItem }) {
         )}
         <CollapsibleContent data-part="body" className="border-t border-border px-4 py-3">
           <MarkdownText compact text={text} />
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
+  );
+}
+
+/** A path as its last two segments: the folder a CLAUDE.md is in, and its name. */
+const fileOf = (path: string) => path.split("/").filter((part) => part !== "").slice(-2).join("/");
+
+/**
+ * A Claude Code run's first line (`claude-code-loaded`): what the run reported
+ * it loaded, as one quiet line. It names each CLAUDE.md, the skill count, the
+ * model and the effort (marked asked until the run reports it), and unfolds
+ * to the skills by name and each CLAUDE.md's full path.
+ */
+function LoadedLine({ item }: { item: DataItem }) {
+  const [open, setOpen] = useState(false);
+  const loaded = readClaudeCodeLoaded(item.value);
+  if (loaded === undefined) return null;
+  const { model, instructions, skills, effort } = loaded;
+  const parts = [
+    instructions.length === 0 ? "no CLAUDE.md" : instructions.map(fileOf).join(", "),
+    `${skills.length} ${skills.length === 1 ? "skill" : "skills"}`,
+    ...(model === null ? [] : [model]),
+    ...(effort === null ? [] : [`effort ${effort.level}${!effort.reported ? " (asked)" : ""}`]),
+  ];
+  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <section aria-label="What Claude Code loaded" data-line="claude-code-loaded" className="w-full overflow-hidden rounded-lg border border-dashed border-border">
+        <FoldTrigger aria-label={open ? "Hide what Claude Code loaded" : "Show what Claude Code loaded"} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
+          <span className="shrink-0 font-medium text-foreground">Loaded</span>
+          <span className="min-w-0 truncate">{parts.join(" · ")}</span>
+          <span className="flex-1" />
+        </FoldTrigger>
+        <CollapsibleContent asChild>
+          <dl data-part="body" className="flex flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
+            <div>
+              <dt className="text-xs text-text-3">CLAUDE.md</dt>
+              {instructions.length === 0 ? <dd className="text-xs">none</dd> : instructions.map((path) => <dd key={path} className="font-mono text-xs break-all">{path}</dd>)}
+            </div>
+            <div>
+              <dt className="text-xs text-text-3">Skills</dt>
+              <dd className="font-mono text-xs">{skills.length === 0 ? "none" : skills.join(", ")}</dd>
+            </div>
+          </dl>
         </CollapsibleContent>
       </section>
     </Collapsible>
@@ -667,8 +736,9 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
 /**
  * The lab's registry: the registry's failed, stopped and approval lines and
  * workforce's lines, the lab's bubbles for messages (a task's brief folded),
- * and its own live card for a filed task. Module level, so the registry is
- * one object. A status, source or trace item draws nothing in the lab.
+ * its own live card for a filed task, and the line a Claude Code run writes
+ * naming what it loaded. Module level, so the registry is one object. A
+ * status, source or trace item draws nothing in the lab.
  */
 export const teammatesRenderers: RendererRegistry = {
   ...conversationLineRenderers,
@@ -684,8 +754,38 @@ export const teammatesRenderers: RendererRegistry = {
     [TASK_RESULT_DATA_TYPE]: ResultReportLine,
     [PLUGIN_DRAFT_DATA_TYPE]: DraftLine,
     [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
+    [CLAUDE_CODE_LOADED]: LoadedLine,
   },
 };
+
+/** The registry a line is decided and drawn with: Teammates' own until {@link PluginCards} puts the plugins' under it. */
+const LineRenderers = createContext<RendererRegistry>(teammatesRenderers);
+
+/**
+ * The registry every reader of lines decides them with (`conversationLines`): Teammates' own over
+ * its plugins' cards under {@link PluginCards}, Teammates' own alone outside it.
+ */
+export const useLineRenderers = (): RendererRegistry => useContext(LineRenderers);
+
+/** Hands the registry `UiRenderers` built down to {@link useLineRenderers}. */
+function PublishRenderers({ children }: { children?: ReactNode }) {
+  const { renderers = teammatesRenderers } = useFlowContext();
+  return <LineRenderers.Provider value={renderers}>{children}</LineRenderers.Provider>;
+}
+
+/**
+ * Plugins' cards in the conversation: the app kit's renderers slot (`item-renderers.renderers`,
+ * keyed `data:<dataType>`) under {@link teammatesRenderers}, so a plugin adds a card for its own
+ * data type and never replaces a Teammates line. Everything under it draws and decides lines
+ * with that one registry.
+ */
+export function PluginCards({ children }: { children?: ReactNode }) {
+  return (
+    <UiRenderers renderers={teammatesRenderers}>
+      <PublishRenderers>{children}</PublishRenderers>
+    </UiRenderers>
+  );
+}
 
 /**
  * One line, drawn through the registry the nearest `FlowProvider` holds

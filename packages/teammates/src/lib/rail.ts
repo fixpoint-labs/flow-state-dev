@@ -1,9 +1,9 @@
 /**
  * What the two rails remember, in this browser: the teammates pinned to the left rail, the
- * sidebar the left rail has open, and whether the right panel is folded. Each is one `localStorage` key,
+ * sidebar the left rail has open, and whether the right panel is folded on a wide window. Each is one `localStorage` key,
  * as the sidebar's other remembered choices are; a blocked store keeps the choice until reload.
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const PINS = "teammates.railPins";
 const SIDEBAR = "teammates.openSidebar";
@@ -65,12 +65,42 @@ export function useOpenSidebar(): [string, (sidebar: string) => void] {
   return [open, choose];
 }
 
-/** Whether the right panel is folded to its rail, and the toggle. Open until folded. */
-export function usePanelFolded(): [boolean, (folded: boolean) => void] {
-  const [folded, setFolded] = useState(() => read(PANEL_FOLDED) === "folded");
-  const choose = useCallback((next: boolean) => {
-    setFolded(next);
-    write(PANEL_FOLDED, next ? "folded" : "open");
+/**
+ * Below this width the right panel gives up its column: its rail stays, and the panel opens over the
+ * conversation from it, so a tablet or a phone keeps the conversation (the panel alone is wider than a phone).
+ */
+export const PANEL_NARROW_QUERY = "(max-width: 1279px)";
+
+const panelNarrowNow = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(PANEL_NARROW_QUERY).matches;
+
+/**
+ * Whether the right panel is folded to its rail, whether the window is `narrow` (an open panel lies over the
+ * conversation rather than taking a column), and `setFolded`. As the left side's sidebar does: a narrow window
+ * folds it, so a phone opens on the conversation, and crossing back to a wide one restores what this viewer
+ * last chose there (open until folded). Only a wide-window choice is remembered.
+ */
+export function usePanelFolded(): { folded: boolean; narrow: boolean; setFolded: (folded: boolean) => void } {
+  const wideChoice = useRef(read(PANEL_FOLDED) === "folded");
+  const [narrow, setNarrow] = useState(panelNarrowNow);
+  const [folded, setFoldedNow] = useState(() => narrow || wideChoice.current);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(PANEL_NARROW_QUERY);
+    const follow = () => {
+      setNarrow(query.matches);
+      setFoldedNow(query.matches || wideChoice.current);
+    };
+    query.addEventListener("change", follow);
+    return () => query.removeEventListener("change", follow);
   }, []);
-  return [folded, choose];
+  const setFolded = useCallback(
+    (next: boolean) => {
+      setFoldedNow(next);
+      if (narrow) return;
+      wideChoice.current = next;
+      write(PANEL_FOLDED, next ? "folded" : "open");
+    },
+    [narrow],
+  );
+  return { folded, narrow, setFolded };
 }

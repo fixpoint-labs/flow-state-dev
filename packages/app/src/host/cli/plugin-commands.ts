@@ -1,15 +1,17 @@
 // FIX-3173 (epic FIX-3166).
 /**
- * `add`, `pack` and `share`: the plugin commands every app built on
+ * `add`, `pack`, `share` and `link`: the plugin commands every app built on
  * `createAppCli` has, mounted as `AppCommand`s beside `init`, `start` and
  * `doctor`. Each parses its arguments, resolves the folder as `init` and
- * `start` do, calls `addPlugin`, `packPlugin` or `sharePlugin`, and prints what
+ * `start` do, calls `addPlugin`, `packPlugin`, `sharePlugin` or `linkPlugin`, and prints what
  * it did; the rules (the source's shape, trust, the fetch, the limits) are
  * those functions', and their refusals are printed as they are, exit 1.
  */
 import { resolve } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { addPlugin, admittedRemote, type PluginShown } from "../plugins/add";
+import { addPlugin, type PluginAllow, type PluginShown } from "../plugins/add";
+import { admittedRemote } from "../plugins/fetch-tree";
+import { linkPlugin } from "../plugins/link";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
@@ -28,8 +30,8 @@ export interface PluginCommandsOptions {
   readonly principals: Principals;
 }
 
-/** `add`, `pack` and `share`, as `AppCommand`s. */
-export function pluginCommands({ app, defaultFolder, principals }: PluginCommandsOptions): Readonly<Record<"add" | "pack" | "share", AppCommand>> {
+/** `add`, `pack`, `share` and `link`, as `AppCommand`s. */
+export function pluginCommands({ app, defaultFolder, principals }: PluginCommandsOptions): Readonly<Record<"add" | "pack" | "share" | "link", AppCommand>> {
   return {
     add: {
       summary: "Add a plugin, shown first: <source> [folder] (--scope folder|user)",
@@ -46,10 +48,21 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
             workingRoot,
             scope,
             principals,
-            allow: async (shown) => {
+            allow: async (shown): Promise<boolean | PluginAllow> => {
               writeShown(shown, io);
               if (!canPrompt) return false;
-              return /^y(es)?$/i.test((await io.prompt!("Enable this tree? [y/N] ")).trim());
+              const yes = async (question: string) => /^y(es)?$/i.test((await io.prompt!(question)).trim());
+              // The card's switch, one per plugin whose libraries carry an install script, asked before the yes;
+              // with safe mode off every script runs, so there is nothing to switch.
+              const scripts: string[] = [];
+              if (shown.safeMode) {
+                for (const tree of [shown, ...shown.dependencies]) {
+                  const scripted = tree.libraries.filter((library) => library.installScript).map((library) => library.name);
+                  if (scripted.length > 0 && (tree.scriptsAllowed || (await yes(`Allow install scripts for ${tree.name} (${scripted.join(", ")})? [y/N] `)))) scripts.push(tree.name);
+                }
+              }
+              const question = shown.dependencies.length === 0 ? "Enable this tree? [y/N] " : `Enable these ${shown.dependencies.length + 1} trees? [y/N] `;
+              return (await yes(question)) && { scripts };
             },
           }),
         );
@@ -67,6 +80,7 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
       async run({ values, positionals }, io) {
         const { dir, outDir } = packArgs("pack", positionals, values.out, io);
         const packed = await plugin(() => packPlugin(dir, outDir));
+        if (packed.moved !== undefined) io.write(packed.moved);
         io.write(`Packed ${packed.name} ${packed.version}: ${packed.file}`);
         return 0;
       },
@@ -77,6 +91,7 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
       async run({ values, positionals }, io) {
         const { dir, outDir } = packArgs("share", positionals, values.out, io);
         const shared = await plugin(() => sharePlugin(dir, outDir));
+        if (shared.moved !== undefined) io.write(shared.moved);
         io.write(`Packed: ${shared.file}`);
         io.write(`Add it from the file: ${app} add ${shellQuote(shared.file)}`);
         if (shared.remote === undefined) return 0;
@@ -84,6 +99,39 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
         const admitted = admittedRemote(shared.remote);
         if ("refused" in admitted) io.write(`The folder's git remote can't be shared as a command: ${escapeControls(admitted.refused)}`);
         else io.write(`Add it from git: ${app} add ${shellQuote(shared.remote)}`);
+        return 0;
+      },
+    },
+    link: {
+      summary: "Load a plugin from its source folder, in developer mode, shown first: <plugin-dir> [folder] (--scope folder|user)",
+      options: { scope: { type: "string" } },
+      async run({ values, positionals }, io) {
+        const [dir, folder] = positionals;
+        if (dir === undefined) throw new AppHostError(`Name the plugin's source folder: ${app} link <plugin-dir> [folder]`, EXIT_USAGE);
+        const scope = values.scope ?? "folder";
+        if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
+        const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder });
+        const canPrompt = io.prompt !== undefined;
+        const linked = await plugin(() =>
+          linkPlugin(resolve(io.cwd, dir), {
+            workingRoot,
+            scope,
+            principals,
+            allow: async (shown) => {
+              io.write(`${shown.name} ${shown.version}, in developer mode from ${escapeControls(shown.folder)}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, its node_modules and .git left to you`);
+              for (const file of shown.files) io.write(`  ${escapeControls(file)}`);
+              io.write(`Hash: ${shown.hash}`);
+              io.write("It loads from this folder at this hash: an edit turns it off until you link it again.");
+              if (!canPrompt) return false;
+              return /^y(es)?$/i.test((await io.prompt!("Link this folder? [y/N] ")).trim());
+            },
+          }),
+        );
+        if (!linked.linked) {
+          io.write(canPrompt ? "Nothing linked." : "Nothing linked: there is no terminal to ask on.");
+          return canPrompt ? 0 : 1;
+        }
+        io.write(`Linked ${linked.name} from ${escapeControls(linked.folder)}, enabled at ${linked.hash}.`);
         return 0;
       },
     },
@@ -97,7 +145,11 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
   }
 }
 
-/** The tree `add` asks about: its files, the working-root files it reads, where it lands, its hash and the one it replaces. */
+/**
+ * The trees `add` asks about, on one yes: the plugin's files, the working-root files it reads,
+ * where it lands, its hash and the one it replaces; then each plugin it pulls in, the same way,
+ * and each folder dependency it waits on.
+ */
 function writeShown(shown: PluginShown, io: AppCliIo): void {
   io.write(`${shown.name} ${shown.version}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, to ${shown.path}`);
   for (const file of shown.files) io.write(`  ${file}`);
@@ -107,6 +159,29 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
   }
   io.write(`Hash: ${shown.hash}`);
   if (shown.replaces !== undefined) io.write(`Replaces the enabled tree: ${shown.replaces}`);
+  writeLibraries(shown, "", io);
+  for (const dependency of shown.dependencies) {
+    const needed = `needed by ${dependency.pulledInBy.join(", ")}`;
+    if (dependency.turnsOn) io.write(`Pulls in ${dependency.name} ${dependency.version}, ${needed}: turns on the copy installed at ${dependency.path}`);
+    else io.write(`Pulls in ${dependency.name} ${dependency.version}, ${needed}: ${dependency.files.length} file${dependency.files.length === 1 ? "" : "s"} from ${escapeControls(dependency.source ?? "")}, to ${dependency.path}`);
+    if (!dependency.turnsOn) for (const file of dependency.files) io.write(`  ${file}`);
+    io.write(`  Hash: ${dependency.hash}`);
+    if (dependency.replaces !== undefined) io.write(`  Replaces the enabled tree: ${dependency.replaces}`);
+    writeLibraries(dependency, "  ", io);
+  }
+  if ([shown, ...shown.dependencies].some((tree) => tree.libraries.some((library) => library.installScript))) {
+    io.write(shown.safeMode ? "Safe mode is on: install scripts stay off unless you allow them for this plugin." : "Safe mode is off: every install script runs.");
+  }
+  for (const { name, from, by } of shown.waiting) {
+    io.write(`Waits on ${name} (${escapeControls(from)}), needed by ${by}: it isn't installed and on, so ${by} won't load until it is.`);
+  }
+}
+
+/** A tree's libraries, as one line under it: each name and version, marked when it carries an install script. */
+function writeLibraries(tree: Pick<PluginShown, "libraries">, indent: string, io: AppCliIo): void {
+  if (tree.libraries.length === 0) return;
+  const listed = tree.libraries.map((library) => `${escapeControls(library.name)} ${escapeControls(library.version)}${library.installScript ? " (install script)" : ""}`);
+  io.write(`${indent}Libraries, installed from its lockfile after the yes: ${listed.join(", ")}`);
 }
 
 /** A plugin function's refusal, printed as it is: exit 1, or the exit code an `AppHostError` carries. */

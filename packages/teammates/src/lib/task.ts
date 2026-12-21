@@ -11,7 +11,7 @@ import { leaseLapsed } from "@flow-state-dev/orchestration/tasks";
 import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { durationText } from "@flow-state-dev/ui/components/spend.tsx";
 import type { TaskSignalRun, TaskSignalView } from "@flow-state-dev/ui/components/task-signals.tsx";
-import { harnessName } from "./harness";
+import { harnessName, modelLabel } from "./harness";
 
 /** A task's status in the screen's words: `cancelled` is its own ending, since a task someone withdrew did not fail. */
 export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "done" | "failed" | "cancelled" {
@@ -81,8 +81,8 @@ const pullRequestNames = (numbers: readonly (number | null)[]) =>
  * What an open task is doing now, in one line for its card: what it waits on
  * (your answer or review, its pull request), else what its run last said on
  * the row (`statusNote`: harness-manager's note of the run's latest activity
- * or phase, the same for every harness), else *Queued* before a run claims it
- * and *Starting…* after. Plain text, one line ({@link plainLine}).
+ * or phase, the same for every harness, or a teammate's turn's own note of its
+ * tool calls), else *Queued* before a run claims it and *Starting…* after. Plain text, one line ({@link plainLine}).
  */
 export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote">): string {
   const hold = holdOf(task);
@@ -102,8 +102,8 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
 /** The harness a coding task runs on, by the screen's name for it; none for a teammate's task. */
 export const harnessOf = (task: Pick<CodingBoardTask, "harness">): string | undefined => (task.harness == null ? undefined : harnessName(task.harness));
 
-/** The model its run reported, when it reported one; never guessed. */
-export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefined => task.spend?.model ?? undefined;
+/** The model its run reported, by its name for a person (`modelLabel`), when it reported one; never guessed. */
+export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefined => (task.spend?.model == null ? undefined : modelLabel(task.spend.model));
 
 /** When this attempt's run started: its run link's start, else the task's own (a retry keeps its first start). */
 export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt">): number | undefined => task.run?.startedAt ?? task.startedAt;

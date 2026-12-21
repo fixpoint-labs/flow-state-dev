@@ -24,12 +24,24 @@ const progress = createReportProgress({
  * `reportProgress`, on a turn only while it is offered, read before each
  * model call. One instance per turn: compose it once, beside the task tools.
  * `controlTools`, so a worker's `tools:` line doesn't fence it out.
+ *
+ * The same read starts the turn's activity notes (`notesActivity`), so the
+ * task's card says what the turn is doing whether or not the model reports
+ * progress. Before each model call rather than once as the turn starts: a turn
+ * that suspends stops hearing, and the call after it resumes starts again.
  */
 export const taskProgress = defineMixin({
   name: "taskProgress",
   resources: { ...conversationLedgerResources },
   presets: {
-    tools: { controlTools: async (ctx) => ((await progress.offered(ctx)) ? [progress.tool] : []) },
+    tools: {
+      controlTools: async (ctx) => {
+        if (!(await progress.offered(ctx))) return [];
+        await progress.notesActivity(ctx);
+        return [progress.tool];
+      }
+    },
     default: ["tools"]
   }
 });
+

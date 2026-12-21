@@ -21,9 +21,11 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { enablePlugin, pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
+import { checkPlugin, enablePlugin, pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
+import { defineKit, slot, type KitInstance } from "@flow-state-dev/core";
 import { createInProcessFetch } from "@flow-state-dev/engine";
+import { z } from "zod";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
 import { teammates } from "../kit.mts";
@@ -71,7 +73,7 @@ function scratch() {
 async function installed(s: ReturnType<typeof scratch>, name: string, source: string) {
   const dir = join(s.repo, ".flow-state", "plugins", name);
   mkdirSync(join(dir, "kit"), { recursive: true });
-  writeFileSync(join(dir, "plugin.json"), JSON.stringify({ name, version: "1.0.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }));
   writeFileSync(join(dir, "kit", "index.ts"), "export default 1;\n");
   writeFileSync(join(dir, "kit", "bundle.mjs"), "export default 1;\n");
   writeFileSync(join(dir, ".env"), "SECRET=1\n");
@@ -110,10 +112,17 @@ describe("the drafts place", () => {
     expect(s.files()).toEqual(before);
   });
 
-  it("refuses a plugin.json that names another plugin, so a draft never installs over one", async () => {
+  it("refuses a package.json that names another plugin, so a draft never installs over one", async () => {
     const s = scratch();
-    await expect(writeDraftFile(s.repo, "time-teller", "plugin.json", JSON.stringify({ name: "decision-log", version: "1.0.0" }))).rejects.toThrow(/"name" is the draft's, "time-teller"/);
+    await expect(writeDraftFile(s.repo, "time-teller", "package.json", JSON.stringify({ name: "decision-log", version: "1.0.0" }))).rejects.toThrow(/"name" is the draft's, "time-teller"/);
     expect(existsSync(join(s.drafts, "time-teller"))).toBe(false);
+  });
+
+  // FIX-3337 D1: a draft is started with the manifest the start reads, so it passes once staged.
+  it("starts an empty draft with a package.json the host reads as a plugin of that name", async () => {
+    const s = scratch();
+    expect((await startDraft(s.repo, s.scopes, "clock")).files).toEqual(["package.json"]);
+    expect(await checkPlugin({ name: "clock", path: join(s.drafts, "clock"), scope: "folder" })).toEqual({ fills: true, required: [], needs: [] });
   });
 });
 
@@ -122,8 +131,8 @@ describe("an installed plugin", () => {
     const s = scratch();
     await installed(s, "weather", "weather-1.0.0.fsd-plugin");
     const same = await startDraft(s.repo, s.scopes, "weather", { plugin: "weather", scope: "folder" });
-    expect(same.files).toEqual(["kit/index.ts", "plugin.json"]);
-    expect(JSON.parse(readFileSync(join(s.drafts, "weather", "plugin.json"), "utf8")).name).toBe("weather");
+    expect(same.files).toEqual(["kit/index.ts", "package.json"]);
+    expect(JSON.parse(readFileSync(join(s.drafts, "weather", "package.json"), "utf8")).name).toBe("weather");
     await expect(writeDraftFile(s.repo, "weather", "kit/index.ts", "export default 2;\n")).resolves.toMatchObject({ created: false });
     expect(readFileSync(join(s.repo, ".flow-state", "plugins", "weather", "kit", "index.ts"), "utf8")).toBe("export default 1;\n");
   });
@@ -132,16 +141,16 @@ describe("an installed plugin", () => {
     const s = scratch();
     await installed(s, "weather", "weather-1.0.0.fsd-plugin");
     const copy = await startDraft(s.repo, s.scopes, "my-weather", { plugin: "weather", scope: "folder" });
-    expect(copy.files).toEqual(["kit/index.ts", "plugin.json"]);
-    expect(JSON.parse(readFileSync(join(s.drafts, "my-weather", "plugin.json"), "utf8")).name).toBe("my-weather");
-    expect(readFileSync(join(s.repo, ".flow-state", "plugins", "weather", "plugin.json"), "utf8")).toContain('"weather"');
+    expect(copy.files).toEqual(["kit/index.ts", "package.json"]);
+    expect(JSON.parse(readFileSync(join(s.drafts, "my-weather", "package.json"), "utf8")).name).toBe("my-weather");
+    expect(readFileSync(join(s.repo, ".flow-state", "plugins", "weather", "package.json"), "utf8")).toContain('"weather"');
   });
 
-  it("with a plugin.json that doesn't read is refused before any file is copied, so no half-made draft is left", async () => {
+  it("with a package.json that doesn't read is refused before any file is copied, so no half-made draft is left", async () => {
     const s = scratch();
     await installed(s, "weather", "weather-1.0.0.fsd-plugin");
-    writeFileSync(join(s.repo, ".flow-state", "plugins", "weather", "plugin.json"), "{ not json");
-    await expect(startDraft(s.repo, s.scopes, "my-weather", { plugin: "weather", scope: "folder" })).rejects.toThrow(/plugin\.json that doesn't read/);
+    writeFileSync(join(s.repo, ".flow-state", "plugins", "weather", "package.json"), "{ not json");
+    await expect(startDraft(s.repo, s.scopes, "my-weather", { plugin: "weather", scope: "folder" })).rejects.toThrow(/package\.json that doesn't read/);
     expect(existsSync(join(s.drafts, "my-weather"))).toBe(false);
   });
 
@@ -173,7 +182,7 @@ describe("an installed plugin", () => {
     await installed(s, "weather", "weather-1.0.0.fsd-plugin");
     expect((await readInstalledFile(s.scopes, "folder", "weather", "kit/index.ts")).content).toBe("export default 1;\n");
     await expect(readInstalledFile(s.scopes, "folder", "weather", ".env")).rejects.toThrow(/hidden/);
-    await expect(readInstalledFile(s.scopes, "folder", "../weather", "plugin.json")).rejects.toThrow();
+    await expect(readInstalledFile(s.scopes, "folder", "../weather", "package.json")).rejects.toThrow();
   });
 });
 
@@ -193,6 +202,8 @@ async function openHost(options: {
   calls?: Record<string, Call[]>;
   /** In place of `calls`: each step's call for a worker, from its turn's messages; none answers. */
   script?: (worker: string, messages: Message[]) => Call | undefined | Promise<Call | undefined>;
+  /** Plugins' kits, installed beside Teammates' own. */
+  kits?: readonly KitInstance[];
 }) {
   const data = mkdtempSync(join(tmpdir(), "teammates-plugin-builder-host-"));
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
@@ -239,6 +250,7 @@ async function openHost(options: {
     workdir: repo,
     runsRoot: join(data, "runs"),
     scriptedHarnessStepMs: 50,
+    ...(options.kits === undefined ? {} : { kits: options.kits }),
     pluginManager: { ...(options.on === undefined ? {} : { on: options.on }), ...(options.folder === undefined ? {} : { folder: options.folder }) },
     modelResolver: Object.assign(generate, { resolveId: (id: string) => id }) as never,
   });
@@ -322,6 +334,37 @@ describe("Plugin Manager on the team", () => {
     expect(outside).toMatchObject({ kind: "refused", reason: "invalid-path" });
   });
 
+  // A plan names the slots its plugin fills: read off the running server, so Teammates' own and
+  // another plugin's are both there, and a slot that doesn't exist is refused rather than guessed.
+  it("lists every slot a plugin can fill, another plugin's own among them, and reads one's fill shape", async () => {
+    const s = scratch();
+    const meters = defineKit({ name: "meters", requires: [teammates], slots: { gauges: slot.keyed(z.object({ label: z.string().describe("The gauge's label.") })) }, install: () => ({ flows: [] }) });
+    const host = await openHost({
+      folder: { workingRoot: s.repo, trusted: true, scopes: s.scopes },
+      kits: [meters()],
+      calls: {
+        [PLUGIN_MANAGER_WORKER]: [
+          { toolName: "listPluginSlots", args: {} },
+          { toolName: "readPluginSlot", args: { slot: "meters.gauges" } },
+          { toolName: "readPluginSlot", args: { slot: "teammates.nowhere" } },
+        ],
+      },
+    });
+    await host.say(PLUGIN_MANAGER_WORKER, "Where can a plugin plug in?");
+    const [listed, gauges, missing] = host.results.slice(-3).map((result) => JSON.parse(result)[0].output.value);
+    const bySlot = Object.fromEntries((listed.slots as Array<{ slot: string }>).map((each) => [each.slot, each]));
+    // Teammates' own: the sidebar's sections, a UI slot the sidebar kit already fills.
+    expect(bySlot["teammates.sections"]).toMatchObject({ kit: "teammates", plugin: false, kind: "keyed", ui: true });
+    expect((bySlot["teammates.sections"] as unknown as { filled: { keys: string[] } }).filled.keys.length).toBeGreaterThan(0);
+    expect(bySlot["meters.gauges"]).toMatchObject({ kit: "meters", plugin: true, kind: "keyed", ui: false, filled: { keys: [] } });
+    // A fill that is code (workforce's flow builders) is said to be, and a hooks slot names the keys its fills go under.
+    expect(bySlot["workforce.flows"]).toMatchObject({ complete: false });
+    expect(bySlot["workforce.hooks"]).toMatchObject({ kind: "hooks", points: expect.arrayContaining(["workforce.hooks.taskSettled"]) });
+    expect(gauges).toMatchObject({ slot: "meters.gauges", plugin: true });
+    expect(String(gauges.schema)).toContain("The gauge's label.");
+    expect(JSON.stringify(missing)).toContain("There is no slot teammates.nowhere here");
+  });
+
   // Every worker on the agent's turn carries the conversation's own tools (messages, its task list,
   // standing rules, a question to the user); beyond those, the builder holds its drafts tools alone.
   // Plugin Manager plans and offers the cards but writes no file, so it can't build in its own turn;
@@ -330,7 +373,7 @@ describe("Plugin Manager on the team", () => {
     const host = await openHost({});
     await host.say(PLUGIN_MANAGER_WORKER, "hi");
     await host.say(PLUGIN_BUILDER_WORKER, "hi");
-    const reading = ["globTeammatesSource", "grepTeammatesSource", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "readInstalledPluginFile", "readPluginDraftFile", "readTeammatesSource"];
+    const reading = ["globTeammatesSource", "grepTeammatesSource", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "listPluginSlots", "readInstalledPluginFile", "readPluginDraftFile", "readPluginSlot", "readTeammatesSource"];
     const everyWorkers = ["askSession", "askUser", "createTask", "getTask", "listDelegates", "listTasks", "loadSkill", "rules_add", "rules_change", "rules_read", "rules_remove", "tell", "updateTask"];
     expect(host.offered[PLUGIN_MANAGER_WORKER]).toEqual([...reading, "offerPluginChange", "offerPluginDraft", ...everyWorkers].sort());
     expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...reading, "checkPluginDraft", "deletePluginDraftFile", "startPluginDraft", "writePluginDraftFile", ...everyWorkers].sort());
@@ -356,7 +399,7 @@ describe("a builder turn", () => {
   // next message while it runs, and the card lands in that conversation once the build has ended.
   it("files the build as a task, takes the next message while it runs, and offers the card when it ends", { timeout: 30_000 }, async () => {
     const s = scratch();
-    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } });
+    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} });
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const host = await openHost({
@@ -367,7 +410,7 @@ describe("a builder turn", () => {
         if (worker === PLUGIN_BUILDER_WORKER) {
           if (!called("writePluginDraftFile")) {
             await held;
-            return { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: manifest } };
+            return { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "package.json", content: manifest } };
           }
           if (text.includes("Also say the date.") && !text.includes('"path":"README.md"')) return { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "README.md", content: "Says the time and the date.\n" } };
           return undefined;
@@ -385,15 +428,15 @@ describe("a builder turn", () => {
     });
     const first = await host.say(PLUGIN_MANAGER_WORKER, "A teammate with a tool that says the time.");
     // b:filed: its turn ended with the build filed, and nothing written yet.
-    expect(existsSync(join(s.drafts, "time-teller", "plugin.json")), "nothing written by its own turn").toBe(false);
+    expect(existsSync(join(s.drafts, "time-teller", "package.json")), "nothing written by its own turn").toBe(false);
     // b:free: a second message is answered while the build is still held.
     const second = await host.say(PLUGIN_MANAGER_WORKER, "How is it going?");
     expect((await host.requestsOf(first.session.id)).find((r) => r.id === second.requestId)?.status).toBe("completed");
-    expect(existsSync(join(s.drafts, "time-teller", "plugin.json"))).toBe(false);
+    expect(existsSync(join(s.drafts, "time-teller", "package.json"))).toBe(false);
     release();
     // b:built: Plugin Builder's task session writes the draft, in a session other than the conversation's.
-    for (let i = 0; i < 400 && !existsSync(join(s.drafts, "time-teller", "plugin.json")); i += 1) await new Promise((r) => setTimeout(r, 25));
-    expect(readFileSync(join(s.drafts, "time-teller", "plugin.json"), "utf8")).toBe(manifest);
+    for (let i = 0; i < 400 && !existsSync(join(s.drafts, "time-teller", "package.json")); i += 1) await new Promise((r) => setTimeout(r, 25));
+    expect(readFileSync(join(s.drafts, "time-teller", "package.json"), "utf8")).toBe(manifest);
     const sessions = new Set((await host.builderRequests()).map((r) => r.sessionId));
     expect(sessions.size, "the build ran in a session of its own").toBeGreaterThan(1);
     // The build's ending wakes Plugin Manager, whose own turn offers the card in its conversation.
@@ -429,20 +472,20 @@ describe("a builder turn", () => {
     expect(cards.map((card) => (card as { value?: unknown }).value)).toEqual([{ plugin: "weather", scope: "folder", change: "off" }]);
     expect(host.results.join("\n")).toContain("missing isn't installed in this folder");
     expect(Object.keys(await readEnables(join(s.repo, ".flow-state")))).toContain("weather");
-    expect(existsSync(join(s.repo, ".flow-state", "plugins", "weather", "plugin.json"))).toBe(true);
+    expect(existsSync(join(s.repo, ".flow-state", "plugins", "weather", "package.json"))).toBe(true);
   });
 
   // b:check: the builder runs the stage's checks on its draft before the card is offered, so a kit
   // that doesn't build is fixed in the build, not found by the operator's Show the change.
   it("checks its draft as Show the change will, naming what doesn't build, then what a fixed draft reaches", async () => {
     const s = scratch();
-    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", host: { "flow-state-dev": ">=0.0.0" } });
+    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} });
     const kit = (body: string) => `import { defineKit } from "@flow-state-dev/core";\n${body}\nexport default defineKit({ name: "time-teller", install: () => ({ flows: [] }) });\n`;
     const host = await openHost({
       folder: { workingRoot: s.repo, trusted: true, scopes: s.scopes },
       calls: {
         [PLUGIN_BUILDER_WORKER]: [
-          { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: manifest } },
+          { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "package.json", content: manifest } },
           { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "kit/index.ts", content: kit("const broken = {") } },
           { toolName: "checkPluginDraft", args: { draft: "time-teller" } },
           { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "kit/index.ts", content: kit('export const ask = () => fetch("https://time.example/now");') } },
@@ -471,7 +514,7 @@ describe("a builder turn", () => {
     const s = scratch();
     const host = await openHost({
       folder: { workingRoot: s.repo, trusted: false, scopes: s.scopes },
-      calls: { [PLUGIN_BUILDER_WORKER]: [{ toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: "{}" } }] },
+      calls: { [PLUGIN_BUILDER_WORKER]: [{ toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "package.json", content: "{}" } }] },
     });
     const before = s.files();
     await host.say(PLUGIN_BUILDER_WORKER, "A teammate with a tool that says the time.");
@@ -513,7 +556,7 @@ describe("its files and its setting", () => {
     expect(builder).toMatch(/^flow: plugins$/m);
   });
 
-  // A shape's skills are the only ones loaded for it: every plugin has a plugin.json, and a flow
+  // A shape's skills are the only ones loaded for it: every plugin has a package.json, and a flow
   // or a UI fill is registered in kit/index.ts, so a shape that leaves those skills out builds a broken plugin.
   it("lists every skill a shape needs on its own line of plugin-plan's table", () => {
     // The table's lines below its header, less the installed-plugin line, which defers to the others.

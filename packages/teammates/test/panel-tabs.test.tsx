@@ -17,7 +17,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { rosterEntry, scriptedServer } from "./scripted-server";
-import { codingTask, hold, POPUP_READ, stubServer, TestProvider, type StubData } from "./stub-server";
+import { codingTask, hold, POPUP_READ, stubServer, TestProvider, type StubData, lookById } from "./stub-server";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { usePanelFolded } from "../src/lib/rail";
 import type { Popup } from "../src/components/Popups";
@@ -64,8 +64,8 @@ function renderPanel(data: StubData = { board: { s1: TASKS }, recorded: RECORDED
 
 /** The panel with its fold kept as the page keeps it, in this browser. */
 function FoldablePanel({ workerId, onOpen, openedSheet }: { workerId: string; onOpen: (popup: Popup) => void; openedSheet?: { sheet: string; item?: string } }) {
-  const [folded, setFolded] = usePanelFolded();
-  return <TeammatePanel worker={rosterEntry({ id: workerId, name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} openedSheet={openedSheet} nameOf={(id) => id} isCoding={() => true} onOpen={onOpen} folded={folded} onFold={setFolded} />;
+  const { folded, setFolded } = usePanelFolded();
+  return <TeammatePanel worker={rosterEntry({ id: workerId, name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} openedSheet={openedSheet} nameOf={(id) => id} lookOf={lookById} isCoding={() => true} onOpen={onOpen} folded={folded} onFold={setFolded} />;
 }
 
 const panelTabs = () => within(screen.getByRole("tablist", { name: "Panel" }));
@@ -297,9 +297,12 @@ describe("a teammate's panel tabs", () => {
     const region = document.getElementById("panel-tabpanel")!;
     expect(region.getAttribute("role")).toBe("region");
     expect(within(region).getByRole("heading", { level: 2 }).textContent).toBe("Routines");
-    // Folded, the rail comes back with the one tab on it, the way back in.
-    fireEvent.click(within(region).getByRole("button", { name: "Fold the panel" }));
+    // Folded, the rail comes back with the one tab on it, the way back in, and the cursor moves onto it from the button that hid itself.
+    const fold = within(region).getByRole("button", { name: "Fold the panel" });
+    fold.focus();
+    fireEvent.click(fold);
     expect(top("Routines").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(top("Routines"));
     fireEvent.click(top("Routines"));
     expect(document.getElementById("panel-tabpanel")!.hidden).toBe(false);
     expect(screen.queryByRole("tablist", { name: "Panel" })).toBeNull();

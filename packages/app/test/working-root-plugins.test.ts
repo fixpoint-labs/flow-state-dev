@@ -1,5 +1,5 @@
 /**
- * A plugin whose `plugin.json` names working-root paths, through `add`, the
+ * A plugin whose `package.json` names working-root paths, through `add`, the
  * Turn on preview and a failed restart's put-back: each hashes as the gate
  * does, so `add` shows the files the gate checks and records the hash it
  * compares, a path off the allow-list is refused by `add` naming it, and the
@@ -15,12 +15,12 @@ import { readLastFailure } from "../src/host/server/last-failure";
 import { useSandbox } from "./helpers";
 
 const box = useSandbox();
-const HOST = { "flow-state-dev": ">=0.7.0 <1.0.0" };
+const PEERS = { "@flow-state-dev/core": ">=0.7.0 <1.0.0" };
 
-/** The packed plugin `name`, whose `plugin.json` names `workingRoot`. */
+/** The packed plugin `name`, whose `package.json` names `flowState.workingRoot`. */
 async function packed(name: string, workingRoot: Record<string, string>): Promise<string> {
   const dir = join(box.root, "..", "authoring", name);
-  box.plant(dir, { "plugin.json": JSON.stringify({ name, version: "1.0.0", host: HOST, workingRoot }) });
+  box.plant(dir, { "package.json": JSON.stringify({ name, version: "1.0.0", peerDependencies: PEERS, flowState: { workingRoot } }) });
   return (await packPlugin(dir, join(box.root, "..", "out"))).file;
 }
 
@@ -34,7 +34,7 @@ describe("add, for a plugin that reads working-root files", () => {
     let shown: { files: readonly string[]; workingRootFiles: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(file, { workingRoot: box.root, principals: "single", allow: (tree) => ((shown = tree), true) });
     expect(added).toMatchObject({ added: true });
-    expect(shown!.files).toEqual(["plugin.json"]);
+    expect(shown!.files).toEqual(["package.json"]);
     expect(shown!.workingRootFiles).toEqual([".agents/skills/review/SKILL.md", "AGENTS.md"]);
     expect(shown!.hash).not.toBe(await treeHash(join(box.root, ".flow-state/plugins/agents-skills")));
     // The plugin's folder holds its own files only: the working-root files are read where they are.

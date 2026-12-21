@@ -13,11 +13,14 @@
  *   no `enables` or no `plugin`, no plugin is read. The gate reads each of its
  *   files once and keeps the bytes it hashed, and the walk fills the plugin
  *   from those bytes, so what fills is exactly what was hashed.
- * - a plugin whose `plugin.json` names `workingRoot` paths (in a folder scope
+ * - a plugin whose `package.json` names `flowState.workingRoot` paths (in a folder scope
  *   only) takes in those files of the folder holding the `.flow-state/`, by
  *   the allow-list `workingRootRefusal` keeps, read once into the same bytes
  *   and under the same hash (`readPluginTree`), so a changed file stops the
  *   plugin until it is enabled again. A path off the list refuses it, named.
+ * - a plugin that needs other plugins (the host's answer names them) passes
+ *   only once each of them passed too; otherwise it is reported with the
+ *   dependency and why that one didn't load, and the rest of the start runs.
  *
  * A scope whose folder is not a `.flow-state/` is an app's own folder (its
  * source tree, which holds `workforce/` beside everything else): it has no
@@ -34,7 +37,7 @@
  * key all fail the install. Across scopes, the later scope wins a key.
  *
  * The scope's own layout (`settings.json`, the keys file, `data/`, the trust
- * record, `plugins/` itself) and a plugin's (`plugin.json`, `kit/`) are the
+ * record, `plugins/` itself) and a plugin's (`package.json`, `kit/`) are the
  * host's, so they are neither read nor reported, and a reader's neighbour must
  * be a file the walk listed.
  *
@@ -48,14 +51,16 @@ import {
   DATA_DIR,
   ENV_FILE,
   FLOW_STATE_DIR,
+  PLUGIN_INSTALLED_MAX_BYTES,
   PLUGIN_KIT_DIR,
+  PLUGIN_LIBRARIES_DIR,
+  PLUGIN_LOCKFILE,
   PLUGIN_MANIFEST,
-  PLUGIN_MAX_BYTES,
   PLUGINS_DIR,
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { listFiles, PluginRefused, readPluginTree, type PluginTree } from "./tree";
+import { DEVELOPER_SKIP, developerFolderProblem, listFiles, PluginRefused, readPluginTree, type PluginTree } from "./tree";
 import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -69,6 +74,17 @@ export interface PluginRoot {
   readonly name: string;
   readonly path: string;
   readonly scope: "user" | "folder";
+  /** Set for a plugin loaded in developer mode, from the source folder its enable names (`path`). */
+  readonly developer?: true;
+}
+
+/**
+ * One plugin a scope enabled: the tree hash recorded when it was added, and for a plugin linked in
+ * developer mode the source folder on this machine it loads from, hashed past `DEVELOPER_SKIP`.
+ */
+export interface PluginEnableView {
+  readonly hash: string;
+  readonly developer?: string;
 }
 
 /** The host's answer about one plugin's manifest. */
@@ -79,6 +95,13 @@ export interface PluginAnswer {
   readonly required?: readonly string[];
   /** Why it may not, shown in the install report as given. */
   readonly reason?: string;
+  /**
+   * The plugins it needs, by name, each with how its manifest wrote it (`from`, a range, a Git
+   * address or a `file:` folder) for the report. It passes only once each passed too: in its own
+   * scope or, for a folder-scope plugin, the user scope, since the next folder wouldn't have a
+   * folder-scope dependency of a user-scope plugin.
+   */
+  readonly needs?: readonly { readonly name: string; readonly from: string }[];
 }
 
 /**
@@ -92,9 +115,7 @@ export interface FolderSources {
   /** Whether a folder scope is trusted. Omitted: no folder scope is. The user scope needs no answer. */
   readonly trusted?: (scopePath: string) => boolean | Promise<boolean>;
   /** The plugins a scope enabled, by name, each with the tree hash recorded when it was added. Omitted: none is. */
-  readonly enables?: (
-    scopePath: string,
-  ) => Readonly<Record<string, { readonly hash: string }>> | Promise<Readonly<Record<string, { readonly hash: string }>>>;
+  readonly enables?: (scopePath: string) => Readonly<Record<string, PluginEnableView>> | Promise<Readonly<Record<string, PluginEnableView>>>;
   /** The host's check of a plugin's manifest. Omitted: no plugin fills anything. */
   readonly plugin?: (root: PluginRoot) => PluginAnswer | Promise<PluginAnswer>;
 }
@@ -140,7 +161,7 @@ export interface FilledFromFiles {
 /** A scope's own entries, the host's: neither read nor reported. */
 const SCOPE_LAYOUT: ReadonlySet<string> = new Set([SETTINGS_FILE, ENV_FILE, DATA_DIR, TRUST_FILE, PLUGINS_DIR]);
 /** A plugin's own entries, the host's: neither read nor reported. */
-const PLUGIN_LAYOUT: ReadonlySet<string> = new Set([PLUGIN_MANIFEST, PLUGIN_KIT_DIR]);
+const PLUGIN_LAYOUT: ReadonlySet<string> = new Set([PLUGIN_MANIFEST, PLUGIN_KIT_DIR, PLUGIN_LOCKFILE, PLUGIN_LIBRARIES_DIR]);
 
 /** A root the gate passed. */
 interface OpenRoot {
@@ -150,10 +171,14 @@ interface OpenRoot {
   readonly plugin?: string;
   readonly skip: ReadonlySet<string>;
   readonly required: readonly string[];
+  /** A plugin's dependencies, as the host's answer named them (`PluginAnswer.needs`). */
+  readonly needs?: PluginAnswer["needs"];
   /** A plugin's files as the gate read and hashed them: the walk fills from these bytes, never from disk again. */
   readonly contents?: ReadonlyMap<string, Buffer>;
   /** The files of `contents` its `workingRoot` named, each with its path from the working root. */
   readonly named?: ReadonlyMap<string, string>;
+  /** Set for a plugin loaded in developer mode. */
+  readonly developer?: true;
 }
 
 /** Whether a scope's folder is a `.flow-state/`, the host's layout, rather than an app's own folder. */
@@ -322,6 +347,18 @@ export function keyedByScope(key: string, given: readonly FileFill[], problems: 
 export const NOT_PARSED: unique symbol = Symbol("not parsed");
 
 /**
+ * Who gave a list entry, as an authored list slot hands it on: the
+ * contribution's own label for code (`kit "<name>"`, `the app`), and for a
+ * file the plugin it came from, or the scope folder it sat in. Never what the
+ * entry says of itself.
+ */
+export function authorOf(from: string, origin: FileFill["origin"] | undefined): string {
+  if (origin === undefined) return from;
+  if (origin.plugin !== undefined) return `plugin "${origin.plugin}"`;
+  return origin.scope === "user" ? "the user folder" : "the working folder";
+}
+
+/**
  * One slot entry checked against its slot's schema: the entry as the schema
  * parsed it (defaults, coercions), or `NOT_PARSED` with the refusal, naming
  * who gave it, in `problems`. The one check an install and
@@ -373,9 +410,13 @@ export async function fillSlotsFromFiles(
       values[key] = into;
       continue;
     }
-    values[key] = given
-      .flatMap(({ from, value }) => (Array.isArray(value) ? value : [value]).map((entry) => checkEntry(declaration.schema, entry, { key, from, label: "an entry" }, problems)))
-      .filter((parsed) => parsed !== NOT_PARSED);
+    values[key] = given.flatMap(({ from, value, origin }) =>
+      (Array.isArray(value) ? value : [value]).flatMap((entry) => {
+        const parsed = checkEntry(declaration.schema, entry, { key, from, label: "an entry" }, problems);
+        if (parsed === NOT_PARSED) return [];
+        return [declaration.authored === true ? { author: authorOf(from, origin), value: parsed } : parsed];
+      }),
+    );
   }
   return { values, report: walked.report, problems };
 }
@@ -412,7 +453,7 @@ export async function pluginVerdicts(sources: FolderSources): Promise<{ passed: 
 
 /** The plugins among a verdict's roots. */
 function passedOf(verdict: GateVerdict): PluginRoot[] {
-  return verdict.roots.flatMap((root) => (root.plugin === undefined ? [] : [{ name: root.plugin, path: root.path, scope: root.scope.scope }]));
+  return verdict.roots.flatMap((root) => (root.plugin === undefined ? [] : [{ name: root.plugin, path: root.path, scope: root.scope.scope, ...(root.developer === undefined ? {} : { developer: true as const }) }]));
 }
 
 /** What the gate decided for a set of sources: the roots it passed, and what it refused and why. */
@@ -447,7 +488,35 @@ async function gate(sources: FolderSources): Promise<GateVerdict> {
     verdict.roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
     verdict.roots.push(...(await pluginRoots(scope, scopeIndex, sources, verdict)));
   }
+  dropUnmetNeeds(verdict);
   return verdict;
+}
+
+/**
+ * The gate's dependency rule: a plugin passes only if each plugin it needs passed, in
+ * its own scope or, for a folder-scope plugin, the user scope. Applied until nothing more drops,
+ * so a plugin whose dependency dropped for its own dependency drops too, each with the reason.
+ */
+function dropUnmetNeeds(verdict: GateVerdict): void {
+  for (let dropped = true; dropped; ) {
+    dropped = false;
+    for (const root of [...verdict.roots]) {
+      if (root.plugin === undefined) continue;
+      const unmet = (root.needs ?? []).find(
+        (need) => !verdict.roots.some((other) => other.plugin === need.name && (other.scope.scope === root.scope.scope || other.scope.scope === "user")),
+      );
+      if (unmet === undefined) continue;
+      const why = verdict.notEnabled.find((entry) => entry.name === unmet.name && (entry.scope === root.scope.scope || entry.scope === "user"))?.reason;
+      verdict.roots.splice(verdict.roots.indexOf(root), 1);
+      verdict.notEnabled.push({
+        name: root.plugin,
+        path: root.path,
+        scope: root.scope.scope,
+        reason: `it needs plugin "${unmet.name}" (${unmet.from}), which didn't load${root.scope.scope === "user" ? " in the user scope" : ""}: ${why ?? "it is not installed"}`,
+      });
+      dropped = true;
+    }
+  }
 }
 
 /** Whether a scope's own folder is read: absent, not trusted (a folder scope the host doesn't trust), or read. */
@@ -471,7 +540,8 @@ async function pluginRoots(
     return [];
   }
   const roots: OpenRoot[] = [];
-  let enables: Readonly<Record<string, { readonly hash: string }>> | undefined;
+  let enables: Readonly<Record<string, PluginEnableView>> | undefined;
+  const installed = new Set<string>();
   for (const name of (opened.entries ?? []).sort()) {
     const pluginPath = path.join(dir, name);
     const entry = await classify(pluginPath);
@@ -491,6 +561,7 @@ async function pluginRoots(
       else if (entry.kind === "unreadable") problems.push(`Entry "${name}" could not be read (${dir})`);
       continue;
     }
+    installed.add(name);
     const refuse = (reason: string) => notEnabled.push({ name, path: pluginPath, scope: scope.scope, reason });
     enables ??= sources.enables === undefined ? {} : await sources.enables(scope.path);
     const enabled = Object.hasOwn(enables, name) ? enables[name] : undefined;
@@ -498,43 +569,75 @@ async function pluginRoots(
       refuse("it was never added here; add it to enable it");
       continue;
     }
-    if (sources.plugin === undefined) {
-      refuse("this host does not check plugin manifests");
+    if (enabled.developer !== undefined) {
+      refuse(`it is linked in developer mode and installed in plugins/ too; remove one: a plugin loads from one folder`);
       continue;
     }
-    // Hashed only once it could pass: a plugin that can't is never read. Its bytes are kept, so what fills is what was hashed.
-    // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap.
-    // A plugin whose plugin.json names working-root paths takes them in here, under the same hash and cap: the folder holding this `.flow-state/`.
-    const tooLarge = new Error("over the cap");
-    let tree: PluginTree;
-    try {
-      tree = await readPluginTree(pluginPath, {
-        ...(scope.scope === "folder" ? { workingRoot: path.dirname(scope.path) } : {}),
-        cap: { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge },
-      });
-    } catch (err) {
-      if (err === tooLarge) refuse(`its files total more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
-      else if (err instanceof PluginRefused) refuse(err.message);
-      else {
-        const reason = `plugin "${name}": ${(err as Error).message}`;
-        problems.push(reason);
-        unreadable.push({ name, path: pluginPath, scope: scope.scope, reason });
-      }
+    const root = await gatedRoot(name, pluginPath, enabled, scope, scopeIndex, sources, { problems, notEnabled, unreadable });
+    if (root !== undefined) roots.push(root);
+  }
+  // Each plugin linked in developer mode, from its source folder on this machine, held to that folder's hash.
+  enables ??= sources.enables === undefined ? {} : await sources.enables(scope.path);
+  for (const [name, enabled] of Object.entries(enables).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (enabled.developer === undefined || installed.has(name)) continue;
+    const entry = await classify(enabled.developer);
+    if (entry.kind !== "directory") {
+      notEnabled.push({ name, path: enabled.developer, scope: scope.scope, reason: entry.kind === "symlink" ? `its developer folder ${enabled.developer} is a link, and a link is never followed` : `its developer folder ${enabled.developer} isn't there` });
       continue;
     }
-    const hash = tree.hash;
-    if (enabled.hash !== hash) {
-      refuse("its files changed since it was added; add it again to see the change and enable it");
+    const owned = await developerFolderProblem(enabled.developer);
+    if (owned !== undefined) {
+      notEnabled.push({ name, path: enabled.developer, scope: scope.scope, reason: owned });
       continue;
     }
-    const answer = await sources.plugin({ name, path: pluginPath, scope: scope.scope });
-    if (!answer.fills) {
-      refuse(answer.reason ?? "the host refused its manifest");
-      continue;
-    }
-    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], contents: tree.contents, named: tree.named });
+    const root = await gatedRoot(name, enabled.developer, enabled, scope, scopeIndex, sources, { problems, notEnabled, unreadable });
+    if (root !== undefined) roots.push({ ...root, developer: true });
   }
   return roots;
+}
+
+/**
+ * Plugin `name` at `pluginPath`, once its tree hashes to its enable and the host takes its
+ * manifest; otherwise `undefined`, with the reason reported. A developer-mode plugin's source
+ * folder is read past `DEVELOPER_SKIP`.
+ */
+async function gatedRoot(
+  name: string,
+  pluginPath: string,
+  enabled: PluginEnableView,
+  scope: FolderScope,
+  scopeIndex: number,
+  sources: FolderSources,
+  { problems, notEnabled, unreadable }: Pick<GateVerdict, "problems" | "notEnabled" | "unreadable">,
+): Promise<OpenRoot | undefined> {
+  const refuse = (reason: string) => void notEnabled.push({ name, path: pluginPath, scope: scope.scope, reason });
+  if (sources.plugin === undefined) return refuse("this host does not check plugin manifests");
+  // Hashed only once it could pass: a plugin that can't is never read. Its bytes are kept, so what fills is what was hashed.
+  // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap. Its installed libraries
+  // are hashed, so a changed one fails the gate, but their bytes aren't kept: no slot reads them.
+  const tooLarge = new Error("over the cap");
+  // A plugin whose package.json names working-root paths takes them in here, under the same hash and cap: the folder holding this `.flow-state/`.
+  let tree: PluginTree;
+  try {
+    tree = await readPluginTree(pluginPath, {
+      ...(scope.scope === "folder" ? { workingRoot: path.dirname(scope.path) } : {}),
+      cap: { maxBytes: PLUGIN_INSTALLED_MAX_BYTES, tooLarge: () => tooLarge, retain: (file) => !file.startsWith(`${PLUGIN_LIBRARIES_DIR}/`) },
+      ...(enabled.developer === undefined ? {} : { skip: DEVELOPER_SKIP }),
+    });
+  } catch (err) {
+    if (err === tooLarge) return refuse(`its files total more than ${PLUGIN_INSTALLED_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
+    if (err instanceof PluginRefused) return refuse(err.message);
+    const reason = `plugin "${name}": ${(err as Error).message}`;
+    problems.push(reason);
+    unreadable.push({ name, path: pluginPath, scope: scope.scope, reason });
+    return undefined;
+  }
+  if (enabled.hash !== tree.hash) {
+    return refuse(enabled.developer === undefined ? "its files changed since it was added; add it again to see the change and enable it" : "its files changed since it was linked; link it again to see the change and enable it");
+  }
+  const answer = await sources.plugin({ name, path: pluginPath, scope: scope.scope });
+  if (!answer.fills) return refuse(answer.reason ?? "the host refused its manifest");
+  return { path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], needs: answer.needs ?? [], contents: tree.contents, named: tree.named };
 }
 
 /** How a file is named in a message: its path under its scope, and the scope's folder. */

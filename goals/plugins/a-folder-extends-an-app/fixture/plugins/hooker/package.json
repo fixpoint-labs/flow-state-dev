@@ -1,0 +1,9 @@
+{
+  "name": "hooker",
+  "version": "1.0.0",
+  "description": "Hook fills: one for a point the slot does not take, one for a point no flow declares.",
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

@@ -3,8 +3,8 @@
  * for right now: a card in an open section of its Tasks tab, a row on its Pull
  * Requests tab, or a plugin tab's `SheetItem`. Each such card or row draws a
  * `TaskAnchor` (`SheetAnchor`), there while it is drawn, so a collapsed
- * section, another tab, or a card past a section's first few counts for
- * nothing. A task popup docks beside the panel while its task is shown there
+ * section, another tab, a folded panel, or a card past a section's first few
+ * counts for nothing. A task popup docks beside the panel while its task is shown there
  * (`useTaskAnchored`) and centres over the conversation otherwise, whatever
  * opened it, and moves as the panel changes under it; a sheet opened for an item
  * does the same (`useSheetAnchored`). A task is known by its conversation and
@@ -37,6 +37,16 @@ export function TaskAnchorsProvider({ children }: { children: ReactNode }) {
     return () => by(-1);
   }, []);
   const value = useMemo(() => ({ shown, show }), [shown, show]);
+  return <Anchors.Provider value={value}>{children}</Anchors.Provider>;
+}
+
+/** Nothing shown, for a provider's `show` while its cards are out of sight. */
+const NOT_SHOWN = () => () => undefined;
+
+/** Around the panel's body: while `off` (the panel folded to its rail), the cards kept under it show no task, so a popup centres. */
+export function AnchorsOff({ off, children }: { off: boolean; children: ReactNode }) {
+  const outer = useContext(Anchors);
+  const value = useMemo(() => (off ? { shown: outer.shown, show: NOT_SHOWN } : outer), [off, outer]);
   return <Anchors.Provider value={value}>{children}</Anchors.Provider>;
 }
 

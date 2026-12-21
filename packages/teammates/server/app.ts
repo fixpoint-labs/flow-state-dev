@@ -1,7 +1,7 @@
 /**
  * The Teammates server for a folder the app kit opened (`createAppCli`'s `start`, or `fsdev dev --app`
  * over `fsdev.config.mts`): its settings resolved, the team working in the repository that holds the
- * folder, its store and coding runs in the folder's data root (`.flow-state/data/teammates/`), and
+ * folder when coding is on (`codingState`), its store and coding runs in the folder's data root (`.flow-state/data/teammates/`), and
  * the app kit's admin flow and keys route served beside the team's flows for the Settings screen.
  *
  * Every `TEAMMATES_*` variable comes from the launch environment (`opened.launchEnv`), never a found
@@ -13,7 +13,7 @@
  * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { join } from "node:path";
-import { kitSettings, pluginKits, pluginSettingsKey, resolveScopes, startSources, workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
+import { kitSettings, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
@@ -21,6 +21,7 @@ import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
+import { codingState } from "./coding-state.ts";
 import { resolveSettings, type TeammatesConfig } from "./kit.ts";
 
 /** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
@@ -43,28 +44,11 @@ export interface TeammatesAppOverrides {
 }
 
 /**
- * The repository the team works in: the one holding `workingRoot`, at its top. A folder inside a
- * larger repository (a monorepo package) works in it, unless that repository's top is `$HOME` or
- * above it (the app kit's `workingRepositoryTop`).
- *
- * @throws Error naming the folder when no git repository holds it, or git isn't installed;
- *   AppHostError naming the repository when its top is `$HOME` or above it.
- */
-async function workingRepository(workingRoot: string): Promise<string> {
-  // The app kit's check, shared with `init` and `start` (which run it before writing anything); here
-  // too for a host that opens the folder without them (`fsdev dev`, a goal's config). The workspace's host git (an allowlisted environment, hooks and fsmonitor
-  // off), git's own message for any failure but "not a git repository".
-  const top = await workingRepositoryTop(workingRoot);
-  if (top === undefined) throw new Error(`teammates: ${workingRoot} is not in a git repository, and the team works in one. Run: teammates init ${workingRoot}`);
-  return top;
-}
-
-/**
  * Build the server for `opened`. A restart that fails is undone by the app kit's restart parent, which
  * puts back the enables and settings it copied and records the failure.
  *
- * @throws What building it throws: a `TEAMMATES_*` variable that doesn't read, a folder no repository
- *   holds, a workers' tree that doesn't load.
+ * @throws What building it throws: a `TEAMMATES_*` variable that doesn't read, a folder the app kit
+ *   refuses (`codingState`), a workers' tree that doesn't load.
  */
 export async function teammatesApp(opened: OpenedFolder<TeammatesConfig>, overrides: TeammatesAppOverrides = {}) {
   return build(opened, overrides);
@@ -73,7 +57,9 @@ export async function teammatesApp(opened: OpenedFolder<TeammatesConfig>, overri
 async function build(opened: OpenedFolder<TeammatesConfig>, overrides: TeammatesAppOverrides) {
   const env = opened.launchEnv;
   const settings = resolveSettings(opened.settings, env);
-  const workdir = await workingRepository(opened.workingRoot);
+  // Once, at start: on in the repository that holds the folder, else off with why. No git or no
+  // repository turns coding off and the team still starts; a folder the app kit refuses stays refused.
+  const coding = await codingState(opened.workingRoot, settings);
   const admin = opened.admin({ operator: settings.user, keys: APP_KEYS });
   // A goal's config sets the scripted coder as the override. A goal that runs the real `teammates`
   // command can take none, so `GOAL_HARNESS=stub` is read too; it goes once every goal reaches the override.
@@ -102,11 +88,12 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     model: settings.model,
     models: settings.models,
     userId: settings.user,
-    workdir,
+    workdir: coding.repository ?? opened.workingRoot,
+    coding,
     runsRoot: join(opened.dataRoot, "runs"),
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
-    harness: settings.harness,
+    ...(settings.harness === undefined ? {} : { harness: settings.harness }),
     // Each with the value it pins, as read: the Settings screen formats it as its field does.
     pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: settings[setting] })),
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
@@ -116,6 +103,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     screenshots: screenshotCommand(env.TEAMMATES_SCREENSHOTS, env.TEAMMATES_SCREENSHOT_PATHS),
     github: readOperatorGitHubToken(),
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
+    pass: settings.pass,
     // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
     utilityModel: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model,
     ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),

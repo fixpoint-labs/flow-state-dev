@@ -8,7 +8,7 @@
  * an entry that can't be read is handed back as a refusal, never skipped.
  *
  * {@link readPluginTree} reads a plugin with the working-root files its
- * `plugin.json` names. The allow-list of what it may name
+ * `package.json` → `flowState.workingRoot` names. The allow-list of what it may name
  * ({@link workingRootRefusal}) lives here, naming `.agents/skills/`,
  * `.claude/skills/` and `AGENTS.md`, because the engine is the gate: one list,
  * read by the gate and by `add`, so the two can't disagree.
@@ -89,6 +89,28 @@ export async function treeHash(root: string): Promise<string> {
   return (await readTree(root)).hash;
 }
 
+/**
+ * What a developer-mode plugin's source folder is hashed and read past: its repository, and the
+ * author's own `npm install`, which runs there with scripts, dev libraries and links. The rest of
+ * the folder is the plugin, held to its hash like any.
+ */
+export const DEVELOPER_SKIP: ReadonlySet<string> = new Set([".git", "node_modules"]);
+
+/**
+ * Why the developer-mode folder at `folder` can't be trusted as this process's user's, or `undefined`.
+ * Its `node_modules` is past the hash, so only its owner may write it: it must be this user's, and
+ * neither world-writable nor group-writable by a group other than this user's own.
+ */
+export async function developerFolderProblem(folder: string): Promise<string | undefined> {
+  if (process.getuid === undefined || process.getgid === undefined) return undefined;
+  const { uid, gid, mode } = await fs.lstat(folder);
+  if (uid !== process.getuid()) return `${folder} isn't yours (its owner is user ${uid}): a plugin in developer mode is trusted as its folder's owner's, so only your own folder is linked. Add a pack of it instead.`;
+  if ((mode & 0o002) !== 0 || ((mode & 0o020) !== 0 && gid !== process.getgid())) {
+    return `others can write it (${folder}, mode ${(mode & 0o777).toString(8)}): its node_modules runs as yours, so a developer folder is one only you can write. Run chmod go-w on it.`;
+  }
+  return undefined;
+}
+
 /** A tree as one pass read it: its {@link treeHash}, its total size, and each file's bytes, the ones hashed. */
 export interface ReadTree {
   readonly hash: string;
@@ -101,6 +123,8 @@ export interface ReadTree {
 export interface TreeCap {
   readonly maxBytes: number;
   readonly tooLarge: () => Error;
+  /** Which files' bytes are handed back in `contents`; every file's when absent. Every file is hashed either way. */
+  readonly retain?: (file: string) => boolean;
 }
 
 /**
@@ -108,11 +132,14 @@ export interface TreeCap {
  * each file read once, and the bytes hashed handed back, so a caller uses
  * exactly the content the hash is of, never a later read.
  *
+ * With `skip`, those top-level names are left out, as {@link listFiles} leaves them
+ * ({@link DEVELOPER_SKIP} for a developer-mode plugin's source folder).
+ *
  * @throws Error as {@link treeHash} does, or `cap.tooLarge()` (see {@link hashFiles}).
  */
-export async function readTree(root: string, cap?: TreeCap): Promise<ReadTree> {
+export async function readTree(root: string, cap?: TreeCap, skip: ReadonlySet<string> = new Set()): Promise<ReadTree> {
   await openRoot(root, "plugin folder");
-  const { files, refused } = await listFiles(root, new Set(), { droppings: true });
+  const { files, refused } = await listFiles(root, skip, { droppings: true });
   if (refused.length > 0) {
     throw new Error(`${refused.map((report) => report.error.message).join("; ")} (${root})`);
   }
@@ -121,7 +148,7 @@ export async function readTree(root: string, cap?: TreeCap): Promise<ReadTree> {
 
 /**
  * The {@link treeHash} of `files` under `root`, as {@link listFiles} listed
- * them, their total size, and the bytes hashed: each file read once. For a
+ * them, their total size, and the bytes hashed (those `cap.retain` keeps): each file read once. For a
  * caller that has the listing already (`add`), so the hash it records is of
  * exactly the files it shows and installs.
  *
@@ -139,7 +166,7 @@ export async function hashFiles(root: string, files: readonly string[], cap?: Tr
     const bytes = await fs.readFile(absolute);
     total += bytes.length;
     if (cap !== undefined && total > cap.maxBytes) throw cap.tooLarge(); // grew between the size check and the read
-    contents.set(file, bytes);
+    if (cap?.retain === undefined || cap.retain(file)) contents.set(file, bytes);
     tree.update(`${file}\0${createHash("sha256").update(bytes).digest("hex")}\n`);
   }
   return { hash: tree.digest("hex"), bytes: total, contents };
@@ -175,22 +202,22 @@ function plainPath(rel: string): boolean {
 export function workingRootRefusal(target: string): string | undefined {
   const allowed = plainPath(target) && (WORKING_ROOT_FILES.has(target) || WORKING_ROOT_FOLDERS.some((folder) => target.startsWith(folder)));
   if (allowed) return undefined;
-  return `its plugin.json's workingRoot names "${target}"; a plugin may name only ${[...WORKING_ROOT_FOLDERS, ...WORKING_ROOT_FILES].map((entry) => `"${entry}"`).join(", ")}, or a path under those folders`;
+  return `its package.json's flowState.workingRoot names "${target}"; a plugin may name only ${[...WORKING_ROOT_FOLDERS, ...WORKING_ROOT_FILES].map((entry) => `"${entry}"`).join(", ")}, or a path under those folders`;
 }
 
-/** A plugin as the gate and `add` read it: its own tree, and the working-root files its `plugin.json` names. */
+/** A plugin as the gate and `add` read it: its own tree, and the working-root files its `package.json` → `flowState.workingRoot` names. */
 export interface PluginTree extends ReadTree {
   /** The named working-root files, by path from the working root, sorted; empty for a plugin with no `workingRoot`. */
   readonly workingRootFiles: readonly string[];
   /** Each named file in `contents`, by its plugin path, mapped to its path from the working root. */
   readonly named: ReadonlyMap<string, string>;
-  /** Its `plugin.json`, parsed from the bytes hashed; `undefined` when there is none or it isn't JSON. For the host's manifest check, so it isn't read again. */
+  /** Its `package.json`, parsed from the bytes hashed; `undefined` when there is none or it isn't JSON. For the host's manifest check, so it isn't read again. */
   readonly manifest: unknown;
 }
 
 /**
  * A plugin's tree and its enable hash, the one read the gate, `add` and the
- * put-back share. With no `workingRoot` in its `plugin.json`, exactly
+ * put-back share. With no `workingRoot` in its `package.json` → `flowState`, exactly
  * {@link readTree}'s (or {@link hashFiles}' over `files`). With one, each
  * named working-root path is checked against {@link workingRootRefusal},
  * listed (a link anywhere on the way is refused, never followed), and each
@@ -200,20 +227,21 @@ export interface PluginTree extends ReadTree {
  *
  * @param options.workingRoot The folder holding the plugin's `.flow-state/`; absent in the user scope, which refuses a plugin with `workingRoot`.
  * @param options.files The plugin's files, when the caller listed them (`add`).
+ * @param options.skip Top-level names left out of the plugin's own read, as `readTree` takes them (`DEVELOPER_SKIP` for a developer-mode source folder).
  * @throws PluginRefused for a path off the allow-list, a malformed map, or no working root;
  *   Error as {@link readTree} does, naming a link or an unreadable entry; or `cap.tooLarge()`.
  */
 export async function readPluginTree(
   pluginPath: string,
-  options: { readonly workingRoot?: string; readonly files?: readonly string[]; readonly cap?: TreeCap } = {},
+  options: { readonly workingRoot?: string; readonly files?: readonly string[]; readonly cap?: TreeCap; readonly skip?: ReadonlySet<string> } = {},
 ): Promise<PluginTree> {
   const { cap } = options;
-  const own = options.files === undefined ? await readTree(pluginPath, cap) : await hashFiles(pluginPath, options.files, cap);
+  const own = options.files === undefined ? await readTree(pluginPath, cap, options.skip) : await hashFiles(pluginPath, options.files, cap);
   const manifest = parsedJson(own.contents.get(PLUGIN_MANIFEST));
   const named = workingRootOf(manifest);
   if (named === undefined) return { ...own, workingRootFiles: [], named: new Map(), manifest };
   if (options.workingRoot === undefined) {
-    throw new PluginRefused("its plugin.json's workingRoot reads files of the folder it is added to, so it is added to a folder scope's .flow-state/ only, never the user scope");
+    throw new PluginRefused("its package.json's flowState.workingRoot reads files of the folder it is added to, so it is added to a folder scope's .flow-state/ only, never the user scope");
   }
   const workingRoot = options.workingRoot;
   const mapped = new Map<string, string>();
@@ -222,11 +250,11 @@ export async function readPluginTree(
     if (refusal !== undefined) throw new PluginRefused(refusal);
     const top = into.split("/")[0]!;
     if (!plainPath(into) || into.endsWith("/") !== target.endsWith("/") || top === PLUGIN_MANIFEST || top === PLUGIN_KIT_DIR) {
-      throw new PluginRefused(`its plugin.json's workingRoot maps "${target}" to "${into}"; a key is a path in the plugin, outside plugin.json and kit/, ending in "/" exactly when its target does`);
+      throw new PluginRefused(`its package.json's flowState.workingRoot maps "${target}" to "${into}"; a key is a path in the plugin, outside package.json and kit/, ending in "/" exactly when its target does`);
     }
     for (const file of await workingRootListing(workingRoot, target)) {
       const at = target.endsWith("/") ? `${into}${file.slice(target.length)}` : into;
-      if (own.contents.has(at) || mapped.has(at)) throw new PluginRefused(`its plugin.json's workingRoot maps "${file}" to "${at}", a path the plugin already has`);
+      if (own.contents.has(at) || mapped.has(at)) throw new PluginRefused(`its package.json's flowState.workingRoot maps "${file}" to "${at}", a path the plugin already has`);
       mapped.set(at, file);
     }
   }
@@ -244,22 +272,23 @@ function parsedJson(bytes: Buffer | undefined): unknown {
   try {
     return bytes === undefined ? undefined : JSON.parse(bytes.toString("utf8"));
   } catch {
-    // Read as no workingRoot: the host's manifest check (the gate's `plugin` answer, and `add`) refuses a malformed plugin.json.
+    // Read as no workingRoot: the host's manifest check (the gate's `plugin` answer, and `add`) refuses a malformed package.json.
     return undefined;
   }
 }
 
 /**
- * The `workingRoot` map of a plugin's parsed `plugin.json`, or `undefined`
+ * The `workingRoot` map of a plugin's parsed `package.json` (under `flowState`), or `undefined`
  * when it names none or doesn't read.
  *
  * @throws PluginRefused when `workingRoot` is there but not an object of paths.
  */
 function workingRootOf(parsed: unknown): Readonly<Record<string, string>> | undefined {
-  if (typeof parsed !== "object" || parsed === null || !Object.hasOwn(parsed, "workingRoot")) return undefined;
-  const named = (parsed as { workingRoot: unknown }).workingRoot;
+  const flowState = typeof parsed === "object" && parsed !== null ? (parsed as { flowState?: unknown }).flowState : undefined;
+  if (typeof flowState !== "object" || flowState === null || !Object.hasOwn(flowState, "workingRoot")) return undefined;
+  const named = (flowState as { workingRoot: unknown }).workingRoot;
   if (typeof named !== "object" || named === null || Array.isArray(named) || Object.values(named).some((target) => typeof target !== "string")) {
-    throw new PluginRefused("its plugin.json's workingRoot is not an object of plugin paths to working-root paths");
+    throw new PluginRefused("its package.json's flowState.workingRoot is not an object of plugin paths to working-root paths");
   }
   return named as Record<string, string>;
 }

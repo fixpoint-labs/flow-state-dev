@@ -1,9 +1,0 @@
-{
-  "name": "claude-skills",
-  "version": "1.0.0",
-  "description": "Every worker gets the skills in the folder's .claude/skills/. Nothing else under .claude/ is read. The files are read as they were when the plugin was added: a changed file turns it off until it is added again.",
-  "host": { "flow-state-dev": ">=0.7.0 <1.0.0" },
-  "workingRoot": {
-    "workforce/org/skills/": ".claude/skills/"
-  }
-}
