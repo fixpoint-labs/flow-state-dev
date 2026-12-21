@@ -95,6 +95,15 @@ carries where it was settled.
     pick, so the task takes that worker's `lock.harness`.
     Binds any epic that adds a worker or a way to assign a task. *Owner's call on
     FIX-3142; FIX-2876, ER-10 step 2a and ER-11.*
+19. **A resource in a collection is never called a `row`, in two reaches.** Across the whole tree,
+    nothing open is allowed: no exported `Row` name, no `Row` type parameter, none of the six
+    retired phrases. For `row` locals, parameters and properties the rule is a ratchet on added
+    names only, until [FIX-2632](https://linear.app/fixpoint-labs/issue/FIX-2632) renames the
+    existing ones package by package; then that reach goes whole-tree too. Binds every epic that
+    writes code here, since any of them can add a name. Owned by
+    [FIX-2479](https://linear.app/fixpoint-labs/issue/FIX-2479), proved by the glossary lever,
+    which runs in CI's Export check job. *FIX-2600 ER-6, amended in
+    [PR #6231](https://github.com/fixpoint-labs/flow-state-dev/pull/6231); wrapped Dec 21.*
 
 The source reports the original description names, a team synthesis and a validation synthesis
 under `docs/internal/review*`, are not on `main` today. Where they disagreed, the validation
