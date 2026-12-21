@@ -14,7 +14,7 @@
  *   its environment. It hands back the installed tree, `node_modules` included, and its hash: what
  *   the enable records, so a changed `node_modules` fails the gate.
  *
- * Which hosts the lockfile may send npm to is `add`'s check (`checkLockfileHosts`), run before
+ * Which hosts the lockfile may send npm to is `add`'s check (`librariesOf`), run before
  * the card is shown.
  */
 import { constants, existsSync, readFileSync } from "node:fs";
@@ -84,6 +84,8 @@ export function readLibraries(tree: string, files: readonly string[], manifest: 
   }
   const libraries: PluginLibrary[] = [];
   const resolved: { name: string; url: string }[] = [];
+  // Every entry npm ci lays down, nested ones too, not only the direct dependencies: the card
+  // shows all of what is installed, and each one's resolved address is checked.
   for (const [path, value] of Object.entries(lock.packages as Record<string, LockEntry>)) {
     if (path === "") continue;
     const at = path.lastIndexOf(`${PLUGIN_LIBRARIES_DIR}/`);
