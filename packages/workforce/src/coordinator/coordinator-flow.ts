@@ -56,7 +56,7 @@
  * to a busy delegate waits, pending in the user's list, until the first ends.
  *
  * **A project's coordinator**: a conversation linked to a project
- * (its readonly `projectId`, `../projects/project-coordinator.ts`). Its
+ * (its readonly `projectId`, `project-coordinator.ts` in `@flow-state-dev/projects`). Its
  * delegates are any coordinator's.
  *
  * **How an answer lands.** The delegate's run settles its task with its
