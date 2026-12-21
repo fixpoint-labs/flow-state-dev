@@ -395,27 +395,34 @@ describe("a builder turn", () => {
     const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } });
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
+    // Each prompt of the change's build: whether it carried the first build's goal.
+    const changeCarriedFirstBuild: boolean[] = [];
     const host = await openHost({
       folder: { workingRoot: s.repo, trusted: true, scopes: s.scopes },
       script: async (worker, messages) => {
         const text = JSON.stringify(messages);
         const called = (tool: string) => text.includes(`"toolName":"${tool}"`);
         if (worker === PLUGIN_BUILDER_WORKER) {
+          // The change: it reads the draft it changes, then writes the README.
+          if (text.includes("Also say the date.")) {
+            changeCarriedFirstBuild.push(text.includes("a teammate that says the time"));
+            if (!called("readPluginDraftFile")) return { toolName: "readPluginDraftFile", args: { draft: "time-teller", path: "plugin.json" } };
+            if (!text.includes('"path":"README.md"')) return { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "README.md", content: "Says the time and the date.\n" } };
+            return undefined;
+          }
           if (!called("writePluginDraftFile")) {
             await held;
             return { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "plugin.json", content: manifest } };
           }
-          if (text.includes("Also say the date.") && !text.includes('"path":"README.md"')) return { toolName: "writePluginDraftFile", args: { draft: "time-teller", path: "README.md", content: "Says the time and the date.\n" } };
           return undefined;
         }
         if (worker !== PLUGIN_MANAGER_WORKER) return undefined;
         if (!called("createTask")) return { toolName: "createTask", args: { title: "Build time-teller", goal: "Draft time-teller: a teammate that says the time. Load plugin-manifest, plugin-workers, plugin-review.", assignee: PLUGIN_BUILDER_WORKER } };
         // Woken by the build's ending, it offers the card.
         if (!called("offerPluginDraft") && text.includes(`completed by ${PLUGIN_BUILDER_WORKER}`)) return { toolName: "offerPluginDraft", args: { draft: "time-teller", scope: "folder" } };
-        // A change to the draft: a follow-up of its build.
+        // A change to the draft that built: a new task naming the draft and only the change.
         const asked = messages.filter((m) => m.role === "user").at(-1)?.content;
-        const build = /"taskId\\":\\"(task_[a-z0-9]+)/.exec(text)?.[1];
-        if (asked === "Make it say the date too." && text.lastIndexOf("followUpOf") < text.lastIndexOf(asked)) return { toolName: "createTask", args: { title: "Add the date", goal: "Also say the date.", followUpOf: build } };
+        if (asked === "Make it say the date too." && text.lastIndexOf("Add the date") < text.lastIndexOf(asked)) return { toolName: "createTask", args: { title: "Add the date", goal: "Draft time-teller exists: read it first. Also say the date.", assignee: PLUGIN_BUILDER_WORKER } };
         return undefined;
       },
     });
@@ -437,12 +444,16 @@ describe("a builder turn", () => {
       (await host.requestsOf(first.session.id)).flatMap((r) => r.items ?? []).filter((item) => item.type === "data" && item.dataType === PLUGIN_DRAFT_DATA_TYPE);
     for (let i = 0; i < 400 && (await cards()).length === 0; i += 1) await new Promise((r) => setTimeout(r, 25));
     expect((await cards()).map((card) => card.value)).toEqual([{ draft: "time-teller", scope: "folder" }]);
-    // b:follow: a change to the draft is a follow-up of its build, worked in the build's own session.
+    // b:change: a change to a draft that built is a new task in a session of its own, so its prompts
+    // don't carry the first build's whole conversation; it reads the draft instead.
     const before = new Set((await host.builderRequests()).map((r) => r.sessionId));
     await host.say(PLUGIN_MANAGER_WORKER, "Make it say the date too.");
     for (let i = 0; i < 400 && !existsSync(join(s.drafts, "time-teller", "README.md")); i += 1) await new Promise((r) => setTimeout(r, 25));
     expect(readFileSync(join(s.drafts, "time-teller", "README.md"), "utf8")).toContain("date");
-    expect(new Set((await host.builderRequests()).map((r) => r.sessionId)), "no new session: the follow-up re-entered the build's").toEqual(before);
+    const after = new Set((await host.builderRequests()).map((r) => r.sessionId));
+    expect([...after].filter((id) => !before.has(id)), "the change opened one new session").toHaveLength(1);
+    expect(changeCarriedFirstBuild.length, "the change's build ran").toBeGreaterThan(0);
+    expect(changeCarriedFirstBuild, "no prompt of the change carried the first build").not.toContain(true);
   });
 
   // b:off: turning a plugin off or removing it is the operator's Approve on a card. Plugin Manager's

@@ -25,7 +25,8 @@ settings, the keys or the trust record, and your tools can't reach them.
    `readPluginSlot` list the slots there are and the shape each fill takes. Don't ask anyone.
 2. **Pick the draft.** A draft that changes an installed plugin starts under its own name with
    `startPluginDraft` and `from`, as the goal says; a new one under the name the goal gives. In a
-   follow-up the draft is already there: read it with `readPluginDraftFile` before you change it.
+   change to a draft that exists, or a follow-up, the draft is already there: list it with
+   `listPluginDrafts` and read each file you change with `readPluginDraftFile` before you change it.
 3. **Write the files** with `writePluginDraftFile`, each file whole; delete one with
    `deletePluginDraftFile`. Keep every name the plan picked. In order: `plugin.json` and
    `README.md`; workers and skills; the kit's shared pieces, then its flow, its mixin and
