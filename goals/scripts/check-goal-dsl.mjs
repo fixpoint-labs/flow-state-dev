@@ -159,7 +159,9 @@ export function control(runners, listed) {
  * Any git failure throws; only a real commit lacking the file reads as `undefined`.
  */
 function listAt(ref) {
-  const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  // From the repository root, so a path means the same from any working directory.
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: join(GOALS_ROOT, ".."), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const commit = git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).trim();
   const path = relative(join(GOALS_ROOT, ".."), LIST);
   // ls-tree prints nothing for a path the commit lacks, and throws on any real failure.

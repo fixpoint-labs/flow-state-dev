@@ -110,7 +110,7 @@ function recordingSdk(seen: Seen[]): ResolveClaudeCodeAgent {
 }
 
 await goal("kitchen-sink-harness › a trusted session follows the repo", { model: "Claude Code default", issue: "FIX-2421" })
-  .control("hooks-on", { mustFail: ["hooks:off"], alsoRed: ["header"] })
+  .control("hooks-on", { mustFail: ["hooks:off", "header"] })
   .control("untrusted", { mustFail: ["conventions:code-word", "conventions:skill", "keys:named", "header"] })
   .setup(async ({ defer }) => {
     const word = `WORD-${randomBytes(4).toString("hex").toUpperCase()}`;
