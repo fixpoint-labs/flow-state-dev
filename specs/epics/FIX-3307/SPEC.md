@@ -52,7 +52,7 @@ from the merge.
 | How we verify | |
 |---|---|
 | **Goal check** | The closure issue's goal check ([FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316)), in Teammates packed and installed outside the workspace, against a scratch GitHub repository, on one `main` commit after every other child merges. Its clean run is the wrap condition |
-| **Signal** | Leg a: exactly one workstream for the pull request in the session that recorded it; its reviewers run, and their threads reach the coding task once, through GitHub; after the fix, a re-review; red CI reaches the task; green; done after the merge and not before. Leg c: past the cap the person is asked, and their answer reaches the task once, as a steer. Leg b: a second workstream for the second pull request, and a redelivered webhook opens nothing new. A second user in the org reads the entry at each milestone, and their write is refused |
+| **Signal** | Leg a: exactly one workstream for the pull request in the session that recorded it; its reviewers run, and their threads reach the coding task once, through GitHub; after the fix, a re-review; red CI reaches the task; green; done after the merge and not before. Leg c: past the cap the person is asked, and their answer reaches the task once, as a steer. Leg b: a second workstream for the second pull request, and a refollow or a repeated event opens nothing new. A second user in the org reads the entry at each milestone, and their write is refused |
 | **Input** | A scripted harness that opens its own pull requests, and a scripted reviewer whose first pass leaves threads, every pass in leg c |
 | **Anti-game** | Assert on the entry as a second principal reads it and on GitHub's own record of the pull request, never on a child's return value. Don't open a workstream by hand |
 | **Control that must fail** | The same run on today's `main`: the fix lands with no re-review, and the second user has nothing to read. On the branch: an early finish call, and a pull request never merged, are not done |
@@ -73,7 +73,7 @@ A reviewed snapshot; Linear holds live state. Issue specs follow as one spec-set
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| [FIX-3308](https://linear.app/fixpoint-labs/issue/FIX-3308) | `defineWorkstream`: milestones in key order, `act` and `judge` blocks, verdicts as data, loops with caps, `wait` and `ask` | The one model every workstream is written in | Backlog |
+| [FIX-3308](https://linear.app/fixpoint-labs/issue/FIX-3308) | `defineWorkstream`: milestones in key order, `act` and `judge` blocks, verdicts as data, loops with caps, `wait` and `ask` | The one model every workstream is written in | Backlog · merges after FIX-3310 |
 | [FIX-3309](https://linear.app/fixpoint-labs/issue/FIX-3309) | The kit package: one workstream flow, the progress entry, open by key, one per dispatch key | Makes config runnable and readable by the project | Backlog · blocked by FIX-3308, FIX-3310 |
 | [FIX-3315](https://linear.app/fixpoint-labs/issue/FIX-3315) | The Pull Request workstream, opened by each pull request a coding task opens | The substance: the goal's own workstream | Backlog · blocked by FIX-3309; merges after #6581 |
 | [FIX-3310](https://linear.app/fixpoint-labs/issue/FIX-3310) | Today's workstreams removed from Workforce, entries abandoned | Two meanings of one word, and Goal 4 | Backlog |
@@ -89,6 +89,7 @@ to the goal; [D1](DECISIONS.md#d1) holds its collapse trigger and FIX-3308's.
 ```mermaid
 flowchart LR
   R["FIX-3310 · remove today's workstreams"] -->|"frees the Workstream names"| K["FIX-3309 · the kit"]
+  R -->|"merges first"| C
   C["FIX-3308 · config and verdicts"] -->|"defineWorkstream and the verdict rules"| K
   K -->|"the flow, the entry, one per dispatch key"| P["FIX-3315 · Pull Request workstream"]
   K -->|"a workstream to open a workgroup from"| G["FIX-3311 · workgroups"]
@@ -104,8 +105,8 @@ flowchart LR
 ```
 
 An edge is what one issue hands the next; a dashed input is consumed, not owned. FIX-3310 and
-FIX-3308 start in parallel; FIX-3315, FIX-3311 and FIX-3312 are the second window. The closure
-waits on all six.
+FIX-3308 are built in parallel, and FIX-3310 merges first; FIX-3315, FIX-3311 and FIX-3312 are
+the second window. The closure waits on all six.
 
 ## What stays as it is
 
@@ -113,7 +114,7 @@ waits on all six.
 - **Coding tasks.** The task owns its branch, its fixes and its follow of each pull request.
   harness-manager's run, review stop, `awaitPullRequests` and trusted-reviewer screen stay
   ([D3](DECISIONS.md#d3)).
-- **Task `target` routing**, one of the three ideas kept from today's workstreams.
+- **Task `target`**, one of the three ideas kept from today's workstreams; FIX-3311 gives it a workgroup meaning once FIX-3310 removes its workstream one.
 - **Subscriptions** (FIX-2471). The Pull Request workstream is a subscriber, not a second router.
 - **Teammates' one session per teammate** by default. FIX-3168 owns more than one.
 
@@ -121,13 +122,13 @@ waits on all six.
 
 | Already here | What the set does with it |
 |---|---|
-| Today's workstreams, `packages/workforce/src/projects/workstream-*.ts` (FIX-1793) | **Removed** by FIX-3310. Kept: the owner-writes entry, task `target` routing, progress read by prefix |
+| Today's workstreams, `packages/workforce/src/projects/workstream-*.ts` (FIX-1793) | **Removed** by FIX-3310. Kept: the owner-writes entry, task `target` (re-meant by FIX-3311), progress read by prefix |
 | [FIX-2092's epic spec](https://github.com/fixpoint-labs/flow-state-dev/blob/bc4eb1e440dde9c2200a5fb982eaf814729adf47/specs/epics/FIX-2092/SPEC.md) (#3970, closed unmerged): phases on tasks, `defineWorkflow` filing them | **Superseded** by [D2](DECISIONS.md#d2). FIX-2092 and its six children are Canceled, the owner's call |
 | The five POCs and the lab, `labs/workstreams` and `docs/internal/poc/workstreams` on #6589 | **Quarried.** The config-of-blocks build is FIX-3308's and FIX-3309's starting point. B-declared beat D: no task-board change |
 | The engine's keyed dispatch (`deriveDispatchRunSessionId`): the same key, from the same parent session, user and tenant, lands on the same session | **Builds on.** One workstream per dispatch key, so per recording session ([D3](DECISIONS.md#d3)) |
 | The session's pull request record (`writePullRequests` and `onRecorded`, core), and harness-manager's `onPullRequestRecorded` | **Builds on.** The one "a pull request was opened" signal, whoever opened it |
 | `followPullRequest`, its trusted-reviewer screen and subscriptions (FIX-2471, Workforce) | **Builds on.** The task keeps its follow; the workstream follows too, for CI, a push and the close (ER-7) |
-| `suspendForUser`, which the Inbox lists with no task | **Builds on.** `ask`, and the question past a loop's cap. FIX-3300's `askUser` replaces it, in its no-task form (ER-4) |
+| `suspendForUser`, which the Inbox lists with no task | **Builds on.** `ask`, and the question past a loop's cap: the stop `askUser`'s no-task form makes, since FIX-3300 merged (ER-4) |
 | The task board's `steer`, which wakes a task's pull-request wait; `taskSettled` | **Builds on.** The channel to the task, and the task's end (ER-7) |
 | #6581, open: Review Manager → Code Reviewer, aspect reviews on another harness | **Builds on** ([decided](DECISIONS.md#open)): Teammates passes its review as the `reviewed` act |
 | #6581's `harnesses.slots.hooks.reviewRequested`, at the Review dialog on each revision round | **Narrowed**: skips a round only while that round's pull request has a live workstream this session opened (FIX-3315's guard). Its rounds are revision rounds, not re-reviews |
@@ -142,10 +143,10 @@ waits on all six.
 | The kit package (FIX-3309) | `defineKit`; Workforce | **Extends `defineKit`**, on core, engine and orchestration only |
 | The progress entry | Today's workstream entry; a view | **Extends** a collection with `ownerWrites`: a view can't serve it. New shape: milestone, history, question |
 | Open by key, one per dispatch key | The lab's key map and `opensOn` | **Reuses** keyed dispatch (ER-6) |
-| The Pull Request workstream (FIX-3315) | `awaitPullRequests`; `followPullRequest`; #6581's hook | **Extends** both, and GitHub's normalizer with a push. The task keeps its follow and wait (ER-7) |
+| The Pull Request workstream (FIX-3315) | `awaitPullRequests`; `followPullRequest`; #6581's hook | **Extends** both, and GitHub's normalizer and poll with a push. The task keeps its follow and wait (ER-7) |
 | The link and the channel to the task | A stored link; a worker message, which a coder's open task session refuses | **Reuses** the follower's `run.taskId` and `steer` |
-| `ask` | Task holds; a question field | **Reuses** `askUser`'s no-task form, `suspendForUser` today (ER-4) |
-| Workgroups (FIX-3311) | FIX-3168; FIX-3318's boards; FIX-3300's `into`; `target`; FIX-2941 | **Composes** FIX-3318's message board and FIX-3300's `into`, plus `target` for tasks. A new noun is FIX-3311's to prove |
+| `ask` | Task holds; a question field | **Reuses** the stop `askUser`'s no-task form makes, `ctx.suspendForUser` (ER-4) |
+| Workgroups (FIX-3311) | FIX-3168; FIX-3318's boards; FIX-3300's `into`; `target`; FIX-2941 | **Composes** FIX-3318's message board and FIX-3300's `into`, plus a workgroup meaning for `target` on tasks. A new noun is FIX-3311's to prove |
 
 | The debt | |
 |---|---|
