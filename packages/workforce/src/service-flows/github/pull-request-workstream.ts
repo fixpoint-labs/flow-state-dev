@@ -9,8 +9,8 @@
  *   and posts one GitHub review on it. Its judge passes once GitHub holds a review on the current
  *   head; with none there after the act ran, the head moved, so it goes again.
  * - **`checksGreen`**: its judge reads the current head's required checks as a whole, on entry and
- *   on each event (the base branch's, every page of the head's runs): it passes only when every one
- *   has passed, waits while any runs, on red waits for the push, and with none it can read waits
+ *   on each event (the base branch's, each by every page of the head's check runs and commit
+ *   statuses): it passes only when every one has passed, waits while any runs, on red waits for the push, and with none it can read waits
  *   for the merge. One run's conclusion is never its verdict.
  * - **`merged`**: its judge waits for the merge, and the workstream is done.
  *
@@ -26,6 +26,7 @@
  *
  * `followPullRequest({ workstream })` opens one per pull request, in the session that recorded it,
  * for a run that works a task. `endTaskWorkstreams` ends a failed or cancelled task's ones.
+ * `pullRequestWorkstreamKit` is the workstream with the workstreams kit that serves it, for a host.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
@@ -37,6 +38,7 @@ import {
   judgementSchema,
   milestoneInputSchema,
   WORKSTREAM_FLOW,
+  workstreams,
   type ActBlock,
   type DefinedWorkstream,
   type MilestoneInput,
@@ -95,8 +97,8 @@ interface PullRequestRead {
   readonly state: "open" | "closed" | "merged";
   /** Whether GitHub holds a submitted review on the current head. */
   readonly reviewedHead: boolean;
-  /** The head's required checks, as a whole: `green` when every one passed, `running` while any runs or none has reported, `red` when one failed, `unknown` when GitHub names none this token reads. */
-  readonly checks: "green" | "running" | "red" | "unknown";
+  /** The head's required checks, as a whole: `green` when every one passed, `running` while any runs or none has reported, `red` when one failed, `unknown` when GitHub names none this token reads. Read only for the judge that asks (`checksGreen`). */
+  readonly checks?: "green" | "running" | "red" | "unknown";
 }
 
 const list = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(value) ? value.filter((v) => typeof v === "object" && v !== null) : []);
@@ -104,8 +106,8 @@ const list = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(
 /** The conclusions a passing check ends with. */
 const PASSED = new Set(["success", "neutral", "skipped"]);
 
-/** Read the pull request in `input` from GitHub, as the running user. @throws when GitHub can't be read. */
-async function readPullRequest(call: GitHubCall, ctx: BlockContext, input: PullRequestWorkstreamInput): Promise<PullRequestRead> {
+/** Read the pull request in `input` from GitHub, as the running user, its checks only `withChecks`. @throws when GitHub can't be read. */
+async function readPullRequest(call: GitHubCall, ctx: BlockContext, input: PullRequestWorkstreamInput, withChecks: boolean): Promise<PullRequestRead> {
   const repo = `/repos/${input.owner}/${input.name}`;
   const get = async (path: string): Promise<unknown> => {
     const res = await call(ctx, path);
@@ -116,20 +118,35 @@ async function readPullRequest(call: GitHubCall, ctx: BlockContext, input: PullR
   const pr = (await get(`${repo}/pulls/${input.number}`)) as { head?: { sha?: unknown }; base?: { ref?: unknown }; state?: unknown; merged?: unknown; merged_at?: unknown };
   const head = typeof pr.head?.sha === "string" ? pr.head.sha : "";
   const state = pr.merged === true || typeof pr.merged_at === "string" ? "merged" : pr.state === "closed" ? "closed" : "open";
-  const reviews: Array<Record<string, unknown>> = [];
-  for (let page = 1; page <= 5; page += 1) {
+  let reviewedHead = false;
+  for (let page = 1; page <= MAX_PAGES && !reviewedHead; page += 1) {
     const got = list(await get(`${repo}/pulls/${input.number}/reviews?per_page=100&page=${page}`));
-    reviews.push(...got);
+    reviewedHead = got.some((review) => review.commit_id === head && review.state !== "PENDING");
     if (got.length < 100) break;
   }
-  const reviewedHead = reviews.some((review) => review.commit_id === head && review.state !== "PENDING");
+  if (!withChecks) return { head, state, reviewedHead };
   return { head, state, reviewedHead, checks: state === "open" && head !== "" ? await checksOf(call, ctx, repo, head, typeof pr.base?.ref === "string" ? pr.base.ref : undefined) : "running" };
+}
+
+/** Every page of the list at `path` (its items under `key`), as the poll reads one, or `undefined` past {@link MAX_PAGES} or when GitHub won't answer. */
+async function everyPage(call: GitHubCall, ctx: BlockContext, path: string, key: string): Promise<Array<Record<string, unknown>> | undefined> {
+  const items: Array<Record<string, unknown>> = [];
+  let last = 1;
+  for (let page = 1; page <= last; page += 1) {
+    if (page > MAX_PAGES) return undefined;
+    const res = await call(ctx, page === 1 ? path : `${path}&page=${page}`);
+    if (res === undefined || !res.ok) return undefined;
+    items.push(...list(((await res.json()) as Record<string, unknown>)[key]));
+    last = Math.max(last, lastPageOf(res.headers.get("link")) ?? last);
+  }
+  return items;
 }
 
 /**
  * The head's required checks as a whole: the base branch's required checks, each by its latest
- * run on the head. `unknown` when GitHub names none (no protection, or none this token can read),
- * or when the head has more runs than the pages read: never green on a guess.
+ * check run and its commit status on the head (a required check is either, and both must pass
+ * when GitHub reports both). `unknown` when GitHub names none (no protection, or none this token
+ * can read), or when either list can't be read whole: never green on a guess.
  */
 async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head: string, base: string | undefined): Promise<PullRequestRead["checks"]> {
   let required: string[] = [];
@@ -141,17 +158,11 @@ async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head:
     }
   }
   if (required.length === 0) return "unknown";
-  // Every page, as the poll reads this list: a re-run past the first hundred is the latest.
-  const path = `${repo}/commits/${head}/check-runs?per_page=100`;
-  const runs: Array<Record<string, unknown>> = [];
-  let last = 1;
-  for (let page = 1; page <= last; page += 1) {
-    if (page > MAX_PAGES) return "unknown";
-    const res = await call(ctx, page === 1 ? path : `${path}&page=${page}`);
-    if (res === undefined || !res.ok) throw new Error(`GitHub ${path} page ${page} answered ${res?.status ?? "nothing"}`);
-    runs.push(...list(((await res.json()) as { check_runs?: unknown }).check_runs));
-    last = Math.max(last, lastPageOf(res.headers.get("link")) ?? last);
-  }
+  // Every page: a re-run past the first hundred is the latest.
+  const runs = await everyPage(call, ctx, `${repo}/commits/${head}/check-runs?per_page=100`, "check_runs");
+  // The combined status holds each context's latest status.
+  const statuses = await everyPage(call, ctx, `${repo}/commits/${head}/status?per_page=100`, "statuses");
+  if (runs === undefined || statuses === undefined) return "unknown";
   // Each check by its latest run: a re-run replaces the one before it.
   const latest = new Map<string, Record<string, unknown>>();
   for (const run of runs) {
@@ -159,11 +170,16 @@ async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head:
     const was = latest.get(name);
     if (was === undefined || Number(run.id ?? 0) > Number(was.id ?? 0)) latest.set(name, run);
   }
+  const status = new Map(statuses.map((s) => [String(s.context), String(s.state)]));
   let running = false;
   for (const name of required) {
     const run = latest.get(name);
-    if (run === undefined || run.status !== "completed") running = true;
-    else if (!PASSED.has(String(run.conclusion))) return "red";
+    const state = status.get(name);
+    if (run === undefined && state === undefined) running = true;
+    if (run !== undefined && run.status !== "completed") running = true;
+    else if (run !== undefined && !PASSED.has(String(run.conclusion))) return "red";
+    if (state === "pending") running = true;
+    else if (state !== undefined && state !== "success") return "red";
   }
   return running ? "running" : "green";
 }
@@ -208,14 +224,14 @@ async function tell(ctx: BlockContext, told: WorkstreamQuestion | WorkstreamAnsw
  */
 export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): DefinedWorkstream {
   const { call } = options.github;
-  const judge = <const V extends readonly [string, ...string[]]>(name: string, verdicts: V, decide: (pr: PullRequestRead) => { verdict: V[number] | "wait"; reason: string }) =>
+  const judge = <const V extends readonly [string, ...string[]]>(name: string, verdicts: V, decide: (pr: PullRequestRead) => { verdict: V[number] | "wait"; reason: string }, withChecks = false) =>
     handler({
       name: `pull-request-${name}-judge`,
       inputSchema: milestoneInputSchema,
       outputSchema: judgementSchema.extend({ verdict: z.enum([...verdicts, "wait"] as [string, ...string[]]) }),
       // The steers this workstream sends go to the task's board, which its flow then declares.
       resources: conversationLedgerResources,
-      execute: async (milestone: MilestoneInput, ctx) => decide(await readPullRequest(call, ctx, pullRequestWorkstreamInputSchema.parse(milestone.input))),
+      execute: async (milestone: MilestoneInput, ctx) => decide(await readPullRequest(call, ctx, pullRequestWorkstreamInputSchema.parse(milestone.input), withChecks)),
     });
   /** What every milestone reads first: the merge, the close, and a head with no review on it. */
   const ended = (pr: PullRequestRead) =>
@@ -225,7 +241,8 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
         ? ({ verdict: "closed", reason: "it closed unmerged" } as const)
         : undefined;
   const pushed = (pr: PullRequestRead) => (pr.reviewedHead ? undefined : ({ verdict: "push", reason: `head ${pr.head.slice(0, 7)} has no review` } as const));
-  const back = { to: "reviewed", maxRounds: REVIEW_ROUNDS } as const;
+  /** The verdicts every milestone shares: a push back to `reviewed`, and the close or a stop ending it. */
+  const shared = { push: { to: "reviewed", maxRounds: REVIEW_ROUNDS }, closed: "end", stop: "end" } as const;
   const asks = ["push", "stop"] as const;
   return defineWorkstream({
     name: PULL_REQUEST_WORKSTREAM,
@@ -233,7 +250,7 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
       reviewed: {
         act: options.review,
         judge: judge("reviewed", ["reviewed", "push", "merged", "closed"], (pr) => ended(pr) ?? pushed(pr) ?? { verdict: "reviewed", reason: `head ${pr.head.slice(0, 7)} is reviewed` }),
-        verdicts: { reviewed: "next", push: back, merged: { to: "merged" }, closed: "end", stop: "end" },
+        verdicts: { reviewed: "next", merged: { to: "merged" }, ...shared },
         answers: asks,
       },
       checksGreen: {
@@ -243,13 +260,13 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
           if (pr.checks === "green") return { verdict: "green", reason: "every required check passed" };
           if (pr.checks === "unknown") return { verdict: "wait", reason: "the base branch's required checks can't be read: waiting for the merge" };
           return { verdict: "wait", reason: pr.checks === "red" ? "a required check failed: waiting for the push" : "a required check is still running" };
-        }),
-        verdicts: { green: "next", push: back, merged: { to: "merged" }, closed: "end", stop: "end" },
+        }, true),
+        verdicts: { green: "next", merged: { to: "merged" }, ...shared },
         answers: asks,
       },
       merged: {
         judge: judge("merged", ["merged", "push", "closed"], (pr) => ended(pr) ?? pushed(pr) ?? { verdict: "wait", reason: "not merged yet" }),
-        verdicts: { merged: "done", push: back, closed: "end", stop: "end" },
+        verdicts: { merged: "done", ...shared },
         answers: asks,
       },
     },
@@ -263,8 +280,8 @@ const deliveredEventOf = (text: string): string => /^Outside content from \S+ \(
 
 /**
  * The workstreams kit's `onMessageReceived`, filled on the Workforce side: a message a
- * subscription delivers to a workstream's session lands there, then runs the kit's `event` turn
- * with the kind its delivery named. Its words never reach a judge: a judge reads GitHub. One turn
+ * subscription delivers to a workstream's session runs the kit's `event` turn with the kind its
+ * delivery named, and lands as no items: its words reach no judge, act or app (a judge reads GitHub). One turn
  * at a time in the session, as the kit's own actions run.
  *
  * `workstreams({ workstreams: [...], onMessageReceived: workstreamMessages(installation) })`.
@@ -275,8 +292,24 @@ export function workstreamMessages(installation: WorkerInstallation) {
       (received: MessageReceived) => ({ kind: deliveredEventOf(received.text), data: { message: received.id, from: received.from } }),
       eventTurn
     );
-    return { ...messageReceivedEntry({ installation, flowKind: WORKSTREAM_FLOW, turn }), concurrency: "queue" as const };
+    // Its words land nowhere: the follow hears any sender, and an act reading the session's history must not read them as the user's.
+    return { ...messageReceivedEntry({ installation, flowKind: WORKSTREAM_FLOW, turn, landsWords: false }), concurrency: "queue" as const };
   };
+}
+
+/**
+ * The Pull Request workstream and the workstreams kit that serves it, for a host: install `kit`
+ * after the workforce kit, and pass `workstream` to `followPullRequest`. `installation` is the
+ * workforce kit's, read when the kit's message entry is built.
+ */
+export function pullRequestWorkstreamKit(options: PullRequestWorkstreamOptions & { readonly installation: () => WorkerInstallation | undefined }) {
+  const workstream = pullRequestWorkstream(options);
+  const onMessageReceived = (turn: BlockDefinition<any, any>) => {
+    const installation = options.installation();
+    if (installation === undefined) throw new Error("the workstreams kit installs after the workforce kit");
+    return workstreamMessages(installation)(turn);
+  };
+  return { workstream, kit: workstreams({ workstreams: [workstream], onMessageReceived }) };
 }
 
 /**
