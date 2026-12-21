@@ -38,6 +38,7 @@ import type { IndexEntry } from "../../subscriptions/rows";
 import type { CustomScreen } from "../../subscriptions/screens";
 import type { SubscriptionProvider } from "../../subscriptions/subscribe";
 import type { WorkerInstallation } from "../../workers/installation";
+import type { DefinedWorkstream } from "@flow-state-dev/workstreams";
 import { followPullRequest } from "./follow-pull-request";
 import { githubCheckFailed } from "./normalize";
 import { githubRepositoryOf } from "./provider";
@@ -168,9 +169,10 @@ export interface GitHubTrustedReviewers {
   /**
    * The follower a coding run's pull request is followed through: `followPullRequest`
    * listing the list screen first, taking outsiders, and handing bots on to it.
-   * `github` must declare the screen (`operatorGitHub({ reviewers })` does).
+   * `github` must declare the screen (`operatorGitHub({ reviewers })` does). With `workstream`
+   * (`pullRequestWorkstream`), a run that works a task opens that pull request's workstream too.
    */
-  follow(github: SubscriptionProvider): (installation: WorkerInstallation) => PullRequestFollower;
+  follow(github: SubscriptionProvider, options?: { readonly workstream?: DefinedWorkstream }): (installation: WorkerInstallation) => PullRequestFollower;
 }
 
 /**
@@ -202,8 +204,9 @@ export function githubTrustedReviewers(options: GitHubTrustedReviewersOptions): 
     read,
     tool,
     mixin: defineMixin({ name: GITHUB_REVIEWERS_MIXIN, resources, presets: { tool: { tools: [tool] } } }),
-    follow: (github) => (installation) =>
+    follow: (github, followOptions) => (installation) =>
       followPullRequest({
+        ...(followOptions?.workstream === undefined ? {} : { workstream: followOptions.workstream }),
         providers: [github],
         installation,
         // The list screen first: a later screen (FIX-2880's evaluator) goes after it, and sees only senders it passed.

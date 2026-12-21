@@ -11,7 +11,8 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
-import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { githubTrustedReviewers, operatorGitHub, projectSourceTools, pullRequestWorkstream, workstreamMessages, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { workstreams, type ActBlock } from "@flow-state-dev/workstreams";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { checkCommandsFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
@@ -73,6 +74,12 @@ export interface TeammatesOptions {
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
   adapters?: Parameters<typeof createFlowState>[0]["adapters"];
+  /**
+   * The reviewer the Pull Request workstream runs on each pull request a coding task opens: an act
+   * that posts one GitHub review on the pull request's current head. Unset: no workstream, and a
+   * task's pull request is followed as before.
+   */
+  pullRequestReview?: ActBlock;
   /** Kits installed beside the lab's own, such as a plugin's that fills the `teammates` kit's slots. */
   kits?: readonly KitInstance[];
   /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
@@ -128,6 +135,8 @@ export async function openTeammates(options: TeammatesOptions) {
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
+  // Each pull request a coding task opens, reviewed to its merge by its own workstream, when the lab has a reviewer.
+  const prWorkstream = options.pullRequestReview === undefined ? undefined : pullRequestWorkstream({ review: options.pullRequestReview, github });
   const kits = [
     workforce({
       agent: {
@@ -156,8 +165,9 @@ export async function openTeammates(options: TeammatesOptions) {
       branchPrefix: "teammates/",
       logReadiness: coding.on,
       exposeAccount: options.user === undefined,
-      onPullRequestRecorded: reviewers.follow(github),
+      onPullRequestRecorded: reviewers.follow(github, prWorkstream === undefined ? {} : { workstream: prWorkstream }),
     }),
+    ...(prWorkstream === undefined ? [] : [workstreams({ workstreams: [prWorkstream], onMessageReceived: (turn) => { if (installation === undefined) throw new Error("the workstreams kit installs after the workforce kit"); return workstreamMessages(installation)(turn); } })]),
     teammates(),
     options.sidebar ?? teammatesSidebar(),
     itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)
