@@ -245,8 +245,10 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
   });
 
   /** Where `verdict` goes from the current milestone; `next` is always a move. */
-  const moveOf = (ws: DefinedWorkstream, milestone: string, verdict: string): VerdictMove | undefined =>
-    ws.milestones[milestone]!.verdicts?.[verdict] ?? (verdict === "next" ? "next" : undefined);
+  const moveOf = (ws: DefinedWorkstream, milestone: string, verdict: string): VerdictMove | undefined => {
+    const verdicts = ws.milestones[milestone]!.verdicts ?? {};
+    return Object.hasOwn(verdicts, verdict) ? verdicts[verdict] : verdict === "next" ? "next" : undefined;
+  };
 
   /** Stop for the person, published first. Answers their verdict, or null when nobody answered. */
   async function askPerson(ctx: BlockContext, ws: DefinedWorkstream, prompt: string): Promise<string | null> {
