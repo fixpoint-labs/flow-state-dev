@@ -17,3 +17,6 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-21 | c2cf6a111 | n/a | PASS | `input.json`: 4 workstream sessions in the store for 3 keys in one recording session and 1 in another; judge runs stayed at 2 across the repeat open; one opening act for two concurrent opens; the refused enqueue (`dispatch-rejected`) left the session born and the retry ran the opening act once. Bob read reviewed/open/asked through the cap, the kept event and the refused finish and his refused upsert, then merged/done after the answer, with "merged: merged (round 1)" right before "done". |
+| 2026-12-21 | c2cf6a111 | n/a | PASS | `GOAL_FIXTURE=cap-two.json` (planned/checked/shipped, cap two): the same, with `checked` run twice before the question and judge runs at 3 across the repeat open. |
+| 2026-12-21 | c2cf6a111 | n/a | FAIL (expected) | `GOAL_CONTROL=finish-writes-done`, both fixtures: CONTROL HELD. Red `b:done-only-after-verdict` (bob read done before any answer), and as documented `b:finish-refused`, `b:answer-moves-on`, `b:milestones-readable`. |
