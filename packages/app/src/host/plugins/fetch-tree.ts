@@ -6,7 +6,7 @@
  */
 import { lstat, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { isIP } from "node:net";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { extract, list } from "tar";
 import { PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
