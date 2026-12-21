@@ -36,8 +36,10 @@ import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
-import { addPlugin, admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/add";
-import { PLUGIN_BUNDLE, readPluginManifest } from "../host/plugins/manifest";
+import { addPlugin, dependencyShown, installedPlugins, resolvePluginDependencies, type DependencyShown } from "../host/plugins/add";
+import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/fetch-tree";
+import type { InstalledPlugin, PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
+import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
 import type { ReadFrom, SettingsScope } from "../where";
@@ -52,6 +54,10 @@ const TREE = "tree";
 const SOURCE_FILE = "source.json";
 /** Where in the slot a staged draft's reach is written, beside its source. */
 const REACH_FILE = "reach.json";
+/** Where in the slot a preview fetches the plugins the staged one pulls in. */
+const DEPENDENCIES = "dependencies";
+/** Where in the slot a preview writes what it resolved: the scope it resolved for, and each planned dependency. */
+const PLAN_FILE = "dependencies.json";
 /** The drafts' folder, under the folder scope's `data/`: one folder per plugin Plugin Builder writes. */
 const DRAFTS = ".plugin-drafts";
 /** A draft's source, as its preview shows it and its enable records it: `plugin-builder:<name>`. */
@@ -279,7 +285,18 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       const enabled = (await readEnables(path))[manifest.name];
       if (enabled !== undefined) replaces[scope] = enabled.hash;
     }
-    const answer = { ok: true as const, name: manifest.name, version: manifest.version, files: [...files], hash, source: slot.source, replaces };
+    const resolved = await stageDependencies(from.workingRoot, manifest, slot.scope ?? "folder");
+    const answer = {
+      ok: true as const,
+      name: manifest.name,
+      version: manifest.version,
+      files: [...files],
+      hash,
+      source: slot.source,
+      replaces,
+      ...(resolved.dependencies.length === 0 ? {} : { dependencies: resolved.dependencies.map(({ path: _path, ...shown }) => ({ ...shown, files: [...shown.files], pulledInBy: [...shown.pulledInBy] })) }),
+      ...(resolved.waiting.length === 0 ? {} : { waiting: resolved.waiting.map((entry) => ({ ...entry })) }),
+    };
     if (slot.draft === undefined || slot.scope === undefined) return answer;
     const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
     const scopePath = scopeFolderOf(from, slot.scope);
@@ -290,6 +307,44 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
   } catch (error) {
     return { ok: false, reason: errorText(error) };
   }
+}
+
+/**
+ * Resolve what the staged plugin (`manifest`) pulls in for a `scope` install, fetching each tree
+ * into the slot's `dependencies/` (emptied first), and write the plan Apply installs from.
+ */
+async function stageDependencies(workingRoot: string, manifest: PluginManifest, scope: SettingsScope): Promise<{ dependencies: DependencyShown[]; waiting: ResolvedDependencies["waiting"] }> {
+  const slot = stageSlot(workingRoot);
+  const work = join(slot, DEPENDENCIES);
+  await rm(work, { recursive: true, force: true });
+  await rm(join(slot, PLAN_FILE), { force: true });
+  const resolved = await resolvePluginDependencies(manifest, { workingRoot, scope, work });
+  await writeFile(join(slot, PLAN_FILE), JSON.stringify({ scope, dependencies: resolved.dependencies }));
+  return { dependencies: resolved.dependencies.map(dependencyShown), waiting: resolved.waiting };
+}
+
+/**
+ * The plan the last preview wrote for `scope`, once each dependency's hash is the one in
+ * `hashes`, the hashes the operator approved, in the preview's order; none when it pulled in none.
+ *
+ * @throws Error when the preview resolved for another scope, or the hashes aren't the preview's.
+ */
+function stagedPlan(workingRoot: string, scope: SettingsScope, hashes: readonly string[]): PlannedDependency[] {
+  const slot = stageSlot(workingRoot);
+  const file = join(slot, PLAN_FILE);
+  const plan = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { scope: SettingsScope; dependencies: PlannedDependency[] }) : { scope, dependencies: [] };
+  if (plan.dependencies.length > 0 && plan.scope !== scope) {
+    throw new Error(`The preview resolved what the plugin pulls in for the ${plan.scope} scope, not the ${scope} scope. Preview it again.`);
+  }
+  if (plan.dependencies.length !== hashes.length || plan.dependencies.some((dependency, at) => dependency.hash !== hashes[at])) {
+    throw new Error("The plugins it pulls in aren't the ones its preview showed. Preview it again.");
+  }
+  // Only trees the preview fetched into this slot: a plan is the host's own file, and is held to it.
+  const fetched = join(slot, DEPENDENCIES);
+  for (const dependency of plan.dependencies) {
+    if (dependency.tree !== undefined && !dependency.tree.startsWith(`${fetched}/`)) throw new Error("The staged plan names a tree outside its slot. Preview it again.");
+  }
+  return plan.dependencies;
 }
 
 /**
@@ -349,14 +404,16 @@ async function draftChanges(tree: string, files: readonly string[], baseDir: str
 
 /**
  * Install and enable the staged tree in `scope` through `addPlugin`, only while it hashes to
- * `hash`; the slot is emptied once it is. A restart applies it.
+ * `hash`, with each plugin its preview showed it pulling in, only while each hashes to its hash in
+ * `dependencies`; the slot is emptied once they are. A restart applies it.
  *
  * @throws Error when nothing is staged, the tree changed since its preview, or `addPlugin` refuses.
  */
-export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope): Promise<AppliedAnswer> {
+export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope, dependencies: readonly string[] = []): Promise<AppliedAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) throw new Error(NOTHING_STAGED);
-  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source }, { workingRoot: from.workingRoot, scope, principals, allow: () => true });
+  const planned = stagedPlan(from.workingRoot, scope, dependencies);
+  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source, dependencies: planned }, { workingRoot: from.workingRoot, scope, principals, allow: () => true });
   if (!added.added) throw new Error("The staged plugin wasn't added.");
   sweepStage(from.workingRoot);
   return { ok: true, name: added.name, hash: added.hash, scope };
@@ -417,11 +474,55 @@ export async function turnOff(from: ReadFrom, principals: Principals, scope: Set
   await disablePlugin(from, scope, name);
 }
 
-/** Drop plugin `name`'s enable in `scope`, then delete its folder. @throws Error as {@link installed} does. */
-export async function removePlugin(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string): Promise<void> {
+/**
+ * What turning plugin `name` off or removing it does to the others, as its card names it: each
+ * enabled plugin that stops loading with it (needing it, or a plugin that does), and each plugin
+ * the remove offers too, one `add` pulled in only as a dependency of `name` that nothing else
+ * installed needs, on or off. A plugin added on its own, or a folder dependency, is never offered.
+ *
+ * @param all The plugins installed in every scope, as `installedPlugins` reads them: read here
+ *   when absent, so a caller asking for many plugins reads them once.
+ */
+export async function removalOffer(from: ReadFrom, scope: SettingsScope, name: string, all?: readonly InstalledPlugin[]): Promise<{ stopsLoading: string[]; offers: string[] }> {
+  all ??= await installedPlugins(from.workingRoot, "folder");
+  const needs = (plugin: InstalledPlugin) => (plugin.manifest === undefined ? [] : pluginNeeds(plugin.manifest).map((need) => need.name));
+  const others = all.filter((plugin) => !(plugin.name === name && plugin.scope === scope));
+  const enabled = others.filter((plugin) => plugin.enabled !== undefined);
+  const stopsLoading = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const plugin of enabled) {
+      if (stopsLoading.has(plugin.name) || !needs(plugin).some((need) => need === name || stopsLoading.has(need))) continue;
+      stopsLoading.add(plugin.name);
+      grew = true;
+    }
+  }
+  const self = all.find((plugin) => plugin.name === name && plugin.scope === scope);
+  const offers = (self === undefined ? [] : needs(self)).filter((need) => {
+    const dependency = all.find((plugin) => plugin.name === need && plugin.scope === scope);
+    if (dependency?.enabled?.pulledInBy === undefined) return false;
+    // Every other plugin installed counts, on or off: one turned off still needs it when it is turned on again.
+    return !others.some((plugin) => plugin.name !== need && needs(plugin).includes(need));
+  });
+  return { stopsLoading: [...stopsLoading].sort(), offers };
+}
+
+/**
+ * Drop plugin `name`'s enable in `scope`, then delete its folder, and the same for each of
+ * `alsoRemove`, which must be plugins {@link removalOffer} offers with it.
+ *
+ * @throws Error as {@link installed} does, or naming a plugin in `alsoRemove` that isn't offered, before anything changes.
+ */
+export async function removePlugin(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, alsoRemove: readonly string[] = []): Promise<void> {
   const dir = installed(from, principals, scope, name);
-  await disablePlugin(from, scope, name);
-  await rm(dir, { recursive: true, force: true });
+  if (alsoRemove.length > 0) {
+    const { offers } = await removalOffer(from, scope, name);
+    const refused = alsoRemove.find((other) => !offers.includes(other));
+    if (refused !== undefined) throw new Error(`"${escapeControls(refused)}" isn't offered with "${name}": only a plugin add pulled in for it, which nothing else installed needs, is removed with it.`);
+  }
+  const dirs = [dir, ...alsoRemove.map((other) => installed(from, principals, scope, other))];
+  for (const plugin of [name, ...alsoRemove]) await disablePlugin(from, scope, plugin);
+  for (const folder of dirs) await rm(folder, { recursive: true, force: true });
 }
 
 /**

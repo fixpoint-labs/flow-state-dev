@@ -122,7 +122,7 @@ describe("the drafts place", () => {
   it("starts an empty draft with a package.json the host reads as a plugin of that name", async () => {
     const s = scratch();
     expect((await startDraft(s.repo, s.scopes, "clock")).files).toEqual(["package.json"]);
-    expect(await checkPlugin({ name: "clock", path: join(s.drafts, "clock"), scope: "folder" })).toEqual({ fills: true, required: [] });
+    expect(await checkPlugin({ name: "clock", path: join(s.drafts, "clock"), scope: "folder" })).toEqual({ fills: true, required: [], needs: [] });
   });
 });
 

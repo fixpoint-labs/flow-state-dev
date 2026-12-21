@@ -341,9 +341,9 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
       [APP_PLUGIN_APPLY]: action(
         "apply-plugin",
         "Install and enable the staged plugin, only while it still hashes to the hash its preview showed. A restart applies it.",
-        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder") }).strict(),
+        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder"), dependencies: z.array(z.string().min(1)).default([]) }).strict(),
         appliedAnswer,
-        ({ hash, scope }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope)),
+        ({ hash, scope, dependencies }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies)),
       ),
       [APP_PLUGIN_ON]: action(
         "turn-plugin-on",
@@ -356,9 +356,9 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         await change(() => turnOff(from, options.principals ?? "single", scope, name));
         return { ok: true as const };
       }),
-      [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin: its enable is dropped, then its folder deleted.", pluginNamed, z.object({ ok: z.literal(true) }), async ({ scope, name }, from) => {
+      [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin, and the plugins its listing offers with it: each enable is dropped, then each folder deleted.", pluginNamed.extend({ alsoRemove: z.array(z.string().min(1)).default([]) }), z.object({ ok: z.literal(true) }), async ({ scope, name, alsoRemove }, from) => {
         try {
-          await change(() => removePlugin(from, options.principals ?? "single", scope, name));
+          await change(() => removePlugin(from, options.principals ?? "single", scope, name, alsoRemove));
         } catch (error) {
           // The enable goes first: once it is gone, the next start runs without the plugin, whatever the delete did.
           try {

@@ -27,7 +27,7 @@ import { deepEqual, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { inlinedJsonSchema, readInstalledSdkVersion, satisfiesSdkRange } from "@flow-state-dev/core/internal";
 import { TRUSTED_ONLY_MARK } from "@flow-state-dev/contracts/types/suspension";
 import { passedPlugins, type FolderSources, type PluginAnswer, type PluginRoot } from "@flow-state-dev/engine/folder";
-import { PLUGIN_MARK, type HostLibraryHooksData } from "./host-library-hooks";
+import { PLUGIN_MARK, PLUGIN_NEEDS_MARK, type HostLibraryHooksData } from "./host-library-hooks";
 
 /** A plugin's built kit, beside its source in `kit/`: what `pack` writes and the host imports. */
 export const PLUGIN_BUNDLE = `${PLUGIN_KIT_DIR}/bundle.mjs`;
@@ -40,6 +40,19 @@ export const RETIRED_PLUGIN_MANIFEST = "plugin.json";
 
 /** The host package a plugin names its FSD range against, in `peerDependencies`. */
 export const HOST_PACKAGE = "@flow-state-dev/core";
+
+/** Whether a peer dependency is a host package (`@flow-state-dev/*`), which comes from the app, rather than a plugin. */
+export function isHostPackage(name: string): boolean {
+  return name.startsWith("@flow-state-dev/");
+}
+
+/**
+ * The plugins `manifest` needs: each peer dependency that isn't a host package, by name, with
+ * how it was written (a range, a Git address or a `file:` folder), in the order written.
+ */
+export function pluginNeeds(manifest: PluginManifest): { name: string; from: string }[] {
+  return Object.entries(manifest.peerDependencies).flatMap(([name, from]) => (isHostPackage(name) ? [] : [{ name, from }]));
+}
 
 /** `package.json` → `flowState`: FSD's own fields. Unknown keys are refused by name. */
 const flowStateSchema = z
@@ -67,7 +80,15 @@ const pluginManifestSchema = z.object({
   files: z.array(z.string()).optional(),
   peerDependencies: z
     .object({ [HOST_PACKAGE]: z.string().refine((range) => validRange(range) !== null, "use an npm range such as ^0.7.0 or >=0.7.0 <0.8.0") })
-    .catchall(z.string()),
+    .catchall(z.string())
+    .superRefine((peers, ctx) => {
+      for (const name of Object.keys(peers)) {
+        if (isHostPackage(name)) continue;
+        // A plugin dependency names a plugin, by the rules a plugin's own name keeps.
+        const problem = segmentNameProblem(name);
+        if (problem !== undefined) ctx.addIssue({ code: "custom", path: [name], message: `"${name}" can't name a plugin (${problem})` });
+      }
+    }),
   flowState: flowStateSchema,
 });
 
@@ -122,14 +143,15 @@ export function readPluginManifest(dir: string, { range: checkRange = true }: { 
 
 /**
  * The host's answer to the walk's `plugin` question (`createFlowState({ folders: { plugin } })`):
- * it fills when its `package.json` reads, names its folder, and its host range holds this FSD.
- * Asked only once the walk matched the plugin's tree to its enable.
+ * it fills when its `package.json` reads, names its folder, and its host range holds this FSD,
+ * and names the plugins it needs, so the gate passes it only once they passed. Asked only once
+ * the walk matched the plugin's tree to its enable.
  */
 export async function checkPlugin(root: PluginRoot): Promise<PluginAnswer> {
   try {
     const manifest = readPluginManifest(root.path);
     if (manifest.name !== root.name) return { fills: false, reason: `its package.json names "${manifest.name}", not its folder's "${root.name}"` };
-    return { fills: true, required: manifest.flowState.required ?? [] };
+    return { fills: true, required: manifest.flowState.required ?? [], needs: pluginNeeds(manifest) };
   } catch (error) {
     return { fills: false, reason: (error as Error).message };
   }
@@ -168,10 +190,13 @@ export function kitConfigJson(configSchema: unknown): Record<string, unknown> | 
  */
 export async function pluginKits(sources: FolderSources): Promise<PluginKit[]> {
   const kits: PluginKit[] = [];
-  for (const root of await passedPlugins(sources)) {
+  const passed = await passedPlugins(sources);
+  const urlOf = kitUrls(passed);
+  for (const root of passed) {
     const bundle = join(root.path, PLUGIN_BUNDLE);
-    if (!existsSync(bundle)) continue;
-    const kit = await importKit(pathToFileURL(bundle).href, root.name, bundle);
+    const url = urlOf(root);
+    if (url === undefined) continue;
+    const kit = await importKit(url, root.name, bundle);
     const written = readPluginManifest(root.path, { range: false }).flowState.config;
     // Compared as `pack` writes it: through JSON.
     if (!deepEqual(written ?? null, JSON.parse(JSON.stringify(kitConfigJson(kit.configSchema) ?? null)))) {
@@ -185,8 +210,53 @@ export async function pluginKits(sources: FolderSources): Promise<PluginKit[]> {
 }
 
 /**
+ * The URL each passed plugin's kit is imported from, `undefined` for one with no bundle: its
+ * bundle, marked as its plugin's, and with the URL of each dependency's kit, among `passed`, that
+ * its bare import of the dependency's name resolves to. One URL per plugin, so an import of a
+ * dependency is the module the host imported for it, and only of
+ * a dependency the gate passed, so no ungated code runs.
+ *
+ * @throws Error naming the plugins in a loop of dependencies (add refuses one; a hand-made one is refused here).
+ */
+function kitUrls(passed: readonly PluginRoot[]): (root: PluginRoot) => string | undefined {
+  const urls = new Map<PluginRoot, string | undefined>();
+  const visiting: string[] = [];
+  const urlOf = (root: PluginRoot): string | undefined => {
+    if (urls.has(root)) return urls.get(root);
+    if (visiting.includes(root.name)) throw new Error(`plugins ${[...visiting.slice(visiting.indexOf(root.name)), root.name].map((name) => `"${name}"`).join(" → ")} need each other, so none of them loads. Remove one of the dependencies.`);
+    const bundle = join(root.path, PLUGIN_BUNDLE);
+    if (!existsSync(bundle)) {
+      urls.set(root, undefined);
+      return undefined;
+    }
+    visiting.push(root.name);
+    const needs: Record<string, string> = {};
+    for (const { name } of pluginNeeds(readPluginManifest(root.path, { range: false }))) {
+      // The gate passed this plugin only once each dependency passed, in its scope or the user scope.
+      const dependency = passed.find((other) => other.name === name && (other.scope === root.scope || other.scope === "user"));
+      const url = dependency === undefined ? undefined : urlOf(dependency);
+      if (url !== undefined) needs[name] = url;
+    }
+    visiting.pop();
+    const url = markedKitUrl(pathToFileURL(bundle).href, root.name, needs);
+    urls.set(root, url);
+    return url;
+  };
+  return urlOf;
+}
+
+/** `url` marked as plugin `plugin`'s, with `needs` (a dependency's name to its kit's URL) when it has any. */
+export function markedKitUrl(url: string, plugin: string, needs: Readonly<Record<string, string>> = {}): string {
+  const marked = new URL(url);
+  marked.searchParams.set(PLUGIN_MARK, plugin);
+  if (Object.keys(needs).length > 0) marked.searchParams.set(PLUGIN_NEEDS_MARK, JSON.stringify(needs));
+  return marked.href;
+}
+
+/**
  * The kit a built bundle default-exports, imported from `url` as plugin
- * `plugin`'s: its host-library imports resolve to the host's own copies, and
+ * `plugin`'s: its host-library imports resolve to the host's own copies, an
+ * import of a dependency `url` carries to that dependency's kit, and
  * any other bare import is refused (`host-library-hooks`).
  *
  * @throws Error naming `file` when its default export is not a kit factory,

@@ -1,8 +1,10 @@
 /**
- * The single network policy for the built-in fetch and crawl providers.
+ * The single network policy for a server-side fetch of a URL someone else
+ * chose: tools' built-in fetch and crawl providers (a URL the model chose or a
+ * page linked) and the app kit's registry fetch of a plugin's dependencies (a
+ * package a plugin's author named).
  *
- * Both open sockets to a URL chosen by the model or scraped from a page, so
- * both need the same bounds, and they live here rather than once per provider:
+ * Each opens sockets to a URL it didn't pick, so each needs the same bounds, and they live here rather than once per caller:
  * two copies of a security decision drift, and the next tweak would only land
  * on one of them.
  *
@@ -63,6 +65,8 @@ export interface ValidatedFetchResult {
   finalUrl: string;
   /** The body as UTF-8 text; rejects with {@link ResponseTooLargeError} past the cap. */
   readBody(): Promise<string>;
+  /** The body as bytes, under the same cap and deadline. */
+  readBytes(): Promise<Uint8Array>;
 }
 
 export interface FetchValidatedOptions {
@@ -74,6 +78,8 @@ export interface FetchValidatedOptions {
    * list allows no host.
    */
   allowedHosts?: readonly string[];
+  /** The `Accept` header sent; default, an HTML page's. */
+  accept?: string;
   /** Overrides the deadline. Tests only. */
   timeoutMs?: number;
   /** Overrides the byte cap. Tests only. */
@@ -126,7 +132,7 @@ export async function fetchValidated(
       const response = await globalThis.fetch(currentUrl, {
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; FlowStateDev/1.0)",
-          Accept: "text/html,application/xhtml+xml",
+          Accept: options.accept ?? "text/html,application/xhtml+xml",
         },
         redirect: "manual",
         signal,
@@ -140,7 +146,12 @@ export async function fetchValidated(
         : null;
       if (location === null) {
         const finalUrl = currentUrl;
-        return { response, finalUrl, readBody: () => readCapped(response, finalUrl, maxBytes) };
+        return {
+          response,
+          finalUrl,
+          readBody: async () => new TextDecoder().decode(await readCapped(response, finalUrl, maxBytes)),
+          readBytes: () => readCapped(response, finalUrl, maxBytes),
+        };
       }
 
       // Release the redirect body rather than leaving it unread — including the
@@ -163,21 +174,20 @@ export async function fetchValidated(
   }
 }
 
-/** Reads `response`'s body as UTF-8 text, refusing past `maxBytes`. */
-async function readCapped(response: Response, url: string, maxBytes: number): Promise<string> {
-  if (response.body === null) return "";
+/** Reads `response`'s body as bytes, refusing past `maxBytes`. */
+async function readCapped(response: Response, url: string, maxBytes: number): Promise<Uint8Array> {
+  if (response.body === null) return new Uint8Array();
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const chunks: Uint8Array[] = [];
   let bytes = 0;
-  let text = "";
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
+    if (done) return Buffer.concat(chunks);
     bytes += value.byteLength;
     if (bytes > maxBytes) {
       await reader.cancel();
       throw new ResponseTooLargeError(url, maxBytes);
     }
-    text += decoder.decode(value, { stream: true });
+    chunks.push(value);
   }
 }

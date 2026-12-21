@@ -10,8 +10,8 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, LookupFunction } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../src/_internal/public-url", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../src/_internal/public-url")>();
+vi.mock("../src/public-url", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/public-url")>();
   const loopback: LookupFunction = (_hostname, options, callback) => {
     if (options.all) callback(null, [{ address: "127.0.0.1", family: 4 }]);
     else callback(null, "127.0.0.1", 4);
@@ -20,10 +20,15 @@ vi.mock("../../src/_internal/public-url", async (importOriginal) => {
 });
 
 const { fetchValidated, ResponseTooLargeError } = await import(
-  "../../src/_internal/fetch-validated"
+  "../src/fetch-validated"
 );
 
-const routes: Record<string, (res: ServerResponse) => void> = {
+const routes: Record<string, (res: ServerResponse, accept: string) => void> = {
+  // Binary bytes, as a registry's tarball is, after the Accept header the request sent.
+  "/bytes": (res, accept) => {
+    res.writeHead(200, { "content-type": "application/octet-stream" });
+    res.end(Buffer.concat([Buffer.from(`${accept}\n`), Buffer.from([0x1f, 0x8b, 0x00, 0xff])]));
+  },
   // Accepts the request and never answers.
   "/hang": () => {},
   // Sends headers and a first chunk, then stalls mid-body.
@@ -45,7 +50,7 @@ let server: Server;
 let base: string;
 
 beforeAll(async () => {
-  server = createServer((req, res) => routes[req.url ?? ""]?.(res));
+  server = createServer((req, res) => routes[req.url ?? ""]?.(res, req.headers.accept ?? ""));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://site.test:${(server.address() as AddressInfo).port}`;
 });
@@ -92,5 +97,13 @@ describe("fetchValidated bounds", () => {
     setTimeout(() => run.abort(), 20);
 
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  // FIX-3337: a plugin dependency's tarball is bytes, fetched under the same policy as a page.
+  it("reads a body as bytes, sending the Accept the caller named, and cuts bytes off past the cap", async () => {
+    const { readBytes } = await fetchValidated(`${base}/bytes`, { accept: "application/octet-stream" });
+    expect(Buffer.from(await readBytes())).toEqual(Buffer.concat([Buffer.from("application/octet-stream\n"), Buffer.from([0x1f, 0x8b, 0x00, 0xff])]));
+    const capped = await fetchValidated(`${base}/bytes`, { accept: "application/octet-stream", maxBytes: 8 });
+    await expect(capped.readBytes()).rejects.toBeInstanceOf(ResponseTooLargeError);
   });
 });

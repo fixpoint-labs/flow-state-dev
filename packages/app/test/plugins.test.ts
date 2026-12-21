@@ -5,12 +5,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
-import { clone } from "../src/host/plugins/add";
+import { clone } from "../src/host/plugins/fetch-tree";
 import { useSandbox } from "./helpers";
 
 // FIX-3237: a fault injected into one step of add's replace, by the destination it writes to.
@@ -74,7 +74,7 @@ const allow = () => true;
 describe("package.json, as the walk's gate asks about it", () => {
   it("fills for a range that holds this FSD, and hands back what flowState requires", async () => {
     const dir = plugin({}, { flowState: { required: ["notes/hello.md"] } });
-    expect(await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).toEqual({ fills: true, required: ["notes/hello.md"] });
+    expect(await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).toEqual({ fills: true, required: ["notes/hello.md"], needs: [] });
   });
 
   it("fills nothing for a range this FSD is outside, naming the range and the version", async () => {
@@ -127,6 +127,31 @@ describe("a folder still on plugin.json", () => {
   });
 });
 
+// FIX-3337: a plugin dependency is a peer dependency that isn't a host package; the gate's answer names each.
+describe("package.json's plugin dependencies, as the gate's answer names them", () => {
+  it("names each peer that is not a host package, with how it was written, and no @flow-state-dev/* package", async () => {
+    const dir = plugin({}, {
+      peerDependencies: {
+        "@flow-state-dev/core": ">=0.7.0 <0.8.0",
+        "@flow-state-dev/tools": "*",
+        tally: "^2.1.0",
+        board: "git+https://github.com/acme/board.git#v1",
+        base: "file:../base",
+      },
+    });
+    expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).needs).toEqual([
+      { name: "tally", from: "^2.1.0" },
+      { name: "board", from: "git+https://github.com/acme/board.git#v1" },
+      { name: "base", from: "file:../base" },
+    ]);
+  });
+
+  it("fills nothing for a scoped plugin dependency, naming it: a plugin's name is never scoped", async () => {
+    const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", "@acme/tally": "^2.1.0" } });
+    expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).reason).toMatch(/"@acme\/tally" can't name a plugin/);
+  });
+});
+
 describe("a package.json that isn't a plugin's", () => {
   it("fills nothing without a flowState key, saying a plugin's package.json has one", async () => {
     const dir = plugin({}, { flowState: undefined });
@@ -158,6 +183,43 @@ describe("pack", () => {
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
   });
 
+  // FIX-3337 "One module instance": a plugin dependency is the installed plugin's kit, so pack never bundles a copy of it.
+  it("leaves an import of a plugin dependency an import, never a bundled copy, and loads the kit against the author's installed one", async () => {
+    hostLibraries();
+    const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", install: () => ({ flows: [], tally: tally.kitName }) });\n`;
+    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" } });
+    // tally in plugin form, where the author's npm install put it.
+    box.plant(join(dir, "node_modules/tally"), {
+      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, flowState: {} }),
+      // Its built kit, as pack wrote it for tally's own author; no host import, so vitest's runner loads it as is.
+      "kit/bundle.mjs": `export default Object.assign(() => ({ kitName: "tally" }), { kitName: "tally", marker: "TALLY_SOURCE_MARKER" });\n`,
+    });
+    await packPlugin(dir, join(box.root, "out"));
+    const bundle = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
+    expect(bundle).toMatch(/from\s*"tally"/);
+    expect(bundle).not.toContain("TALLY_SOURCE_MARKER");
+  });
+
+  // FIX-3337: a plugin dependency that needs a plugin of its own (tally needs board) is read the way the start reads it.
+  it("loads the kit against a plugin dependency that needs another, each resolved from where the author's npm install put it", () => {
+    hostLibraries();
+    const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", requires: [tally], install: () => ({ flows: [] }) });\n`;
+    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" } });
+    const kitOf = (name: string, imports: string, requires: string) => `${imports}export default Object.assign(() => ({ kitName: "${name}" }), { kitName: "${name}", slots: {}, requires: [${requires}] });\n`;
+    // As npm installs peers: flat, beside the plugin, each in plugin form.
+    box.plant(join(dir, "node_modules/tally"), {
+      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", board: "^1.0.0" }, flowState: {} }),
+      "kit/bundle.mjs": kitOf("tally", `import board from "board";\n`, "board"),
+    });
+    box.plant(join(dir, "node_modules/board"), {
+      "package.json": JSON.stringify({ name: "board", version: "1.0.0", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+      "kit/bundle.mjs": kitOf("board", "", ""),
+    });
+    const packed = runPack(dir);
+    expect(packed.stderr).toBe("");
+    expect(JSON.parse(packed.stdout)).toEqual({ name: "release-notes" });
+  });
+
   // FIX-3238: `--out` defaults to the folder `pack` runs in, so `pack .` twice would put the first archive in the second.
   it("packs a folder into itself twice to the same archive: an earlier archive is never part of the tree", async () => {
     const dir = plugin();
@@ -181,7 +243,7 @@ describe("pack", () => {
         host: { "flow-state-dev": ">=0.7.0 <0.8.0" },
         required: ["notes/hello.md"],
       }),
-      "package.json": JSON.stringify({ name: "old-name", scripts: { test: "vitest run" }, peerDependencies: { tally: "^2.1.0" } }),
+      "package.json": JSON.stringify({ name: "old-name", scripts: { test: "vitest run" }, peerDependencies: { base: "file:../base" } }),
       "notes/hello.md": "hello\n",
     });
     const packed = await packPlugin(dir, join(box.root, "out"));
@@ -191,14 +253,14 @@ describe("pack", () => {
       version: "1.2.0",
       description: "Notes for each release",
       scripts: { test: "vitest run" },
-      peerDependencies: { tally: "^2.1.0", "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+      peerDependencies: { base: "file:../base", "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
       flowState: { required: ["notes/hello.md"] },
     });
     expect(packed.moved).toMatch(/plugin\.json.*package\.json/);
     expect(execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n")).toEqual(["notes/hello.md", "package.json"]);
     // The archive is a plugin the start reads: added, its tree fills.
     const added = await addPlugin(packed.file, { workingRoot: box.root, principals: "single", scope: "user", allow });
-    expect(await checkPlugin({ name: "release-notes", path: (added as { path: string }).path, scope: "user" })).toEqual({ fills: true, required: ["notes/hello.md"] });
+    expect(await checkPlugin({ name: "release-notes", path: (added as { path: string }).path, scope: "user" })).toEqual({ fills: true, required: ["notes/hello.md"], needs: [{ name: "base", from: "file:../base" }] });
   });
 
   it("moves a plugin.json with no package.json beside it into a new one", async () => {
@@ -484,6 +546,20 @@ describe("add's clone, capped", () => {
     await expect(clone(url, "file", join(box.root, "work"), tree, 256 * KB)).rejects.toThrow(/holds more than/);
     expect(existsSync(join(tree, "zeros.bin"))).toBe(false);
   });
+
+  // FIX-3337 "Git refs": a dependency's `#<ref>` clones that tag, not the default branch.
+  it("clones the tag a ref names, with no host credentials, rather than the default branch", async () => {
+    const url = repository({ "package.json": "{}", "notes/a.md": "v1\n" });
+    const dir = fileURLToPath(url);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+    git("tag", "v1");
+    writeFileSync(join(dir, "notes/a.md"), "after v1\n");
+    git("commit", "--quiet", "-am", "after");
+    const tree = join(box.root, "work", "tree");
+    mkdirSync(join(box.root, "work"));
+    await clone(url, "file", join(box.root, "work"), tree, 64 * KB, { ref: "v1", hostCredentials: false });
+    expect(readFileSync(join(tree, "notes/a.md"), "utf8")).toBe("v1\n");
+  });
 });
 
 // FIX-3237: replacing a plugin is one step: a failure anywhere leaves the plugin that was there working.
@@ -563,7 +639,7 @@ describe("add, replacing a plugin already there", () => {
     fault.rename = (dest) => dest === target() && ++intoPlace === 2;
     await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON[\s\S]*could not be put back/);
     const [kept] = staged();
-    expect(readFileSync(join(scope(), "data", kept!, "old/notes/hello.md"), "utf8")).toBe("hello from the plugin\n");
+    expect(readFileSync(join(scope(), "data", kept!, "release-notes/old/notes/hello.md"), "utf8")).toBe("hello from the plugin\n");
   });
 
   it("a first add whose enable fails leaves no plugin folder and nothing staged", async () => {
@@ -652,6 +728,47 @@ describe("a plugin's kit takes the host libraries from the host, under plain nod
     expect(host.stderr).toMatch(/plugin "release-notes" imports "tar", which is not a host library/);
   });
 });
+
+// FIX-3337 "One module instance": an import of a plugin dependency is the kit the host loaded for it, never a copy.
+describe("a plugin's import of a plugin it needs, under plain node", () => {
+  /** Install `name` in the user scope with `bundle` as its kit and `peers` beside the host range, and enable it at its tree's hash. */
+  async function installed(name: string, bundle: string, peers: Record<string, string> = {}): Promise<void> {
+    const dir = join(box.home, ".flow-state/plugins", name);
+    box.plant(dir, {
+      "package.json": JSON.stringify({ name, version: "2.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", ...peers }, flowState: {} }),
+      "kit/bundle.mjs": bundle,
+    });
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: false } }, "user", name, await treeHash(dir));
+  }
+  const kit = (name: string, imports = "") => `export default Object.assign(() => ({}), { kitName: "${name}", imports: { ${imports} } });\n`;
+
+  it("resolves a dependency's package name to the kit its own plugin loaded: one instance, shared by each plugin that needs it", async () => {
+    await installed("tally", kit("tally"));
+    await installed("board", `import tally from "tally";\n${kit("board", "tally")}`, { tally: "^2.0.0" });
+    await installed("notes-extra", `import tally from "tally";\nimport board from "board";\n${kit("notes-extra", "tally, board")}`, { tally: "^2.1.0", board: "git+https://github.com/acme/board.git#v1" });
+    const host = runInstalled();
+    expect(host.stderr).toBe("");
+    expect(JSON.parse(host.stdout)).toEqual([
+      { name: "board", imports: { tally: "tally" } },
+      { name: "notes-extra", imports: { tally: "tally", board: "board" } },
+      { name: "tally", imports: {} },
+    ]);
+  });
+});
+
+/** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME`. */
+function runInstalled(): { status: number | null; stdout: string; stderr: string } {
+  const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home }, encoding: "utf8" });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+/** Run `fixtures/pack-host.mts` under node for the plugin at `dir`: from the working root, with the test's `$HOME`. */
+function runPack(dir: string): { status: number | null; stdout: string; stderr: string } {
+  const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/pack-host.mts"), dir, join(box.root, "out")], { cwd: box.root, env: { ...process.env, HOME: box.home }, encoding: "utf8" });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+}
 
 /** Run `fixtures/plugin-host.mts` under node for the plugin at `dir`: from the working root, with the test's `$HOME`. */
 function runHost(dir: string): { status: number | null; stdout: string; stderr: string } {

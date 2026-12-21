@@ -5,7 +5,7 @@ import {
   isPublicIp,
   resolvePublicAddresses,
   type AddressLookup,
-} from "../../src/_internal/public-url";
+} from "../src/public-url";
 
 const lookupReturning = (...addresses: string[]): AddressLookup =>
   vi.fn().mockResolvedValue(addresses.map((address) => ({ address })));

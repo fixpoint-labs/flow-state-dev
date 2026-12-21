@@ -9,7 +9,8 @@
  */
 import { resolve } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { addPlugin, admittedRemote, type PluginShown } from "../plugins/add";
+import { addPlugin, type PluginShown } from "../plugins/add";
+import { admittedRemote } from "../plugins/fetch-tree";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
@@ -49,7 +50,8 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
             allow: async (shown) => {
               writeShown(shown, io);
               if (!canPrompt) return false;
-              return /^y(es)?$/i.test((await io.prompt!("Enable this tree? [y/N] ")).trim());
+              const question = shown.dependencies.length === 0 ? "Enable this tree? [y/N] " : `Enable these ${shown.dependencies.length + 1} trees? [y/N] `;
+              return /^y(es)?$/i.test((await io.prompt!(question)).trim());
             },
           }),
         );
@@ -99,12 +101,26 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
   }
 }
 
-/** The tree `add` asks about: its files, where it lands, its hash and the one it replaces. */
+/**
+ * The trees `add` asks about, on one yes: the plugin's files, where it lands, its hash and the one
+ * it replaces; then each plugin it pulls in, the same way, and each folder dependency it waits on.
+ */
 function writeShown(shown: PluginShown, io: AppCliIo): void {
   io.write(`${shown.name} ${shown.version}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, to ${shown.path}`);
   for (const file of shown.files) io.write(`  ${file}`);
   io.write(`Hash: ${shown.hash}`);
   if (shown.replaces !== undefined) io.write(`Replaces the enabled tree: ${shown.replaces}`);
+  for (const dependency of shown.dependencies) {
+    const needed = `needed by ${dependency.pulledInBy.join(", ")}`;
+    if (dependency.turnsOn) io.write(`Pulls in ${dependency.name} ${dependency.version}, ${needed}: turns on the copy installed at ${dependency.path}`);
+    else io.write(`Pulls in ${dependency.name} ${dependency.version}, ${needed}: ${dependency.files.length} file${dependency.files.length === 1 ? "" : "s"} from ${escapeControls(dependency.source ?? "")}, to ${dependency.path}`);
+    if (!dependency.turnsOn) for (const file of dependency.files) io.write(`  ${file}`);
+    io.write(`  Hash: ${dependency.hash}`);
+    if (dependency.replaces !== undefined) io.write(`  Replaces the enabled tree: ${dependency.replaces}`);
+  }
+  for (const { name, from, by } of shown.waiting) {
+    io.write(`Waits on ${name} (${escapeControls(from)}), needed by ${by}: it isn't installed and on, so ${by} won't load until it is.`);
+  }
 }
 
 /** A plugin function's refusal, printed as it is: exit 1, or the exit code an `AppHostError` carries. */

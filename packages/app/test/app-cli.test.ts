@@ -17,7 +17,7 @@ import { createAppCli, dotGitHolder, repositoryTop, type AppCliIo, type AppComma
 import { resolveFolder } from "../src/host/cli/folder";
 import { packPlugin } from "../src/host/plugins/pack";
 import { dataDir } from "../src/scopes";
-import { readEnables, resolveTrust } from "../src/trust";
+import { disablePlugin, readEnables, resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
 import { useSandbox } from "./helpers";
 
@@ -907,6 +907,29 @@ describe("add, pack and share", () => {
     expect(unasked.lines.at(-1)).toBe("Nothing added: there is no terminal to ask on.");
     expect(existsSync(join(box.root, ".flow-state/plugins"))).toBe(false);
     expect(await readEnables(join(box.root, ".flow-state"))).toEqual({});
+  });
+
+  // FIX-3337: one card for the plugin and what it pulls in; a folder dependency that isn't there is named.
+  it("add shows each plugin it pulls in on the same yes, and each folder dependency it still waits on", async () => {
+    expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+    const tally = join(box.home, "tally");
+    box.plant(tally, {
+      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+      "notes/tally.md": "tally\n",
+    });
+    expect(await cli().run(["add", (await packPlugin(tally, join(box.home, "out"))).file, box.root], io("y"))).toBe(0);
+    await disablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "tally");
+    const dir = pluginDir();
+    box.plant(dir, {
+      "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0", base: "file:../base" }, flowState: {} }),
+    });
+    const out = io("y");
+    expect(await cli().run(["add", (await packPlugin(dir, join(box.home, "out"))).file, box.root], out)).toBe(0);
+    const enables = await readEnables(join(box.root, ".flow-state"));
+    const text = out.lines.join("\n");
+    expect(text).toContain(`Pulls in tally 2.1.3, needed by release-notes: turns on the copy installed at ${join(box.root, ".flow-state/plugins/tally")}`);
+    expect(text).toContain(`  Hash: ${enables.tally!.hash}`);
+    expect(text).toContain(`Waits on base (file:../base), needed by release-notes: it isn't installed and on, so release-notes won't load until it is.`);
   });
 
   it("add into an untrusted folder fails naming the folder and init, and leaves nothing in plugins/", async () => {
