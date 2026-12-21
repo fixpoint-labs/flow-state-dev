@@ -62,7 +62,8 @@ export interface ResolvedSettings {
   readonly models: readonly string[];
   /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
   readonly coding: boolean;
-  readonly harness: (typeof HARNESSES)[number];
+  /** The coding agent the setting names; absent: none is chosen, and each conversation picks one in *Code with*. */
+  readonly harness: (typeof HARNESSES)[number] | undefined;
   readonly setup: string | undefined;
   readonly checks: readonly string[];
   /** The server's variables every coding run is handed by name, beyond its coding agent's own. */
@@ -109,7 +110,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     model,
     models: [...new Set([model, ...(s.models ?? [])])],
     coding: s.coding ?? true,
-    harness: s.harness ?? "cursor",
+    harness: s.harness,
     setup: s.setup,
     checks: s.checks ?? [],
     pass: s.pass ?? [],

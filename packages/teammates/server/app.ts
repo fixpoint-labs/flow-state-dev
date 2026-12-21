@@ -93,7 +93,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     runsRoot: join(opened.dataRoot, "runs"),
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
-    harness: settings.harness,
+    ...(settings.harness === undefined ? {} : { harness: settings.harness }),
     // Each with the value it pins, as read: the Settings screen formats it as its field does.
     pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: settings[setting] })),
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),

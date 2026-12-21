@@ -370,7 +370,7 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
       ...(typeof recorded === "string" ? { recordedFlow: recorded } : {}),
       workstream: typeof sessionState[WORKSTREAM_STATE_KEY] === "string",
       task: stored,
-      worker: read === undefined ? undefined : { id: assignee, flow: read.flow, config: read.config }
+      worker: read === undefined ? undefined : { id: assignee, flow: read.flow, config: read.config, ...(read.fromFile === true ? { fromFile: true } : {}) }
     };
     try {
       assertClaimAuthority(facts);
