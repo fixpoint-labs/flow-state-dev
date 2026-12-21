@@ -231,8 +231,8 @@ await goal("workstream-kit › it opens by key to a checked done", { model: "n/a
     patches: [
       {
         module: "packages/workstreams/src/flow.ts",
-        from: "return read\\(ctx\\)\\.question !== null;",
-        to: 'await write(ctx, { status: "done", stoppedBecause: "done" }); return true;',
+        from: "return \\{ stopped: read\\(ctx\\)\\.question !== null \\};",
+        to: 'await write(ctx, { status: "done", stoppedBecause: "done" }); return { stopped: true };',
       },
     ],
     mustFail: ["b:done-only-after-verdict"],

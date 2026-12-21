@@ -9,4 +9,6 @@ New package: a workstream is config of blocks, done only when a judge says so, a
 - **`openWorkstream(ctx, { workstream, key, title, input })`** opens one by key from a block of the app's own flow: one workstream per key per opening session, live when the call returns, and a repeat open runs nothing.
 - **The progress entry**, `workstream-progress/[owner]/[session]`, org-scoped: its milestone, history, the question it waits on and how it ended, published after each turn and before each stop. Any flow and the browser's resource route read it; only its owner writes it.
 
-Docs: apps/docs/docs/build/workstreams.md (new: a workstream as config of blocks, open by key, the entry and who can write it).
+- **The root also carries** the block contracts an `act` or `judge` is written to (`milestoneInputSchema`, `actOutputSchema`, `judgementSchema`), the turn's shapes (`workstreamEventSchema`, `workstreamViewSchema`), the flow's kind `WORKSTREAM_FLOW`, `workstreamDispatchKey(workstream, key)`, and the entry's `workstreamProgress`, `workstreamProgressSchema`, `progressKey(userId, sessionId)`, `WORKSTREAM_PROGRESS_PATTERN` and `PROGRESS_HISTORY_KEPT` (the history lines an entry and its session keep), each with its type: `MilestoneInput`, `Judgement`, `WorkstreamEvent`, `WorkstreamView`, `WorkstreamProgress`, `WorkstreamStatus`, and the kit's `WorkstreamFlowOptions`.
+
+Docs: apps/docs/docs/build/workstreams.md (new: a workstream as config of blocks, open by key, the entry and who can write it) and packages/workstreams/README.md (the exports above).

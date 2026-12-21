@@ -57,7 +57,7 @@ export const workstreamEventSchema = z.object({
 export type WorkstreamEvent = z.infer<typeof workstreamEventSchema>;
 
 /** What `open` takes: the workstream to run, its title, and the input its blocks read. */
-export const openInputSchema = z.object({
+const openInputSchema = z.object({
   workstream: z.string().min(1),
   title: z.string().min(1),
   input: z.record(z.unknown()),
@@ -153,16 +153,21 @@ async function publish(ctx: BlockContext): Promise<void> {
     title: s.title,
     milestone: s.milestone,
     status: s.status,
-    history: s.history.slice(-PROGRESS_HISTORY_KEPT),
+    history: s.history,
     question: s.question,
     endedBecause: s.endedBecause,
   };
   await progressOf(ctx).upsert(progressKey(userId, ctx.session.identity.id), entry, entry);
 }
 
+/** The history with `lines` appended, keeping the most recent {@link PROGRESS_HISTORY_KEPT}, as the entry does. */
+function logged(s: State, ...lines: string[]): string[] {
+  return [...s.history, ...lines].slice(-PROGRESS_HISTORY_KEPT);
+}
+
 /** The moves into `to` for a new round of it. */
 function enter(s: State, to: string, reason: string, line: string): Partial<State> {
-  return { milestone: to, acted: false, rounds: { ...s.rounds, [to]: (s.rounds[to] ?? 0) + 1 }, reason, history: [...s.history, line] };
+  return { milestone: to, acted: false, rounds: { ...s.rounds, [to]: (s.rounds[to] ?? 0) + 1 }, reason, history: logged(s, line) };
 }
 
 /** Options for {@link workstreamFlow}. */
@@ -244,26 +249,23 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
       };
     },
   });
+  // State-only, so tapped: the act's line and the verdict pass on unchanged.
   const recordAct = handler({
     name: "workstream-record-act",
     inputSchema: actOutputSchema,
-    outputSchema: actOutputSchema,
     execute: async (did, ctx) => {
       const s = read(ctx);
       const line = did.length > 0 ? [`${s.milestone} #${s.rounds[s.milestone] ?? 1}: ${did}`] : [];
-      await write(ctx, { acted: true, history: [...s.history, ...line] });
-      return did;
+      await write(ctx, { acted: true, history: logged(s, ...line) });
     },
   });
   // Its own step, so a resume of the question that may follow doesn't write the verdict twice.
   const recordVerdict = handler({
     name: "workstream-record-verdict",
     inputSchema: judgementSchema,
-    outputSchema: judgementSchema,
     execute: async (j: Judgement, ctx) => {
       const s = read(ctx);
-      await write(ctx, { acted: true, event: null, history: [...s.history, `${s.milestone}: ${j.verdict} (${j.reason})`] });
-      return j;
+      await write(ctx, { acted: true, event: null, history: logged(s, `${s.milestone}: ${j.verdict} (${j.reason})`) });
     },
   });
 
@@ -288,7 +290,8 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
     await publish(ctx);
     await ws.onQuestion?.(ctx, question);
     try {
-      const asked = await ctx.suspendForUser<z.infer<typeof answerSchema>>({
+      // The stop's resumeSchema checks the answer is one of `answers` before the turn resumes.
+      const asked = await ctx.suspendForUser<{ verdict: string }>({
         kind: "input",
         title: `${s.title}: ${s.milestone}`,
         prompt,
@@ -302,7 +305,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
       }
       const { verdict, note } = answerSchema.parse(asked.answer);
       const said = note === undefined || note.trim().length === 0 ? null : note.trim();
-      await write(ctx, { history: [...read(ctx).history, `asked: ${prompt}`, `the person answered: ${verdict}${said === null ? "" : ` (${said})`}`] });
+      await write(ctx, { history: logged(read(ctx), `asked: ${prompt}`, `the person answered: ${verdict}${said === null ? "" : ` (${said})`}`) });
       await ws.onAnswer?.(ctx, { ...question, verdict, note: said });
       return { verdict, note: said };
     } catch (error) {
@@ -315,7 +318,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
   /** End it not done, with `reason`. */
   const endNow = async (ctx: BlockContext, reason: string) => {
     const s = read(ctx);
-    await write(ctx, { status: "ended", endedBecause: reason, question: null, history: [...s.history, `ended: ${reason}`], stoppedBecause: `ended: ${reason}` });
+    await write(ctx, { status: "ended", endedBecause: reason, question: null, history: logged(s, `ended: ${reason}`), stoppedBecause: `ended: ${reason}` });
   };
 
   const apply = handler({
@@ -351,7 +354,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
           return { stopped: true };
         }
         if (go === "done" || (go === "next" && at === ws.order.length - 1)) {
-          await write(ctx, { status: "done", history: [...s.history, "done"], stoppedBecause: "done" });
+          await write(ctx, { status: "done", history: logged(s, "done"), stoppedBecause: "done" });
           return { stopped: true };
         }
         if (go === "next") {
@@ -378,12 +381,12 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
     },
   });
 
-  const actOnce = sequencer({ name: "workstream-act-once", inputSchema: milestoneInputSchema }).step(actRouter).step(recordAct);
+  const actOnce = sequencer({ name: "workstream-act-once", inputSchema: milestoneInputSchema }).step(actRouter).tap(recordAct);
   const oneRound = sequencer({ name: "workstream-round", inputSchema: roundSchema })
     .step(prepare)
     .tapIf((v: { act: boolean }) => v.act, actOnce)
     .step(judgeRouter)
-    .step(recordVerdict)
+    .tap(recordVerdict)
     .step(apply);
   const rounds = sequencer({ name: "workstream-rounds", inputSchema: roundSchema }).doWhile((v: { stopped: boolean }) => !v.stopped, oneRound);
 
@@ -416,78 +419,122 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
     return true;
   };
 
-  /** An action: its first step says what started the turn and whether rounds run, then rounds, then the entry. */
-  const turn = <S extends z.ZodTypeAny>(name: string, inputSchema: S, begin: (input: z.infer<S>, ctx: BlockContext) => Promise<boolean>) =>
-    sequencer({ name: `workstream-${name}`, inputSchema })
-      .step(
-        handler({
-          name: `workstream-begin-${name}`,
-          inputSchema,
-          outputSchema: roundSchema,
-          execute: async (input, ctx) => {
-            await write(ctx, { stoppedBecause: "", refused: null });
-            return { stopped: await begin(input as z.infer<S>, ctx) };
-          },
-        }),
-      )
+  /** Clear the last turn's stop and refusal: the first thing each action's begin step does. */
+  const startTurn = (ctx: BlockContext) => write(ctx, { stoppedBecause: "", refused: null });
+
+  /**
+   * An action from its begin step, which says what started the turn and whether rounds run:
+   * the begin step, then rounds unless it stopped, then the entry.
+   */
+  const turn = (name: string, begin: BlockDefinition<any, any>) =>
+    sequencer({ name: `workstream-${name}`, inputSchema: begin.inputSchema })
+      .step(begin)
       .stepIf((v: { stopped: boolean }) => !v.stopped, rounds)
       .step(finishTurn);
 
-  const open = turn("open", openInputSchema, async (input, ctx) => {
-    const s = read(ctx);
-    if (s.opened) {
-      await write(ctx, { stoppedBecause: "already open" });
-      return true;
-    }
-    const ws = configOf(input.workstream);
-    if (s.workstream !== null && s.workstream !== ws.name) throw new Error(`this session runs workstream "${s.workstream}"`);
-    const first = ws.order[0]!;
-    await write(ctx, {
-      workstream: ws.name,
-      title: s.title.length > 0 ? s.title : input.title,
-      input: Object.keys(s.input).length > 0 ? s.input : input.input,
-      opened: true,
-      status: "open",
-      ...enter(s, first, "entered", `entered ${first}`),
-    });
-    return false;
-  });
+  const open = turn(
+    "open",
+    handler({
+      name: "workstream-begin-open",
+      inputSchema: openInputSchema,
+      outputSchema: roundSchema,
+      execute: async (input, ctx) => {
+        await startTurn(ctx);
+        const s = read(ctx);
+        if (s.opened) {
+          await write(ctx, { stoppedBecause: "already open" });
+          return { stopped: true };
+        }
+        const ws = configOf(input.workstream);
+        if (s.workstream !== null && s.workstream !== ws.name) throw new Error(`this session runs workstream "${s.workstream}"`);
+        const first = ws.order[0]!;
+        await write(ctx, {
+          workstream: ws.name,
+          title: s.title.length > 0 ? s.title : input.title,
+          input: Object.keys(s.input).length > 0 ? s.input : input.input,
+          opened: true,
+          status: "open",
+          ...enter(s, first, "entered", `entered ${first}`),
+        });
+        return { stopped: false };
+      },
+    }),
+  );
 
-  const event = turn("event", workstreamEventSchema, async (input, ctx) => {
-    if (await refuseWhenClosed(ctx)) return true;
-    const s = read(ctx);
-    if (s.question !== null) {
-      await write(ctx, { pending: [...s.pending, input], stoppedBecause: `kept the event ${input.kind} until the person answers` });
-      return true;
-    }
-    await write(ctx, { event: input, reason: `event ${input.kind}` });
-    return false;
-  });
+  const event = turn(
+    "event",
+    handler({
+      name: "workstream-begin-event",
+      inputSchema: workstreamEventSchema,
+      outputSchema: roundSchema,
+      execute: async (input, ctx) => {
+        await startTurn(ctx);
+        if (await refuseWhenClosed(ctx)) return { stopped: true };
+        const s = read(ctx);
+        if (s.question !== null) {
+          await write(ctx, { pending: [...s.pending, input], stoppedBecause: `kept the event ${input.kind} until the person answers` });
+          return { stopped: true };
+        }
+        await write(ctx, { event: input, reason: `event ${input.kind}` });
+        return { stopped: false };
+      },
+    }),
+  );
 
-  const step = turn("step", z.object({}), async (_input, ctx) => {
-    if (await refuseWhenClosed(ctx)) return true;
-    if (read(ctx).question !== null) {
-      await write(ctx, { stoppedBecause: "it waits on the person" });
-      return true;
-    }
-    return false;
-  });
+  const step = turn(
+    "step",
+    handler({
+      name: "workstream-begin-step",
+      inputSchema: z.object({}),
+      outputSchema: roundSchema,
+      execute: async (_input, ctx) => {
+        await startTurn(ctx);
+        if (await refuseWhenClosed(ctx)) return { stopped: true };
+        if (read(ctx).question !== null) {
+          await write(ctx, { stoppedBecause: "it waits on the person" });
+          return { stopped: true };
+        }
+        return { stopped: false };
+      },
+    }),
+  );
 
-  const end = turn("end", z.object({ reason: z.string().min(1) }), async (input, ctx) => {
-    if (await refuseWhenClosed(ctx)) return true;
-    const asking = read(ctx).question !== null;
-    await endNow(ctx, input.reason);
-    // Its question goes from the Inbox too: the stop resumes cancelled, and moves nothing.
-    if (asking) await cancelQuestion(ctx);
-    return true;
-  });
+  const end = turn(
+    "end",
+    handler({
+      name: "workstream-begin-end",
+      inputSchema: z.object({ reason: z.string().min(1) }),
+      outputSchema: roundSchema,
+      execute: async (input, ctx) => {
+        await startTurn(ctx);
+        if (await refuseWhenClosed(ctx)) return { stopped: true };
+        const asking = read(ctx).question !== null;
+        await endNow(ctx, input.reason);
+        // Its question goes from the Inbox too: the stop resumes cancelled, and moves nothing.
+        if (asking) await cancelQuestion(ctx);
+        return { stopped: true };
+      },
+    }),
+  );
 
   // Finish is a step that must end it: anything short of done is refused, and nothing is written as done.
   const finish = sequencer({ name: "workstream-finish", inputSchema: z.object({}) })
-    .step(turn("finish-turn", z.object({}), async (_input, ctx) => {
-      if (await refuseWhenClosed(ctx)) return true;
-      return read(ctx).question !== null;
-    }))
+    // A full turn: it runs rounds until the workstream is done or stops; the map below refuses anything short of done.
+    .step(
+      turn(
+        "finish-turn",
+        handler({
+          name: "workstream-begin-finish-turn",
+          inputSchema: z.object({}),
+          outputSchema: roundSchema,
+          execute: async (_input, ctx) => {
+            await startTurn(ctx);
+            if (await refuseWhenClosed(ctx)) return { stopped: true };
+            return { stopped: read(ctx).question !== null };
+          },
+        }),
+      ),
+    )
     .map((view: WorkstreamView) =>
       view.status === "done" ? { ...view, refused: undefined } : { ...view, refused: view.refused ?? `not done: ${view.stoppedBecause || view.milestone}` },
     );
