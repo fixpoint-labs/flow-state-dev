@@ -482,6 +482,14 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Workgroup",
+    means:
+      "A message board a workstream opens for the owner's workers it names, fixed when it opens: `workgroup:<the workstream's session id>`, one per workstream. Each member works in a session of its own on it; a tell or `askSession` to another member there goes on its board, and a task for a member names it as `target`, so it runs in the member's session there. Not a team (a group of workers in files) and not a project.",
+    decision: "FIX-3311 (epic FIX-3307): the owner's answer to teammates' sessions filling up",
+    published: false,
+    retires: [],
+  },
+  {
     term: "A session's message board",
     means:
       "The message board a worker's session is on: its readonly `messageBoardId`, set when a message's dispatch opens the session. A turn there reads the board's window as its history; no tool names the board, and the person's list of conversations leaves the session out. The sibling of a session's task board.",

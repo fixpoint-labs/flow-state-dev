@@ -45,3 +45,5 @@ export {
 export { sendMessage, type SendOutcome, type SendMessageInput } from "./send-message";
 // A message to a task or a conversation, checked before anything is written (FIX-2160).
 export { checkTargetSession, checkTaskTarget, type CheckedTarget, type MessageTarget, type TargetCheck } from "./message-target";
+// A workstream's members on one message board of their own (FIX-3311).
+export { openedWorkgroupSchema, openWorkgroup, type OpenedWorkgroup, type OpenWorkgroupOptions } from "./workgroup";

@@ -1,4 +1,4 @@
-// FIX-3300; FIX-3318; into is checked on the named session's own record (BP-031).
+// FIX-3300; FIX-3318; FIX-3311; into is checked on the named session's own record (BP-031).
 /**
  * `askSession`: the tool a worker's model puts a quick question to another
  * worker with, and waits for the answer in the same turn.
@@ -12,8 +12,11 @@
  * (`./message-received-entry`). It always has a time limit, the call's
  * `deadline` or the host's default, and answers `no_answer` at it.
  *
- * Refused by name, before anything is written: from a turn on a message
- * board (an answering turn), so no chain or cycle of waits forms; a second
+ * Refused by name, before anything is written: from a turn on a pair's
+ * message board (an answering turn), or one in a workgroup's session that is
+ * answering a question its sender waits on, so no chain or cycle of waits
+ * forms; a turn in a workgroup's session that a tell or a task started may
+ * ask another member (FIX-3311); a second
  * wait in the same turn (`one_wait_per_turn`, shared with `askUser`); an
  * `into` that names no session on a board, or one `to` doesn't work in.
  */
@@ -23,11 +26,11 @@ import { releaseTurnWait, takeTurnWait } from "@flow-state-dev/orchestration/int
 import { z } from "zod";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import type { WorkerInstallation } from "../workers/installation";
-import { messageTurnStateSchema } from "./hop";
+import { messageTurnStateSchema, RECEIVED_MESSAGE_ID_STATE } from "./hop";
 import { SESSION_QUESTION_TOOL } from "./keys";
 import { writeSentLine, type SentMessageValue } from "./line-values";
-import { onMessageBoard } from "./message-board";
-import { MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
+import { messageBoardOfState, onMessageBoard, workgroupOfSession } from "./message-board";
+import { MAX_MESSAGE_CHARS, messageLogOf, workerMessagesResources } from "./message-log";
 import { checkTargetSession, type MessageTarget } from "./message-target";
 import { sendAndWaitForReply, type WaitOutcome } from "./wait-for-reply";
 
@@ -60,6 +63,18 @@ export const SESSION_QUESTION_DESCRIPTION =
   'createTask, and its result reaches you when it ends. If no answer comes by the deadline you get { status: "no_answer" }, ' +
   "and a later answer waits on your board with that worker. One question at a time per turn. A question only the user " +
   "can answer goes to askUser.";
+
+/** Whether the running turn is on a pair's message board, where every turn answers and puts no question. */
+export function onPairBoard(ctx: Pick<BlockContext, "session">): boolean {
+  return onMessageBoard(ctx) && workgroupOfSession(ctx) === undefined;
+}
+
+/** Whether the running turn is on a message board, answering a message its sender waits on. */
+export async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean> {
+  const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
+  if (messageBoardOfState(ctx.session.state) === undefined || typeof heard !== "string") return false;
+  return (await messageLogOf(ctx).getOptional(heard))?.state.deadlineAt !== undefined;
+}
 
 /**
  * The line a call's outcome writes: its answer, or why it has none. A deadline with no answer is
@@ -99,8 +114,9 @@ export function defineSessionQuestionTool(
         writeSentLine(ctx, { ...line, refused: error });
         return { ok: false as const, error };
       };
-      // An answering turn waits on no one: no chain of waits, and no cycle.
-      if (onMessageBoard(ctx)) {
+      // An answering turn waits on no one: no chain of waits, and no cycle. On a pair's board every
+      // turn answers; in a workgroup's session, only one a waited question started (FIX-3311).
+      if (onPairBoard(ctx) || (await answersWaitedQuestion(ctx))) {
         return refuse(
           "answering_turn: this turn is on a message board, answering another worker, so it can't wait on a third. " +
             "Answer from what you know, or say you don't know. Nothing was sent."
