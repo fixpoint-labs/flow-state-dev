@@ -6,7 +6,7 @@
  *
  * Why it matters: a pull request a coding task opens is reviewed on every head it reaches, its
  * required checks are read as a whole, and it is done only at the merge, by one workstream per
- * pull request. The workstream tells the task only what GitHub can't (the cap, and the person's
+ * pull request. The workstream tells the task only what GitHub can't (the cap, and the user's
  * answer), so the task never hears a review twice. A task that fails or is cancelled leaves no
  * workstream waiting.
  */
@@ -83,7 +83,7 @@ const pushEvent = (n: number, head: string) => event({ kind: "push", threads: ["
 const checkEvent = (n: number) => event({ kind: "check", threads: ["github:acme/api", PR(n)], sender: { id: "github-actions", name: "github-actions", role: "bot" } });
 const mergedEvent = (n: number) => event({ kind: "pull_request", threads: ["github:acme/api", PR(n)], closes: true, title: `Pull request #${n} merged`, text: "" });
 
-/** The workstream sessions `userId`'s follows opened, by their subscription rows. */
+/** The workstream sessions `userId`'s follows opened, by their subscriptions. */
 async function workstreamSessions(host: SubscriptionsHost, userId: string) {
   return [...new Set((await host.subscriptionRows(userId)).filter((r) => r.flow === WORKSTREAM_FLOW).map((r) => r.sessionId as string))];
 }
@@ -111,7 +111,7 @@ async function stateOf(host: SubscriptionsHost, sessionId: string) {
   return (await host.session(sessionId)).state as { milestone: string; status: string; rounds: Record<string, number>; question: string | null; endedBecause: string | null };
 }
 
-/** The stop the workstream asks the person in. */
+/** The stop the workstream asks the user in. */
 async function stopOf(host: SubscriptionsHost, sessionId: string) {
   await quietOn(host, sessionId);
   const runtime = await host.state.getRuntime();
@@ -192,7 +192,7 @@ describe("the Pull Request workstream", () => {
     }
   });
 
-  it("asks the person past three rounds of review, steers the task once for the cap and once for the answer, and ends not done on stop", async () => {
+  it("asks the user past three rounds of review, steers the task once for the cap and once for the answer, and ends not done on stop", async () => {
     let release!: () => void;
     const { host, gh } = bootHost({ hold: new Promise<void>((resolve) => (release = resolve)) });
     try {
@@ -202,7 +202,7 @@ describe("the Pull Request workstream", () => {
       const [ws] = await waitFor(() => workstreamSessions(host, "alice"), (s) => s.length === 1);
       expect(ws).toBeDefined();
       await stateOf(host, ws!);
-      // The first review is round one, and each push a round more: the third push asks the person.
+      // The first review is round one, and each push a round more: the third push asks the user.
       for (let n = 1; n <= 2; n += 1) {
         gh.push(413, sha(5000 + n));
         await routeTo(host, ws!, pushEvent(413, sha(5000 + n)));
@@ -222,7 +222,7 @@ describe("the Pull Request workstream", () => {
       expect(asked).toHaveLength(1);
       expect(asked[0]).toContain("reached its cap of 3 rounds");
 
-      // The person stops it, with a note, through the stop's own answer route.
+      // The user stops it, with a note, through the stop's own answer route.
       const answered = await (await host.router()).POST(
         new Request(`http://localhost/api/flows/${WORKSTREAM_FLOW}/requests/${stop!.requestId}/answer`, {
           method: "POST",

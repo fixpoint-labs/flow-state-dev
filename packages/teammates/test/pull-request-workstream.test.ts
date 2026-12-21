@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { handler } from "@flow-state-dev/core";
-import { WORKSTREAM_FLOW } from "@flow-state-dev/workstreams";
+import { actOutputSchema, milestoneInputSchema, WORKSTREAM_FLOW } from "@flow-state-dev/workstreams";
 import { openTeammates } from "../host.mts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -24,7 +24,7 @@ async function openHost(withReviewer: boolean) {
   cleanups.push(() => rmSync(data, { recursive: true, force: true }));
   const repo = join(data, "repo");
   execFileSync("git", ["init", "-q", repo]);
-  const review = handler({ name: "lab-reviewer", execute: async () => "reviewed" });
+  const review = handler({ name: "lab-reviewer", inputSchema: milestoneInputSchema, outputSchema: actOutputSchema, execute: async () => "reviewed" });
   const flowState = await openTeammates({
     store: join(data, "teammates.sqlite"),
     model: "test/scripted",

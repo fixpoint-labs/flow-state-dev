@@ -14,12 +14,12 @@
  * - **`merged`**: its judge waits for the merge, and the workstream is done.
  *
  * From any of them, a head with no review on it (a push) goes back to `reviewed`, three rounds at
- * most ({@link REVIEW_ROUNDS}); past them the person is asked: one more round, or stop. A close
+ * most ({@link REVIEW_ROUNDS}); past them the user is asked: one more round, or stop. A close
  * unmerged ends it not done. Every judge reads GitHub as the workstream's user, never an event's
  * words: a delivered event only says when to look again.
  *
  * The workstream tells the coding task only what GitHub can't: that the loop reached its cap and
- * the person is asked, and the person's answer. Each is a `"service"` steer, keyed, to the
+ * the user is asked, and the user's answer. Each is a `"service"` steer, keyed, to the
  * recording session's open task, read when it is sent, so a follow-up task in that session takes
  * over. Reviews, CI and the close reach the task on its own follow.
  *
@@ -54,7 +54,7 @@ import type { GitHubCall } from "./poll";
 export const PULL_REQUEST_WORKSTREAM = "pull-request";
 
 /**
- * How many times `reviewed` may run before the person is asked. Every steer counts against the
+ * How many times `reviewed` may run before the user is asked. Every steer counts against the
  * task's steer limit (20), GitHub's wakes included: three rounds of a review wake and a CI wake,
  * plus the cap and the answer, stay near 10.
  */
@@ -165,11 +165,11 @@ function steerText(input: PullRequestWorkstreamInput, told: WorkstreamQuestion |
   const pr = `pull request #${input.number}`;
   if (!("verdict" in told)) {
     if (told.cap === undefined) return undefined;
-    return `The review loop on ${pr} reached its cap of ${told.cap.maxRounds} rounds, and the person is asked: one more round, or stop. Keep the pull request as it is until they answer.`;
+    return `The review loop on ${pr} reached its cap of ${told.cap.maxRounds} rounds, and the user is asked: one more round, or stop. Keep the pull request as it is until they answer.`;
   }
   const note = told.note === null ? "" : ` Their note: ${told.note}`;
-  if (told.verdict === "stop") return `The person stopped the review of ${pr}. It stays open, and merging it is theirs.${note}`;
-  return `The person asked for one more round of review on ${pr}.${note}`;
+  if (told.verdict === "stop") return `The user stopped the review of ${pr}. It stays open, and merging it is theirs.${note}`;
+  return `The user asked for one more round of review on ${pr}.${note}`;
 }
 
 /** Steer the recording session's open task, keyed, read now: the task a follow-up took over, when one did. Nothing when no task is open. */
@@ -249,8 +249,8 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
   });
 }
 
-/** The event kind a delivered message names (its delivery's first line), or `message` for any other. */
-const eventKindOf = (text: string): string => /^Outside content from \S+ \((\S+) on /.exec(text)?.[1] ?? "message";
+/** The event a delivered message names (its delivery's first line), or `message` for any other. */
+const deliveredEventOf = (text: string): string => /^Outside content from \S+ \((\S+) on /.exec(text)?.[1] ?? "message";
 
 /**
  * The workstreams kit's `onMessageReceived`, filled on the Workforce side: a message a
@@ -263,7 +263,7 @@ const eventKindOf = (text: string): string => /^Outside content from \S+ \((\S+)
 export function workstreamMessages(installation: WorkerInstallation) {
   return (eventTurn: BlockDefinition<any, any>) => {
     const turn = sequencer({ name: "workstream-message-turn", inputSchema: messageReceivedSchema }).step(
-      (received: MessageReceived) => ({ kind: eventKindOf(received.text), data: { message: received.id, from: received.from } }),
+      (received: MessageReceived) => ({ kind: deliveredEventOf(received.text), data: { message: received.id, from: received.from } }),
       eventTurn
     );
     return { ...messageReceivedEntry({ installation, flowKind: WORKSTREAM_FLOW, turn }), concurrency: "queue" as const };
