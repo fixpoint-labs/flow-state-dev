@@ -50,8 +50,9 @@ export const APP_PLUGIN_PREVIEW = "previewPlugin";
  * The guarded action that installs and enables what is staged, through `addPlugin`, only while it
  * still hashes to `hash`, the hash its preview showed, with every plugin the preview showed it
  * pulling in, each only while it hashes to its hash in `dependencies` (in the preview's order).
- * Input `{ hash, scope?, dependencies? }` (`scope` default `"folder"`, the scope the preview
- * resolved for). Answers {@link appliedAnswer}. A restart applies it.
+ * Input `{ hash, scope?, dependencies?, scripts? }` (`scope` default `"folder"`, the scope the preview
+ * resolved for; `scripts`, the plugins whose script switch is on). Answers {@link appliedAnswer}.
+ * A restart applies it.
  */
 export const APP_PLUGIN_APPLY = "applyPlugin";
 /**
@@ -136,6 +137,11 @@ const listedPlugin = z.object({
   stopsLoading: z.array(z.string()).optional(),
   /** The plugins `add` pulled in only for it, which nothing else installed needs: offered with its remove. Absent: none. */
   removeOffers: z.array(z.string()).optional(),
+  /**
+   * Linked in developer mode: it loads from its author's source folder on this machine, held to
+   * that folder's hash. Turning it off unlinks it; it is never removed or exported from here. Absent: installed.
+   */
+  developer: z.literal(true).optional(),
 });
 
 /** One plugin as the plugins view lists it. */
@@ -270,13 +276,9 @@ export type DraftChange = z.infer<typeof draftChange>;
 /** What staging answers: the slot holds a tree now, from `source`; preview it next. */
 export const stagedAnswer = z.object({ ok: z.literal(true), source: z.string() });
 
-/**
- * What a preview answers: the staged tree, as `add` shows it before it enables anything (its
- * files, its hash, its name and version, where it lands in each scope, the hash it replaces
- * there, and where it came from); or, with `ok: false`, why it can't be applied (nothing staged,
- * a link in it, past the limits, `package.json` doesn't read or names another FSD, a kit without
- * its bundle).
- */
+/** One library a plugin's lockfile installs after Apply, marked when it carries an install script. */
+const pluginLibrary = z.object({ name: z.string(), version: z.string(), installScript: z.boolean() });
+
 /** One plugin a staged plugin pulls in, as its preview shows it. */
 const dependencyShown = z.object({
   name: z.string(),
@@ -291,8 +293,19 @@ const dependencyShown = z.object({
   turnsOn: z.boolean(),
   /** The plugins in this change that need it. */
   pulledInBy: z.array(z.string()),
+  /** The libraries its lockfile installs after Apply. Absent: none. */
+  libraries: z.array(pluginLibrary).optional(),
+  /** Whether its script switch was turned on for this same tree before (its enable stored it). Absent: no. */
+  scriptsAllowed: z.literal(true).optional(),
 });
 
+/**
+ * What a preview answers: the staged tree, as `add` shows it before it enables anything (its
+ * files, its hash, its name and version, where it lands in each scope, the hash it replaces
+ * there, and where it came from); or, with `ok: false`, why it can't be applied (nothing staged,
+ * a link in it, past the limits, `package.json` doesn't read or names another FSD, a kit without
+ * its bundle).
+ */
 export const previewAnswer = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
@@ -310,6 +323,15 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     dependencies: z.array(dependencyShown).optional(),
     /** Each folder dependency that isn't installed and on there: the plugin won't load until it is. Absent: none. */
     waiting: z.array(z.object({ name: z.string(), from: z.string(), by: z.string() })).optional(),
+    /** The libraries its lockfile installs after Apply, each marked when it carries an install script. Absent: none. */
+    libraries: z.array(pluginLibrary).optional(),
+    /** Whether its script switch was turned on for this same tree before (its enable stored it). Absent: no. */
+    scriptsAllowed: z.literal(true).optional(),
+    /**
+     * Whether safe mode is on: install scripts run at Apply only for a plugin whose switch Apply
+     * names. Off: they run for every plugin, and the preview still marks them.
+     */
+    safeMode: z.boolean(),
     /**
      * For a draft Plugin Builder wrote, and only then: the draft's name, the scope it lands in, the
      * installed plugin's hash it is diffed against (`null`: none installed there, so every file is
@@ -334,6 +356,8 @@ export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), h
 /** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
 export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), files: z.array(z.string()), hash: z.string() });
 
+/** One library a plugin's lockfile installs, as a preview shows it. */
+export type PluginLibraryAnswer = z.infer<typeof pluginLibrary>;
 /** One plugin a staged plugin pulls in, as its preview shows it. */
 export type DependencyShownAnswer = z.infer<typeof dependencyShown>;
 /** What staging answers. */

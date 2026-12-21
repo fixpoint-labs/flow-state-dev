@@ -9,12 +9,11 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { isIP } from "node:net";
 import { join } from "node:path";
 import { PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { fetchValidated, isPublicIp, normalizeHostname, resolvePublicAddresses, withoutCredential } from "@flow-state-dev/workspace/internal";
-import { admittedRemote, clone, extractArchive, folderBytes, inspectPluginTree } from "./fetch-tree";
+import { fetchValidated, withoutCredential } from "@flow-state-dev/workspace/internal";
+import { clone, extractArchive, folderBytes, inspectPluginTree, publicGitRemote } from "./fetch-tree";
 import type { DependencyFetchers, PluginDependency } from "./dependencies";
 import { NOT_PACKED } from "./pack";
 
@@ -105,25 +104,10 @@ export function createDependencyFetchers(work: string, registry: string): Depend
  * A Git dependency's remote, once `add` would admit it and its host is public: its address was
  * written by its dependent's author, not typed by the person adding, so a loopback, private or
  * link-local host is refused, on the literal and on every address the name resolves to. With the
- * addresses it passed at (the literal, or every address the name resolved to), for the clone to
- * dial and no other.
+ * addresses it passed at, for the clone to dial and no other.
  *
  * @throws Error naming the dependency and why its remote is refused.
  */
 async function admittedDependencyRemote(dependency: Extract<PluginDependency, { via: "git" }>): Promise<{ url: string; scheme: "https" | "ssh"; addresses: readonly string[] }> {
-  const admitted = admittedRemote(dependency.url);
-  if ("refused" in admitted) throw new Error(`plugin dependency "${dependency.name}": ${admitted.refused}`);
-  const host = normalizeHostname(new URL(admitted.url).hostname);
-  const refused = () => new Error(`plugin dependency "${dependency.name}" (${dependency.from}): its Git host "${host}" is not a public host, so it isn't cloned. A dependency's address is written by its plugin's author: only a public host is reached for it.`);
-  if (host === "" || host === "localhost" || host.endsWith(".localhost")) throw refused();
-  if (isIP(host) !== 0) {
-    if (!isPublicIp(host)) throw refused();
-    return { ...admitted, addresses: [host] };
-  }
-  try {
-    return { ...admitted, addresses: (await resolvePublicAddresses(host)).map(({ address }) => address) };
-  } catch (error) {
-    if ((error as Error).name === "BlockedUrlError") throw refused();
-    throw new Error(`plugin dependency "${dependency.name}": its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
-  }
+  return publicGitRemote(dependency.url, `plugin dependency "${dependency.name}"`, `(${dependency.from})`, "it isn't cloned. A dependency's address is written by its plugin's author: only a public host is reached for it.");
 }

@@ -14,8 +14,9 @@
  * **On** shows an installed plugin's tree again and, named by its hash then,
  * enables it through `addPlugin` too; **off** drops its enable; **remove**
  * drops it, then deletes its folder. **Export** archives the enabled tree as it
- * is, through pack's archive step with no rebuild, and refuses a tree that no
- * longer matches its enable. A change applies on the restart the operator approves.
+ * is, less its installed libraries (`node_modules`), through pack's archive step with no rebuild,
+ * and refuses a tree that no longer matches its enable. On of a plugin with libraries installs them
+ * again from its lockfile, as add does. A change applies on the restart the operator approves.
  *
  * A third source is a **draft** Plugin Builder wrote, `data/.plugin-drafts/<name>/`:
  * staged by the operator's press, as an upload is. Its files are copied into a fresh slot, its kit
@@ -32,11 +33,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DATA_DIR, FLOW_STATE_DIR, PLUGIN_KIT_DIR, PLUGIN_MANIFEST, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
+import { treeHash } from "@flow-state-dev/engine/folder";
 import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
-import { addPlugin, dependencyShown, installedPlugins, resolvePluginDependencies, type DependencyShown } from "../host/plugins/add";
+import { addPlugin, installedPlugins, resolvePluginDependencies, showLibraries } from "../host/plugins/add";
 import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/fetch-tree";
 import type { InstalledPlugin, PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
 import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
@@ -285,7 +287,9 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       const enabled = (await readEnables(path))[manifest.name];
       if (enabled !== undefined) replaces[scope] = enabled.hash;
     }
-    const resolved = await stageDependencies(from.workingRoot, manifest, slot.scope ?? "folder");
+    const scope = slot.scope ?? "folder";
+    const resolved = await stageDependencies(from.workingRoot, manifest, scope);
+    const shown = await showLibraries({ tree: slot.tree, files, hash, manifest, label: "The staged plugin" }, resolved.dependencies, { workingRoot: from.workingRoot, scope });
     const answer = {
       ok: true as const,
       name: manifest.name,
@@ -294,8 +298,21 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       hash,
       source: slot.source,
       replaces,
-      ...(resolved.dependencies.length === 0 ? {} : { dependencies: resolved.dependencies.map(({ path: _path, ...shown }) => ({ ...shown, files: [...shown.files], pulledInBy: [...shown.pulledInBy] })) }),
+      ...(shown.dependencies.length === 0
+        ? {}
+        : {
+            dependencies: shown.dependencies.map(({ path: _path, libraries, scriptsAllowed, ...dependency }) => ({
+              ...dependency,
+              files: [...dependency.files],
+              pulledInBy: [...dependency.pulledInBy],
+              ...(libraries.length === 0 ? {} : { libraries: [...libraries] }),
+              ...(scriptsAllowed ? { scriptsAllowed: true as const } : {}),
+            })),
+          }),
       ...(resolved.waiting.length === 0 ? {} : { waiting: resolved.waiting.map((entry) => ({ ...entry })) }),
+      ...(shown.libraries.length === 0 ? {} : { libraries: [...shown.libraries] }),
+      ...(shown.scriptsAllowed ? { scriptsAllowed: true as const } : {}),
+      safeMode: shown.safeMode,
     };
     if (slot.draft === undefined || slot.scope === undefined) return answer;
     const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
@@ -313,14 +330,14 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
  * Resolve what the staged plugin (`manifest`) pulls in for a `scope` install, fetching each tree
  * into the slot's `dependencies/` (emptied first), and write the plan Apply installs from.
  */
-async function stageDependencies(workingRoot: string, manifest: PluginManifest, scope: SettingsScope): Promise<{ dependencies: DependencyShown[]; waiting: ResolvedDependencies["waiting"] }> {
+async function stageDependencies(workingRoot: string, manifest: PluginManifest, scope: SettingsScope): Promise<ResolvedDependencies> {
   const slot = stageSlot(workingRoot);
   const work = join(slot, DEPENDENCIES);
   await rm(work, { recursive: true, force: true });
   await rm(join(slot, PLAN_FILE), { force: true });
   const resolved = await resolvePluginDependencies(manifest, { workingRoot, scope, work });
   await writeFile(join(slot, PLAN_FILE), JSON.stringify({ scope, dependencies: resolved.dependencies }));
-  return { dependencies: resolved.dependencies.map(dependencyShown), waiting: resolved.waiting };
+  return resolved;
 }
 
 /**
@@ -405,15 +422,16 @@ async function draftChanges(tree: string, files: readonly string[], baseDir: str
 /**
  * Install and enable the staged tree in `scope` through `addPlugin`, only while it hashes to
  * `hash`, with each plugin its preview showed it pulling in, only while each hashes to its hash in
- * `dependencies`; the slot is emptied once they are. A restart applies it.
+ * `dependencies`; the slot is emptied once they are. Each plugin in `scripts` has its script switch
+ * on: its libraries' install scripts run with safe mode on. A restart applies it.
  *
  * @throws Error when nothing is staged, the tree changed since its preview, or `addPlugin` refuses.
  */
-export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope, dependencies: readonly string[] = []): Promise<AppliedAnswer> {
+export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope, dependencies: readonly string[] = [], scripts: readonly string[] = []): Promise<AppliedAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) throw new Error(NOTHING_STAGED);
   const planned = stagedPlan(from.workingRoot, scope, dependencies);
-  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source, dependencies: planned }, { workingRoot: from.workingRoot, scope, principals, allow: () => true });
+  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source, dependencies: planned }, { workingRoot: from.workingRoot, scope, principals, allow: () => ({ scripts }) });
   if (!added.added) throw new Error("The staged plugin wasn't added.");
   sweepStage(from.workingRoot);
   return { ok: true, name: added.name, hash: added.hash, scope };
@@ -452,7 +470,7 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
     return { enabled: false, name, files: [...shown.files], hash: shown.hash };
   }
   let files: readonly string[] = [];
-  await addPlugin(
+  const added = await addPlugin(
     { folder: dir, hash },
     {
       workingRoot: from.workingRoot,
@@ -465,12 +483,21 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
       },
     },
   );
-  return { enabled: true, name, files: [...files], hash };
+  // The hash enabled: the installed tree's, its libraries included, when it has any.
+  return { enabled: true, name, files: [...files], hash: added.added ? added.hash : hash };
 }
 
-/** Drop plugin `name`'s enable in `scope`; its files stay. @throws Error as {@link installed} does. */
+/**
+ * Drop plugin `name`'s enable in `scope`; its files stay. One linked in developer mode is unlinked:
+ * its source folder is its author's, and is left as it is.
+ *
+ * @throws Error as {@link installed} does, for a plugin that isn't linked.
+ */
 export async function turnOff(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string): Promise<void> {
-  installed(from, principals, scope, name);
+  const scopePath = scopeFolderOf(from, scope);
+  const enable = scopePath === undefined || segmentNameProblem(name) !== undefined ? undefined : (await readEnables(scopePath))[name];
+  if (enable?.developer === undefined) installed(from, principals, scope, name);
+  else if (scope === "user" && principals === "multi") throw new Error("Plugins in your own folder are not yet on shared servers: this server reads no person's own folder.");
   await disablePlugin(from, scope, name);
 }
 
@@ -526,8 +553,9 @@ export async function removePlugin(from: ReadFrom, principals: Principals, scope
 }
 
 /**
- * Plugin `name`'s enabled tree in `scope`, archived as it is: pack's archive step with no rebuild,
- * so the archive added in another folder enables the same hash, and nothing installed is touched.
+ * Plugin `name`'s enabled tree in `scope`, archived as it is less its installed libraries: pack's
+ * archive step with no rebuild, so the archive added in another folder shows the same hash, and
+ * nothing installed is touched.
  *
  * @throws PluginChangeRefused 404 for a plugin not enabled there; 409 when its tree no longer
  *   matches its enable; 400 for a name or scope that can't be exported.
@@ -542,13 +570,16 @@ export async function exportPlugin(from: ReadFrom, principals: Principals, scope
   const enabled = (await readEnables(scopeFolderOf(from, scope)!))[name];
   if (enabled === undefined) throw new PluginChangeRefused(`"${name}" isn't enabled in the ${scope} scope, so there is no enabled tree to export.`, 404);
   let shown;
+  let installedHash: string;
   try {
     shown = await inspectPluginTree(dir, `"${name}"`);
+    // The enable is of the installed tree, its libraries included; the archive is the tree as fetched, without them.
+    installedHash = await treeHash(dir);
   } catch (error) {
     throw new PluginChangeRefused(errorText(error), 409);
   }
-  if (shown.hash !== enabled.hash) {
-    throw new PluginChangeRefused(`"${name}"'s files changed since it was enabled (it hashes to ${shown.hash}, enabled at ${enabled.hash}), so it isn't exported.`, 409);
+  if (installedHash !== enabled.hash) {
+    throw new PluginChangeRefused(`"${name}"'s files changed since it was enabled (it hashes to ${installedHash}, enabled at ${enabled.hash}), so it isn't exported.`, 409);
   }
   const work = await mkdtemp(join(tmpdir(), "fsd-plugin-export-"));
   try {

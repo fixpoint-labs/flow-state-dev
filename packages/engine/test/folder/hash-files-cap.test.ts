@@ -58,7 +58,8 @@ describe("hashFiles with maxBytes", () => {
     mkdirSync(plugin, { recursive: true });
     writeFileSync(join(plugin, "package.json"), "{}");
     writeFileSync(join(plugin, "huge.bin"), "");
-    truncateSync(join(plugin, "huge.bin"), 64 * 1024 * 1024);
+    // Past the installed cap (a plugin's files with its libraries): the most add ever enables.
+    truncateSync(join(plugin, "huge.bin"), 257 * 1024 * 1024);
     read.mockClear();
     const { report } = await fillFromFiles([], {
       scopes: [{ path: scope, scope: "folder" }],
@@ -66,7 +67,7 @@ describe("hashFiles with maxBytes", () => {
       enables: () => ({ big: { hash: "any" } }),
       plugin: () => ({ fills: true }),
     });
-    expect(report.notEnabled).toMatchObject([{ name: "big", reason: expect.stringMatching(/more than 20 MB/) }]);
+    expect(report.notEnabled).toMatchObject([{ name: "big", reason: expect.stringMatching(/more than 256 MB/) }]);
     expect(read.mock.calls.map(([target]) => String(target))).not.toContain(join(plugin, "huge.bin"));
   });
 });

@@ -24,6 +24,7 @@ import { installedPlugins } from "../host/plugins/add";
 import type { InstalledPlugin } from "../host/plugins/dependencies";
 import { startSources } from "../host/plugins/sources";
 import { getAt, readSettingsFile } from "../settings";
+import { readEnables } from "../trust";
 import type { ReadFrom } from "../where";
 import type { ListedPlugin } from "./contract";
 import { removalOffer } from "./plugin-changes";
@@ -67,7 +68,9 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
   const verdict = await pluginVerdicts(sources);
   const listed: ListedPlugin[] = [];
   for (const { path: scopePath, scope } of sources.scopes) {
-    const entry = (name: string) => ({ name, scope, key: pluginSettingsKey(name), config: null, value: null });
+    // A plugin linked in developer mode, by its enable: marked on its row whatever the gate said.
+    const linked = scope === "folder" && !from.trust.trusted ? {} : await readEnables(scopePath);
+    const entry = (name: string) => ({ name, scope, key: pluginSettingsKey(name), config: null, value: null, ...(Object.hasOwn(linked, name) && linked[name]!.developer !== undefined ? { developer: true as const } : {}) });
     if (scope === "folder" && !from.trust.trusted) {
       for (const name of await untrustedPluginNames(scopePath)) {
         listed.push({ ...entry(name), state: "untrusted", problem: `${scopePath} is not a trusted folder, so its plugins aren't read.` });

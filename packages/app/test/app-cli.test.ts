@@ -7,7 +7,7 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -932,6 +932,50 @@ describe("add, pack and share", () => {
     expect(text).toContain(`Waits on base (file:../base), needed by release-notes: it isn't installed and on, so release-notes won't load until it is.`);
   });
 
+  // FIX-3337 D3: the card lists a plugin's libraries, marks those with an install script, and asks the switch first.
+  it("add lists a plugin's libraries, marks the ones with an install script, and asks for the switch before the yes", async () => {
+    expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+    const dir = pluginDir();
+    const manifest = { name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, dependencies: { stamp: "^1.0.0", plain: "^2.0.0" }, flowState: {} };
+    const at = (name: string, version: string) => `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`;
+    box.plant(dir, {
+      "package.json": JSON.stringify(manifest),
+      "package-lock.json": JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          "": { name: "release-notes", version: "1.2.0", dependencies: manifest.dependencies },
+          "node_modules/stamp": { version: "1.0.0", resolved: at("stamp", "1.0.0"), integrity: "sha512-AAAA", hasInstallScript: true },
+          "node_modules/plain": { version: "2.0.0", resolved: at("plain", "2.0.0"), integrity: "sha512-BBBB" },
+        },
+      }),
+    });
+    const questions: string[] = [];
+    const answers = ["y", "n"];
+    const out = { ...io(), prompt: async (question: string) => (questions.push(question), answers.shift()!) };
+    const code = await cli().run(["add", (await packPlugin(dir, join(box.home, "out"))).file, box.root], out);
+    expect(code).toBe(0);
+    const text = out.lines.join("\n");
+    expect(text).toContain("Libraries, installed from its lockfile after the yes: stamp 1.0.0 (install script), plain 2.0.0");
+    expect(text).toContain("Safe mode is on: install scripts stay off unless you allow them for this plugin.");
+    expect(questions).toEqual(["Allow install scripts for release-notes (stamp)? [y/N] ", "Enable this tree? [y/N] "]);
+    expect(existsSync(join(box.root, ".flow-state/plugins/release-notes"))).toBe(false);
+  });
+
+  // FIX-3337 D3: developer mode, a plugin's source folder linked where it is, by the hash it shows.
+  it("link shows a source folder's files and hash, and on a yes enables it there in developer mode", async () => {
+    expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+    const dir = pluginDir();
+    box.plant(dir, { "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }), "node_modules/vitest/package.json": "{}" });
+    const out = io("y");
+    expect(await cli().run(["link", dir, box.root], out)).toBe(0);
+    const enable = (await readEnables(join(box.root, ".flow-state")))["release-notes"]!;
+    expect(enable.developer).toBe(realpathSync(dir));
+    const text = out.lines.join("\n");
+    expect(text).toContain(`release-notes 1.2.0, in developer mode from ${realpathSync(dir)}`);
+    expect(text).not.toContain("node_modules/vitest");
+    expect(text).toContain(`Linked release-notes from ${realpathSync(dir)}, enabled at ${enable.hash}.`);
+  });
+
   it("add into an untrusted folder fails naming the folder and init, and leaves nothing in plugins/", async () => {
     expect(await cli().run(["init", box.root], io())).toBe(0);
     const { file } = await packPlugin(pluginDir(), join(box.home, "out"));
@@ -1097,6 +1141,6 @@ describe("add, pack and share", () => {
   });
 
   it("are built-in: an app's own command by one of their names is refused when the cli is made", () => {
-    for (const name of ["add", "pack", "share"]) expect(() => cliWith({ [name]: greet }), name).toThrow(`"${name}" is a built-in one`);
+    for (const name of ["add", "pack", "share", "link"]) expect(() => cliWith({ [name]: greet }), name).toThrow(`"${name}" is a built-in one`);
   });
 });

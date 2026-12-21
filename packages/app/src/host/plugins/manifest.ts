@@ -27,7 +27,7 @@ import { deepEqual, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { inlinedJsonSchema, readInstalledSdkVersion, satisfiesSdkRange } from "@flow-state-dev/core/internal";
 import { TRUSTED_ONLY_MARK } from "@flow-state-dev/contracts/types/suspension";
 import { passedPlugins, type FolderSources, type PluginAnswer, type PluginRoot } from "@flow-state-dev/engine/folder";
-import { PLUGIN_MARK, PLUGIN_NEEDS_MARK, type HostLibraryHooksData } from "./host-library-hooks";
+import { PLUGIN_LIBRARIES_MARK, PLUGIN_MARK, PLUGIN_NEEDS_MARK, type HostLibraryHooksData } from "./host-library-hooks";
 
 /** A plugin's built kit, beside its source in `kit/`: what `pack` writes and the host imports. */
 export const PLUGIN_BUNDLE = `${PLUGIN_KIT_DIR}/bundle.mjs`;
@@ -89,6 +89,8 @@ const pluginManifestSchema = z.object({
         if (problem !== undefined) ctx.addIssue({ code: "custom", path: [name], message: `"${name}" can't name a plugin (${problem})` });
       }
     }),
+  /** npm's own field: the plugin's libraries, installed from its lockfile (`libraries`), never other plugins. */
+  dependencies: z.record(z.string()).optional(),
   flowState: flowStateSchema,
 });
 
@@ -104,7 +106,8 @@ function fsdVersion(): string {
 
 /**
  * Read and check the `package.json` in `dir`, refusing a `plugin.json` beside it by name. With `range` (default), also its
- * host range against this FSD; `pack` reads it without, on the author's FSD.
+ * host range against this FSD, and each other `@flow-state-dev/*` peer against the version this host has installed;
+ * `pack` reads it without, on the author's FSD.
  *
  * @throws Error naming the file and every problem, or the range and this version.
  */
@@ -138,6 +141,16 @@ export function readPluginManifest(dir: string, { range: checkRange = true }: { 
   if (checkRange && !satisfies(version, range)) {
     throw new Error(`not compatible: plugin "${parsed.data.name}" runs on flow-state-dev ${range}, and this is ${version}.`);
   }
+  // Every other host package it names comes from the host too: checked against the version installed here.
+  for (const [name, wanted] of checkRange ? Object.entries(parsed.data.peerDependencies) : []) {
+    if (!isHostPackage(name) || name === HOST_PACKAGE) continue;
+    const installed = readInstalledSdkVersion(name, import.meta.url);
+    if (installed.kind === "absent") throw new Error(`plugin "${parsed.data.name}" needs ${name}, which this host doesn't ship.`);
+    if (installed.kind !== "version") throw new Error(`plugin "${parsed.data.name}" needs ${name}, and the version installed here could not be read: ${installed.reason}.`);
+    if (validRange(wanted) === null || !satisfies(installed.version, wanted)) {
+      throw new Error(`not compatible: plugin "${parsed.data.name}" needs ${name} ${wanted}, and this host has ${installed.version}.`);
+    }
+  }
   return parsed.data;
 }
 
@@ -162,7 +175,7 @@ export interface PluginKit {
   readonly name: string;
   readonly scope: "user" | "folder";
   /** The bundle's default export, a kit factory (`defineKit`'s return). */
-  readonly kit: ((config?: Record<string, unknown>) => unknown) & { readonly kitName: string; readonly configSchema: unknown };
+  readonly kit: ((config?: Record<string, unknown>) => unknown) & { readonly kitName: string; readonly configSchema: unknown; readonly requires?: readonly { readonly kitName: string }[] };
 }
 
 /**
@@ -230,27 +243,39 @@ function kitUrls(passed: readonly PluginRoot[]): (root: PluginRoot) => string | 
       return undefined;
     }
     visiting.push(root.name);
+    const manifest = readPluginManifest(root.path, { range: false });
     const needs: Record<string, string> = {};
-    for (const { name } of pluginNeeds(readPluginManifest(root.path, { range: false }))) {
+    for (const { name } of pluginNeeds(manifest)) {
       // The gate passed this plugin only once each dependency passed, in its scope or the user scope.
       const dependency = passed.find((other) => other.name === name && (other.scope === root.scope || other.scope === "user"));
       const url = dependency === undefined ? undefined : urlOf(dependency);
       if (url !== undefined) needs[name] = url;
     }
     visiting.pop();
-    const url = markedKitUrl(pathToFileURL(bundle).href, root.name, needs);
+    const url = markedKitUrl(pathToFileURL(bundle).href, root.name, needs, libraryMark(root.path, manifest));
     urls.set(root, url);
     return url;
   };
   return urlOf;
 }
 
-/** `url` marked as plugin `plugin`'s, with `needs` (a dependency's name to its kit's URL) when it has any. */
-export function markedKitUrl(url: string, plugin: string, needs: Readonly<Record<string, string>> = {}): string {
+/**
+ * `url` marked as plugin `plugin`'s, with `needs` (a dependency's name to its kit's URL) when it
+ * has any, and `libraries` (its folder and its libraries' names, {@link libraryMark}) when it has any.
+ */
+export function markedKitUrl(url: string, plugin: string, needs: Readonly<Record<string, string>> = {}, libraries?: string): string {
   const marked = new URL(url);
   marked.searchParams.set(PLUGIN_MARK, plugin);
   if (Object.keys(needs).length > 0) marked.searchParams.set(PLUGIN_NEEDS_MARK, JSON.stringify(needs));
+  if (libraries !== undefined) marked.searchParams.set(PLUGIN_LIBRARIES_MARK, libraries);
   return marked.href;
+}
+
+/** The libraries mark of the plugin at `dir` whose `package.json` is `manifest`: its folder's URL and its libraries' names; `undefined` for none. */
+export function libraryMark(dir: string, manifest: PluginManifest): string | undefined {
+  const names = Object.keys(manifest.dependencies ?? {});
+  if (names.length === 0) return undefined;
+  return JSON.stringify({ root: pathToFileURL(join(dir, "/")).href, names });
 }
 
 /**

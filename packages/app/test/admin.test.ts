@@ -1076,6 +1076,11 @@ describe("the guarded actions and routes, refused", () => {
     const failed = await post(`${sessionId}/actions/applyPlugin`, SECRET, { userId: OPERATOR, requestId, input: { hash: "nothing-previewed", scope: "folder" } });
     expect(failed.status).toBeLessThan(300);
     await failed.text();
+    // Settled before anything else reads: a view started while the request still runs races its first write of the user record.
+    for (let settled = false; !settled; ) {
+      const status = await inProcess(`/api/flows/${APP_ADMIN_GUARDED_FLOW}/requests/${requestId}/status`, { headers: { "x-user": OPERATOR, [APP_START_SECRET_HEADER]: SECRET } });
+      settled = !/"in_progress"/.test(await status.text());
+    }
     await as(OPERATOR).plugins();
     const before = snapshot(folderScope(), userScope());
     for (const path of [`sessions/${sessionId}/requests/${requestId}/retry`, `sessions/${sessionId}/requests/${requestId}/continue`, `requests/${requestId}/abort`]) {

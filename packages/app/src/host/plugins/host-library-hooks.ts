@@ -10,8 +10,11 @@
  * one of `HOST_LIBRARIES` resolves from the host's own location, a node
  * builtin as itself, a plugin dependency's package name as the URL the host
  * imported that dependency's gated kit from (carried in {@link PLUGIN_NEEDS_MARK}),
- * so every plugin that needs it shares one instance, and any other bare import
- * is refused, naming it and the plugin: a plugin reaches none of the host's own packages.
+ * so every plugin that needs it shares one instance, a library the plugin's `dependencies` name
+ * (carried in {@link PLUGIN_LIBRARIES_MARK}) from the plugin's own `node_modules`, and any other
+ * bare import is refused, naming it and the plugin: a plugin reaches none of the host's own packages.
+ * A library's module is not the plugin's own, so it is left unmarked: its imports resolve as node
+ * resolves them, from where it is installed.
  *
  * Imports only node builtins until `initialize` loads the host's library list,
  * so node loads this file in its hooks thread as it is.
@@ -25,6 +28,11 @@ export const PLUGIN_MARK = "fsd-plugin";
  * passed the gate, as JSON: each package name to the URL its kit is imported from.
  */
 export const PLUGIN_NEEDS_MARK = "fsd-needs";
+/**
+ * The URL query parameter beside {@link PLUGIN_MARK} holding the plugin's libraries, as JSON: the
+ * URL of its folder (`root`, ending `/`) and the package names its `dependencies` name (`names`).
+ */
+export const PLUGIN_LIBRARIES_MARK = "fsd-libraries";
 
 /** What the host hands the hooks: where it resolves host libraries from, and the module that names them. */
 export interface HostLibraryHooksData {
@@ -63,12 +71,23 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
   const plugin = parent?.searchParams.get(PLUGIN_MARK) ?? null;
   if (plugin === null) return nextResolve(specifier, context);
   const needs = parent!.searchParams.get(PLUGIN_NEEDS_MARK);
+  const libraries = parent!.searchParams.get(PLUGIN_LIBRARIES_MARK);
   if (isBare(specifier)) {
     if (builtinModules.includes(specifier)) return nextResolve(specifier, context);
     const needed = needs === null ? undefined : neededBy(plugin, needs)[specifier];
     if (needed !== undefined) return { url: needed, format: "module", shortCircuit: true };
+    const own = libraries === null ? undefined : (JSON.parse(libraries) as { root: string; names: string[] });
+    if (own !== undefined && own.names.includes(packageName(specifier))) {
+      const installed = `${own.root}node_modules/`;
+      const resolved = await nextResolve(specifier, { ...context, parentURL: `${own.root}package.json` });
+      // Only from its own node_modules: node would otherwise walk up past the plugin's folder.
+      if (!resolved.url.startsWith(installed)) {
+        throw new Error(`plugin "${plugin}" imports its library "${specifier}", which isn't installed in its own node_modules. Add the plugin again to install its libraries.`);
+      }
+      return resolved;
+    }
     if (!isHostLibrary(specifier)) {
-      throw new Error(`plugin "${plugin}" imports "${specifier}", which is not a host library: a plugin's kit bundles every package but the host's (react, react-dom, zod, @flow-state-dev/*). Pack it again.`);
+      throw new Error(`plugin "${plugin}" imports "${specifier}", which is not a host library: a plugin imports only the host's libraries (react, react-dom, zod, @flow-state-dev/*), the plugins its peerDependencies name, and the libraries its dependencies name. Name it in dependencies, or pack it again to bundle it.`);
     }
     return nextResolve(specifier, { ...context, parentURL: hostUrl });
   }
@@ -77,7 +96,14 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
   const url = new URL(resolved.url);
   url.searchParams.set(PLUGIN_MARK, plugin);
   if (needs !== null) url.searchParams.set(PLUGIN_NEEDS_MARK, needs);
+  if (libraries !== null) url.searchParams.set(PLUGIN_LIBRARIES_MARK, libraries);
   return { ...resolved, url: url.href };
+}
+
+/** The package a bare `specifier` names: its first segment, or its first two for a scoped one (`@scope/name`). */
+function packageName(specifier: string): string {
+  const parts = specifier.split("/");
+  return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
 }
 
 /**

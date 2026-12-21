@@ -6,7 +6,7 @@ import { APP_PLUGIN_UPLOAD_PATH, type PreviewAnswer } from "@flow-state-dev/app/
 import { ONE_PACK_AT_A_TIME, oneAtATime, stageOpenedPack } from "../src/lib/desktop-packs";
 
 const bytes = new Uint8Array([31, 139, 8]);
-const okPreview: PreviewAnswer = { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], hash: "h", source: "standup-0.1.0.fsd-plugin", replaces: {} };
+const okPreview: PreviewAnswer = { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], hash: "h", source: "standup-0.1.0.fsd-plugin", replaces: {}, safeMode: true };
 
 function io(upload: Response | Error, preview: PreviewAnswer | Error = okPreview) {
   const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => {

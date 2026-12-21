@@ -9,18 +9,17 @@ import { isIP } from "node:net";
 import { basename, join } from "node:path";
 import { extract, list } from "tar";
 import { PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { hashFiles } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
-import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, normalizeHostname, readCredentialHelpers, remoteCallConfig, withoutCredential } from "@flow-state-dev/workspace/internal";
+import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, isPublicIp, normalizeHostname, readCredentialHelpers, remoteCallConfig, resolvePublicAddresses, withoutCredential } from "@flow-state-dev/workspace/internal";
 import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { NOT_PACKED, pluginFiles } from "./pack";
-
 /** The most files a plugin may hold; its bytes are capped by `PLUGIN_MAX_BYTES`. */
 const MAX_PLUGIN_FILES = 2000;
 /** The longest a clone may take. */
 const CLONE_TIMEOUT_MS = 120_000;
-
 /** A source `add` fetches from: an archive file, or an admitted git remote. */
 export type PluginSource = { readonly kind: "archive"; readonly file: string } | { readonly kind: "git"; readonly url: string; readonly scheme: "https" | "ssh" };
 
@@ -80,6 +79,32 @@ function tooManyFiles(label: string, count: number): Error {
 
 function tooLarge(label: string): Error {
   return new Error(`${label} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
+}
+
+/**
+ * Git remote `url`, once `add` would admit it and its host is public, on the literal and on every
+ * address the name resolves to: with those addresses (the literal, or each one the name resolved
+ * to), for a clone to dial and no other. `label` names who wrote it, `from` how, `outcome` what is
+ * refused.
+ *
+ * @throws Error naming `label` and why the remote is refused.
+ */
+export async function publicGitRemote(url: string, label: string, from: string, outcome: string): Promise<{ url: string; scheme: "https" | "ssh"; addresses: readonly string[] }> {
+  const admitted = admittedRemote(url);
+  if ("refused" in admitted) throw new Error(`${label}: ${admitted.refused}`);
+  const host = normalizeHostname(new URL(admitted.url).hostname);
+  const refused = () => new Error(`${label} ${from}: its Git host "${host}" is not a public host, so ${outcome}`);
+  if (host === "" || host === "localhost" || host.endsWith(".localhost")) throw refused();
+  if (isIP(host) !== 0) {
+    if (!isPublicIp(host)) throw refused();
+    return { ...admitted, addresses: [host] };
+  }
+  try {
+    return { ...admitted, addresses: (await resolvePublicAddresses(host)).map(({ address }) => address) };
+  } catch (error) {
+    if ((error as Error).name === "BlockedUrlError") throw refused();
+    throw new Error(`${label}: its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
+  }
 }
 
 /**
