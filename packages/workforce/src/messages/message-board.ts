@@ -107,6 +107,11 @@ export function workgroupOfSession(ctx: Pick<BlockContext, "session">): string |
   return board !== undefined && isWorkgroupMessageBoard(board) ? board : undefined;
 }
 
+/** Whether the running turn is on a pair's message board, where every turn answers and puts no question. */
+export function onPairMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
+  return onMessageBoard(ctx) && workgroupOfSession(ctx) === undefined;
+}
+
 /** The workers on board `boardId`, or `undefined` for no board of the user's by that id. */
 export async function messageBoardWorkers(ctx: BlockContext, boardId: string): Promise<readonly string[] | undefined> {
   return (await messageBoardsOf(ctx).getOptional(boardId))?.state.members;

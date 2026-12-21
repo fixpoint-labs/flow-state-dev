@@ -11,11 +11,14 @@
  * each session's requests), never from a tool's return alone.
  */
 import { describe, expect, it } from "vitest";
+import { createClient } from "@flow-state-dev/client";
 import { defineFlow, sequencer } from "@flow-state-dev/core";
+import { createInProcessFetch } from "@flow-state-dev/engine";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { openWorkgroup, type WorkerManifest } from "../src";
+import { createWorkforceClient } from "../src/workers/client";
 import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
 import { pairBoardId, workgroupBoardId } from "../src/messages/message-board";
 import type { WorkerMessageResourceState } from "../src/messages/log-row";
@@ -231,6 +234,44 @@ describe("opening a workgroup", { timeout: 40_000 }, () => {
       const nowhere = await h.act("alice", conv, "createTask_tasks", { goal: "x", assignee: "otto", target: "ws-billing" }, "agent");
       expect(JSON.stringify(nowhere.output ?? nowhere.error)).toMatch(/target_unavailable: target \\"ws-billing\\" names no workgroup/);
       expect((await h.rows("alice")).map((task) => task.goal)).toEqual(["KICKOFF: tell otto the colour"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("refuses another user, and alice in another org, a target naming alice's workgroup as it refuses an unknown id, and changes nothing of alice's", async () => {
+    const { h, ws } = await bootWithWorkstream([], ["helper-a", "otto"]);
+    try {
+      await h.post("alice", ws, "open", {}, "ws");
+      await h.settled(30_000);
+      const runtime = await h.state.getRuntime();
+      const aliceSessions = async () => (await runtime.stores.session.list({ userId: "alice", orgId: ORG, parentage: "all" } as never)).map((s: { id: string }) => s.id).sort();
+      const before = { board: await boardRecord(h, BOARD), rows: await h.rows("alice"), sessions: await aliceSessions() };
+      const inProcess = createInProcessFetch(h.state);
+      const inOrg = (userId: string, orgId: string) =>
+        createWorkforceClient(
+          createClient({
+            userId,
+            fetcher: (input, init) => {
+              const headers = new Headers(init?.headers);
+              headers.set("x-user", userId);
+              headers.set("x-org", orgId);
+              return inProcess(input, { ...init, headers });
+            }
+          })
+        );
+      for (const [userId, orgId] of [["bob", ORG], ["alice", "globex"]] as const) {
+        const conv = (await inOrg(userId, orgId).ensureWorkerSession({ worker: "opener" })).id;
+        const file = (target: string) => h.act(userId, conv, "createTask_tasks", { goal: "x", assignee: "otto", target }, "agent", orgId);
+        const said = async (target: string) => {
+          const result = await file(target);
+          return JSON.stringify(result.output ?? result.error).replaceAll(target, "<id>");
+        };
+        const unknown = await said("ws-billing");
+        expect(unknown).toMatch(/target_unavailable: target \\"<id>\\" names no workgroup/);
+        expect(await said(BOARD)).toBe(unknown);
+      }
+      expect({ board: await boardRecord(h, BOARD), rows: await h.rows("alice"), sessions: await aliceSessions() }).toEqual(before);
     } finally {
       await h.dispose();
     }

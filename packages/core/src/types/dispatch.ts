@@ -79,9 +79,10 @@ export type BlockDispatchType = "internal" | "task";
  * - `{ by }` — chosen per row (see {@link TaskSessionChoice}): a keyed child,
  *   as `{ key }` makes, or an **existing** session by id. One board can then
  *   send some rows to a child of their own and others into a session that is
- *   already running. An id is delivered into, never created, and refused by
- *   name when it is missing or not this principal's on this flow, so an id
- *   read off a row cannot reach a session the claimer could not.
+ *   already running. An id is delivered into, created only from the `state`
+ *   its choice carries, and refused by name when it is missing with no
+ *   `state` or not this principal's on this flow, so an id read off a row
+ *   cannot reach a session the claimer could not.
  *
  * The presets frame the board id into the key, so two boards' children stay
  * apart even when their task ids coincide; a custom key is used as returned.

@@ -27,13 +27,14 @@ import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { messageTurnStateSchema } from "./hop";
 import { SENDS_MESSAGES_MARK, TELL_TOOL } from "./keys";
 import { writeSentLine } from "./line-values";
-import { MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
+import { onPairMessageBoard } from "./message-board";
+import { answersWaitedQuestion, MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import { sendMessage, type ChainPause } from "./send-message";
 import { defineLoopCheck, loopCheckDue } from "./loop-check";
 import { messageLimitsOf } from "./message-limits";
 import { workerRecipients } from "./recipients";
-import { answersWaitedQuestion, defineSessionQuestionTool, onPairMessageBoard, SESSION_QUESTION_DESCRIPTION } from "./session-question";
+import { defineSessionQuestionTool, SESSION_QUESTION_DESCRIPTION } from "./session-question";
 
 /** The longest description the list quotes for one worker. */
 const MAX_DESCRIPTION = 160;

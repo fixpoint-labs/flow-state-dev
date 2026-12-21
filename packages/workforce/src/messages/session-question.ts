@@ -26,11 +26,11 @@ import { releaseTurnWait, takeTurnWait } from "@flow-state-dev/orchestration/int
 import { z } from "zod";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import type { WorkerInstallation } from "../workers/installation";
-import { messageTurnStateSchema, RECEIVED_MESSAGE_ID_STATE } from "./hop";
+import { messageTurnStateSchema } from "./hop";
 import { SESSION_QUESTION_TOOL } from "./keys";
 import { writeSentLine, type SentMessageValue } from "./line-values";
-import { messageBoardOfState, onMessageBoard, workgroupOfSession } from "./message-board";
-import { MAX_MESSAGE_CHARS, messageLogOf, workerMessagesResources } from "./message-log";
+import { onPairMessageBoard } from "./message-board";
+import { answersWaitedQuestion, MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
 import { checkTargetSession, type MessageTarget } from "./message-target";
 import { sendAndWaitForReply, type WaitOutcome } from "./wait-for-reply";
 
@@ -63,18 +63,6 @@ export const SESSION_QUESTION_DESCRIPTION =
   'createTask, and its result reaches you when it ends. If no answer comes by the deadline you get { status: "no_answer" }, ' +
   "and a later answer waits on your board with that worker. One question at a time per turn. A question only the user " +
   "can answer goes to askUser.";
-
-/** Whether the running turn is on a pair's message board, where every turn answers and puts no question. */
-export function onPairMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
-  return onMessageBoard(ctx) && workgroupOfSession(ctx) === undefined;
-}
-
-/** Whether the running turn is on a message board, answering a message its sender waits on. */
-export async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean> {
-  const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
-  if (messageBoardOfState(ctx.session.state) === undefined || typeof heard !== "string") return false;
-  return (await messageLogOf(ctx).getOptional(heard))?.state.deadlineAt !== undefined;
-}
 
 /**
  * The line a call's outcome writes: its answer, or why it has none. A deadline with no answer is
@@ -118,7 +106,7 @@ export function defineSessionQuestionTool(
       // turn answers; in a workgroup's session, only one a waited question started (FIX-3311).
       if (onPairMessageBoard(ctx) || (await answersWaitedQuestion(ctx))) {
         return refuse(
-          "answering_turn: this turn is on a message board, answering another worker, so it can't wait on a third. " +
+          "answering_turn: this turn is answering another worker's message, so it can't wait on a third. " +
             "Answer from what you know, or say you don't know. Nothing was sent."
         );
       }
