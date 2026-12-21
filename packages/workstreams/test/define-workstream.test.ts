@@ -6,7 +6,12 @@
  */
 import { handler, sequencer } from "@flow-state-dev/core";
 import { testBlock } from "@flow-state-dev/testing";
-import { describe, expect, it } from "vitest";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   actOutputSchema,
@@ -167,6 +172,17 @@ describe("defineWorkstream: every mistake is refused when defined, by name", () 
       /milestone "checksGreen"'s judge can return "pushed", which isn't in its verdicts/,
     ],
     [
+      // An Object.prototype name must still need its own move: `verdicts: {}` has none.
+      "a verdict named constructor with no move for it",
+      { name: "w", milestones: { only: { judge: judgeOf("j", ["constructor"]), verdicts: {} } } },
+      /milestone "only"'s judge can return "constructor", which isn't in its verdicts/,
+    ],
+    [
+      "a verdict named toString with no move for it",
+      { name: "w", milestones: { only: { judge: judgeOf("j", ["toString"]), verdicts: {} } } },
+      /milestone "only"'s judge can return "toString", which isn't in its verdicts/,
+    ],
+    [
       "a judge whose verdict is any string, so its verdicts can't be checked",
       withMilestone("merged", (m) => ({
         ...m,
@@ -216,6 +232,38 @@ describe("defineWorkstream: every mistake is refused when defined, by name", () 
       '  - milestone "b"\'s verdict "back" goes back to "7" with no maxRounds',
       '  - the last milestone, "c", has no judge, so the workstream would end on an act alone',
     ]);
+  });
+});
+
+describe("a judge whose schema another copy of zod made", () => {
+  // An npm install can nest a zod per package, and a schema from one copy is not an instance of
+  // another copy's classes. The judge's verdicts are still read, so they are still checked.
+  let dir: string;
+  let other: typeof z;
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "zod-copy-"));
+    cpSync(dirname(createRequire(import.meta.url).resolve("zod/package.json")), join(dir, "zod"), { recursive: true });
+    other = ((await import(pathToFileURL(join(dir, "zod", "index.js")).href)) as { z: typeof z }).z;
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  function otherJudge(verdicts: [string, ...string[]]): JudgeBlock {
+    return handler({
+      name: "other-zod-judge",
+      inputSchema: milestoneInputSchema,
+      outputSchema: other.object({ verdict: other.enum(verdicts), reason: other.string() }),
+      execute: () => ({ verdict: verdicts[0], reason: "fine" }),
+    }) as unknown as JudgeBlock;
+  }
+
+  it("defines when every verdict has a move", () => {
+    expect(() => defineWorkstream({ name: "w", milestones: { only: { judge: otherJudge(["ok", "wait"]), verdicts: { ok: "done" } } } })).not.toThrow();
+  });
+
+  it("still refuses a verdict with nowhere to go", () => {
+    expect(() => defineWorkstream({ name: "w", milestones: { only: { judge: otherJudge(["ok", "pushed"]), verdicts: { ok: "done" } } } })).toThrow(
+      /milestone "only"'s judge can return "pushed", which isn't in its verdicts/,
+    );
   });
 });
 

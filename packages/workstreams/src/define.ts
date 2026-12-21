@@ -17,6 +17,7 @@
  * it only defines one, and refuses a config that could loop with no cap, end with no verdict, or
  * move to a milestone that doesn't exist.
  */
+import { getZodObjectShape, getZodTypeName, getZodUnionOptions } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z, type ZodTypeAny } from "zod";
 
@@ -93,28 +94,30 @@ const RETIRED_KEYS: Record<string, string> = {
 
 /**
  * The verdicts a judge can return, from its output schema's `verdict`: the values of an enum, a
- * literal, or a union of them. Null when it accepts any string, or has no `verdict` at all.
+ * literal, or a union of them. Null when it accepts any string, or has no `verdict` at all. Read
+ * by the schema's kind, not `instanceof`, so a schema from another copy of zod is read too.
  */
 function declaredVerdicts(judge: JudgeBlock): string[] | null {
-  const output = judge.outputSchema as ZodTypeAny;
-  if (!(output instanceof z.ZodObject)) return null;
-  const verdict = (output.shape as Record<string, ZodTypeAny>).verdict;
+  const verdict = getZodObjectShape(judge.outputSchema as ZodTypeAny)?.verdict;
   return verdict ? valuesOf(verdict) : null;
 }
 
 function valuesOf(schema: ZodTypeAny): string[] | null {
-  if (schema instanceof z.ZodEnum) return [...(schema.options as string[])];
-  if (schema instanceof z.ZodLiteral) return typeof schema.value === "string" ? [schema.value] : null;
-  if (schema instanceof z.ZodUnion) {
-    const values: string[] = [];
-    for (const option of schema.options as ZodTypeAny[]) {
-      const these = valuesOf(option);
-      if (!these) return null;
-      values.push(...these);
-    }
-    return values;
+  const kind = getZodTypeName(schema);
+  if (kind === "ZodEnum") return [...((schema as z.ZodEnum<[string, ...string[]]>).options as string[])];
+  if (kind === "ZodLiteral") {
+    const value = (schema as z.ZodLiteral<unknown>).value;
+    return typeof value === "string" ? [value] : null;
   }
-  return null;
+  const options = getZodUnionOptions(schema);
+  if (!options) return null;
+  const values: string[] = [];
+  for (const option of options) {
+    const these = valuesOf(option);
+    if (!these) return null;
+    values.push(...these);
+  }
+  return values;
 }
 
 /**
@@ -172,7 +175,7 @@ export function defineWorkstream(config: WorkstreamConfig): DefinedWorkstream {
         );
       } else {
         for (const verdict of returns) {
-          const known = (BUILT_IN_VERDICTS as readonly string[]).includes(verdict) || milestone.verdicts?.[verdict] !== undefined;
+          const known = (BUILT_IN_VERDICTS as readonly string[]).includes(verdict) || Object.hasOwn(milestone.verdicts ?? {}, verdict);
           if (!known) problems.push(`${at}'s judge can return "${verdict}", which isn't in its verdicts`);
         }
       }
