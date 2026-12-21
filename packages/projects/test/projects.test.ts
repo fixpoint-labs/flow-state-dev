@@ -388,8 +388,10 @@ describe("a project's repository", () => {
     expect(written.project).toMatchObject({ id: "old", title: "Old", ownerUserId: "alice", repository: "git@github.com:acme/old.git" });
   });
 
-  // BP-034: a field projects no longer have is refused by name, never read around.
-  it("refuses a project stored with screenshot commands by name, on its read and on a write to it", async () => {
+  // BP-034: a field projects no longer have is refused by name, never read around; the empty
+  // list every project was created with held nothing, and is abandoned.
+  /** Alice's shared project "seed", then its stored entry with `screenshots` set to `screenshots`. */
+  async function seededWith(screenshots: unknown) {
     const h = await boot();
     const states = h.stores.resourceState;
     const set = states.set.bind(states);
@@ -402,14 +404,33 @@ describe("a project's repository", () => {
     await h.ok("alice", "lab", lab, "createProject", { id: "seed", title: "Seed" });
     states.set = set;
     const { scopeType, scopeId, key } = where!;
-    const stored = { ...(await states.get(scopeType, scopeId, key))!.state, screenshots: [{ command: "pnpm shots", paths: ["web/**"] }] };
+    const stored = { ...(await states.get(scopeType, scopeId, key))!.state, screenshots };
     expect((await set(scopeType, scopeId, key, stored as never, "any")).ok).toBe(true);
+    return { h, lab };
+  }
 
+  it("refuses a project stored with screenshot commands by name, on its read and on a write to it", async () => {
+    const commands = [{ command: "pnpm shots", paths: ["web/**"] }];
+    const { h, lab } = await seededWith(commands);
     const read = await h.act("alice", "lab", lab, "readProject", { project: { visibility: "shared", id: "seed" } });
-    expect(refusal(read)).toMatch(/stored with `screenshots`, which projects no longer have/);
+    expect(refusal(read)).toMatch(/stored with screenshot commands \(`screenshots`\), which projects no longer have/);
     const write = await h.act("alice", "lab", lab, "setBrief", { project: { visibility: "shared", id: "seed" }, brief: "x" });
-    expect(refusal(write)).toMatch(/stored with `screenshots`/);
-    expect((await h.inspectRow("seed")).row).toMatchObject({ screenshots: stored.screenshots, brief: null });
+    expect(refusal(write)).toMatch(/stored with screenshot commands/);
+    expect((await h.inspectRow("seed")).row).toMatchObject({ screenshots: commands, brief: null });
+  });
+
+  it("reads and writes a project stored before screenshots went, whose list is empty, and drops the field", async () => {
+    // Every project created before the field went holds `screenshots: []`: refusing it would refuse them all.
+    const { h, lab } = await seededWith([]);
+    const read = await h.ok("alice", "lab", lab, "readProject", { project: { visibility: "shared", id: "seed" } });
+    expect(read.project).toMatchObject({ id: "seed", title: "Seed" });
+    expect(read.project).not.toHaveProperty("screenshots");
+    const listed = await h.ok("alice", "lab", lab, "listProjects", {});
+    expect(JSON.stringify(listed)).toContain('"seed"');
+    await h.ok("alice", "lab", lab, "setBrief", { project: { visibility: "shared", id: "seed" }, brief: "Ship it." });
+    const stored = (await h.inspectRow("seed")).row;
+    expect(stored).toMatchObject({ brief: "Ship it." });
+    expect(stored).not.toHaveProperty("screenshots");
   });
 
   it("keeps one value whole, and lands every write, when a burst of members set it at once", async () => {

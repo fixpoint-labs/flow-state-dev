@@ -187,6 +187,19 @@ describe("the Shift Coordinator's repository writes wait for a user", () => {
     expect((await projects(lab)).storefront?.repository).toBe(FIRST);
   }, 120_000);
 
+  it("setBrief sets a named project's brief at once, with no ask, and null clears it", async () => {
+    // The brief is the user's to change from the Shift Coordinator: nothing else in the Lab writes it.
+    const lab = await open();
+    const storefront = { visibility: "shared", id: "storefront" };
+    const done = await run(lab, { toolName: "setBrief", args: { project: storefront, brief: "Ship guest checkout." } }, "make storefront's brief: ship guest checkout");
+    expect(done.error).toBeUndefined();
+    const runtime = await lab.state.getRuntime();
+    expect(await runtime.stores.suspensions.list({ status: "pending" })).toHaveLength(0);
+    expect((await projects(lab)).storefront?.brief).toBe("Ship guest checkout.");
+    await run(lab, { toolName: "setBrief", args: { project: storefront, brief: null } }, "clear storefront's brief");
+    expect((await projects(lab)).storefront?.brief ?? null).toBeNull();
+  }, 120_000);
+
   it("shows a user the remote without a password it carries", async () => {
     const lab = await open();
     const asked = await ask(

@@ -39,23 +39,26 @@ import { PROJECTS_FLOW, PROJECTS_PATTERN } from "./project-keys";
 
 // FIX-3312; BP-034.
 /**
- * A project stored with a field projects no longer have is refused by name,
- * never read around: `screenshots`, whose commands a host now names on the
- * harness kit (`harnesses({ screenshots })`). Clear the field on the stored
- * project to read it again.
+ * A project stored with `screenshots`, a field projects no longer have.
+ * Commands in it are refused by name, never read around: a host that
+ * photographs a coding run's screens now names them on the harness kit
+ * (`harnesses({ screenshots })`). The empty list every project was created
+ * with held nothing, so it is abandoned: dropped on read, and gone from the
+ * project's next write.
  */
 function refuseAbandonedFields(stored: unknown, ctx: z.RefinementCtx): unknown {
-  if (stored !== null && typeof stored === "object" && Object.hasOwn(stored, "screenshots")) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["screenshots"],
-      message:
-        "this project was stored with `screenshots`, which projects no longer have. Remove the field from the stored " +
-        "project; a host that photographs a coding run's screens names its commands on the harness kit (`harnesses({ screenshots })`)."
-    });
-    return z.NEVER;
-  }
-  return stored;
+  if (stored === null || typeof stored !== "object" || !Object.hasOwn(stored, "screenshots")) return stored;
+  const { screenshots, ...rest } = stored as Record<string, unknown>;
+  if (Array.isArray(screenshots) && screenshots.length === 0) return rest;
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    path: ["screenshots"],
+    message:
+      "this project was stored with screenshot commands (`screenshots`), which projects no longer have. Remove the field " +
+      "from the stored project; a host that photographs a coding run's screens names its commands on the harness kit " +
+      "(`harnesses({ screenshots })`)."
+  });
+  return z.NEVER;
 }
 
 /** The resource-map ref of the projects collection. Pinned: Shift Manager reads it by this name. */

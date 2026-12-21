@@ -33,7 +33,7 @@ closure checks this decision is carried out.
 |---|---|
 | **Instead of** | Removing Projects, with Shift Manager's devteam team and the lab's Projects mode |
 | **Because** | Removal is right once Shift Manager goes, and that removal isn't filed. Moving costs the same size of change, breaks nothing, and leaves removal as one package to delete when its callers go |
-| **Locks in** | A package name, and that Projects never import Workforce. Shift Manager and the lab import from it. `projectSourceTools` stays in Workforce, since Teammates reads its folder with it and has no projects |
+| **Locks in** | A package name, and that Projects never import Workforce. Shift Manager and the lab import from it. ~~`projectSourceTools` stays in Workforce~~: it moves to Projects ([amendment](#amendment-2026-12-21)) |
 
 ![D1 trade-off: move Projects to their own package, chosen, beside remove them now; decided by what breaks today; the price is a package kept for apps on their way out](figures/d1-move.svg)
 
