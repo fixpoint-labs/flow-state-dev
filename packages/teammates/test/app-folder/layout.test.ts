@@ -76,6 +76,21 @@ describe("the teammates kit's settings", () => {
     expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "vim" })).toThrow(/TEAMMATES_HARNESS/);
   });
 
+  // Loading the operator's own ~/.claude is opt-in, pinned by its variable, and a folder nobody trusted can't turn it on.
+  it("reads whether Claude Code loads the operator's own settings: off by default, TEAMMATES_CLAUDE_USER_SETTINGS over it, trusted only", async () => {
+    expect(resolveSettings({}, {}).claudeUserSettings).toBe(false);
+    expect(resolveSettings({ claudeUserSettings: true }, {}).claudeUserSettings).toBe(true);
+    const pinned = resolveSettings({ claudeUserSettings: true }, { TEAMMATES_CLAUDE_USER_SETTINGS: "false" });
+    expect(pinned.claudeUserSettings).toBe(false);
+    expect(pinned.pinned).toEqual([{ setting: "claudeUserSettings", variable: "TEAMMATES_CLAUDE_USER_SETTINGS" }]);
+    expect(() => resolveSettings({}, { TEAMMATES_CLAUDE_USER_SETTINGS: "yes" })).toThrow(/TEAMMATES_CLAUDE_USER_SETTINGS/);
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { claudeUserSettings: true } }) });
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect((await read()).claudeUserSettings).toBeUndefined();
+    await grantTrust(root, [teammates]);
+    expect((await read()).claudeUserSettings).toBe(true);
+  });
+
   // The keys a coding run is handed beyond its coder's own: named once, the folder's list or TEAMMATES_PASS over it.
   it("reads the keys coding runs are handed, from the settings or TEAMMATES_PASS, refusing what isn't a variable name", async () => {
     expect(resolveSettings({}, {}).pass).toEqual([]);
