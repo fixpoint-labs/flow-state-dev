@@ -205,6 +205,42 @@ describe("the workstream flow", () => {
     expect(runs.get("draft")).toBe(1);
   });
 
+  it("runs the opening turn again on a retry after the first opening turn failed", async () => {
+    // The first draft throws: the opening turn fails after it has started, so a repeat open
+    // must run it again rather than read the workstream as already open.
+    let failed = false;
+    const flaky = handler({
+      name: "draft",
+      inputSchema: milestoneInputSchema,
+      outputSchema: actOutputSchema,
+      execute: () => {
+        count("draft");
+        if (!failed) {
+          failed = true;
+          throw new Error("the drafting service is down");
+        }
+        return "drafted";
+      },
+    });
+    const ws = defineWorkstream({
+      name: "review-loop",
+      milestones: { drafted: { act: flaky, judge: judge("drafted-judge", ["wait"], () => "wait") } },
+    });
+    const app = await bootApp([ws]);
+    apps.push(app);
+    const recording = await app.session("alice", "recorder");
+    const first = await app.act("alice", "recorder", recording, "record", open);
+    const requests = await app.quiet("alice", first.sessionId);
+    expect(requests.map((r: { status: string }) => r.status)).toContain("failed");
+    expect(runs.get("draft")).toBe(1);
+
+    const retry = await app.act("alice", "recorder", recording, "record", open);
+    expect(retry).toEqual({ sessionId: first.sessionId, adopted: true });
+    await app.quiet("alice", retry.sessionId);
+    expect(runs.get("draft")).toBe(2);
+    expect(runs.get("drafted-judge")).toBe(1);
+  });
+
   it("refuses an answer that isn't one of the milestone's verdicts, and lets the person pass the cap", async () => {
     const app = await boot(2);
     const { sessionId } = await app.act("alice", "recorder", await app.session("alice", "recorder"), "record", open);
