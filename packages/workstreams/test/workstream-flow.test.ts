@@ -53,9 +53,34 @@ function reviewLoop(maxRounds: number) {
   });
 }
 
+/** What the cap's question hooks were called with, in order. */
+const told: Array<{ hook: string; milestone: string; answers: readonly string[]; cap?: unknown; verdict?: string; note?: string | null }> = [];
+
+/** The review loop again, where the person at the cap may answer one more round or stop, and is heard by the hooks. */
+function cappedReview() {
+  return defineWorkstream({
+    name: "capped-review",
+    milestones: {
+      reviewed: {
+        act: act("review"),
+        judge: judge("reviewed-judge", ["clean", "pushed"], () => "pushed"),
+        verdicts: { clean: "next", pushed: { to: "reviewed", maxRounds: 1 }, stop: "end" },
+        answers: ["pushed", "stop"],
+      },
+      merged: {
+        judge: judge("merged-judge", ["merged", "wait"], (input) => (input.event?.kind === "merged" ? "merged" : "wait")),
+        verdicts: { merged: "done" },
+      },
+    },
+    onQuestion: (_ctx, q) => void told.push({ hook: "question", milestone: q.milestone, answers: q.answers, cap: q.cap }),
+    onAnswer: (_ctx, a) => void told.push({ hook: "answer", milestone: a.milestone, answers: a.answers, verdict: a.verdict, note: a.note }),
+  });
+}
+
 const apps: Array<{ dispose(): Promise<void> }> = [];
 afterEach(async () => {
   runs.clear();
+  told.length = 0;
   for (const app of apps.splice(0)) await app.dispose().catch(() => undefined);
 });
 
@@ -201,5 +226,30 @@ describe("the workstream flow", () => {
     const flow = app.runtime.registry.get("workstream") as unknown as { internal: { actions: Record<string, { block: unknown }> } };
     expect(built).toBeDefined();
     expect(flow.internal.actions.onMessageReceived?.block).toBe(built);
+  });
+
+  it("offers only a milestone's answers at the cap, and ends not done on stop, with the person's note", async () => {
+    const app = await bootApp([cappedReview()]);
+    apps.push(app);
+    const { sessionId } = await app.act("alice", "recorder", await app.session("alice", "recorder"), "record", { ...open, workstream: "capped-review" });
+    const stop = await app.stopOf("alice", sessionId);
+    expect(told).toEqual([{ hook: "question", milestone: "reviewed", answers: ["pushed", "stop"], cap: { to: "reviewed", maxRounds: 1 } }]);
+    // "clean" is a verdict, but not one this milestone offers the person.
+    await expect(app.answer("alice", stop!, "clean")).rejects.toThrow(/answer: 4/);
+    await app.answerWith("alice", stop!, { verdict: "stop", note: "Reviews keep disagreeing; I'll take it from here." });
+    await app.quiet("alice", sessionId);
+    expect(told.at(-1)).toMatchObject({ hook: "answer", verdict: "stop", note: "Reviews keep disagreeing; I'll take it from here." });
+    const [entry] = await app.entries("bob");
+    expect(entry).toMatchObject({ status: "ended", endedBecause: "Reviews keep disagreeing; I'll take it from here.", question: null });
+  });
+
+  it("takes its question out of the Inbox when it ends while it asks", async () => {
+    const app = await boot(1);
+    const { sessionId } = await app.act("alice", "recorder", await app.session("alice", "recorder"), "record", open);
+    expect(await app.stopOf("alice", sessionId)).toBeDefined();
+    await app.act("alice", "workstream", sessionId, "end", { reason: "its task was cancelled" });
+    await app.quiet("alice", sessionId);
+    expect(await app.stopOf("alice", sessionId)).toBeUndefined();
+    expect((await app.entries("bob"))[0]).toMatchObject({ status: "ended", endedBecause: "its task was cancelled", question: null });
   });
 });

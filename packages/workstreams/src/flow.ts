@@ -22,6 +22,7 @@
  * read.
  */
 import { defineFlow, handler, router, sequencer, SuspensionTimeoutError } from "@flow-state-dev/core";
+import { requestHostOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
@@ -32,6 +33,7 @@ import {
   type Judgement,
   type MilestoneInput,
   type VerdictMove,
+  type WorkstreamQuestion,
 } from "./define";
 import {
   PROGRESS_HISTORY_KEPT,
@@ -111,13 +113,34 @@ export const workstreamViewSchema = z.object({
 });
 export type WorkstreamView = z.infer<typeof workstreamViewSchema>;
 
-/** What the person answers a question with: one of the milestone's verdicts, or `next`. */
-const answerSchema = z.object({ verdict: z.string() });
+/** What the person answers a question with: one of the milestone's answers, and a note beside it. */
+const answerSchema = z.object({ verdict: z.string(), note: z.string().max(2000).optional() });
 
 const read = (ctx: BlockContext) => ctx.session.state as unknown as State;
 const write = (ctx: BlockContext, patch: Partial<State>) => ctx.session.patchState(patch as never);
 const progressOf = (ctx: BlockContext) =>
   (ctx.resources as unknown as { progress: ResourceCollectionRef<WorkstreamProgress> }).progress;
+
+/** How long a cancel keeps trying while the stopped request is busy. */
+const CANCEL_RETRY_MS = [50, 100, 250, 500, 1_000];
+
+/**
+ * Cancel this session's stop for the person, so it leaves the Inbox: it resumes cancelled, and its
+ * turn moves nothing once the workstream ended. Best effort: a host that can't cancel a stop leaves
+ * it, and its answer then moves nothing either.
+ */
+async function cancelQuestion(ctx: BlockContext): Promise<void> {
+  const host = requestHostOf(ctx);
+  const page = await host?.sessions?.userSuspensions({ flowKinds: [WORKSTREAM_FLOW] });
+  for (const stop of page?.suspensions ?? []) {
+    if (stop.sessionId !== ctx.session.identity.id || host?.resumeWait === undefined) continue;
+    for (const wait of [0, ...CANCEL_RETRY_MS]) {
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      const result = await host.resumeWait({ suspension: { requestId: stop.requestId, suspensionId: stop.suspensionId }, outcome: { cancelled: true } });
+      if (result.ok || result.refused !== "busy") break;
+    }
+  }
+}
 
 /** Write the entry from the session's state. Only the owner's session can; the engine refuses anyone else. */
 async function publish(ctx: BlockContext): Promise<void> {
@@ -250,18 +273,26 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
     return Object.hasOwn(verdicts, verdict) ? verdicts[verdict] : verdict === "next" ? "next" : undefined;
   };
 
-  /** Stop for the person, published first. Answers their verdict, or null when nobody answered. */
-  async function questionForPerson(ctx: BlockContext, ws: DefinedWorkstream, prompt: string): Promise<string | null> {
+  /** Stop for the person, published first. Answers their verdict and note, or null when nobody answered. */
+  async function questionForPerson(
+    ctx: BlockContext,
+    ws: DefinedWorkstream,
+    prompt: string,
+    cap?: WorkstreamQuestion["cap"],
+  ): Promise<{ verdict: string; note: string | null } | null> {
     const s = read(ctx);
-    const answers = [...new Set([...Object.keys(ws.milestones[s.milestone]!.verdicts ?? {}), "next"])] as [string, ...string[]];
+    const milestone = ws.milestones[s.milestone]!;
+    const answers = [...new Set(milestone.answers ?? [...Object.keys(milestone.verdicts ?? {}), "next"])] as [string, ...string[]];
+    const question: WorkstreamQuestion = { workstream: ws.name, milestone: s.milestone, input: s.input, prompt, answers, ...(cap === undefined ? {} : { cap }) };
     await write(ctx, { question: prompt, stoppedBecause: `asks the person: ${prompt}` });
     await publish(ctx);
+    await ws.onQuestion?.(ctx, question);
     try {
       const asked = await ctx.suspendForUser<z.infer<typeof answerSchema>>({
         kind: "input",
         title: `${s.title}: ${s.milestone}`,
         prompt,
-        resumeSchema: z.object({ verdict: z.enum(answers) }),
+        resumeSchema: answerSchema.extend({ verdict: z.enum(answers) }),
         data: { workstream: ws.name, milestone: s.milestone, verdicts: answers },
       });
       await write(ctx, { question: null });
@@ -269,15 +300,23 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
         await write(ctx, { stoppedBecause: "the question was cancelled unanswered" });
         return null;
       }
-      const verdict = answerSchema.parse(asked.answer).verdict;
-      await write(ctx, { history: [...read(ctx).history, `asked: ${prompt}`, `the person answered: ${verdict}`] });
-      return verdict;
+      const { verdict, note } = answerSchema.parse(asked.answer);
+      const said = note === undefined || note.trim().length === 0 ? null : note.trim();
+      await write(ctx, { history: [...read(ctx).history, `asked: ${prompt}`, `the person answered: ${verdict}${said === null ? "" : ` (${said})`}`] });
+      await ws.onAnswer?.(ctx, { ...question, verdict, note: said });
+      return { verdict, note: said };
     } catch (error) {
       if (!(error instanceof SuspensionTimeoutError)) throw error;
       await write(ctx, { question: null, stoppedBecause: "the question passed its deadline unanswered" });
       return null;
     }
   }
+
+  /** End it not done, with `reason`. */
+  const endNow = async (ctx: BlockContext, reason: string) => {
+    const s = read(ctx);
+    await write(ctx, { status: "ended", endedBecause: reason, question: null, history: [...s.history, `ended: ${reason}`], stoppedBecause: `ended: ${reason}` });
+  };
 
   const apply = handler({
     name: "workstream-apply",
@@ -290,6 +329,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
       const ws = configOf(read(ctx).workstream);
       let verdict = j.verdict;
       let byPerson = false;
+      let note: string | null = null;
       if (verdict === "wait") {
         if (read(ctx).pending.length > 0) return { stopped: false };
         await write(ctx, { stoppedBecause: `${read(ctx).milestone} waits: ${j.reason}` });
@@ -298,7 +338,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
       if (verdict === "ask") {
         const answer = await questionForPerson(ctx, ws, j.reason);
         if (answer === null || read(ctx).status !== "open") return { stopped: true };
-        verdict = answer;
+        ({ verdict, note } = answer);
         byPerson = true;
       }
       for (;;) {
@@ -306,6 +346,10 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
         const go = moveOf(ws, s.milestone, verdict);
         if (go === undefined) throw new Error(`workstream "${ws.name}", milestone "${s.milestone}": no move for verdict "${verdict}"`);
         const at = ws.order.indexOf(s.milestone);
+        if (go === "end") {
+          await endNow(ctx, byPerson ? (note ?? `the person answered ${verdict}`) : j.reason);
+          return { stopped: true };
+        }
         if (go === "done" || (go === "next" && at === ws.order.length - 1)) {
           await write(ctx, { status: "done", history: [...s.history, "done"], stoppedBecause: "done" });
           return { stopped: true };
@@ -321,9 +365,10 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
             ctx,
             ws,
             `"${go.to}" has run ${ran} of its ${go.maxRounds} rounds, and the judge of "${s.milestone}" said ${verdict}: ${j.reason}. What now?`,
+            { to: go.to, maxRounds: go.maxRounds },
           );
           if (answer === null || read(ctx).status !== "open") return { stopped: true };
-          verdict = answer;
+          ({ verdict, note } = answer);
           byPerson = true;
           continue;
         }
@@ -430,14 +475,10 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
 
   const end = turn("end", z.object({ reason: z.string().min(1) }), async (input, ctx) => {
     if (await refuseWhenClosed(ctx)) return true;
-    const s = read(ctx);
-    await write(ctx, {
-      status: "ended",
-      endedBecause: input.reason,
-      question: null,
-      history: [...s.history, `ended: ${input.reason}`],
-      stoppedBecause: `ended: ${input.reason}`,
-    });
+    const asking = read(ctx).question !== null;
+    await endNow(ctx, input.reason);
+    // Its question goes from the Inbox too: the stop resumes cancelled, and moves nothing.
+    if (asking) await cancelQuestion(ctx);
     return true;
   });
 
