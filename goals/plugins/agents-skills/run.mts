@@ -19,7 +19,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, write
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertPatched, describePatches, goalTmpDir, modulePatchEnv, readCapture, REPO_ROOT, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { goalTmpDir, readCapture, REPO_ROOT, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const FIXTURE = join(HERE, "fixture");
@@ -32,6 +33,13 @@ const ROSTER = "packages/workforce/src/loader/roster.ts";
 /** A fake key, planted in `.claude/settings.local.json` of every working root: it must reach nothing anyone reads. */
 const KEY = "sk-goal-0f3c9a7e-never-served";
 
+/** The legs each control must turn red, and no others. */
+const MUST_FAIL: Record<string, string[]> = {
+  "plugin-folder-hash": ["b:changed"],
+  "same-root-skills": ["a:fills", "b:changed", "b:confirm", "e:link", "f:dup"],
+  "no-allow-list": ["g:named-secret", "d:secret"],
+};
+
 /** Each control degrades the one behaviour it names, in the code the app runs. */
 const CONTROLS: Record<string, ModulePatch[]> = {
   // The gate hashes the plugin's own folder only: the working-root files fill unbound.
@@ -42,19 +50,12 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "no-allow-list": [{ module: TREE, from: "if \\(allowed\\) return undefined;", to: "return undefined;" }],
 };
 
-const control = process.env.GOAL_CONTROL;
-if (control !== undefined && CONTROLS[control] === undefined) {
-  throw new Error(`setup: unknown GOAL_CONTROL "${control}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-}
-const mark = join(TMP, "patched.txt");
-const patchEnv = control === undefined ? {} : modulePatchEnv(CONTROLS[control]!, REPO_ROOT, mark);
-if (control !== undefined) console.error(`control ${control}:\n${describePatches(CONTROLS[control]!, REPO_ROOT)}`);
 
 /** The environment, without this machine's model overrides. */
 function baseEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !/^(FSDEV_|SKILLS_)/.test(key)) env[key] = value;
-  return { ...env, ...patchEnv, HOME, ...extra };
+  return { ...env, HOME, ...extra };
 }
 
 /** `value` as one POSIX shell argument. */
@@ -158,8 +159,13 @@ const names = (output: Served | undefined, id: string) => (output?.workers[id] ?
 const tail = (text: string) => text.slice(-700);
 const WORKERS = ["desk", "mine", "helper"] as const;
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
+const goalRun = goal("plugins › agents-skills and claude-skills fill every worker from the repo's own folders", { model: "n/a", issue: "FIX-3174" });
+for (const [name, patches] of Object.entries(CONTROLS)) goalRun.control(name, { patches, mustFail: MUST_FAIL[name]! });
+await goalRun.it("the repo's .agents and .claude skills reach every worker, held to the enable hash", async ({ fail, evidence: note, over }) => {
+  // Each line names its leg first ("a:fills (set 0) · …"): the leg is the tag, the rest the detail.
+  const failures = { push: (line: string) => { const at = line.indexOf(" · "); fail(line.slice(0, at === -1 ? line.length : at).replace(/ \(.*\)$/, ""), at === -1 ? line : line.slice(at + 3)); } };
+  const evidence = { push: (line: string) => note(line) };
+  const tell = { over };
   rmSync(HOME, { recursive: true, force: true });
   // A worker in the user scope: the person's own, beside the folder's.
   plant(HOME, { ".flow-state/workforce/org/workers/mine/WORKER.md": worker("my own worker") });
@@ -290,7 +296,4 @@ await runGoal(async (failures, tell) => {
   if (leaked.length > 0) failures.push(`d:secret · the key reached ${leaked.length} output(s): ${tail(leaked[0]!.slice(Math.max(0, leaked[0]!.indexOf(KEY) - 300), leaked[0]!.indexOf(KEY) + 60))}`);
   else evidence.push(`d:secret: the key is in none of ${seen.filter((text) => text !== "").length} outputs`);
 
-  if (control !== undefined) assertPatched(CONTROLS[control]!, REPO_ROOT, mark);
-  if (failures.length > 0) console.log(`evidence:\n${evidence.join("\n")}`);
-  return { failures, evidence: evidence.join("\n") };
-});
+}).run();

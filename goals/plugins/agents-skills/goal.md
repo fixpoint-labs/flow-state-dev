@@ -16,9 +16,9 @@
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/plugins/agents-skills/run.mts`
 **Controls:** each patches the code as the app loads it (`goals/lib/module-patch`), so nothing is written to the checkout.
-- `GOAL_CONTROL=plugin-folder-hash`: the enable hash is the plugin folder's only. Must fail `b:changed`.
-- `GOAL_CONTROL=same-root-skills`: no library skills; a worker gets skills from its own root only. Must fail `a:fills`.
-- `GOAL_CONTROL=no-allow-list`: `workingRoot` may name any path. Must fail `g:named-secret`.
+- `GOAL_CONTROL=plugin-folder-hash`: the enable hash is the plugin folder's only. Must fail `b:changed` only.
+- `GOAL_CONTROL=same-root-skills`: no library skills; a worker gets skills from its own root only. Must fail `a:fills`, and with it `b:changed`, `b:confirm`, `e:link` and `f:dup`, which need a skill to reach anyone.
+- `GOAL_CONTROL=no-allow-list`: `workingRoot` may name any path. Must fail `g:named-secret` and `d:secret`.
 - Today's `main` fails `a:fills`: its manifest schema refuses `workingRoot` by name, so neither plugin packs or adds (read off `main`'s `manifest.ts`, not run).
 
 ## Verdict log
@@ -31,5 +31,6 @@
 | 2026-12-15 | same | n/a | FAIL (expected) | `plugin-folder-hash`: b:changed only. `same-root-skills`: a:fills (and b, e, f). `no-allow-list`: g:named-secret (`add` enabled it, the settings file served as reference `key`) and d:secret (the key reached 2 outputs) |
 | 2026-12-15 | impl/FIX-3174 (lending only for skills read through `workingRoot`; `hirers` recorded before the keyed merge; plugin.json parsed once) | n/a | **PASS** | Every leg, both skill sets, as at fef1d2c: a:fills desk, mine and helper each hold both skills; b:changed three times; b:confirm serves "Do release-notes!"; c:untrusted roster `["mine"]`; e:link names `.claude/skills`; f:dup names both copies in both cases; g:named-secret refused by add and gate; d:secret: the key in none of 46 outputs |
 | 2026-12-15 | same | n/a | FAIL (expected) | `plugin-folder-hash`: b:changed only. `same-root-skills`: a:fills (and b, e, f). `no-allow-list`: g:named-secret and d:secret (the key reached 2 outputs) |
+| 2026-12-21 | impl/FIX-3174 merged with main (manifest is `package.json`, `flowState.workingRoot`; runner on the goal DSL) | n/a | **PASS** | Every leg as above; g:named-secret names "its package.json's flowState.workingRoot"; d:secret: the key in none of 46 outputs. Controls each CONTROL HELD: `plugin-folder-hash` b:changed; `same-root-skills` a:fills, b:changed, b:confirm, e:link, f:dup; `no-allow-list` g:named-secret, d:secret |
 | 2026-12-15 | impl/FIX-3174 (the reference default only through `workingRoot`; `hirers` removed; f:dup asserts the fix wording) | n/a | **PASS** | Every leg, both skill sets. f:dup (both folders) ends "Turn one of the plugins off: there is no precedence rule."; f:dup (.agents and the org folder) ends "Remove one: there is no precedence rule.". a:fills, b:changed, b:confirm, c:untrusted, e:link and g:named-secret as at ff6c3eef5a; d:secret: the key in none of 46 outputs |
 | 2026-12-15 | same | n/a | FAIL (expected) | `plugin-folder-hash`: b:changed only. `same-root-skills`: a:fills (and b, e, f). `no-allow-list`: g:named-secret and d:secret (the key reached 2 outputs) |
