@@ -30,7 +30,7 @@ function scope(files: Record<string, string>): string {
 
 describe("passedPlugins", () => {
   it("lists only the plugin whose tree matches its enable, in a scope the gate reads", async () => {
-    const folder = scope({ "plugins/good/plugin.json": "{}", "plugins/changed/plugin.json": "{}", "plugins/copied/plugin.json": "{}" });
+    const folder = scope({ "plugins/good/package.json": "{}", "plugins/changed/package.json": "{}", "plugins/copied/package.json": "{}" });
     const good = await treeHash(join(folder, "plugins/good"));
     const changedHash = await treeHash(join(folder, "plugins/changed"));
     writeFileSync(join(folder, "plugins/changed/extra.md"), "added after the enable");
@@ -44,7 +44,7 @@ describe("passedPlugins", () => {
   });
 
   it("stops passing a plugin once a regular Thumbs.db is added after its enable", async () => {
-    const folder = scope({ "plugins/good/plugin.json": "{}", "plugins/good/kit/bundle.mjs": "require('./Thumbs.db')" });
+    const folder = scope({ "plugins/good/package.json": "{}", "plugins/good/kit/bundle.mjs": "require('./Thumbs.db')" });
     const enables = { good: { hash: await treeHash(join(folder, "plugins/good")) } };
     const sources: FolderSources = { scopes: [{ path: folder, scope: "folder" }], trusted: () => true, enables: () => enables, plugin: () => ({ fills: true }) };
     expect((await passedPlugins(sources)).map((root) => root.name)).toEqual(["good"]);
@@ -55,7 +55,7 @@ describe("passedPlugins", () => {
   });
 
   it("lists nothing from a folder scope the host does not trust, or a manifest it refuses", async () => {
-    const folder = scope({ "plugins/good/plugin.json": "{}" });
+    const folder = scope({ "plugins/good/package.json": "{}" });
     const enables = { good: { hash: await treeHash(join(folder, "plugins/good")) } };
     const base = { scopes: [{ path: folder, scope: "folder" as const }], enables: () => enables };
     expect(await passedPlugins({ ...base, trusted: () => false, plugin: () => ({ fills: true }) })).toEqual([]);
@@ -63,7 +63,7 @@ describe("passedPlugins", () => {
   });
 
   it("refuses a plugins/ entry with an ignored name that is a folder, rather than pass over it", async () => {
-    const folder = scope({ "plugins/.DS_Store/plugin.json": "{}", "plugins/Thumbs.db": "a dropping" });
+    const folder = scope({ "plugins/.DS_Store/package.json": "{}", "plugins/Thumbs.db": "a dropping" });
     const { problems, report } = await fillFromFiles([], { scopes: [{ path: folder, scope: "folder" }], trusted: () => true, enables: () => ({}), plugin: () => ({ fills: true }) });
     expect(problems.join("\n")).toMatch(/"\.DS_Store" is a directory/);
     expect(report.skipped).toEqual([]);

@@ -876,7 +876,7 @@ describe("add, pack and share", () => {
   function pluginDir(): string {
     const dir = join(box.home, "release-notes");
     box.plant(dir, {
-      "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }),
+      "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
       "notes/hello.md": "hello from the plugin\n",
     });
     return dir;
@@ -931,7 +931,7 @@ describe("add, pack and share", () => {
         box.plant(dir, { "kit/bundle.mjs": "export default {};\n", [name]: "hidden\n" });
         const tgz = join(box.home, "hostile.fsd-plugin");
         const { create } = await import("tar");
-        await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes", "kit", ...(name.includes("/") ? [] : [name])]);
+        await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["package.json", "notes", "kit", ...(name.includes("/") ? [] : [name])]);
         const out = io("y");
         expect(await cli().run(["add", tgz, box.root], out)).toBe(1);
         const text = out.lines.join("\n");
@@ -986,7 +986,21 @@ describe("add, pack and share", () => {
     const file = join(box.home, "dist/release-notes-1.2.0.fsd-plugin");
     expect(existsSync(file)).toBe(true);
     expect(out.lines).toEqual([`Packed release-notes 1.2.0: ${file}`]);
-    expect(execFileSync("tar", ["tzf", file], { encoding: "utf8" }).split("\n").filter(Boolean).sort()).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(execFileSync("tar", ["tzf", file], { encoding: "utf8" }).split("\n").filter(Boolean).sort()).toEqual(["notes/hello.md", "package.json"]);
+  });
+
+  // FIX-3337 D1: the author is told their plugin.json moved, since pack rewrote their folder.
+  it("pack moves a folder's plugin.json into package.json, and says so before naming the file", async () => {
+    const dir = join(box.home, "release-notes");
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    const out = { ...io(), cwd: box.home };
+    expect(await cli().run(["pack", "release-notes", "--out", "dist"], out)).toBe(0);
+    expect(out.lines).toEqual([expect.stringMatching(/^Moved plugin\.json into package\.json/), `Packed release-notes 1.2.0: ${join(box.home, "dist/release-notes-1.2.0.fsd-plugin")}`]);
+    expect(existsSync(join(dir, "plugin.json"))).toBe(false);
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    const shared = { ...io(), cwd: box.home };
+    expect(await cli().run(["share", "release-notes", "--out", "dist"], shared)).toBe(0);
+    expect(shared.lines[0]).toMatch(/^Moved plugin\.json into package\.json/);
   });
 
   it("share packs the folder and names both ways to add it: the archive, and its git remote with no credential", async () => {

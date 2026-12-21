@@ -2,7 +2,7 @@
 /**
  * The app kit's admin flow: what an app's Settings screen reads and changes in
  * its folder. Its views read the app's own settings by scope, each plugin with
- * its `plugin.json` → `config` and saved value, whether a change waits for a
+ * its `package.json` → `flowState.config` and saved value, whether a change waits for a
  * restart, the last failed start, and whether each key the app takes is set
  * and where from; its actions save the app's or a plugin's settings, forget
  * the last failed start, and ask for a restart. A save never grants trust. Keys are set
@@ -219,7 +219,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     actions: {
       [APP_ADMIN_SAVE]: action(
         "save-settings",
-        "Save one settings key in one scope: a plugin's, checked against its plugin.json config and saved in the scope it is installed in, or with no plugin the app's own.",
+        "Save one settings key in one scope: a plugin's, checked against its package.json flowState.config and saved in the scope it is installed in, or with no plugin the app's own.",
         z.object({ plugin: z.string().optional(), scope: z.enum(["user", "folder"]), value: z.record(z.string(), z.unknown()) }).strict(),
         saveAnswer,
         async ({ plugin, scope, value }, from) => {
@@ -250,7 +250,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     views: {
       [APP_ADMIN_SETTINGS_VIEW]: view(
         "settings",
-        "The app's own settings by scope, each plugin in this folder's scopes with its plugin.json config and saved value, whether a change waits for a restart, and the last failed start.",
+        "The app's own settings by scope, each plugin in this folder's scopes with its package.json flowState.config and saved value, whether a change waits for a restart, and the last failed start.",
         settingsAnswer,
         async (from) => {
           const kit = options.kit;

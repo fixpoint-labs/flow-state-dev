@@ -27,7 +27,7 @@ settings, the keys or the trust record, and your tools can't reach them.
    `startPluginDraft` and `from`, as the goal says; a new one under the name the goal gives. In a
    follow-up the draft is already there: read it with `readPluginDraftFile` before you change it.
 3. **Write the files** with `writePluginDraftFile`, each file whole; delete one with
-   `deletePluginDraftFile`. Keep every name the plan picked. In order: `plugin.json` and
+   `deletePluginDraftFile`. Keep every name the plan picked. In order: `package.json` and
    `README.md`; workers and skills; the kit's shared pieces, then its flow, its mixin and
    `kit/index.ts`; then UI, its data hooks (`ui/api.ts`) before its components. Prefer files to
    code: a teammate is a `WORKER.md`, not a kit.

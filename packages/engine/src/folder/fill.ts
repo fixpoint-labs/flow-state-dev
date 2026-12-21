@@ -29,7 +29,7 @@
  * key all fail the install. Across scopes, the later scope wins a key.
  *
  * The scope's own layout (`settings.json`, the keys file, `data/`, the trust
- * record, `plugins/` itself) and a plugin's (`plugin.json`, `kit/`) are the
+ * record, `plugins/` itself) and a plugin's (`package.json`, `kit/`) are the
  * host's, so they are neither read nor reported, and a reader's neighbour must
  * be a file the walk listed.
  *

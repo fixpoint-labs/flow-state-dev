@@ -1,5 +1,5 @@
 // FIX-3180: the app kit's admin flow, over HTTP as a Settings screen calls it. A plugin's settings
-// save to the scope it is installed in, checked against its plugin.json config, and read back through
+// save to the scope it is installed in, checked against its package.json → flowState.config, and read back through
 // kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
 // value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
 // conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
@@ -62,7 +62,7 @@ afterEach(async () => {
 const OPERATOR = "operator";
 const KEY = "APP_ADMIN_TEST_KEY";
 
-/** A plugin.json config with every kind the page draws, and one it can't. */
+/** A package.json → flowState.config with every kind the page draws, and one it can't. */
 const CONFIG = {
   type: "object",
   properties: {
@@ -91,7 +91,7 @@ const pluginKit = (name: string) => ({
 
 /** Put plugin `name` in `scopePath`'s `plugins/`, and enable it there unless `enable` is false. */
 async function installPlugin(scopePath: string, name: string, enable = true): Promise<void> {
-  box.plant(join(scopePath, "plugins", name), { "plugin.json": JSON.stringify({ name, version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" }, config: CONFIG }) });
+  box.plant(join(scopePath, "plugins", name), { "package.json": JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { config: CONFIG } }) });
   // Setup only: the enable a trusted folder's `add` records. The admin flow reads it; it never writes one.
   const scope = scopePath === folderScope() ? "folder" : "user";
   if (enable) await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, scope, name, await treeHash(join(scopePath, "plugins", name)));
@@ -218,7 +218,7 @@ describe("a plugin's settings, saved by the operator", () => {
   it("lists a folder's plugins as untrusted on a folder nobody trusted, reading nothing in them, and saves none", async () => {
     await installPlugin(folderScope(), "team-plugin", false);
     // An untrusted folder's plugins/ is never read: a broken manifest there changes nothing.
-    box.plant(folderScope(), { "plugins/team-plugin/plugin.json": "not json" });
+    box.plant(folderScope(), { "plugins/team-plugin/package.json": "not json" });
     const { as } = await open({ trusted: false });
     const op = as(OPERATOR);
     const [listed] = (await op.plugins()).plugins;
@@ -247,9 +247,9 @@ describe("the plugin list, through the start's gate", () => {
   }
 
   it("lists a plugin the start refuses as refused, with the start's reason, and saves nothing to it", async () => {
-    // The issue's reproduction: folder `renamed`, its plugin.json names `other`, for >=9.0.0, enabled at its tree hash.
+    // The issue's reproduction: folder `renamed`, its package.json names `other`, for >=9.0.0, enabled at its tree hash.
     const dir = join(folderScope(), "plugins", "renamed");
-    box.plant(dir, { "plugin.json": JSON.stringify({ name: "other", version: "1.0.0", host: { "flow-state-dev": ">=9.0.0" }, config: CONFIG }) });
+    box.plant(dir, { "package.json": JSON.stringify({ name: "other", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=9.0.0" }, flowState: { config: CONFIG } }) });
     const { as } = await open();
     await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "renamed", await treeHash(dir));
     const start = await startsRefusal();
@@ -281,7 +281,7 @@ describe("the plugin list, through the start's gate", () => {
     // A link inside an enabled plugin: the start fails on it, so Settings must still show the plugin, not drop it.
     await installPlugin(folderScope(), "team-plugin");
     const dir = join(folderScope(), "plugins", "team-plugin");
-    symlinkSync(join(dir, "plugin.json"), join(dir, "linked.json"));
+    symlinkSync(join(dir, "package.json"), join(dir, "linked.json"));
     const { as } = await open();
     const start = await startsRefusal();
     const failure = start.problems.find((problem) => problem.startsWith('plugin "team-plugin"'));
@@ -722,7 +722,7 @@ describe("the start secret", () => {
 /** A plugin folder as its author lays it out, packed: what a person is sent. */
 async function packed(name = "release-notes", extra: Record<string, string> = {}): Promise<{ file: string; bytes: Uint8Array }> {
   const dir = join(box.root, "authoring", name);
-  box.plant(dir, { "plugin.json": JSON.stringify({ name, version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" } }), "notes/hello.md": "hello\n", ...extra });
+  box.plant(dir, { "package.json": JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }), "notes/hello.md": "hello\n", ...extra });
   const { file } = await packPlugin(dir, join(box.root, "authoring", "out"));
   return { file, bytes: new Uint8Array(readFileSync(file)) };
 }
@@ -760,7 +760,7 @@ describe("plugins from the page", () => {
 
     const preview = await op.change("previewPlugin", {});
     expect(preview.status).toBe("completed");
-    expect(preview.output).toMatchObject({ ok: true, name: "release-notes", version: "1.0.0", files: ["notes/hello.md", "plugin.json"], source: "release-notes-1.0.0.fsd-plugin", replaces: {} });
+    expect(preview.output).toMatchObject({ ok: true, name: "release-notes", version: "1.0.0", files: ["notes/hello.md", "package.json"], source: "release-notes-1.0.0.fsd-plugin", replaces: {} });
     const hash = preview.output!.hash as string;
 
     const applied = await op.change("applyPlugin", { hash });
@@ -793,7 +793,7 @@ describe("plugins from the page", () => {
     const op = as(OPERATOR);
     expect((await op.change("previewPlugin", {})).output).toEqual({ ok: false, reason: expect.stringContaining("Nothing is staged") });
     const dir = join(box.root, "authoring", "future");
-    box.plant(dir, { "plugin.json": JSON.stringify({ name: "future", version: "1.0.0", host: { "flow-state-dev": ">=99.0.0" } }) });
+    box.plant(dir, { "package.json": JSON.stringify({ name: "future", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=99.0.0" }, flowState: {} }) });
     const { file } = await packPlugin(dir, join(box.root, "authoring", "out"));
     expect((await op.upload(new Uint8Array(readFileSync(file)))).status).toBe(200);
     expect((await op.change("previewPlugin", {})).output).toEqual({ ok: false, reason: expect.stringContaining(">=99.0.0") });
@@ -823,7 +823,7 @@ describe("plugins from the page", () => {
     expect(existsSync(folder)).toBe(true);
 
     const shown = await op.change("turnPluginOn", { scope: "folder", name: "release-notes" });
-    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "plugin.json"], hash });
+    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "package.json"], hash });
     expect(await readEnables(folderScope())).toEqual({});
     // Its files changed since it was shown: the hash named is no longer the tree's.
     box.plant(folder, { "notes/extra.md": "added by hand\n" });
@@ -924,7 +924,7 @@ describe("plugins from the page", () => {
   });
 
   it("sweeps the slot a previous start left: each start begins with nothing staged", async () => {
-    box.plant(stageSlot(), { "tree/plugin.json": "{}", "source.json": "{}" });
+    box.plant(stageSlot(), { "tree/package.json": "{}", "source.json": "{}" });
     const { as } = await open();
     expect(existsSync(stageSlot())).toBe(false);
     expect((await as(OPERATOR).change("previewPlugin", {})).output).toEqual({ ok: false, reason: expect.stringContaining("Nothing is staged") });
@@ -984,7 +984,7 @@ describe("the guarded actions and routes, refused", () => {
     let restarted = 0;
     const { as } = await open({ restart: () => (restarted += 1), defaultResolver: true, gitSources: true });
     const op = as(OPERATOR);
-    box.plant(join(folderScope(), "plugins", "installed"), { "plugin.json": JSON.stringify({ name: "installed", version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" } }) });
+    box.plant(join(folderScope(), "plugins", "installed"), { "package.json": JSON.stringify({ name: "installed", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }) });
     await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "installed", await treeHash(join(folderScope(), "plugins", "installed")));
     const before = snapshot(folderScope(), userScope());
     for (const [name, call] of calls("x")) expect((await call(op)).status, name).not.toBe("completed");
@@ -1052,7 +1052,7 @@ export default defineKit({ name: "clock", install: () => ({ flows: [], label, sa
 function draft(name: string, files: Record<string, string>): string {
   const dir = join(draftsDir(), name);
   rmSync(dir, { recursive: true, force: true });
-  box.plant(dir, { "plugin.json": JSON.stringify({ name, version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" } }), ...files });
+  box.plant(dir, { "package.json": JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }), ...files });
   return dir;
 }
 
@@ -1060,11 +1060,11 @@ function draft(name: string, files: Record<string, string>): string {
 // built in the slot confined to the draft, and read for what it can reach; nothing of it runs
 // before Apply. Its preview shows each changed file's lines against the installed plugin.
 describe("a plugin draft, staged from the page", () => {
-  it("refuses a draft whose plugin.json names another plugin, so a draft can't stage over it", async () => {
+  it("refuses a draft whose package.json names another plugin, so a draft can't stage over it", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
     const dir = draft("clock", {});
-    box.plant(dir, { "plugin.json": JSON.stringify({ name: "notes", version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" } }) });
+    box.plant(dir, { "package.json": JSON.stringify({ name: "notes", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }) });
     const staged = await op.change("stagePlugin", { draft: "clock" });
     expect(staged.error?.message).toContain(`must name itself "clock"`);
     expect(existsSync(stageSlot())).toBe(false);
@@ -1079,7 +1079,7 @@ describe("a plugin draft, staged from the page", () => {
     expect(staged.error?.message).toBeUndefined();
     expect(staged.output).toEqual({ ok: true, source: "plugin-builder:clock" });
     const preview = await op.change("previewPlugin", {});
-    expect(preview.output).toMatchObject({ ok: true, name: "clock", source: "plugin-builder:clock", files: ["kit/bundle.mjs", "kit/index.ts", "kit/label.ts", "plugin.json"] });
+    expect(preview.output).toMatchObject({ ok: true, name: "clock", source: "plugin-builder:clock", files: ["kit/bundle.mjs", "kit/index.ts", "kit/label.ts", "package.json"] });
     // The bundle was built in the slot, and nothing imported it: the marker the module writes is absent.
     expect(existsSync(join(stageSlot(), "tree", "kit", "bundle.mjs"))).toBe(true);
     expect(existsSync(marker)).toBe(false);
@@ -1090,7 +1090,7 @@ describe("a plugin draft, staged from the page", () => {
       ["kit/bundle.mjs", "added", true],
       ["kit/index.ts", "added", false],
       ["kit/label.ts", "added", false],
-      ["plugin.json", "added", false],
+      ["package.json", "added", false],
     ]);
     expect(shown.changes.find((change) => change.path === "kit/bundle.mjs")!.patch).toBe("");
     expect(shown.changes.find((change) => change.path === "kit/label.ts")!.patch).toContain(`+export const label: string = "clock";`);
@@ -1143,7 +1143,7 @@ describe("a plugin draft, staged from the page", () => {
       ["empty.txt", "added"],
       ["icon.png", "added"],
       ["notes/café.md", "added"],
-      ["plugin.json", "added"],
+      ["package.json", "added"],
     ]);
     expect(shown.changes.find((change) => change.path === "icon.png")!.patch).toMatch(/^Binary files/);
     expect(shown.changes.find((change) => change.path === "notes/café.md")!.patch).toContain("+bonjour");

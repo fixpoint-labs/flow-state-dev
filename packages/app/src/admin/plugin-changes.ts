@@ -30,7 +30,7 @@ import { constants, existsSync, readFileSync, rmSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DATA_DIR, FLOW_STATE_DIR, PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { DATA_DIR, FLOW_STATE_DIR, PLUGIN_KIT_DIR, PLUGIN_MANIFEST, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
@@ -217,13 +217,13 @@ async function buildDraft(draft: string, name: string, into: string): Promise<Pl
     throw new PluginChangeRefused(errorText(error).split(draft).join(`the draft "${name}"`), 400);
   }
   for (const file of files) await copyNoFollow(join(draft, file), join(tree, file));
-  const named = await readFile(join(tree, "plugin.json"), "utf8").then((text) => (JSON.parse(text) as { name?: unknown }).name, () => undefined);
-  if (named !== name) throw new PluginChangeRefused(`The draft "${name}" must name itself "${name}" in its plugin.json, so it can't stage over another plugin.`, 400);
+  let named: string;
   try {
-    readPluginManifest(tree);
+    named = readPluginManifest(tree).name;
   } catch (error) {
-    throw new PluginChangeRefused(`The draft's plugin.json: ${errorText(error).split(tree).join(`the draft "${name}"`)}`, 400);
+    throw new PluginChangeRefused(`The draft's ${PLUGIN_MANIFEST}: ${errorText(error).split(tree).join(`the draft "${name}"`)}`, 400);
   }
+  if (named !== name) throw new PluginChangeRefused(`The draft "${name}" must name itself "${name}" in its ${PLUGIN_MANIFEST}, so it can't stage over another plugin.`, 400);
   let metafile;
   if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
     const out = join(into, "build");
@@ -385,13 +385,13 @@ function installed(from: ReadFrom, principals: Principals, scope: SettingsScope,
  * enable the tree through `addPlugin` only while it still hashes to `hash`.
  *
  * @throws Error as {@link installed} does, or when the tree changed since it was shown, or its
- *   `plugin.json` names another plugin.
+ *   `package.json` names another plugin.
  */
 export async function turnOn(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, hash: string | undefined): Promise<TurnOnAnswer> {
   const dir = installed(from, principals, scope, name);
   if (hash === undefined) {
     const shown = await inspectPluginTree(dir, `"${name}"`);
-    if (shown.manifest.name !== name) throw new Error(`plugins/${name}/plugin.json names "${shown.manifest.name}", not "${name}".`);
+    if (shown.manifest.name !== name) throw new Error(`plugins/${name}/${PLUGIN_MANIFEST} names "${shown.manifest.name}", not "${name}".`);
     return { enabled: false, name, files: [...shown.files], hash: shown.hash };
   }
   let files: readonly string[] = [];
@@ -402,7 +402,7 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
       scope,
       principals,
       allow: (shown) => {
-        if (shown.name !== name) throw new Error(`plugins/${name}/plugin.json names "${shown.name}", not "${name}".`);
+        if (shown.name !== name) throw new Error(`plugins/${name}/${PLUGIN_MANIFEST} names "${shown.name}", not "${name}".`);
         files = shown.files;
         return true;
       },

@@ -9,7 +9,7 @@
  * A folder plugin on a folder the operator hasn't trusted is listed by name
  * only, as `untrusted`: the gate reads nothing there, and neither does this.
  * Elsewhere a plugin is `ready` when the gate passes it, and only then is its
- * `plugin.json` read, for `config` and nothing else: the page never loads a
+ * `package.json` read, for `flowState.config` and nothing else: the page never loads a
  * plugin's code (the epic's ER-10). One the gate refuses is `refused`, with
  * the reason the start gives; an enabled one whose files don't read is
  * `unreadable`, with the problem the start fails on.
@@ -43,16 +43,17 @@ async function untrustedPluginNames(scopePath: string): Promise<string[]> {
   return entries.filter((entry) => entry.isDirectory() && segmentNameProblem(entry.name) === undefined).map((entry) => entry.name).sort();
 }
 
-/** `plugin.json` → `config`: a JSON Schema object, `null` when there is none. @throws Error naming the file when it doesn't read. */
+/** `package.json` → `flowState.config`: a JSON Schema object, `null` when there is none. @throws Error naming the file when it doesn't read. */
 function readConfig(pluginDir: string): Record<string, unknown> | null {
   const file = join(pluginDir, PLUGIN_MANIFEST);
   if (!existsSync(file)) throw new Error(`${file} is missing.`);
+  // Not readPluginManifest: the gate already passed this plugin, and the form needs only its config schema, read with unsafe keys refused.
   const manifest: unknown = JSON.parse(readFileSync(file, "utf8"), (key, value: unknown) => (isUnsafeObjectKey(key) ? undefined : value));
   if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) throw new Error(`${file} is not a JSON object.`);
-  const config = (manifest as Record<string, unknown>).config;
+  const config = ((manifest as { flowState?: unknown }).flowState as Record<string, unknown> | undefined)?.config;
   if (config === undefined) return null;
   if (typeof config !== "object" || config === null || Array.isArray(config) || (config as Record<string, unknown>).type !== "object") {
-    throw new Error(`${file}: "config" is not a JSON Schema object.`);
+    throw new Error(`${file}: "flowState.config" is not a JSON Schema object.`);
   }
   return config as Record<string, unknown>;
 }

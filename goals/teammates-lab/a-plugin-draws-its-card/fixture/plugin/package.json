@@ -2,5 +2,8 @@
   "name": "stage-cards",
   "version": "1.0.0",
   "description": "A Stager teammate whose showStage tool draws a stage card in the conversation.",
-  "host": { "flow-state-dev": ">=0.7.0 <0.8.0" }
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
 }

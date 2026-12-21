@@ -125,14 +125,14 @@ function trustedRoot(name: string, env: Record<string, string> = {}): string {
   return root;
 }
 
-/** The fixture plugin `name`, copied to a source folder (its `plugin.json` changed by `edit`), then packed with `pack`: the archive's path. */
-function packed(name: string, as: string, edit: (manifest: Record<string, unknown>) => void = () => {}): { dir: string; archive: string } {
+/** The fixture plugin `name`, copied to a source folder (its `package.json` → `flowState` changed by `edit`), then packed with `pack`: the archive's path. */
+function packed(name: string, as: string, edit: (flowState: Record<string, unknown>) => void = () => {}): { dir: string; archive: string } {
   const dir = join(TMP, "src", as);
   rmSync(dir, { recursive: true, force: true });
   cpSync(join(FIXTURE, "plugins", name), dir, { recursive: true });
-  const manifest = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"));
-  edit(manifest);
-  writeFileSync(join(dir, "plugin.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  edit(manifest.flowState);
+  writeFileSync(join(dir, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   // An author packs a kit in a project that installed FSD: `pack` builds and imports the kit there. Never shipped.
   if (existsSync(join(dir, "kit"))) symlinkSync(join(REPO, "goals/node_modules"), join(dir, "node_modules"));
   const out = join(TMP, "out", as);
@@ -209,8 +209,8 @@ await runGoal(async (failures, tell) => {
   // ---- leg b · a plugin whose required fill has no slot ----
   await leg("b:required", () => {
     const root = trustedRoot("b");
-    const { archive } = packed("needs-ui", "needs-ui", (manifest) => {
-      if (control === "no-required") delete manifest.required;
+    const { archive } = packed("needs-ui", "needs-ui", (flowState) => {
+      if (control === "no-required") delete flowState.required;
     });
     added(archive, root);
     const run = fsdevRun("b-ask", root, "probe", "ask", { worker: "front-desk", task: "x" });
@@ -296,8 +296,8 @@ await runGoal(async (failures, tell) => {
   // ---- d:required · in a run of its own: the plugin marks the undeclared-point file required ----
   await leg("d:required", () => {
     const requiredRoot = trustedRoot("d-required");
-    const req = packed("hooker", "hooker-required", (manifest) => {
-      if (control !== "no-required") manifest.required = ["hooks/undeclared.json"];
+    const req = packed("hooker", "hooker-required", (flowState) => {
+      if (control !== "no-required") flowState.required = ["hooks/undeclared.json"];
     });
     added(req.archive, requiredRoot);
     const strict = fsdevRun("d-required", requiredRoot, "relay-flow", "ping", {});
@@ -450,7 +450,7 @@ await runGoal(async (failures, tell) => {
     .split("\n")
     .filter((file) => file !== "" && !file.endsWith(".test.ts"));
   const counted = lines(frozen);
-  // The set's own additions outside the frozen folders: the plugin.json reader, and the walk's wiring into the install.
+  // The set's own additions outside the frozen folders: the package.json reader, and the walk's wiring into the install.
   const kitsGrowth = lines(["packages/engine/src/flowstate/kits.ts"]) - Number(execFileSync("git", ["-C", REPO_ROOT, "show", "d3c23f73e:packages/engine/src/flowstate/kits.ts"], { encoding: "utf8" }).split("\n").length - 1);
   const withAdded = counted + lines(["packages/app/src/host/plugins/manifest.ts"]) + kitsGrowth;
   const commands = lines(["packages/app/src/host/plugins/add.ts", "packages/app/src/host/plugins/pack.ts", "packages/app/src/host/cli/plugin-commands.ts"]);
@@ -467,7 +467,7 @@ await runGoal(async (failures, tell) => {
   });
   await leg("sweep:measure", () => {
     if (withAdded >= 4032) failures.push(`sweep:measure · ${withAdded} lines with the set's additions is not under the 4,032 baseline`);
-    else evidence.push(`sweep:measure: ${counted} on the frozen list; ${withAdded} with plugin.json's reader and kits.ts's growth (+${kitsGrowth}); baseline 4,032 on d3c23f73e. Pack / add / share: ${commands}`);
+    else evidence.push(`sweep:measure: ${counted} on the frozen list; ${withAdded} with package.json's reader and kits.ts's growth (+${kitsGrowth}); baseline 4,032 on d3c23f73e. Pack / add / share: ${commands}`);
   });
 
   return done();

@@ -37,7 +37,7 @@ export { signInVariables, sessionCookie } from "./cli/sign-in";
 // (`fsdev dev --app` over the app's config) or a command beside `start` that fronts it.
 export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
-// Plugins (FIX-3173): plugin.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
+// Plugins (FIX-3173): package.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
 export { checkPlugin, pluginKits, type PluginKit } from "./plugins/manifest";
 export { startSources } from "./plugins/sources";
 export { packPlugin, sharePlugin } from "./plugins/pack";
