@@ -67,7 +67,7 @@ const stateSchema = z.object({
   key: z.string().default(""),
   title: z.string().default(""),
   input: z.record(z.unknown()).default({}),
-  /** The mark the opening turn writes: a repeat open reads it and runs nothing. */
+  /** The mark the opening turn writes, and takes back if it fails: a repeat open reads it and runs nothing. */
   opened: z.boolean().default(false),
   status: workstreamStatusSchema.default("open"),
   milestone: z.string().default(""),
@@ -407,12 +407,21 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
           input: Object.keys(s.input).length > 0 ? s.input : input.input,
           opened: true,
           status: "open",
-          ...enter(s, first, "entered", `entered ${first}`),
+          // A retry after a failed opening turn carries on in the milestone it failed in.
+          ...(s.milestone === "" ? enter(s, first, "entered", `entered ${first}`) : {}),
         });
         return { stopped: false };
       },
     }),
   );
+  // A failed opening turn takes its mark back, so a repeat open runs it again.
+  const openFailed = handler({
+    name: "workstream-open-failed",
+    inputSchema: z.unknown(),
+    execute: async (_input, ctx) => {
+      await write(ctx, { opened: false });
+    },
+  });
 
   const event = turn(
     "event",
@@ -508,7 +517,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
     actions: { event, step, end, finish },
     internal: {
       actions: {
-        [OPEN_ACTION]: { block: open },
+        [OPEN_ACTION]: { block: open, hooks: { actionErrored: [openFailed] } },
         event: { block: event },
         end: { block: end },
         ...(messageEntry === undefined ? {} : { onMessageReceived: "block" in messageEntry ? messageEntry : { block: messageEntry } }),
