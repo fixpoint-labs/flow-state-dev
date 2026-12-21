@@ -276,13 +276,6 @@ export type DraftChange = z.infer<typeof draftChange>;
 /** What staging answers: the slot holds a tree now, from `source`; preview it next. */
 export const stagedAnswer = z.object({ ok: z.literal(true), source: z.string() });
 
-/**
- * What a preview answers: the staged tree, as `add` shows it before it enables anything (its
- * files, its hash, its name and version, where it lands in each scope, the hash it replaces
- * there, and where it came from); or, with `ok: false`, why it can't be applied (nothing staged,
- * a link in it, past the limits, `package.json` doesn't read or names another FSD, a kit without
- * its bundle).
- */
 /** One library a plugin's lockfile installs after Apply, marked when it carries an install script. */
 const pluginLibrary = z.object({ name: z.string(), version: z.string(), installScript: z.boolean() });
 
@@ -306,6 +299,13 @@ const dependencyShown = z.object({
   scriptsAllowed: z.literal(true).optional(),
 });
 
+/**
+ * What a preview answers: the staged tree, as `add` shows it before it enables anything (its
+ * files, its hash, its name and version, where it lands in each scope, the hash it replaces
+ * there, and where it came from); or, with `ok: false`, why it can't be applied (nothing staged,
+ * a link in it, past the limits, `package.json` doesn't read or names another FSD, a kit without
+ * its bundle).
+ */
 export const previewAnswer = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),

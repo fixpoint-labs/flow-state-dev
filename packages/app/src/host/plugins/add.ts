@@ -37,7 +37,6 @@ import { copyFile, cp, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DATA_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { run } from "@flow-state-dev/workspace";
 import { resolveScopes } from "../../scopes";
 import { enablePlugins, readEnables, resolveTrust, type PluginEnableWrite } from "../../trust";
 import type { FolderTrust } from "../../where";

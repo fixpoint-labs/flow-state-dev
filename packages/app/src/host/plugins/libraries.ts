@@ -18,7 +18,7 @@
  * the card is shown.
  */
 import { constants, existsSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { delimiter, join, posix } from "node:path";
 import { PLUGIN_INSTALLED_MAX_BYTES, PLUGIN_LIBRARIES_DIR, PLUGIN_LOCKFILE } from "@flow-state-dev/core/flow-state-dir";
 import { hashFiles, listFiles } from "@flow-state-dev/engine/folder";
@@ -137,6 +137,11 @@ export async function installLibraries(
   }
   const copied = await hashFiles(tree, shown.files);
   if (copied.hash !== shown.hash) throw new Error(`${label} changed since its card: it hashes to ${copied.hash} now, not ${shown.hash}, so nothing is installed. Add it again.`);
+  // The plugin's own lifecycle scripts never run: the card's switch is for its libraries' scripts.
+  // npm runs from a package.json without them, and the shown one is put back after.
+  const manifestPath = join(tree, "package.json");
+  const shownManifest = readFileSync(manifestPath, "utf8");
+  if (scripts) await writeFile(manifestPath, JSON.stringify(withoutLifecycleScripts(JSON.parse(shownManifest) as Record<string, unknown>)));
   const home = join(root, "home");
   await mkdir(home);
   const userconfig = join(root, "user.npmrc");
@@ -154,8 +159,9 @@ export async function installLibraries(
         `--registry=${registry}`,
         `--userconfig=${userconfig}`,
         `--globalconfig=${globalconfig}`,
-        // No links in the tree: the walk and the gate refuse one.
-        "--no-bin-links",
+        // No links in the tree: the walk and the gate refuse one. With scripts on, a script may call a
+        // library's command by name, so npm links them, and the links are removed after.
+        ...(scripts ? [] : ["--no-bin-links"]),
         "--no-audit",
         "--no-fund",
         "--no-update-notifier",
@@ -167,11 +173,38 @@ export async function installLibraries(
     const stderr = (error as { stderr?: string }).stderr?.trim();
     throw new Error(`${label}: npm ci could not install its libraries: ${stderr || (error as Error).message}`, { cause: error });
   }
+  await writeFile(manifestPath, shownManifest);
+  if (scripts) await removeCommandLinks(join(tree, PLUGIN_LIBRARIES_DIR));
   const { files, refused } = await listFiles(tree, new Set(), { droppings: true });
   if (refused.length > 0) throw new Error(`${label}: npm wrote what a plugin can't hold: ${refused.map((entry) => entry.error.message).join("; ")}`);
   const tooLarge = () => new Error(`${label} holds more than ${PLUGIN_INSTALLED_MAX_BYTES / 1024 / 1024} MB once its libraries are installed; a plugin holds at most that.`);
   const { hash } = await hashFiles(tree, files, { maxBytes: PLUGIN_INSTALLED_MAX_BYTES, tooLarge, retain: () => false });
   return { tree, files, hash };
+}
+
+/** npm's lifecycle scripts for the package it installs in: `npm ci` runs these of the root package when scripts are on. */
+const LIFECYCLE_SCRIPTS = ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"];
+
+function withoutLifecycleScripts(manifest: Record<string, unknown>): Record<string, unknown> {
+  if (typeof manifest.scripts !== "object" || manifest.scripts === null) return manifest;
+  const scripts = Object.fromEntries(Object.entries(manifest.scripts).filter(([name]) => !LIFECYCLE_SCRIPTS.includes(name)));
+  return { ...manifest, scripts };
+}
+
+/** Remove every `.bin` folder of command links npm made under `dir`, nested packages' too. */
+async function removeCommandLinks(dir: string): Promise<void> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const path = join(dir, entry.name);
+    if (entry.name === ".bin") await rm(path, { recursive: true, force: true });
+    else await removeCommandLinks(path);
+  }
 }
 
 /** Where safe mode is set: the host user's own `settings.json`, never a folder's, which a repository's author could write. */

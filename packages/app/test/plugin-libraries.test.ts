@@ -116,6 +116,35 @@ describe("install scripts", () => {
     expect(card!.libraries).toEqual([{ name: "stamp", version: "1.0.0", installScript: true }]);
     expect(readFileSync(marker(), "utf8")).toBe("ran");
   });
+
+  it("an allowed install script can call a library's command by name, and the installed tree keeps no command links", async () => {
+    const cli = `#!/usr/bin/env node\nrequire("fs").writeFileSync(process.cwd() + "/built.txt", "built");\n`;
+    const tool = await registry.publish("tool", "1.0.0", { "cli.js": cli, "package.json": JSON.stringify({ name: "tool", version: "1.0.0", bin: { tool: "cli.js" } }) });
+    const native = await registry.publish("native", "1.0.0", { "index.js": "module.exports = 1;\n" }, { postinstall: "tool" });
+    const dir = source("notes-extra", [native]);
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>;
+    const lock = JSON.parse(lockfile(manifest as Parameters<typeof lockfile>[0], [native])) as { packages: Record<string, Record<string, unknown>> };
+    lock.packages["node_modules/native"]!.dependencies = { tool: "1.0.0" };
+    lock.packages["node_modules/tool"] = { version: tool.version, resolved: tool.resolved, integrity: tool.integrity, bin: { tool: "cli.js" } };
+    box.plant(dir, { "package-lock.json": JSON.stringify(lock) });
+    await add(dir, () => ({ scripts: ["notes-extra"] }));
+    const plugin = join(user(), "plugins/notes-extra");
+    expect(readFileSync(join(plugin, "node_modules/native/built.txt"), "utf8")).toBe("built");
+    expect(existsSync(join(plugin, "node_modules/.bin"))).toBe(false);
+  });
+
+  it("never run the plugin's own lifecycle scripts, even with its switch on: only its libraries' are asked", async () => {
+    const dir = source("notes-extra", [await stamp()]);
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>;
+    const own = { ...manifest, scripts: { postinstall: `node -e "require('fs').writeFileSync('own.txt','ran')"` } };
+    box.plant(dir, { "package.json": JSON.stringify(own) });
+    await add(dir, () => ({ scripts: ["notes-extra"] }));
+    const plugin = join(user(), "plugins/notes-extra");
+    expect(readFileSync(marker(), "utf8")).toBe("ran");
+    expect(existsSync(join(plugin, "own.txt"))).toBe(false);
+    // The installed package.json is the one the card showed, scripts and all.
+    expect(JSON.parse(readFileSync(join(plugin, "package.json"), "utf8"))).toEqual(own);
+  });
 });
 
 describe("add refuses, by name and before its card", () => {
