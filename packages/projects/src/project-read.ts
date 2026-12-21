@@ -41,7 +41,7 @@ export type ReadProjectOutput = z.infer<typeof readProjectOutputSchema>;
  * Read the project at `project`: the row by its address. `no-such-project`
  * when the address names none. The calling block declares the projects.
  */
-export async function readProjectAt(ctx: ResourcesContext, project: ProjectAddress): Promise<ReadProjectOutput> {
+async function readProjectAt(ctx: ResourcesContext, project: ProjectAddress): Promise<ReadProjectOutput> {
   const row = await projectAt(ctx, project);
   return { project: projectResourceStateSchema.parse(row.state), visibility: project.visibility };
 }
