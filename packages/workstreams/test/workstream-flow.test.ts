@@ -99,6 +99,10 @@ describe("the workstream flow", () => {
     const done = (await app.entries("bob"))[0];
     expect(done.status).toBe("done");
     expect(done.history).toEqual(expect.arrayContaining(["the person answered: clean", "merged: merged (merged-judge round 1)", "done"]));
+    // The resume replays the recorded verdict rather than writing it again.
+    const verdictAtCap = done.history.filter((line: string) => line.startsWith("reviewed: ") && line.includes("reviewed-judge"));
+    expect(verdictAtCap.length).toBeGreaterThan(0);
+    expect(new Set(verdictAtCap).size).toBe(verdictAtCap.length);
   });
 
   it("refuses a finish that the turn doesn't end, and a second user's write", async () => {

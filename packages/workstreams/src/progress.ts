@@ -13,7 +13,7 @@ import { z } from "zod";
 /** The collection's storage pattern: by owner and workstream session, with no project. */
 export const WORKSTREAM_PROGRESS_PATTERN = "workstream-progress/[owner]/[session]";
 
-/** The most recent history lines an entry keeps. The session keeps every line. */
+/** The most recent history lines an entry keeps, and its session with it. */
 export const PROGRESS_HISTORY_KEPT = 100;
 
 /** Where a workstream stands: still open, done on a verdict, or ended not done. */
