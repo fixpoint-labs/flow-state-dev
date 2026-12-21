@@ -156,18 +156,15 @@ export function control(runners, listed) {
  * `git cat-file` takes a single object name, so nothing in the working tree
  * can be read as a path in its place. A `git show <ref>:<path>` that failed on
  * an ambiguous argument was once taken for "no list" and skipped the check.
- * Any failure other than a real commit lacking the file throws.
+ * Any git failure throws; only a real commit lacking the file reads as `undefined`.
  */
 function listAt(ref) {
   const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const commit = git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).trim();
-  const object = `${commit}:${relative(join(GOALS_ROOT, ".."), LIST)}`;
-  try {
-    git("cat-file", "-e", object);
-  } catch {
-    return undefined;
-  }
-  return parseList(git("cat-file", "blob", object));
+  const path = relative(join(GOALS_ROOT, ".."), LIST);
+  // ls-tree prints nothing for a path the commit lacks, and throws on any real failure.
+  if (git("ls-tree", "--name-only", commit, "--", path).trim() === "") return undefined;
+  return parseList(git("cat-file", "blob", `${commit}:${path}`));
 }
 
 function main() {
