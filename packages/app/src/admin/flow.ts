@@ -2,7 +2,7 @@
 /**
  * The app kit's admin flow: what an app's Settings screen reads and changes in
  * its folder. Its views read the app's own settings by scope, each plugin with
- * its `plugin.json` → `config` and saved value, whether a change waits for a
+ * its `package.json` → `flowState.config` and saved value, whether a change waits for a
  * restart, the last failed start, and whether each key the app takes is set
  * and where from; its actions save the app's or a plugin's settings, forget
  * the last failed start, and ask for a restart. A save never grants trust. Keys are set
@@ -219,7 +219,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     actions: {
       [APP_ADMIN_SAVE]: action(
         "save-settings",
-        "Save one settings key in one scope: a plugin's, checked against its plugin.json config and saved in the scope it is installed in, or with no plugin the app's own.",
+        "Save one settings key in one scope: a plugin's, checked against its package.json flowState.config and saved in the scope it is installed in, or with no plugin the app's own.",
         z.object({ plugin: z.string().optional(), scope: z.enum(["user", "folder"]), value: z.record(z.string(), z.unknown()) }).strict(),
         saveAnswer,
         async ({ plugin, scope, value }, from) => {
@@ -250,7 +250,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     views: {
       [APP_ADMIN_SETTINGS_VIEW]: view(
         "settings",
-        "The app's own settings by scope, each plugin in this folder's scopes with its plugin.json config and saved value, whether a change waits for a restart, and the last failed start.",
+        "The app's own settings by scope, each plugin in this folder's scopes with its package.json flowState.config and saved value, whether a change waits for a restart, and the last failed start.",
         settingsAnswer,
         async (from) => {
           const kit = options.kit;
@@ -341,9 +341,9 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
       [APP_PLUGIN_APPLY]: action(
         "apply-plugin",
         "Install and enable the staged plugin, only while it still hashes to the hash its preview showed. A restart applies it.",
-        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder") }).strict(),
+        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder"), dependencies: z.array(z.string().min(1)).default([]), scripts: z.array(z.string().min(1)).default([]) }).strict(),
         appliedAnswer,
-        ({ hash, scope }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope)),
+        ({ hash, scope, dependencies, scripts }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies, scripts)),
       ),
       [APP_PLUGIN_ON]: action(
         "turn-plugin-on",
@@ -356,9 +356,9 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         await change(() => turnOff(from, options.principals ?? "single", scope, name));
         return { ok: true as const };
       }),
-      [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin: its enable is dropped, then its folder deleted.", pluginNamed, z.object({ ok: z.literal(true) }), async ({ scope, name }, from) => {
+      [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin, and the plugins its listing offers with it: each enable is dropped, then each folder deleted.", pluginNamed.extend({ alsoRemove: z.array(z.string().min(1)).default([]) }), z.object({ ok: z.literal(true) }), async ({ scope, name, alsoRemove }, from) => {
         try {
-          await change(() => removePlugin(from, options.principals ?? "single", scope, name));
+          await change(() => removePlugin(from, options.principals ?? "single", scope, name, alsoRemove));
         } catch (error) {
           // The enable goes first: once it is gone, the next start runs without the plugin, whatever the delete did.
           try {

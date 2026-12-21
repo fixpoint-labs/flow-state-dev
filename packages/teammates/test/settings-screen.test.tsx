@@ -92,6 +92,23 @@ describe("the Settings screen", () => {
     expect(screen.getByRole("button", { name: "Restart now" })).toBeTruthy();
   });
 
+  // "None" here only clears the folder's own value: an agent in your own settings still applies, so the
+  // empty choice names it rather than promising that each conversation picks.
+  it("names the agent your own settings choose as what an unset folder harness falls back to", async () => {
+    const user = join(HOME, ".flow-state", "settings.json");
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    writeFileSync(user, `${JSON.stringify({ teammates: { harness: "codex" } })}\n`);
+    cleanups.push(() => rmSync(user, { force: true }));
+    await drawn(<SettingsScreen />);
+    const select = (await screen.findByLabelText("Coding agent", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(select.options[0]?.textContent).toBe("From your own settings (codex)"), LOAD);
+    cleanup();
+    rmSync(user, { force: true });
+    await drawn(<SettingsScreen />);
+    const unset = (await screen.findByLabelText("Coding agent", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(unset.options[0]?.textContent).toBe("None: each conversation picks one in Code with"), LOAD);
+  });
+
   it("says a saved check applies only once init confirms it", async () => {
     const { root } = await drawn(<SettingsScreen />);
     fireEvent.change(await screen.findByLabelText("Checks", undefined, LOAD), { target: { value: "pnpm test" } });

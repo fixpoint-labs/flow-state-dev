@@ -203,7 +203,7 @@ class UsageError extends Error {}
 const LOCAL_GIT_TIMEOUT_MS = 30_000;
 
 /** The commands every app has; an app's own may not take these names. */
-const BUILT_IN_COMMANDS = ["init", "start", "doctor", "hash-password", "add", "pack", "share", "help"] as const;
+const BUILT_IN_COMMANDS = ["init", "start", "doctor", "hash-password", "add", "pack", "share", "link", "help"] as const;
 
 /**
  * An app's `init`, `start`, `doctor`, `hash-password`, `add`, `pack` and `share`, and its own `commands`.

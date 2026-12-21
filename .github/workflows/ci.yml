@@ -249,6 +249,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/check-retired-terms.mjs --control
 
+      # The glossary stays the one lever (FIX-2602 D1): a word no check knows,
+      # retired by one new glossary entry, must be refused by the sweep, the
+      # guard and the side-chain check in source, docs, contributor docs and
+      # skills, and cleared when the entry goes. Each check's own --control
+      # plants a word it already knows, so only this catches a check that stops
+      # reading the glossary or reads less of the tree. Here for the install the
+      # guard needs; the lever leg reads only HEAD, so the shallow checkout does.
+      # The goal's parity leg replays fixed commits and is run by hand.
+      - name: A word retired in the glossary is refused everywhere
+        if: ${{ !cancelled() }}
+        env:
+          GOAL_LEGS: lever
+        run: pnpm tsx goals/vocabulary/one-glossary/retire-a-word-in-one-place/run.mts
+
   # The package tests, split across runners by scripts/test-shards.mjs. Each
   # shard runs its packages one at a time, as `pnpm test` does: two at once on
   # one runner oversubscribe it and tests start timing out.
