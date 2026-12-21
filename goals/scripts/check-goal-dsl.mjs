@@ -106,6 +106,11 @@ export const PLANTS = [
   { what: "a new runner off the DSL", refuse: true, add: { "zz-planted/old/run.mts": OLD_TEXT } },
   { what: "a new runner on the DSL", refuse: false, add: { "zz-planted/new/run.mts": DSL_TEXT } },
   {
+    what: "a new runner one folder deep on the DSL",
+    refuse: false,
+    add: { "zz-shallow/run.mts": DSL_TEXT.replace("../../lib/", "../lib/") },
+  },
+  {
     what: "a new runner importing goal over several lines",
     refuse: false,
     add: { "zz-planted/multi/run.mts": 'import {\n  goal,\n  type LegContext,\n} from "../../lib/goal.mts";\n' },
@@ -180,6 +185,10 @@ function main() {
   let baseListed;
   if (at !== -1) {
     const ref = process.argv[at + 1];
+    if (ref === undefined || ref.startsWith("--")) {
+      console.log("usage: node goals/scripts/check-goal-dsl.mjs [--base <ref>] [--control]");
+      process.exit(2);
+    }
     baseListed = listAt(ref);
   }
 
