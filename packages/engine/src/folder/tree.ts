@@ -89,6 +89,21 @@ export async function treeHash(root: string): Promise<string> {
  */
 export const DEVELOPER_SKIP: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
+/**
+ * Why the developer-mode folder at `folder` can't be trusted as this process's user's, or `undefined`.
+ * Its `node_modules` is past the hash, so only its owner may write it: it must be this user's, and
+ * neither world-writable nor group-writable by a group other than this user's own.
+ */
+export async function developerFolderProblem(folder: string): Promise<string | undefined> {
+  if (process.getuid === undefined || process.getgid === undefined) return undefined;
+  const { uid, gid, mode } = await fs.lstat(folder);
+  if (uid !== process.getuid()) return `${folder} isn't yours (its owner is user ${uid}): a plugin in developer mode is trusted as its folder's owner's, so only your own folder is linked. Add a pack of it instead.`;
+  if ((mode & 0o002) !== 0 || ((mode & 0o020) !== 0 && gid !== process.getgid())) {
+    return `others can write it (${folder}, mode ${(mode & 0o777).toString(8)}): its node_modules runs as yours, so a developer folder is one only you can write. Run chmod go-w on it.`;
+  }
+  return undefined;
+}
+
 /** A tree as one pass read it: its {@link treeHash}, its total size, and each file's bytes, the ones hashed. */
 export interface ReadTree {
   readonly hash: string;

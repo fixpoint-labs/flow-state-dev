@@ -149,7 +149,7 @@ describe("add refuses, by name and before its card", () => {
     await expect(add(source("notes-extra", [await stamp()], { extra: { ".npmrc": "registry=https://evil.test/\n" } }))).rejects.toThrow(/holds "\.npmrc": npm is never configured by a plugin's tree/);
   });
 
-  it("a lockfile that resolves a library anywhere but the registry or a public Git host", async () => {
+  it("a lockfile that resolves a library anywhere but the registry", async () => {
     const library = { ...(await stamp()), resolved: "https://elsewhere.test/stamp-1.0.0.tgz" };
     const asked = registry.asked.length;
     await expect(add(source("notes-extra", [library]))).rejects.toThrow(/resolves library "stamp" to https:\/\/elsewhere\.test\/stamp-1\.0\.0\.tgz, not the registry/);
@@ -182,9 +182,21 @@ describe("the installed tree", () => {
     expect(registry.asked.length).toBe(asked);
   });
 
-  it("refuses a lockfile Git address on a host that isn't public, before its card", async () => {
-    const library = { ...(await stamp()), resolved: "git+ssh://git@localhost/acme/stamp.git#0123abc" };
-    await expect(add(source("notes-extra", [library]))).rejects.toThrow(/library "stamp" \(git\+ssh:\/\/git@localhost\/acme\/stamp\.git#0123abc\): its Git host "localhost" is not a public host/);
+  // npm fetches a Git library itself: it follows submodules and redirects, and runs the library's
+  // `prepare` even with scripts off. So a lockfile never names one, on any host.
+  it.each(["git+ssh://git@localhost/acme/stamp.git#0123abc", "git+https://github.com/acme/stamp.git#0123456789abcdef0123456789abcdef01234567"])(
+    "refuses a lockfile Git address (%s) before its card",
+    async (resolved) => {
+      const allow = vi.fn(() => true);
+      await expect(add(source("notes-extra", [{ ...(await stamp()), resolved }]), allow)).rejects.toThrow(/resolves library "stamp" to git\+.*, not the registry .*: a plugin's libraries install from the registry only/);
+      expect(allow).not.toHaveBeenCalled();
+    },
+  );
+
+  // A cleartext address on an https registry's host can be answered by anyone on the path.
+  it("refuses a lockfile address on the registry's host by another scheme, before its card", async () => {
+    const resolved = registry.url.replace(/^http:/, "https:") + "/stamp/-/stamp-1.0.0.tgz";
+    await expect(add(source("notes-extra", [{ ...(await stamp()), resolved }]))).rejects.toThrow(/resolves library "stamp" to https:.*, not the registry/);
   });
 });
 

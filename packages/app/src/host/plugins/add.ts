@@ -46,7 +46,7 @@ import { hostNpm, installLibraries, readLibraries, safeModeOn, type LibraryPlan,
 import { readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION, type DependencyShownAnswer } from "../../admin/contract";
 import { NOT_PACKED } from "./pack";
-import { admittedRemote, fetchPluginTree, inspectPluginTree, publicGitRemote, type PluginSource } from "./fetch-tree";
+import { admittedRemote, fetchPluginTree, inspectPluginTree, type PluginSource } from "./fetch-tree";
 
 
 /** The registry plugin dependencies come from, unless `add`'s caller names another. */
@@ -246,7 +246,7 @@ export async function resolvePluginDependencies(
  * stored for the same tree.
  *
  * @throws Error as `readLibraries` does, on a host with no npm when a tree has libraries, or for a
- *   lockfile address that is neither the registry's host nor a public Git host.
+ *   lockfile address off the registry's host or scheme, a Git one included.
  */
 export async function showLibraries(
   top: { readonly tree: string; readonly files: readonly string[]; readonly hash: string; readonly manifest: PluginManifest; readonly label: string },
@@ -254,8 +254,8 @@ export async function showLibraries(
   { workingRoot, scope, registry = PLUGIN_REGISTRY }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly registry?: string },
 ): Promise<{ plans: Map<string, LibraryPlan | undefined>; libraries: readonly PluginLibrary[]; scriptsAllowed: boolean; safeMode: boolean; dependencies: DependencyShown[] }> {
   const plans = new Map<string, LibraryPlan | undefined>();
-  plans.set(top.manifest.name, await librariesOf(top.tree, top.files, top.label, registry, top.manifest));
-  for (const dependency of dependencies) plans.set(dependency.name, await librariesOf(dependency.tree ?? dependency.path, dependency.files, `"${dependency.name}"`, registry));
+  plans.set(top.manifest.name, librariesOf(top.tree, top.files, top.label, registry, top.manifest));
+  for (const dependency of dependencies) plans.set(dependency.name, librariesOf(dependency.tree ?? dependency.path, dependency.files, `"${dependency.name}"`, registry));
   const allowed = await scriptsAllowedBefore(workingRoot, scope, [{ name: top.manifest.name, hash: top.hash }, ...dependencies]);
   return {
     plans,
@@ -427,25 +427,22 @@ async function installPluginSet(entries: readonly SetEntry[], from: { readonly w
 
 /**
  * What the lockfile of the plugin at `dir` (`files` its listing) installs, `undefined` for one with
- * no libraries, once npm can run here and every address the lockfile would send npm to is the
- * registry's host or a public Git host. `manifest`, given, is its `package.json` already read.
+ * no libraries, once npm can run here and every address the lockfile would send npm to is on the
+ * registry's host, by the registry's scheme. A Git address is refused: npm would fetch it itself,
+ * following its submodules and redirects, and run its `prepare` with scripts off. `manifest`,
+ * given, is its `package.json` already read.
  *
  * @throws Error as `readLibraries` and `hostNpm` do, or naming an address elsewhere.
  */
-async function librariesOf(dir: string, files: readonly string[], label: string, registry: string, manifest: PluginManifest = readPluginManifest(dir, { range: false })): Promise<LibraryPlan | undefined> {
+function librariesOf(dir: string, files: readonly string[], label: string, registry: string, manifest: PluginManifest = readPluginManifest(dir, { range: false })): LibraryPlan | undefined {
   const plan = readLibraries(dir, files, manifest, label);
   if (plan === undefined) return undefined;
   hostNpm(label);
-  const registryHost = new URL(registry).host;
+  const { host, protocol } = new URL(registry);
   for (const { name, url } of plan.resolved) {
-    if (url.startsWith("git+")) {
-      const hash = url.indexOf("#");
-      await publicGitRemote(url.slice("git+".length, hash < 0 ? undefined : hash), `${label}'s library "${name}"`, `(${url})`, "nothing is installed. A lockfile is written by its plugin's author: only a public host is reached for it.");
-      continue;
-    }
     const at = URL.canParse(url) ? new URL(url) : undefined;
-    if (at === undefined || (at.protocol !== "https:" && at.protocol !== "http:") || at.host !== registryHost) {
-      throw new Error(`${label}'s lockfile resolves library "${name}" to ${url}, not the registry ${registry} or a public Git host, so nothing is installed: a lockfile never sends npm anywhere else.`);
+    if (at === undefined || at.protocol !== protocol || at.host !== host) {
+      throw new Error(`${label}'s lockfile resolves library "${name}" to ${url}, not the registry ${registry}, so nothing is installed: a plugin's libraries install from the registry only.`);
     }
   }
   return plan;
