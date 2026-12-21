@@ -11,7 +11,7 @@ import type { SubscriptionScreens } from "../../subscriptions/screens";
 import type { SubscriptionProvider } from "../../subscriptions/subscribe";
 import { redact } from "../../error-reporter/redact";
 import { GITHUB_PROVIDER, githubLoginId } from "./normalize";
-import { pollGitHubThread } from "./poll";
+import { pollGitHubThread, type GitHubCall } from "./poll";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What {@link githubSubscriptionProvider} is built with. */
@@ -30,8 +30,12 @@ export interface GitHubSubscriptionProviderOptions {
   readonly screens?: SubscriptionScreens;
 }
 
-/** GitHub's provider: a {@link SubscriptionProvider}. */
-export type GitHubSubscriptionProvider = SubscriptionProvider;
+/** GitHub's provider: a {@link SubscriptionProvider}, and its one GET as the running user. */
+export type GitHubSubscriptionProvider = SubscriptionProvider & {
+  // FIX-3315.
+  /** One GET of GitHub's REST API as the running request's user, on that user's token: what a Pull Request workstream's judges read. */
+  readonly call: GitHubCall;
+};
 
 /** `owner/repo` from a GitHub thread key (`github:owner/repo` or `…#412`), or `undefined`. */
 export function githubRepositoryOf(thread: string): string | undefined {
@@ -62,6 +66,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
     }
   };
   return {
+    call,
     // FIX-2536: as the polling user, since the poll schedule's mark.
     poll: (thread, cursor, ctx) => pollGitHubThread(call, thread, cursor, ctx, {}),
     provider: GITHUB_PROVIDER,

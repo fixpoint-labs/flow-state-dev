@@ -50,3 +50,13 @@ export {
   type Routed,
   type SubscriptionServiceOptions
 } from "./service-flow";
+export {
+  endTaskWorkstreams,
+  PULL_REQUEST_WORKSTREAM,
+  pullRequestWorkstream,
+  pullRequestWorkstreamInputSchema,
+  REVIEW_ROUNDS,
+  workstreamMessages,
+  type PullRequestWorkstreamInput,
+  type PullRequestWorkstreamOptions
+} from "./github/pull-request-workstream";
