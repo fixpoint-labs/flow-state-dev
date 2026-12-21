@@ -30,7 +30,6 @@ export interface Entry {
 /** Every check that boots the DevTeam tree, other than the closure's own and the three named above. */
 function devteamBooters(): string[] {
   const named = new Set([
-    "goals/shift-manager/it-groups-workstreams-under-their-projects",
     "goals/shift-manager/one-person-runs-a-labs-projects-and-people",
     // FIX-1737's closure goal: another epic's, matched only by naming devteam, and its part 3 reruns checks listed here.
     "goals/shift-manager/a-lab-is-worked-through-one-skinned-shell",
@@ -58,17 +57,6 @@ function devteamBooters(): string[] {
  */
 type Expect = { legs: RegExp[]; only?: RegExp };
 const EXPECTED: Record<string, Record<string, Expect>> = {
-  "goals/shift-manager/it-groups-workstreams-under-their-projects": {
-    unread: { legs: [/^\[control unread\] PROJECTS equals the store's rows:/] },
-    "gap-tabs": { legs: [/^\[control gap-tabs\] a project's four tabs:/] },
-    "no-gate": { legs: [/^\[control no-gate\] the outsider's open is refused:/], only: /^\[control no-gate\] the outsider's open is refused:/ },
-    // The entries leg's hand-off misses on some runs with no control at all, so a red there is allowed.
-    "no-retry": {
-      legs: [/^\[control no-retry\] a write race lands whole:/],
-      only: /^\[control no-retry\] (a write race lands whole|entries opened through the app show for both members):/,
-    },
-    "in-memory": { legs: [/^\[control in-memory\] a restart keeps the projects and their entries:/] },
-  },
   "goals/devforce-lab/it-answers-a-conversations-task": {
     // `b:carrying-the-marker` and `b-sandbox:carrying-the-marker`; legs a, c and d stay green
     "no-filing-project": {
@@ -90,10 +78,6 @@ const EXPECTED: Record<string, Record<string, Expect>> = {
     "fixed-source": { legs: [/^\[control fixed-source\] a:marker — /] },
     // `b:second-run-sees-file` (and `a:note-saved`, `b:file-saved`)
     "no-sync-back": { legs: [/^\[control no-sync-back\] b:second-run-sees-file — /] },
-  },
-  // "must FAIL on `a:the-row`, *the workstream session's board holds no row*"
-  "goals/devforce-lab/it-keeps-its-rows-on-the-coordinators-board": {
-    "em-session": { legs: [/^\[control em-session\] a:the-row/] },
   },
   // leg 1, "a row existed before any approval" (and legs 3 and 4c)
   "goals/devforce-lab/it-waits-for-a-person-before-it-files": {
@@ -166,13 +150,6 @@ export function gradeControl(path: string, control: string, exit: number | null,
 
 export function manifest(): Entry[] {
   return [
-    {
-      id: "P3.3",
-      path: "goals/shift-manager/it-groups-workstreams-under-their-projects",
-      controls: ["unread", "gap-tabs", "no-gate", "no-retry", "in-memory"],
-      covered: "no-tool (a1)",
-      controlEnv: { GOAL_LEG: "model-free" },
-    },
     ...devteamBooters().map((path) => ({ id: "P3.4", path, controls: "own" as const })),
   ];
 }

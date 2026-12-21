@@ -11,18 +11,17 @@
  * harness and the only hits are in this paragraph.
  *
  * What it has instead is its session's own task board, which `workerFlow`
- * installs from the entry points it declares. An EM worker leads a workstream as an ordinary
+ * installs from the entry points it declares. An EM worker is an ordinary
  * worker: its `WORKER.md` names the coder and the reviewer as `delegates:`,
  * both of which take tasks, and that list is what gives its sessions the task
  * tools. A task it files lands on the board of the session it was filed from
- * (its workstream session, when it leads one), is handed to the delegate it
+ * is handed to the delegate it
  * names in a task session of its own, and its ending comes back to that same
  * session as a notice its turn hears once.
  *
  * Two ways a task gets filed:
  *
- * - **The turn**: a model, with the nine task tools and the lead's
- *   `updateWorkstream`. It takes a user's line, the project coordinator's
+ * - **The turn**: a model, with the nine task tools. It takes a user's line, the project coordinator's
  *   delegated post, and each task's notice. Its own file tells it to file
  *   every coder task in mode `implement` with the feature's `issue`: such a
  *   task is feature work and must end in a commit.
@@ -52,7 +51,6 @@ import {
   workerConfigOf,
   workerIdentityPrompt,
   workerFlow,
-  workstreamOpenedEntry,
   workerTaskEntry,
   type ProjectAddress,
   type WorkerFlowBuilder,
@@ -109,8 +107,8 @@ const fileInputSchema = z.object({
   maxAttempts: z.number().int().min(1).default(2),
   /**
    * The project the row's coding run works in, by its address, when the
-   * session it is filed from works for none: a session that leads a
-   * workstream passes its project down by itself.
+   * session it is filed from works in none: a project's conversation passes
+   * its project down by itself.
    */
   project: projectAddressSchema.optional(),
 });
@@ -135,8 +133,7 @@ export interface EmWorkerFlowOptions {
   /** The file-declared documents, as `resourcesFromDocs` built them. */
   resources: Record<string, unknown>;
   /**
-   * The tools a worker's `tools:` line may name, by name: the lead's
-   * `updateWorkstream`, which the host builds with the workstream writes.
+   * The tools a worker's `tools:` line may name, by name.
    */
   catalog: Record<string, GeneratorTool>;
   /**
@@ -381,18 +378,12 @@ function emFlowDefinition(options: EmWorkerFlowOptions, installation: WorkerInst
         description: "A user's line, which the EM answers, filing the coder's tasks it calls for.",
       },
     },
-    internal: {
-      actions: {
-        // Opening a workstream this worker leads starts its session here.
-        onWorkstreamOpened: workstreamOpenedEntry(),
-      },
-    },
     // A worker's message, and each task's ending, wake the turn.
     onMessageReceived: turn,
     onTaskSettled: turn,
-    // A coordinator's routed task (FIX-2083): the project coordinator's, for
-    // the workstream this worker leads, or the Shift Coordinator's. A routed task
-    // is a task on the coordinator's board, taken on `onTaskReceived` like any.
+    // A coordinator's routed task (FIX-2083): the project coordinator's or the
+    // Shift Coordinator's. A routed task is a task on the coordinator's board,
+    // taken on `onTaskReceived` like any.
     onTaskReceived: workerTaskEntry({ name: "em-task", turn }),
   };
 }

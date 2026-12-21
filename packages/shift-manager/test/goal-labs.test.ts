@@ -123,7 +123,7 @@ describe.each([
   }, 60_000);
 
   // Jump to finds a document through the flow of a session the user has. fsd
-  // opens no session at start (no ask, no workstream), so a fresh fsd open has
+  // opens no session at start (no ask), so a fresh fsd open has
   // none to find yet; the claim is checked on the Labs that open one.
   it.runIf(name !== "fsd")("Jump to finds exactly the declared documents the tree lets a browser read, and each opens with the file's body", async () => {
     const { roster, client } = opened;

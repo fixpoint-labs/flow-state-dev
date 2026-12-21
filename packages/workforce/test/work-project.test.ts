@@ -20,12 +20,10 @@ import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
   defineProjectBlocks,
-  defineWorkstreamBlocks,
   projectWorkspaceMixin,
   SET_WORK_PROJECT_ACTION,
   setWorkProjectAction,
-  workerConfigSchema,
-  workstreamOpenedEntry
+  workerConfigSchema
 } from "../src/index";
 import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { claimedTask } from "../src/conversation-board/held-task";
@@ -125,15 +123,13 @@ async function boot() {
   const runs: Run[] = [];
   const projects = defineProjectBlocks();
   const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "Noted." } }] });
-  const leadRef = { kind: "lead", internal: { actions: { onWorkstreamOpened: {} } } };
   const h = await bootProjectsHost({
     standardWorkers,
     projectCoordinator: PROJECT_COORDINATOR,
-    lab: (installation) => ({ ...projects.actions, ...defineWorkstreamBlocks({ installation, leadFlows: [leadRef] }).actions }),
-    // The harness's own `lead` flow is the workstream lead: an app's own worker
-    // flow, declaring the action as every worker flow does.
+    lab: () => ({ ...projects.actions }),
+    // The harness's own `lead` flow: an app's own worker flow, declaring the
+    // action as every worker flow does.
     lead: () => ({ [SET_WORK_PROJECT_ACTION]: setWorkProjectAction }),
-    leadInternal: () => ({ onWorkstreamOpened: workstreamOpenedEntry() }),
     flows: (installation) => ({
       taker: { flow: takerFlow(installation, runs), roles: ["contributor", "manager"] },
       [COORDINATOR_FLOW]: defineCoordinatorFlow({ installation, routeModel: "typesafe-ai/jev" }),
@@ -377,7 +373,7 @@ describe("a user's conversation with a worker, set to a project", () => {
     expect(JSON.stringify(forged.json)).toContain("workProjectId");
   });
 
-  it("not-these: the project coordinator's, a task's and a workstream lead's sessions are refused", async () => {
+  it("not-these: the project coordinator's and a task's sessions are refused", async () => {
     const h = await withProjects();
     const alice = h.client("alice");
     const pc = await alice.ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: apollo });
@@ -387,15 +383,6 @@ describe("a user's conversation with a worker, set to a project", () => {
     await h.file("alice", lead, "look at the repo");
     const task = h.runs[0]!.sessionId;
     await expect(alice.setWorkProject("eng.taker", beta, { sessionId: task })).rejects.toThrow(/a task's session/);
-
-    await h.hire("alice", "alice-filer", "lead", ORG, { delegates: ["eng.taker"] });
-    const opened = (await h.ok("alice", "lab", await h.openSession("alice", "lab"), "openWorkstream", {
-      project: apollo,
-      id: "ws",
-      title: "ws",
-      lead: "alice-filer"
-    })) as { workstream: { sessionId: string } };
-    await expect(alice.setWorkProject("alice-filer", beta, { sessionId: opened.workstream.sessionId })).rejects.toThrow(/a workstream lead's session/);
   });
 
   it("messages: setting the project leaves the conversation where messages land", async () => {

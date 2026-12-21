@@ -80,7 +80,7 @@ export const createProjectInputSchema = z
      */
     visibility: projectVisibilitySchema.default("shared"),
     /**
-     * On a shared project, who besides the creator may open workstreams in it.
+     * On a shared project, who besides the creator may work in and change it.
      * The creator is always a member. A private project names nobody else.
      */
     members: z.array(z.string().min(1)).default([]),
@@ -567,7 +567,7 @@ export function defineProjectBlocks(options: ProjectBlocksOptions = {}): Project
       readProject: {
         block: readProject,
         description:
-          "Read a project by its address: its resource, every workstream's entry, and its progress worked out from them."
+          "Read a project by its address: its resource."
       },
       listProjects: {
         block: listProjects,

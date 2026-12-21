@@ -56,12 +56,8 @@
  * to a busy delegate waits, pending in the user's list, until the first ends.
  *
  * **A project's coordinator**: a conversation linked to a project
- * (its readonly `projectId`) has a delegate record per workstream its user has
- * open there, the lead with the workstream as the record's target
- * (`../projects/project-coordinator.ts`). A task for such a record names it
- * (`target`) and runs in the workstream's own session, the one its entry
- * names, resolved at filing; the records change only through the workstream's
- * entry paths, on the internal {@link WORKSTREAM_DELEGATE_ACTION}.
+ * (its readonly `projectId`, `../projects/project-coordinator.ts`). Its
+ * delegates are any coordinator's.
  *
  * **How an answer lands.** The delegate's run settles its task with its
  * answer, through the claim gate, and the task's ending reaches this
@@ -107,13 +103,7 @@ import { foldedRequestIds } from "../worker-default-layer";
 import { STANDING_RULES_ACTION, standingRulesAction } from "../standing-rules/rules-action";
 import { filingSessionIdOf, sessionIdOfFiling } from "../conversation-board/filing-session";
 import { PROJECT_ENTRY_RESOURCES } from "../projects/project-address";
-import {
-  resolveWorkstreamTarget,
-  WORKSTREAM_DELEGATE_ACTION,
-  coordinatorDelegateDefaults,
-  workstreamDelegateEntry,
-  workstreamDelegateSeed
-} from "../projects/project-coordinator";
+import { delegateDefaultsOf, withRoster } from "../delegates/worker-delegates";
 import { isTerminalStatus, type Task, type TaskInit } from "@flow-state-dev/orchestration/tasks";
 import { derivedTitle, TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { conversationLedgerAt } from "../conversation-board/ledger";
@@ -363,8 +353,7 @@ function fitOf(placed: Exclude<BestFitPlacement, { by: "held" | "evaluated" }>, 
 /**
  * A routed task's id: one per message, round and delegate record, so a second
  * filing of the same pick finds the first. Each part is URI-encoded, since a
- * ledger keeps a task id to one path segment and a workstream target has
- * slashes.
+ * ledger keeps a task id to one path segment and a target can have slashes.
  */
 function routedTaskId(messageRequestId: string, round: number, delegate: DelegateRef): string {
   return `routed:${routedIdParts(messageRequestId, round, delegate)}`;
@@ -409,8 +398,6 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   const sessionBoard = defineWorkerTaskBoard({
     installation,
     flowKind: COORDINATOR_FLOW,
-    // A project's coordinator starts with its user's open workstreams there.
-    seed: workstreamDelegateSeed,
     // Read at the turn, so a change applies to the next forward.
     inferredWork: (ctx) => (workerConfigOf(ctx) as unknown as Partial<CoordinatorConfig>).inferredWork ?? "observe",
     // The judgment turn hands a message on with `createTask` and the routing
@@ -420,7 +407,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       description:
         "On this turn you are routing a message: to hand it to one of this conversation's delegates, call " +
         'createTask with assignee (the delegate\'s worker id), session: "ongoing", resultTo: "conversation" and a goal ' +
-        "saying what you want of it, and target when that delegate's record names a workstream. The delegate reads " +
+        "saying what you want of it. The delegate reads " +
         "the message as written, with your goal beside it, and its answer lands in this conversation under its name. " +
         "A delegate takes each message once per round; a new message is a new one, even when it repeats an earlier ask.",
       file: (ctx, init) => fileJudged(ctx, init)
@@ -430,15 +417,14 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   const resources = { ...installation.resources, ...PROJECT_ENTRY_RESOURCES };
 
   /**
-   * The worker this conversation runs as, and its defaults, with the
-   * conversation's seed while its list was never written. Refuses a session
-   * that names none.
+   * The worker this conversation runs as, and its defaults. Refuses a
+   * session that names none.
    */
   const coordinatorOf = async (ctx: BlockContext) => {
     const worker = await installation.resolveWorker(ctx, COORDINATOR_FLOW);
     const config = worker.config as unknown as CoordinatorConfig;
     // `delegates: all` is the roster as it stands, read now (FIX-2081 D2).
-    const defaults = await coordinatorDelegateDefaults(ctx, worker.config, installation);
+    const defaults = await withRoster(installation, ctx, delegateDefaultsOf(worker.config));
     return { worker, config, defaults };
   };
 
@@ -531,8 +517,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * derived from the message, the round and the record, so a delegate already
    * handed this message in this round files nothing. In a round below the
    * limit, its round's first task sets the round's deadline, owed as a wake. A
-   * record with a target runs in the session its target names now; one whose
-   * target names none yet files nothing.
+   * record with a target files it, and the filing refuses it.
    *
    * @param filing What the judgment turn's model filed with, kept beside the
    *   brief: its goal and the rest. A policy files the message as the goal.
@@ -566,13 +551,6 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     );
     // Another routing's write landed first with another deadline: owe that one too.
     if (timed !== undefined && timed !== planned) await oweRoundDeadline(ctx, timed);
-    // A record with a target runs in the session its target names now.
-    let targetSessionId: string | undefined;
-    if (named.target !== undefined) {
-      const resolved = await resolveWorkstreamTarget(ctx, { worker: named.worker, target: named.target });
-      if ("problem" in resolved) return { routed: { ...named, outcome: "failed", reason: resolved.problem } };
-      targetSessionId = resolved.sessionId;
-    }
     const brief: RoutedBrief = {
       body: request.body,
       from: request.from,
@@ -603,7 +581,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         resultTo: "conversation",
         // A routed task has one attempt (FIX-2080's rule for a conversation-result task).
         maxAttempts: 1,
-        ...(named.target !== undefined ? { target: named.target, targetSessionId } : {}),
+        ...(named.target !== undefined ? { target: named.target } : {}),
         sealed: brief
       });
       if (filed === "exists") {
@@ -1783,17 +1761,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         [ROUTE_ON_ACTION]: markRolePiece({ inputSchema: routeOnSchema, block: routeOnEntry, concurrency: REPLY_CONCURRENCY }, "coordinator"),
         // A filing's wake (one run of this conversation's board, as its
         // owner), and a task this conversation filed ended: its notice.
-        ...boardEntries,
-        // A workstream's entry path adds or removes its record, on a project's
-        // coordinator only (FIX-1793). Never public: a record with a target
-        // is written nowhere else.
-        [WORKSTREAM_DELEGATE_ACTION]: markRolePiece(
-          {
-            ...workstreamDelegateEntry({ check, defaults: async (ctx) => (await coordinatorOf(ctx)).defaults }),
-            concurrency: "queue" as const
-          },
-          "coordinator"
-        )
+        ...boardEntries
       }
     },
     // A coordinator worker can be a delegate that takes a task.

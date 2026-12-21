@@ -1,8 +1,7 @@
 {
   "devteam": {
     "issue": "release-notes-page",
-    "text": "Add a release notes page that lists the last three tags.",
-    "workstream": "Release notes"
+    "text": "Add a release notes page that lists the last three tags."
   },
   "desk": {
     "line": "What needs me first this shift?",

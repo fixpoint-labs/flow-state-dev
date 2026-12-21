@@ -151,14 +151,14 @@ describe("an assignee this conversation can't hand a task to", () => {
     }
   });
 
-  it("names a workstream record by its target, and is refused without one, or with one no record names (BR-4, FIX-2083)", async () => {
+  it("refuses a filing that names a target by name, a saved record with that target included, and writes nothing", async () => {
     const host = bootBoardHost();
     try {
       const conv = await host.conversation("alice", "desk");
-      // A record with a target, as FIX-1793's workstreams will write it: no
-      // action writes one yet, so the test writes the conversation's state.
+      // A saved record with a target, as an earlier release could leave in a
+      // conversation's state: written to the store, since no action writes one.
       // Beside it a delegate that takes a task, so the conversation files
-      // (FIX-1802 D1) and the roster is what refuses.
+      // (FIX-1802 D1).
       const stored = await host.session(conv);
       const store = (await host.state.getRuntime()).stores.session;
       await store.set(
@@ -171,17 +171,14 @@ describe("an assignee this conversation can't hand a task to", () => {
         } as never,
         "any"
       );
-      // eng.tasker is only a workstream here: a task for it names that workstream.
-      const untargeted = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker" });
-      expect(untargeted).toMatchObject({ ok: false, error: expect.stringMatching(/^target_required: "eng\.tasker" leads a workstream here \(ws-billing\)/) });
-      const elsewhere = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker", target: "ws-other" });
-      expect(elsewhere).toMatchObject({ ok: false, error: expect.stringMatching(/^target_not_a_delegate: /) });
+      // Nothing here resolves a target to a session, so a task naming one would run nowhere its filer meant.
+      const saved = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker", target: "ws-billing" });
+      expect(saved).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unavailable: target "ws-billing" names nothing/) });
       const plain = await file(host, "alice", conv, { goal: "do it", assignee: "eng.writer", target: "ws-billing" });
-      expect(plain).toMatchObject({ ok: false, error: expect.stringMatching(/^target_not_a_delegate: /) });
-      // Named right, the workstream's session is resolved at filing: this one has none to run in.
-      const unresolved = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker", target: "ws-billing" });
-      expect(unresolved).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unreachable: workstream "ws-billing" can't take it now/) });
+      expect(plain).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unavailable: /) });
       expect(await host.rows("alice")).toEqual([]);
+      // The same filing without a target is an ordinary one.
+      expect((await file(host, "alice", conv, { goal: "do it", assignee: "eng.writer" })).ok).toBe(true);
     } finally {
       await host.dispose();
     }

@@ -55,8 +55,6 @@ export const shiftManager: AppInventory = {
     ],
     "src/lib/projects.ts": [
       "ProjectAddress",
-      { name: "WorkstreamEntry", reason: "workforce's ParsedWorkstreamEntry with its storage key and whether it has gone quiet, which the screen works out by projectProgress's clock" },
-      { name: "ProjectWorkstreams", reason: "a project's entries with the progress the screen works out from them (projectProgress): a hook's output, assembled" },
       { name: "ScreenRead", reason: "UI state: a hook's value, its failure and its refresh, as the project screens draw a read" },
     ],
     "src/lib/roster.ts": ["RosterRead"],

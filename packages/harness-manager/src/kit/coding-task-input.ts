@@ -2,8 +2,8 @@
  * What a coding task takes: the coder flow's task-input declaration, on
  * workforce's filing check (`taskInputSchema`). Every write that files a task
  * for a coding worker, or moves one onto it, passes it: `createTask`, a batch,
- * an edit or a move, the conversation's sole-delegate fill, a workstream
- * target, a routed task and a judgment turn's filing all reach the one check.
+ * an edit or a move, the conversation's sole-delegate fill, a routed task
+ * and a judgment turn's filing all reach the one check.
  *
  * - **The filer's fields.** `mode`, one of the app's registered modes, and
  *   `issue`, the tracker issue the task works on. With no `mode`, the app's

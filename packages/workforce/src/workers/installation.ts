@@ -66,7 +66,6 @@ import {
   FILING_WORKER_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
-  FILING_WORKSTREAM_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY,
   PROJECT_STATE_KEY,
   STANDARD_WORKERS_RESOURCE,
@@ -77,19 +76,11 @@ import {
   WORKERS_RESOURCE,
   WORKER_ID_STATE_KEY,
   WORKER_NAME_STATE_KEY,
-  WORKSTREAM_STATE_KEY,
   WORK_PROJECT_STATE_KEY
 } from "./keys";
 import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
 import { PRIVATE_PROJECTS_RESOURCE, PROJECTS_RESOURCE } from "../projects/collections";
-import {
-  PRIVATE_WORKSTREAMS_RESOURCE,
-  WORKSTREAM_RESOURCES,
-  WORKSTREAMS_RESOURCE,
-  workstreamEntryKey,
-  workstreamsAccessor
-} from "../projects/workstream-collections";
-import { parseProjectRef, parseWorkstreamRef } from "../projects/workstream-ref";
+import { parseProjectRef } from "../projects/project-ref";
 import { defineStandardWorkerCollection, standardWorkerFlow, workerDisplayName } from "./standard-workers";
 import { isCopyOf, settingsOfCopy } from "./copy-settings";
 import { collectionAt } from "../declared-collection";
@@ -279,8 +270,7 @@ export type WorkerSessionStateShape = typeof workerSessionStateSchema.shape;
 export interface WorkerInstallation extends WorkerGrants {
   /**
    * The two worker collections, the user's own workers and the standard ones
-   * projected from the files, and the workstream entries the create check
-   * reads a workstream session's link from, and the `worker-usage` records
+   * projected from the files, and the `worker-usage` records
    * every request's spend is added to, and the user's routine collections,
    * which a worker's request seeds the app's declared routines into. A worker
    * flow spreads them into its `resources`, and so does every block that calls
@@ -289,8 +279,6 @@ export interface WorkerInstallation extends WorkerGrants {
   readonly resources: RoutineResources & {
     readonly [WORKERS_RESOURCE]: ReturnType<typeof defineWorkerCollection>;
     readonly [STANDARD_WORKERS_RESOURCE]: ReturnType<typeof defineStandardWorkerCollection>;
-    readonly [WORKSTREAMS_RESOURCE]: (typeof WORKSTREAM_RESOURCES)[typeof WORKSTREAMS_RESOURCE];
-    readonly [PRIVATE_WORKSTREAMS_RESOURCE]: (typeof WORKSTREAM_RESOURCES)[typeof PRIVATE_WORKSTREAMS_RESOURCE];
     readonly [WORKER_USAGE_RESOURCE]: typeof workerUsageCollection;
   };
   /**
@@ -298,10 +286,8 @@ export interface WorkerInstallation extends WorkerGrants {
    * into the flow's session `stateSchema`, beside the flow's own fields.
    * `workerId` names the session's worker; `filingSessionId`, when a
    * coordinator's delivery set it, names the conversation it was opened for;
-   * `workstreamId`, when a workstream's open set it, names the workstream the
-   * session leads; `taskId`, when a conversation's board handed a task over,
-   * names the task the session works, `filingWorkstreamId` the workstream
-   * it was filed from, and `filingProjectId` the project; `projectId`, on a
+   * `taskId`, when a conversation's board handed a task over, names the task
+   * the session works, and `filingProjectId` the project it was filed from; `projectId`, on a
    * project coordinator's session, names its project; `workProjectId`, on a
    * user's own conversation, names the project they set it to work in
    * (not readonly: the work-project action writes and replaces it).
@@ -591,7 +577,6 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const resources = {
     [WORKERS_RESOURCE]: defineWorkerCollection(shownSettings),
     [STANDARD_WORKERS_RESOURCE]: defineStandardWorkerCollection(() => standard, AGENT_FLOW, shownSettings),
-    ...WORKSTREAM_RESOURCES,
     [WORKER_USAGE_RESOURCE]: workerUsageCollection
   } as WorkerInstallation["resources"];
 
@@ -757,7 +742,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     // into a child of the conversation. A caller naming a task would make a
     // decoy that lookups take for the real one, a caller naming a chain or a
     // flow would set how deep its filings go and where its split is reached,
-    // and one naming a workstream or a filing project would point a run at
+    // and one naming a filing project would point a run at
     // another project's files (BP-031).
     for (const key of [
       TASK_ID_STATE_KEY,
@@ -766,7 +751,6 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       FILING_WORKER_STATE_KEY,
       TASK_CHAIN_STATE_KEY,
       TASK_FLOW_STATE_KEY,
-      FILING_WORKSTREAM_STATE_KEY,
       FILING_PROJECT_STATE_KEY
     ]) {
       if (input.state[key] !== undefined && input.via !== "dispatch") {
@@ -849,13 +833,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       return { ok: false, message: `Worker "${workerId}" ${standardOnlyReason(found.flow, false)}.` };
     }
     const project = input.state[PROJECT_STATE_KEY];
-    const workstream = input.state[WORKSTREAM_STATE_KEY];
-    const linked =
-      typeof project === "string"
-        ? await projectLinkCheck(input, workerId, project)
-        : typeof workstream === "string"
-          ? await workstreamLinkCheck(input, workerId, workstream)
-          : ({ ok: true } as const);
+    const linked = typeof project === "string" ? await projectLinkCheck(input, workerId, project) : ({ ok: true } as const);
     if (!linked.ok) return linked;
     // The name a reader calls the session by, from the worker just read: a label reads only the session (FIX-2881).
     const name = found.found === "own" ? found.row.name : workerDisplayName(found.manifest);
@@ -916,41 +894,6 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
             ? `You have no private project "${address.id}".`
             : `This organization has no project "${address.id}" you can read.`
       };
-    }
-    return { ok: true };
-  };
-
-  /**
-   * A session that names a workstream is that workstream's lead session: the
-   * creating user's own entry must exist, name this worker as its lead, and
-   * name no other session. Read at the creator's own scope, so another user's
-   * entry is never the one found.
-   */
-  const workstreamLinkCheck = async (
-    input: SessionCreateCheckInput,
-    workerId: string,
-    ref: string
-  ): Promise<SessionCreateCheckResult> => {
-    const address = parseWorkstreamRef(ref);
-    if (address === undefined) {
-      return { ok: false, message: `"${WORKSTREAM_STATE_KEY}" "${ref}" names no workstream: it is <visibility>/<project>/<workstream>.` };
-    }
-    const entry = await input.readCollectionResource(
-      workstreamsAccessor(address.project.visibility),
-      workstreamEntryKey(address.project.id, input.principal.userId, address.id)
-    );
-    if (entry === undefined) {
-      return {
-        ok: false,
-        status: 404,
-        message: `You have no workstream "${address.id}" in ${address.project.visibility} project "${address.project.id}". Open it first.`
-      };
-    }
-    if (entry.lead !== workerId) {
-      return { ok: false, status: 403, message: `Workstream "${address.id}" is led by "${String(entry.lead)}", not "${workerId}".` };
-    }
-    if (typeof entry.sessionId === "string" && entry.sessionId !== input.sessionId) {
-      return { ok: false, status: 403, message: `Workstream "${address.id}" already has its lead's session, "${entry.sessionId}".` };
     }
     return { ok: true };
   };

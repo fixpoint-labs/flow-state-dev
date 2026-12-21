@@ -9,7 +9,7 @@
  * waiting task) has no claim to read, so it reads what the session was born
  * with: a task session and a delegate's ongoing session name the conversation
  * they were opened for in their readonly `filingSessionId`; a session a routed
- * task targets by id (a workstream's) names the routing conversation in its
+ * task targets by id names the routing conversation in its
  * server-owned `routedFrom`, which the `onTaskReceived` entry writes when it starts such
  * a task. Server-set state only, either way, and a caller still reaches only
  * rows whose run link names this session. The state this reads, and this

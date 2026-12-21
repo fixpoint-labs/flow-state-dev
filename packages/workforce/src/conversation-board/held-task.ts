@@ -21,7 +21,7 @@ import { attemptOpen } from "@flow-state-dev/orchestration/internal";
  * minted, before the turn ran), or, in a request admitted for a waiting task
  * (a notice of its piece's ending), the row whose claim it holds. A
  * session runs one task at a time (a task session its task and follow-ups,
- * a delegate's ongoing session or a workstream's its routed tasks), so this is the
+ * a delegate's ongoing session or a session targeted by id its routed tasks), so this is the
  * one running now. None in a request that holds no task.
  */
 export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task; session: string } | undefined> {

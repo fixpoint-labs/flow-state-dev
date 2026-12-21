@@ -15,31 +15,23 @@
  *
  * Isomorphic: Web Crypto's SHA-256, which browsers and Node 22 both carry.
  */
-import {
-  parseProjectRef,
-  parseWorkstreamRef,
-  projectRef,
-  workstreamRef,
-  type ProjectAddressRef,
-  type WorkstreamAddress
-} from "../projects/workstream-ref";
+import { parseProjectRef, projectRef, type ProjectAddressRef } from "../projects/project-ref";
 import {
   DERIVED_WORKER_SESSION_PREFIX,
   FILING_SESSION_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY,
   PROJECT_STATE_KEY,
   TASK_ID_STATE_KEY,
-  WORKER_ID_STATE_KEY,
-  WORKSTREAM_STATE_KEY
+  WORKER_ID_STATE_KEY
 } from "./keys";
 import { sha256Hex } from "../sha256-hex";
 
 // FIX-1788; FIX-1791; FIX-1793; FIX-1794.
 /**
  * What a worker session is looked up and created by: `worker`, plus a
- * key for each later reader (a task, a workstream, a coordinator's
- * conversation), each a readonly session-state field: `filingSessionId`,
- * `workstreamId` and `projectId`, and `taskId`.
+ * key for each later reader (a task, a coordinator's conversation), each a
+ * readonly session-state field: `filingSessionId`, `projectId`, and
+ * `taskId`.
  */
 export type WorkerSessionCriteria = {
   /** The worker the session runs: a worker id on the user's roster, or a standard one. */
@@ -52,14 +44,6 @@ export type WorkerSessionCriteria = {
    * `ensureWorkerSession` never creates one.
    */
   filingSessionId?: string;
-  /**
-   * The workstream the session leads: its project's address and its id, the
-   * owner being the user asking. Named, the lookup returns the lead's
-   * workstream session; omitted, it never returns one. A workstream's open
-   * creates that session; a create naming a workstream the user has no entry
-   * for, or one its entry doesn't name this worker to lead, is refused.
-   */
-  workstreamId?: WorkstreamAddress;
   /**
    * The project the session is linked to: its address. Named, the lookup
    * returns the user's coordinator for that project; omitted, it never
@@ -94,7 +78,6 @@ export type WorkerSessionCriteria = {
 export function criteriaState(criteria: WorkerSessionCriteria): Record<string, string> {
   const state: Record<string, string> = { [WORKER_ID_STATE_KEY]: criteria.worker };
   if (criteria.filingSessionId !== undefined) state[FILING_SESSION_STATE_KEY] = criteria.filingSessionId;
-  if (criteria.workstreamId !== undefined) state[WORKSTREAM_STATE_KEY] = workstreamRef(criteria.workstreamId);
   if (criteria.projectId !== undefined) state[PROJECT_STATE_KEY] = projectRef(criteria.projectId);
   if (criteria.taskId !== undefined) state[TASK_ID_STATE_KEY] = criteria.taskId;
   if (criteria.messageBoardId !== undefined) state[MESSAGE_BOARD_STATE_KEY] = criteria.messageBoardId;
@@ -108,8 +91,6 @@ export function criteriaState(criteria: WorkerSessionCriteria): Record<string, s
  */
 export function criteriaOfState(workerId: string, state: Readonly<Record<string, unknown>>): WorkerSessionCriteria {
   const filing = state[FILING_SESSION_STATE_KEY];
-  const workstream = state[WORKSTREAM_STATE_KEY];
-  const address = typeof workstream === "string" ? parseWorkstreamRef(workstream) : undefined;
   const linked = state[PROJECT_STATE_KEY];
   const project = typeof linked === "string" ? parseProjectRef(linked) : undefined;
   const task = state[TASK_ID_STATE_KEY];
@@ -117,7 +98,6 @@ export function criteriaOfState(workerId: string, state: Readonly<Record<string,
   return {
     worker: workerId,
     ...(typeof filing === "string" ? { filingSessionId: filing } : {}),
-    ...(address !== undefined ? { workstreamId: address } : {}),
     ...(project !== undefined ? { projectId: project } : {}),
     ...(typeof task === "string" ? { taskId: task } : {}),
     ...(typeof board === "string" ? { messageBoardId: board } : {})
@@ -128,7 +108,6 @@ export function criteriaOfState(workerId: string, state: Readonly<Record<string,
 const CRITERIA_STATE_KEYS: readonly string[] = [
   WORKER_ID_STATE_KEY,
   FILING_SESSION_STATE_KEY,
-  WORKSTREAM_STATE_KEY,
   PROJECT_STATE_KEY,
   TASK_ID_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY
@@ -142,7 +121,7 @@ const WORKER_ONLY: ReadonlySet<string> = new Set([WORKER_ID_STATE_KEY]);
 /**
  * Whether a session whose state is `state` carries no criteria key but the
  * ones `named` holds. A session carrying another is a task's, a
- * conversation's delegate, a workstream's lead, or the project coordinator's
+ * conversation's delegate, or the project coordinator's
  * for one project, which only its coordinator's sessions carry.
  */
 export function carriesOnly(state: Readonly<Record<string, unknown>>, named: ReadonlySet<string>): boolean {
@@ -186,8 +165,8 @@ export type DeriveWorkerSessionIdInput = {
  * The derived id for one worker session.
  *
  * Every criteria key is part of it, sorted by name, so two lookups that name
- * different criteria never share an id. A workstream and a project are taken
- * in their one-string forms, so an object's key order can't change the id.
+ * different criteria never share an id. A project is taken in its one-string
+ * form, so an object's key order can't change the id.
  *
  * @param input The user, organization, flow and criteria.
  * @returns An id starting with {@link DERIVED_WORKER_SESSION_PREFIX}.
@@ -196,11 +175,7 @@ export async function deriveWorkerSessionId(input: DeriveWorkerSessionIdInput): 
   const criteria = Object.entries(input.criteria as Record<string, unknown>)
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) =>
-      key === "workstreamId"
-        ? ([key, workstreamRef(value as WorkstreamAddress)] as const)
-        : key === "projectId"
-          ? ([key, projectRef(value as ProjectAddressRef)] as const)
-          : ([key, value] as const)
+      key === "projectId" ? ([key, projectRef(value as ProjectAddressRef)] as const) : ([key, value] as const)
     )
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const canonical = JSON.stringify(["worker-session/1", input.userId, input.orgId, input.flow, criteria]);

@@ -1,4 +1,4 @@
-// FIX-1791; FIX-1794; FIX-1793 S6, FIX-1866 S5.
+// FIX-1791; FIX-1794; FIX-1866 S5.
 /**
  * A conversation's `filingSessionId`: its id plus its incarnation, from data
  * only the server writes. One function, because three things must agree on it:
@@ -6,31 +6,12 @@
  * tasks are counted in, and the task sessions its board
  * hands work to. Any two spellings would drift.
  *
- * And the workstream a session works for, and the project, which a task
- * session's hand-over carries down from the session that filed it.
+ * And the project a session works in, which a task session's hand-over
+ * carries down from the session that filed it.
  */
-import {
-  FILING_PROJECT_STATE_KEY,
-  FILING_WORKSTREAM_STATE_KEY,
-  PROJECT_STATE_KEY,
-  WORK_PROJECT_STATE_KEY,
-  WORKSTREAM_STATE_KEY
-} from "../workers/keys";
-import { parseProjectRef, parseWorkstreamRef, type ProjectAddressRef } from "../projects/workstream-ref";
+import { FILING_PROJECT_STATE_KEY, PROJECT_STATE_KEY, WORK_PROJECT_STATE_KEY } from "../workers/keys";
+import { parseProjectRef, type ProjectAddressRef } from "../projects/project-ref";
 import { sha256Hex } from "../sha256-hex";
-
-/**
- * The workstream a session works for, from its server-written fields: the one
- * it leads (`workstreamId`), else the one it was filed from
- * (`filingWorkstreamId`), in `workstreamRef` form. `undefined` for neither.
- */
-export function filingWorkstreamOf(state: unknown): string | undefined {
-  const fields = state as Record<string, unknown> | undefined;
-  const led = fields?.[WORKSTREAM_STATE_KEY];
-  if (typeof led === "string") return led;
-  const filed = fields?.[FILING_WORKSTREAM_STATE_KEY];
-  return typeof filed === "string" ? filed : undefined;
-}
 
 // FIX-2161.
 /**
@@ -52,13 +33,10 @@ export function filingProjectOf(state: unknown): string | undefined {
 }
 
 /**
- * The session's project, in the run's order: its workstream's, else its own.
- * The board writes it on the tasks the session files; the run source checks
- * them against it.
+ * The session's project, as an address. The board writes it on the tasks the
+ * session files; the run source checks them against it.
  */
 export function filingProjectAddressOf(state: unknown): ProjectAddressRef | undefined {
-  const workstream = filingWorkstreamOf(state);
-  if (workstream !== undefined) return parseWorkstreamRef(workstream)?.project;
   const project = filingProjectOf(state);
   return project === undefined ? undefined : parseProjectRef(project);
 }

@@ -5,8 +5,7 @@
  * times and then gives up with `concurrent_modification`. On a hot row that is
  * not enough. This helper keeps going past the engine's budget, with jittered
  * backoff, for the writes that contend by design: a project entry's repository
- * (`setRepository` in `project-writes.ts`) and a workstream's entry
- * (`workstream-writes.ts`).
+ * (`setRepository` in `project-writes.ts`).
  *
  * In a module of its own so a test can swap it for a single attempt and show
  * that, without it, a burst loses a write (the `no-retry` control).

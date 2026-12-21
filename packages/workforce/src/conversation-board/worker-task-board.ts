@@ -27,7 +27,7 @@ import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { defineMixin } from "@flow-state-dev/core";
 import { z } from "zod";
 import { SELF_WAKES_STATE } from "./answer-again";
-import { DELEGATE_SERVER_OWNED, delegateStateShape, type DelegateRecord } from "../delegates/delegate-list";
+import { DELEGATE_SERVER_OWNED, delegateStateShape } from "../delegates/delegate-list";
 import { defineWorkerDelegates, soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delegates";
 import { DELEGATES_VIEW } from "../delegates/delegate-keys";
 import type { InferredWork } from "../coordinator/coordinator-keys";
@@ -108,12 +108,6 @@ export interface WorkerTaskBoardOptions {
    * it, and the tasks it hands over send their notices back to it.
    */
   readonly flowKind: string;
-  /**
-   * The records a session's delegates start with beside its worker's
-   * defaults, copied in the first time they are read or changed. A project
-   * coordinator's flow seeds one per workstream its user has open there.
-   */
-  readonly seed?: (ctx: BlockContext) => Promise<readonly DelegateRecord[] | undefined>;
   // FIX-2083.
   /**
    * How a flow that routes messages files a routed task from its model's
@@ -171,7 +165,7 @@ export interface WorkerTaskBoardTurns {
 /**
  * Build one worker flow's task board.
  *
- * @param options The installation, the flow's name, its seed and its routing.
+ * @param options The installation, the flow's name and its routing.
  */
 export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
   const delegates = defineWorkerDelegates(options);

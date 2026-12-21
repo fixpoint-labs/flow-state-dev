@@ -244,7 +244,7 @@ export async function walkSurfaces(
       reach(`${where} does not open`);
       continue;
     }
-    for (const tab of ["stream", "board", "workstreams", "brief"]) {
+    for (const tab of ["stream", "brief"]) {
       await page.locator(`[role=tab][data-tab=${tab}]`).click();
       if (!(await tabSelected(page, tab))) reach(`${where}'s ${tab} tab is not selected`);
       if (tab === "stream") {
@@ -254,14 +254,6 @@ export async function walkSurfaces(
           .waitForFunction(() => document.querySelector("[data-testid=project-stream-conversation]")?.getAttribute("data-session-id") || null, undefined, { timeout: 30_000 })
           .then(() => true, () => false);
         if (!session) reach(`${where}'s Stream draws no project coordinator conversation naming its session`);
-      } else if (tab === "board") {
-        // A project's Board draws the person's own workstream sessions in it, or names that they hold none.
-        if (!(await page.locator("[data-testid=project-board], [data-testid=project-board-none]").first().waitFor({ timeout: 10_000 }).then(() => true, () => false))) {
-          reach(`${where}'s Board shows neither the person's workstreams nor a named empty state`);
-        }
-      } else if (tab === "workstreams") {
-        // A project's Workstreams: the progress worked out from its entries.
-        if (!(await visible(page, "project-progress"))) reach(`${where}'s Workstreams draws no progress`);
       } else if (level.brief === null) {
         if (!(await visible(page, "project-brief-none"))) reach(`${where} has no brief and its Brief shows no named empty state`);
       } else {

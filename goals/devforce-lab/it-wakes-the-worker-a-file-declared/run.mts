@@ -352,7 +352,7 @@ await runGoal(async (failures) => {
       if (!sameSet(docRefs, fixture.documents)) {
         note(`documents ${JSON.stringify(docRefs)}, wanted ${JSON.stringify(fixture.documents)}`);
       }
-      // No mailbox: the team's feature and release work are workstreams the EM leads.
+      // No mailbox: the team's work reaches the EM in a conversation with it.
       // Nothing loads a mailbox file any more, so the tree itself is read for one.
       const mailboxFiles = filesUnder(LAB_TREE).map(([rel]) => rel).filter((rel) => rel.endsWith("MAILBOX.md"));
       if (mailboxFiles.length > 0) note(`the tree holds mailbox files ${JSON.stringify(mailboxFiles)}, wanted none`);

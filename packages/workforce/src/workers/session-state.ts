@@ -9,7 +9,6 @@ import {
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   FILING_WORKER_STATE_KEY,
-  FILING_WORKSTREAM_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY,
   PROJECT_STATE_KEY,
   ROUTED_FROM_STATE_KEY,
@@ -19,7 +18,6 @@ import {
   TASK_TITLE_STATE_KEY,
   WORKER_ID_STATE_KEY,
   WORKER_NAME_STATE_KEY,
-  WORKSTREAM_STATE_KEY,
   WORK_PROJECT_STATE_KEY
 } from "./keys";
 
@@ -27,7 +25,6 @@ import {
 export const workerSessionStateSchema = z.object({
   [WORKER_ID_STATE_KEY]: z.string().min(1).readonly(),
   [FILING_SESSION_STATE_KEY]: z.string().min(1).readonly().optional(),
-  [WORKSTREAM_STATE_KEY]: z.string().min(1).readonly().optional(),
   // Written by the `onTaskReceived` entry when it starts a routed task here (FIX-2083): server-owned.
   [ROUTED_FROM_STATE_KEY]: z.string().min(1).optional(),
   [TASK_ID_STATE_KEY]: z.string().min(1).readonly().optional(),
@@ -41,7 +38,6 @@ export const workerSessionStateSchema = z.object({
   [FILING_WORKER_STATE_KEY]: z.string().min(1).readonly().optional(),
   [TASK_CHAIN_STATE_KEY]: taskChainSchema.readonly().optional(),
   [TASK_FLOW_STATE_KEY]: z.string().min(1).readonly().optional(),
-  [FILING_WORKSTREAM_STATE_KEY]: z.string().min(1).readonly().optional(),
   [FILING_PROJECT_STATE_KEY]: z.string().min(1).readonly().optional(),
   [PROJECT_STATE_KEY]: z.string().min(1).readonly().optional(),
   // Written only by the work-project action (FIX-2161): server-owned, and changeable.

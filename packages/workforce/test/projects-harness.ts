@@ -1,15 +1,14 @@
 /**
- * A host for the project and workstream tests, on the real engine and the
+ * A host for the project tests, on the real engine and the
  * real HTTP router: two organizations (`acme`, `beta`), users named by
  * verified headers (`x-user`, `x-org`), never by the body (BP-031).
  *
  * Registered:
  *
- * - `lab`: the app's own flow, with the project blocks and the workstream
- *   blocks as actions, plus whatever test-only actions a test file adds.
+ * - `lab`: the app's own flow, with the project blocks as actions, plus
+ *   whatever test-only actions a test file adds.
  * - `lead`, `lead2` and `quiet`: three fixture worker flows on one worker
- *   installation. A worker on `lead` or `lead2` can lead a workstream when
- *   the test declares the entry on it; a worker on `quiet` can't.
+ *   installation.
  * - `roster`: the roster flow, with the hire block, so each user hires their
  *   own workers.
  * - Whatever further flows a test file adds on the same installation (the
@@ -242,7 +241,7 @@ export async function bootProjectsHost(extras: HostExtras, options: { stores?: S
   /**
    * Hire a worker on `flow` onto `user`'s roster, through the roster flow. A
    * worker on `lead` or `lead2` lists a delegate unless `settings` says
-   * otherwise, since a lead runs its workstream through its delegates.
+   * otherwise.
    */
   const hire = async (user: string, id: string, flow: string, org: Caller = ORG, settings?: Record<string, unknown>) => {
     const rosterSession = await openSession(user, ROSTER_FLOW, undefined, org);

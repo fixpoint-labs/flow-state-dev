@@ -141,7 +141,7 @@ await runGoal(async (failures, tell) => {
     // ---------------------------------------------------------------- fresh reads of the store
     const storeSessions = async () =>
       (await stores.session.list({ flowKind: "coordinator", userId: "alice", tenantId: undefined }))
-        .filter((s) => (s.state as Record<string, unknown>).workerId === "lead" && Object.keys(s.state).every((key) => !["filingSessionId", "workstreamId", "projectId", "taskId"].includes(key)))
+        .filter((s) => (s.state as Record<string, unknown>).workerId === "lead" && Object.keys(s.state).every((key) => !["filingSessionId", "projectId", "taskId"].includes(key)))
         .map((s) => s.id)
         .sort();
     const storeRunning = async () =>

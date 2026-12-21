@@ -5,8 +5,7 @@
  *   project-files/<projectId>/<path>    one row per file the project keeps: notes, memory, a no-repository project's code
  *
  * A project is runtime data. It is created after the tree was read, so no
- * file in the tree names it; the row is the project's one record. Its
- * workstreams are entries of their own (`workstream-collections.ts`).
+ * file in the tree names it; the row is the project's one record.
  *
  * **Shared and private.** A shared project is a row of the organization's
  * `projects`. A private project is the same row, with the same schema, kept in
@@ -56,8 +55,8 @@ export const PRIVATE_PROJECTS_RESOURCE = "privateProjects";
 export const PRIVATE_PROJECT_FILES_RESOURCE = "privateProjectFiles";
 
 /**
- * The route id Shift Manager gives the workstreams no project lists. A project
- * can never take it, or its page would be the No project page.
+ * A project id no project can take: Shift Manager's route for work no
+ * project lists.
  */
 export const NO_PROJECT_ID = "unassigned";
 
@@ -90,7 +89,7 @@ export type ProjectAddress = z.infer<typeof projectAddressSchema>;
  * thinner project, it is one nobody can address or own. Every other field
  * carries a default: a row without it reads as unset.
  *
- * `members` decides who opens workstreams in a shared project. It is written
+ * `members` decides who works in and changes a shared project. It is written
  * only by trusted code — the creator's own
  * grant at create — and nothing a member does adds to it.
  */
@@ -105,7 +104,7 @@ export const projectResourceStateSchema = z.object({
   /** The user who created it, as the engine recorded the creating session's owner. */
   ownerUserId: z.string().min(1),
   /**
-   * On a shared project, who may open workstreams in it. Always includes the
+   * On a shared project, who may work in and change it. Always includes the
    * owner. A private project has only its owner.
    */
   members: z.array(z.string()).default([]),
@@ -313,7 +312,7 @@ export function projectFilesPrefix(projectId: string): string {
  */
 export function projectIdProblem(id: string): string | undefined {
   if (id.length === 0) return "a project id can't be empty";
-  if (id === NO_PROJECT_ID) return `"${NO_PROJECT_ID}" is where workstreams no project lists are shown, so no project can take it`;
+  if (id === NO_PROJECT_ID) return `"${NO_PROJECT_ID}" is where work no project lists is shown, so no project can take it`;
   // A backslash too: the id is the key prefix a run's files are mounted at,
   // and a mount scope refuses one, so the project could never be worked on.
   if (id.includes("/") || id.includes("\\") || id === "." || id === "..") {
