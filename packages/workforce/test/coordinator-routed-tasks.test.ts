@@ -323,8 +323,8 @@ describe("the judgment turn's filing on a turn routing a message", () => {
     const { host, outputs } = await savedTargetHost({ goal: "Draft it", assignee: "eng.em", resultTo: "conversation" });
     expect(outputs).toEqual([{ ok: true, taskId: expect.stringMatching(/^routed:/) }]);
     expect(host.heard.map((h) => h.worker)).toEqual(["eng.em"]);
-    const [row] = await host.routedRows("alice");
-    expect(row.target).toBeUndefined();
+    const [task] = await host.routedRows("alice");
+    expect(task.target).toBeUndefined();
   });
 });
 
