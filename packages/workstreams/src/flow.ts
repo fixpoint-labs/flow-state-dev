@@ -232,7 +232,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
       return did;
     },
   });
-  // Its own step, so a resume of the ask that may follow doesn't write the verdict twice.
+  // Its own step, so a resume of the question that may follow doesn't write the verdict twice.
   const recordVerdict = handler({
     name: "workstream-record-verdict",
     inputSchema: judgementSchema,
@@ -251,7 +251,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
   };
 
   /** Stop for the person, published first. Answers their verdict, or null when nobody answered. */
-  async function askPerson(ctx: BlockContext, ws: DefinedWorkstream, prompt: string): Promise<string | null> {
+  async function questionForPerson(ctx: BlockContext, ws: DefinedWorkstream, prompt: string): Promise<string | null> {
     const s = read(ctx);
     const answers = [...new Set([...Object.keys(ws.milestones[s.milestone]!.verdicts ?? {}), "next"])] as [string, ...string[]];
     await write(ctx, { question: prompt, stoppedBecause: `asks the person: ${prompt}` });
@@ -296,7 +296,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
         return { stopped: true };
       }
       if (verdict === "ask") {
-        const answer = await askPerson(ctx, ws, j.reason);
+        const answer = await questionForPerson(ctx, ws, j.reason);
         if (answer === null || read(ctx).status !== "open") return { stopped: true };
         verdict = answer;
         byPerson = true;
@@ -317,7 +317,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
         }
         const ran = s.rounds[go.to] ?? 0;
         if (!byPerson && go.maxRounds !== undefined && ran >= go.maxRounds) {
-          const answer = await askPerson(
+          const answer = await questionForPerson(
             ctx,
             ws,
             `"${go.to}" has run ${ran} of its ${go.maxRounds} rounds, and the judge of "${s.milestone}" said ${verdict}: ${j.reason}. What now?`,
