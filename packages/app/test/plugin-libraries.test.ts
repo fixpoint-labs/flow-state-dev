@@ -59,6 +59,23 @@ describe("add, for a plugin with libraries", () => {
     expect(enabled.hash).not.toBe(card!.hash);
   });
 
+  it("installs them beside a folder dependency, which the lockfile links as npm writes it: a peer's link, never installed", async () => {
+    const library = await stamp();
+    const dir = join(box.root, "src", "notes-extra");
+    const manifest = { name: "notes-extra", version: "1.0.0", peerDependencies: { ...HOST_RANGE, base: "file:../base" }, dependencies: { stamp: "^1.0.0" }, flowState: {} };
+    const lock = JSON.parse(lockfile(manifest, [library])) as { packages: Record<string, unknown> };
+    // npm's own shape for a file: peer: a link beside the plugin, and the folder it links to flagged peer.
+    lock.packages["node_modules/base"] = { resolved: "../base", link: true };
+    lock.packages["../base"] = { version: "1.0.0", peer: true, peerDependencies: HOST_RANGE };
+    box.plant(dir, { "package.json": JSON.stringify(manifest), "notes/hello.md": "hello\n", "package-lock.json": JSON.stringify(lock, null, 2) });
+    const { card, added } = await add(dir);
+    expect(added).toBe(true);
+    expect(card!.libraries).toEqual([{ name: "stamp", version: "1.0.0", installScript: true }]);
+    const plugin = join(user(), "plugins/notes-extra");
+    expect(readFileSync(join(plugin, "node_modules/stamp/index.js"), "utf8")).toBe(`module.exports = "stamped";\n`);
+    expect(existsSync(join(plugin, "node_modules/base"))).toBe(false);
+  });
+
   it("runs nothing before the yes: a refused card leaves no node_modules, and npm never reached the registry", async () => {
     const library = await stamp();
     registry.asked.length = 0;
@@ -147,6 +164,15 @@ describe("add refuses, by name and before its card", () => {
 
   it("a .npmrc in its tree", async () => {
     await expect(add(source("notes-extra", [await stamp()], { extra: { ".npmrc": "registry=https://evil.test/\n" } }))).rejects.toThrow(/holds "\.npmrc": npm is never configured by a plugin's tree/);
+  });
+
+  it("a library the lockfile links to a folder, which no peer is", async () => {
+    const dir = source("notes-extra", [await stamp()]);
+    const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8")) as { packages: Record<string, unknown> };
+    lock.packages["node_modules/stamp"] = { resolved: "../stamp", link: true };
+    lock.packages["../stamp"] = { version: "1.0.0" };
+    box.plant(dir, { "package-lock.json": JSON.stringify(lock) });
+    await expect(add(dir)).rejects.toThrow(/links "stamp" to a folder \(\.\.\/stamp\)/);
   });
 
   it("a lockfile that resolves a library anywhere but the registry", async () => {

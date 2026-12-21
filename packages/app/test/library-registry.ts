@@ -3,6 +3,8 @@
  * stub is a real HTTP server, on 127.0.0.1 inside the test only, serving each published tarball.
  * `lockfile` writes a plugin's `package-lock.json` as npm does: its libraries resolved to this
  * server with their integrity, and its peers flagged `peer` (never fetched under `--omit=peer`).
+ * `publishPlugin` publishes a plugin folder with its packument, for a plugin dependency fetched
+ * from this server.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,11 +31,14 @@ export interface LibraryRegistry {
   readonly asked: string[];
   /** Publish library `name` at `version` holding `files` (its package.json is written from `scripts`). */
   publish(name: string, version: string, files: Record<string, string>, scripts?: Record<string, string>): Promise<LockedLibrary>;
+  /** Publish the plugin folder at `dir` as npm packs it (under `package/`), listed in its name's packument. */
+  publishPlugin(dir: string): Promise<void>;
 }
 
 /** A loopback registry, started once for the file and stopped after it. */
 export function useLibraryRegistry(): LibraryRegistry {
   const tarballs = new Map<string, Buffer>();
+  const packuments = new Map<string, { name: string; versions: Record<string, unknown> }>();
   let server: Server;
   const registry = {
     url: "",
@@ -51,11 +56,33 @@ export function useLibraryRegistry(): LibraryRegistry {
       tarballs.set(path, bytes);
       return { name, version, resolved: `${registry.url}${path}`, integrity: `sha512-${createHash("sha512").update(bytes).digest("base64")}`, hasInstallScript: scripts !== undefined && ("install" in scripts || "postinstall" in scripts || "preinstall" in scripts) };
     },
+    async publishPlugin(dir: string): Promise<void> {
+      const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name: string; version: string; peerDependencies?: Record<string, string> };
+      const file = join(mkdtempSync(join(tmpdir(), "fsd-plugin-tgz-")), "package.tgz");
+      await create({ gzip: true, file, cwd: dir, prefix: "package/", portable: true }, ["."]);
+      const bytes = readFileSync(file);
+      const path = `/${manifest.name}/-/${manifest.name}-${manifest.version}.tgz`;
+      tarballs.set(path, bytes);
+      const packument = packuments.get(manifest.name) ?? { name: manifest.name, versions: {} };
+      packument.versions[manifest.version] = {
+        name: manifest.name,
+        version: manifest.version,
+        peerDependencies: manifest.peerDependencies ?? {},
+        dist: { tarball: `${registry.url}${path}`, integrity: `sha512-${createHash("sha512").update(bytes).digest("base64")}` },
+      };
+      packuments.set(manifest.name, packument);
+    },
   };
   beforeAll(async () => {
     server = createServer((request, response) => {
       registry.asked.push(request.url ?? "");
       const bytes = tarballs.get(request.url ?? "");
+      const packument = packuments.get(decodeURIComponent((request.url ?? "").slice(1)));
+      if (bytes === undefined && packument !== undefined) {
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify(packument));
+        return;
+      }
       if (bytes === undefined) {
         response.statusCode = 404;
         response.end("{}");

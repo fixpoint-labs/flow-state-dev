@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { fetchValidated, withoutCredential } from "@flow-state-dev/workspace/internal";
-import { clone, extractArchive, folderBytes, inspectPluginTree, publicGitRemote } from "./fetch-tree";
+import { clone, extractArchive, folderBytes, inspectPluginTree, publicGitRemote, testLoopbackRegistry } from "./fetch-tree";
 import type { DependencyFetchers, PluginDependency } from "./dependencies";
 import { NOT_PACKED } from "./pack";
 
@@ -24,6 +24,8 @@ const MAX_PACKUMENT_BYTES = 16 * 1024 * 1024;
 export function createDependencyFetchers(work: string, registry: string): DependencyFetchers {
   const dists = new Map<string, { tarball: string; integrity?: string }>();
   const registryHost = new URL(registry).host;
+  const testRegistry = testLoopbackRegistry();
+  const loopbackHosts = testRegistry === undefined ? [] : [new URL(testRegistry).host];
   let count = 0;
   const fresh = async (name: string) => {
     const dir = join(work, `${count++}-${name}`);
@@ -35,7 +37,7 @@ export function createDependencyFetchers(work: string, registry: string): Depend
       const url = `${registry.replace(/\/+$/, "")}/${encodeURIComponent(name)}`;
       let body: string;
       try {
-        const fetched = await fetchValidated(url, { accept: "application/json", maxBytes: MAX_PACKUMENT_BYTES });
+        const fetched = await fetchValidated(url, { accept: "application/json", maxBytes: MAX_PACKUMENT_BYTES, loopbackHosts });
         if (fetched.response.status === 404) {
           await fetched.response.body?.cancel();
           throw new Error(`the registry has no package "${name}"`);
@@ -64,7 +66,7 @@ export function createDependencyFetchers(work: string, registry: string): Depend
       if (algorithm !== "sha512" || digest === undefined) throw new Error(`${label}: the registry names no sha512 integrity for its tarball, so it isn't fetched.`);
       let bytes: Uint8Array;
       try {
-        const fetched = await fetchValidated(dist.tarball, { accept: "application/octet-stream", maxBytes: PLUGIN_MAX_BYTES });
+        const fetched = await fetchValidated(dist.tarball, { accept: "application/octet-stream", maxBytes: PLUGIN_MAX_BYTES, loopbackHosts });
         if (!fetched.response.ok) {
           await fetched.response.body?.cancel();
           throw new Error(`the registry answered ${fetched.response.status}`);

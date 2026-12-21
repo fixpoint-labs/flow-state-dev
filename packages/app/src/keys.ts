@@ -104,9 +104,10 @@ export const FOLDER_ENV_REFUSED = {
    * `GIT_CONFIG_*`, every `GIT_*`); npm's and pnpm's config
    * (`npm_config_node_options`, `npm_config_script_shell`, every
    * `npm_config_*`); and Corepack's, which chooses where the package manager
-   * itself is downloaded from (every `COREPACK_*`).
+   * itself is downloaded from (every `COREPACK_*`); and a test's own opt-ins
+   * (every `FSD_TEST_ONLY_*`), which let plugin installs reach loopback.
    */
-  pattern: /_(BASE_URL|API_BASE)$|^(LD|DYLD|GIT|NPM_CONFIG|COREPACK)_/i,
+  pattern: /_(BASE_URL|API_BASE)$|^(LD|DYLD|GIT|NPM_CONFIG|COREPACK|FSD_TEST_ONLY)_/i,
 } as const;
 
 const REFUSED_LOWER: ReadonlySet<string> = new Set(FOLDER_ENV_REFUSED.names.map((name) => name.toLowerCase()));

@@ -46,12 +46,11 @@ import { hostNpm, installLibraries, readLibraries, safeModeOn, type LibraryPlan,
 import { readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION, type DependencyShownAnswer } from "../../admin/contract";
 import { NOT_PACKED } from "./pack";
-import { admittedRemote, fetchPluginTree, inspectPluginTree, type PluginSource } from "./fetch-tree";
+import { admittedRemote, fetchPluginTree, inspectPluginTree, testLoopbackRegistry, type PluginSource } from "./fetch-tree";
 
 
 /** The registry plugin dependencies come from, unless `add`'s caller names another. */
 const PLUGIN_REGISTRY = "https://registry.npmjs.org";
-
 /**
  * A tree already on this machine, staged by the app's Apply or the folder of an installed plugin
  * Turn on re-enables: `add` copies it, and installs it only while the copy hashes to `hash`.
@@ -184,7 +183,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
         : await resolvePluginDependencies(manifest, { workingRoot: options.workingRoot, scope, work: join(work, "dependencies"), ...(options.registry === undefined ? {} : { registry: options.registry }) });
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
-    const registry = options.registry ?? PLUGIN_REGISTRY;
+    const registry = options.registry ?? defaultRegistry();
     const libraries = await showLibraries({ tree, files, hash, manifest, label }, resolved.dependencies, { workingRoot: options.workingRoot, scope, registry });
     const shown: PluginShown = {
       name: manifest.name,
@@ -232,7 +231,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
  */
 export async function resolvePluginDependencies(
   manifest: PluginManifest,
-  { workingRoot, scope, work, registry = PLUGIN_REGISTRY }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
+  { workingRoot, scope, work, registry = defaultRegistry() }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
 ): Promise<ResolvedDependencies> {
   const scopes = resolveScopes({ workingRoot });
   const pluginsDirs = { user: join(scopes.find((entry) => entry.scope === "user")!.path, PLUGINS_DIR), folder: join(scopes.find((entry) => entry.scope === "folder")!.path, PLUGINS_DIR) };
@@ -251,7 +250,7 @@ export async function resolvePluginDependencies(
 export async function showLibraries(
   top: { readonly tree: string; readonly files: readonly string[]; readonly hash: string; readonly manifest: PluginManifest; readonly label: string },
   dependencies: readonly PlannedDependency[],
-  { workingRoot, scope, registry = PLUGIN_REGISTRY }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly registry?: string },
+  { workingRoot, scope, registry = defaultRegistry() }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly registry?: string },
 ): Promise<{ plans: Map<string, LibraryPlan | undefined>; libraries: readonly PluginLibrary[]; scriptsAllowed: boolean; safeMode: boolean; dependencies: DependencyShown[] }> {
   const plans = new Map<string, LibraryPlan | undefined>();
   plans.set(top.manifest.name, librariesOf(top.tree, top.files, top.label, registry, top.manifest));
@@ -457,6 +456,11 @@ async function scriptsAllowedBefore(workingRoot: string, scope: "user" | "folder
     if (Object.hasOwn(enables, tree.name) && enables[tree.name]!.scripts === tree.hash) allowed.add(tree.name);
   }
   return allowed;
+}
+
+/** The registry when `add`'s caller names none: a test's loopback one when the host process names it, else npm's. */
+function defaultRegistry(): string {
+  return testLoopbackRegistry() ?? PLUGIN_REGISTRY;
 }
 
 /** A source by its shape alone: an archive file, or a remote git may be handed. @throws Error for any other. */

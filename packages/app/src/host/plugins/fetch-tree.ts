@@ -20,6 +20,15 @@ import { NOT_PACKED, pluginFiles } from "./pack";
 const MAX_PLUGIN_FILES = 2000;
 /** The longest a clone may take. */
 const CLONE_TIMEOUT_MS = 120_000;
+/**
+ * Test-only: a registry on loopback (`http://127.0.0.1:<port>`), a test's own server, named in the
+ * environment of the process that runs the host: the registry when `add`'s caller names none, and
+ * the one loopback address a registry fetch reaches. Never read from a file, a plugin or a request.
+ */
+const TEST_LOOPBACK_REGISTRY = "FSD_TEST_ONLY_LOOPBACK_PLUGIN_REGISTRY";
+/** Test-only: the loopback Git host (`127.0.0.1:<port>`) a plugin dependency may be cloned from, named as {@link TEST_LOOPBACK_REGISTRY} is. */
+const TEST_LOOPBACK_GIT = "FSD_TEST_ONLY_LOOPBACK_PLUGIN_GIT";
+
 /** A source `add` fetches from: an archive file, or an admitted git remote. */
 export type PluginSource = { readonly kind: "archive"; readonly file: string } | { readonly kind: "git"; readonly url: string; readonly scheme: "https" | "ssh" };
 
@@ -92,6 +101,7 @@ function tooLarge(label: string): Error {
 export async function publicGitRemote(url: string, label: string, from: string, outcome: string): Promise<{ url: string; scheme: "https" | "ssh"; addresses: readonly string[] }> {
   const admitted = admittedRemote(url);
   if ("refused" in admitted) throw new Error(`${label}: ${admitted.refused}`);
+  if (isTestLoopbackGit(admitted.url)) return { ...admitted, addresses: [new URL(admitted.url).hostname.replace(/^\[|\]$/g, "")] };
   const host = normalizeHostname(new URL(admitted.url).hostname);
   const refused = () => new Error(`${label} ${from}: its Git host "${host}" is not a public host, so ${outcome}`);
   if (host === "" || host === "localhost" || host.endsWith(".localhost")) throw refused();
@@ -105,6 +115,30 @@ export async function publicGitRemote(url: string, label: string, from: string, 
     if ((error as Error).name === "BlockedUrlError") throw refused();
     throw new Error(`${label}: its Git host "${host}" doesn't resolve: ${errorText(error)}`, { cause: error });
   }
+}
+
+/**
+ * The test's loopback registry {@link TEST_LOOPBACK_REGISTRY} names, without a trailing `/`; none when unset.
+ *
+ * @throws Error when it names anything but an http address on a loopback literal: it is never a
+ *   way to pick another registry.
+ */
+export function testLoopbackRegistry(): string | undefined {
+  const value = process.env[TEST_LOOPBACK_REGISTRY];
+  if (value === undefined || value === "") return undefined;
+  const at = URL.canParse(value) ? new URL(value) : undefined;
+  if (at === undefined || at.protocol !== "http:" || (at.hostname !== "127.0.0.1" && at.hostname !== "[::1]")) {
+    throw new Error(`${TEST_LOOPBACK_REGISTRY} is "${value}", not an http address on 127.0.0.1: it names a test's own loopback registry, and nothing else.`);
+  }
+  return value.replace(/\/+$/, "");
+}
+
+/** Whether Git remote `url` is on the loopback host:port {@link TEST_LOOPBACK_GIT} names, a test's own Git server. */
+function isTestLoopbackGit(url: string): boolean {
+  const named = process.env[TEST_LOOPBACK_GIT];
+  if (named === undefined || named === "" || !URL.canParse(url)) return false;
+  const at = new URL(url);
+  return (at.hostname === "127.0.0.1" || at.hostname === "[::1]") && at.host === named;
 }
 
 /**
@@ -215,7 +249,8 @@ export async function clone(
         url,
         tree,
       ],
-      { cwd: work, timeoutMs: CLONE_TIMEOUT_MS, env, ...(hostCredentials ? { pass: HOST_REMOTE_PASS } : {}), signal: stop.signal },
+      // A test's own loopback Git server (TEST_LOOPBACK_GIT) is reached through its certificate, and nothing else of the host's.
+      { cwd: work, timeoutMs: CLONE_TIMEOUT_MS, env, ...(hostCredentials ? { pass: HOST_REMOTE_PASS } : isTestLoopbackGit(url) ? { pass: ["GIT_SSL_CAINFO"] } : {}), signal: stop.signal },
     );
   } catch (error) {
     if (over) throw tooLarge();
