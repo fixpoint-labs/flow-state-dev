@@ -39,6 +39,7 @@
     "@flow-state-dev/vercel": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
+    "@flow-state-dev/workstreams": "workspace:*",
     "@openai/codex-sdk": "0.164.0",
     "better-sqlite3": "^11.0.0",
     "bullmq": "^5.0.0",

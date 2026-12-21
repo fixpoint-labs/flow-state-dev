@@ -1,0 +1,205 @@
+/**
+ * The workstream flow on the real engine and routes: open by key, a turn of routers to a done
+ * only a verdict gives, the person asked at a loop's cap, and the entry others read.
+ */
+import { handler } from "@flow-state-dev/core";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { z } from "zod";
+import { actOutputSchema, defineWorkstream, judgementSchema, milestoneInputSchema, type MilestoneInput } from "../src/index";
+import { bootApp } from "./harness";
+
+/** Counts of each block's runs: a real side effect, so "ran once" is a number. */
+const runs = new Map<string, number>();
+const count = (name: string) => runs.set(name, (runs.get(name) ?? 0) + 1);
+
+function judge(name: string, verdicts: [string, ...string[]], decide: (input: MilestoneInput) => string) {
+  return handler({
+    name,
+    inputSchema: milestoneInputSchema,
+    outputSchema: judgementSchema.extend({ verdict: z.enum(verdicts) }),
+    execute: (input) => {
+      count(name);
+      return { verdict: decide(input) as (typeof verdicts)[number], reason: `${name} round ${input.round}` };
+    },
+  });
+}
+const act = (name: string) =>
+  handler({
+    name,
+    inputSchema: milestoneInputSchema,
+    outputSchema: actOutputSchema,
+    execute: (input) => {
+      count(name);
+      return `${name} on ${String(input.input.head)}`;
+    },
+  });
+
+/** Drafted, then a review that never approves (capped), then a merge heard as an event. */
+function reviewLoop(maxRounds: number) {
+  return defineWorkstream({
+    name: "review-loop",
+    milestones: {
+      drafted: { act: act("draft"), judge: judge("drafted-judge", ["ready"], () => "ready"), verdicts: { ready: "next" } },
+      reviewed: {
+        act: act("review"),
+        judge: judge("reviewed-judge", ["clean", "pushed"], () => "pushed"),
+        verdicts: { clean: "next", pushed: { to: "reviewed", maxRounds } },
+      },
+      merged: {
+        judge: judge("merged-judge", ["merged", "wait"], (input) => (input.event?.kind === "merged" ? "merged" : "wait")),
+        verdicts: { merged: "done" },
+      },
+    },
+  });
+}
+
+const apps: Array<{ dispose(): Promise<void> }> = [];
+afterEach(async () => {
+  runs.clear();
+  for (const app of apps.splice(0)) await app.dispose().catch(() => undefined);
+});
+
+async function boot(maxRounds = 1) {
+  const app = await bootApp([reviewLoop(maxRounds)]);
+  apps.push(app);
+  return app;
+}
+const open = { workstream: "review-loop", key: "acme/app#42", title: "PR 42", input: { head: "abc" } };
+
+describe("the workstream flow", () => {
+  it("opens by key, asks at the cap, keeps an event while asked, and is done only on a verdict", async () => {
+    const app = await boot(1);
+    const recording = await app.session("alice", "recorder");
+    const first = await app.act("alice", "recorder", recording, "record", open);
+    expect(first.adopted).toBe(false);
+
+    const stop = await app.stopOf("alice", first.sessionId);
+    expect(stop?.message).toMatch(/reviewed/);
+    expect(runs.get("review")).toBe(1);
+    // A second user reads the question while it waits.
+    const [entry] = await app.entries("bob");
+    expect(entry!.question).toMatch(/reviewed/);
+    expect(entry!.status).toBe("open");
+
+    // The same key again reaches the same session and runs no judge.
+    const before = runs.get("reviewed-judge");
+    const again = await app.act("alice", "recorder", recording, "record", open);
+    expect(again).toEqual({ sessionId: first.sessionId, adopted: true });
+    await app.quiet("alice", first.sessionId);
+    expect(runs.get("reviewed-judge")).toBe(before);
+
+    // An event while it waits is kept, and judged after the answer.
+    await app.act("alice", "workstream", first.sessionId, "event", { kind: "merged" });
+    expect((await app.entries("bob"))[0].status).toBe("open");
+    await app.answer("alice", stop!, "clean");
+    await app.quiet("alice", first.sessionId);
+    const done = (await app.entries("bob"))[0];
+    expect(done.status).toBe("done");
+    expect(done.history).toEqual(expect.arrayContaining(["the person answered: clean", "merged: merged (merged-judge round 1)", "done"]));
+  });
+
+  it("refuses a finish that the turn doesn't end, and a second user's write", async () => {
+    const app = await boot(2);
+    const recording = await app.session("alice", "recorder");
+    const { sessionId } = await app.act("alice", "recorder", recording, "record", open);
+    await app.stopOf("alice", sessionId);
+    const finished = await app.act("alice", "workstream", sessionId, "finish", {});
+    expect(finished.status).toBe("open");
+    expect(finished.refused).toMatch(/not done/);
+    expect(runs.get("review")).toBe(2);
+
+    const forged = await app.act("bob", "reader", await app.session("bob", "reader"), "forge", { owner: "alice", session: sessionId });
+    expect(forged.wrote).toBe(false);
+    expect((await app.entries("bob"))[0].status).toBe("open");
+  });
+
+  it("gives a second recording session its own workstream", async () => {
+    const app = await boot();
+    const one = await app.act("alice", "recorder", await app.session("alice", "recorder"), "record", open);
+    const two = await app.act("alice", "recorder", await app.session("alice", "recorder"), "record", open);
+    expect(two.sessionId).not.toBe(one.sessionId);
+    expect(await app.workstreamSessions("alice")).toHaveLength(2);
+  });
+
+  it("ends not done with a reason, and an ended one takes no event", async () => {
+    const app = await boot();
+    const { sessionId } = await app.act("alice", "recorder", await app.session("alice", "recorder"), "record", open);
+    await app.stopOf("alice", sessionId);
+    const ended = await app.act("alice", "workstream", sessionId, "end", { reason: "closed unmerged" });
+    expect(ended).toMatchObject({ status: "ended", endedBecause: "closed unmerged" });
+    const late = await app.act("alice", "workstream", sessionId, "event", { kind: "merged" });
+    expect(late.refused).toMatch(/ended/);
+    expect((await app.entries("bob"))[0]).toMatchObject({ status: "ended", question: null });
+  });
+
+  it("runs one opening turn for two opens at once", async () => {
+    const app = await boot();
+    const recording = await app.session("alice", "recorder");
+    const [a, b] = await Promise.all([
+      app.act("alice", "recorder", recording, "record", open),
+      app.act("alice", "recorder", recording, "record", open),
+    ]);
+    expect(a.sessionId).toBe(b.sessionId);
+    await app.stopOf("alice", a.sessionId);
+    expect(runs.get("draft")).toBe(1);
+    expect(await app.workstreamSessions("alice")).toHaveLength(1);
+  });
+
+  it("runs the opening turn on a retry after the first open was never started", async () => {
+    const app = await boot();
+    // The request store refuses the first open's request, after the seam has made its session.
+    const requests = (await app.stores.resolve(["primary"] as never)).request!;
+    const set = requests.set;
+    let refused = false;
+    requests.set = async function (this: typeof requests, ...args: Parameters<typeof set>) {
+      const record = args[1] as { flowKind?: string; actionName?: string };
+      if (!refused && record.flowKind === "workstream" && record.actionName === "open") {
+        refused = true;
+        throw new Error("the request store is down");
+      }
+      return set.apply(this, args);
+    };
+    onTestFinished(() => {
+      requests.set = set;
+    });
+    const recording = await app.session("alice", "recorder");
+    await expect(app.act("alice", "recorder", recording, "record", open)).rejects.toThrow(/wasn't opened: dispatch-rejected/);
+    expect(refused).toBe(true);
+    const [born] = await app.workstreamSessions("alice");
+    expect(born?.state).toMatchObject({ workstream: "review-loop", status: "open" });
+    expect((born?.state as { opened?: boolean }).opened).not.toBe(true);
+    expect(runs.get("draft")).toBeUndefined();
+
+    const retry = await app.act("alice", "recorder", recording, "record", open);
+    expect(retry).toEqual({ sessionId: born!.id, adopted: true });
+    await app.stopOf("alice", retry.sessionId);
+    expect(runs.get("draft")).toBe(1);
+  });
+
+  it("refuses an answer that isn't one of the milestone's verdicts, and lets the person pass the cap", async () => {
+    const app = await boot(2);
+    const { sessionId } = await app.act("alice", "recorder", await app.session("alice", "recorder"), "record", open);
+    const stop = await app.stopOf("alice", sessionId);
+    expect(runs.get("review")).toBe(2);
+    await expect(app.answer("alice", stop!, "merged")).rejects.toThrow(/answer: 4/);
+    // "pushed" past the cap: one more review, then asked again.
+    await app.answer("alice", stop!, "pushed");
+    const again = await app.stopOf("alice", sessionId);
+    expect(runs.get("review")).toBe(3);
+    expect(again?.suspensionId).not.toBe(stop!.suspensionId);
+  });
+
+  it("hands a delivered message to the event turn through the entry the app builds", async () => {
+    let built: unknown;
+    const app = await bootApp([reviewLoop(1)], {
+      onMessageReceived: (eventTurn) => {
+        built = eventTurn;
+        return eventTurn;
+      },
+    });
+    apps.push(app);
+    const flow = app.runtime.registry.get("workstream") as unknown as { internal: { actions: Record<string, { block: unknown }> } };
+    expect(built).toBeDefined();
+    expect(flow.internal.actions.onMessageReceived?.block).toBe(built);
+  });
+});

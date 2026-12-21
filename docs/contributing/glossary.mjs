@@ -799,7 +799,35 @@ export const ENTRIES = [
     ],
   },
   { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Workforce vocabulary", published: true, retires: [] },
-  { term: "Workstream", means: "One area of a shared project, with one owner.", decision: "Workforce vocabulary", published: true, retires: [] },
+  {
+    term: "Workstream",
+    means:
+      "Work that runs in milestones to a checked done: one session of the workstreams kit's flow, opened by key from an app's own event, with a progress entry anyone in the organization reads and only its owner writes. Not a task, and not an area of a project.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9): rewritten for the workstreams kit; Workforce's project workstreams are gone (FIX-3310)",
+    published: true,
+    retires: [],
+  },
+  {
+    term: "Milestone",
+    means: "One step of a workstream, named for what it achieves: an `act` block that does its work and a `judge` block that says what came of it. A workstream's milestones run in key order. Not Linear's or GitHub's milestone.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9): milestone, not phase (the owner, 2026-12-16)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Verdict",
+    means: "What a judge returns: a name the milestone's `verdicts` maps to where the workstream goes next (`next`, `done`, or another milestone), or the built-in `wait` and `ask`. The same word as `goalSeekLoop`'s judge returns.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Judge",
+    means: "The block that reads a milestone's work, and the event that started the turn, and returns a verdict. A workstream is done only on a judge's verdict or the person's answer. The same word as `goalSeekLoop`'s.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9)",
+    published: false,
+    retires: [],
+  },
   {
     term: "Session field",
     means:
@@ -993,7 +1021,7 @@ export const ENTRIES = [
   {
     term: "Mode",
     means: "A name for how a coding run is told what to do and when it counts as done (`ModeSpec`: `name`, `instructions`, `doneWhen`). A harness manager runs one; a run's key, branch and checkout end in its name. A coding task names the mode it runs (`mode`, one the app registered, the app's `defaultMode` when it names none), checked at filing. Not a stage of a task on a board.",
-    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays free for a later task-board idea; FIX-2878 (a task names its mode)",
+    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays unused (a workstream's step is a milestone, FIX-3307 ER-9); FIX-2878 (a task names its mode)",
     // Code and goals only: the published pages and READMEs that still name the old type are rewritten at
     // release (`/release-docs`), and a changeset names the old names to say what replaced them.
     retires: [

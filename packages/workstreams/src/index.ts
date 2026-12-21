@@ -1,7 +1,8 @@
 /**
- * `@flow-state-dev/workstreams`: work that runs in milestones, written as config of blocks.
- * `defineWorkstream` checks a workstream's config before anything runs; the schemas are what an
- * act or judge block reads and returns.
+ * `@flow-state-dev/workstreams`: work that runs in milestones, written as config of blocks, and
+ * the kit that runs it. `defineWorkstream` checks a workstream's config before anything runs; the
+ * `workstreams` kit installs the one flow that runs every workstream and the progress entry
+ * anyone in the organization reads; `openWorkstream` opens one by key from an app's own event.
  */
 export {
   actOutputSchema,
@@ -17,3 +18,22 @@ export {
   type VerdictMove,
   type WorkstreamConfig,
 } from "./define";
+export {
+  WORKSTREAM_FLOW,
+  workstreamEventSchema,
+  workstreamViewSchema,
+  type OpenInput,
+  type WorkstreamEvent,
+  type WorkstreamFlowOptions,
+  type WorkstreamView,
+} from "./flow";
+export { openWorkstream, workstreamDispatchKey, workstreams, type OpenedWorkstream, type OpenWorkstream } from "./kit";
+export {
+  PROGRESS_HISTORY_KEPT,
+  progressKey,
+  WORKSTREAM_PROGRESS_PATTERN,
+  workstreamProgress,
+  workstreamProgressSchema,
+  type WorkstreamProgress,
+  type WorkstreamStatus,
+} from "./progress";
