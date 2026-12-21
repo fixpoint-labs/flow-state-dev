@@ -22,7 +22,7 @@ import { pathToFileURL } from "node:url";
 import picomatch from "picomatch";
 import { create } from "tar";
 import { PLUGIN_KIT_DIR, PLUGIN_LIBRARIES_DIR, PLUGIN_LOCKFILE, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
-import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
+import { DEVELOPER_SKIP, listFiles, openRoot } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
@@ -30,8 +30,11 @@ import { bundleEntry } from "../../ui/bundle-entry";
 import { readLibraries } from "./libraries";
 import { HOST_PACKAGE, PLUGIN_BUNDLE, RETIRED_PLUGIN_MANIFEST, importKit, kitConfigJson, libraryMark, markedKitUrl, pluginNeeds, readPluginManifest, type PluginManifest } from "./manifest";
 
-/** A plugin's own top-level entries that are never part of its tree: its repository, and installed packages. */
-export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
+/**
+ * A plugin's own top-level entries that are never part of its tree: its repository, and installed
+ * packages. The same pair the gate leaves out of a developer-mode folder's hash.
+ */
+export const NOT_PACKED: ReadonlySet<string> = DEVELOPER_SKIP;
 
 /**
  * A character a terminal acts on rather than shows: C0 controls, DEL, C1
