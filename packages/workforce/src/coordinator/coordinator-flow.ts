@@ -517,7 +517,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * derived from the message, the round and the record, so a delegate already
    * handed this message in this round files nothing. In a round below the
    * limit, its round's first task sets the round's deadline, owed as a wake. A
-   * record with a target files it, and the filing refuses it.
+   * saved record's target is never filed: nothing resolves one, so the
+   * record's worker takes the message as an ordinary delegate.
    *
    * @param filing What the judgment turn's model filed with, kept beside the
    *   brief: its goal and the rest. A policy files the message as the goal.
@@ -581,7 +582,6 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         resultTo: "conversation",
         // A routed task has one attempt (FIX-2080's rule for a conversation-result task).
         maxAttempts: 1,
-        ...(named.target !== undefined ? { target: named.target } : {}),
         sealed: brief
       });
       if (filed === "exists") {

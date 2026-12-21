@@ -1347,11 +1347,12 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       await loadFilingTasks(ref, [init]);
       checkFiling(init);
       if (init.assignee !== undefined && init.assignee === ownSteps) await noteSelfFiled(ctx);
+      // Before any route: routing a message writes its round's state first.
+      refuseTarget(init);
       // On a turn routing a message, a filing whose result goes to the
       // conversation is a routed task: its layer attaches the message.
       // One at a time: a batch on such a turn files plain tasks.
       if (init.resultTo === "conversation" && options.routes?.routing(ctx) === true) return writeTaskLine(ctx, await options.routes.file(ctx, init));
-      refuseTarget(init);
       const { init: pinned, checked } = await checkedFor(init);
       await refuseUnderCancelledTask();
       return writeTaskLine(ctx, await fileReserved(pinned, await reserveFiling(ctx, ref, filing, pinned, true), checked));
