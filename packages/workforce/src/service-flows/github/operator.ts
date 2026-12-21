@@ -19,7 +19,8 @@
 import { execFileSync } from "node:child_process";
 import type { BlockContext, EvaluationModel } from "@flow-state-dev/core/types";
 import { redact } from "../../error-reporter/redact";
-import { githubSubscriptionProvider, type GitHubReadingProvider } from "./provider";
+import { githubSubscriptionProvider, type GitHubSubscriptionProvider } from "./provider";
+import type { GitHubCall } from "./poll";
 import { reviewReplies, type ReviewReplies } from "./review-replies";
 import { GITHUB_REVIEWERS_SCREEN, githubTrustedReviewersScreen, type GitHubTrustedReviewers } from "./trusted-reviewers";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -124,7 +125,9 @@ export interface OperatorGitHubOptions {
 }
 
 /** What {@link operatorGitHub} builds: the routines' provider, and the review replies' poster. */
-export type OperatorGitHub = GitHubReadingProvider & {
+export type OperatorGitHub = GitHubSubscriptionProvider & {
+  /** One GET of GitHub's REST API as the running request's user, on that user's token: what a Pull Request workstream's judges read. */
+  readonly call: GitHubCall;
   /** The poster a coding run's review replies go through: hand it to `harnessManager({ replies })`. */
   readonly reviewReplies: ReviewReplies;
 };

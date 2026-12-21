@@ -33,10 +33,6 @@ export interface GitHubSubscriptionProviderOptions {
 /** GitHub's provider: a {@link SubscriptionProvider}. */
 export type GitHubSubscriptionProvider = SubscriptionProvider;
 
-// FIX-3315.
-/** What {@link githubSubscriptionProvider} builds: the provider, and its one GET of GitHub's REST API as the running request's user, on that user's token (what a Pull Request workstream's judges read). */
-export type GitHubReadingProvider = GitHubSubscriptionProvider & { readonly call: GitHubCall };
-
 /** `owner/repo` from a GitHub thread key (`github:owner/repo` or `…#412`), or `undefined`. */
 export function githubRepositoryOf(thread: string): string | undefined {
   const match = /^github:([^/#\s]+)\/([^/#\s]+)(?:#\d+)?$/.exec(thread);
@@ -44,7 +40,7 @@ export function githubRepositoryOf(thread: string): string | undefined {
 }
 
 /** Build GitHub's subscription provider. */
-export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubReadingProvider {
+export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider & { readonly call: GitHubCall } {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
   const call = async (ctx: BlockContext, path: string, etag?: string): Promise<Response | undefined> => {
     const token = await options.token(ctx);
