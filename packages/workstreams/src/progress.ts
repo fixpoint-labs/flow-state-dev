@@ -36,6 +36,8 @@ export const workstreamProgressSchema = z.object({
   question: z.string().nullable(),
   /** Why it ended not done, or null. */
   endedBecause: z.string().nullable(),
+  /** When it was last published, as an ISO timestamp: what a reader judges a quiet workstream by. */
+  updatedAt: z.string(),
 });
 export type WorkstreamProgress = z.infer<typeof workstreamProgressSchema>;
 

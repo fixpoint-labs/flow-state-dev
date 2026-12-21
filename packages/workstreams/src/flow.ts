@@ -133,6 +133,7 @@ async function publish(ctx: BlockContext): Promise<void> {
     history: s.history.slice(-PROGRESS_HISTORY_KEPT),
     question: s.question,
     endedBecause: s.endedBecause,
+    updatedAt: new Date().toISOString(),
   };
   await progressOf(ctx).upsert(progressKey(userId, ctx.session.identity.id), entry, entry);
 }
