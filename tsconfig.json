@@ -9,6 +9,7 @@
     { "path": "./packages/testing" },
     { "path": "./packages/mcp" },
     { "path": "./packages/scheduled" },
+    { "path": "./packages/workstreams" },
     { "path": "./packages/fsdev" },
     { "path": "./packages/devtool" },
     { "path": "./packages/patterns" },
