@@ -263,8 +263,8 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
     patches: [
       {
         module: ADD,
-        from: "return resolveDependencies\\(manifest, scope, join\\(scopePath, PLUGINS_DIR\\), await installedPlugins\\(workingRoot, scope\\), dependencyFetchers\\(work, registry\\)\\);",
-        to: "return { ...(await resolveDependencies(manifest, scope, join(scopePath, PLUGINS_DIR), await installedPlugins(workingRoot, scope), dependencyFetchers(work, registry))), dependencies: [] };",
+        from: "return resolveDependencies\\(manifest, scope, pluginsDirs, await installedPlugins\\(workingRoot, scope\\), createDependencyFetchers\\(work, registry\\)\\);",
+        to: "return { ...(await resolveDependencies(manifest, scope, pluginsDirs, await installedPlugins(workingRoot, scope), createDependencyFetchers(work, registry))), dependencies: [] };",
       },
     ],
     mustFail: ["d:card"],

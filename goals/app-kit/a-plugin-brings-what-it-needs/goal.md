@@ -31,3 +31,5 @@
 | 2026-12-20 | 34740505b + goal | n/a | FAIL (expected), CONTROL HELD | `bundle-deps`: only `d:one` red, four times (after the add, after the replacement, through the page, in developer mode). |
 | 2026-12-20 | 34740505b + goal | n/a | FAIL (expected), CONTROL HELD | `no-resolve`: `d:card` red, also red exactly `d:folder`, `d:order`, `d:one`, `d:scripts`, `d:range`, `d:remove`, `d:dev`; `d:lock` and `d:loop` green. |
 | 2026-12-20 | 34740505b + goal | n/a | FAIL (expected), CONTROL HELD | `scripts-on`: only `d:scripts` red (the marker present with safe mode on and the switch off). |
+| 2026-12-21 | e60c29797 + fix | n/a | PASS | All ten signals; 3 card trees, 3 lockfile libraries, 3 page trees. |
+| 2026-12-21 | e60c29797 + fix | n/a | FAIL (expected), CONTROL HELD | `no-resolve` (patch target updated to the merged `add.ts`): `d:card` red, also red exactly `d:folder`, `d:order`, `d:one`, `d:scripts`, `d:range`, `d:remove`, `d:dev`. |
