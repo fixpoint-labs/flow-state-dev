@@ -6,7 +6,7 @@
  * `grepProjectSource`, in one preset, `read`, which a worker picks in its own
  * file (`mixins: { projectSource: [read] }`). Each tool asks the
  * workspace host's own run source for the session's project (for an app that
- * runs coding on projects, `projectWorkspace()`), then the host's read view
+ * runs coding on projects, `projectWorkspace(lookup)`), then the host's read view
  * (`WorkspaceHost.readSource`) for the files. So the lookup, the membership
  * check and the refusals are the coding run's, by construction, and the host
  * owns the clone, the remote allowlist and the caps. The tools only pass the
@@ -16,6 +16,10 @@
  * reason, message }`, with the reason and message the source or the host
  * gave, so the model can say why. No tool here writes, and no preset adds one:
  * a change to a project's files is a coding run's job.
+ *
+ * The three tools' builder, {@link sourceReadTools}, names no project: it is
+ * also Workforce's `sourceReadMixin`, over a host with one fixed source, and
+ * reaches it through `@flow-state-dev/projects/internal`.
  */
 
 import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
@@ -28,7 +32,7 @@ import {
   type WorkspaceHost
 } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { projectWorkspaceMixin } from "./project-workspace";
+import { projectWorkspaceMixin, type RunProjectLookup } from "./run-project";
 
 /** The mixin's name, as a worker's file names it under `mixins:`. */
 export const PROJECT_SOURCE_MIXIN = "projectSource";
@@ -37,9 +41,11 @@ export const PROJECT_SOURCE_MIXIN = "projectSource";
 export interface ProjectSourceMixinOptions {
   /**
    * The workspace host the app's coding runs use, built with
-   * `source: projectWorkspace()`. It must have a read view (`readSource`).
+   * `source: projectWorkspace(lookup)`. It must have a read view (`readSource`).
    */
   workspace: WorkspaceHost;
+  /** The lookup the host's source was built with: its collections are the tools' own. */
+  lookup: RunProjectLookup;
 }
 
 /** What a read the source or the host refused answers. */
@@ -142,14 +148,13 @@ export interface SourceReadWording {
   readonly uses: readonly MixinRef[];
 }
 
-/** The project's wording: the tools `projectSourceMixin` offers. */
-const PROJECT_WORDING: SourceReadWording = {
+/** The project's wording: the tools `projectSourceMixin` offers. The run source reads `uses`, as the tools' own. */
+const projectWording = (lookup: RunProjectLookup): SourceReadWording => ({
   names: { glob: "globProjectSource", read: "readProjectSource", grep: "grepProjectSource" },
   what: "the project this session works in",
   root: "the project's root",
-  // The run source reads these, as the tool's own.
-  uses: [projectWorkspaceMixin],
-};
+  uses: [projectWorkspaceMixin(lookup)],
+});
 
 /** One read, answered or refused: what each of the three tools passes its question to. */
 export type SourceRead = (ctx: BlockContext, request: SourceReadRequest) => Promise<SourceReadResult | Refused>;
@@ -229,10 +234,12 @@ export function sourceReadTools(read: SourceRead, wording: SourceReadWording) {
  * The three read tools over `workspace`, for the session's project. An app
  * installs them through the mixin, or, for workers that write a
  * `tools:` line, puts them in its worker flow's catalog and `uses`
- * {@link projectWorkspaceMixin}, whose collections they read.
+ * `projectWorkspaceMixin(lookup)`, whose collections they read.
+ *
+ * @param lookup The lookup `workspace`'s source was built with.
  */
-export function projectSourceTools(workspace: WorkspaceHost) {
-  const tools = sourceReadTools((ctx, request) => readProjectSourceFor(workspace, ctx, request), PROJECT_WORDING);
+export function projectSourceTools(lookup: RunProjectLookup, workspace: WorkspaceHost) {
+  const tools = sourceReadTools((ctx, request) => readProjectSourceFor(workspace, ctx, request), projectWording(lookup));
   return { globProjectSource: tools.glob, readProjectSource: tools.read, grepProjectSource: tools.grep };
 }
 
@@ -247,27 +254,27 @@ export function projectSourceTools(workspace: WorkspaceHost) {
  *   projectSource: [read]
  * ```
  *
- * It carries {@link projectWorkspaceMixin}, whose collections the run
+ * It carries `projectWorkspaceMixin(lookup)`, whose collections the run
  * source reads.
  *
- * @param options `workspace`: the host the app's coding runs use.
+ * @param options `workspace`: the host the app's coding runs use; `lookup`: the one its source was built with.
  * @throws When the host has no read view (`readSource`).
  * @example
- *   const workspace = localWorkspaceHost({ root, remotes: { allow: ["github.com"] }, source: projectWorkspace() });
- *   defineAgentWorkerFlow({ installation, model, uses: [projectSourceMixin({ workspace })] });
+ *   const workspace = localWorkspaceHost({ root, remotes: { allow: ["github.com"] }, source: projectWorkspace(runProjectLookup) });
+ *   defineAgentWorkerFlow({ installation, model, uses: [projectSourceMixin({ workspace, lookup: runProjectLookup })] });
  */
 export function projectSourceMixin(options: ProjectSourceMixinOptions) {
-  const { workspace } = options;
+  const { workspace, lookup } = options;
   if (typeof workspace.readSource !== "function") {
     throw new Error(
       "projectSourceMixin: the workspace host has no read view (`readSource`), so its workers would have no way to " +
         "read a project. Pass a host that has one, such as `localWorkspaceHost`."
     );
   }
-  const tools = projectSourceTools(workspace);
+  const tools = projectSourceTools(lookup, workspace);
   return defineMixin({
     name: PROJECT_SOURCE_MIXIN,
-    uses: [projectWorkspaceMixin],
+    uses: [projectWorkspaceMixin(lookup)],
     presets: {
       read: { tools: [tools.globProjectSource, tools.readProjectSource, tools.grepProjectSource] },
       default: []

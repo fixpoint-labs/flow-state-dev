@@ -37,13 +37,26 @@ import { defineResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { PROJECTS_FLOW, PROJECTS_PATTERN } from "./project-keys";
 
+// FIX-3312; BP-034.
 /**
- * One screenshot command a project names: the command, and the paths (globs
- * from the repository's root) whose change runs it. The one declaration of
- * the shape: the project writes take it `.strict()`, and harness-manager's
- * `ScreenshotCommand` is read from it.
+ * A project stored with a field projects no longer have is refused by name,
+ * never read around: `screenshots`, whose commands a host now names on the
+ * harness kit (`harnesses({ screenshots })`). Clear the field on the stored
+ * project to read it again.
  */
-export const screenshotCommandSchema = z.object({ command: z.string(), paths: z.array(z.string()) });
+function refuseAbandonedFields(stored: unknown, ctx: z.RefinementCtx): unknown {
+  if (stored !== null && typeof stored === "object" && Object.hasOwn(stored, "screenshots")) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["screenshots"],
+      message:
+        "this project was stored with `screenshots`, which projects no longer have. Remove the field from the stored " +
+        "project; a host that photographs a coding run's screens names its commands on the harness kit (`harnesses({ screenshots })`)."
+    });
+    return z.NEVER;
+  }
+  return stored;
+}
 
 /** The resource-map ref of the projects collection. Pinned: Shift Manager reads it by this name. */
 export const PROJECTS_RESOURCE = "projects";
@@ -93,7 +106,7 @@ export type ProjectAddress = z.infer<typeof projectAddressSchema>;
  * only by trusted code — the creator's own
  * grant at create — and nothing a member does adds to it.
  */
-export const projectResourceStateSchema = z.object({
+export const projectResourceStateSchema = z.preprocess(refuseAbandonedFields, z.object({
   /** The project's id, also its key under `projects/`. One path segment; never `unassigned`. */
   id: z.string().min(1),
   title: z.string().min(1),
@@ -135,20 +148,8 @@ export const projectResourceStateSchema = z.object({
    * names none, as does a row without the field through this schema; guard
    * with `== null` when reading a stored row raw.
    */
-  checks: z.array(z.string()).default([]),
-  /**
-   * The commands that photograph the project's screens (for example
-   * `[{ command: "pnpm --filter web screenshots", paths: ["web/src/**"] }]`),
-   * each run before and after a coding run that changed a file its `paths`
-   * (globs from the repository's root) match, once the checks pass, on a host
-   * that opts in with `projectScreenshots()`. A command writes one PNG per
-   * screen into the folder `FSD_SCREENSHOTS_DIR` names; it is one program and
-   * its arguments, run with no shell, as a check is. `[]` names none, as does
-   * a project without the field through this schema; guard with `== null`
-   * when reading a stored project raw.
-   */
-  screenshots: z.array(screenshotCommandSchema).default([])
-});
+  checks: z.array(z.string()).default([])
+}));
 
 /** One stored project. @see projectResourceStateSchema */
 export type ProjectResourceState = z.infer<typeof projectResourceStateSchema>;
@@ -169,8 +170,7 @@ const PROJECT_CLIENT_FIELDS = [
   "members",
   "repository",
   "mcpServers",
-  "checks",
-  "screenshots"
+  "checks"
 ] as const;
 
 /** Shared across flows on purpose; see the module header. */

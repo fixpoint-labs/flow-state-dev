@@ -8,10 +8,8 @@
  */
 
 export { parseProjectRef, projectRef, type ProjectAddressRef } from "./project-ref";
-export { CONNECTOR_KEYS_PATH, PROJECT_STATE_KEY, PROJECTS_FLOW, PROJECTS_PATTERN } from "./project-keys";
+export { CONNECTOR_KEYS_PATH, PROJECTS_FLOW, PROJECTS_PATTERN } from "./project-keys";
 export { checkRepositoryView } from "./check-repository-view-ref";
-export { projectSetupView } from "./project-setup-view-ref";
-export type { ProjectSetup, ProjectSetupView } from "./project-coordinator";
 export type { ConnectorKeyStatus } from "./mcp-credentials";
 // The collections an app reads whole, typed by their client data.
 export { privateProjectsResource, projectResourceStateSchema, projectsResource } from "./collections";

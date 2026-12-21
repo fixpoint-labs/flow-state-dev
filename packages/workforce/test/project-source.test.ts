@@ -3,7 +3,7 @@
  * coding run, on the real engine, against a real `file://` repository and the
  * real local workspace host.
  *
- * The tools ask the host's run source, `projectWorkspace()`, so every refusal
+ * The tools ask the host's run source, `projectWorkspace(runProjectLookup)`, so every refusal
  * here is the one a coding run in the same session would get, and it arrives
  * as a tool result. A refused read reaches no file: the host's root holds no
  * clone after one.
@@ -28,21 +28,22 @@ import { mintWorkers } from "../src/hire";
 import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  projectSourceMixin,
-  projectWorkspace,
-  projectWorkspaceMixin,
+  runProjectLookup,
   SET_WORK_PROJECT_ACTION,
   setWorkProjectAction,
   workerConfigSchema
 } from "../src/index";
 import {
   defineProjectBlocks,
-  defineProjectFilesCollection
+  defineProjectFilesCollection,
+  projectSourceMixin,
+  projectSourceTools,
+  projectWorkspace,
+  projectWorkspaceMixin
 } from "@flow-state-dev/projects";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
-import { PROJECT_ENTRY_RESOURCES, projectResourcesAt } from "@flow-state-dev/projects/internal";
-import { projectSourceTools, readProjectSourceFor } from "../src/project-work/project-source";
+import { PROJECT_ENTRY_RESOURCES, projectResourcesAt, readProjectSourceFor } from "@flow-state-dev/projects/internal";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { bootProjectsHost } from "./projects-harness";
 // The registry's naming, by path: the user reads these tools' lines through it.
@@ -71,7 +72,7 @@ function repository(files: Record<string, string>): string {
 const REPO = repository({ "README.md": "# Billing\n", "src/billing/ledger/codes.ts": `export const LEDGER_CODE = "${VALUE}";\n` });
 const doorInput = z.object({ message: z.string() });
 const standardWorkers: WorkerManifest[] = [
-  { id: "pc", declared: { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }, body: "", skills: [] },
+  { id: "planner", declared: { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }, body: "", skills: [] },
   { id: "eng.reader", declared: { flow: "reader" }, body: "", skills: [] },
   { id: "eng.taker", declared: { flow: "taker", description: "Takes tasks." }, body: "", skills: [] }
 ];
@@ -106,8 +107,8 @@ const seedFile = handler({
 /** Boot a host whose `reader` worker flow has the three tools as actions, and a `taker` whose task turn reads. */
 async function boot() {
   const root = mkdtempSync(join(scratch, "host-"));
-  const workspace = localWorkspaceHost({ root, remotes: { allow: ["file"] }, source: projectWorkspace() });
-  const tools = projectSourceTools(workspace);
+  const workspace = localWorkspaceHost({ root, remotes: { allow: ["file"] }, source: projectWorkspace(runProjectLookup) });
+  const tools = projectSourceTools(runProjectLookup, workspace);
   const toolActions = {
     glob: { block: tools.globProjectSource },
     read: { block: tools.readProjectSource },
@@ -133,7 +134,7 @@ async function boot() {
     const turn = handler({
       name: "taker-turn",
       inputSchema: doorInput,
-      uses: [projectWorkspaceMixin],
+      uses: [projectWorkspaceMixin(runProjectLookup)],
       resources: { ...installation.resources },
       execute: async (_input, ctx) => {
         await installation.resolveWorker(ctx, "taker");
@@ -153,7 +154,6 @@ async function boot() {
   const projects = defineProjectBlocks();
   const h = await bootProjectsHost({
     standardWorkers,
-    projectCoordinator: "pc",
     lab: () => ({
       ...projects.actions,
       takeOffProject: { block: takeOffProject },
@@ -265,12 +265,9 @@ describe("a delegate's task session finds its project the way a coding run does"
   it("reads the project its task was filed from, by the session's filing project", async () => {
     const h = await boot();
     await h.createProject("alice", { id: "storefront", title: "Storefront", repository: REPO });
-    const conversation = (
-      await createWorkforceClient(createClient({ userId: "alice", fetcher: h.fetcherFor("alice") })).ensureWorkerSession({
-        worker: "pc",
-        projectId: storefront
-      })
-    ).id;
+    const alice = createWorkforceClient(createClient({ userId: "alice", fetcher: h.fetcherFor("alice") }));
+    await alice.setWorkProject("planner", storefront);
+    const conversation = (await alice.ensureWorkerSession({ worker: "planner" })).id;
     await h.ok("alice", COORDINATOR_FLOW, conversation, "createTask_tasks", { goal: "Find the ledger code", assignee: "eng.taker" });
     await h.settled();
 
@@ -331,11 +328,11 @@ describe("the mixin", () => {
 
   it("is refused when it is built over a host with no read view", () => {
     const host = { source: () => ({ kind: "refused", reason: "x", message: "x" }) } as unknown as WorkspaceHost;
-    expect(() => projectSourceMixin({ workspace: host })).toThrow(/no read view/);
+    expect(() => projectSourceMixin({ workspace: host, lookup: runProjectLookup })).toThrow(/no read view/);
   });
 
   it("offers exactly three read tools, in one preset that is off until a worker names it", () => {
-    const mixin = projectSourceMixin({ workspace: stub({ count: 0 }) });
+    const mixin = projectSourceMixin({ workspace: stub({ count: 0 }), lookup: runProjectLookup });
     expect(resolveActivePresets(mixin)).toEqual([]);
     const presets = resolveActivePresets(mixin.with({ read: true }));
     expect(presets.map((p) => p.name)).toEqual(["read"]);
@@ -353,7 +350,7 @@ describe("the mixin", () => {
       },
       readSource: async () => ({})
     } as unknown as WorkspaceHost;
-    const flow = defineAgentWorkerFlow({ uses: [projectSourceMixin({ workspace: host })] });
+    const flow = defineAgentWorkerFlow({ uses: [projectSourceMixin({ workspace: host, lookup: runProjectLookup })] });
     const workers = mintWorkers(
       [
         { id: "desk.main", declared: { mixins: { projectSource: ["read"] } }, body: "" },

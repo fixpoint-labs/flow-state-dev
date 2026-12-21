@@ -7,15 +7,19 @@
  * `project-ref.ts` for a project's address as one string;
  * `project-read.ts` for a project's read; `project-files.ts` for a member's read
  * of a project's files; `mcp-credentials.ts` for each user's keys for a
- * project's MCP servers; `project-coordinator.ts` for the project a session is
- * linked to and the project setup view; `project-tools.ts` for the writes as a
- * worker's tools.
+ * project's MCP servers; `project-tools.ts` for the writes as a worker's tools.
  *
- * What runs a project's work on Workforce's machinery stays in Workforce,
- * which depends on this package and never the reverse: the one read of a
- * coding run's project and owner (`runProjectOf`), the run source and MCP
- * servers a run gets from it, its checks, the source-read tools, and the
- * action that sets the project a user's conversation works in.
+ * What runs on a project: `run-project.ts` for the one read of a coding run's
+ * project and owner (`runProjectOf`), behind the host's `RunProjectLookup`;
+ * `project-workspace.ts` for the run source; `project-mcp-tools.ts` and
+ * `project-mcp-mixin.ts` for the MCP servers a run and a conversation get;
+ * `project-checks.ts` for its checks; `project-source.ts` for the
+ * source-read tools.
+ *
+ * Which project a run works on is the host's to say: Workforce passes its
+ * lookup in (`runProjectLookup`), and keeps the action that sets the project
+ * a user's conversation works in. Workforce depends on this package, never
+ * the reverse.
  */
 export {
   definePrivateProjectFilesCollection,
@@ -102,14 +106,43 @@ export {
 
 export { parseProjectRef, projectRef } from "./project-ref";
 
-export { CONNECTOR_KEYS_PATH, PROJECT_STATE_KEY, PROJECTS_FLOW, PROJECTS_PATTERN } from "./project-keys";
-
-export {
-  linkedProjectOf,
-  projectCoordinatorTools,
-  projectSetupOutputSchema,
-  type ProjectSetup,
-  type ProjectSetupView
-} from "./project-coordinator";
+export { CONNECTOR_KEYS_PATH, PROJECTS_FLOW, PROJECTS_PATTERN } from "./project-keys";
 
 export { listedForCodingSchema, projectTools } from "./project-tools";
+
+export {
+  projectWorkspaceMixin,
+  runProjectOf,
+  type ProjectWorkspaceRefusalReason,
+  type RunProject,
+  type RunProjectLookup
+} from "./run-project";
+
+export { projectWorkspace, type ProjectCheckout, type ProjectWorkspaceOptions } from "./project-workspace";
+
+export {
+  projectMcpTools,
+  type ProjectMcpServerConfig,
+  type ProjectMcpServers,
+  type ProjectMcpToolsOptions,
+  type ProjectMcpToolsResolver,
+  type RelayedMcpServer,
+  type RelayedMcpTool
+} from "./project-mcp-tools";
+
+export { PROJECT_MCP_IDLE_MS, PROJECT_MCP_MIXIN, projectMcpMixin, type ProjectMcpMixinOptions } from "./project-mcp-mixin";
+
+export { projectChecks, type ProjectChecksResolver } from "./project-checks";
+
+export {
+  globProjectSourceOutputSchema,
+  grepProjectSourceOutputSchema,
+  PROJECT_SOURCE_MIXIN,
+  projectSourceMixin,
+  projectSourceTools,
+  readProjectSourceOutputSchema,
+  sourceReadTools,
+  type ProjectSourceMixinOptions,
+  type SourceRead,
+  type SourceReadWording
+} from "./project-source";

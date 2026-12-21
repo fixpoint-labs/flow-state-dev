@@ -55,10 +55,6 @@
  * worker. A session works one task at a time, so a second message
  * to a busy delegate waits, pending in the user's list, until the first ends.
  *
- * **A project's coordinator**: a conversation linked to a project
- * (its readonly `projectId`, `project-coordinator.ts` in `@flow-state-dev/projects`). Its
- * delegates are any coordinator's.
- *
  * **How an answer lands.** The delegate's run settles its task with its
  * answer, through the claim gate, and the task's ending reaches this
  * conversation once, on `onTaskSettled` (the one path). It lands as a

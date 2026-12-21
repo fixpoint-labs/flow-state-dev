@@ -3,7 +3,7 @@
  * MCP servers a coding run on a project is relayed, and with whose key.
  *
  * Each delegate's turn calls the resolver the way a coding harness would,
- * holding `projectWorkspaceMixin` and `mcpCredentialsMixin`, and
+ * holding `projectWorkspaceMixin(runProjectLookup)` and `mcpCredentialsMixin`, and
  * keeps what it was relayed, what its session was told and which key each
  * connection was opened with. The MCP client is scripted: no network.
  *
@@ -23,18 +23,14 @@ import type { MCPClient, MCPServerConfig } from "@flow-state-dev/tools/mcp";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { createWorkforceClient } from "../src/browser";
+import { COORDINATOR_FLOW, defineCoordinatorFlow, runProjectLookup, workerConfigSchema } from "../src/index";
 import {
-  COORDINATOR_FLOW,
-  defineCoordinatorFlow,
+  defineProjectBlocks,
+  mcpCredentialsMixin,
   projectChecks,
   projectMcpTools,
   projectWorkspaceMixin,
-  type ProjectMcpServers,
-  workerConfigSchema
-} from "../src/index";
-import {
-  defineProjectBlocks,
-  mcpCredentialsMixin
+  type ProjectMcpServers
 } from "@flow-state-dev/projects";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
@@ -42,7 +38,8 @@ import type { WorkerInstallation } from "../src/workers/installation";
 import { bootProjectsHost, ORG } from "./projects-harness";
 
 const doorInput = z.object({ message: z.string() });
-const PROJECT_COORDINATOR = "pc";
+/** The coordinator a user sets a project on, as any conversation can be. */
+const PROJECT_LEAD = "planner";
 const LINEAR_URL = "https://mcp.linear.example/mcp";
 const GITHUB_URL = "https://mcp.github.example/mcp";
 
@@ -89,14 +86,14 @@ function scriptedClients(keys: Record<string, string>[], failGithub: () => boole
 
 /** The checks each run's `projectChecks()` answered, in run order. */
 const checksSeen: string[][] = [];
-const checksOf = projectChecks();
+const checksOf = projectChecks(runProjectLookup);
 
 /** A delegate whose turn asks for its run's MCP tools, as a coding harness would, and keeps what it got. */
 function takerFlow(installation: WorkerInstallation, runs: Relayed[], keys: Record<string, string>[], resolve: ReturnType<typeof projectMcpTools>) {
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
-    uses: [projectWorkspaceMixin, mcpCredentialsMixin],
+    uses: [projectWorkspaceMixin(runProjectLookup), mcpCredentialsMixin],
     resources: { ...installation.resources },
     execute: async (_input, ctx) => {
       await installation.resolveWorker(ctx, "taker");
@@ -139,7 +136,7 @@ function takerFlow(installation: WorkerInstallation, runs: Relayed[], keys: Reco
 }
 
 const standardWorkers: WorkerManifest[] = [
-  { id: PROJECT_COORDINATOR, declared: { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }, body: "", skills: [] },
+  { id: PROJECT_LEAD, declared: { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }, body: "", skills: [] },
   { id: "chief", declared: { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }, body: "", skills: [] },
   { id: "eng.taker", declared: { flow: "taker", description: "Takes tasks." }, body: "", skills: [] }
 ];
@@ -148,7 +145,7 @@ const standardWorkers: WorkerManifest[] = [
 async function boot(options: { env?: Record<string, string>; failGithub?: boolean } = {}) {
   const runs: Relayed[] = [];
   const keys: Record<string, string>[] = [];
-  const resolve = projectMcpTools(SERVERS, {
+  const resolve = projectMcpTools(runProjectLookup, SERVERS, {
     operator: "alice",
     env: options.env ?? {},
     _createClient: scriptedClients(keys, () => options.failGithub === true)
@@ -156,7 +153,6 @@ async function boot(options: { env?: Record<string, string>; failGithub?: boolea
   const projects = defineProjectBlocks({ mcpServers: [...Object.keys(SERVERS), "jira"] });
   const h = await bootProjectsHost({
     standardWorkers,
-    projectCoordinator: PROJECT_COORDINATOR,
     lab: () => ({ ...projects.actions }),
     flows: (installation) => ({
       taker: { roles: ["contributor"], flow: takerFlow(installation, runs, keys, resolve) },
@@ -183,8 +179,13 @@ async function boot(options: { env?: Record<string, string>; failGithub?: boolea
       { value, setAt: "2026-10-13T00:00:00.000Z" },
       "any"
     );
-  const projectConversation = async (user: string, id: string) =>
-    (await createWorkforceClient(createClient({ userId: user, fetcher: h.fetcherFor(user) })).ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: { visibility: "shared", id } })).id;
+  /** A new conversation of `user`'s, set to work in shared project `id`. */
+  const projectConversation = async (user: string, id: string) => {
+    const client = createWorkforceClient(createClient({ userId: user, fetcher: h.fetcherFor(user) }));
+    const session = await client.startSession(PROJECT_LEAD);
+    await client.setWorkProject(PROJECT_LEAD, { visibility: "shared", id }, { sessionId: session.id });
+    return session.id;
+  };
   const plainConversation = (user: string) => h.openSession(user, COORDINATOR_FLOW, { workerId: "chief" });
   /** File a task for the taker from `session`, wait for its run, and return what it was relayed. */
   const file = async (user: string, session: string, input: Record<string, unknown> = {}, flow = COORDINATOR_FLOW) => {
@@ -338,11 +339,11 @@ describe("a server the run can't have", () => {
 
 describe("the host's config", () => {
   it("is refused when built, naming the entry and never its address", () => {
-    expect(() => projectMcpTools({ Linear: { url: LINEAR_URL } })).toThrow('server "(invalid name)"');
-    expect(() => projectMcpTools({ linear: { url: "ftp://mcp.example/secret-SENTINEL" } })).toThrow(/server "linear": its url must be an http\(s\) address/);
-    expect(() => projectMcpTools({ linear: { url: "https://user:SENTINEL@mcp.example" } })).not.toThrow(/SENTINEL/);
-    expect(() => projectMcpTools({ linear: { url: "https://user:SENTINEL@mcp.example" } })).toThrow(/no user or password/);
-    expect(() => projectMcpTools({ linear: { url: LINEAR_URL, seedEnv: "lower case" } })).toThrow(/seedEnv must be an environment variable's name/);
+    expect(() => projectMcpTools(runProjectLookup, { Linear: { url: LINEAR_URL } })).toThrow('server "(invalid name)"');
+    expect(() => projectMcpTools(runProjectLookup, { linear: { url: "ftp://mcp.example/secret-SENTINEL" } })).toThrow(/server "linear": its url must be an http\(s\) address/);
+    expect(() => projectMcpTools(runProjectLookup, { linear: { url: "https://user:SENTINEL@mcp.example" } })).not.toThrow(/SENTINEL/);
+    expect(() => projectMcpTools(runProjectLookup, { linear: { url: "https://user:SENTINEL@mcp.example" } })).toThrow(/no user or password/);
+    expect(() => projectMcpTools(runProjectLookup, { linear: { url: LINEAR_URL, seedEnv: "lower case" } })).toThrow(/seedEnv must be an environment variable's name/);
   });
 });
 

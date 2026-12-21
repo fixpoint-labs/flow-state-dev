@@ -43,14 +43,8 @@ import { CLAUDE_CODE_PASS, checkClaudeCodeReadiness, claudeCodeAgent } from "@fl
 import { checkCodexReadiness, CODEX_PASS, codexHarness as codexHarnessValue } from "@flow-state-dev/codex";
 import { harnessEnv } from "@flow-state-dev/core/harness";
 import { checkCursorReadiness, CURSOR_PASS, cursorAgent } from "@flow-state-dev/cursor";
-import {
-  projectWorkspaceMixin,
-  type ErrorReporterHarnessFeeds,
-  type ProjectMcpToolsResolver
-} from "@flow-state-dev/workforce";
-import {
-  mcpCredentialsMixin
-} from "@flow-state-dev/projects";
+import { runProjectLookup, type ErrorReporterHarnessFeeds } from "@flow-state-dev/workforce";
+import { mcpCredentialsMixin, projectWorkspaceMixin, type ProjectMcpToolsResolver } from "@flow-state-dev/projects";
 import type { HarnessBlock, HarnessReadinessCheck } from "@flow-state-dev/core/harness";
 import type { Harness, HarnessFeeds as ManagerHarnessFeeds } from "@flow-state-dev/core/harness";
 import { scriptedHarness as sharedScriptedHarness } from "@flow-state-dev/harness-manager";
@@ -176,7 +170,7 @@ const CLAUDE_CODE_REPO_OPTIONS = {
 export function claudeCodeHarness({ mcpTools, ...feeds }: HarnessFeeds): HarnessBlock {
   return claudeCodeAgent({
     ...feeds,
-    ...(mcpTools === undefined ? {} : { mcpTools, uses: [projectWorkspaceMixin, mcpCredentialsMixin] }),
+    ...(mcpTools === undefined ? {} : { mcpTools, uses: [projectWorkspaceMixin(runProjectLookup), mcpCredentialsMixin] }),
     env: claudeCodeEnv(),
     ...CLAUDE_CODE_REPO_OPTIONS,
     detached: true,
@@ -198,7 +192,7 @@ export function claudeCodeHarness({ mcpTools, ...feeds }: HarnessFeeds): Harness
 export function errorReporterHarness({ cwd, mcpTools }: ErrorReporterHarnessFeeds): HarnessBlock {
   return claudeCodeAgent({
     cwd,
-    ...(mcpTools === undefined ? {} : { mcpTools, uses: [projectWorkspaceMixin, mcpCredentialsMixin] }),
+    ...(mcpTools === undefined ? {} : { mcpTools, uses: [projectWorkspaceMixin(runProjectLookup), mcpCredentialsMixin] }),
     env: claudeCodeEnv(),
     ...CLAUDE_CODE_REPO_OPTIONS,
     detached: true,
@@ -244,7 +238,7 @@ export const RUN_MINUTES_ENV = "DEVFORCE_LAB_RUN_MINUTES";
  * @returns The stub, whose `runs` log what each attempt was handed.
  */
 export function scriptedHarness(stepEveryMs: number = SCRIPTED_STEP_MS) {
-  return sharedScriptedHarness({ stepEveryMs, mcpUses: [projectWorkspaceMixin] });
+  return sharedScriptedHarness({ stepEveryMs, mcpUses: [projectWorkspaceMixin(runProjectLookup)] });
 }
 
 /**

@@ -4,8 +4,7 @@
  *
  * The session is the worker's derived address: `ensureWorkerSession({ worker })`
  * opens it, and another worker's message lands there. A session at any other
- * id is not this view's. A project's conversation (`project`) is the one
- * `ensureWorkerSession({ worker, projectId })` opens, on its first line. Items are read when the view opens and then
+ * id is not this view's. Items are read when the view opens and then
  * followed live, through the session's feed (`useLabSessionFeed`, one follow for every pane on the session): a line sent here,
  * a reply, another worker's message, each shows as it is stored, from any
  * process, and nothing is read on a clock.
@@ -17,7 +16,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionSummary } from "@flow-state-dev/client";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { COORDINATOR_FLOW, deriveWorkerSessionId } from "@flow-state-dev/workforce/browser";
-import { type ProjectAddressRef } from "@flow-state-dev/projects/browser";
 import { useLab } from "./lab-data";
 import { useReportFeedState } from "./feed-health";
 import { failureOf, type ViewReadFailure } from "./failure";
@@ -139,18 +137,14 @@ export interface WorkerConversation {
 
 /**
  * `pinned` is the session the view found: that one, whatever the session list holds.
- * `project`, with nothing pinned, is the project a view's conversation is linked to (a
- * project's Stream): it has no session until the first line opens one linked to it,
- * and the worker's own conversation is never read in its place.
  */
 export function useWorkerConversation(
   worker: Worker,
   sessions: readonly SessionSummary[],
-  pinned?: string,
-  project?: ProjectAddressRef
+  pinned?: string
 ): WorkerConversation {
   const workforce = useWorkforce();
-  const { id: derived, failure: underived } = useDerivedId(pinned === undefined && project === undefined ? worker : undefined);
+  const { id: derived, failure: underived } = useDerivedId(pinned === undefined ? worker : undefined);
   const [opened, setOpened] = useState<string | null>(null);
   const sessionId = pinned ?? conversationAt(sessions, derived ?? null, opened);
   const resolving = pinned === undefined && opened === null && derived === undefined;
@@ -173,10 +167,10 @@ export function useWorkerConversation(
   }, [failure, retry]);
   const ensure = useCallback(async () => {
     if (sessionId !== null) return sessionId;
-    const session = await workforce.ensureWorkerSession(project === undefined ? { worker: worker.id } : { worker: worker.id, projectId: project });
+    const session = await workforce.ensureWorkerSession({ worker: worker.id });
     setOpened(session.id);
     return session.id;
-  }, [sessionId, workforce, worker.id, project]);
+  }, [sessionId, workforce, worker.id]);
 
   return {
     sessionId,

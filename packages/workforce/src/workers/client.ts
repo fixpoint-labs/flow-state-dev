@@ -142,8 +142,8 @@ export interface WorkforceClient {
   watchRoster(onRoster: (entries: RosterEntry[]) => void, options?: { onError?: (error: unknown) => void }): () => void;
   /**
    * The user's session with the worker the criteria name, on the worker's
-   * current flow, or `undefined` when there is none. With `worker` alone, or
-   * with `projectId`, that is the session at the derived address
+   * current flow, or `undefined` when there is none. With `worker` alone,
+   * that is the session at the derived address
    * {@link ensureWorkerSession} creates, where another worker's message
    * lands: a session the user opened at any other id is not returned.
    * Otherwise the most recent match on the criteria's keys: a session that
@@ -178,8 +178,8 @@ export interface WorkforceClient {
    * created. A later call replaces the project; tasks already filed keep the
    * one they were filed in. Rejects, storing nothing, for a project the user
    * isn't a member of (a private one: isn't theirs), and for a session that
-   * isn't the user's own conversation: the project coordinator's, a task's,
-   * or a delegate's, or one running another worker.
+   * isn't the user's own conversation: a task's or a delegate's, or one
+   * running another worker.
    */
   setWorkProject(
     worker: string,
@@ -406,8 +406,8 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
   // FIX-1989.
   /**
    * Whether the criteria name a session the client opens itself: a worker's
-   * own conversation, or a project coordinator's for one project. Those live
-   * at one derived address, the one a worker's message lands in.
+   * own conversation, which lives at one derived address, the one a worker's
+   * message lands in.
    */
   const derivable = (criteria: WorkerSessionCriteria): boolean =>
     criteria.taskId === undefined && criteria.filingSessionId === undefined;

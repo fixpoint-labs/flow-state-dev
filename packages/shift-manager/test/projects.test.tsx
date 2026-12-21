@@ -65,16 +65,14 @@ describe("PROJECTS (BR-22, D3)", () => {
     expect(screen.getByTestId("nav-project-desk").textContent).toContain("The desk");
   });
 
-  it("a project member who holds no session on a flow that declares the projects still sees them, and a Lab with no project setup has no coordinator", async () => {
+  it("a project member who holds no session on a flow that declares the projects still sees them", async () => {
     const { baseUrl } = await lab();
     // OTHER is a member of both projects, created none of them, and holds only a worker's session.
     (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(baseUrl);
     await connect({ userId: OTHER, baseUrl }).flow(ASKER_FLOW).createSession({ state: { workerId: "ops.asker" } });
-    openApp(baseUrl, "/p/desk/stream", OTHER);
+    openApp(baseUrl, "/p/desk/brief", OTHER);
     await screen.findByTestId("nav-project-desk", undefined, { timeout: 10_000 });
     expect(screen.getAllByTestId("project-group").map((g) => g.getAttribute("data-project-id"))).toContain("empty");
-    // The ask-lab's flows answer no `projectSetup`: it names no project coordinator, and the Stream says so.
-    await screen.findByTestId("project-stream-no-coordinator", undefined, { timeout: 10_000 });
   });
 
   // FIX-2624.
@@ -168,7 +166,7 @@ describe("a project's tabs (BR-25 to BR-29)", () => {
 
   it("a project with no brief says so", async () => {
     const { baseUrl } = await lab();
-    openApp(baseUrl, "/p/empty/stream");
+    openApp(baseUrl, "/p/empty/brief");
     await screen.findByTestId("project-title");
     act(() => fireEvent.click(screen.getByRole("tab", { name: /brief/i })));
     await screen.findByTestId("project-brief-none");
@@ -184,7 +182,7 @@ describe("a project's tabs (BR-25 to BR-29)", () => {
     expect(own.textContent).toContain("My notes · private");
     expect(screen.getByTestId("nav-project-desk").textContent).toContain("The desk");
     act(() => fireEvent.click(own));
-    expect(window.location.pathname).toBe("/p/private/desk/stream");
+    expect(window.location.pathname).toBe("/p/private/desk/brief");
     expect((await screen.findByTestId("project-title")).textContent).toBe("My notes");
     expect(screen.getByTestId("project").getAttribute("data-visibility")).toBe("private");
     cleanup();
@@ -200,7 +198,7 @@ describe("a project's tabs (BR-25 to BR-29)", () => {
 
   it("a route naming no project the Lab holds says so, and points to PROJECTS (BR-29)", async () => {
     const { baseUrl } = await lab();
-    openApp(baseUrl, "/p/no-such/stream");
+    openApp(baseUrl, "/p/no-such/brief");
     const missing = await screen.findByTestId("project-missing");
     expect(missing.textContent).toMatch(/no project "no-such"\. Pick a project under PROJECTS\./);
     expect(screen.getByTestId("project-title").textContent).toBe("no-such");

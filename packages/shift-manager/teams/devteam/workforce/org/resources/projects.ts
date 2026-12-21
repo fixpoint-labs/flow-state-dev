@@ -1,8 +1,7 @@
 /**
  * The organization's projects.
  *
- * A project belongs to the organization and names no team. Each user talks to a project through their own
- * project coordinator (`org/workers/project-coordinator`).
+ * A project belongs to the organization and names no team.
  */
 import { defineProjectsCollection } from "@flow-state-dev/projects";
 

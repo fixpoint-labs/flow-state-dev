@@ -6,12 +6,12 @@
  *
  * The coding run's relay (`projectMcpTools`) and this mixin share one
  * resolution (`planProjectMcp` and `connectProjectMcp`): the project and its
- * owner come from `runProjectOf`, so from the session's server-written fields
- * and stored rows only, never from a tool argument or a prompt; the
+ * owner come from `runProjectOf` and the host's lookup, so from server-written
+ * fields and stored rows only, never from a tool argument or a prompt; the
  * key is the owner's own (`mcp-credentials/*`), or the operator's `seedEnv`;
- * and the connection is FSD's one MCP client. A lead such as a project's
- * coordinator can then read the issue a user names ("implement ENG-142")
- * from the tracker rather than guess at it.
+ * and the connection is FSD's one MCP client. A lead working in a project
+ * can then read the issue a user names ("implement ENG-142") from the
+ * tracker rather than guess at it.
  *
  * One preset, `tools`, off until a worker's own file picks it
  * (`mixins: { projectMcp: [tools] }`). The tools are the servers' own,
@@ -45,7 +45,7 @@ import { defineMixin, handler, type GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { MCP_TOOL_META, type MCPClient, type MCPServerConfig, type MCPToolMeta } from "@flow-state-dev/tools/mcp";
 import { z } from "zod";
-import { mcpCredentialsMixin } from "@flow-state-dev/projects";
+import { mcpCredentialsMixin } from "./mcp-credentials";
 import {
   checkProjectMcpServers,
   connectProjectMcp,
@@ -54,7 +54,7 @@ import {
   type ProjectMcpPlan,
   type ProjectMcpServers
 } from "./project-mcp-tools";
-import { projectWorkspaceMixin } from "./project-workspace";
+import { projectWorkspaceMixin, type RunProjectLookup } from "./run-project";
 
 /** The mixin's name, as a worker's file names it under `mixins:`. */
 export const PROJECT_MCP_MIXIN = "projectMcp";
@@ -100,6 +100,7 @@ const passthrough = z.record(z.unknown());
  * Build the mixin that gives a worker its conversation's project MCP
  * servers as tools.
  *
+ * @param lookup Which project a conversation works in, as the host says.
  * @param servers The servers the host offers, by name: the same map
  *   `projectMcpTools` takes.
  * @param options `operator`, `allow`, `idleMs`.
@@ -111,10 +112,10 @@ const passthrough = z.record(z.unknown());
  * @example
  *   defineCoordinatorFlow({
  *     installation,
- *     agent: { uses: [projectMcpMixin({ linear: { url: "https://mcp.linear.app/mcp", seedEnv: "LINEAR_API_KEY" } })] }
+ *     agent: { uses: [projectMcpMixin(runProjectLookup, { linear: { url: "https://mcp.linear.app/mcp", seedEnv: "LINEAR_API_KEY" } })] }
  *   });
  */
-export function projectMcpMixin(servers: ProjectMcpServers, options: ProjectMcpMixinOptions = {}) {
+export function projectMcpMixin(lookup: RunProjectLookup, servers: ProjectMcpServers, options: ProjectMcpMixinOptions = {}) {
   checkProjectMcpServers(servers, "projectMcpMixin");
   const idleMs = options.idleMs ?? PROJECT_MCP_IDLE_MS;
   if (!Number.isSafeInteger(idleMs) || idleMs <= 0) {
@@ -191,7 +192,7 @@ export function projectMcpMixin(servers: ProjectMcpServers, options: ProjectMcpM
   };
 
   const tools = async (ctx: BlockContext): Promise<GeneratorTool[]> => {
-    const plan = await planProjectMcp(servers, options, ctx, missingKeys);
+    const plan = await planProjectMcp(lookup, servers, options, ctx, missingKeys);
     if (plan === undefined) return [];
     for (const { name, why } of plan.skipped) {
       say(
@@ -220,7 +221,7 @@ export function projectMcpMixin(servers: ProjectMcpServers, options: ProjectMcpM
 
   return defineMixin({
     name: PROJECT_MCP_MIXIN,
-    uses: [projectWorkspaceMixin, mcpCredentialsMixin],
+    uses: [projectWorkspaceMixin(lookup), mcpCredentialsMixin],
     presets: {
       tools: { tools },
       default: []

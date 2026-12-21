@@ -388,6 +388,30 @@ describe("a project's repository", () => {
     expect(written.project).toMatchObject({ id: "old", title: "Old", ownerUserId: "alice", repository: "git@github.com:acme/old.git" });
   });
 
+  // BP-034: a field projects no longer have is refused by name, never read around.
+  it("refuses a project stored with screenshot commands by name, on its read and on a write to it", async () => {
+    const h = await boot();
+    const states = h.stores.resourceState;
+    const set = states.set.bind(states);
+    let where: { scopeType: StorageScopeType; scopeId: string; key: string } | undefined;
+    states.set = async (scopeType, scopeId, key, state, expected) => {
+      if (where === undefined && /(^|\/)projects\/seed$/.test(key)) where = { scopeType, scopeId, key };
+      return set(scopeType, scopeId, key, state, expected);
+    };
+    const lab = await h.openSession("alice", "lab");
+    await h.ok("alice", "lab", lab, "createProject", { id: "seed", title: "Seed" });
+    states.set = set;
+    const { scopeType, scopeId, key } = where!;
+    const stored = { ...(await states.get(scopeType, scopeId, key))!.state, screenshots: [{ command: "pnpm shots", paths: ["web/**"] }] };
+    expect((await set(scopeType, scopeId, key, stored as never, "any")).ok).toBe(true);
+
+    const read = await h.act("alice", "lab", lab, "readProject", { project: { visibility: "shared", id: "seed" } });
+    expect(refusal(read)).toMatch(/stored with `screenshots`, which projects no longer have/);
+    const write = await h.act("alice", "lab", lab, "setBrief", { project: { visibility: "shared", id: "seed" }, brief: "x" });
+    expect(refusal(write)).toMatch(/stored with `screenshots`/);
+    expect((await h.inspectRow("seed")).row).toMatchObject({ screenshots: stored.screenshots, brief: null });
+  });
+
   it("keeps one value whole, and lands every write, when a burst of members set it at once", async () => {
     const h = await boot();
     const lab = await h.openSession("alice", "lab");
@@ -441,7 +465,7 @@ describe("a project's brief", () => {
     expect(cleared.project.brief).toBeNull();
   });
 
-  it("refuses a non-member, an unknown project, and a call naming none from a conversation linked to none", async () => {
+  it("refuses a non-member, an unknown project, and a call naming no project", async () => {
     const h = await boot();
     await apollo(h);
     const before = (await h.inspectRow("apollo")).row;
@@ -451,9 +475,10 @@ describe("a project's brief", () => {
     const nowhere = await h.act("mallory", "lab", malloryLab, "setBrief", { project: { visibility: "shared", id: "nope" }, brief: "x" });
     expect(refusal(nowhere)).toContain("no-such-project");
     const aliceLab = await h.openSession("alice", "lab");
+    // No conversation is linked to a project, so a write names the project it changes.
     for (const action of ["setBrief", "setRepository"]) {
       const unnamed = await h.act("alice", "lab", aliceLab, action, action === "setBrief" ? { brief: "x" } : { repository: null });
-      expect(refusal(unnamed), action).toContain("no-such-project");
+      expect(refusal(unnamed), action).toMatch(/validation failed at \\?"project\\?": Required/);
     }
     expect((await h.inspectRow("apollo")).row).toEqual(before);
   });

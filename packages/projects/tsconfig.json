@@ -22,6 +22,9 @@
       "path": "../engine"
     },
     {
+      "path": "../tools"
+    },
+    {
       "path": "../workspace"
     }
   ]

@@ -812,8 +812,8 @@ export const ENTRIES = [
   { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
   {
     term: "Project coordinator",
-    means: "Your coordinator for one project: one session per user per project. Never a room or a talk session.",
-    decision: "Projects vocabulary (`@flow-state-dev/projects`; FIX-3312 moved it out of Workforce)",
+    means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. Published pages name it until the release's docs drop it; new code and prose don't. Never a room or a talk session.",
+    decision: "FIX-3312 amendment (2026-12-21) cut it; the retired words stay retired",
     published: true,
     retires: [
       {
@@ -822,9 +822,9 @@ export const ENTRIES = [
         // An English word too ("room to grow"): read in code and published pages only (FIX-2354 D1).
         reach: "meaning",
         re: /\b[Rr]ooms?\b|room-(?:lines|seq|answers|deliveries)|Room[A-Z]\w*|\broom[A-Z]\w*|\bROOM_\w*/g,
-        say: "the project coordinator",
+        say: "a coordinator's conversation",
       },
-      { id: "talk-session", check: "guard", re: /talk[ _-]?sessions?|talk-?template|talkFor\b|\bTALK_\w+/gi, say: "the project coordinator" },
+      { id: "talk-session", check: "guard", re: /talk[ _-]?sessions?|talk-?template|talkFor\b|\bTALK_\w+/gi, say: "a coordinator's conversation" },
     ],
   },
   {

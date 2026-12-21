@@ -11,7 +11,8 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
-import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { githubTrustedReviewers, operatorGitHub, runProjectLookup, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { projectSourceTools } from "@flow-state-dev/projects";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { checkCommandsFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
@@ -135,7 +136,7 @@ export async function openTeammates(options: TeammatesOptions) {
         showSettings: ["icon", "color", "model", "suggestions"],
         retiredSettings: ["harness"],
         model: options.model,
-        catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
+        catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search(), fetch: fetch() },
         uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },

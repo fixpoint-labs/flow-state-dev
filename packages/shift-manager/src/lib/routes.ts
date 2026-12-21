@@ -14,7 +14,7 @@
  *     /routines                      the user's routines, clock and event, each with its maker
  *     /usage                         how much of each harness's subscription the user has used
  *     /s/<sessionId>                 one of the user's sessions with a worker, as a conversation
- *     /p/<projectId>/<stream|brief>
+ *     /p/<projectId>/brief
  *     /p/private/<projectId>/<tab>   one of the user's own private projects
  *     /r/<sessionId>/<resourceRef>   a declared document, read-only
  *     /roster[?team=<teamId>]        every worker, or one team's (pinned)
@@ -25,7 +25,7 @@
 import { useSyncExternalStore } from "react";
 import { readBasePath } from "@flow-state-dev/devtool/react";
 
-export const PROJECT_TABS = ["stream", "brief"] as const;
+export const PROJECT_TABS = ["brief"] as const;
 export const TASK_TABS = ["session", "diff", "checks", "brief"] as const;
 export const TASK_GROUPINGS = ["state", "worker", "stream"] as const;
 
@@ -67,7 +67,7 @@ export function parseRoute(pathname: string, search = ""): Route {
   const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const [head, a, b, c] = parts;
   if (head === "p" && a === "private" && b !== undefined && c !== undefined) {
-    return { level: "project", projectId: b, visibility: "private", tab: oneOf(PROJECT_TABS, c, "stream") };
+    return { level: "project", projectId: b, visibility: "private", tab: oneOf(PROJECT_TABS, c, "brief") };
   }
   if (head === "tasks" && a !== undefined && b !== undefined) {
     return { level: "task", boardRef: a, taskId: b, tab: oneOf(TASK_TABS, c, "session") };
@@ -75,7 +75,7 @@ export function parseRoute(pathname: string, search = ""): Route {
   if (head === "tasks") {
     return { level: "tasks", by: oneOf(TASK_GROUPINGS, new URLSearchParams(search).get("by") ?? undefined, "state") };
   }
-  if (head === "p" && a !== undefined) return { level: "project", projectId: a, tab: oneOf(PROJECT_TABS, b, "stream") };
+  if (head === "p" && a !== undefined) return { level: "project", projectId: a, tab: oneOf(PROJECT_TABS, b, "brief") };
   if (head === "r" && a !== undefined && b !== undefined) return { level: "resource", sessionId: a, ref: b };
   // `/rules` was this page's address; links to it keep opening it (an unknown path would open Shift Coordinator).
   if (head === "roster" && a !== undefined && (b === "settings" || b === "rules")) return { level: "worker-settings", worker: a };

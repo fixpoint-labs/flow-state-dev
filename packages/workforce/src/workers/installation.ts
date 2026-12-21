@@ -62,12 +62,6 @@ import { delegateStateShape } from "../delegates/delegate-list";
 import { conversationBoardStateShape } from "../conversation-board/task-settled";
 import { criteriaOfState, deriveWorkerSessionId, isDerivedWorkerSessionId } from "./derive-session-id";
 import {
-  PROJECT_STATE_KEY,
-  PRIVATE_PROJECTS_RESOURCE,
-  PROJECTS_RESOURCE,
-  parseProjectRef
-} from "@flow-state-dev/projects";
-import {
   FILING_FLOW_STATE_KEY,
   FILING_WORKER_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
@@ -83,7 +77,6 @@ import {
   WORKER_NAME_STATE_KEY,
   WORK_PROJECT_STATE_KEY
 } from "./keys";
-import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
 import { defineStandardWorkerCollection, standardWorkerFlow, workerDisplayName } from "./standard-workers";
 import { isCopyOf, settingsOfCopy } from "./copy-settings";
 import { collectionAt } from "@flow-state-dev/core/helpers";
@@ -130,13 +123,6 @@ export interface WorkerInstallationOptions {
   skills?: readonly InitialSkill[];
   /** The packages a user's own worker may hold by name (the org's library). */
   packages?: readonly PackageManifest[];
-  /**
-   * The standard worker every user's project coordinator runs as: a standard
-   * worker on the `coordinator` flow. A session linked to a project
-   * (`projectId`) is a session of this worker, one per user per project.
-   * Omitted, no session links to a project.
-   */
-  projectCoordinator?: string;
   /**
    * The app's session fields, a schema and a `written` each, by name ({@link SessionFields}):
    * declared on every worker flow's session through {@link WorkerInstallation.session},
@@ -290,8 +276,7 @@ export interface WorkerInstallation extends WorkerGrants {
    * `workerId` names the session's worker; `filingSessionId`, when a
    * coordinator's delivery set it, names the conversation it was opened for;
    * `taskId`, when a conversation's board handed a task over, names the task
-   * the session works, and `filingProjectId` the project it was filed from; `projectId`, on a
-   * project coordinator's session, names its project; `workProjectId`, on a
+   * the session works, and `filingProjectId` the project it was filed from; `workProjectId`, on a
    * user's own conversation, names the project they set it to work in
    * (not readonly: the work-project action writes and replaces it).
    */
@@ -370,11 +355,6 @@ export interface WorkerInstallation extends WorkerGrants {
   standardWorkers(): readonly WorkerManifest[];
   /** The worker flows, resolved: each one's flow and whether it is kept for standard workers. */
   workerFlows(): Record<string, ResolvedWorkerFlow>;
-  /**
-   * The standard worker every user's project coordinator runs as, and the
-   * flow it runs on, or `undefined` when the installation names none.
-   */
-  projectCoordinator(): { readonly worker: string; readonly flow: string } | undefined;
   /**
    * Check a worker's configuration as its flow would on a turn, without
    * running anything: the same resolution and the same refusals. Used by
@@ -460,23 +440,14 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     }
   }
 
-  const projectCoordinator = options.projectCoordinator;
-  const sessionFields: SessionFields = Object.freeze({ ...(options.sessionFields ?? {}) });
-  if (projectCoordinator !== undefined) {
-    const manifest = standard.get(projectCoordinator);
-    if (manifest === undefined) {
-      throw new Error(
-        `createWorkerInstallation: the project coordinator "${projectCoordinator}" isn't a standard worker. ` +
-          `Name one the installation's files declare.`
-      );
-    }
-    if (standardWorkerFlow(manifest, AGENT_FLOW) !== COORDINATOR_FLOW) {
-      throw new Error(
-        `createWorkerInstallation: the project coordinator "${projectCoordinator}" runs on flow ` +
-          `"${standardWorkerFlow(manifest, AGENT_FLOW)}"; a project coordinator runs on "${COORDINATOR_FLOW}".`
-      );
-    }
+  // A dead option is refused by name (BP-034): the project coordinator is gone.
+  if (Object.hasOwn(options, "projectCoordinator")) {
+    throw new Error(
+      "createWorkerInstallation: `projectCoordinator` is gone, and no session links to a project. A worker with the " +
+        "project tools (`projectTools`) and `setWorkProject` works in a project from any conversation."
+    );
   }
+  const sessionFields: SessionFields = Object.freeze({ ...(options.sessionFields ?? {}) });
 
   // The built-in `agent`, bound to this installation, unless the app passes
   // its own: built on first use, once, so every turn checks its workers
@@ -835,70 +806,9 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     if (found.found === "own" && found.standardOnly) {
       return { ok: false, message: `Worker "${workerId}" ${standardOnlyReason(found.flow, false)}.` };
     }
-    const project = input.state[PROJECT_STATE_KEY];
-    const linked = typeof project === "string" ? await projectLinkCheck(input, workerId, project) : ({ ok: true } as const);
-    if (!linked.ok) return linked;
     // The name a reader calls the session by, from the worker just read: a label reads only the session (FIX-2881).
     const name = found.found === "own" ? found.row.name : workerDisplayName(found.manifest);
     return name === null || name.length === 0 ? { ok: true } : { ok: true, state: { [WORKER_NAME_STATE_KEY]: name } };
-  };
-
-  /**
-   * A session that names a project is that user's coordinator for it: a
-   * session of the standard worker the installation names, one per user per
-   * project (so at the id derived from the user, the organization and the
-   * project), on a project the creator can read now. A private project is
-   * read in the creator's own user scope and a shared one in their
-   * organization, so another user's private project, or another
-   * organization's, is never found.
-   */
-  const projectLinkCheck = async (
-    input: SessionCreateCheckInput,
-    workerId: string,
-    ref: string
-  ): Promise<SessionCreateCheckResult> => {
-    if (projectCoordinator === undefined) {
-      return { ok: false, message: `"${PROJECT_STATE_KEY}" links a session to a project, and this installation names no project coordinator.` };
-    }
-    if (workerId !== projectCoordinator) {
-      return {
-        ok: false,
-        message: `Only a session of the project coordinator "${projectCoordinator}" links to a project, not one of "${workerId}".`
-      };
-    }
-    if (!isDerivedWorkerSessionId(input.sessionId)) {
-      return {
-        ok: false,
-        message:
-          `A project's coordinator is one session per user per project, at the id derived for it: ` +
-          `create it with ensureWorkerSession({ worker, projectId }), with no session id of your own.`
-      };
-    }
-    const address = parseProjectRef(ref);
-    if (address === undefined) {
-      return { ok: false, message: `"${PROJECT_STATE_KEY}" "${ref}" names no project: it is <visibility>/<project>.` };
-    }
-    const accessor = address.visibility === "private" ? PRIVATE_PROJECTS_RESOURCE : PROJECTS_RESOURCE;
-    let row: Record<string, unknown> | undefined;
-    try {
-      row = await input.readCollectionResource(accessor, address.id);
-    } catch {
-      return {
-        ok: false,
-        message: `Flow "${input.flow.kind}" declares no project resources, so a session of it can't be linked to project "${address.id}".`
-      };
-    }
-    if (row === undefined) {
-      return {
-        ok: false,
-        status: 404,
-        message:
-          address.visibility === "private"
-            ? `You have no private project "${address.id}".`
-            : `This organization has no project "${address.id}" you can read.`
-      };
-    }
-    return { ok: true };
   };
 
   /** The user's worker collection, as the calling block declared it. */
@@ -1127,10 +1037,6 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     standardWorker: (id) => standard.get(id),
     standardWorkers: () => [...standard.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     workerFlows,
-    projectCoordinator: () =>
-      projectCoordinator === undefined
-        ? undefined
-        : { worker: projectCoordinator, flow: standardWorkerFlow(standard.get(projectCoordinator)!, AGENT_FLOW)! },
     configurationProblems,
     standardWorkerProblems
   };

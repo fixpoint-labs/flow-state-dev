@@ -1934,6 +1934,9 @@ importers:
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../engine
+      '@flow-state-dev/tools':
+        specifier: workspace:*
+        version: link:../tools
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
@@ -2234,6 +2237,9 @@ importers:
       '@flow-state-dev/node':
         specifier: workspace:*
         version: link:../node
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../projects
       '@flow-state-dev/store-sqlite':
         specifier: workspace:*
         version: link:../store-sqlite

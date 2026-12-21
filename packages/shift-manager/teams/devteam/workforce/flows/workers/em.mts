@@ -21,7 +21,7 @@
  *
  * Two ways a task gets filed:
  *
- * - **The turn**: a model, with the nine task tools. It takes a user's line, the project coordinator's
+ * - **The turn**: a model, with the nine task tools. It takes a user's line, a coordinator's
  *   delegated post, and each task's notice. Its own file tells it to file
  *   every coder task in mode `implement` with the feature's `issue`: such a
  *   task is feature work and must end in a commit.
@@ -383,7 +383,7 @@ function emFlowDefinition(options: EmWorkerFlowOptions, installation: WorkerInst
     // A worker's message, and each task's ending, wake the turn.
     onMessageReceived: turn,
     onTaskSettled: turn,
-    // A coordinator's routed task (FIX-2083): the project coordinator's or the
+    // A coordinator's routed task (FIX-2083): the
     // Shift Coordinator's. A routed task is a task on the coordinator's board,
     // taken on `onTaskReceived` like any.
     onTaskReceived: workerTaskEntry({ name: "em-task", turn }),

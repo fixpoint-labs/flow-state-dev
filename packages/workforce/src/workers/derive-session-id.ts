@@ -16,12 +16,6 @@
  * Isomorphic: Web Crypto's SHA-256, which browsers and Node 22 both carry.
  */
 import {
-  parseProjectRef,
-  projectRef,
-  type ProjectAddressRef,
-  PROJECT_STATE_KEY
-} from "@flow-state-dev/projects/browser";
-import {
   DERIVED_WORKER_SESSION_PREFIX,
   FILING_SESSION_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY,
@@ -34,8 +28,8 @@ import { sha256Hex } from "../sha256-hex";
 /**
  * What a worker session is looked up and created by: `worker`, plus a
  * key for each later reader (a task, a coordinator's conversation), each a
- * readonly session-state field: `filingSessionId`, `projectId`, and
- * `taskId`.
+ * readonly session-state field: `filingSessionId`, `taskId` and
+ * `messageBoardId`.
  */
 export type WorkerSessionCriteria = {
   /** The worker the session runs: a worker id on the user's roster, or a standard one. */
@@ -48,14 +42,6 @@ export type WorkerSessionCriteria = {
    * `ensureWorkerSession` never creates one.
    */
   filingSessionId?: string;
-  /**
-   * The project the session is linked to: its address. Named, the lookup
-   * returns the user's coordinator for that project; omitted, it never
-   * returns one. Only a session of the coordinator the installation names
-   * as every project's coordinator carries it, one per user per project, and
-   * a create naming a project its user can't read is refused.
-   */
-  projectId?: ProjectAddressRef;
   /**
    * The task the session was opened for, on the board of the conversation
    * `filingSessionId` names: a task session, which a conversation's board
@@ -82,7 +68,6 @@ export type WorkerSessionCriteria = {
 export function criteriaState(criteria: WorkerSessionCriteria): Record<string, string> {
   const state: Record<string, string> = { [WORKER_ID_STATE_KEY]: criteria.worker };
   if (criteria.filingSessionId !== undefined) state[FILING_SESSION_STATE_KEY] = criteria.filingSessionId;
-  if (criteria.projectId !== undefined) state[PROJECT_STATE_KEY] = projectRef(criteria.projectId);
   if (criteria.taskId !== undefined) state[TASK_ID_STATE_KEY] = criteria.taskId;
   if (criteria.messageBoardId !== undefined) state[MESSAGE_BOARD_STATE_KEY] = criteria.messageBoardId;
   return state;
@@ -95,14 +80,11 @@ export function criteriaState(criteria: WorkerSessionCriteria): Record<string, s
  */
 export function criteriaOfState(workerId: string, state: Readonly<Record<string, unknown>>): WorkerSessionCriteria {
   const filing = state[FILING_SESSION_STATE_KEY];
-  const linked = state[PROJECT_STATE_KEY];
-  const project = typeof linked === "string" ? parseProjectRef(linked) : undefined;
   const task = state[TASK_ID_STATE_KEY];
   const board = state[MESSAGE_BOARD_STATE_KEY];
   return {
     worker: workerId,
     ...(typeof filing === "string" ? { filingSessionId: filing } : {}),
-    ...(project !== undefined ? { projectId: project } : {}),
     ...(typeof task === "string" ? { taskId: task } : {}),
     ...(typeof board === "string" ? { messageBoardId: board } : {})
   };
@@ -112,7 +94,6 @@ export function criteriaOfState(workerId: string, state: Readonly<Record<string,
 const CRITERIA_STATE_KEYS: readonly string[] = [
   WORKER_ID_STATE_KEY,
   FILING_SESSION_STATE_KEY,
-  PROJECT_STATE_KEY,
   TASK_ID_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY
 ];
@@ -125,8 +106,7 @@ const WORKER_ONLY: ReadonlySet<string> = new Set([WORKER_ID_STATE_KEY]);
 /**
  * Whether a session whose state is `state` carries no criteria key but the
  * ones `named` holds. A session carrying another is a task's, a
- * conversation's delegate, or the project coordinator's
- * for one project, which only its coordinator's sessions carry.
+ * conversation's delegate, or a worker's on a message board.
  */
 export function carriesOnly(state: Readonly<Record<string, unknown>>, named: ReadonlySet<string>): boolean {
   return CRITERIA_STATE_KEYS.every((key) => named.has(key) || !Object.hasOwn(state, key));
@@ -169,8 +149,7 @@ export type DeriveWorkerSessionIdInput = {
  * The derived id for one worker session.
  *
  * Every criteria key is part of it, sorted by name, so two lookups that name
- * different criteria never share an id. A project is taken in its one-string
- * form, so an object's key order can't change the id.
+ * different criteria never share an id.
  *
  * @param input The user, organization, flow and criteria.
  * @returns An id starting with {@link DERIVED_WORKER_SESSION_PREFIX}.
@@ -178,9 +157,6 @@ export type DeriveWorkerSessionIdInput = {
 export async function deriveWorkerSessionId(input: DeriveWorkerSessionIdInput): Promise<string> {
   const criteria = Object.entries(input.criteria as Record<string, unknown>)
     .filter(([, value]) => value !== undefined)
-    .map(([key, value]) =>
-      key === "projectId" ? ([key, projectRef(value as ProjectAddressRef)] as const) : ([key, value] as const)
-    )
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const canonical = JSON.stringify(["worker-session/1", input.userId, input.orgId, input.flow, criteria]);
   return `${DERIVED_WORKER_SESSION_PREFIX}${await sha256Hex(canonical, 20)}`;

@@ -67,8 +67,8 @@ export const ROUTED_FROM_STATE_KEY = "routedFrom";
  * action, which checks the user is a member of the project, and declared
  * server-owned, so no create can seed it. Not readonly: the user can set
  * another project later, and the tasks already filed keep the one they were
- * filed in. Never on a project coordinator's, a task's or a delegate's
- * session, which take their project from where they were created or filed.
+ * filed in. Never on a task's or a delegate's session, which take their
+ * project from where they were filed.
  */
 export const WORK_PROJECT_STATE_KEY = "workProjectId";
 
@@ -94,8 +94,8 @@ export const COMPACT_ACTION = "compact";
 
 /**
  * The session-state field that names the project a task session was filed
- * from: its filer's `PROJECT_STATE_KEY` (`@flow-state-dev/projects`) (a project conversation), or its
- * filer's own filing project, carried down at each hand-over (`projectRef`
+ * from: its filer's {@link WORK_PROJECT_STATE_KEY}, or its filer's own
+ * filing project, carried down at each hand-over (`projectRef`
  * form, `<visibility>/<projectId>`). Set only by the hand-over, like
  * {@link TASK_ID_STATE_KEY}, so a coding run in the task session
  * works in the project its conversation belongs to. Readonly.

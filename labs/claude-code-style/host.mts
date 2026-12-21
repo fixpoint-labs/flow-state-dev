@@ -12,8 +12,8 @@ import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, scriptedHarness } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
-import { operatorGitHub, projectSourceMixin } from "@flow-state-dev/workforce";
-import { PROJECTS_FLOW } from "@flow-state-dev/projects";
+import { operatorGitHub, runProjectLookup } from "@flow-state-dev/workforce";
+import { PROJECTS_FLOW, projectSourceMixin } from "@flow-state-dev/projects";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { checkCommandsFrom, listedRepository, localWorkspaceHost, sessionRepositorySource, type RunSource, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { defineProjectsFlow } from "./flows/projects.mts";
@@ -78,7 +78,7 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
     folders: { scopes: [{ path: appFolder, scope: "folder" }], trusted: (root) => root === appFolder },
     kits: [
       workforce({
-        agent: { model, ...(options.answerAgain === false ? {} : { answerAgain: true as const }), hooks: { answerCompleted: [titler()] }, uses: [projectSourceMixin({ workspace })] },
+        agent: { model, ...(options.answerAgain === false ? {} : { answerAgain: true as const }), hooks: { answerCompleted: [titler()] }, uses: [projectSourceMixin({ workspace, lookup: runProjectLookup })] },
         coordinator: { routeModel: model, agent: { model, hooks: { answerCompleted: [titler()] } } },
         routines: { index: sqliteScheduleIndex({ filename: join(data, "clock.db") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: join(data, "poll.db") }) } },
         github: { provider: github, poll: true },

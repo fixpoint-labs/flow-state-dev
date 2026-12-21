@@ -15,7 +15,7 @@
  * await reporter.bind(host);
  * ```
  */
-import { PROJECT_STATE_KEY } from "@flow-state-dev/projects";
+import { filingProjectOf } from "../conversation-board/filing-session";
 import {
   WORKER_ID_STATE_KEY,
   TASK_ID_STATE_KEY
@@ -444,9 +444,9 @@ export function createErrorReporter(options: ErrorReporterOptions): ErrorReporte
             .map((s) => ({ id: s.id, flowKind: s.flowKind, state: s.state, summary: s.summary }))
         };
       }
-      // The project the failing session is linked to, never the tracker's.
+      // The project the failing session works in, never the tracker's.
       const failing = sessions.find((s) => (s as ReporterSessionFacts).id === latest?.sessionId) as ReporterSessionFacts | undefined;
-      const project = failing?.state?.[PROJECT_STATE_KEY];
+      const project = filingProjectOf(failing?.state);
       return {
         report: {
           id: row.id,

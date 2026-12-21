@@ -100,7 +100,7 @@ export function JumpTo({
         label: p.title,
         hint: p.visibility === "private" ? "private project" : "project",
         keywords: [p.id],
-        to: { level: "project", projectId: p.id, tab: "stream", ...(p.visibility === "private" ? { visibility: "private" as const } : {}) },
+        to: { level: "project", projectId: p.id, tab: "brief", ...(p.visibility === "private" ? { visibility: "private" as const } : {}) },
       })),
       ...workers.map((w): Entry => ({
         group: "Workers",

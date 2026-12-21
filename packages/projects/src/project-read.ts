@@ -6,9 +6,8 @@
  * project, its owner alone, since its address reaches only the caller's own
  * user scope.
  *
- * {@link readProjectAt} is the read itself: the app's `readProject` action and
- * a project coordinator's `readProject` tool (`project-coordinator.ts`) both
- * run it.
+ * {@link readProjectAt} is the read itself, which the app's `readProject`
+ * action runs.
  *
  * `listProjects` reads two collections whole: the organization's projects and
  * the caller's own private ones. A shared row is kept only when the session's

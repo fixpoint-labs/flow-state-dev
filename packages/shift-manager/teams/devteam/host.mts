@@ -89,9 +89,6 @@ import {
   defineWorkerInventoryCollection,
   inventoryWorkers,
   inventoryWriterActions,
-  projectChecks,
-  projectSourceTools,
-  projectWorkspace,
   openInventory,
   resourcesFromDocs,
   type HireOptions,
@@ -99,10 +96,8 @@ import {
   type WorkerFlowBuilder,
   type WorkerRole,
   workerFlow,
-  type ProjectCheckout,
   type WorkerInstallation,
-  projectMcpTools,
-  type ProjectMcpServers,
+  runProjectLookup,
   type InventoryActionRequest,
   createErrorReporter,
   defineErrorHistoryCollection,
@@ -120,8 +115,12 @@ import {
   connectorKeyStatuses,
   defineProjectBlocks,
   projectTools,
-  projectCoordinatorTools,
+  projectMcpTools,
+  projectSourceTools,
+  projectWorkspace,
   type CreateProjectInput,
+  type ProjectCheckout,
+  type ProjectMcpServers,
   type CreateProjectOutput,
   type ProjectBlocks,
   PROJECTS_FLOW
@@ -181,13 +180,6 @@ const EVALUATION_MODEL = "typesafe-ai/jev";
 
 /** The flow the inventory's worker entries are written from: the lab's own, carrying the writer. */
 const INVENTORY_WRITER_FLOW = "inventory-writer";
-
-/**
- * The standard worker every user's project coordinator runs as: the
- * installation names it, and each user's coordinator for a project is a
- * session of it (`org/workers/project-coordinator/`).
- */
-const PROJECT_COORDINATOR = "project-coordinator";
 
 /** Who the lab runs as, and the org every document read is bound to. */
 export const LAB_USER_ID = "u_devforce_lab";
@@ -339,7 +331,7 @@ export interface OpenLabOptions {
    * `{ root, repo, baseRef }`: every feature run is a new branch of one
    * fixed repository, as the older checks run, on `localRepoWorkspaceHost`
    * over that repository. `{ root, remotes }`: a
-   * workspace host whose source is `projectWorkspace()`, so a run works in a
+   * workspace host whose source is `projectWorkspace(runProjectLookup)`, so a run works in a
    * branch of its project's repository (reached only if `remotes.allow` lists
    * it), or on its project's files when the project has none. Its project is
    * the one its task was filed from, or the one the task names.
@@ -582,7 +574,7 @@ export interface LabWorkspaceHost {
   remotes: { allow: readonly string[] };
   /**
    * Checkouts on this machine that named shared projects' runs work in, as
-   * `projectWorkspace({ checkouts })` takes them: a run on one gets a
+   * `projectWorkspace(runProjectLookup, { checkouts })` takes them: a run on one gets a
    * worktree of the checkout instead of a clone of its remote. Both of the
    * lab's hosts (a board's rows and a conversation's tasks) get them, and
    * each checkout is listed in both hosts' `localRepositories`. Absent: no
@@ -781,17 +773,12 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
 
   // The project writes, built once: the flow that creates projects at open runs
   // them as actions, and the Shift Coordinator calls the same ones as tools.
-  // They serve the project setup view (which worker each user's project
-  // coordinator runs as, read from the installation the tree opens, below)
-  // and each user's connector keys route, for the servers offered here.
-  const projectBlocks = defineProjectBlocks({
-    mcpServers: Object.keys(options.mcpServers ?? {}),
-    projectCoordinator: () => installation.projectCoordinator()?.worker ?? null,
-  });
+  // They serve each user's connector keys route, for the servers offered here.
+  const projectBlocks = defineProjectBlocks({ mcpServers: Object.keys(options.mcpServers ?? {}) });
 
   // A coding run's MCP servers, relayed with its owner's key. Built here so a
   // malformed entry refuses the open; the Lab user is the one `seedEnv` seeds.
-  const mcpTools = options.mcpServers === undefined ? undefined : projectMcpTools(options.mcpServers, { operator: LAB_USER_ID });
+  const mcpTools = options.mcpServers === undefined ? undefined : projectMcpTools(runProjectLookup, options.mcpServers, { operator: LAB_USER_ID });
 
   // The controls mutate the RECORD, before the mint, so a perturbed worker
   // genuinely runs on what the control gave it rather than being graded as if
@@ -1031,8 +1018,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const agentTurn = {
     // The project tools and the roster writes a worker names in `tools:`.
     // The worker flow carries them, and only the Shift Coordinator's line names
-    // the roster writes; a project coordinator's line names `readProject`,
-    // `setBrief` and `setRepository`.
+    // the roster writes.
     // The researcher's line names the lookups: web search, fetch, and the
     // reads of its session's project, on the coder's host when the lab has
     // one and otherwise on the answer host, which has the same run source.
@@ -1041,8 +1027,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       // The trusted GitHub reviewers, on the operator's own word: only the Shift Coordinator's line names it.
       // The list's only writer: no HTTP action writes it.
       setGitHubReviewers: reviewers.tool,
-      ...projectCoordinatorTools,
-      ...projectSourceTools(workspaceHost ?? answerHost),
+      ...projectSourceTools(runProjectLookup, workspaceHost ?? answerHost),
       search: search(),
       fetch: fetch(),
       ...readTools,
@@ -1170,8 +1155,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
         // Clock routines and GitHub's polls tick from two indexes (`serve()` ticks both).
         routines: { index: scheduleIndexAt(clockDb), providers: [github], poll: { index: scheduleIndexAt(pollDb) } },
         github: { provider: github, poll: true },
-        // Each user's coordinator for a project, when the tree declares it.
-        ...(roster.workers.some((worker) => worker.id === PROJECT_COORDINATOR) ? { projectCoordinator: PROJECT_COORDINATOR } : {}),
       }),
       // The coder, and which harnesses can run here: the harness kit's `coder` flow, its `readiness` view
       // (read with no session) and its start log, all over the one harness list.
@@ -1649,7 +1632,7 @@ const harnessStateRemovers = () => [cursorStateRemover(), claudeCodeStateRemover
 
 /**
  * A workspace host of the lab's: `localWorkspaceHost` over `root`, reaching
- * only the `remotes` listed, with `projectWorkspace()` as its source, given
+ * only the `remotes` listed, with `projectWorkspace(runProjectLookup)` as its source, given
  * the lab's `checkouts` ({@link checkoutSource}). The lab builds two: a
  * board's rows' and, beside it, a conversation's answer tasks'. `saveNothing`
  * is the `no-sync-back` control's seam: the host is the same, and its `save`
@@ -1681,9 +1664,9 @@ function workspaceHostOf(
  * host may work in, and no other is.
  */
 function checkoutSource(checkouts: LabWorkspaceHost["checkouts"]) {
-  if (checkouts === undefined || checkouts.length === 0) return { source: projectWorkspace() };
+  if (checkouts === undefined || checkouts.length === 0) return { source: projectWorkspace(runProjectLookup) };
   return {
-    source: projectWorkspace({ checkouts }),
+    source: projectWorkspace(runProjectLookup, { checkouts }),
     localRepositories: [...new Set(checkouts.map((entry) => entry.checkout))],
   };
 }

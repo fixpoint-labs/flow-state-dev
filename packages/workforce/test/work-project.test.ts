@@ -4,7 +4,7 @@
  * `setWorkProject` stores the project on the conversation, checked against
  * the user's membership, and the tasks the conversation files run there.
  *
- * Each delegate's turn asks `runProjectOf` the way a coding run's would, and
+ * Each delegate's turn asks `runProjectOf` with Workforce's `runProjectLookup` the way a coding run's would, and
  * keeps what it answered; every assertion reads that answer or the client's,
  * never a stored key.
  */
@@ -19,21 +19,18 @@ import { createWorkforceClient, workerSessionsViewRef } from "../src/browser";
 import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  projectWorkspaceMixin,
+  runProjectLookup,
   SET_WORK_PROJECT_ACTION,
   setWorkProjectAction,
   setWorkProjectInputSchema,
   setWorkProjectTool,
   workerConfigSchema
 } from "../src/index";
-import {
-  defineProjectBlocks
-} from "@flow-state-dev/projects";
+import { defineProjectBlocks, projectWorkspaceMixin, runProjectOf } from "@flow-state-dev/projects";
 import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
-import { runProjectOf } from "../src/project-work/run-project";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { bootProjectsHost, ORG } from "./projects-harness";
 
@@ -61,7 +58,7 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
-    uses: [projectWorkspaceMixin],
+    uses: [projectWorkspaceMixin(runProjectLookup)],
     resources: { ...installation.resources, ...board.resources },
     execute: async (input, rawCtx) => {
       const ctx = rawCtx as unknown as BlockContext;
@@ -74,7 +71,7 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
         sessionId: ctx.session.identity.id,
         state: { ...(ctx.session.state as object) },
         goal: held?.goal ?? input.message.trim(),
-        answer: view(await runProjectOf(ctx as never))
+        answer: view(await runProjectOf(ctx as never, runProjectLookup))
       });
       if (held !== undefined && held.goal.startsWith("split") && !split.has(held.id)) {
         split.add(held.id);
@@ -110,10 +107,8 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
   } as never);
 }
 
-const PROJECT_COORDINATOR = "pc";
 const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "", skills: [] });
 const standardWorkers: WorkerManifest[] = [
-  worker(PROJECT_COORDINATOR, { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }),
   // Two task-taking delegates, so a task filed with no assignee waits on the board.
   worker("lead", { flow: COORDINATOR_FLOW, delegates: ["eng.taker", "eng.coder"] }),
   worker("main", { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }),
@@ -129,7 +124,6 @@ async function boot() {
   const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "Noted." } }] });
   const h = await bootProjectsHost({
     standardWorkers,
-    projectCoordinator: PROJECT_COORDINATOR,
     lab: () => ({ ...projects.actions }),
     // The harness's own `lead` flow: an app's own worker flow, declaring the
     // action as every worker flow does.
@@ -241,7 +235,7 @@ describe("a user's conversation with a worker, set to a project", () => {
     expect(h.answerOf("look at the repo")).toEqual(inApollo);
   });
 
-  it("the worker sessions view lists a session with workProjectId: both conversations set to a project, not the coordinator's own", async () => {
+  it("the worker sessions view lists a session with workProjectId: both conversations set to a project", async () => {
     const h = await withProjects();
     const alice = h.client("alice");
     const main = await alice.ensureWorkerSession({ worker: "main" });
@@ -252,9 +246,6 @@ describe("a user's conversation with a worker, set to a project", () => {
     expect(listed).toHaveLength(2);
     expect(listed).toContainEqual([main.id, true]);
     expect(listed).toContainEqual([other, false]);
-    // The project coordinator's session for a project is still left out.
-    const coordinator = await alice.ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: apollo });
-    expect((await h.workerSessions("alice", PROJECT_COORDINATOR)).map((entry) => entry.id)).not.toContain(coordinator.id);
   });
 
   it("change: a task filed before the change keeps its project, and one filed after takes the new one", async () => {
@@ -298,13 +289,14 @@ describe("a user's conversation with a worker, set to a project", () => {
   it("unstamped: a row stored without its project stamp is filed in no project, so its follow-up gets no project from the conversation", async () => {
     const h = await withProjects();
     const alice = h.client("alice");
-    const pc = (await alice.ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: apollo })).id;
-    const first = await h.file("alice", pc, "first", { assignee: "eng.taker" });
+    const main = (await alice.ensureWorkerSession({ worker: "main" })).id;
+    await alice.setWorkProject("main", apollo);
+    const first = await h.file("alice", main, "first", { assignee: "eng.taker" });
     expect(h.answerOf("first")).toEqual(inApollo);
     // The stamp gone, the row's project is not guessed from the conversation's: the follow-up's
-    // named project stands, and the coordinator's Apollo session refuses it as another project.
+    // named project stands, and the conversation's Apollo session refuses it as another project.
     await h.unstamp("alice", first, { project: beta });
-    await h.file("alice", pc, "follow up first", { followUpOf: first, input: { project: beta } });
+    await h.file("alice", main, "follow up first", { followUpOf: first, input: { project: beta } });
     expect(h.answerOf("follow up first")).toEqual({ kind: "refused", reason: "other-project" });
   });
 
@@ -377,12 +369,19 @@ describe("a user's conversation with a worker, set to a project", () => {
     expect(JSON.stringify(forged.json)).toContain("workProjectId");
   });
 
-  it("not-these: the project coordinator's and a task's sessions are refused", async () => {
+  // The project coordinator's link is gone: a create naming it opens a conversation in no project.
+  it("not-linked: a create naming the old project link stores no project", async () => {
+    const h = await withProjects();
+    const forged = await h.tryOpenSession("alice", COORDINATOR_FLOW, { workerId: "main", projectId: "shared/apollo" });
+    expect(forged.status, JSON.stringify(forged.json)).toBe(201);
+    expect(forged.json.session.state).not.toHaveProperty("projectId");
+    await h.file("alice", forged.json.session.id, "look at the repo");
+    expect(h.answerOf("look at the repo")).toEqual({ kind: "refused", reason: "no-project" });
+  });
+
+  it("not-these: a task's session is refused", async () => {
     const h = await withProjects();
     const alice = h.client("alice");
-    const pc = await alice.ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: apollo });
-    await expect(alice.setWorkProject(PROJECT_COORDINATOR, beta, { sessionId: pc.id })).rejects.toThrow(/a project coordinator's session/);
-
     const lead = (await alice.ensureWorkerSession({ worker: "lead" })).id;
     await h.file("alice", lead, "look at the repo");
     const task = h.runs[0]!.sessionId;
