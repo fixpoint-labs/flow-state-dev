@@ -23,6 +23,7 @@
  * read-only worker id, never a tool's input. A post from a worker that isn't
  * on the board is refused by name.
  */
+import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import type { BlockContext, LLMMessage, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -140,13 +141,12 @@ export async function openWorkgroupMessageBoard(
 export async function claimWorkgroupStart(ctx: BlockContext, id: string, claim: string): Promise<boolean> {
   const ref = await messageBoardsOf(ctx).getOptional(id);
   if (ref === undefined) return false;
-  let held = false;
-  // The updater re-runs on a conflict, so its last run is what was written.
-  await ref.updateState((board) => {
-    held = board.startedBy === undefined || board.startedBy === claim;
-    return held && board.startedBy === undefined ? { ...board, startedBy: claim } : board;
+  // The updater re-runs on a conflict; the result is the run that was written.
+  const held = await updateStateWith(ref, (board) => {
+    const free = board.startedBy === undefined;
+    return { state: free ? { ...board, startedBy: claim } : board, result: free || board.startedBy === claim };
   });
-  return held;
+  return held === true;
 }
 
 /** Give workgroup `id`'s start back when `claim` holds it, so a later open files the first task. */
