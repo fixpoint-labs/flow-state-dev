@@ -22,7 +22,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Conversation } from "../components/Conversation";
 import { EmptyState, Meta, PartialMark, ScreenTitle, SectionFailure, Tabs } from "../components/ui";
 import type { SessionSummary } from "@flow-state-dev/client";
-import type { ProjectSetup } from "@flow-state-dev/workforce/browser";
+import type { ProjectSetup } from "@flow-state-dev/projects/browser";
 import { workerStates, shiftCounts, teamsOf } from "../lib/shift";
 import { useLab } from "../lib/lab-data";
 import { useProjects, useSessions, useWorkers } from "../lib/directory";

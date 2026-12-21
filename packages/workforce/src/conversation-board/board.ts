@@ -128,6 +128,8 @@ import { soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delega
 import { delegateKey } from "../delegates/delegate-list";
 import { carriedSessionFields, type SessionFields } from "../workers/session-fields";
 import { cancelIfParentEnded, refuseIfParentCancelled } from "./cascade";
+import { PROJECT_STATE_KEY, projectAddressSchema, parseProjectRef, projectRef } from "@flow-state-dev/projects";
+import type { ProjectAddressRef } from "@flow-state-dev/projects/browser";
 import {
   FILING_FLOW_STATE_KEY,
   FILING_WORKER_STATE_KEY,
@@ -152,9 +154,7 @@ import {
   taskChainOf,
   taskChainResources
 } from "./chain";
-import { projectAddressSchema } from "../projects/collections";
-import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
-import { parseProjectRef, projectRef, type ProjectAddressRef } from "../projects/project-ref";
+import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
 import { filingProjectAddressOf, filingSessionIdOf } from "./filing-session";
 import {
   CONVERSATION_LEDGER_ID,

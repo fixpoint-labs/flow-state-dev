@@ -15,7 +15,11 @@
  * await reporter.bind(host);
  * ```
  */
-import { PROJECT_STATE_KEY, WORKER_ID_STATE_KEY, TASK_ID_STATE_KEY } from "../workers/keys";
+import { PROJECT_STATE_KEY } from "@flow-state-dev/projects";
+import {
+  WORKER_ID_STATE_KEY,
+  TASK_ID_STATE_KEY
+} from "../workers/keys";
 import { COMMENT_ENTRY, LINE_ENTRY, REPORT_ENTRY, REPORTS_ENTRY, REPORT_SESSION_PREFIX } from "./flow";
 import { ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY, INTAKE_SESSION_ID } from "./keys";
 import type { ErrorHistoryRecord, HistoryRequest } from "./history-view";

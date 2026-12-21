@@ -44,11 +44,13 @@ import { checkCodexReadiness, CODEX_PASS, codexHarness as codexHarnessValue } fr
 import { harnessEnv } from "@flow-state-dev/core/harness";
 import { checkCursorReadiness, CURSOR_PASS, cursorAgent } from "@flow-state-dev/cursor";
 import {
-  mcpCredentialsMixin,
   projectWorkspaceMixin,
   type ErrorReporterHarnessFeeds,
-  type ProjectMcpToolsResolver,
+  type ProjectMcpToolsResolver
 } from "@flow-state-dev/workforce";
+import {
+  mcpCredentialsMixin
+} from "@flow-state-dev/projects";
 import type { HarnessBlock, HarnessReadinessCheck } from "@flow-state-dev/core/harness";
 import type { Harness, HarnessFeeds as ManagerHarnessFeeds } from "@flow-state-dev/core/harness";
 import { scriptedHarness as sharedScriptedHarness } from "@flow-state-dev/harness-manager";

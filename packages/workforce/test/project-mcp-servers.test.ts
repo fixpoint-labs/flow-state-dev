@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { handler } from "@flow-state-dev/core";
 import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import { z } from "zod";
-import { defineProjectBlocks, mcpCredentialsMixin, projectResourceStateSchema } from "../src/index";
+import { defineProjectBlocks, mcpCredentialsMixin, projectResourceStateSchema } from "@flow-state-dev/projects";
 import { bootProjectsHost, ORG, refusal } from "./projects-harness";
 
 const OFFERED = ["linear", "github"];

@@ -23,7 +23,7 @@
  */
 import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
+import { screenshotCommandSchema } from "@flow-state-dev/projects/internal";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardView } from "./coding-board";
 import { CODING_BOARD_VIEW, HARNESSES_FLOW, MODELS_VIEW } from "../coding-board-ref";

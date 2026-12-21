@@ -41,9 +41,8 @@ import {
   type MCPClient,
   type MCPServerConfig
 } from "@flow-state-dev/tools/mcp";
-import { isMcpServerName } from "./mcp-server-name";
-import { MCP_CREDENTIALS_RESOURCE, type McpCredential } from "./mcp-credentials";
-import { collectionAt, type MissingCollection } from "../declared-collection";
+import { isMcpServerName, MCP_CREDENTIALS_RESOURCE, type McpCredential } from "@flow-state-dev/projects";
+import { collectionAt, type MissingCollection } from "@flow-state-dev/core/helpers";
 import { runProjectOf, type RunProject } from "./run-project";
 import { errorText } from "@flow-state-dev/core/helpers";
 

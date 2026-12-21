@@ -112,6 +112,7 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
     "@flow-state-dev/orchestration": "workspace:*",
+    "@flow-state-dev/projects": "workspace:*",
     "@flow-state-dev/scheduled": "workspace:*",
     "@flow-state-dev/tools": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",

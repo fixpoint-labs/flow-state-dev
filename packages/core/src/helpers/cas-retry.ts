@@ -1,14 +1,15 @@
 /**
- * The projects' own retry around a compare-and-swap write that lost a race.
+ * A retry around a compare-and-swap write that lost a race.
  *
  * The engine's resource CAS driver already retries a conflicting write three
  * times and then gives up with `concurrent_modification`. On a hot row that is
  * not enough. This helper keeps going past the engine's budget, with jittered
  * backoff, for the writes that contend by design: a project entry's repository
- * (`setRepository` in `project-writes.ts`).
+ * (`setRepository` in `@flow-state-dev/projects`), and workforce's board,
+ * routine, subscription and service-flow rows.
  *
  * In a module of its own so a test can swap it for a single attempt and show
- * that, without it, a burst loses a write (the `no-retry` control).
+ * that, without it, a burst loses a write (the projects' `no-retry` control).
  */
 
 import { isConcurrentModification } from "./store-errors";

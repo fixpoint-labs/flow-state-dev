@@ -31,14 +31,16 @@ import {
   COORDINATOR_FLOW,
   inventoryWorkers,
   inventoryWriterActions,
-  defineProjectBlocks,
   openInventory,
   workerFlow,
-  type CreateProjectInput,
   type InventoryActionRequest,
-  type WorkerInstallation,
-  PROJECTS_FLOW,
+  type WorkerInstallation
 } from "@flow-state-dev/workforce";
+import {
+  defineProjectBlocks,
+  type CreateProjectInput,
+  PROJECTS_FLOW
+} from "@flow-state-dev/projects";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { cpSync, mkdtempSync } from "node:fs";

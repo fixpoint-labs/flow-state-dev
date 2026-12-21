@@ -14,8 +14,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { defineFlow } from "@flow-state-dev/core";
 import { createFlowState, createInProcessFetch, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
-import { defineProjectBlocks, PROJECTS_FLOW, type ProjectBlocksOptions } from "../src/index";
-import { projectSetupView } from "../src/browser";
+import { defineProjectBlocks, PROJECTS_FLOW, type ProjectBlocksOptions } from "@flow-state-dev/projects";
+import { projectSetupView } from "@flow-state-dev/projects/browser";
 
 const states: FlowState[] = [];
 afterEach(async () => {

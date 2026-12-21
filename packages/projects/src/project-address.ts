@@ -29,7 +29,7 @@ import {
   type ProjectResourceState,
   type ProjectVisibility
 } from "./collections";
-import { collectionAt, type MissingCollection } from "../declared-collection";
+import { collectionAt, type MissingCollection } from "@flow-state-dev/core/helpers";
 import { ProjectRefusedError } from "./project-refusal";
 
 /** The project entries at both visibilities, as one resource map a block spreads into its `resources`. */

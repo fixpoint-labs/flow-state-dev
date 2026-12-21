@@ -7,8 +7,9 @@
 import type { Client, ClientFetch, ViewValueOf } from "@flow-state-dev/client";
 import { createInboxClient, type BoardActions, type InboxAnswer, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { codingBoardViewRef, harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
-import { checkRepositoryView, createWorkforceClient, parseProjectRef, projectRef, PROJECTS_PATTERN } from "@flow-state-dev/workforce/browser";
-import type { CreateProjectOutput } from "@flow-state-dev/workforce";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { checkRepositoryView, parseProjectRef, projectRef, PROJECTS_PATTERN } from "@flow-state-dev/projects/browser";
+import type { CreateProjectOutput } from "@flow-state-dev/projects";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { parseBlobRef } from "@flow-state-dev/core/attachments";
 import { modeById, MODES, type ModeId } from "../modes";

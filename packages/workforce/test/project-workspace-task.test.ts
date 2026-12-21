@@ -27,18 +27,20 @@ import { createWorkforceClient } from "../src/browser";
 import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  defineProjectBlocks,
   projectWorkspace,
   projectWorkspaceMixin,
   type ProjectCheckout,
   workerConfigSchema
 } from "../src/index";
+import {
+  defineProjectBlocks
+} from "@flow-state-dev/projects";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { taskInputSchema } from "../src/task-input/declaration";
 import type { WorkerManifest } from "../src/manifest";
 import type { WorkerInstallation } from "../src/workers/installation";
-import { checkoutFor } from "../src/projects/project-workspace";
+import { checkoutFor } from "../src/project-work/project-workspace";
 import { bootProjectsHost, ORG, OTHER_ORG, type Caller } from "./projects-harness";
 
 const doorInput = z.object({ message: z.string() });

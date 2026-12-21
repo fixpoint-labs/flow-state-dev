@@ -46,17 +46,19 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
   finishedTasksAnswerAgain,
-  projectAddressSchema,
   routedTaskHistory,
   workerConfigOf,
   workerIdentityPrompt,
   workerFlow,
   workerTaskEntry,
-  type ProjectAddress,
   type WorkerFlowBuilder,
   type WorkerInstallation,
-  type WorkerTaskBoard,
+  type WorkerTaskBoard
 } from "@flow-state-dev/workforce";
+import {
+  projectAddressSchema,
+  type ProjectAddress
+} from "@flow-state-dev/projects";
 
 import { featureInput, featureIssueOfTask } from "../../../phase.mts";
 import {

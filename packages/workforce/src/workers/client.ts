@@ -49,7 +49,7 @@ import type { WorkerInstructions } from "./worker-instructions";
 import { STANDING_RULES_ACTION } from "../standing-rules/keys";
 import { ADD_DELEGATE, REMOVE_DELEGATE } from "../delegates/delegate-keys";
 import type { StandingRulesActionInput, StandingRulesActionOutput } from "../standing-rules/rules-action";
-import type { SetWorkProjectOutput } from "../projects/work-project";
+import type { SetWorkProjectOutput } from "../project-work/work-project";
 
 /**
  * The slice of the one client a workforce client reads and writes through.

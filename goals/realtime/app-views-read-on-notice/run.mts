@@ -55,7 +55,7 @@ import {
 import { crossingBus } from "../../lib/crossing-bus.mts";
 import { runPatchedGoal, goalTmpDir, kitFlows, runGoal, type ModulePatch } from "../../lib/index.mts";
 import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
-import { PROJECTS_FLOW } from "@flow-state-dev/workforce/browser";
+import { PROJECTS_FLOW } from "@flow-state-dev/projects/browser";
 import { AppProvider as CcAppProvider, usePins as useCcPins, useThread as useCcThread, type ThreadView } from "../../../labs/claude-code-style/src/app/index.ts";
 import { AppProvider as TmAppProvider, ConversationFollower as TmConversationFollower, useConversation as useTmConversation } from "../../../packages/teammates/src/app/index.ts";
 import type { ConversationView } from "../../../packages/teammates/src/lib/conversation.ts";

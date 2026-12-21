@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { harnessStub } from "@flow-state-dev/harness-manager";
-import { projectSetupView } from "@flow-state-dev/workforce/browser";
+import { projectSetupView } from "@flow-state-dev/projects/browser";
 import { connect } from "../src/lib/connection";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import { LAB_USERS, openLab, PROJECTS_FLOW, type Lab } from "../teams/devteam/host.mts";

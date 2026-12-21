@@ -102,7 +102,7 @@ import { agentWorkerTurn, type AgentWorkerFlowOptions } from "../agent-worker-fl
 import { foldedRequestIds } from "../worker-default-layer";
 import { STANDING_RULES_ACTION, standingRulesAction } from "../standing-rules/rules-action";
 import { filingSessionIdOf, sessionIdOfFiling } from "../conversation-board/filing-session";
-import { PROJECT_ENTRY_RESOURCES } from "../projects/project-address";
+import { PROJECT_ENTRY_RESOURCES } from "@flow-state-dev/projects/internal";
 import { delegateDefaultsOf, withRoster } from "../delegates/worker-delegates";
 import { isTerminalStatus, type Task, type TaskInit } from "@flow-state-dev/orchestration/tasks";
 import { derivedTitle, TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
@@ -125,7 +125,7 @@ import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { workerRoutineVerbs } from "../routines/routines";
 import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { doorFields, setSessionFieldsAction } from "../workers/session-fields";
-import { setWorkProjectAction } from "../projects/work-project";
+import { setWorkProjectAction } from "../project-work/work-project";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import {
   coordinatorConfigProblems,

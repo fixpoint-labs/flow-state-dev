@@ -29,7 +29,7 @@ import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 import { discardAttachmentsForUser, keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
 import { privateTempRoot, readRunDiff, run as runProcess, runCheckoutCommands, type CheckoutCommandResult } from "@flow-state-dev/workspace";
 import { isolatedArchive, readRegularFileBounded } from "@flow-state-dev/workspace/internal";
-import type { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
+import type { screenshotCommandSchema } from "@flow-state-dev/projects/internal";
 import picomatch from "picomatch";
 import { z } from "zod";
 import type { CompletionRunContext } from "./manager";

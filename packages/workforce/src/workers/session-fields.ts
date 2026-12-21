@@ -33,7 +33,7 @@ import { handler, sequencer } from "@flow-state-dev/core";
 import { isZodSchema, withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, SessionConfig } from "@flow-state-dev/core/types";
 import { z, type AnyZodObject, type ZodTypeAny } from "zod";
-import { linkedSessionOf } from "../projects/work-project";
+import { linkedSessionOf } from "../project-work/work-project";
 import { WORKER_ID_STATE_KEY } from "./keys";
 
 /** When the server writes a session field: once at open, again by each of the user's turns, or only by the app's own code. */

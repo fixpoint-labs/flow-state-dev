@@ -22,7 +22,8 @@
  */
 import { useMemo, useState, type ReactNode } from "react";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import { RECEIVED_MESSAGE_DATA_TYPE, sessionTurnsViewRef, type ProjectAddressRef } from "@flow-state-dev/workforce/browser";
+import { RECEIVED_MESSAGE_DATA_TYPE, sessionTurnsViewRef } from "@flow-state-dev/workforce/browser";
+import { type ProjectAddressRef } from "@flow-state-dev/projects/browser";
 import type { SessionSummary } from "@flow-state-dev/client";
 import { conversationLines, FlowProvider, ItemsRenderer, useJumpToLatest, useView, type JumpToLatest } from "@flow-state-dev/react";
 import type { Gaps } from "../gaps";

@@ -16,7 +16,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionSummary } from "@flow-state-dev/client";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import { COORDINATOR_FLOW, deriveWorkerSessionId, type ProjectAddressRef } from "@flow-state-dev/workforce/browser";
+import { COORDINATOR_FLOW, deriveWorkerSessionId } from "@flow-state-dev/workforce/browser";
+import { type ProjectAddressRef } from "@flow-state-dev/projects/browser";
 import { useLab } from "./lab-data";
 import { useReportFeedState } from "./feed-health";
 import { failureOf, type ViewReadFailure } from "./failure";

@@ -27,7 +27,7 @@ import type { ActionEntry, BlockDefinition, SchedulesConfig } from "@flow-state-
 import { ROUTINES_VIEW } from "../routines/keys";
 import { workerMessagesResources } from "../messages/message-log";
 import { defineWorkerMessagesView } from "../messages/worker-messages-view";
-import { PROJECT_ENTRY_RESOURCES } from "../projects/project-address";
+import { PROJECT_ENTRY_RESOURCES } from "@flow-state-dev/projects/internal";
 import type { WorkerInstallation } from "./installation";
 import { CONVERSATION_BOARD_VIEW, INBOX_VIEW, ROSTER_FLOW, ROSTER_VIEW, SESSION_TURNS_VIEW, WORKER_INSTRUCTIONS_VIEW, WORKER_MESSAGES_VIEW, WORKER_SESSIONS_VIEW, WORKER_USAGE_VIEW } from "./keys";
 import { defineWorkerInstructionsView } from "./worker-instructions-view";

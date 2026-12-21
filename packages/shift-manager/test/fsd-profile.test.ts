@@ -17,7 +17,7 @@ import { CHECKOUTS } from "../teams/devteam/fsd-checkouts.mts";
 import { FSD_DOCUMENTS, FSD_SKILLS } from "../teams/devteam/fsd-projects.mts";
 import { LAB_ORG_ID, type Lab, type OpenLabOptions } from "../teams/devteam/host.mts";
 import { connect } from "../src/lib/connection";
-import { privateProjectsResource, projectsResource } from "@flow-state-dev/workforce/browser";
+import { privateProjectsResource, projectsResource } from "@flow-state-dev/projects/browser";
 import { toProject } from "../src/lib/project";
 import { serveLab } from "./helpers/serve-lab";
 

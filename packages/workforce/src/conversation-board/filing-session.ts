@@ -9,8 +9,11 @@
  * And the project a session works in, which a task session's hand-over
  * carries down from the session that filed it.
  */
-import { FILING_PROJECT_STATE_KEY, PROJECT_STATE_KEY, WORK_PROJECT_STATE_KEY } from "../workers/keys";
-import { parseProjectRef, type ProjectAddressRef } from "../projects/project-ref";
+import { PROJECT_STATE_KEY, parseProjectRef, type ProjectAddressRef } from "@flow-state-dev/projects/browser";
+import {
+  FILING_PROJECT_STATE_KEY,
+  WORK_PROJECT_STATE_KEY
+} from "../workers/keys";
 import { sha256Hex } from "../sha256-hex";
 
 // FIX-2161.

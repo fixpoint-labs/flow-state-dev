@@ -26,14 +26,16 @@ import { createWorkforceClient } from "../src/browser";
 import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  defineProjectBlocks,
-  mcpCredentialsMixin,
   projectChecks,
   projectMcpTools,
   projectWorkspaceMixin,
   type ProjectMcpServers,
   workerConfigSchema
 } from "../src/index";
+import {
+  defineProjectBlocks,
+  mcpCredentialsMixin
+} from "@flow-state-dev/projects";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
 import type { WorkerInstallation } from "../src/workers/installation";

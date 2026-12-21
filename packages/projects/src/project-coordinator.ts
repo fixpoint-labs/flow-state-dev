@@ -13,8 +13,8 @@
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { PROJECT_STATE_KEY } from "../workers/keys";
 import type { ProjectAddress } from "./collections";
+import { PROJECT_STATE_KEY } from "./project-keys";
 import { PROJECT_ENTRY_RESOURCES } from "./project-address";
 import { readProjectAt, readProjectOutputSchema } from "./project-read";
 import { parseProjectRef } from "./project-ref";

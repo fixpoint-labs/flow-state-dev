@@ -9,11 +9,11 @@
  * **Controls.** Three modules are swappable on purpose, and each swap must turn
  * this file red:
  *
- *   FSD_CONTROL=no-gate  pnpm --filter @flow-state-dev/workforce exec vitest run test/projects.test.ts
+ *   FSD_CONTROL=no-gate  pnpm --filter @flow-state-dev/projects exec vitest run test/projects.test.ts
  *     The membership gate admits everyone: the outsider tests fail.
- *   FSD_CONTROL=no-retry pnpm --filter @flow-state-dev/workforce exec vitest run test/projects.test.ts
+ *   FSD_CONTROL=no-retry pnpm --filter @flow-state-dev/projects exec vitest run test/projects.test.ts
  *     The projects' own retry runs once: the repository burst loses writes.
- *   FSD_CONTROL=any-repository pnpm --filter @flow-state-dev/workforce exec vitest run test/projects.test.ts
+ *   FSD_CONTROL=any-repository pnpm --filter @flow-state-dev/projects exec vitest run test/projects.test.ts
  *     The repository check admits every value: the invalid-repository test fails.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -21,6 +21,7 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
 import type { StoreRegistry } from "@flow-state-dev/engine";
+import type { StorageScopeType } from "@flow-state-dev/engine/host";
 import { createMockModelResolver } from "@flow-state-dev/testing";
 import { z } from "zod";
 import {
@@ -30,13 +31,13 @@ import {
   projectResourceStateSchema,
 } from "../src/index";
 
-vi.mock("../src/projects/membership-gate", async (original) =>
+vi.mock("../src/membership-gate", async (original) =>
   process.env.FSD_CONTROL === "no-gate" ? { isMember: () => true } : original()
 );
-vi.mock("../src/projects/repository-value", async (original) =>
+vi.mock("../src/repository-value", async (original) =>
   process.env.FSD_CONTROL === "any-repository" ? { repositoryProblem: () => undefined } : original()
 );
-vi.mock("../src/projects/cas-retry", async (original) => {
+vi.mock("@flow-state-dev/core/helpers", async (original) => {
   const real = (await original()) as Record<string, unknown>;
   return process.env.FSD_CONTROL === "no-retry"
     ? { ...real, retryOnConflict: (write: () => Promise<unknown>) => write() }
@@ -355,7 +356,7 @@ describe("a project's repository", () => {
     // Learn where a row is stored by watching one be written.
     const states = h.stores.resourceState;
     const set = states.set.bind(states);
-    let where: { scopeType: Parameters<typeof set>[0]; scopeId: string; key: string } | undefined;
+    let where: { scopeType: StorageScopeType; scopeId: string; key: string } | undefined;
     states.set = async (scopeType, scopeId, key, state, expected) => {
       if (where === undefined && /(^|\/)projects\/seed$/.test(key)) where = { scopeType, scopeId, key };
       return set(scopeType, scopeId, key, state, expected);

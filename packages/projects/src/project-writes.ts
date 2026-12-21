@@ -41,7 +41,6 @@
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import type { ActionConfig, BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { retryOnConflict } from "./cas-retry";
 import { CHECK_REPOSITORY_VIEW, PROJECT_SETUP_VIEW } from "./project-keys";
 import {
   PRIVATE_PROJECTS_RESOURCE,
@@ -55,7 +54,7 @@ import {
 } from "./collections";
 import { projectAt, PROJECT_ENTRY_RESOURCES } from "./project-address";
 import { isMember } from "./membership-gate";
-import { isAlreadyExists } from "./store-errors";
+import { isAlreadyExists, retryOnConflict } from "@flow-state-dev/core/helpers";
 import { readProjectFiles } from "./project-files";
 import { listProjects, readProject } from "./project-read";
 import { defineProjectSetupView, projectOfWrite, type ProjectSetupView } from "./project-coordinator";

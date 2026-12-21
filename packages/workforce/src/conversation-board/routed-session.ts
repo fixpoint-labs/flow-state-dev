@@ -19,7 +19,7 @@ import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/t
 import { isTerminalStatus, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { boardHoldOf, readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
-import { collectionAt } from "../declared-collection";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { conversationLedgerAt } from "./ledger";
 
 /** The resource key the records are declared under. */
