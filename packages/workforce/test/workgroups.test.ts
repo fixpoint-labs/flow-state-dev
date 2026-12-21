@@ -39,8 +39,8 @@ function workers(): WorkerManifest[] {
 }
 
 /** The "workstream": an act that opens the workgroup, its work started with a task for helper-a; and one that opens it again with other workers. */
-function workstreamFlow(group = IN_GROUP): FlowInstance {
-  const start = { filer: "opener", assignee: "helper-a", goal: "KICKOFF: tell otto the colour" };
+function workstreamFlow(group = IN_GROUP, filer = "opener"): FlowInstance {
+  const start = { filer, assignee: "helper-a", goal: "KICKOFF: tell otto the colour" };
   const act = sequencer({ name: "act", inputSchema: z.object({}).passthrough() }).step(openWorkgroup({ members: group, start }));
   const reopen = sequencer({ name: "reopen", inputSchema: z.object({}).passthrough() }).step(openWorkgroup({ members: ["helper-a", "helper-b"], start }));
   return defineFlow({ kind: "ws", actions: { open: { block: act }, reopen: { block: reopen } } } as never)() as unknown as FlowInstance;
@@ -79,13 +79,13 @@ function onceOn(marker: string, toolCalls: Array<{ toolName: string; args: Recor
   ];
 }
 
-async function bootWithWorkstream(script: MockGeneratorScriptEntry[], group = IN_GROUP) {
+async function bootWithWorkstream(script: MockGeneratorScriptEntry[], group = IN_GROUP, filer = "opener") {
   const tools: string[][] = [];
   const h = bootBoardHost({
     durable: true,
     standard: workers(),
     agentAnswer: mockGenerator({ script: [...script, { when: () => true, then: { text: "" } }] }),
-    plainFlows: { ws: workstreamFlow(group) },
+    plainFlows: { ws: workstreamFlow(group, filer) },
     observeTools: (_block: string | undefined, names: string[]) => void tools.push(names)
   });
   await h.state.getRouter();
@@ -231,6 +231,55 @@ describe("opening a workgroup", { timeout: 40_000 }, () => {
       const nowhere = await h.act("alice", conv, "createTask_tasks", { goal: "x", assignee: "otto", target: "ws-billing" }, "agent");
       expect(JSON.stringify(nowhere.output ?? nowhere.error)).toMatch(/target_unavailable: target \\"ws-billing\\" names no workgroup/);
       expect((await h.rows("alice")).map((task) => task.goal)).toEqual(["KICKOFF: tell otto the colour"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("files its first task on a later open when the first open's filing failed, and only once", async () => {
+    // The filer isn't on the roster yet, so the first open's filing is refused after the board exists.
+    const { h, ws } = await bootWithWorkstream([], IN_GROUP, "my.opener");
+    try {
+      await h.post("alice", ws, "open", {}, "ws");
+      const first = await h.settled(30_000);
+      expect(JSON.stringify(first.filter((r) => r.actionName === "openWorkgroup"))).toMatch(/no worker \\"my.opener\\" on your roster/);
+      expect(await boardRecord(h, BOARD)).toBeDefined();
+      expect(await h.rows("alice")).toEqual([]);
+      expect((await h.hire("alice", { id: "my.opener", flow: "agent", instructions: "Mine.", settings: { delegates: IN_GROUP } })).error).toBeUndefined();
+      await h.post("alice", ws, "open", {}, "ws");
+      await h.settled(30_000);
+      await h.post("alice", ws, "open", {}, "ws");
+      await h.settled(30_000);
+      expect((await h.rows("alice")).filter((task) => task.goal.startsWith("KICKOFF"))).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("files one first task when two opens run at once", async () => {
+    const { h, ws } = await bootWithWorkstream([]);
+    try {
+      await Promise.all([h.post("alice", ws, "open", {}, "ws"), h.post("alice", ws, "open", {}, "ws")]);
+      await h.settled(30_000);
+      expect((await h.rows("alice")).filter((task) => task.goal.startsWith("KICKOFF"))).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("keeps a workgroup task's assignee: moving it to another worker is refused, and it stays in its session there", async () => {
+    const { h, ws } = await bootWithWorkstream([]);
+    try {
+      await h.post("alice", ws, "open", {}, "ws");
+      await h.settled(30_000);
+      const conv = (await h.client("alice").ensureWorkerSession({ worker: "opener" })).id;
+      const filed = await h.act("alice", conv, "createTask_tasks", { goal: "HELD: for otto", assignee: "otto", target: BOARD, held: true }, "agent");
+      const taskId = (filed.output as { taskId?: string }).taskId!;
+      const before = (await h.rows("alice")).find((task) => task.id === taskId);
+      expect(before).toMatchObject({ assignee: "otto", target: BOARD });
+      const moved = await h.act("alice", conv, "updateTask_tasks", { id: taskId, assignee: "helper-b" }, "agent");
+      expect(JSON.stringify(moved.output ?? moved.error)).toMatch(/assignee_fixed/);
+      expect((await h.rows("alice")).find((task) => task.id === taskId)).toMatchObject({ assignee: "otto", targetSessionId: before?.targetSessionId });
     } finally {
       await h.dispose();
     }

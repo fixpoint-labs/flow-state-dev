@@ -42,7 +42,9 @@ export const MESSAGE_BOARDS_RESOURCE = "workforceMessageBoards";
 const messageBoardStateSchema = z.object({
   id: z.string().min(1),
   members: z.array(z.string().min(1)).min(2),
-  window: z.array(z.string().min(1)).default([])
+  window: z.array(z.string().min(1)).default([]),
+  /** A workgroup's only: the open request that holds its start, the filing of its first task. */
+  startedBy: z.string().min(1).optional()
 });
 
 type MessageBoardState = z.infer<typeof messageBoardStateSchema>;
@@ -110,26 +112,47 @@ export async function messageBoardWorkers(ctx: BlockContext, boardId: string): P
 }
 
 /**
- * The workgroup board `id`, created with `members` the first time (`created`),
- * or why it can't be opened with them: who is in it is fixed when it opens, so
- * a repeat open naming others is refused.
+ * The workgroup board `id`, created with `members` the first time, or why it
+ * can't be opened with them: who is in it is fixed when it opens, so a repeat
+ * open naming others is refused.
  */
 export async function openWorkgroupMessageBoard(
   ctx: BlockContext,
   id: string,
   members: readonly string[]
-): Promise<{ readonly id: string; readonly created: boolean } | { readonly error: string }> {
+): Promise<{ readonly id: string } | { readonly error: string }> {
   const named = [...members].sort();
-  const boards = messageBoardsOf(ctx);
-  const found = await boards.getOptional(id);
-  const board = found ?? (await boards.getOrCreate(id, { id, members: named, window: [] }));
+  const board = await messageBoardsOf(ctx).getOrCreate(id, { id, members: named, window: [] });
   const stored = [...board.state.members].sort();
   if (stored.length !== named.length || stored.some((worker, i) => worker !== named[i])) {
     return {
       error: `members_fixed: workgroup "${id}" was opened with ${stored.join(", ")}; who is in a workgroup is fixed when it opens. Nothing was changed.`
     };
   }
-  return { id, created: found === undefined };
+  return { id };
+}
+
+/**
+ * Claim workgroup `id`'s start for `claim` (the open request's id): `true` when
+ * this claim holds it now, `false` when another open does or did. Decided in
+ * the store's version-fenced write, so of two opens at once one holds it.
+ */
+export async function claimWorkgroupStart(ctx: BlockContext, id: string, claim: string): Promise<boolean> {
+  const ref = await messageBoardsOf(ctx).getOptional(id);
+  if (ref === undefined) return false;
+  let held = false;
+  // The updater re-runs on a conflict, so its last run is what was written.
+  await ref.updateState((board) => {
+    held = board.startedBy === undefined || board.startedBy === claim;
+    return held && board.startedBy === undefined ? { ...board, startedBy: claim } : board;
+  });
+  return held;
+}
+
+/** Give workgroup `id`'s start back when `claim` holds it, so a later open files the first task. */
+export async function releaseWorkgroupStart(ctx: BlockContext, id: string, claim: string): Promise<void> {
+  const ref = await messageBoardsOf(ctx).getOptional(id);
+  await ref?.updateState(({ startedBy, ...board }) => (startedBy === claim ? board : { ...board, ...(startedBy === undefined ? {} : { startedBy }) }));
 }
 
 /**

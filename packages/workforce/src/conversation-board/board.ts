@@ -1333,6 +1333,15 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
      */
     const checkedEdit = (id: string, patch: Parameters<TaskCollectionRef["patchSettings"]>[1]): Promise<TaskWriteOutcome> => {
       const edited = ref.get(id);
+      // A workgroup's task runs in its assignee's session there, resolved at filing (FIX-3311): it keeps its worker.
+      if (edited?.targetSessionId !== undefined && patch.assignee !== undefined && patch.assignee !== edited.assignee) {
+        return Promise.reject(
+          new TaskWriteRefusedError(
+            "assignee_fixed",
+            `task "${id}" runs in "${edited.assignee}"'s session in workgroup "${edited.target}"; for another worker, file a new task. Nothing was changed.`
+          )
+        );
+      }
       return checkedPatch(inputLookup(ctx, ref, { followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }, undefined, ownSteps), ctx, ref, id, patch, (i, p) =>
         ref.patchSettings(i, p)
       );

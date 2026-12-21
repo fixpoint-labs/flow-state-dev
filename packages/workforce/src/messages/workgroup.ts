@@ -34,7 +34,7 @@ import { fileOnFilersTaskBoard } from "../conversation-board/file-on-filers-task
 import type { WorkerInstallation } from "../workers/installation";
 import { ROSTER_FLOW } from "../workers/keys";
 import { OPEN_WORKGROUP_ENTRY } from "./keys";
-import { openWorkgroupMessageBoard, workgroupBoardId } from "./message-board";
+import { claimWorkgroupStart, openWorkgroupMessageBoard, releaseWorkgroupStart, workgroupBoardId } from "./message-board";
 
 /** The task that starts a workgroup's work: filed by `filer`, for `assignee`, a worker in it, in its session on the board. */
 const startSchema = z
@@ -118,7 +118,9 @@ export function openWorkgroup(options: OpenWorkgroupOptions) {
  * the first time only, file the starting task naming the workgroup as its
  * `target`. Refused by name, with nothing opened or filed: a name not on
  * the roster or unable to run; a repeat open naming other workers
- * (`members_fixed`).
+ * (`members_fixed`). The open that claims the board's start files the first
+ * task; when that filing is refused it gives the start back, so a later open,
+ * once the cause is fixed, files it.
  *
  * @param installation The installation whose roster it reads.
  */
@@ -138,9 +140,16 @@ export function openWorkgroupEntry(installation: WorkerInstallation): InternalEn
         }
         const opened = await openWorkgroupMessageBoard(ctx, workgroup, workers);
         if ("error" in opened) throw new Error(`The workgroup wasn't opened: ${opened.error}`);
-        // A repeat open reaches the same board, and its work has started already.
-        if (!opened.created) return { workgroup, filed: false };
-        await fileOnFilersTaskBoard(ctx, installation, { ...start, target: workgroup }, "The workgroup's first task wasn't filed:");
+        // One open files the first task: a repeat open, or one running beside it, files nothing. A
+        // filing refused here gives the start back, so the next open files it.
+        const claim = ctx.request.identity.id;
+        if (!(await claimWorkgroupStart(ctx, workgroup, claim))) return { workgroup, filed: false };
+        try {
+          await fileOnFilersTaskBoard(ctx, installation, { ...start, target: workgroup }, "The workgroup's first task wasn't filed:");
+        } catch (error) {
+          await releaseWorkgroupStart(ctx, workgroup, claim);
+          throw error;
+        }
         return { workgroup, filed: true };
       }
     })
