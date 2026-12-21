@@ -12,4 +12,4 @@ Projects move out of Workforce into `@flow-state-dev/projects` (FIX-3312).
 - Stored projects, their files and each user's keys keep their keys and shapes: nothing is migrated.
 - `@flow-state-dev/core/helpers` gains `collectionAt`, `retryOnConflict`, `isAlreadyExists`, `isConcurrentModification` and `isResourceDeleted`, which both packages read.
 
-Docs: apps/docs/docs/catalog/workforce/projects.md and the Workforce reference name the new package and its browser entry for the moved names.
+Docs: catalog/workforce/projects.md
