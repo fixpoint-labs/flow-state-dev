@@ -37,7 +37,7 @@ const configSchema = z.object({
   workstreams: z.array(definedSchema).min(1),
   /** See {@link WorkstreamFlowOptions.onMessageReceived}. */
   onMessageReceived: z.custom<NonNullable<WorkstreamFlowOptions["onMessageReceived"]>>((value) => typeof value === "function").optional(),
-});
+}).strict();
 
 /** The workstreams kit: one flow for every workstream given, and the progress entry. */
 export const workstreams = defineKit({
