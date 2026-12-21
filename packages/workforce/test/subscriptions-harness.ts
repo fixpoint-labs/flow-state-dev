@@ -200,7 +200,9 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
         const number = Number(opened[1]);
         const url = `https://github.com/acme/api/pull/${number}`;
         // `[run-task:<id>]`: the run works that task, as harness-manager hands the follower a run's task.
-        const runTask = /\[run-task:([^\]]+)\]/.exec(input.message)?.[1];
+        // `[run-task:own]`: the task this session works, as its state names it.
+        const named = /\[run-task:([^\]]+)\]/.exec(input.message)?.[1];
+        const runTask = named === "own" ? ((ctx.session.state as { taskId?: string }).taskId ?? undefined) : named;
         await follower(ctx as never, { host: "github.com", owner: "acme", name: "api", number, url, key: `github.com/acme/api/${number}`, state: "open" } as never, runTask === undefined ? undefined : { taskId: runTask });
       }
       if (input.message.includes("[hold]")) await hold;
@@ -309,6 +311,7 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
     coordinatorRoutines: options.coordinatorRoutines ?? true,
     flows: (installation) => ({ follower: { flow: followerFlow(installation, options.hold, options.isolatedFollower === true, internalOf(installation), relay, options.follower, keeper), roles: ["contributor"] }, ...(options.flows?.(installation) ?? {}) }),
     plainFlowsOf: (installation): Record<string, FlowInstance> => ({
+      ...(options.plainFlowsOf?.(installation) ?? {}),
       ...(internalOf(installation) === undefined ? {} : { "internal-service": internalOf(installation)!.flow }),
       "github-service":
         options.serviceFlow?.(installation) ??
