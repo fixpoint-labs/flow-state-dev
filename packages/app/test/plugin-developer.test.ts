@@ -1,9 +1,10 @@
 // FIX-3337 D3: developer mode loads a plugin from its own source folder on this machine. FSD runs nothing
 // there (the author's npm install and tests are theirs); the folder is held to its hash at each start.
-import { existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEVELOPER_SKIP, readTree, passedPlugins } from "@flow-state-dev/engine/folder";
+import { pluginVerdicts } from "@flow-state-dev/engine/internal";
 import { addPlugin, checkPlugin, linkPlugin, packPlugin, readEnables, type PluginShown } from "../src/host/index";
 import { listPlugins } from "../src/admin/plugins";
 import { turnOff } from "../src/admin/plugin-changes";
@@ -50,6 +51,20 @@ describe("link, developer mode", () => {
     expect(await passedPlugins(sources())).toEqual([]);
     await link(dir);
     expect((await passedPlugins(sources())).map((root) => root.name)).toEqual(["notes-extra"]);
+  });
+
+  // Its node_modules is past the hash, so someone else who can write the folder could change what the kit runs.
+  it("refuses a folder anyone else can write, at link and at each start; its own group's write is the owner's", async () => {
+    const dir = sourceFolder("notes-extra");
+    chmodSync(dir, 0o777);
+    await expect(link(dir)).rejects.toThrow(/others can write it/);
+    chmodSync(dir, 0o775);
+    expect(await link(dir)).toMatchObject({ linked: true });
+    expect((await passedPlugins(sources())).map((root) => root.name)).toEqual(["notes-extra"]);
+    chmodSync(dir, 0o777);
+    const { passed, notEnabled } = await pluginVerdicts(sources());
+    expect(passed).toEqual([]);
+    expect(notEnabled).toEqual([expect.objectContaining({ name: "notes-extra", reason: expect.stringMatching(/others can write it/) })]);
   });
 
   it("enables nothing when its card is refused", async () => {

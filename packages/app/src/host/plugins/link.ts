@@ -14,7 +14,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { PLUGIN_KIT_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { DEVELOPER_SKIP, hashFiles, listFiles, openRoot } from "@flow-state-dev/engine/folder";
+import { DEVELOPER_SKIP, developerFolderProblem, hashFiles, listFiles, openRoot } from "@flow-state-dev/engine/folder";
 import { resolveScopes } from "../../scopes";
 import { enablePlugins, resolveTrust } from "../../trust";
 import { PLUGIN_BUNDLE, readPluginManifest } from "./manifest";
@@ -43,7 +43,7 @@ export interface LinkPluginOptions {
  * Link the plugin source folder at `dir` in developer mode, once `allow` says yes to the tree it shows.
  *
  * @throws Error when the user scope is asked for on a server for many people, the folder is a
- *   link, not this user's, holds a link, its `package.json` doesn't read, its `kit/` has no
+ *   link, not this user's or writable by others, holds a link, its `package.json` doesn't read, its `kit/` has no
  *   bundle, or a plugin by its name is installed in that scope's `plugins/`.
  */
 export async function linkPlugin(dir: string, options: LinkPluginOptions): Promise<{ linked: false } | { linked: true; name: string; hash: string; folder: string }> {
@@ -53,10 +53,8 @@ export async function linkPlugin(dir: string, options: LinkPluginOptions): Promi
   }
   if ((await lstat(dir)).isSymbolicLink()) throw new Error(`${dir} is a link: link the plugin's own folder, which is never reached through one.`);
   const folder = await realpath(dir);
-  const owner = (await lstat(folder)).uid;
-  if (process.getuid !== undefined && owner !== process.getuid()) {
-    throw new Error(`${folder} isn't yours (its owner is user ${owner}): a plugin in developer mode is trusted as its folder's owner's, so only your own folder is linked. Add a pack of it instead.`);
-  }
+  const owned = await developerFolderProblem(folder);
+  if (owned !== undefined) throw new Error(owned);
   await openRoot(folder, "plugin folder");
   const { files, refused } = await listFiles(folder, DEVELOPER_SKIP, { droppings: true });
   if (refused.length > 0) throw new Error(`${refused.map((entry) => entry.error.message).join("; ")} (${folder})`);

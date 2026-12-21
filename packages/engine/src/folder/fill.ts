@@ -55,7 +55,7 @@ import {
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { DEVELOPER_SKIP, listFiles, readTree, type ReadTree } from "./tree";
+import { DEVELOPER_SKIP, developerFolderProblem, listFiles, readTree, type ReadTree } from "./tree";
 import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -574,6 +574,11 @@ async function pluginRoots(
     const entry = await classify(enabled.developer);
     if (entry.kind !== "directory") {
       notEnabled.push({ name, path: enabled.developer, scope: scope.scope, reason: entry.kind === "symlink" ? `its developer folder ${enabled.developer} is a link, and a link is never followed` : `its developer folder ${enabled.developer} isn't there` });
+      continue;
+    }
+    const owned = await developerFolderProblem(enabled.developer);
+    if (owned !== undefined) {
+      notEnabled.push({ name, path: enabled.developer, scope: scope.scope, reason: owned });
       continue;
     }
     const root = await gatedRoot(name, enabled.developer, enabled, scope, scopeIndex, sources, { problems, notEnabled, unreadable });
