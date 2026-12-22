@@ -50,8 +50,8 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
   return held === undefined ? null : { board: ledger!.collectionId, taskId: held.id };
 }
 
-/** The key message `row`'s words are kept on a task under, so a copy sent again adds nothing. */
-const steerKeyOf = (row: Pick<WorkerMessageResourceState, "id">): string => `message:${row.id}`;
+/** The key a message's words are kept on a task under, so a copy sent again adds nothing. */
+const steerKeyOf = (messageId: string): string => `message:${messageId}`;
 
 // FIX-2578.
 /**
@@ -73,7 +73,7 @@ const steerKeyOf = (row: Pick<WorkerMessageResourceState, "id">): string => `mes
  */
 export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<boolean> {
   if (sessionTaskOf(ctx) === undefined) return false;
-  const key = steerKeyOf(row);
+  const key = steerKeyOf(row.id);
   const ledger = await ledgerFromBirthState(ctx);
   if (ledger?.answer === undefined) return false;
   for (const task of await tasksInSession(ledger, ctx.session.identity.id)) {
@@ -88,7 +88,7 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
 
 // FIX-2994.
 /**
- * Steer the running task session's open task with message `row`, for a flow
+ * Steer the running task session's open task with `message`, for a flow
  * whose coding session hears nothing else while its task is open
  * (`steersOpenTask`): its words, as `"service"`, by its sender's handle, keyed
  * by the message. The task's next turn reads them: the one an earlier message
@@ -98,10 +98,10 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
  *   session has no open task, and the message goes on as any other; `"refused"`
  *   when the task takes no more steers, so the message isn't delivered.
  */
-export async function steerOpenTask(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<"steered" | "none" | "refused"> {
+export async function steerOpenTask(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<"steered" | "none" | "refused"> {
   const open = await sessionOpenTask(ctx);
   if (open?.ledger.steer === undefined) return "none";
-  const outcome = await open.ledger.steer(open.row.id, { message: row.text, from: "service", by: row.from, key: steerKeyOf(row), joins: true });
+  const outcome = await open.ledger.steer(open.row.id, { message: message.text, from: "service", by: message.from, key: steerKeyOf(message.id), joins: true });
   if (outcome.outcome !== "declined") return "steered";
   return outcome.reason === "steer-limit" ? "refused" : "none";
 }

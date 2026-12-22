@@ -144,8 +144,8 @@ async function waitingTask() {
 
   const filed = (await send(["agent", conversation, "actions", "createTask_tasks"], { goal: "Add the export", assignee: "core.coder" })).result?.output;
   expect(filed.ok, JSON.stringify(filed)).toBe(true);
-  const row = async () => Object.values(await stores.resourceState.getByPrefix("session", conversation, "tasks/"))[0]!.state as Task;
-  const waiting = await until(row, (task) => task.status === "waiting", "the task to wait on its pull request");
+  const task = async () => Object.values(await stores.resourceState.getByPrefix("session", conversation, "tasks/"))[0]!.state as Task;
+  const waiting = await until(task, (task) => task.status === "waiting", "the task to wait on its pull request");
   const session = waiting.run!.sessionId!;
 
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
@@ -173,7 +173,7 @@ async function waitingTask() {
   };
   /** Run the conversation's board pass, as its wake does. */
   const pass = () => start("agent", conversation, "dispatch", [{}]);
-  return { stub, row, rewrite, until, deliver, pass };
+  return { stub, task, rewrite, until, deliver, pass };
 }
 
 const EVENTS = ["Requested changes: rename foo.", "Comment on export.ts: this drops the last row.", "Check build: conclusion failure."];
@@ -188,7 +188,7 @@ describe("events about a waiting coding task's pull request, delivered together"
 
     await app.pass();
     await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
-    await app.until(app.row, (task) => task.status === "waiting", "the task to wait again");
+    await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
     const prompt = app.stub.runs[1]!.prompt;
     const at = EVENTS.map((text) => prompt.indexOf(text));
     expect(at.every((i) => i >= 0), prompt).toBe(true);
@@ -203,7 +203,7 @@ describe("events about a waiting coding task's pull request, delivered together"
     const checks = Array.from({ length: 25 }, (_, i) => `Check ${i}: conclusion success.`);
     const delivered = await app.deliver(checks);
     expect(delivered.every((d) => d.request === "completed" && d.message === "delivered"), JSON.stringify(delivered)).toBe(true);
-    const steers = (await app.row()).steers!;
+    const steers = (await app.task()).steers!;
     expect(steers.length).toBeLessThanOrEqual(2);
     for (const check of checks) expect(steers.filter((steer) => steer.message.includes(check))).toHaveLength(1);
   }, 60_000);
@@ -218,6 +218,6 @@ describe("events about a waiting coding task's pull request, delivered together"
       { request: "completed", message: "delivered" },
       { request: "completed", message: "refused", reason: expect.stringContaining("as many messages as it can") },
     ]);
-    expect((await app.row()).steers).toHaveLength(20);
+    expect((await app.task()).steers).toHaveLength(20);
   }, 60_000);
 });
