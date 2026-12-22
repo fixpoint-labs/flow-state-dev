@@ -21,7 +21,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Waiting for [FIX-3370](https://github.com/fixpoint-labs/flow-state-dev/pull/6759), which would open a session with `createTask` turned off |
 | **Because** | It works today with no framework change ([Settled](#settled)). FIX-3370 is a general need and isn't approved yet |
-| **Locks in** | Two briefs. In a thread: talk it through, and pass work on with `tell`. In the main conversation: a message from your own thread is the user asking, so file it. Until FIX-3370, a model can still file from the thread |
+| **Locks in** | Two briefs. In a thread: talk it through, and pass work on with `tell`. In the main conversation: a message from a thread is the user asking, so file it. That second brief is given only when the server's record of the sender (`fromSession`) is a thread in this user's list, opened from this conversation. **The message's words never decide it**, so another conversation or teammate can't pose as the user by copying them. Until FIX-3370, a model can still file from the thread |
 
 ![How work leaves a thread: a brief now, chosen, beside waiting until createTask can be turned off. Decides it: what has to be built first. Price: the teammate can still file the task in the thread](figures/d1-brief.svg)
 
@@ -102,6 +102,8 @@ By the [POC](poc/thread-in-sheet/README.md): real app, scripted model, no framew
   once, stop, approvals, questions.
 - **CONFIRMED.** A plugin can brief thread turns and main turns differently.
 - **CONFIRMED.** Work told to the main conversation was filed there, on its Tasks tab. The thread filed none.
+- **CONFIRMED.** Another conversation that told main the same words got nothing filed. With the sender check
+  taken out, main filed it.
 - **CONFIRMED.** The brief doesn't block a tool: a thread told to file did, and that task wasn't on the Tasks tab.
 
 Not shown: a real model following the briefs. The goal check covers it.
@@ -124,11 +126,14 @@ D1 and D3 each loosen a line of the issue's *Done when*: "never creates tasks", 
 ## Notes for the implementer
 
 - `plugins/*` is a workspace glob: set `"private": true`, commit the lockfile entry, and give `fallow` its dependencies.
+- For the list, follow `examples/plugins/decision-log/kit/store.ts` (`updateStateWith`), not the POC's `add`. The POC scans
+  the whole list each turn; look threads up by session.
 - Offer *Start thread* only where the session's flow is `agent`, and test that a reply in the sheet has no plugin button.
 
 ## How it got here
 
 - **Draft** — first built on a talk-only session and three host changes. The POC showed none is needed.
 - **Owner's direction** — a thread gets work done by asking its main conversation, and adds no tools.
+- **Review** — the main brief checks who sent the message, not how it starts, because words can be copied.
 
 **Open: none.**

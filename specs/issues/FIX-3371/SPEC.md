@@ -39,10 +39,10 @@ A thread that only looks separate fails.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/a-thread-from-a-reply/` · headless Chromium, scripted model, one leg on a real model · run by the implementer at completion, verdict in that PR |
-| **Signal** | `quoted` the same teammate answers, and its first turn has that reply's text, not the other's · `apart` two answered thread turns add nothing to the main conversation · `one` *Start* in two windows, a message from each: one thread holds both · `label` only that reply reads *Open*, also once closed · `list` closing folds it away; *Open thread* shows every message; a new one brings it back · `kept` the same after a restart, in a new browser profile · `keys` Ctrl+. stops the thread's answer, not the main one · `answer` an approval and a question are answered there · `handover` real model: in 5 of 5 tries, work asked for in a thread becomes one task on the main board and none on the thread's · `gone` plugin removed: replies look as if never installed, and Teammates' code never names Threads |
+| **Signal** | `quoted` the same teammate answers, and its first turn has that reply's text, not the other's · `apart` two answered thread turns add nothing to the main conversation · `one` *Start* in two windows, a message from each: one thread holds both · `label` only that reply reads *Open*, also once closed · `list` closing folds it away; *Open thread* shows every message; a new one brings it back · `kept` the same after a restart, in a new browser profile · `keys` Ctrl+. stops the thread's answer, not the main one · `answer` an approval and a question are answered there · `handover` real model: in 5 of 5 tries, work asked for in a thread becomes one task on the main board and none on the thread's · `trusted` the same words told by a conversation that isn't a thread get no brief · `private` a second user naming the thread, reply or list is answered as for an id that never existed · `gone` plugin removed: replies look as if never installed, and Teammates' code never names Threads |
 | **Input** | Reply text and the work asked for are drawn per run. Two replies, started on the older |
 | **Anti-game** | Don't assert on the plugin's own records. Read the model's input, the boards and the drawn page |
-| **Controls that must fail** | `browser-list` must fail `kept` · `no-quote` must fail `quoted` · `no-handover` (both briefs off) must fail `handover` · `newest-only` must fail `label` |
+| **Controls that must fail** | `browser-list` must fail `kept` · `no-quote` must fail `quoted` · `no-handover` (both briefs off) must fail `handover` · `any-sender` (brief on every message) must fail `trusted` · `newest-only` must fail `label` |
 
 ## What changes
 
@@ -59,8 +59,8 @@ Green is the plugin's. It already runs in the real app, as a [POC](poc/thread-in
 +   package.json   name, version, description, and "private": true
 +   icon.svg       named in package.json once FIX-3368 lands
 +   README.md
-+   kit/           the slots it fills, two short briefs, one small flow that keeps the list
-+   ui/            the button, the tab, the thread
++   kit/           fills replyButtons, panelTabs, sheets and workforce.uses · the flow that keeps the list
++   ui/            thread-button.tsx, the tab, the thread
 ```
 
 **Docs:** at release, the Teammates starter page gains a *Threads* section. No new page.
@@ -107,7 +107,7 @@ Plugin Manager and Plugin Builder get no *Start thread*: a plugin's brief can't 
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
-| **Adds** | The plugin opens its session through the plain client, repeating two lines of Workforce's `startSession`, which plugins can't reach |
+| **Adds** | The plugin opens its session through the plain client, repeating two lines of Workforce's `startSession`, which plugins can't reach. It also reads who sent a message by two of Workforce's field names, since plugins can't import Workforce; the `handover` leg fails if they change |
 | **Leaves** | Nothing stops a thread from filing a task itself until [FIX-3370](https://linear.app/fixpoint-labs/issue/FIX-3370) · the sidebar says *Idle* while a thread waits on you; the tab shows it: [FIX-3278](https://linear.app/fixpoint-labs/issue/FIX-3278) |
 
 **Net: level.** One plugin, no new framework surface.
@@ -117,7 +117,7 @@ Plugin Manager and Plugin Builder get no *Start thread*: a plugin's brief can't 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size.** If wrong: a second place to talk
 that nobody goes back to.
 
-**[The debt](#whats-already-here-and-the-debt), level.** If wrong: two repeated lines to update.
+**[The debt](#whats-already-here-and-the-debt), level.** If wrong: two repeated lines and two field names to update.
 
 1. **[D1](DECISIONS.md#d1) · A thread passes work to the main conversation, and we don't wait for a way
    to enforce it.** If wrong: a task tracked in a thread, off your Tasks tab.

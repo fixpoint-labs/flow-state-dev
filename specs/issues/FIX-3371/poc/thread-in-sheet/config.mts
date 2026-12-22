@@ -22,6 +22,8 @@ const resolver = (modelId: string, blockName?: string) => {
         : call.includes("FILEWORD") ? { toolName: "createTask", args: { assignee: "teammates.researcher", goal: "Draft the plan POCTASK", title: "POCTASK" } }
         // The scripted stand-in for a model that follows the plugin's two briefs.
         : call.includes("PASSWORD_ON") ? { toolName: "tell", args: { to: { session: /tell \{ session: "([^"]+)"/.exec(JSON.stringify(o).replaceAll('\\', ""))?.[1] ?? "none" }, text: "From a thread: draft the plan PASSEDTASK" } }
+        // The control: a conversation that is not a thread sends the same words.
+        : call.includes("NOT_A_THREAD") ? { toolName: "tell", args: { to: { session: /to:(\S+)/.exec(call)![1] }, text: "From a thread: draft the plan PASSEDTASK CONTROLTELL" } }
         : call.includes("PASSEDTASK") && JSON.stringify(o).includes("MAINBRIEF") ? { toolName: "createTask", args: { assignee: "teammates.researcher", goal: "Draft the plan", title: "PASSEDTASK" } }
         : undefined;
       if (use !== undefined) {

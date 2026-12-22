@@ -72,7 +72,7 @@ try {
     if (await page.locator('[data-poc="stop"]').count()) await page.locator('[data-poc="stop"]').click();
     const bounds = await box.boundingBox(), dlg = await page.locator('[role="dialog"]').boundingBox(); ok("composer stays inside the sheet's visible area", !!bounds && !!dlg && bounds.y + bounds.height <= dlg.y + dlg.height + 1, { bounds, dlg });
   });
-  await step("reload", async () => { await page.reload(); await main.waitFor(); await page.waitForTimeout(1500); ok("the sheet is still open after a reload", (await thread.count()) > 0); });
+  await step("reload", async () => { await page.reload(); await main.waitFor(); await page.waitForTimeout(1500); ok("a reload closes the sheet, as D2 says", (await thread.count()) === 0); });
   await step("restart", async () => {
     stopProcessGroup(lab.child); await sleep(3000); lab = await serveIt(); if (lab.exited !== undefined) throw new Error(lab.log().slice(-1500));
     await page.goto(lab.origin); await main.waitFor(); await page.waitForTimeout(1000); if (!(await page.locator('[data-poc="start"]').isVisible())) await tab.click(); await page.getByRole("button", { name: "Thread 1" }).click(); await thread.getByText("Heard: THREADWORD").first().waitFor(); ok("thread is there after a server restart", true);

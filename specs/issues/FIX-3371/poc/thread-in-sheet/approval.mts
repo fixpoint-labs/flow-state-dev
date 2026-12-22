@@ -29,6 +29,7 @@ const fsd = createClient({ userId: "u_goal", baseUrl: lab.origin }), wf = create
 const main = page.locator('main[aria-label="Conversation"]'), thread = page.locator('[data-poc="thread"]'), box = page.getByLabel("Message in thread");
 let sid = "", mainId = "", worker = "";
 const text = async (id: string) => JSON.stringify(await itemsOf(fsd, id));
+const made = (items: any[]) => items.filter((x) => x.type === "tool_output" || x.type === "function_call_output" || JSON.stringify(x).includes('"taskId"')).map((x) => JSON.stringify(x)).filter((x) => x.includes("createTask"));
 try {
   await page.goto(lab.origin);
   const tab = page.getByRole("tab", { name: "Threads" }).or(page.getByRole("button", { name: "Threads", exact: true })).first();
@@ -70,11 +71,17 @@ try {
         await box.fill("PASSWORD_ON please"); await box.press("Enter"); await page.waitForTimeout(9000);
     const [inThread, inMain] = [await text(sid), await text(mainId)];
     ok("the thread told its main conversation", inThread.includes("PASSEDTASK") && inMain.includes("PASSEDTASK"));
-const made = (items: any[]) => items.filter((x) => x.type === "tool_output" || x.type === "function_call_output" || JSON.stringify(x).includes('"taskId"')).map((x) => JSON.stringify(x)).filter((x) => x.includes("createTask"));
     const filed = made((await itemsOf(fsd, mainId)) as any[]); console.log("main filed:", filed.map((x) => x.slice(0, 500)));
     ok("the main conversation filed the task", filed.some((x) => /\\?"ok\\?":true/.test(x)));
     ok("the thread filed none", made((await itemsOf(fsd, sid)) as any[]).length === 0);
     await page.waitForTimeout(500); await page.screenshot({ path: join(OUT, "passed.png") });
+  });
+  await step("control", async () => {
+    const mainRow = (await fsd.sessions.get(mainId)) as any, count = async () => made((await itemsOf(fsd, mainId)) as any[]).length, before = await count();
+    const other = await fsd.flow(mainRow.flowId ?? mainRow.flowKind).createSession({ state: { workerId: "teammates.chief-of-staff" } } as never);
+    await wf.send(other.id, `NOT_A_THREAD to:${mainId}`); await page.waitForTimeout(9000);
+    ok("another conversation's tell, in the same words, reached main", (await text(mainId)).includes("CONTROLTELL"));
+    ok("and main filed nothing for it", (await count()) === before, { before });
   });
   await step("task", async () => {
     await box.fill("FILEWORD please"); await box.press("Enter"); await page.waitForTimeout(5000);

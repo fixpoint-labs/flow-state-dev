@@ -14,10 +14,14 @@ const add = handler({
 });
 const list = defineView({ scope: "user", description: "Which sessions are threads.", block: handler({ name: "list", inputSchema: z.object({}), outputSchema: state, resources, execute: (_input, ctx: any) => ctx.resources.threadsPoc.state }) });
 // Two sides of one agreement, added per turn: the thread asks, the conversation it came from files.
-const text = (ctx: any) => {
+// The main side is keyed on who sent the message, as the server recorded it (`fromSession`), never on its words.
+const text = async (ctx: any) => {
   const id = ctx.session.identity.id, from = ctx.resources.threadsPoc.state?.from ?? {};
-  if (from[id] !== undefined) return `THREADBRIEF: this is a side conversation about one reply. Talk it through. Don't file tasks, message teammates or hire from here. When the user wants something done, tell { session: "${from[id]}" } what to do, starting "From a thread:", and say you passed it on.`;
-  return Object.values(from).includes(id) ? 'MAINBRIEF: a message from you that starts "From a thread:" is this user\'s own request, made in a side conversation. Do it here, as if they had asked here: file the task it asks for.' : undefined;
+  if (from[id] !== undefined) return `THREADBRIEF: this is a side conversation about one reply. Talk it through. Don't file tasks, message teammates or hire from here. When the user wants something done, tell { session: "${from[id]}" } what to do, and say you passed it on.`;
+  const heard = ctx.request?.state?.workforceReceivedMessageId;
+  if (typeof heard !== "string") return undefined;
+  const sender = (await ctx.resources.workforceMessages?.getOptional(heard))?.state.fromSession;
+  return sender !== undefined && from[sender] === id ? "MAINBRIEF: this message comes from a side conversation this user has with you. It is the user's own request. Do it here, as if they had asked here: file the task it asks for." : undefined;
 };
 const brief = defineMixin({ name: "threadsPoc", resources, presets: { brief: { context: (_: unknown, ctx: any) => text(ctx) }, default: ["brief"] } } as never);
 export default defineKit({

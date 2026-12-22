@@ -28,11 +28,12 @@ model. The copy is needed because the host loads the config from inside the work
 | History and draft kept on reopening; history after a server restart | Yes |
 | The plugin's thread brief is in every thread turn, and in no main turn | Yes |
 | Work passed on: the thread calls `tell` with `{ session: <main> }`, and the main turn it wakes calls `createTask` | The task is on the main board and Tasks tab. The thread files none |
+| Another conversation tells main the same words | Reaches main, which files nothing: the brief is given only when the server's `fromSession` is a listed thread. With that check removed, main files it |
 | The thread list is kept on the server, by the plugin | Yes |
 | Ctrl+. in the thread | Stops the thread, never the main conversation. **The sheet must handle the key itself:** without that it stopped the main one |
 | An approval or a question asked in the thread | Answered there. **The sheet must draw its own card:** the page's says only "Waiting for you" |
 | `createTask` called in the thread by the scripted model | **Runs.** The brief is only words, and the task isn't on the Tasks tab |
-| Sheet still open after a page reload | No. `run.mts` prints FAIL for this one |
+| Sheet still open after a page reload | No, as D2 says |
 | Sidebar while a thread waits on you | "Idle" |
 
 **Not tested:** whether a real model follows the two briefs, the reply button (FIX-3365 isn't built),
