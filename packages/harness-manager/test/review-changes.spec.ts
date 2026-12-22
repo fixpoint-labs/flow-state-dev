@@ -1827,6 +1827,44 @@ process.stdout.write(out);
     }
   }, 60_000);
 
+  // FIX-3360, Jake's call: an accept of work the run already pushed to its open pull request lands nothing, and the
+  // task then waited on that pull request anyway. It is reviewed there, so the person isn't asked a second time.
+  it("asks no review when the run pushed its commits to its open pull request itself; the task waits on it", async () => {
+    const h = host({ script: ["commits-pushes"], remote: true, awaitPullRequests: true });
+    try {
+      writeFileSync(headFrom, h.remote);
+      await h.start();
+      const settled = await h.until(
+        (t) => h.waiting(t) || openHolds(t).some((hold) => hold.ask.kind === "external"),
+        "the review or the wait on its pull request",
+      );
+      expect(h.review(settled)).toBeUndefined();
+      expect(openHolds(settled).filter((hold) => hold.ask.kind === "external").map((hold) => hold.ask.prompt).join(" ")).toContain("#42");
+      // The run opened #42 itself, so nothing says this task didn't.
+      expect((await h.statuses()).some((line) => line.includes("didn't open it"))).toBe(false);
+      // No accept was given, so #42 is still not one the host may push to unasked.
+      expect((await h.runRecord())?.landedPullRequests).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // The commit made since the push is on no pull request, so nobody would see it there.
+  it("still asks when the run committed again since it pushed to its pull request", async () => {
+    const h = host({ script: ["commits-pushes-commits"], remote: true, awaitPullRequests: true });
+    try {
+      writeFileSync(headFrom, h.remote);
+      await h.start();
+      const settled = await h.until(
+        (t) => h.waiting(t) || openHolds(t).some((hold) => hold.ask.kind === "external"),
+        "the review or the wait on its pull request",
+      );
+      expect(reviewDetail(await h.reviewData(settled))?.openPullRequestTip).toBe("ahead");
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
   // FIX-3008. A follow-up's work was already on #42; #42 merged, and the task's review sat "waiting on you" for 16 hours.
   describe("a review of work already on its pull request ends with that pull request", () => {
     const PULL_REQUEST = { event: "pull-request", key: KEY };
@@ -2302,6 +2340,32 @@ process.stdout.write(out);
       await h.answer({ verdict: "accepted" });
       await h.until((t) => t.status === "done" || openHolds(t).some((hold) => hold.ask.kind === "external"), "the accept");
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // FIX-3360: as for a pull request open from the task's branch. One the task's record doesn't hold is asked about:
+  // the settle waits only on recorded ones, so an unasked settle would complete the task with the work unmerged.
+  it.each([
+    ["asks no review and waits on that pull request", "recorded"],
+    ["still asks the review when the task's record doesn't hold that pull request", "unrecorded"],
+  ])("with the task waiting on its pull requests, %s", async (_title, mode) => {
+    const h = host({ script: ["switches-commits-pushes"], remote: true, awaitPullRequests: true });
+    try {
+      if (mode === "unrecorded") writeFileSync(hidden, mode);
+      writeFileSync(remoteFile, h.remote);
+      await h.start();
+      const settled = await h.until(
+        (t) => t.status === "done" || h.waiting(t) || openHolds(t).some((hold) => hold.ask.kind === "external"),
+        "the review or the wait on its pull request",
+      );
+      if (mode === "unrecorded") {
+        expect(h.review(settled)).toBeDefined();
+      } else {
+        expect(h.review(settled)).toBeUndefined();
+        expect(openHolds(settled).map((hold) => hold.ask.prompt).join(" ")).toContain("#44");
+      }
     } finally {
       await h.dispose();
     }

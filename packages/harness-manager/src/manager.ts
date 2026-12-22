@@ -417,6 +417,9 @@ export interface ManagerOptions {
    * default. `accepted` completes the task; `revise` goes on in the same coding
    * session and comes back. At the host's deadline the task completes with
    * `review: "deadline"`, never read as accepted. Needs durable execution.
+   *
+   * With `awaitPullRequests`, a run whose commits are all on its task's open
+   * pull request is not asked about: the task waits for that pull request.
    */
   reviewChanges?: boolean;
   /**
@@ -2933,7 +2936,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    *
    * A branch with a pull request this task opened is not asked about: its
    * commits are pushed there, where a person reviews them. A failed push asks
-   * the person, offering that pull request alone.
+   * the person, offering that pull request alone. With `awaitPullRequests`,
+   * nor is one whose commits the run already pushed to the open pull request
+   * the task waits on.
    *
    * - **accepted**: completes the task. A `land` first lands it through the
    *   host (`pull-request` or `merge`), recorded on the output's `landed`; a
@@ -3023,6 +3028,22 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Not knowing is not "none": the feed says so, and the person is asked as without one.
       if (probed.unread !== null) {
         ctx.emit.status(`Couldn't tell whether a pull request is already open from ${state.branch}: ${probed.unread}`, { transient: false });
+      }
+      // The task's recorded pull requests, each named among what ends the review, so a merge of any reaches it.
+      const readRecorded = () =>
+        readRunRecord(ctx, state.topic!)
+          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
+          .catch((): TaskPullRequest[] => []);
+      const recorded = ctx.runOnce === undefined ? await readRecorded() : await ctx.runOnce(`review:recorded:${state.steerSteps ?? 0}`, readRecorded);
+      // **Work already on the task's open pull request is reviewed there**: the run pushed it itself, so an
+      // accept would land nothing, and the settle waits for that pull request to merge or close. Only one the
+      // settle waits on (recorded, with `awaitPullRequests`), never over a landing a person already accepted.
+      if (awaitPullRequests && state.landing == null && probed.notOurs?.tip === "pushed") {
+        const key = reviewedPullRequest(probed.notOurs)?.key;
+        if (recorded.some((pr) => pr.key === key)) {
+          await reviewed(null);
+          return null;
+        }
       }
       // One the run opened from a branch it switched to is never pushed to, whoever opened it: the prompt says so.
       if (probed.notOurs !== null && probed.notOurs.unreachable !== true) {
@@ -3115,12 +3136,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
       // Whether an end of the review already read its pull request still open.
       let releasedOpen = false;
-      // The task's recorded pull requests, each named among what ends the review, so a merge of any reaches it.
-      const readRecorded = () =>
-        readRunRecord(ctx, state.topic!)
-          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
-          .catch((): TaskPullRequest[] => []);
-      const recorded = ctx.runOnce === undefined ? await readRecorded() : await ctx.runOnce(`review:recorded:${state.steerSteps ?? 0}`, readRecorded);
       // Pull requests read closed without merging since the review was first asked: no longer named.
       const closedSince = new Set<string>();
       // As an accept onto a pull request closed since it was named: asked again without it, with every way to land the work.

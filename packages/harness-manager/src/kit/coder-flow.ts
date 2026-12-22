@@ -110,7 +110,7 @@ export interface CoderFlowOptions {
    * task is refused, and such a filing carries none.
    */
   defaultHarness?: string;
-  /** A run that committed waits for your review before its task completes, whatever the worker's `review:` line says; a worker's `review: true` turns it on alone. Default false. */
+  /** A run that committed waits for your review before its task completes, whatever the worker's `review:` line says; a worker's `review: true` turns it on alone. A run that already pushed its commits to its open pull request isn't asked about while `pullRequests` is on: the task waits for that pull request. Default false. */
   review?: boolean;
   /** A task whose run opened a pull request waits for it to merge or close. Default true. */
   pullRequests?: boolean;
