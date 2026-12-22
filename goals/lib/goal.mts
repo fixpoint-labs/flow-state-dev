@@ -31,10 +31,11 @@
  * Verdicts stay `runGoal`'s: PASS / FAIL / CAN'T TELL, and `over` is `tell.over`
  * with the leg's name in front.
  */
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { fileURLToPath } from "node:url";
-import { goalTmpDir } from "./paths.mts";
+import { goalTmpDir, REPO_ROOT } from "./paths.mts";
 import { runPatchedGoal, type ModulePatch } from "./module-patch.mts";
 import { runGoal, type TellOptions } from "./verdict.mts";
 import { sleep } from "./time.mts";
@@ -290,4 +291,23 @@ export function goal(title: string, meta: GoalMeta): Goal {
 /** The directory of the goal file `url` names: `here(import.meta.url)`. */
 export function here(url: string, ...segments: string[]): string {
   return join(fileURLToPath(new URL(".", url)), ...segments);
+}
+
+/**
+ * Whether the runner at `runPath` (relative to the repository, or absolute) is
+ * on this DSL: one not listed in `goals/scripts/legacy-runners.txt`. A parent
+ * that runs a child under `GOAL_CONTROL` reads a DSL child's own grade
+ * ({@link controlHeld}) and grades a legacy child's `FAIL —` list itself.
+ */
+export function onGoalDsl(runPath: string): boolean {
+  const goals = join(REPO_ROOT, "goals");
+  const listed = readFileSync(join(goals, "scripts", "legacy-runners.txt"), "utf8")
+    .split("\n")
+    .map((line) => line.replace(/#.*/, "").trim());
+  return !listed.includes(relative(goals, resolve(REPO_ROOT, runPath)));
+}
+
+/** Whether a DSL child's run under a control held: it exits 0 and prints `CONTROL HELD`. */
+export function controlHeld(code: number | null, output: string): boolean {
+  return code === 0 && /^CONTROL HELD — /m.test(output);
 }

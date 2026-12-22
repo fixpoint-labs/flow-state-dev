@@ -39,12 +39,16 @@ export const CONTROLS: Record<ControlName, Control> = {
   "harness-only": {
     name: "harness-only",
     assertions: ["a:16-tokens"],
+    // The model-only researcher gets no record at all, so a has no null cost to read and g's 30 days find nothing.
+    alsoRed: ["a:no-cost", "g:in-30-days"],
     patches: [{ module: USAGE, from: String.raw`for \(const \[model, entry\] of Object\.entries\(spend\.byModel\)\) \{`, to: "for (const [model, entry] of Object.entries({} as RequestSpend[\"byModel\"])) {" }],
     does: "a worker's record counts harness runs only, not model calls",
   },
   "last-attempt-only": {
     name: "last-attempt-only",
     assertions: ["f:1500"],
+    // a's second call replaces its first (4 + 4), and production's runs replace development's instead of adding to them.
+    alsoRed: ["a:16-tokens", "d:same-numbers"],
     patches: [
       {
         module: USAGE,

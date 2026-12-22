@@ -54,7 +54,7 @@ let declared = goal("shift-manager › every stop is one Inbox item", { model: R
 for (const [name, control] of Object.entries(CONTROLS)) {
   // A journey tag (`j1b:`) reads under the leg that runs it.
   const under = (tag: string) => (control.legs.some((leg) => tag.startsWith(`${leg}:`)) ? tag : `${control.legs[0]}:${tag}`);
-  declared = declared.control(name, { patches: control.patches, mustFail: control.mustFail.map(under), legs: control.legs });
+  declared = declared.control(name, { patches: control.patches, mustFail: control.mustFail.map(under), alsoRed: control.alsoRed?.map(under), legs: control.legs });
 }
 
 /** What a leg runs on: the held-out words and pages every model leg shares. */
