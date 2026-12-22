@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **opens Teammates** | Sees Plugin Builder in the list, though it takes work only from Plugin Manager | Sees only the workers they can talk to |
-| **writes an app with a worker list** | Leaves out the coder by testing for its flow, and any other background worker by hand | Reads `userSessions` on the roster and leaves out `none` |
+| **writes an app with a worker list** | Leaves out the coder by testing for its flow, and any other background worker by hand | Reads `userSession` on the roster and leaves out `none` |
 | **starts a conversation with a coder from their own app** | It opens, then refuses every message: no task has started in it | Is refused when it opens, and told to give the worker a task |
 | **wants one ongoing conversation with a coordinator** | Any client can open a second one | A second one is refused in apps. `fsdev run` may still open one |
 | **wants several with a specialist** | Can open them, but no app can tell it is meant | The worker says `as-needed`, or says nothing |
@@ -44,7 +44,7 @@ The requests skip our own client, so a check that lives only there can't pass.
 | **Signal** | The page lists `ongoing` and `as-needed` and neither other. The session store holds one conversation for `ongoing` after an attempt at its own id and one at a new id, two for `as-needed`, and none for `none` and the coder. The `none` worker's task ends done. Then its routine runs and files a task, which ends done too. Another worker messages it. A raw message to the session each of those opened is refused, and starts no model turn |
 | **Input** | A fixture folder. Other ids, names and flows must pass too |
 | **Anti-game** | Don't assert on the roster's field or go through `startSession`. Both can pass while the server still opens the conversation |
-| **Control that must fail** | `GOAL_CONTROL=ignore-user-sessions`: the list, the store counts and the refused message must all FAIL. On today's `main`, the coder's conversation opens |
+| **Control that must fail** | `GOAL_CONTROL=ignore-user-session`: the list, the store counts and the refused message must all FAIL. On today's `main`, the coder's conversation opens |
 
 ## What changes
 
@@ -57,7 +57,7 @@ Inside the green line is what an app lists. The worker decides which side it is 
 ```diff
   name: Plugin Builder
   flow: plugins
-+ userSessions: none    # ongoing | as-needed | none; as-needed when left out
++ userSession: none    # ongoing | as-needed | none; as-needed when left out
 ```
 
 | Value | The use it names |
@@ -70,7 +70,7 @@ Inside the green line is what an app lists. The worker decides which side it is 
 
 ```diff
 - const teammates = workers.filter((w) => w.flow !== "coder");
-+ const teammates = workers.filter((w) => w.userSessions !== "none");
++ const teammates = workers.filter((w) => w.userSession !== "none");
 ```
 
 Teammates sets `none` on Plugin Builder and `ongoing` on Chief of Staff. The kitchen-sink team panel offers
@@ -115,8 +115,8 @@ flowchart LR
 
 | Adds | Existing piece considered | Why it doesn't fit, or how it is composed |
 |---|---|---|
-| `userSessions`, a worker setting | `hears`, on a flow | Plugin Builder shares its flow with Plugin Manager, which you do talk to. A flow can't tell them apart |
-| `userSessions` on a roster entry | `settings`, through `showSettings` | It would show only what the worker wrote, not the default or the coder's `none` |
+| `userSession`, a worker setting | `hears`, on a flow | Plugin Builder shares its flow with Plugin Manager, which you do talk to. A flow can't tell them apart |
+| `userSession` on a roster entry | `settings`, through `showSettings` | It would show only what the worker wrote, not the default or the coder's `none` |
 
 | The debt | |
 |---|---|
@@ -132,7 +132,7 @@ flowchart LR
 temporary workers. If wrong: Swarm waits longer for the half it needs.
 
 **[The debt](#whats-already-here-and-the-debt), net flat:** one setting added, one private test
-removed. If wrong: `userSessions` and `hears` read as two names for one thing.
+removed. If wrong: `userSession` and `hears` read as two names for one thing.
 
 1. **[D1](DECISIONS.md#d1) · The worker says it, and the server holds it.** If wrong: an app with a good
    reason to open a conversation with a `none` worker has to change the worker.

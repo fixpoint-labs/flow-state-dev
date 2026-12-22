@@ -21,7 +21,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | A hint that apps may use to build their lists, with nothing refused |
 | **Because** | A coder's conversation opens today and then refuses every line. Hiding it in one app leaves that for the next one. Tenet 5: one place decides |
-| **Locks in** | The name `userSessions` and its values `ongoing`, `as-needed`, `none`, on a worker and on a roster entry. A new way to work with a worker is a new value. It covers you and the worker, never how workers reach each other |
+| **Locks in** | The name `userSession` and its values `ongoing`, `as-needed`, `none`, on a worker and on a roster entry. A new way to work with a worker is a new value. It covers you and the worker, never how workers reach each other |
 
 ![How apps learn who you can talk to: the worker says it and the server holds it, chosen, beside a hint for lists only. Decides it: a conversation nobody can use. Price: an app can't make an exception](figures/d1-server-holds-it.svg)
 
@@ -92,7 +92,7 @@ It comes down to the rules: a real use answers them, and today we would guess.
   would be a fourth value, added when its rules are known. No existing worker changes then. Apps hide a
   worker on `none` alone, so a value they don't know is still listed.
 - **`ongoing` is the word a task already uses** for a delegate's long-lived session (`session: "ongoing"`).
-- **The glossary** gains `userSessions` in the implementation PR.
+- **The glossary** gains `userSession` in the implementation PR.
 
 ## Considered and dropped
 
@@ -114,7 +114,7 @@ It comes down to the rules: a real use answers them, and today we would guess.
 3. **Other shapes** — a separate flow for Plugin Builder gives `none`, but not `ongoing` or `as-needed`.
 4. **New factors** — FIX-1806 and FIX-3347 both bring workers that will likely say `none`.
 5. **Necessity** — yes, at this size. `ongoing` shows little until FIX-3168.
-6. **Ergonomics** — one setting, one field. `userSessions` and `hears` look alike.
+6. **Ergonomics** — one setting, one field. `userSession` and `hears` look alike.
 7. **Concerns** — the four findings below.
 
 | Finding | Disposition |
@@ -134,7 +134,7 @@ It comes down to the rules: a real use answers them, and today we would guess.
 - **PR review** — the check on new sessions alone left a way in through a routine, so `respond` checks too.
   `fsdev run` was exempted from `ongoing`. Leaving `ongoing` for FIX-3168 was considered and not taken: FIX-3349
   asks for it, and the exemption clears the runs the review named.
-- **After merge** — `conversations: one | many | none` renamed `userSessions: ongoing | as-needed | none`. The
+- **After merge** — `conversations: one | many | none` renamed `userSession: ongoing | as-needed | none`. The
   owner saw that "conversation" already names something else, and asked for values that name a use and can
   grow. No behaviour changed.
 
@@ -158,7 +158,7 @@ It comes down to the rules: a real use answers them, and today we would guess.
 
 ## Notes from review
 
-Both predate the rename: `conversations` is now `userSessions`, and `one` is `ongoing`.
+Both predate the rename: `conversations` is now `userSession`, and `one` is `ongoing`.
 
 - "For `one`, enforcement should be derived default `sessionId` only on caller paths [...] not a store scan counting existing conversations." cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6742#discussion_r5022152489))
 - "`conversations`: may the person open/hold a direct conversation? `hears`: where may another worker's message land? [...] naming the matrix once would answer 'two names for one thing'." For the glossary entry. cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6742#discussion_r5022152503))
