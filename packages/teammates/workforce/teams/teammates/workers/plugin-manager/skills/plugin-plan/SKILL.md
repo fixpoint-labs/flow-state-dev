@@ -69,8 +69,9 @@ has a task:
 - **Not started yet:** edit its goal.
 - **Still running, failed, or asked something:** file a follow-up of that task (`followUpOf`, with no
   assignee). It works in the same session, with what it was doing.
-- **Built:** file a new task, with the draft's name and only the change. Plugin Builder reads the
-  draft's files before it changes them, so it needs nothing from the earlier build. A follow-up
+- **Built:** file a new task. Its goal is the whole goal above, for this change: the draft's name,
+  the change as the plan, and the skills to load for it (`plugin-review` always). Plugin Builder
+  reads the draft's files before it changes them, so it needs nothing from the earlier build. A follow-up
   would carry every earlier build's whole conversation into each step of this one.
 
 Different drafts build at the same time, one task each.

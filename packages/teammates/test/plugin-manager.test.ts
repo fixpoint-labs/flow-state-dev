@@ -422,7 +422,7 @@ describe("a builder turn", () => {
         if (!called("offerPluginDraft") && text.includes(`completed by ${PLUGIN_BUILDER_WORKER}`)) return { toolName: "offerPluginDraft", args: { draft: "time-teller", scope: "folder" } };
         // A change to the draft that built: a new task naming the draft and only the change.
         const asked = messages.filter((m) => m.role === "user").at(-1)?.content;
-        if (asked === "Make it say the date too." && text.lastIndexOf("Add the date") < text.lastIndexOf(asked)) return { toolName: "createTask", args: { title: "Add the date", goal: "Draft time-teller exists: read it first. Also say the date.", assignee: PLUGIN_BUILDER_WORKER } };
+        if (asked === "Make it say the date too." && text.lastIndexOf("Add the date") < text.lastIndexOf(asked)) return { toolName: "createTask", args: { title: "Add the date", goal: "Draft time-teller exists: read it first. Also say the date. Load plugin-manifest, plugin-review.", assignee: PLUGIN_BUILDER_WORKER } };
         return undefined;
       },
     });
