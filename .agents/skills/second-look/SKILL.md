@@ -92,7 +92,7 @@ A candidate becomes a **finding** only if it passes **all five**:
 
 ### Red flags — you're nitpicking, stop
 
-- A recommendation with no Δlines number, or a tiny one → drop it.
+- A recommendation with no Δlines number, or a tiny one → drop it, unless it is one of gate 2's any-size cases (test-only surface, PR-added comments).
 - "Could be more flexible / generic / configurable" → that is the *opposite* of this skill → drop it.
 - A line-level or correctness nit → out of scope (`/code-review`, `/simplify`).
 - Flagging something a doc or BP deliberately requires → re-read the doc → drop it.

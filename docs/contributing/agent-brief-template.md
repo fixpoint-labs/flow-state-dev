@@ -153,7 +153,7 @@ item. No item is delivered twice; no item is silently skipped.
 ## Context
 
 - Architecture: `docs/architecture/streaming.md`
-- Best practices: BP-007 (file/export documentation)
+- Best practices: BP-007 (doc-comment published exports)
 ```
 
 ### Enhancement
