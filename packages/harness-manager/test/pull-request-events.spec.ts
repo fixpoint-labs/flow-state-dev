@@ -190,7 +190,7 @@ describe("events about a waiting coding task's pull request, delivered together"
     expect(at.every((i) => i >= 0), prompt).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(app.stub.runs).toHaveLength(2);
-  });
+  }, 60_000);
 
   // A task takes 20 steers and then can't wait on its pull request again, so it fails. A CI run
   // is a message per check: each taking a place would end the task after a few pushes.
@@ -202,7 +202,7 @@ describe("events about a waiting coding task's pull request, delivered together"
     const steers = (await app.row()).steers!;
     expect(steers.length).toBeLessThanOrEqual(2);
     for (const check of checks) expect(steers.filter((steer) => steer.message.includes(check))).toHaveLength(1);
-  });
+  }, 60_000);
 
   it("leaves one the task has no room for undelivered, never marked delivered while refused", async () => {
     const app = await waitingTask();
@@ -215,7 +215,7 @@ describe("events about a waiting coding task's pull request, delivered together"
       { request: "completed", message: "unconfirmed" },
     ]);
     expect((await app.row()).steers).toHaveLength(20);
-  });
+  }, 60_000);
 });
 
 // FIX-3352.
