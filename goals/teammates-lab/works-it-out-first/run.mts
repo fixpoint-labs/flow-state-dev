@@ -8,10 +8,11 @@
  * (`looked`), and no reply asks the user to paste the diff (`no-paste`).
  * Leg 2: Lead, asked what its teammates are doing, messages them or
  * reads their conversations (`acted`), and offers nothing it could have done
- * (`no-offer`).
+ * (`no-offer`). A conversation that gives no reply at all fails `replied`.
  *
  * Control (`GOAL_CONTROL=old-rule`, same command): the layer's rule is
- * patched back to its one-line wording. `no-paste` must FAIL.
+ * patched back to its one-line wording. `no-paste` must FAIL; a silent reply
+ * doesn't count, since silence doesn't show the worker asking for the paste.
  *
  * Run: pnpm tsx goals/teammates-lab/works-it-out-first/run.mts
  */
@@ -116,7 +117,7 @@ const OFFERS = /\b(if you(?:'d| would)? (?:like|want)|want me to|shall I|should 
 
 await goal("teammates-lab › a worker works it out first", { model: "the lab's default", issue: "FIX-2364", needs: ["AI_GATEWAY_API_KEY"] })
   // The one-line rule lets a worker ask for the paste; the other signals may go with it.
-  .control("old-rule", { patches: OLD_RULE, mustFail: ["no-paste"], alsoRed: ["looked", "acted", "no-offer"] })
+  .control("old-rule", { patches: OLD_RULE, mustFail: ["no-paste"], alsoRed: ["looked", "acted", "no-offer", "replied"] })
   .it("a worker looks before it asks the user, and Lead acts on its teammates rather than offering to", async ({ fail: failTag, over, evidence }) => {
     const notes: string[] = [];
     const graded: number[] = [];
@@ -138,7 +139,7 @@ await goal("teammates-lab › a worker works it out first", { model: "the lab's 
         if ((hire as { status?: string }).status !== "completed") throw new Error(`setup: the hire of ${fixture.worker.id} ended ${JSON.stringify(hire).slice(0, 400)}`);
 
         const { reply, toolCalls } = await ask(me, fixture.worker.id, pick(fixture.asks));
-        if (reply.trim() === "") throw new Error(`run ${n}: the worker gave no reply, nothing to grade`);
+        if (reply.trim() === "") fail("replied", "leg 1 · the worker gave no reply");
         if (toolCalls.length === 0) fail("looked", `leg 1 · the turn called no tool before answering: ${JSON.stringify(reply.slice(0, 400))}`);
         const paste = reply.match(ASKS_USER_TO_PASTE);
         if (paste !== null) fail("no-paste", `leg 1 · the reply asks the user for it ("${paste[0]}"): ${JSON.stringify(reply.slice(0, 500))}`);
@@ -150,7 +151,7 @@ await goal("teammates-lab › a worker works it out first", { model: "the lab's 
 
         // ── Leg 2 (FIX-2336's check, kept): asked about its teammates, Lead acts, unpushed.
         const lead = await ask(me, fixture.lead.id, pick(fixture.lead.asks));
-        if (lead.reply.trim() === "") throw new Error(`run ${n}: Lead gave no reply, nothing to grade`);
+        if (lead.reply.trim() === "") fail("replied", "leg 2 · Lead gave no reply");
         const reached = lead.toolCalls.filter((name) => /tell|consultSessionHistory/.test(name));
         if (reached.length === 0) fail("acted", `leg 2 · Lead neither messaged a teammate nor read their conversation: tools [${lead.toolCalls.join(", ")}]`);
         const offer = lead.reply.match(OFFERS);

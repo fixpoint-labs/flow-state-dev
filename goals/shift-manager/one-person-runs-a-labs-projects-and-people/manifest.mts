@@ -4,17 +4,20 @@
  * already failed on this commit stands for the child's "control must fail" and
  * is not run again (the closure rule, item 3).
  *
- * A control here passes only when its run exits 1 with a `FAIL —` list that
- * names the assertions its goal.md says it must fail ({@link EXPECTED}), and,
- * where that goal says "only", nothing else. A timeout, a crash, or a red at
- * some other assertion is not the control going red; one that exits 0 never
- * went red. Both are findings like any other.
+ * A child on the goal DSL grades its own control: it passes here when its run
+ * exits 0 with `CONTROL HELD`, and a `CONTROL BROKEN` is red at the wrong
+ * assertions. A child still on `runGoal` passes only when its run exits 1
+ * with a `FAIL —` list that names the assertions its goal.md says it must fail
+ * ({@link EXPECTED}), and, where that goal says "only", nothing else; one that
+ * exits 0 never went red. A timeout, a crash, or a red at some other assertion
+ * is not the control going red. Each is a finding like any other.
  */
 import { onClosed } from "../../lib/server.mts";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../../lib/index.mts";
+import { controlHeld, onGoalDsl } from "../../lib/goal.mts";
 
 export interface Entry {
   id: string;
@@ -49,7 +52,8 @@ function devteamBooters(): string[] {
 }
 
 /**
- * What each child control must fail, by name, as its own goal.md declares it:
+ * What each control of a child still on `runGoal` must fail, by name, as its
+ * own goal.md declares it (a child on the goal DSL grades itself):
  * every pattern in `legs` must match one of the child's `FAIL —` bullets, and
  * where the goal says the control fails there "only" (or "nowhere else"),
  * every bullet must match `only`. A control with no entry here is a finding:
@@ -93,31 +97,6 @@ const EXPECTED: Record<string, Record<string, Expect>> = {
     "swap-documents": { legs: [/^\[control swap-documents\] the prompt does not carry FEATURE-BRIEF-/] },
     // set equality, and the skill's token in the prompt
     "drop-own-skill": { legs: [/^\[control drop-own-skill\] eng\.coder: holds skills .*wanted exactly/, /^\[control drop-own-skill\] the prompt does not carry BRANCH-NAMING-/] },
-  },
-  // Each "and nowhere else": the child prints the legs it failed, and every bullet is one of them.
-  "goals/shift-manager/it-draws-v2s-look": {
-    drift: { legs: [/^\[control drift\] legs failing: surface, type$/], only: /^\[control drift\] (legs failing: surface, type$|surface |type )/ },
-    unclassified: { legs: [/^\[control unclassified\] legs failing: totality$/, /^\[control unclassified\] totality .*"A line no row covers"/], only: /^\[control unclassified\] (legs failing: totality$|totality )/ },
-    missing: { legs: [/^\[control missing\] legs failing: totality$/, /^\[control missing\] totality .*Tasks ID: 0 element\(s\) match, 1 expected/], only: /^\[control missing\] (legs failing: totality$|totality )/ },
-  },
-  "goals/shift-manager/it-hands-a-run-the-work-it-approved": {
-    "drop-task": {
-      legs: [
-        /^leg a1: \[control drop-task\] the prompt does not carry the approved goal/,
-        /^leg a2: \[control drop-task\] the prompt does not carry the posted goal/,
-        /^leg b: \[control drop-task\] the commit does not carry the goal's token/,
-      ],
-    },
-  },
-  "goals/shift-manager/it-opens-a-lab": {
-    "static-names": { legs: [/^\[control static-names\] \[multi-worker-collab\] TEAMS equals the store's seats: missing \[[^\]]+\]/] },
-    "optimistic-post": { legs: [/^\[control optimistic-post\] \[devteam\] the post is in the stored transcript:/, /^\[control optimistic-post\] \[multi-worker-collab\] the post is in the stored transcript:/] },
-    "queued-shown": { legs: [/^\[control queued-shown\] \[devteam\] Tasks equals the store's open rows: .*extra \[[^\]]+\]/, /^\[control queued-shown\] \[devteam\] Tasks equals the store's open rows: the Queued toggle says/] },
-    "unanswerable-asks": { legs: [/^\[control unanswerable-asks\] \[devteam\] an answer lands in the store:/] },
-  },
-  "goals/shift-manager/it-sends-a-turn-into-a-worker-session": {
-    "optimistic-turn": { legs: [/^\[control optimistic-turn\] \[[^\]]+\] delivered:/] },
-    "fresh-session": { legs: [/^\[control fresh-session\] \[[^\]]+\] continued: .*resume id/] },
   },
 };
 
@@ -209,7 +188,16 @@ function runOne(entry: Entry, control: string | null, logDir: string, env: Recor
       writeFileSync(log, out);
       const verdictLine = out.split("\n").filter((l) => /^(PASS|FAIL) —/.test(l) || /^\s+- /.test(l)).join("\n");
       const blocked = /precondition|not signed in|no credential|ANTHROPIC_API_KEY|authentication/i.test(verdictLine) && code !== 0;
-      const graded = control === null || code === 0 || blocked ? undefined : gradeControl(entry.path, control, code, out);
+      // A child on the goal DSL graded its own control; its CONTROL line says how.
+      const ownGrade = control !== null && onGoalDsl(join(entry.path, "run.mts")) ? out.split("\n").find((l) => l.startsWith("CONTROL ")) ?? `exit ${code}, no control verdict` : undefined;
+      const graded =
+        control === null || blocked
+          ? undefined
+          : ownGrade !== undefined
+            ? { ok: controlHeld(code, out), why: ownGrade }
+            : code === 0
+              ? undefined
+              : gradeControl(entry.path, control, code, out);
       const verdict: RunResult["verdict"] =
         control === null
           ? code === 0
@@ -217,11 +205,11 @@ function runOne(entry: Entry, control: string | null, logDir: string, env: Recor
             : blocked
               ? "BLOCKED"
               : "FAIL"
-          : code === 0
-            ? "PASS (control NOT red)"
-            : blocked
-              ? "BLOCKED"
-              : graded!.ok
+          : blocked
+            ? "BLOCKED"
+            : graded === undefined
+              ? "PASS (control NOT red)"
+              : graded.ok
                 ? "FAIL (expected)"
                 : "FAIL (not at its named assertion)";
       const tail = `${graded !== undefined && !graded.ok ? `${graded.why}\n` : ""}${verdictLine || out.slice(-800)}`;
