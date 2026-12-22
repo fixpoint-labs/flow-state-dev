@@ -72,13 +72,19 @@ It comes down to the rules: a real use answers them, and today we would guess.
 ## Decided, not asked
 
 - **One read answers "one, many or none"**, and it is the convergence point: a flow that answers only
-  in tasks gives `none`, else the worker's setting, else `many`. The roster entry and the check on new
-  sessions both use it.
-- **The check refuses what a caller opens, never what the server opens.** A caller opens one through the
+  in tasks gives `none`, else the worker's setting, else `many`. The roster entry and both checks below
+  use it.
+- **The check on new sessions refuses what a caller opens, never what the server opens.** A caller opens one through the
   create route, an action on a new id, a webhook or `fsdev run`. A session the server dispatches (a task,
   a routine, a workgroup's first task, a message) always passes. The check already draws this line for
   task fields.
-- **For `one`, only the worker's own fixed conversation id opens.**
+- **A `none` worker takes your message only inside a task, whoever opened the session.** The check on new
+  sessions runs once, so it can't hold this alone: a routine, or a workgroup's first task, that files on
+  a `none` worker's board opens that worker's main session by dispatch. So `respond` asks the same read
+  on every message. In a session that carries no task, conversation or message board of its own, it
+  refuses. It reads the worker as it is now, so an edit to `none` applies to conversations already open.
+- **For `one`, apps open only the worker's own fixed conversation id.** `fsdev run` may open others: it is
+  the developer's tool on their own machine, and each run starts a fresh session.
 - **`hears` stays.** It answers a different question: where another worker's message may land. A `none`
   worker on the agent flow still hears one on the board they share.
 - **A user's edit of a standard worker may change it**, like its model. It grants the worker nothing.
@@ -110,12 +116,17 @@ It comes down to the rules: a real use answers them, and today we would guess.
 | Refusing by what a session carries would refuse some task hand-overs, routines and workgroup starts | **Folded**: the check refuses only what a caller opens |
 | Standing rules and a work project need a conversation | **Folded** as a stated limit |
 | Kitchen-sink offers *Talk* on every worker; "every app lists it" was too wide | **Folded** |
+| PR review: a routine opens a `none` worker's session by dispatch, and `respond` then runs in it | **Folded**: `respond` refuses too, and the goal check sends that message |
+| PR review: `one` would refuse `fsdev run` in a fresh session, and the memory goal | **Folded**: `fsdev run` is exempt from `one` |
 | Error Reporter opens one session per report, so it needs `many` | **Recorded** below |
 
 ## How it got here
 
 - **Draft** — the setting on the worker, held by the existing check on new sessions; built on FIX-2238's
   task-only flow. Temporary workers split out.
+- **PR review** — the check on new sessions alone left a way in through a routine, so `respond` checks too.
+  `fsdev run` was exempted from `one`. Leaving `one` for FIX-3168 was considered and not taken: FIX-3349
+  asks for it, and the exemption clears the runs the review named.
 
 ## Notes for the implementer
 
@@ -125,6 +136,12 @@ It comes down to the rules: a real use answers them, and today we would guess.
   coder.
 - Error Reporter's flow opens a session per report. Refuse `one` and `none` there, or its reports stop.
 - The refusal on a `one` worker names `ensureWorkerSession`.
+- `respond`'s refusal must not end the session. `resolveWorkerSettlingRefusals` settles a refused
+  session's board for good, and a `none` worker's routine still needs that board.
+- `goals/memory/capture-rides-the-mixin` runs Chief of Staff in two sessions through `fsdev run`. It must
+  stay green.
+- DevTeam opens its workers at `s_<worker id>`, not at the derived id. None may say `one` until that changes.
+- `createCheck` would test `via !== "dispatch"` a fifth time. Name it once.
 - `first-run.ts` words who a teammate asks and who codes. A `none` worker that isn't a coder needs its
   own words: it takes tasks, but not coding tasks.
 - Say in the PR what an address naming a worker that is no longer listed does.

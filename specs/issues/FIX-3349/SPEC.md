@@ -9,7 +9,7 @@
 | **opens Teammates** | Sees Plugin Builder in the list, though it takes work only from Plugin Manager | Sees only the workers they can talk to |
 | **writes an app with a worker list** | Leaves out the coder by testing for its flow, and any other background worker by hand | Reads `conversations` on the roster and leaves out `none` |
 | **starts a conversation with a coder from their own app** | It opens, then refuses every message: no task has started in it | Is refused when it opens, and told to give the worker a task |
-| **wants one ongoing conversation with a coordinator** | Any client can open a second one | A second one is refused |
+| **wants one ongoing conversation with a coordinator** | Any client can open a second one | A second one is refused in apps. `fsdev run` may still open one |
 | **wants several with a specialist** | Can open them, but no app can tell it is meant | The worker says `many`, or says nothing |
 | **gives a background worker a task** | It runs in a session of its own | The same |
 
@@ -23,17 +23,17 @@ can list it and open it that way.**
 | **The real need** | "Only workers meant for direct conversation appear, with the right session behavior" ([FIX-3349](https://linear.app/fixpoint-labs/issue/FIX-3349)) |
 | **Smaller, and rejected** | Hide Plugin Builder in Teammates. The next app would write the same test, and the conversation would still open |
 | **Bigger, and not this issue's** | FIX-3349 also asks for temporary workers. They move to [FIX-3361](https://linear.app/fixpoint-labs/issue/FIX-3361) ([D3](DECISIONS.md#d3)). Switching between conversations on screen is [FIX-3168](https://linear.app/fixpoint-labs/issue/FIX-3168) |
-| **Not done if** | A worker is hidden but its conversation still opens · only the client refuses · a background worker stops taking tasks · Teammates still tests for the coding flow to build its list |
+| **Not done if** | A worker is hidden but a user can still talk to it · only the client refuses · a background worker stops taking tasks · Teammates still tests for the coding flow to build its list |
 
 ```mermaid
 flowchart LR
   I["four workers: one, many, none, a coder"] --> S["a real Teammates server and page"]
   S --> L["the list on the page"]
-  S --> R["raw requests to open a conversation"]
+  S --> R["raw requests to open and to talk"]
   S --> T["a task for the none worker"]
   L & R & T -->|"each as its worker says"| P["PASS"]
   C["control: the setting is ignored"] -.-> S
-  R -.->|"under the control"| F["must FAIL · opened"]
+  R -.->|"under the control"| F["must FAIL · let in"]
 ```
 
 The requests skip our own client, so a check that lives only there can't pass.
@@ -41,10 +41,10 @@ The requests skip our own client, so a check that lives only there can't pass.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/lists-who-you-can-talk-to/` · real server and browser · a real model for the task, none elsewhere · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | The page lists `one` and `many` and neither other. The session store holds one conversation for `one` after an attempt at its own id and one at a new id, two for `many`, and none for `none` and the coder. The `none` worker's task ends done, and so does one from its routine |
+| **Signal** | The page lists `one` and `many` and neither other. The session store holds one conversation for `one` after an attempt at its own id and one at a new id, two for `many`, and none for `none` and the coder. The `none` worker's task ends done. Then its routine runs and files a task, which ends done too. A raw message to the session that routine opened is refused, and starts no model turn |
 | **Input** | A fixture folder. Other ids, names and flows must pass too |
 | **Anti-game** | Don't assert on the roster's field or go through `startSession`. Both can pass while the server still opens the conversation |
-| **Control that must fail** | `GOAL_CONTROL=ignore-conversations`: the list and the store counts must both FAIL. On today's `main`, the coder's conversation opens |
+| **Control that must fail** | `GOAL_CONTROL=ignore-conversations`: the list, the store counts and the refused message must all FAIL. On today's `main`, the coder's conversation opens |
 
 ## What changes
 
@@ -82,6 +82,7 @@ flowchart LR
   F["its flow: answers only in tasks"] -->|"always none"| A
   A --> R["the roster apps read"]
   A --> C["the check when a session opens"]
+  A --> M["the check when you send a message"]
 ```
 
 ## What stays as it is
@@ -89,8 +90,8 @@ flowchart LR
 - How workers reach each other: tasks, `delegates`, workgroups, messages and `askSession`. The setting is
   about you and the worker only.
 - A `none` worker can still ask you something from a task. It shows in the Inbox.
-- Its routines still run.
-- Conversations that already exist stay open and readable. The setting decides new ones.
+- Its routines still run. One opens a session under the worker, which you can read but not talk in.
+- Conversations that already exist stay readable. With a `one` or `many` worker they also take your messages.
 - Teammates still draws one conversation per teammate until FIX-3168.
 - The Hire and Edit forms gain no field.
 
@@ -99,7 +100,8 @@ flowchart LR
 | Already here | What this does with it |
 |---|---|
 | `hears: "task-sessions"` on the coder's flow ([FIX-2238 D1](../FIX-2238/DECISIONS.md#d1)) | **Builds on.** Closest existing entry: it says other workers' messages reach a coder only inside a task. It is per flow and unseen by apps. A worker on such a flow is always `none` |
-| The check on every new worker session (`createCheck`) | **Extends.** The one place a conversation is refused |
+| The check on every new worker session (`createCheck`) | **Extends.** Refuses a conversation you open |
+| `respond`, the one door every worker flow takes your message through | **Extends.** Refuses your message to a `none` worker outside a task |
 | `ensureWorkerSession` and `startSession` | **Leaves alone.** They already mean "the one conversation" and "another one" |
 | Teammates' `takesTasks`, a test for the coding flow | **Replaces** where it decides who is listed. Words about coding keep it |
 | A workstream is a session, not a copied worker (FIX-1883) | **Leaves alone** |

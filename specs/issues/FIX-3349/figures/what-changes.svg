@@ -80,6 +80,6 @@
     <text class="t-h c-lost" x="524" y="304">Coder</text>
     <text class="t-s" x="524" y="320">its flow answers only inside a task</text>
     <text class="t-tag c-code" x="886" y="312" text-anchor="end">NONE</text>
-    <text class="t-s" x="494" y="356">No conversation opens. The refusal says to give the worker a task.</text>
+    <text class="t-s" x="494" y="356">You can’t start a conversation. The refusal says to give the worker a task.</text>
   </g>
 </svg>
