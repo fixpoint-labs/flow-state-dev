@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 400" role="img" aria-label="Today, on the left: Teammates&#x27; list holds Chief of Staff, Researcher and Plugin Builder, and an app-only test for the coding flow keeps the coder out. After, on the right: a green line holds the workers you can talk to, Chief of Staff marked ongoing and Researcher marked as-needed. Plugin Builder and the coders sit below it, marked none, and are reached by tasks."
+<svg viewBox="0 0 940 400" role="img" aria-label="Today, on the left: Teammates&#x27; list holds Chief of Staff, Researcher and Plugin Builder, and an app-only test for the coding flow keeps the coder out. After, on the right: a green line holds the workers apps offer, Chief of Staff marked ongoing and Researcher marked as-needed. Plugin Builder and the coders sit below it, marked none, and are reached by tasks."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -62,14 +62,14 @@
 
   <g id="after">
     <rect class="fence" x="494" y="48" width="422" height="142" rx="8"/>
-    <text class="t-lbl" x="510" y="68">YOU CAN TALK TO</text>
+    <text class="t-lbl" x="510" y="68">APPS OFFER THESE</text>
     <rect class="n-box" x="510" y="78" width="390" height="46" rx="5"/>
     <text class="t-h c-lost" x="524" y="98">Chief of Staff</text>
-    <text class="t-s" x="524" y="114">a second conversation is refused</text>
+    <text class="t-s" x="524" y="114">apps open its one session</text>
     <text class="t-tag c-code" x="886" y="106" text-anchor="end">ONGOING</text>
     <rect class="n-box" x="510" y="132" width="390" height="46" rx="5"/>
     <text class="t-h c-lost" x="524" y="152">Researcher</text>
-    <text class="t-s" x="524" y="168">says nothing, so several can open</text>
+    <text class="t-s" x="524" y="168">says nothing, so apps may offer several</text>
     <text class="t-tag c-code" x="886" y="160" text-anchor="end">AS-NEEDED</text>
     <text class="t-lbl" x="494" y="218">WORKS IN THE BACKGROUND · REACHED BY TASKS</text>
     <rect class="n-off" x="510" y="230" width="390" height="46" rx="5"/>
@@ -80,6 +80,6 @@
     <text class="t-h c-lost" x="524" y="304">Coder</text>
     <text class="t-s" x="524" y="320">its flow answers only inside a task</text>
     <text class="t-tag c-code" x="886" y="312" text-anchor="end">NONE</text>
-    <text class="t-s" x="494" y="356">You can’t start a conversation. The refusal says to give the worker a task.</text>
+    <text class="t-s" x="494" y="356">This is what apps show by default. The server refuses no session because of it.</text>
   </g>
 </svg>
