@@ -54,12 +54,15 @@
  * never fired):
  *
  *   worker-session        the Session reads the worker's newest other session.
- *                         Must fail at "items equal the run session's".
+ *                         Must fail at "items equal the run session's"; "live"
+ *                         may go red with it on the running rows.
  *   optimistic-interrupt  Interrupt draws *interrupted* without aborting. Must
  *                         fail at "the request reads aborted first".
  *   board-flow            the run is opened through the board's flow, the
- *                         lead's. Must fail at "items equal the run session's"
- *                         on every row, since no run is on the lead's flow.
+ *                         lead's. Must fail at "the request reads aborted
+ *                         first" on every running row, since no run is on the
+ *                         lead's flow (goal.md: the Session's items no longer
+ *                         go through that flow).
  *   wrong-board           (`src/lib/inbox.ts`) the action row is built against
  *                         board id "plan", not "tasks". Must fail at release,
  *                         cancel and retry, the rows unchanged.
@@ -627,7 +630,8 @@ async function checkError({ page, origin, fail, evidence }: Ctx, row: Row): Prom
 // ---- the goal ----------------------------------------------------------------
 
 await goal("shift-manager › it shows and stops a task run", { model: "n/a" })
-  .control("worker-session", { mustFail: ["items equal the run session's"] })
+  // The Session draws another session, so a running row's next stored item is never drawn there either.
+  .control("worker-session", { mustFail: ["items equal the run session's"], alsoRed: ["live"] })
   .control("optimistic-interrupt", { mustFail: ["the request reads aborted first"] })
   // On every running row: no run is on the lead's flow.
   .control("board-flow", { mustFail: ["the request reads aborted first"] })

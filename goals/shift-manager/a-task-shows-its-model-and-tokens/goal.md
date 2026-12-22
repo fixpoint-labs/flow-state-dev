@@ -34,12 +34,12 @@ The Shift Coordinator's model is scripted to file one coder task per `[[usage:<t
 **Run:** `pnpm tsx goals/shift-manager/a-task-shows-its-model-and-tokens/run.mts` (about two minutes).
 
 **Controls:** each patches a module as the Lab loads it (`controls.mts`).
-- `GOAL_CONTROL=end-only`: no spend is written while a run works. Must fail **b:rising**.
-- `GOAL_CONTROL=zero-unreported`: tokens nothing reported read as 0. Must fail **c:null**.
-- `GOAL_CONTROL=last-attempt-only`: a task counts only its latest request. Must fail **d:1500**.
-- `GOAL_CONTROL=config-model`: the model shown is the harness's configured one. Must fail **b:model**.
+- `GOAL_CONTROL=end-only`: no spend is written while a run works. Must fail **b:rising**. **b:model**, **b:null-before**, **c:model** and **c:null** go red with it: mid-run the row has no spend at all to read.
+- `GOAL_CONTROL=zero-unreported`: tokens nothing reported read as 0. Must fail **c:null**. **b:null-before** goes red with it: b reads 0 + 0 before any message.
+- `GOAL_CONTROL=last-attempt-only`: a task counts only its latest request. Must fail **d:1500**. **f:equal** goes red with it: worker usage still counts every attempt.
+- `GOAL_CONTROL=config-model`: the model shown is the harness's configured one. Must fail **b:model**. **b:exact** goes red with it: the end's read checks the model too.
 - `GOAL_CONTROL=from-traces`: model calls count only where traces carry usage. Must fail **e:same-numbers**.
-- `GOAL_CONTROL=add-result`: an ending's spend is added on top of the running total. Must fail **b:exact** and **f:equal**.
+- `GOAL_CONTROL=add-result`: an ending's spend is added on top of the running total. Must fail **b:exact** and **f:equal**. **g:own-only** goes red with them: each of g's rows wrote a live part before it settled.
 - `GOAL_CONTROL=by-session`: a request's spend is written to every task its worker is running, each with a ticket made for that row (the row's identity fence alone would decline a write under another task's ticket). Must fail **g:own-only**.
 
 ## Verdict log

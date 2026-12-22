@@ -22,10 +22,16 @@ import { workerUsageView } from "@flow-state-dev/workforce/browser";
 import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
 import { LAB_CROWD, PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
-import { SPEND_TICK_MS } from "../../../packages/orchestration/src/task-board/task-request.ts";
 import { CONTROL_NAMES, CONTROLS, sdkSeam } from "./controls.mts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * The served Lab's spend tick, read from the source on disk: under the
+ * end-only control this process loads the patched module too, and its waits
+ * must stay the unpatched tick's.
+ */
+const SPEND_TICK_MS = Number(/export const SPEND_TICK_MS = ([\d_]+);/.exec(readFileSync(join(REPO_ROOT, "packages/orchestration/src/task-board/task-request.ts"), "utf8"))?.[1]?.replaceAll("_", "") ?? Number.NaN);
+if (!Number.isFinite(SPEND_TICK_MS)) throw new Error("setup: SPEND_TICK_MS is no longer a literal in task-request.ts");
 /** Long enough for the run's next spend tick to land after the pause it reached. */
 const PAST_A_TICK_MS = SPEND_TICK_MS + 1_500;
 

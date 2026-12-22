@@ -32,7 +32,8 @@ import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration
 import { createWorkforceClient, inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema } from "@flow-state-dev/workforce/browser";
 import { loadFixture, pairBoard, stopProcessGroup } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
-import { itemsOf, serveTeammatesFolder, sleep, teammatesFolder, type Fsd } from "../../teammates-lab/lab.mts";
+import { sleep } from "../../lib/time.mts";
+import { itemsOf, serveTeammatesFolder, teammatesFolder, type Fsd } from "../../teammates-lab/lab.mts";
 
 const fixture = loadFixture<{
   lead: string;
@@ -250,7 +251,7 @@ await goal("task-board › one ask to a person or a session", { model: "the lab'
     check("completes", after?.status === "done", `the task completes after the answer; it is ${after?.status ?? "gone"}`);
     check("states-answer", names(words, region), `the task's first turn states the answer; researcher's task never named ${region}: ${short(words)}`);
   })
-  .leg("4", "askSession: a teammate's quick fact through the pair's message board, never the Inbox", async ({ me, lead, day, month, statesDate, send, check, fail, evidence, ...ctx }) => {
+  .leg("4", "askSession: a teammate's quick fact through the pair's message board, never the Inbox", async ({ me, lead, day, month, statesDate, send, check, fail, evidence, over, ...ctx }) => {
     // An earlier step's task ending wakes the chief of staff (its notice turn may file a follow-up): let it finish first.
     if (!(await quiet(me))) fail("earlier-settled", `the earlier legs were still working after ${STEP_MS / 60_000} minutes`);
     const workers = createWorkforceClient(me);
@@ -268,7 +269,7 @@ await goal("task-board › one ask to a person or a session", { model: "the lab'
     const longs = [["the chief of staff", lead.id], ["researcher", researcherLong.id]] as const;
     const heldBefore = new Map<string, Set<unknown>>();
     for (const [, session] of longs) heldBefore.set(session, new Set([...(await receivedIn(session)), ...(await wokenIn(session))]));
-    const gained = await send({ ...ctx, check, fail, evidence }, fixture.quickFact);
+    const gained = await send({ ...ctx, check, fail, evidence, over }, fixture.quickFact);
     const rows = (await logRows(me, lead.id)).filter((row) => !rowsBefore.has(row.id));
     evidence(`rows: ${rows.map((row) => `${row.from}>${row.to} [${row.messageBoardId ?? "no board"}${row.deadlineAt === undefined ? "" : " waited"}] ${short(row.text)}`).join("; ") || "none"}`);
     // The question, from the chief of staff to researcher, on their board, its sender waiting; the answer under researcher, states the date.
@@ -300,8 +301,11 @@ await goal("task-board › one ask to a person or a session", { model: "the lab'
       const woken = (await wokenIn(session)).filter((id) => !before.has(id));
       check("no-exchange", woken.length === 0, `neither long session gains the exchange; ${who}'s ran ${woken.length} turn(s) a message started`);
     }
-    // No task for it, and the Inbox gained nothing.
-    const filed = (await inbox(me)).tasks.filter((task) => !tasksBefore.has(task.id));
+    // No task for it, and the Inbox gained nothing: floor the Inbox it read (the earlier legs' tasks are in it).
+    const after = await inbox(me);
+    over("the Inbox's cards and tasks after the line", [...after.cards, ...after.tasks]);
+    const filed = over("tasks filed for the line", after.tasks.filter((task) => !tasksBefore.has(task.id)), { emptyIs: "the claim: no task for a quick fact" });
+    over("Inbox cards the line opened", gained, { emptyIs: "the claim: the Inbox gains nothing" });
     check("no-task", filed.length === 0, `${filed.length} filed (${filed.map((task) => task.assignee).join(", ")})`);
     check("no-card", gained.length === 0, `the Inbox gains nothing; it gained ${gained.length}`);
   })

@@ -17,8 +17,8 @@
  * control's patches carry them too. One check, its tags `--list` names.
  *
  * Controls (same command), each a scratch patch:
- *   GOAL_CONTROL=whole-session-feed  the popup reads every item of the run session; must FAIL shown-once
- *   GOAL_CONTROL=split-by-request    rounds split at the request, not the review stop; must FAIL shown-once
+ *   GOAL_CONTROL=whole-session-feed  the popup reads every item of the run session; must FAIL shown-once (reachable red too)
+ *   GOAL_CONTROL=split-by-request    rounds split at the request, not the review stop; must FAIL shown-once (reachable red too)
  *   GOAL_CONTROL=head-cut            a long answer keeps its head, not its report; must FAIL one-way
  *
  * Run: pnpm tsx --tsconfig "$PWD/packages/teammates/tsconfig.json" goals/teammates-lab/a-run-report-shows-once/run.mts
@@ -155,8 +155,8 @@ async function unfoldRounds(root: Element): Promise<number> {
 }
 
 await goal("teammates-lab › a run report shows once", { model: "n/a", issue: "FIX-3019" })
-  .control("whole-session-feed", { patches: [...FIXTURE_PATCHES, ...CONTROLS["whole-session-feed"]!], mustFail: ["shown-once"] })
-  .control("split-by-request", { patches: [...FIXTURE_PATCHES, ...CONTROLS["split-by-request"]!], mustFail: ["shown-once"] })
+  .control("whole-session-feed", { patches: [...FIXTURE_PATCHES, ...CONTROLS["whole-session-feed"]!], mustFail: ["shown-once"], alsoRed: ["reachable"] })
+  .control("split-by-request", { patches: [...FIXTURE_PATCHES, ...CONTROLS["split-by-request"]!], mustFail: ["shown-once"], alsoRed: ["reachable"] })
   .control("head-cut", { patches: [...FIXTURE_PATCHES, ...CONTROLS["head-cut"]!], mustFail: ["one-way"] })
   .it("a run's report reads one way on every surface, and each popup shows its latest report once, on top", async ({ scratch: SCRATCH, fail, over, evidence }) => {
     const notes: string[] = [];
