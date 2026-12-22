@@ -5,7 +5,7 @@
 import { handler } from "@flow-state-dev/core";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
-import { actOutputSchema, defineWorkstream, judgementSchema, milestoneInputSchema, type MilestoneInput } from "../src/index";
+import { actOutputSchema, defineWorkstream, judgementSchema, milestoneInputSchema, QUIET_AFTER_MS, rollupWorkstreams, type MilestoneInput } from "../src/index";
 import { bootApp } from "./harness";
 
 /** Counts of each block's runs: a real side effect, so "ran once" is a number. */
@@ -105,6 +105,9 @@ describe("the workstream flow", () => {
     const [entry] = await app.entries("bob");
     expect(entry!.question).toMatch(/reviewed/);
     expect(entry!.status).toBe("open");
+    // It carries when it was published, so a reader can tell a quiet one from a busy one.
+    expect(rollupWorkstreams([entry!]).waiting).toBe(1);
+    expect(rollupWorkstreams([entry!], { now: Date.parse(entry!.updatedAt) + QUIET_AFTER_MS }).quiet).toHaveLength(1);
 
     // The same key again reaches the same session and runs no judge.
     const before = runs.get("reviewed-judge");
@@ -112,6 +115,8 @@ describe("the workstream flow", () => {
     expect(again).toEqual({ sessionId: first.sessionId, adopted: true });
     await app.quiet("alice", first.sessionId);
     expect(runs.get("reviewed-judge")).toBe(before);
+    // Nothing changed, so the entry keeps its time: reopening a stalled workstream doesn't hide it from quiet.
+    expect((await app.entries("bob"))[0].updatedAt).toBe(entry!.updatedAt);
 
     // An event while it waits is kept, and judged after the answer.
     await app.act("alice", "workstream", first.sessionId, "event", { kind: "merged" });
