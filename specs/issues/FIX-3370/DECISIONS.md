@@ -44,13 +44,16 @@ It comes down to who answers: a stand-in needs every tool and rule granted a sec
 |---|---|
 | **Instead of** | Leaving the tools out of the model's list, and nothing more |
 | **Because** | A browser can file a task on a second session with no model turn at all. We [ran it](#settled). The tools are left out too, so the model isn't tempted |
-| **Locks in** | The rule: a side conversation starts nothing, and wakes nobody but the conversation it came from |
+| **Locks in** | The rule: a side conversation hands out no work, and wakes nobody but the conversation it came from |
 
 ![What stops a side conversation from handing out work: the server refuses where work starts, chosen, beside hiding the tools. Decides it: a request past the model. Price: a plugin tool that starts work its own way checks the mark itself](figures/d2-server-refuses.svg)
 
 It comes down to a request past the model: hidden tools don't stop it, and today it files the task.
 
 `askSession` is withheld with the rest. It files no task, but it puts another teammate to work to answer.
+
+The teammate's own tools stay, as the owner decided, including ones that change things: Plugin Builder can still
+edit a plugin draft when you ask. That is the teammate working in front of you, not work handed out.
 
 **What would change my mind:** you want a side conversation to put quick questions to other teammates.
 Then `askSession` stays, and the rule becomes "files nothing".

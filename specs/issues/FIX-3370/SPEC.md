@@ -1,22 +1,23 @@
-# FIX-3370 · Talk-only side conversations: discuss with a teammate, and nothing gets started
+# FIX-3370 · Talk-only side conversations: discuss with a teammate, and no work gets handed out
 
 **Spec** · [Decisions](DECISIONS.md)
 
-## Six people, before and after
+## Seven people, before and after
 
 | Someone who… | Today | After |
 |---|---|---|
-| **wants to talk one reply through with Chief of Staff** | Opens a second conversation, and it behaves like the main one: it files tasks and messages the team | Opens a side conversation about that reply. It discusses, looks things up, and starts nothing |
+| **wants to talk one reply through with Chief of Staff** | Opens a second conversation, and it behaves like the main one: it files tasks and messages the team | Opens a side conversation about that reply. It discusses, looks things up, and hands out no work |
 | **asks for work in the side conversation** | A second conversation files the task on its own board, away from the main one | It passes the ask to the conversation it came from, which files the task and tells you there |
 | **sends the server a request to file a task from it** | The task is filed, with no model involved | Refused by name. Nothing is written |
 | **asks it to message a teammate, hire someone or save a routine** | It does, hiring once you approve | It can't. It offers to pass the ask on |
 | **opens one with a worker that can't just talk** (a coder, a coordinator that only routes, an app's own worker flow) | It opens. A coder then refuses every line | Refused at open, by name |
+| **opens one with a teammate whose own tools change things** (Plugin Builder edits plugin drafts) | It can edit a draft | It still can, if you ask. It keeps its own tools, and only handing work out is refused |
 | **never opens one** | Today's behaviour | Today's behaviour |
 
 ## The goal, and how we'll know it's met
 
 **You can open a side conversation with a teammate about something it said, talk it through, and know
-that nothing gets started from there: when real work comes up, the conversation you came from starts it.**
+that no work gets handed out from there: when real work comes up, the conversation you came from starts it.**
 
 | Is it the right goal? | |
 |---|---|
@@ -128,7 +129,7 @@ One read of the mark shapes the turn, and each place that starts work refuses on
 
 ## Sign off
 
-**[The goal](#the-goal-and-how-well-know-its-met), at that size:** talk freely, nothing starts, work goes back.
+**[The goal](#the-goal-and-how-well-know-its-met), at that size:** talk freely, hand out nothing, work goes back.
 If wrong: threads that quietly run a second Chief of Staff.
 
 **[The debt](#whats-already-here-and-the-debt), up a little:** five checks on one mark. If wrong: a sixth way to
