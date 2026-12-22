@@ -76,6 +76,14 @@ It comes down to the same run for whoever operates: loading them makes it the op
 **What would change my mind:** the owner wants personal skills in these runs. Then it becomes a
 trusted-only Teammates setting that opts in, off by default, never the default.
 
+**Amended 2026-12-21 (FIX-3346).** The owner asked for it, so the flip above applies as written:
+`teammates.claudeUserSettings` (trusted-only, off by default, pinned by
+`TEAMMATES_CLAUDE_USER_SETTINGS`, a checkbox in Settings → Coding) passes `userSettings: true` to
+`claudeCodeHarness`, which loads `["user", "project"]`. The default is unchanged: a run is the same
+whoever operates the machine. The operator's hooks still don't run (`disableAllHooks` is flag
+settings, which win over user settings); checked on a real SDK run, with a `SessionStart` hook in
+the user settings that ran only when the flag was removed.
+
 ## Decided, not asked
 
 - **What the run loaded comes back as one keyed `data` line per run**, under a data type that

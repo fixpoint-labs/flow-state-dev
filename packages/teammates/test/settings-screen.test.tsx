@@ -117,6 +117,37 @@ describe("the Settings screen", () => {
     expect(await screen.findByText(/apply once you confirm them with teammates init/, undefined, LOAD)).toBeTruthy();
   });
 
+  // Off unless the operator turns it on: on, Claude Code runs read the operator's own ~/.claude.
+  it("turns on loading the operator's own Claude Code settings, saved as true, and off again as false", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const box = (await screen.findByLabelText("Load my own Claude Code settings", undefined, LOAD)) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    const coding = within(screen.getByRole("form", { name: "Coding" }));
+    fireEvent.click(box);
+    fireEvent.click(coding.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(true), LOAD);
+    // The save lands as the group's new starting point before the box is changed again.
+    await screen.findByText(/Settings changed since this server started/, undefined, LOAD);
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    fireEvent.click(await coding.findByRole("button", { name: "Save" }, LOAD));
+    await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(false), LOAD);
+  });
+
+  // The user settings sit under the folder's: a box that only removed the folder's key would leave a user-level true in force.
+  it("shows a user-level opt-in as checked, and unchecking saves false in the folder to override it", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { claudeUserSettings: true } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    const box = (await screen.findByLabelText("Load my own Claude Code settings", undefined, LOAD)) as HTMLInputElement;
+    await waitFor(() => expect(box.checked).toBe(true), LOAD);
+    fireEvent.click(box);
+    fireEvent.click(within(screen.getByRole("form", { name: "Coding" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(false), LOAD);
+  });
+
   it("keeps what a person types the moment the screen appears, before React has run its effects", async () => {
     // Type in the same task the fields reach the page: a slow machine leaves that gap open, and an
     // effect that "resets" the group to the values it mounted with would write over the edit.
