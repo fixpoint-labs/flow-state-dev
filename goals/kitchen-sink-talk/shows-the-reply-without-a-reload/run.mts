@@ -37,10 +37,14 @@
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/kitchen-sink-talk/shows-the-reply-without-a-reload/run.mts
  * Controls: GOAL_CONTROL=no-live  (must FAIL at working and line, and nothing else)
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags, since they read one conversation in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import {
   buildKitchenSink,
   conversation,
@@ -74,7 +78,8 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before anything reads it. */
+let CONTROL = "";
 
 /** The legs each control must redden, and only those. */
 const EXPECTED: Record<string, string[]> = {
@@ -82,20 +87,17 @@ const EXPECTED: Record<string, string[]> = {
   // until a reload, so "working" never shows and neither does the line.
   "no-live": ["working", "line"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 /**
  * The page's query. `no-live` lives in the browser, and a client component
  * cannot read `GOAL_CONTROL`, so the page is opened with it instead; the app
  * honours it only in a test-mode build.
  */
-const PAGE_QUERY = CONTROL === "no-live" ? "?goalControl=no-live" : "";
+const pageQuery = () => (CONTROL === "no-live" ? "?goalControl=no-live" : "");
 
 /** Load the page, with the control's query, and wait until it can be used. */
 async function openPage(page: Page, origin: string): Promise<void> {
-  await page.goto(`${origin}/flow-state${PAGE_QUERY}`);
+  await page.goto(`${origin}/flow-state${pageQuery()}`);
   await page.locator('[data-testid="message-input"]:visible').waitFor({ state: "visible", timeout: 30_000 });
 }
 
@@ -202,9 +204,12 @@ async function send(page: Page, posts: Post[], post: Post): Promise<void> {
 
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-talk › it shows the reply without a reload", { model: "n/a" });
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
+await declared.it("the reply shows without a reload", async (ctx) => {
+  CONTROL = ctx.control;
   const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+  const fail = ctx.fail;
   const run = randomUUID().replace(/-/g, "").slice(0, 10);
   const posts: Post[] = [
     `when do refunds post?`,
@@ -362,15 +367,5 @@ await runGoal(async (failures) => {
   }
 
   // A control must redden each leg it names, and only those.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

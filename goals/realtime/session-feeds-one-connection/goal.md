@@ -21,11 +21,11 @@
 **Run:** `pnpm tsx goals/realtime/session-feeds-one-connection/run.mts`
 **Controls:** each runs the file again with a patch applied as the module loads (`goals/lib/module-patch.mts`).
 - `GOAL_CONTROL=floor-only-runs` — the read ignores the open run ids it is handed. Must FAIL `g:run-ends`.
-- `GOAL_CONTROL=read-before-ack` — the first read runs before the acknowledgement, and the acknowledgement reads nothing. Must FAIL `e:handover`. (A read before the acknowledgement alone is only an extra read: the acknowledgement reads again.)
+- `GOAL_CONTROL=read-before-ack` — the first read runs before the acknowledgement, and the acknowledgement reads nothing. Must FAIL `e:handover`; `f:reconnect` may go red with it. (A read before the acknowledgement alone is only an extra read: the acknowledgement reads again.)
 - `GOAL_CONTROL=no-push-as-lost` — coverage says `lost` where push is unavailable. Must FAIL `h:no-push-live`.
 - `GOAL_CONTROL=unpaged-open` — a walk reads every run at once. Must FAIL `i:no-widening`.
 - `GOAL_CONTROL=truncate-on-expiry` — an expired cursor answers what it has as complete. Must FAIL `j:resync-after-expiry`.
-- `GOAL_CONTROL=page-on-wake` — the client reads one page and leaves the cursor for the next notice. Must FAIL `k:quiet-paging`.
+- `GOAL_CONTROL=page-on-wake` — the client reads one page and leaves the cursor for the next notice. Must FAIL `k:quiet-paging`; `j:resync-after-expiry` may go red with it, as it follows the same cursor.
 - Feeds on the session stream: the spec's `sse-feeds` scratch patch can't apply, since this change deletes the stream route. Today's `main` (the parent of this change, feeds on the stream) stands in: run this file with `packages/` checked out from `main`. Must FAIL `a:read-answers`, `c:held` and `d:shared`.
 
 ## Verdict log
