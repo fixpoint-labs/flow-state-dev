@@ -22,12 +22,17 @@ import { bootSubscriptionsHost, event, github, type SubscriptionsHost } from "./
 const sha = (n: number) => n.toString(16).padStart(40, "0");
 const REQUIRED = ["ci / test", "ci / lint"];
 
+/** GitHub Actions' app id: the app a scripted check run is from unless it says another. */
+const ACTIONS = 15368;
+/** Classic protection's checks by name alone, as GitHub returns ones any app may report. */
+const anyApp = (names: readonly string[]) => names.map((context) => ({ context, app_id: null }));
+
 /** acme/api as the workstream's judges read it, one pull request at a time; its reviews are the reviewer's. */
 function scriptedGitHub() {
-  const prs = new Map<number, { head: string; state: "open" | "closed" | "merged"; reviews: Array<{ commit_id: string; state: string }>; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null }>; statuses: Array<{ context: string; head: string; state: string }> }>();
+  const prs = new Map<number, { head: string; state: "open" | "closed" | "merged"; reviews: Array<{ commit_id: string; state: string }>; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null; app: { id: number } }>; statuses: Array<{ context: string; head: string; state: string }> }>();
   let runId = 0;
   /** What the base branch requires: by classic protection, by its rulesets' active rules, and what this token can't read. */
-  let classic = REQUIRED;
+  let classic: Array<{ context: string; app_id: number | null }> = anyApp(REQUIRED);
   let rules: Array<Record<string, unknown>> = [];
   const unreadable = new Set<"branch" | "rules">();
   const pr = (n: number) => {
@@ -46,7 +51,7 @@ function scriptedGitHub() {
     // The branch itself says what classic protection requires, to a token that is no admin's.
     if (at === "branches/main") {
       if (unreadable.has("branch")) return json({ message: "Not Found" }, 404);
-      return json({ name: "main", protected: classic.length + rules.length > 0, protection: { enabled: classic.length > 0, required_status_checks: { enforcement_level: classic.length > 0 ? "non_admins" : "off", contexts: classic, checks: classic.map((context) => ({ context, app_id: 15368 })) } } });
+      return json({ name: "main", protected: classic.length + rules.length > 0, protection: { enabled: classic.length > 0, required_status_checks: { enforcement_level: classic.length > 0 ? "non_admins" : "off", contexts: classic.map((check) => check.context), checks: classic } } });
     }
     // Only an admin's token reads the protection's own route.
     if (at.startsWith("branches/main/protection")) return json({ message: "Resource not accessible by integration" }, 403);
@@ -77,11 +82,11 @@ function scriptedGitHub() {
   return {
     call,
     pr,
-    /** What `main` requires from here on: by classic protection, and by rulesets. */
-    requires: (by: { classic?: string[]; rules?: Array<Record<string, unknown>> }) => void ([classic, rules] = [by.classic ?? [], by.rules ?? []]),
+    /** What `main` requires from here on: by classic protection (a bare name: from any app), and by rulesets. */
+    requires: (by: { classic?: Array<string | { context: string; app_id: number | null }>; rules?: Array<Record<string, unknown>> }) => void ([classic, rules] = [(by.classic ?? []).flatMap((check) => (typeof check === "string" ? anyApp([check]) : [check])), by.rules ?? []]),
     unreadable: (what: "branch" | "rules") => void unreadable.add(what),
     push: (n: number, head: string) => void (pr(n).head = head),
-    check: (n: number, name: string, status: "in_progress" | "completed", conclusion: string | null = null) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status, conclusion }),
+    check: (n: number, name: string, status: "in_progress" | "completed", conclusion: string | null = null, app = ACTIONS) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status, conclusion, app: { id: app } }),
     /** A legacy commit status on the head, as an external CI posts one. */
     status: (n: number, context: string, state: "pending" | "success" | "failure") => void pr(n).statuses.push({ context, head: pr(n).head, state }),
     /** The reviews on each head, oldest first. */
@@ -252,6 +257,57 @@ describe("the Pull Request workstream", () => {
       // A check nobody requires doesn't hold it.
       gh.check(419, "nightly", "completed", "failure");
       await host.route(checkEvent(419));
+      expect((await stateOf(host, ws!)).milestone).toBe("merged");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it.each([
+    ["a ruleset", { rules: [{ type: "required_status_checks", parameters: { required_status_checks: [{ context: "ci", integration_id: 123 }] } }] }],
+    ["classic protection", { classic: [{ context: "ci", app_id: 123 }] }],
+  ])("takes a check %s requires of one app from that app alone: another app's run, or a commit status, under its name is no proof", async (_what, required) => {
+    const { host, gh } = bootHost();
+    try {
+      gh.requires(required);
+      const session = await host.follower("alice");
+      await host.act("alice", session, "respond", { message: "opened it [follow-pr:421] [run-task:task-14]" }, "follower");
+      const [ws] = await workstreamSessions(host, "alice");
+      const at = async () => (await host.route(checkEvent(421)), (await stateOf(host, ws!)).milestone);
+      // Only others have reported it: a status names no app, so whose it is can't be told.
+      gh.check(421, "ci", "completed", "success", 456);
+      gh.status(421, "ci", "success");
+      expect(await at()).toBe("checksGreen");
+      // The app it is required of failed it, and the other app's newer run is green.
+      gh.check(421, "ci", "completed", "failure", 123);
+      gh.check(421, "ci", "completed", "success", 456);
+      expect(await at()).toBe("checksGreen");
+      // That app's re-run passed; another app's failure of the name isn't the required one.
+      gh.check(421, "ci", "completed", "success", 123);
+      gh.check(421, "ci", "completed", "failure", 456);
+      expect(await at()).toBe("merged");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it.each([
+    ["-1", { rules: [{ type: "required_status_checks", parameters: { required_status_checks: [{ context: "ci", integration_id: -1 }] } }] }],
+    ["null", { classic: [{ context: "ci", app_id: null }] }],
+    ["no required check", {}],
+  ])("with %s for the app, any app's run counts, and one app's green doesn't hide another's failure", async (_what, required) => {
+    const { host, gh } = bootHost();
+    try {
+      gh.requires(required);
+      const session = await host.follower("alice");
+      await host.act("alice", session, "respond", { message: "opened it [follow-pr:422] [run-task:task-15]" }, "follower");
+      const [ws] = await workstreamSessions(host, "alice");
+      gh.check(422, "ci", "completed", "failure", 123);
+      gh.check(422, "ci", "completed", "success", 456);
+      await host.route(checkEvent(422));
+      expect((await stateOf(host, ws!)).milestone).toBe("checksGreen");
+      gh.check(422, "ci", "completed", "success", 123);
+      await host.route(checkEvent(422));
       expect((await stateOf(host, ws!)).milestone).toBe("merged");
     } finally {
       await host.dispose();

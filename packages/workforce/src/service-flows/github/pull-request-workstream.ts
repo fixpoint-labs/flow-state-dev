@@ -149,29 +149,38 @@ async function everyPage(call: GitHubCall, ctx: BlockContext, path: string, key?
 /** The rules that hold a merge on checks they don't name: whether those passed can't be told from the head. */
 const UNNAMED_CHECK_RULES = new Set<unknown>(["workflows", "code_scanning", "code_quality", "code_coverage"]);
 
+/** A check by name, and the id of the one app that may report it when the base branch binds it to one. */
+type RequiredCheck = { name: string; app?: number };
+
+/** A required check as either source gives it: GitHub says any app with no id, or with -1. */
+const requiredCheck = (name: unknown, app: unknown): RequiredCheck => ({ name: String(name), ...(typeof app === "number" && app !== -1 ? { app } : {}) });
+
 /**
  * The checks a merge to `base` requires, by classic protection and by every active ruleset; empty
  * when it requires none, `undefined` when either can't be read or a rule names no check. Both are
  * reads a token that is no admin's may make: the branch carries its own protection's checks.
  */
-async function requiredChecks(call: GitHubCall, ctx: BlockContext, repo: string, base: string): Promise<string[] | undefined> {
+async function requiredChecks(call: GitHubCall, ctx: BlockContext, repo: string, base: string): Promise<RequiredCheck[] | undefined> {
   const branch = await call(ctx, `${repo}/branches/${encodeURIComponent(base)}`);
   if (branch?.ok !== true) return undefined;
-  const classic = ((await branch.json()) as { protection?: { required_status_checks?: { contexts?: unknown } } }).protection?.required_status_checks?.contexts;
+  // `checks` and not `contexts`, the older list of the same checks: only `checks` says which app.
+  const classic = ((await branch.json()) as { protection?: { required_status_checks?: { checks?: unknown } } }).protection?.required_status_checks?.checks;
   if (!Array.isArray(classic)) return undefined;
   const rules = await everyPage(call, ctx, `${repo}/rules/branches/${encodeURIComponent(base)}?per_page=100`);
   if (rules === undefined || rules.some((rule) => UNNAMED_CHECK_RULES.has(rule.type))) return undefined;
   const ruled = rules
     .filter((rule) => rule.type === "required_status_checks")
-    .flatMap((rule) => list((rule.parameters as { required_status_checks?: unknown } | undefined)?.required_status_checks).map((check) => check.context));
-  return [...classic, ...ruled].map(String);
+    .flatMap((rule) => list((rule.parameters as { required_status_checks?: unknown } | undefined)?.required_status_checks));
+  return [...list(classic).map((check) => requiredCheck(check.context, check.app_id)), ...ruled.map((check) => requiredCheck(check.context, check.integration_id))];
 }
 
 /**
  * The head's checks as a whole: the ones {@link requiredChecks} names, or every one on the head
- * when it names none, each by its latest check run and its commit status (a check is either, and
- * both must pass when GitHub reports both). `running` when no check has reported, `unknown` when a
- * list can't be read whole: never green on a guess.
+ * when it names none, each by every app's latest check run of its name and its commit status (a
+ * check is either, and both must pass when GitHub reports both). A check bound to one app is read
+ * from that app's runs, and a passing status is no proof of it: a status doesn't say whose it is.
+ * `running` when no check has reported, `unknown` when a list can't be read whole or only a status
+ * reports a bound check: never green on a guess.
  */
 async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head: string, base: string | undefined): Promise<PullRequestRead["checks"]> {
   const required = base === undefined ? undefined : await requiredChecks(call, ctx, repo, base);
@@ -181,26 +190,33 @@ async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head:
   // The combined status holds each context's latest status.
   const statuses = await everyPage(call, ctx, `${repo}/commits/${head}/status?per_page=100`, "statuses");
   if (runs === undefined || statuses === undefined) return "unknown";
-  // Each check by its latest run: a re-run replaces the one before it.
-  const latest = new Map<string, Record<string, unknown>>();
+  // Each app's check by its latest run: a re-run replaces the one before it, and never another app's.
+  const latest = new Map<string, { name: string; app: unknown; run: Record<string, unknown> }>();
   for (const run of runs) {
     const name = typeof run.name === "string" ? run.name : "";
-    const was = latest.get(name);
-    if (was === undefined || Number(run.id ?? 0) > Number(was.id ?? 0)) latest.set(name, run);
+    const app = (run.app as { id?: unknown } | null | undefined)?.id;
+    const key = JSON.stringify([name, app]);
+    const was = latest.get(key);
+    if (was === undefined || Number(run.id ?? 0) > Number(was.run.id ?? 0)) latest.set(key, { name, app, run });
   }
   const status = new Map(statuses.map((s) => [String(s.context), String(s.state)]));
-  const names = required.length > 0 ? required : [...new Set([...latest.keys(), ...status.keys()])];
-  let running = names.length === 0;
-  for (const name of names) {
-    const run = latest.get(name);
+  const reported = [...new Set([...[...latest.values()].map(({ name }) => name), ...status.keys()])];
+  const checks: RequiredCheck[] = required.length > 0 ? required : reported.map((name) => ({ name }));
+  let running = checks.length === 0;
+  let unproven = false;
+  for (const { name, app } of checks) {
+    const its = [...latest.values()].filter((entry) => entry.name === name && (app === undefined || entry.app === app));
     const state = status.get(name);
-    if (run === undefined && state === undefined) running = true;
-    if (run !== undefined && run.status !== "completed") running = true;
-    else if (run !== undefined && !PASSED.has(String(run.conclusion))) return "red";
+    if (its.length === 0 && state === undefined) running = true;
+    if (its.length === 0 && state !== undefined && app !== undefined) unproven = true;
+    for (const { run } of its) {
+      if (run.status !== "completed") running = true;
+      else if (!PASSED.has(String(run.conclusion))) return "red";
+    }
     if (state === "pending") running = true;
     else if (state !== undefined && state !== "success") return "red";
   }
-  return running ? "running" : "green";
+  return running ? "running" : unproven ? "unknown" : "green";
 }
 
 /** The steer a question or an answer sends the task, or nothing to send. */
