@@ -35,7 +35,7 @@ model its `WORKER.md` declares.
 the three agent legs, so `missing` and `two-repos` grade the cases where filing is wrong. The
 filing is read off the stored row's `input.project`, not the reply.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them. The control runs the cursor leg only.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|
