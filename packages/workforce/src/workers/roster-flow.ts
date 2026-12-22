@@ -26,6 +26,8 @@ import type { ViewDefinition } from "@flow-state-dev/core";
 import type { ActionEntry, BlockDefinition, SchedulesConfig } from "@flow-state-dev/core/types";
 import { ROUTINES_VIEW } from "../routines/keys";
 import { workerMessagesResources } from "../messages/message-log";
+import { OPEN_WORKGROUP_ENTRY } from "../messages/keys";
+import { openWorkgroupEntry } from "../messages/workgroup";
 import { defineWorkerMessagesView } from "../messages/worker-messages-view";
 import { PROJECT_ENTRY_RESOURCES } from "@flow-state-dev/projects/internal";
 import type { WorkerInstallation } from "./installation";
@@ -66,6 +68,8 @@ export function defineWorkerRosterFlow(
     ...(routines === undefined ? {} : { schedules: routines.schedules }),
     ...(routines?.seed === undefined ? {} : { request: { hooks: { requestStarted: [routines.seed] } } }),
     actions,
+    // FIX-3311: a workgroup's open, from a workstream's act, which reads the roster here.
+    internal: { actions: { [OPEN_WORKGROUP_ENTRY]: openWorkgroupEntry(installation) } },
     // FIX-2623: the roster, answered at user scope with no session. FIX-2624:
     // and what each of the user's workers spent, the same way.
     views: {

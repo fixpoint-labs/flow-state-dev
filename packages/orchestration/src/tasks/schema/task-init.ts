@@ -88,9 +88,9 @@ export type TaskInit<TInput = unknown> = {
    */
   resultTo?: TaskResultSetting;
   /**
-   * The workstream record the task goes to, by its target (see `Task.target`):
-   * a filing setting, for an assignee that is a workstream's lead. A board
-   * whose filer has no such record refuses it.
+   * Where the task runs, by a name the board resolves (see `Task.target`): a
+   * filing setting. A board that resolves none refuses it; Workforce's
+   * resolves a workgroup the assignee is in.
    */
   target?: string;
   /**

@@ -101,6 +101,14 @@ const screenSettingsSchema = z.object({
   hostScreens: z.array(listedScreenSchema).optional(),
   /** The subscriber's own id at the provider, for `own`. */
   self: z.string().min(1).optional(),
+  // FIX-3315.
+  /**
+   * Every sender passes the `sender` and `own` screens: the subscriber's own actions and any
+   * bot's too. For a session that reads the thread from the provider itself and acts on no event's
+   * words (a Pull Request workstream's follow, whose judges read GitHub). Set only by host code
+   * (`SubscribeWrite`), never a model's input.
+   */
+  anySender: z.literal(true).optional(),
   /**
    * The subscription hears only what no other subscription heard: an event
    * every ordinary subscription refused on content, of a kind the app

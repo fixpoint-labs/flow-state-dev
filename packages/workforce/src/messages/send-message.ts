@@ -1,4 +1,4 @@
-// FIX-1989, FIX-2238; FIX-2160; FIX-2318; FIX-2300; FIX-2240; FIX-3299; FIX-3318.
+// FIX-1989, FIX-2238; FIX-2160; FIX-2318; FIX-2300; FIX-2240; FIX-3299; FIX-3318; FIX-3311.
 /**
  * Sending a worker message: the one check every send
  * passes, the log row, and the delivery. The `tell` tool calls it.
@@ -32,7 +32,8 @@
  * `onMessageReceived` where it lands: an answer
  * in the session that sent the original, even after its task ended; a message
  * from a task's session (or a delegate's) to the worker that filed it, in the
- * session that filed it; any other on the pair's message board, in the
+ * session that filed it; one from a workgroup's session to another worker in it,
+ * on the workgroup's board; any other on the pair's message board, in the
  * recipient's own session there (its derived address, opened by the dispatch
  * when absent), never either worker's long session. An answer to a
  * message on a board goes on that board; a message to a session on a board,
@@ -60,7 +61,7 @@ import { carriesPass, dispatchMessage, dropOwed, endMessage, isFinalRefusal, owe
 import { messageLimitsOf } from "./message-limits";
 import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
-import { boardPostRefusal, boardSessionAddress, messageBoardOfState, openPairMessageBoard } from "./message-board";
+import { boardPostRefusal, boardSessionAddress, messageBoardWorkers, messageBoardOfState, openPairMessageBoard, workgroupOfSession } from "./message-board";
 import {
   chainPaused,
   MAX_MESSAGE_CHARS,
@@ -358,11 +359,17 @@ export async function sendMessage(
         destination = { sessionId: answered.fromSession, flow: answered.fromFlow };
       }
     } else {
-      // To the worker that filed this session's work: in the session that filed it. Any other
-      // worker by name: on the pair's message board, in the recipient's own session there (FIX-3318).
-      // A question its sender waits on always goes on the board, where the answering turn claims it (FIX-3300).
-      const filing = options.waitUntil === undefined ? filingSessionFor(state, to) : undefined;
-      if (filing !== undefined) destination = filing;
+      // In a workgroup's session, to another worker in it: on the workgroup's board, in the recipient's
+      // session there (FIX-3311). Else, to the worker that filed this session's work: in the session
+      // that filed it. Any other worker by name: on the pair's message board, in the recipient's own
+      // session there (FIX-3318). A question its sender waits on always goes on a board, where the
+      // answering turn claims it (FIX-3300).
+      const group = await workgroupWith(ctx, to);
+      const filing = group === undefined && options.waitUntil === undefined ? filingSessionFor(state, to) : undefined;
+      if (group !== undefined) {
+        messageBoardId = group;
+        destination = await boardSessionAddress(ctx, to, named.flow, group);
+      } else if (filing !== undefined) destination = filing;
       else {
         const pair = await openPairMessageBoard(ctx, sender, to);
         if ("error" in pair) return refuse(pair.error);
@@ -386,6 +393,14 @@ export async function sendMessage(
     addressed,
     ...(messageBoardId === undefined ? {} : { messageBoardId })
   });
+}
+
+// FIX-3311.
+/** The workgroup board the running session is on, when `to` is another worker in it; `undefined` otherwise. */
+async function workgroupWith(ctx: BlockContext, to: string): Promise<string | undefined> {
+  const group = workgroupOfSession(ctx);
+  if (group === undefined) return undefined;
+  return (await messageBoardWorkers(ctx, group))?.includes(to) === true ? group : undefined;
 }
 
 // FIX-2534, epic D9.

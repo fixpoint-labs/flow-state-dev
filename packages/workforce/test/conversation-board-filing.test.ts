@@ -151,7 +151,7 @@ describe("an assignee this conversation can't hand a task to", () => {
     }
   });
 
-  it("refuses a filing that names a target by name, a saved record with that target included, and writes nothing", async () => {
+  it("refuses a filing whose target names no workgroup by name, a saved record with that target included, and writes nothing", async () => {
     const host = bootBoardHost();
     try {
       const conv = await host.conversation("alice", "desk");
@@ -171,9 +171,9 @@ describe("an assignee this conversation can't hand a task to", () => {
         } as never,
         "any"
       );
-      // Nothing here resolves a target to a session, so a task naming one would run nowhere its filer meant.
+      // Only a workgroup resolves a target to a session (FIX-3311), so a task naming anything else would run nowhere its filer meant.
       const saved = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker", target: "ws-billing" });
-      expect(saved).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unavailable: target "ws-billing" names nothing/) });
+      expect(saved).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unavailable: target "ws-billing" names no workgroup/) });
       const plain = await file(host, "alice", conv, { goal: "do it", assignee: "eng.writer", target: "ws-billing" });
       expect(plain).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unavailable: /) });
       expect(await host.rows("alice")).toEqual([]);

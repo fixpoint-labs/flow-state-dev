@@ -195,6 +195,7 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `memory` | `@flow-state-dev/memory` | |
 | `workforce` | `@flow-state-dev/workforce` | |
 | `projects` | `@flow-state-dev/projects` | |
+| `workstreams` | `@flow-state-dev/workstreams` | |
 | `harness-manager` | `@flow-state-dev/harness-manager` | |
 | `claude-code` | `@flow-state-dev/claude-code` | |
 | `codex` | `@flow-state-dev/codex` | |
