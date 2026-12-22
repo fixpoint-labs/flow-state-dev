@@ -45,7 +45,7 @@ The check reads which agent ran, never what the teammate said. On today's `main`
 | **Signal** | Read from the stored task, the run record and the scripted coder's report, 3 runs of 3 for each wording. *Named*: all say Codex. Asked next for Claude Code, a second task runs there and the first stays on Codex. *Preferred*: all say Claude Code. *Unclear*: no preference; the turn ends asking which coder, with nothing filed. *Only one ready*: that one runs, unasked. *Taken off*: Cursor runs once, is taken off, and a request for it in that same conversation starts no Cursor run |
 | **Anti-game** | Never grade the reply's wording or the `assignee` alone. No worker file or prompt names an agent |
 | **Control that must fail** | Today's `main` and `always-preferred` on *Named*. `no-preference` (the teammate isn't told) on *Preferred*. `pick-first` on *Unclear* |
-| **Package tests, on every push** | What code decides, not a model, each seen to fail first: a filing sent straight to the board for a coder taken off is refused (check off); a follow-up's new model and effort run in the same session, and the next one keeps them (old model kept); the header's count and preferred mark follow the list, not the machine (readiness alone); a filing below a read-only run can't reach a coder that writes (carry dropped) |
+| **Package tests, on every push** | What code decides, not a model, each seen to fail first: a filing sent straight to the board for a coder taken off is refused (check off); a follow-up's new model and effort run in the same session, and the next one keeps them (old model kept); the header's count and preferred mark follow the list, not the machine (readiness alone) |
 
 ## What changes
 
@@ -113,7 +113,7 @@ The preference is advice to the teammate; the list is the rule. The header reads
 | A worker's `delegates:`, and `all` | **Extends.** A list can carry exceptions, so taking one off `all` doesn't freeze the rest |
 | One coder per agent: the Claude Code-style lab's worker files | **Builds on.** Teammates takes the same shape |
 | `task-input-schema` · `taskInputSchema` | **Extends.** `model` becomes the filer's field; `harness` and `plan` leave the task |
-| [FIX-2876 ER-2, ER-10, ER-11](../../epics/FIX-2876/DECISIONS.md#who-owns-what): only the server writes a task's agent, model and plan, and work below a coding run inherits them. FIX-2616 ER-2 rides on it for plan | **Superseded.** The filer writes the model; the coder settles the rest. **One part is kept**: work filed below a read-only run can only go to a read-only coder |
+| [FIX-2876 ER-2, ER-10, ER-11](../../epics/FIX-2876/DECISIONS.md#who-owns-what): only the server writes a task's agent, model and plan, and work below a coding run inherits them. FIX-2616 ER-2 rides on it for plan | **Superseded.** The filer writes the model; the coder settles the rest. Work handed on from a read-only run is no longer held to read-only; no agent we ship is given a way to hand any on ([FIX-3358](https://linear.app/fixpoint-labs/issue/FIX-3358)) |
 | *Code with*, the `harness` setting and `TEAMMATES_HARNESS`, the kit's `defaultHarness`, `lock:`, settings carried from a run or a chain | **Removes.** Five other ways to choose an agent |
 | [FIX-2876 D2](../../epics/FIX-2876/DECISIONS.md#d2): Teammates keeps one coder | **Superseded** by [D2](DECISIONS.md#d2) |
 | [FIX-2879 D1](../FIX-2879/DECISIONS.md#d1) (a coder named in words is not used), [D2](../FIX-2879/DECISIONS.md#d2) (*Re-run on* moves the pick), [D3](../FIX-2879/DECISIONS.md#d3) | **Superseded** by [D1](DECISIONS.md#d1) and [D3](DECISIONS.md#d3). *Re-run on* files to the other coder |
@@ -132,11 +132,11 @@ The preference is advice to the teammate; the list is the rule. The header reads
 
 | The debt | |
 |---|---|
-| **Removes** | The five ways above; `chosenHarness` and the "nothing chosen" refusal; Workforce's session fields written by a turn, and `settingsOnSave`, which nothing else in the repository uses; the picker and its models view. Closes [FIX-3193](https://linear.app/fixpoint-labs/issue/FIX-3193), [FIX-3140](https://linear.app/fixpoint-labs/issue/FIX-3140), [FIX-3197](https://linear.app/fixpoint-labs/issue/FIX-3197) |
+| **Removes** | The five ways above; `chosenHarness` and the "nothing chosen" refusal; Workforce's session fields written by a turn or by the server, the task stamp that carries them, and `settingsOnSave`, which nothing else in the repository uses; the picker and its models view. Closes [FIX-3193](https://linear.app/fixpoint-labs/issue/FIX-3193), [FIX-3140](https://linear.app/fixpoint-labs/issue/FIX-3140), [FIX-3197](https://linear.app/fixpoint-labs/issue/FIX-3197) |
 | **Adds** | A second way to shape a delegate list, `delegatesExcept`. Permanent by design: `all` can't say "but not this one". Nothing is carried for old data: the `harness` setting, a `lock:` in a file, `teammates.coder` and coding tasks filed before the change are refused by name; a stored `lock` that holds only the agent, as every hire writes, is dropped on read, and any other is refused by name |
-| **Leaves** | The server-written session field and its task stamp, now carrying one fact: the run above is read-only. Two task-input schemas in `harness-manager` ([FIX-3195](https://linear.app/fixpoint-labs/issue/FIX-3195)). Effort on task cards ([FIX-3341](https://linear.app/fixpoint-labs/issue/FIX-3341)) |
+| **Leaves** | What may start a coder, beyond the list: consent at first use, asking through a teammate, read-only work handed on, model cost ([FIX-3358](https://linear.app/fixpoint-labs/issue/FIX-3358), in the security epic). Modes chosen per worker, read-only ones included ([FIX-3357](https://linear.app/fixpoint-labs/issue/FIX-3357)). Two task-input schemas in `harness-manager` ([FIX-3195](https://linear.app/fixpoint-labs/issue/FIX-3195)). Effort on task cards ([FIX-3341](https://linear.app/fixpoint-labs/issue/FIX-3341)) |
 
-**Net: down.** Five ways to choose an agent become one, and most of the plumbing under them goes; two settings come in.
+**Net: down.** Five ways to choose an agent become one, and the plumbing under them goes; two settings come in.
 
 ## Sign off
 
@@ -154,7 +154,7 @@ has to change.
 3. **[D3](DECISIONS.md#d3) · *Code with* goes; each teammate has a *Preferred coder*.** If wrong:
    people miss one-click switching for a single conversation.
 
-D1 is the one to weigh: it replaces a security decision from last week, and a security review asks to
-keep it ([DECISIONS.md](DECISIONS.md#notes-from-review)).
+**Open: none.** D1 is the one to weigh: it replaces a security decision from last week. What the list
+doesn't answer goes to the security epic ([FIX-3358](https://linear.app/fixpoint-labs/issue/FIX-3358)).
 
 Feature · `harness-manager` + `teammates` + `workforce` + `codex` + `shift-manager` · large · no epic · after FIX-3295 is amended and built

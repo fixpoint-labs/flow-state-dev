@@ -26,7 +26,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | FIX-3258 D3 and FIX-2879 D1: a coder runs only if the person picked it on the screen, so a coder named in words is not used |
 | **Because** | Those decisions guard against one thing: a page or file a teammate reads could tell it to start work on an agent the person never chose. With one coder per agent, the list already answers *which agents may this teammate use*, and the board enforces it on every filing, whatever the model was told. Taking a coder off is stored as an exception (`delegatesExcept`), so it also binds conversations with a list of their own, and leaves later hires alone |
-| **Locks in** | Chief of Staff has `delegates: all`, so a new install lets it use every coder signed in on the machine, with no question. Text it reads can steer it between coders on its list, or to a costly model one of them lists. The list covers one step: a teammate without Cursor can still ask one that has it. What is taken off is a coder, not an agent: a coder the person hired on Cursor stays until it is unticked too. A hire's approval therefore names the agent and the delegates it would get |
+| **Locks in** | Chief of Staff has `delegates: all`, so a new install lets it use every coder signed in on the machine, with no question. Text it reads can steer it between coders on its list, or to a costly model one of them lists. The list covers one step: a teammate without Cursor can still ask one that has it. What is taken off is a coder, not an agent: a coder the person hired on Cursor stays until it is unticked too. These limits are accepted for now and go to the security epic ([FIX-3358](https://linear.app/fixpoint-labs/issue/FIX-3358)). A hire's approval names the agent and the delegates it would get |
 
 ![D1, what lets a teammate use a coding agent. Chosen: its delegate list. Instead of: only an agent the person picked on screen. Decides it: naming a coder in words works. Price: text a teammate reads can steer it between coders on its list](figures/d1-list-is-permission.svg)
 
@@ -90,8 +90,8 @@ It comes down to what a person thinks when another coder runs: by the message bo
 - **A follow-up that names no model** keeps the one its session last ran on. Freezing a new model
   must not clear the session. A follow-up in another mode still opens its own run, as today.
 - **`plan` leaves the task.** A plan run is a coder on a read-only agent.
-- **Read-only stays read-only.** Work filed below a read-only run, at any depth, can only go to a
-  read-only coder, as today. The list says which coders, not whether this run may write.
+- **Read-only as a task's choice waits for modes** ([FIX-3357](https://linear.app/fixpoint-labs/issue/FIX-3357)): each worker says which it
+  supports, and a task picks one. `mode` already travels on the task, so nothing here blocks it.
 - **Old records**: a stored `lock` naming only the agent is dropped on read, since the coder's own
   `harness:` says the same. One that caps a model or mode is refused by name, never loosened. A coding task filed under the old shape is refused by name, never run in the
   default mode. A saved list naming `teammates.coder` is told the new ids.
@@ -137,9 +137,11 @@ It comes down to what a person thinks when another coder runs: by the message bo
   because a written list froze out later hires and missed open conversations. The hire approval
   gained the delegates. Codex's model list, Shift Manager's reviewer and old records came into scope.
 
-- **Review** — one shared read of the effective list; FIX-3295 amended first; read-only runs keep
-  their bound, after a security review; a stored model cap is refused, not dropped; four checks moved
-  from the goal to package tests.
+- **Review** — one shared read of the effective list; FIX-3295 amended first; a stored
+  model cap is refused, not dropped; three checks moved from the goal to package tests.
+- **Jake, 2026-12-22** — keep this change simple. Modes become FIX-3357, and the security review's
+  points on consent, asking through a teammate, read-only work handed on and model cost become
+  FIX-3358 in the security epic. The rule holding work below a read-only run to read-only goes.
 
 ## Notes from review
 
@@ -154,6 +156,4 @@ It comes down to what a person thinks when another coder runs: by the message bo
   a second filing gate or parallel permission system" — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6715#discussion_r5011729382)). The exception
   must also bind a conversation's own written list ([D1](#d1)), not only `all`.
 
-**Open:** the security review of the spec PR asks for a yes from the person before a coder's first use,
-and for a teammate without a coder to be stopped from asking one that has it. [D1](#d1) answers no to
-both. That is the sign-off, and its threads stay open until it is given.
+**Open: none.**
