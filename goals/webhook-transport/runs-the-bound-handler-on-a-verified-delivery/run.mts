@@ -19,6 +19,8 @@
  *
  * Run: pnpm tsx goals/webhook-transport/runs-the-bound-handler-on-a-verified-delivery/run.mts
  */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { KITCHEN_SINK, goalModel, loadFixture, runHarness } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 
@@ -43,7 +45,7 @@ interface Observation {
 }
 
 await goal("webhook-transport › it runs the bound handler on a verified delivery", { model: MODEL, issue: "FIX-439" })
-  .setup(({ say }) => {
+  .setup(({ say, scratch }) => {
     const r = runHarness<Observation>({
       app: KITCHEN_SINK,
       harness: new URL("./harness.mts", import.meta.url),
@@ -53,7 +55,10 @@ await goal("webhook-transport › it runs the bound handler on a verified delive
         GOAL_MODEL: MODEL,
       },
     });
-    say(`observations: ${JSON.stringify(r)}`);
+    // The whole observation goes to a file, so the log stays short and a failure can still be read in full.
+    const observations = join(scratch, "observations.json");
+    writeFileSync(observations, JSON.stringify(r, null, 2));
+    say(`observations: ${observations}`);
     return { r };
   })
   .leg("a", "a verified delivery runs the handler on its payload", ({ r, fail, check, evidence }) => {
