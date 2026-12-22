@@ -20,8 +20,8 @@
  *     generator: it must FAIL `a:carries-the-edited-sentence` on 27 of 27, and
  *     `b:fails-naming-the-package`.
  *
- * Built on the goal DSL: setup cuts the scratch tree and marks the comments (its removal
- * deferred), then legs a and b. `--list` prints them and the control's tags.
+ * Built on the goal DSL: setup cuts the scratch tree under the goal's scratch folder and
+ * marks the comments (the tree's removal deferred), then legs a and b. `--list` prints them and the control's tags.
  *
  * The commit under test is HEAD: commit before running it.
  */
@@ -29,7 +29,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { workspaceManifests } from "../../../scripts/workspace-members.mjs";
-import { goalTmpDir, loadFixture, REPO_ROOT, RUN_STAMP } from "../../lib/index.mts";
+import { loadFixture, REPO_ROOT, RUN_STAMP } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 
 interface Marked {
@@ -43,15 +43,18 @@ const fixture = loadFixture<{ exports: Marked[]; unreadable: { slug: string; nam
   "markers.json",
 );
 
-const ref = process.env.GOAL_CONTROL === "main" ? (process.env.GOAL_BASE ?? "origin/main") : "HEAD";
+/** Where one run works, all under the goal's scratch: the commit under test, its scratch tree, and the built site. */
+interface Paths {
+  ref: string;
+  scratch: string;
+  tree: string;
+  site: string;
+}
 
-const scratch = goalTmpDir("api-reference");
-const tree = join(scratch, "tree");
-const site = join(scratch, "site");
 const markerOf = (slug: string) => `Reference marker ${slug} ${RUN_STAMP.replace("_", "")} reads through.`;
 
 /** A scratch tree of `ref` that resolves dependencies the way this checkout does. */
-function scratchTree(): void {
+function scratchTree({ tree, ref }: Paths): void {
   execFileSync("git", ["worktree", "add", "--detach", tree, ref], { cwd: REPO_ROOT, stdio: "ignore" });
   // The store and root links are shared; each workspace folder's own links are copied, so a
   // workspace dependency (`../../core`) resolves inside the scratch tree, not here.
@@ -69,7 +72,7 @@ function scratchTree(): void {
 }
 
 /** Adds the marker as the first sentence of the doc comment directly above `name`'s declaration. */
-function mark({ file, name, kind, slug }: Marked): string | undefined {
+function mark({ tree, ref }: Paths, { file, name, kind, slug }: Marked): string | undefined {
   const path = join(tree, file);
   if (!existsSync(path)) return `${slug}: ${file} is not in ${ref}`;
   const text = readFileSync(path, "utf8");
@@ -83,7 +86,7 @@ function mark({ file, name, kind, slug }: Marked): string | undefined {
 }
 
 /** Runs the site build in the scratch tree; returns its exit code and combined output, also kept in `<leg>.log`. */
-function buildSite(leg: string, env: Record<string, string>): { code: number; output: string; log: string } {
+function buildSite({ scratch, tree, site }: Paths, leg: string, env: Record<string, string>): { code: number; output: string; log: string } {
   rmSync(site, { recursive: true, force: true });
   const run = spawnSync("pnpm", ["exec", "docusaurus", "build", "--out-dir", site], {
     cwd: join(tree, "apps", "docs"),
@@ -124,15 +127,22 @@ function pageText(html: string): string {
 await goal("api-reference › it follows the doc comment", { model: "n/a", issue: "FIX-2698" })
   // The same check on `origin/main` (or GOAL_BASE), which has no generator.
   .control("main", { mustFail: ["a:carries-the-edited-sentence", "b:fails-naming-the-package"] })
-  .setup(({ defer }) => {
-    scratchTree();
-    defer(() => execFileSync("git", ["worktree", "remove", "--force", tree], { cwd: REPO_ROOT, stdio: "ignore" }));
-    const setup = fixture.exports.map(mark).filter((e): e is string => e !== undefined);
+  .setup(({ control, scratch, defer }) => {
+    const paths: Paths = {
+      ref: control === "main" ? (process.env.GOAL_BASE ?? "origin/main") : "HEAD",
+      scratch,
+      tree: join(scratch, "tree"),
+      site: join(scratch, "site"),
+    };
+    scratchTree(paths);
+    defer(() => execFileSync("git", ["worktree", "remove", "--force", paths.tree], { cwd: REPO_ROOT, stdio: "ignore" }));
+    const setup = fixture.exports.map((marked) => mark(paths, marked)).filter((e): e is string => e !== undefined);
     if (setup.length > 0) throw new Error(`setup: ${setup.join("; ")}`);
-    return {};
+    return { paths };
   })
-  .leg("a", "every section's built root page carries the sentence added to its comment", ({ check, fail, over, evidence }) => {
-    const a = buildSite("a", {});
+  .leg("a", "every section's built root page carries the sentence added to its comment", ({ paths, check, fail, over, evidence }) => {
+    const { ref, site } = paths;
+    const a = buildSite(paths, "a", {});
     check("site-builds", a.code === 0, `the build exited ${a.code}; its output is ${a.log}`);
     over("built site HTML pages", htmlFiles(site));
     let carried = 0;
@@ -150,16 +160,16 @@ await goal("api-reference › it follows the doc comment", { model: "n/a", issue
         `(${fixture.exports.filter((e) => e.kind !== "function").map((e) => `${e.slug} · ${e.name}`).join(", ")} are types)`,
     );
   })
-  .leg("b", "a package that can't be read fails the build, by name", ({ fail, check, over, evidence }) => {
+  .leg("b", "a package that can't be read fails the build, by name", ({ paths, fail, check, over, evidence }) => {
     // Leg a's build writes the declaration; run alone, there is nothing to delete and the check would prove nothing.
-    const declaration = join(tree, fixture.unreadable.remove);
+    const declaration = join(paths.tree, fixture.unreadable.remove);
     if (!existsSync(declaration)) {
       fail("fails-naming-the-package", `${fixture.unreadable.remove} is not there to delete: leg a's build writes it, so run leg b with leg a`);
       return;
     }
     // Types are not rebuilt, so the deleted declaration stays deleted.
     rmSync(declaration);
-    const b = buildSite("b", { FSD_API_REFERENCE_SKIP_TYPES: "1" });
+    const b = buildSite(paths, "b", { FSD_API_REFERENCE_SKIP_TYPES: "1" });
     over("build output lines", b.output.split("\n").filter((l) => l.trim() !== ""));
     if (b.code === 0) fail("fails-naming-the-package", `the build passed with ${fixture.unreadable.remove} deleted`);
     else check("fails-naming-the-package", b.output.includes(`cannot read ${fixture.unreadable.name}`), `the build failed without naming ${fixture.unreadable.name}; its output is ${b.log}`);

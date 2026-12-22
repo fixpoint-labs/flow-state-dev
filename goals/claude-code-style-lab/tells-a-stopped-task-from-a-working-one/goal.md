@@ -45,11 +45,11 @@ TELL (`tell.over`), not PASS; so are no reads of the alive card.
 `packages/ui/registry/components/task-signals.tsx`, for the build, put back, and the pages rebuilt;
 Shift Manager imports the same file, so the put-back runs however the run ends;
 each runs only the leg it must fail):
-- `GOAL_CONTROL=task-clock`: the clock reads the task's own `startedAt`. Must FAIL clock. (Until
+- `GOAL_CONTROL=task-clock`: the clock reads the task's own `startedAt`. Must FAIL clock (`clock:attempt`). (Until
   FIX-2395's task times reach `listTasks` rows the task's `startedAt` is absent, so the card shows
   no clock; after it, the clock counts the first attempt.)
-- `GOAL_CONTROL=quiet-from-age`: quiet once `updatedAt` is 10 s old. Must FAIL alive.
-- `GOAL_CONTROL=never-quiet`: quiet is never shown. Must FAIL quiet.
+- `GOAL_CONTROL=quiet-from-age`: quiet once `updatedAt` is 10 s old. Must FAIL alive (`alive:quiet`).
+- `GOAL_CONTROL=never-quiet`: quiet is never shown. Must FAIL quiet (`quiet:quiet`).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

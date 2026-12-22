@@ -35,6 +35,11 @@
  *   f.empty  the same, for a first send made while the view draws an empty state in place of the feed
  *   g        (registry/send) a send whose landing holds no line of the person's: `scrollTop` moves no more than 1px
  *
+ * Built on the goal DSL: each surface is a leg, its id the surface's, so a signal's tag reads
+ * `registry/send:a.short`. Each control must fail its signals on every surface in its scope that
+ * has them; `--list` prints the tags. `GOAL_ONLY=<prefix>` declares only the surfaces whose id
+ * starts with it, controls included.
+ *
  * Run:     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/conversation-scroll/sent-line-rises-reply-stays/run.mts
  * Control: GOAL_CONTROL=main-rule | no-reserve | key-reset | mount-history | main-registry, same command (goal.md → Controls).
  */
@@ -44,7 +49,8 @@ import { createServer, type Server } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Locator, Page } from "playwright";
-import { goalTmpDir, REPO_ROOT, repoPath, runGoal } from "../../lib/index.mts";
+import { goalTmpDir, REPO_ROOT, repoPath } from "../../lib/index.mts";
+import { goal as defineGoal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { installRegistryHost } from "../../lib/registry-host.mts";
 
@@ -73,7 +79,7 @@ type Signal = "a.short" | "a.long" | "b" | "c" | "d" | "e" | "f" | "f.empty" | "
 /**
  * Each control serves the hook patched (`build.mts`), or the registry items as on `main`, and must fail exactly
  * these signals, on every surface that has them. `only`: the control changes only the surfaces whose id starts with it.
- * `ungraded`: signals whose outcome the control does not fix, reported but held to neither colour.
+ * `ungraded`: signals whose outcome the control does not fix, allowed red but not required.
  */
 const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; ungraded?: Signal[] }> = {
   // The registry's own rule: ScrollOnNewRequest goes to the end on any new request, over a 70dvh last group.
@@ -93,8 +99,6 @@ const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; un
   // A send made before the feed mounts is not kept for the line the feed mounts with: the reply scrolls as history.
   "mount-history": { why: "useJumpToLatest counts the lines a feed mounts with as shown, even with a send waiting", fails: ["f.empty"] },
 };
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
 
 // ---- the apps and their surfaces --------------------------------------------------
 
@@ -142,9 +146,9 @@ const SURFACES: Surface[] = [
 // ---- building and serving ----------------------------------------------------------
 
 /** Run `build.mts` for `root` in its own process, into `<scratch>/<name>/pages`. */
-function buildPages(app: App, root: string, host = false): string {
+function buildPages(app: App, root: string, control: string, host = false): string {
   const pages = join(SCRATCH, app.name, "pages");
-  const built = spawnSync(repoPath("node_modules", ".bin", "tsx"), [join(HERE, "build.mts"), JSON.stringify({ repo: REPO_ROOT, root, outDir: pages, control: CONTROL, aliases: app.aliases ?? {}, host })], {
+  const built = spawnSync(repoPath("node_modules", ".bin", "tsx"), [join(HERE, "build.mts"), JSON.stringify({ repo: REPO_ROOT, root, outDir: pages, control, aliases: app.aliases ?? {}, host })], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, NODE_ENV: "production" },
@@ -157,10 +161,10 @@ function buildPages(app: App, root: string, host = false): string {
  * The registry items installed into a fresh host with `fsdev ui add`, proven byte-equal to the registry, then
  * (under `main-registry`) the changed files put back as on `main`; the goal's registry page at `goal/`.
  */
-async function buildRegistry(app: App): Promise<string> {
+async function buildRegistry(app: App, control: string): Promise<string> {
   const { host } = await installRegistryHost(join(SCRATCH, app.name), REGISTRY_ITEMS);
   if (!/--attention:/.test(readFileSync(join(host, "app", "globals.css"), "utf8"))) throw new Error("setup [registry]: the install did not add the tokens item to the host's stylesheet");
-  if (CONTROL === "main-registry") {
+  if (control === "main-registry") {
     for (const file of REGISTRY_CHANGED) {
       const old = execFileSync("git", ["show", `${REGISTRY_BEFORE}:packages/ui/registry/components/${file}`], { cwd: REPO_ROOT, encoding: "utf8" });
       writeFileSync(join(host, "components", "flow-state", file), old);
@@ -169,12 +173,12 @@ async function buildRegistry(app: App): Promise<string> {
   mkdirSync(join(host, "goal"), { recursive: true });
   for (const file of ["script.ts", "registry.tsx"]) cpSync(join(HERE, "pages", file), join(host, "goal", file));
   writeFileSync(join(host, "index.html"), `<!doctype html>\n<html lang="en">\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/${app.entry}"></script>\n  </body>\n</html>\n`);
-  return buildPages(app, host, true);
+  return buildPages(app, host, control, true);
 }
 
 /** The app copied to scratch with the goal's pages at `src/goal/`, built by its own config, into `<scratch>/<name>/pages`. */
-async function build(app: App): Promise<string> {
-  if (app.registry) return await buildRegistry(app);
+async function build(app: App, control: string): Promise<string> {
+  if (app.registry) return await buildRegistry(app, control);
   const root = join(SCRATCH, app.name, "source");
   cpSync(app.dir, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
   symlinkSync(join(app.dir, "node_modules"), join(root, "node_modules"));
@@ -187,7 +191,7 @@ async function build(app: App): Promise<string> {
   cpSync(join(HERE, "pages"), join(root, "src", "goal"), { recursive: true, filter: (src) => app.name === "shift-manager" || !src.includes(`${join("pages", "shift-manager")}`) });
   const html = join(root, "index.html");
   writeFileSync(html, readFileSync(html, "utf8").replace(/src="\/src\/main\.tsx"/, `src="/${app.entry}"`));
-  return buildPages(app, root);
+  return buildPages(app, root, control);
 }
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
@@ -430,51 +434,68 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
 
 // ---- the run -----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  say(`scratch ${SCRATCH}${CONTROL === "" ? "" : `; control ${CONTROL}: ${CONTROLS[CONTROL]!.why}`}`);
+/** The signals a surface is graded on. */
+const signalsOf = (surface: Surface): Signal[] =>
+  surface.first
+    ? [surface.empty === undefined ? "f" : "f.empty"]
+    : surface.send === "none"
+      ? ["b", "d", "e"]
+      : ["a.short", "a.long", "b", "c", "d", ...(surface.unmarked ? (["g"] as const) : []), "e"];
+
+// GOAL_ONLY=<prefix>: only the surfaces whose id starts with it, while working on one. Undeclared, the rest run
+// under no control either, so a control's tags are only its signals on the surfaces declared.
+const DECLARED = SURFACES.filter((s) => s.id.startsWith(process.env.GOAL_ONLY ?? ""));
+const inScope = (only = "") => DECLARED.filter((s) => s.id.startsWith(only));
+/** `signals` as tags, on every surface in scope that has them. */
+const tagsOf = (signals: Signal[], only?: string) =>
+  inScope(only).flatMap((surface) => signalsOf(surface).filter((signal) => signals.includes(signal)).map((signal) => `${surface.id}:${signal}`));
+
+let declared = defineGoal("conversation-scroll › a sent line rises, and its reply stays in view", { model: "n/a", issue: "FIX-2360" });
+for (const [name, control] of Object.entries(CONTROLS)) {
+  declared = declared.control(name, {
+    mustFail: tagsOf(control.fails, control.only),
+    alsoRed: tagsOf(control.ungraded ?? [], control.only),
+    // A control that changes only some surfaces runs only those: on the rest it changes nothing, so its reds could not show.
+    ...(control.only === undefined ? {} : { legs: inScope(control.only).map((s) => s.id) }),
+  });
+}
+let built = declared.setup(async ({ control, defer }) => {
+  say(`scratch ${SCRATCH}${control === "" ? "" : `; control ${control}: ${CONTROLS[control]!.why}`}`);
   mkdirSync(SCRATCH, { recursive: true });
-  const served = new Map<string, { origin: string; server: Server }>();
-  // GOAL_ONLY=<prefix>: only the surfaces whose id starts with it, while working on one. A control that changes
-  // only some surfaces runs only those: on the rest it changes nothing, so its reds could not show.
-  const only = process.env.GOAL_ONLY ?? "";
-  const scope = CONTROLS[CONTROL]?.only ?? "";
-  const surfaces = SURFACES.filter((s) => s.id.startsWith(only) && s.id.startsWith(scope));
-  for (const app of APPS.filter((a) => surfaces.some((s) => s.app === a.name))) {
-    say(`building ${app.name}`);
-    served.set(app.name, await serve(await build(app)));
-  }
-  const lines: string[] = [];
-  const expected = new Set(CONTROLS[CONTROL]?.fails ?? []);
   const browser = await launchChromium();
-  try {
-    for (const surface of surfaces) {
-      say(surface.id);
-      let verdicts: Map<Signal, Verdict>;
-      try {
-        verdicts = await runSurface(browser, served.get(surface.app)!.origin, surface);
-      } catch (error) {
-        failures.push(`${surface.id} setup: ${(error as Error).message.slice(0, 600)}`);
-        continue;
-      }
-      const signals: Signal[] = surface.first
-        ? [surface.empty === undefined ? "f" : "f.empty"]
-        : surface.send === "none"
-          ? ["b", "d", "e"]
-          : ["a.short", "a.long", "b", "c", "d", ...(surface.unmarked ? (["g"] as const) : []), "e"];
-      for (const signal of signals) {
-        const v = verdicts.get(signal) ?? { pass: false, note: "never ran" };
-        const line = `${surface.id} ${signal} ${v.pass ? "PASS" : "FAIL"} ${v.note}`;
-        lines.push(line);
-        say(line);
-        if (CONTROLS[CONTROL]?.ungraded?.includes(signal)) say(`${surface.id} ${signal}: not graded under ${CONTROL}`);
-        else if (!v.pass && expected.has(signal)) failures.push(`(expected under ${CONTROL}) ${line}`);
-        else if (!v.pass) failures.push(`${CONTROL === "" ? "" : "WRONG: "}${line}`);
-        else if (expected.has(signal)) failures.push(`WRONG: stayed green under ${CONTROL}: ${line}`);
-      }
+  defer(() => browser.close());
+  // Each app is built and served once, by the first leg that needs it.
+  const served = new Map<string, Promise<string>>();
+  const originOf = (name: string): Promise<string> => {
+    if (!served.has(name)) {
+      served.set(
+        name,
+        (async () => {
+          say(`building ${name}`);
+          const { origin, server } = await serve(await build(APPS.find((a) => a.name === name)!, control));
+          defer(() => server.close());
+          return origin;
+        })(),
+      );
     }
-  } finally {
-    await browser.close();
-    for (const { server } of served.values()) server.close();
-  }
-  return { failures, evidence: lines.join("\n") };
+    return served.get(name)!;
+  };
+  return { browser, originOf };
 });
+for (const surface of DECLARED) {
+  built = built.leg(surface.id, `${surface.app}, ${surface.query}: ${signalsOf(surface).join(", ")}`, async ({ browser, originOf, fail, check, evidence }) => {
+    let verdicts: Map<Signal, Verdict>;
+    try {
+      verdicts = await runSurface(browser, await originOf(surface.app), surface);
+    } catch (error) {
+      fail("setup", (error as Error).message.slice(0, 600));
+      return;
+    }
+    for (const signal of signalsOf(surface)) {
+      const v = verdicts.get(signal) ?? { pass: false, note: "never ran" };
+      say(`${surface.id} ${signal} ${v.pass ? "PASS" : "FAIL"} ${v.note}`);
+      if (check(signal, v.pass, v.note)) evidence(`${signal} ${v.note}`);
+    }
+  });
+}
+await built.run();

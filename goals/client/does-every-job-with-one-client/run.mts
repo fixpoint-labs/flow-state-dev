@@ -6,16 +6,18 @@
  * Four legs: each transport (`fsdev serve` in its own process over SQLite;
  * `createInProcessFetch` in the client's own process over the same kind of
  * file) with each input (the support desk; the notes copy by its instance id).
- * Each leg starts `client.mts` once, SIGKILLs the host while a request holds on
+ * Each run starts `client.mts` once, SIGKILLs the host while a request holds on
  * a latch, releases the latch, restarts the host on the same file, and starts
- * `client.mts` again. This file grades what the two processes saw and the
- * counter file the flow's steps append to. Leg c, the caller census, runs
- * last: `check.mjs --after`, then `check.mjs --control`.
+ * `client.mts` again. Built on the goal DSL: setup makes the four crash runs;
+ * legs p1, p2, a and b grade what the two processes saw in each and the counter
+ * file the flow's steps append to. Leg c, the caller census, runs last:
+ * `check.mjs --after`, then `check.mjs --control`.
  *
  * Run: pnpm tsx goals/client/does-every-job-with-one-client/run.mts
- * Controls: GOAL_CONTROL=retry-instead | two-clients | stream-off-fetcher
+ * Controls: GOAL_CONTROL=retry-instead | two-clients | stream-off-fetcher (`--list` prints the tags each must fail)
  */
 import { freePort, onClosed, startHost } from "../../lib/server.mts";
+import { goal } from "../../lib/goal.mts";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,10 +28,8 @@ import {
   assertPatched,
   intentFreeEnv,
   modulePatchEnv,
-  runGoal,
   stopProcessGroup,
   type ModulePatch,
-  type Tell,
 } from "../../lib/index.mts";
 import type { PhaseOne, PhaseTwo } from "./client.mts";
 import { sleep } from "../../lib/time.mts";
@@ -41,8 +41,6 @@ const CHECK = join(HERE, "check.mjs");
 const TSX = join(REPO_ROOT, "node_modules", ".bin", "tsx");
 const FSDEV = join(REPO_ROOT, "packages", "fsdev", "bin", "fsdev.ts");
 const INPUTS = ["support", "notes"].map((name) => join(HERE, "fixtures", `${name}.json`));
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["", "retry-instead", "two-clients", "stream-off-fetcher"];
 
 /**
  * The instrument behind "one client per process": every `createClient` call
@@ -115,11 +113,19 @@ async function until(done: () => boolean, ms: number): Promise<boolean> {
 
 const lines = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((l) => l !== "") : []);
 
-/** One leg: one transport, one input, one crash. */
-async function leg(transport: "http" | "inproc", inputFile: string, notesId: string, failures: string[], tell: Tell): Promise<string> {
+/** What one crash run saw: phase 1's and phase 2's reports, and the counter file's lines. */
+interface Crash {
+  name: string;
+  input: Fixture;
+  one: PhaseOne;
+  two: PhaseTwo;
+  counted: string[];
+}
+
+/** One run: one transport, one input, one crash; process 2 under `control`. */
+async function crash(transport: "http" | "inproc", inputFile: string, notesId: string, control: string): Promise<Crash> {
   const input = JSON.parse(readFileSync(inputFile, "utf8")) as Fixture;
   const name = `${transport}·${input.flow}`;
-  const fail = (tag: string, detail: string) => failures.push(`${tag} — [${name}] ${detail}`);
   const dir = mkdtempSync(join(tmpdir(), `fsd-goal-one-client-${transport}-`));
   const counter = join(dir, "count.log");
   const latch = join(dir, "latch");
@@ -139,7 +145,7 @@ async function leg(transport: "http" | "inproc", inputFile: string, notesId: str
     GOAL_INPUT: inputFile,
     GOAL_STATE: statePath,
     GOAL_USER: `u-${transport}-${input.flow}`,
-    GOAL_CONTROL: phase === "2" ? CONTROL : "",
+    GOAL_CONTROL: phase === "2" ? control : "",
     ...(origin === undefined ? {} : { GOAL_ORIGIN: origin }),
   });
 
@@ -173,70 +179,97 @@ async function leg(transport: "http" | "inproc", inputFile: string, notesId: str
   const one = JSON.parse(readFileSync(statePath, "utf8")) as PhaseOne;
   const two = second.seen;
   if (second.code !== 0 || two === undefined) throw new Error(`[${name}] phase 2 exited ${second.code}:\n${second.log.slice(-2000)}`);
-  for (const error of two.errors) fail("p2:threw", error);
-
-  // Phase 1: the turns, the resource they wrote, the stop.
-  const expectedTranscript = input.turns.join("\n");
-  for (const reply of tell.over(`${name} · phase 1 replies`, one.replies)) {
-    if (reply.status !== "completed") fail("p1:turns", `reply ${reply.id} ended ${reply.status}`);
-  }
-  if (one.replies.length !== input.turns.length) fail("p1:turns", `${one.replies.length} replies sent for ${input.turns.length} turns`);
-  if (one.approveStatus !== "suspended") fail("p1:stopped", `the approval request is ${one.approveStatus}, not suspended`);
-  if (one.transcript !== expectedTranscript) fail("b:resource", `phase 1 read ${JSON.stringify(one.transcript)}`);
-
-  // a. The held request: listed twice, carried on under its id, its first step run once.
-  for (const [label, read] of [["first", two.firstRead], ["second", two.secondRead]] as const) {
-    const listed = tell.over(`${name} · interrupted(), ${label} read`, read);
-    if (!listed.some((r) => r.id === one.holdId)) fail("a:listed", `the ${label} read of interrupted() does not list ${one.holdId}: ${JSON.stringify(listed)}`);
-  }
-  if (two.heldId !== one.holdId) fail("a:listed", `interrupted() named ${two.heldId}, not the held ${one.holdId}`);
-  if (two.carriedOnAs !== one.holdId) fail("a:same-id", `the held request carried on as ${two.carriedOnAs}, not ${one.holdId}`);
-  if (two.carriedOnStatus !== "completed") fail("a:completed", `the request that carried on ended ${two.carriedOnStatus}`);
-  const counted = tell.over(`${name} · counted step runs`, lines(counter));
-  for (const step of [`before:${input.hold}`, `after:${input.hold}`]) {
-    const runs = counted.filter((l) => l === step).length;
-    if (runs !== 1) fail("a:ran-once", `"${step}" ran ${runs} times, not once`);
-  }
-
-  // b. The stop, answered by id; the resource; every turn; one client, one fetcher; the stream.
-  if (two.resumedAs !== one.approveId) fail("b:resumed", `the answer carried on as ${two.resumedAs}, not ${one.approveId}`);
-  if (two.approveStatus !== "completed") fail("b:resumed", `the answered request ended ${two.approveStatus}`);
-  const requests = tell.over(`${name} · the session's requests`, two.requests);
-  const answered = requests.find((r) => r.id === one.approveId)?.output as { answer?: string } | undefined;
-  if (answered?.answer !== input.expectedAnswer) fail("b:resumed", `the approval answered ${JSON.stringify(answered)}, not ${JSON.stringify(input.expectedAnswer)}`);
-  if (two.transcript !== expectedTranscript) fail("b:resource", `phase 2 read ${JSON.stringify(two.transcript)}`);
-  for (const id of [...one.replies.map((r) => r.id), one.approveId, one.holdId]) {
-    if (!requests.some((r) => r.id === id)) fail("b:turns", `the session does not list request ${id}`);
-  }
-  for (const [label, seen] of [["phase 1", one], ["phase 2", two]] as const) {
-    if (seen.clients !== 1) fail("b:one-client", `${label} called createClient ${seen.clients} times`);
-    if (seen.fetcherCalls === 0) fail("b:through-fetcher", `${label}'s fetcher was never called`);
-    const around = tell.over(`${name} · ${label} calls around the fetcher`, seen.bypasses, { emptyIs: "the claim: every call goes through the client's fetcher" });
-    if (around.length > 0) fail("b:through-fetcher", `${label} reached global fetch ${around.length} time(s): ${around.join(", ")}`);
-  }
-  if (!two.stream.statuses.includes("completed")) {
-    fail("b:stream", `the stream of ${two.carriedOnAs} reported ${JSON.stringify(two.stream.statuses)}${two.stream.error ? ` (${two.stream.error})` : ""}`);
-  }
-  return `${name}: interrupted() listed ${one.holdId} twice, continued under it once-run; ${one.approveId} resumed to "${input.expectedAnswer}"; ${requests.length} requests; ${one.fetcherCalls}+${two.fetcherCalls} fetcher calls, 0 around it; stream ${two.stream.events} events`;
+  return { name, input, one, two, counted: lines(counter) };
 }
 
 /** Leg c: the caller census, gate then control. */
-function census(failures: string[]): string {
+function census(check: (tag: string, ok: boolean, detail: string) => boolean): string {
   const after = spawnSync("node", [CHECK, "--after"], { cwd: REPO_ROOT, encoding: "utf8" });
-  if (after.status !== 0) failures.push(`c:census — check.mjs --after exited ${after.status}:\n${(after.stdout + after.stderr).trim().slice(-3000)}`);
+  check("census", after.status === 0, `check.mjs --after exited ${after.status}:\n${(after.stdout + after.stderr).trim().slice(-3000)}`);
   const control = spawnSync("node", [CHECK, "--control"], { cwd: REPO_ROOT, encoding: "utf8" });
-  if (control.status !== 0) failures.push(`c:control — check.mjs --control exited ${control.status}:\n${(control.stdout + control.stderr).trim().slice(-3000)}`);
+  check("control", control.status === 0, `check.mjs --control exited ${control.status}:\n${(control.stdout + control.stderr).trim().slice(-3000)}`);
   return `census --after exit ${after.status}, --control exit ${control.status}: ${control.stdout.trim().split("\n").at(-1)}`;
 }
 
-await runGoal(async (failures, tell) => {
-  if (!CONTROLS.includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.filter((c) => c !== "").join(", ")}`);
-  const notesId = (JSON.parse(readFileSync(INPUTS[1]!, "utf8")) as Fixture).flow;
-  const evidence: string[] = [];
-  for (const transport of ["http", "inproc"] as const) {
-    for (const input of INPUTS) evidence.push(await leg(transport, input, notesId, failures, tell));
-  }
-  // The census grades the tree, which no control changes.
-  if (CONTROL === "") evidence.push(census(failures));
-  return { failures, evidence: evidence.join("; ") };
-});
+/** The legs that grade the crash runs: every one but the census, which grades the tree and no control changes. */
+const CRASH_LEGS = ["p1", "p2", "a", "b"];
+
+await goal("client › it does every job with one client", { model: "n/a", issue: "FIX-2162" })
+  // `retry()` instead of `continue()`: a new id, and the held step runs again.
+  .control("retry-instead", { mustFail: ["a:same-id", "a:ran-once"], legs: CRASH_LEGS })
+  // A second client for the recovery reads.
+  .control("two-clients", { mustFail: ["b:one-client"], legs: CRASH_LEGS })
+  // The stream opened with global `fetch`; on the in-process legs it has no web server to reach, so b:stream goes red there too.
+  .control("stream-off-fetcher", { mustFail: ["b:through-fetcher"], alsoRed: ["b:stream"], legs: CRASH_LEGS })
+  .setup(async ({ control, say }) => {
+    const notesId = (JSON.parse(readFileSync(INPUTS[1]!, "utf8")) as Fixture).flow;
+    const crashes: Crash[] = [];
+    for (const transport of ["http", "inproc"] as const) {
+      for (const input of INPUTS) {
+        say(`crash run ${transport} · ${input}`);
+        crashes.push(await crash(transport, input, notesId, control));
+      }
+    }
+    return { crashes };
+  })
+  .leg("p1", "phase 1's setup held: each turn completed, and the approval stopped", ({ crashes, check, over }) => {
+    for (const { name, input, one } of crashes) {
+      for (const reply of over(`${name} · phase 1 replies`, one.replies)) {
+        check("turns", reply.status === "completed", `[${name}] reply ${reply.id} ended ${reply.status}`);
+      }
+      check("turns", one.replies.length === input.turns.length, `[${name}] ${one.replies.length} replies sent for ${input.turns.length} turns`);
+      check("stopped", one.approveStatus === "suspended", `[${name}] the approval request is ${one.approveStatus}, not suspended`);
+    }
+  })
+  .leg("p2", "process 2 ran without throwing", ({ crashes, fail }) => {
+    for (const { name, two } of crashes) for (const error of two.errors) fail("threw", `[${name}] ${error}`);
+  })
+  .leg("a", "the held request is listed twice, carried on under its id, its steps run once", ({ crashes, fail, check, over }) => {
+    for (const { name, input, one, two, counted: stepRuns } of crashes) {
+      for (const [label, read] of [["first", two.firstRead], ["second", two.secondRead]] as const) {
+        const listed = over(`${name} · interrupted(), ${label} read`, read);
+        check("listed", listed.some((r) => r.id === one.holdId), `[${name}] the ${label} read of interrupted() does not list ${one.holdId}: ${JSON.stringify(listed)}`);
+      }
+      check("listed", two.heldId === one.holdId, `[${name}] interrupted() named ${two.heldId}, not the held ${one.holdId}`);
+      check("same-id", two.carriedOnAs === one.holdId, `[${name}] the held request carried on as ${two.carriedOnAs}, not ${one.holdId}`);
+      check("completed", two.carriedOnStatus === "completed", `[${name}] the request that carried on ended ${two.carriedOnStatus}`);
+      const counted = over(`${name} · counted step runs`, stepRuns);
+      for (const step of [`before:${input.hold}`, `after:${input.hold}`]) {
+        const runs = counted.filter((l) => l === step).length;
+        if (runs !== 1) fail("ran-once", `[${name}] "${step}" ran ${runs} times, not once`);
+      }
+    }
+  })
+  .leg("b", "the stop is answered by id; the resource, every turn, one client, one fetcher, the stream", ({ crashes, fail, check, over, evidence }) => {
+    for (const { name, input, one, two } of crashes) {
+      const expectedTranscript = input.turns.join("\n");
+      check("resource", one.transcript === expectedTranscript, `[${name}] phase 1 read ${JSON.stringify(one.transcript)}`);
+      check("resumed", two.resumedAs === one.approveId, `[${name}] the answer carried on as ${two.resumedAs}, not ${one.approveId}`);
+      check("resumed", two.approveStatus === "completed", `[${name}] the answered request ended ${two.approveStatus}`);
+      const requests = over(`${name} · the session's requests`, two.requests);
+      const answered = requests.find((r) => r.id === one.approveId)?.output as { answer?: string } | undefined;
+      check("resumed", answered?.answer === input.expectedAnswer, `[${name}] the approval answered ${JSON.stringify(answered)}, not ${JSON.stringify(input.expectedAnswer)}`);
+      check("resource", two.transcript === expectedTranscript, `[${name}] phase 2 read ${JSON.stringify(two.transcript)}`);
+      for (const id of [...one.replies.map((r) => r.id), one.approveId, one.holdId]) {
+        check("turns", requests.some((r) => r.id === id), `[${name}] the session does not list request ${id}`);
+      }
+      for (const [label, seen] of [["phase 1", one], ["phase 2", two]] as const) {
+        check("one-client", seen.clients === 1, `[${name}] ${label} called createClient ${seen.clients} times`);
+        check("through-fetcher", seen.fetcherCalls !== 0, `[${name}] ${label}'s fetcher was never called`);
+        const around = over(`${name} · ${label} calls around the fetcher`, seen.bypasses, { emptyIs: "the claim: every call goes through the client's fetcher" });
+        if (around.length > 0) fail("through-fetcher", `[${name}] ${label} reached global fetch ${around.length} time(s): ${around.join(", ")}`);
+      }
+      check(
+        "stream",
+        two.stream.statuses.includes("completed"),
+        `[${name}] the stream of ${two.carriedOnAs} reported ${JSON.stringify(two.stream.statuses)}${two.stream.error ? ` (${two.stream.error})` : ""}`,
+      );
+      evidence(
+        `${name}: interrupted() listed ${one.holdId} twice, continued under it once-run; ${one.approveId} resumed to "${input.expectedAnswer}"; ${requests.length} requests; ${one.fetcherCalls}+${two.fetcherCalls} fetcher calls, 0 around it; stream ${two.stream.events} events`,
+      );
+    }
+  })
+  .leg("c", "the caller census passes the tree, and names every plant", ({ check, evidence }) => {
+    evidence(census(check));
+  })
+  .run();
