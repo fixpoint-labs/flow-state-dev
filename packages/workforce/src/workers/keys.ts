@@ -45,41 +45,18 @@ export const WORKER_ID_STATE_KEY = "workerId";
  */
 export const FILING_SESSION_STATE_KEY = "filingSessionId";
 
-// FIX-1793.
-/**
- * The session-state field that names the workstream a worker session leads:
- * the workstream's project address plus its id, as `workstreamRef` writes it
- * (`<visibility>/<projectId>/<workstreamId>`). Set when a workstream's open
- * creates its lead's session; readonly, and checked at create against the
- * creating user's own entry. **Pinned**: the criteria key `findWorkerSession`
- * and `ensureWorkerSession` take.
- */
-export const WORKSTREAM_STATE_KEY = "workstreamId";
-
 // FIX-2083.
 /**
  * The session-state field that names the conversation whose routed task a
- * session that conversation doesn't own works: a workstream's
- * session, which a project coordinator's routed task targets by id. The
- * `work` entry writes it from the claim the board's gate verified when it
+ * session that conversation doesn't own works: the session a routed task
+ * targets by id (its `targetSessionId`). The
+ * `onTaskReceived` entry writes it from the claim the board's gate verified when it
  * starts such a task, so the requests that follow (a piece's ending, a
  * message) find the task on that conversation's board, as a delegate's
  * session finds its tasks by {@link FILING_SESSION_STATE_KEY}. Server-owned,
  * never a caller's to seed; absent on a session no routed task has targeted.
  */
 export const ROUTED_FROM_STATE_KEY = "routedFrom";
-
-// FIX-1793.
-/**
- * The session-state field that links a worker session to one project: the
- * project's address, as `projectRef` writes it (`<visibility>/<projectId>`).
- * Set when the session is created, only on a session of the standard
- * coordinator the installation names as every project's coordinator, and
- * checked at create: the creator must be able to read the project. Readonly.
- * **Pinned**: the criteria key `findWorkerSession` and `ensureWorkerSession`
- * take.
- */
-export const PROJECT_STATE_KEY = "projectId";
 
 // FIX-2161.
 /**
@@ -90,9 +67,8 @@ export const PROJECT_STATE_KEY = "projectId";
  * action, which checks the user is a member of the project, and declared
  * server-owned, so no create can seed it. Not readonly: the user can set
  * another project later, and the tasks already filed keep the one they were
- * filed in. Never on a project coordinator's, a task's, a delegate's or a
- * workstream lead's session, which take their project from where they were
- * created, filed or opened.
+ * filed in. Never on a task's or a delegate's session, which take their
+ * project from where they were filed.
  */
 export const WORK_PROJECT_STATE_KEY = "workProjectId";
 
@@ -107,23 +83,21 @@ export const SET_WORK_PROJECT_ACTION = "setWorkProject";
  */
 export const SET_SESSION_FIELDS_ACTION = "setSessionFields";
 
-// FIX-1793 S6.
+// FIX-2174 D3.
 /**
- * The session-state field that names the workstream a task session works
- * for: the one its filer leads, or its filer's own, carried down at each
- * hand-over from the session that filed the task (`workstreamRef` form). Set
- * only by the hand-over, like {@link TASK_ID_STATE_KEY}, so a coding run in a
- * task session finds its project through the workstream it was filed from.
- * Readonly.
+ * The action that compacts the conversation it runs in: every settled turn is
+ * folded into the worker's history summary, with optional `instructions` for
+ * what the summary keeps. Stored items are never deleted. The agent and
+ * coordinator flows declare it; it runs once the turn in flight ends.
  */
-export const FILING_WORKSTREAM_STATE_KEY = "filingWorkstreamId";
+export const COMPACT_ACTION = "compact";
 
 /**
  * The session-state field that names the project a task session was filed
- * from: its filer's {@link PROJECT_STATE_KEY} (a project conversation), or its
- * filer's own filing project, carried down at each hand-over (`projectRef`
+ * from: its filer's {@link WORK_PROJECT_STATE_KEY}, or its filer's own
+ * filing project, carried down at each hand-over (`projectRef`
  * form, `<visibility>/<projectId>`). Set only by the hand-over, like
- * {@link FILING_WORKSTREAM_STATE_KEY}, so a coding run in the task session
+ * {@link TASK_ID_STATE_KEY}, so a coding run in the task session
  * works in the project its conversation belongs to. Readonly.
  */
 export const FILING_PROJECT_STATE_KEY = "filingProjectId";
@@ -191,10 +165,6 @@ export const WORKER_MESSAGES_VIEW = "workerMessages";
 /** The worker usage view's name on the roster flow (`defineWorkerUsageView`). */
 export const WORKER_USAGE_VIEW = "workerUsage";
 
-// FIX-2624.
-/** The workstream report view's name on the roster flow (`defineWorkstreamReportView`). */
-export const WORKSTREAM_REPORT_VIEW = "workstreamReport";
-
 // FIX-2774.
 /** The inbox view's name on the roster flow (`defineInboxView`). */
 export const INBOX_VIEW = "inbox";
@@ -250,3 +220,13 @@ export const TASK_CHAIN_STATE_KEY = "taskChain";
  * Readonly, and set only by the hand-over.
  */
 export const TASK_FLOW_STATE_KEY = "taskFlow";
+
+// FIX-3318 D1.
+/**
+ * The session-state field that names the message board a worker session is
+ * on: the worker's own session on a board it shares with other workers, where
+ * a message between them lands and a turn reads the board's latest messages.
+ * Set only when a message's dispatch opens the session; readonly. **Pinned**:
+ * a criteria key, so the user's list of conversations leaves the session out.
+ */
+export const MESSAGE_BOARD_STATE_KEY = "messageBoardId";

@@ -10,8 +10,8 @@
  *     shared catalog, bound per generator with `skills.with({ ... })`.
  *   - `createSkillActivator` — the up-front matcher that writes activations
  *     into a binding's `activeState` field.
- *   - `readSkillsDirectory`, `importSkillsDirectory` — Node-only directory
- *     walkers for build-time and runtime ingestion.
+ *   - `skillsFromFiles` — skills from a skills folder's files, as the engine's
+ *     shared walk lists them; it reads no disk.
  *
  * Type contracts live in `@flow-state-dev/core` (re-exported here for
  * convenience) so other packages can refer to them without depending on
@@ -58,23 +58,20 @@ export {
 } from "./active-skill-state";
 
 export {
-  createTaskToolsCapability,
+  createTaskToolsMixin,
   type TaskToolsOptions,
   type TaskCollectionResolver,
-  // Part of `createTaskToolsCapability`'s signature, so a caller supplying a
+  // Part of `createTaskToolsMixin`'s signature, so a caller supplying a
   // roster can name its type.
   type AssigneeRoster,
   // A roster fixed, or read per call from the running context.
   type AssigneeRosterSource,
-  // A task turn's question and a turn's stop for the user, and the rules for
-  // offering them.
-  createHoldTaskForUser,
-  createSuspendForUserTool,
+  // Where a task turn's own tools read the row the turn holds.
   type TaskTurnToolOptions,
   // A task turn's own progress report and the rule for offering it.
   createReportProgress,
   type ReportProgressOptions,
-} from "./task-tools-capability";
+} from "./task-tools-mixin";
 
 // Seeding writes a copy, so pulling a source edit onto a catalog that already
 // holds the skill is its own deliberate call.
@@ -114,16 +111,7 @@ export {
   matchedSkillSchema,
 } from "./skill-activation-types";
 
-export {
-  readSkillsDirectory,
-  type ReadSkillsDirectoryOptions,
-} from "./read-directory";
-
-export {
-  importSkillsDirectory,
-  type ImportSkillsDirectoryOptions,
-  type ImportSkillsDirectoryResult,
-} from "./import-directory";
+export { skillsFromFiles } from "./read-directory";
 
 // Re-export the canonical types from core.
 export type { InitialSkill, MatchedSkill, SkillActivationSource, SkillContextMode, SkillFile, SkillState, ToolCatalog } from "@flow-state-dev/core/types";

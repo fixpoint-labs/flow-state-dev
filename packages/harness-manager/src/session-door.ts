@@ -19,7 +19,7 @@
  * finished task and a coder runs for a message about one: there is
  * one talk path. A message never steers, so the turn refuses an open task.
  */
-import { handler, sequencer, type DefinedCapability } from "@flow-state-dev/core";
+import { handler, sequencer, type DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { harnessModelSchema, type HarnessBlock, type HarnessModel } from "@flow-state-dev/core/harness";
 import {
@@ -39,7 +39,7 @@ import { resolveOwnership, type HarnessSlot } from "./manager";
 import { readRunRecord, runTopic, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
 import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { HARNESS_USAGE } from "./usage-keys";
-import { acquireCheckout, checkoutLeaseFromState, releaseCheckout, runBoardSegment } from "./workspace";
+import { acquireCheckout, checkoutLeaseFromState, releaseCheckout, runTaskBoardSegment } from "./workspace";
 
 /** What the door takes: the line. Shift Manager builds it without knowing the kind. */
 export const sessionDoorInputSchema = z.object({ message: z.string() });
@@ -83,7 +83,7 @@ export class SessionDoorRefused extends Error {
 }
 
 /** The board a session's run may be on, as the host resolves it per request. */
-export interface SessionDoorBoard {
+export interface SessionDoorTaskBoard {
   /** The board's rows, as the managers that ran them read them. */
   readonly tasks: TaskCollectionRef;
   /**
@@ -98,6 +98,14 @@ export interface SessionDoorBoard {
     | Promise<{ issue: string; mode: string } | undefined>;
 }
 
+// BP-034: a renamed option is refused by name, never ignored.
+/** Refuse the option `taskBoard` replaced. */
+export function refuseBoardOption(options: object, factory: string): void {
+  if (Object.hasOwn(options, "board")) {
+    throw new Error(`${factory}: \`board\` is now \`taskBoard\`: the task board the session's run is on.`); // retired-name-refusal
+  }
+}
+
 /** How a host builds a talk turn: the door's options but the steer's. */
 export interface HarnessTalkTurnOptions {
   /** Names the turn's blocks. Default `"harness-manager"`. */
@@ -106,11 +114,11 @@ export interface HarnessTalkTurnOptions {
    * The board the calling session's run is on, resolved per request from
    * server state (the session's own fields), never from the line.
    */
-  readonly board: (ctx: BlockContext) => Promise<SessionDoorBoard | undefined>;
+  readonly taskBoard: (ctx: BlockContext) => Promise<SessionDoorTaskBoard | undefined>;
   /** The harness, as the managers behind the door are given it: talk resumes the coding session with it. */
   readonly harness: HarnessSlot;
-  /** Capabilities the turn's blocks hold, for the board ledgers `board` resolves. */
-  readonly uses?: readonly DefinedCapability[];
+  /** Mixins the turn's blocks hold, for the board ledgers `taskBoard` resolves. */
+  readonly uses?: readonly DefinedMixin[];
   /**
    * How long one talk run may take, in ms, which also sizes the hold on the
    * checkout it runs in. Default 10 minutes.
@@ -143,8 +151,8 @@ function newest(rows: readonly Task[]): Task {
  * latest open one, a follow-up waiting to start; else, every one finished,
  * the latest that ran here, whose coding session talk resumes.
  */
-export function sessionTask(tasks: TaskCollectionRef, sessionId: string): Task | undefined {
-  const rows = tasksInSession(tasks, sessionId);
+export async function sessionTask(tasks: TaskCollectionRef, sessionId: string): Promise<Task | undefined> {
+  const rows = await tasksInSession(tasks, sessionId);
   const linked = rows.filter((task) => task.run?.sessionId === sessionId);
   if (linked.length === 0) return undefined;
   const open = rows.filter((task) => !isTerminalStatus(task.status));
@@ -156,10 +164,10 @@ export function sessionTask(tasks: TaskCollectionRef, sessionId: string): Task |
  * The run record of `task`'s run, as a session reads it: keyed by the board's
  * `runOf`, so the root and each of its follow-ups read the one run.
  */
-export async function readSessionRunRecord(ctx: BlockContext, board: SessionDoorBoard, task: Task): Promise<RunRecordState | undefined> {
+export async function readSessionRunRecord(ctx: BlockContext, board: SessionDoorTaskBoard, task: Task): Promise<RunRecordState | undefined> {
   const identity = await board.runOf(task);
   if (identity === undefined) return undefined;
-  const epic = runBoardSegment(board.tasks.collectionId, board.tasks.session);
+  const epic = runTaskBoardSegment(board.tasks.collectionId, board.tasks.session);
   return readRunRecord(ctx, runTopic(epic, identity.issue, identity.mode));
 }
 
@@ -199,6 +207,7 @@ const talkStateSchema = z.object({
  * @returns A block taking `{ message }` and answering `{ reply, taskId }`.
  */
 export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
+  refuseBoardOption(options, "harnessTalkTurn");
   const name = options.name ?? "harness-manager";
   const talkTimeoutMs = options.talkTimeoutMs ?? DEFAULT_TALK_TIMEOUT_MS;
   const { ownership } = resolveOwnership({ runTimeoutMs: talkTimeoutMs });
@@ -246,8 +255,8 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
     resources: { [RUNS]: runRecordCollection, [HARNESS_USAGE]: harnessUsageCollection },
     uses: options.uses,
     execute: async (input, ctx) => {
-      const board = await options.board(ctx);
-      const row = board === undefined ? undefined : sessionTask(board.tasks, ctx.session.identity.id);
+      const board = await options.taskBoard(ctx);
+      const row = board === undefined ? undefined : await sessionTask(board.tasks, ctx.session.identity.id);
       if (board === undefined || row === undefined) throw new SessionDoorRefused("not-started");
       if (!isTerminalStatus(row.status)) throw new SessionDoorRefused("task-running");
       const record = await readSessionRunRecord(ctx, board, row);
@@ -306,7 +315,7 @@ const decidedSchema = z.union([z.object({ steered: z.string() }), z.object({ tal
 
 /**
  * A coding run's door: declare it as the coding flow's action,
- * `actions: { message: harnessSessionDoor({ board, harness }) }`.
+ * `actions: { message: harnessSessionDoor({ taskBoard, harness }) }`.
  *
  * @returns The action entry.
  */
@@ -322,15 +331,15 @@ export function harnessSessionDoor(options: HarnessSessionDoorOptions) {
     outputSchema: decidedSchema,
     uses: options.uses ?? [],
     execute: async (input, ctx: BlockContext) => {
-      const board = await options.board(ctx);
-      const row = board === undefined ? undefined : sessionTask(board.tasks, ctx.session.identity.id);
+      const board = await options.taskBoard(ctx);
+      const row = board === undefined ? undefined : await sessionTask(board.tasks, ctx.session.identity.id);
       if (board === undefined || row === undefined) throw new SessionDoorRefused("not-started");
       if (isTerminalStatus(row.status)) return { talk: input.message };
       const refused = await steerFromLine(board.tasks, row.id, input.message, ctx);
       if (refused !== undefined) throw new SessionDoorRefused(refused);
       const after = board.tasks.get(row.id);
       // A line that answered the task's last open question owes it its turn too.
-      if (after?.keptOpenBy === "steer" || after?.turnOwed === true) await options.onSteered?.(ctx, after);
+      if (after?.turnOwed === true) await options.onSteered?.(ctx, after);
       return { steered: row.id };
     },
   });

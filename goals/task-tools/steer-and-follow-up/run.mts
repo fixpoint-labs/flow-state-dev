@@ -17,7 +17,7 @@ import {
   conversationLedgers,
   defineAgentWorkerFlow,
   defineCoordinatorFlow,
-  filingConversationBoard,
+  filingTaskBoard,
   startOwedSteerTurn,
   steerTurnEntry,
   workerTaskEntry,
@@ -39,7 +39,8 @@ import {
   silentLogger,
   untilIdle,
   type ModulePatch,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -59,31 +60,31 @@ const PATCHES: Record<string, ModulePatch[]> = {
     },
     {
       module: "packages/orchestration/src/task-board/task-request.ts",
-      from: String.raw`  const fenceSteers = !noProgress && !rechecked && record\.rules\.steerTurn !== undefined && ref\.setKeptOpenBy !== undefined;`,
-      to: "  const fenceSteers = false; void rechecked;"
+      from: String.raw`  const fenceSteers = fence && record\.rules\.steerTurn !== undefined && ref\.parkTurn !== undefined;`,
+      to: "  const fenceSteers = false; void fence;"
     }
   ],
   // As before FIX-2086: a message on a finished task is taken, and the task
   // goes back in the queue, where its next attempt replaces its output.
   reopen: [
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`if \(isTerminalStatus\(current\.status\)\) return lockedError\(current, \["message"\]\);`,
       to: "void 0;"
     },
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`\.\.\.\(message !== undefined \? \(\["message"\] as const\) : \[\]\),`,
       to: ""
     },
     {
       module: "packages/orchestration/src/tasks/steers.ts",
-      from: String.raw`(\.\.\.\(task\.status === "in_progress" && task\.keptOpenBy === "filed" \?)`,
-      to: '...(task.status === "completed" ? { status: "pending", attempts: 0 } : {}), $1'
+      from: String.raw`if \(!children && wait === undefined\) return \{ patch: \{ steers: next\.steers \} \};`,
+      to: 'if (!children && wait === undefined) return { patch: { steers: next.steers, ...(task.status === "done" ? { status: "queued" as const, attempts: 0 } : {}) } };'
     },
     {
-      module: "packages/orchestration/src/tasks/collection/resource-backed.ts",
-      from: String.raw`(const decided = steerWrite\(task(?: as Task)?, input, steerId, at\);[\s\S]{0,600}?)\{ declineOnTerminal: true \}`,
+      module: "packages/orchestration/src/tasks/collection/method-table.ts",
+      from: String.raw`(const steered = steerWrite\(task, input, steerId, at\);[\s\S]{0,300}?)\{ declineOnTerminal: true \}`,
       to: "$1{ declineOnTerminal: false }"
     }
   ]
@@ -272,8 +273,8 @@ function defineCoderFlow(installation: WorkerInstallation, repo: string, checkou
   const message = harnessSessionDoor({
     name: "steer-goal-coder",
     harness: fakeHarness,
-    board: async (ctx) => {
-      const filed = await filingConversationBoard(ctx);
+    taskBoard: async (ctx) => {
+      const filed = await filingTaskBoard(ctx);
       return filed === undefined ? undefined : { tasks: filed.tasks, runOf };
     },
     onSteered: (ctx, row) => startOwedSteerTurn(ctx, row)
@@ -291,7 +292,7 @@ function defineCoderFlow(installation: WorkerInstallation, repo: string, checkou
         ...hearsMessages(installation, "coder")
       }
     },
-    task: { actions: { work: workerTaskEntry({ name: "steer-goal-coder-work", block: manager as never }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "steer-goal-coder-work", block: manager as never }) } }
   } as never);
 }
 
@@ -310,7 +311,7 @@ const TREE = workforceTree(WORKERS);
 function buildHost(filename: string, repo: string, checkouts: string) {
   // The agent and coordinator flows as the goal builds them, in place of the kit's own.
   const state = createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
         agent: workerFlow((installation) => defineAgentWorkerFlow({ installation })),
@@ -370,7 +371,7 @@ await runGoal(async (failures) => {
       const out = await deskAct("updateTask_tasks", { id, message });
       if (out?.ok !== true) throw new Error(`steering ${id} was refused: ${show(out)}`);
     };
-    const finished = (id: string) => until(async () => ["completed", "errored", "cancelled"].includes((await get(id))?.status), 60_000, `${id} to finish`);
+    const finished = (id: string) => until(async () => ["done", "failed", "cancelled"].includes((await get(id))?.status), 60_000, `${id} to finish`);
     /** The desk's settle notices for a task: one per ending heard. */
     const settles = async (id: string) =>
       (await runtime.stores.request.list({ sessionId: desk } as never)).filter(
@@ -389,7 +390,7 @@ await runGoal(async (failures) => {
       await idle();
       const row = await get(id);
       const heard = (await settles(id)).length;
-      if (row?.status !== "completed" || row?.attempts !== 1 || heard !== 1) {
+      if (row?.status !== "done" || row?.attempts !== 1 || heard !== 1) {
         failures.push(`${legName}:${what} completes once, on attempt 1 — ${show({ status: row?.status, attempts: row?.attempts, settles: heard, error: row?.error })}`);
       }
       return row;
@@ -405,7 +406,7 @@ await runGoal(async (failures) => {
       const a1Before = await get(a1);
       await steer(a1, a1Words);
       await checkSteer("a", "before start", a1, a1Before);
-      const released = await deskAct("updateTask_tasks", { id: a1, status: "pending" });
+      const released = await deskAct("updateTask_tasks", { id: a1, status: "queued" });
       if (released?.ok !== true) throw new Error(`releasing a1 was refused: ${show(released)}`);
       await completesOnce("a", "before start", a1);
       const a1First = calls.find((c) => c.tag === "a1");
@@ -448,7 +449,7 @@ await runGoal(async (failures) => {
       }
       // The piece is still open: its worker holds until released below.
       const pieces = ((await alice.act("agent", a4Session, "listTasks_tasks", {})) as { tasks?: Array<Record<string, any>> }).tasks ?? [];
-      const pieceOpen = pieces.length > 0 && pieces.every((p) => p.status === "in_progress");
+      const pieceOpen = pieces.length > 0 && pieces.every((p) => p.status === "running");
       if (!pieceOpen) failures.push(`a:the steer turn runs while the filed piece is open — the pieces read ${show(pieces.map((p) => p.status))}`);
       gate("a4p").release();
       await completesOnce("a", "waiting on its filed task", a4);
@@ -525,7 +526,7 @@ await runGoal(async (failures) => {
       await sleep(1500);
       await idle();
       const afterMessage = await get(d1);
-      if (show(afterMessage?.output) !== show(original?.output) || afterMessage?.status !== "completed") {
+      if (show(afterMessage?.output) !== show(original?.output) || afterMessage?.status !== "done") {
         failures.push(`d:the original's output reads byte-identical — after the message, ${show(original?.output)} → ${show(afterMessage?.output)} (${afterMessage?.status})`);
       }
       const followUp = await dispatch({ goal: "#d2# correct the summary: the outage was 14 minutes", followUpOf: d1 });
@@ -533,10 +534,10 @@ await runGoal(async (failures) => {
       await idle();
       const f = await get(followUp);
       const after = await get(d1);
-      if (f?.status !== "completed" || f?.run?.sessionId !== original?.run?.sessionId) {
+      if (f?.status !== "done" || f?.run?.sessionId !== original?.run?.sessionId) {
         failures.push(`d:a follow-up runs in its session — ${show({ status: f?.status, session: f?.run?.sessionId, original: original?.run?.sessionId })}`);
       }
-      if (show(after?.output) !== show(original?.output) || after?.status !== "completed") {
+      if (show(after?.output) !== show(original?.output) || after?.status !== "done") {
         failures.push(`d:the original's output reads byte-identical — ${show(original?.output)} → ${show(after?.output)} (${after?.status})`);
       }
       const view = await get(d1);
@@ -553,7 +554,7 @@ await runGoal(async (failures) => {
       await finished(d4);
       await idle();
       const g = await get(d4);
-      if (g?.status !== "completed" || routed?.run?.sessionId === undefined || g?.run?.sessionId !== routed.run.sessionId) {
+      if (g?.status !== "done" || routed?.run?.sessionId === undefined || g?.run?.sessionId !== routed.run.sessionId) {
         failures.push(`d:a follow-up of a routed task runs in the session it ran in — ${show({ status: g?.status, session: g?.run?.sessionId, routed: routed?.run?.sessionId })}`);
       }
       notes.push(`d: refused "${String(refused?.error).slice(0, 60)}…"; current ${show(view?.current)}; routed follow-up in ${g?.run?.sessionId === routed?.run?.sessionId ? "its" : "another"} session`);

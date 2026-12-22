@@ -50,18 +50,10 @@
  * conversation, one attempt. Its id is derived from the message, the round
  * and the delegate record, so the same pick twice files one task. The message
  * rides as written on the task's server-written brief. The board hands it to
- * the delegate's `work` entry, behind the claim gate, like any task; the
+ * the delegate's `onTaskReceived` entry, behind the claim gate, like any task; the
  * delegate's session is created on first use, naming the delegate as its
  * worker. A session works one task at a time, so a second message
  * to a busy delegate waits, pending in the user's list, until the first ends.
- *
- * **A project's coordinator**: a conversation linked to a project
- * (its readonly `projectId`) has a delegate record per workstream its user has
- * open there, the lead with the workstream as the record's target
- * (`../projects/project-coordinator.ts`). A task for such a record names it
- * (`target`) and runs in the workstream's own session, the one its entry
- * names, resolved at filing; the records change only through the workstream's
- * entry paths, on the internal {@link WORKSTREAM_DELEGATE_ACTION}.
  *
  * **How an answer lands.** The delegate's run settles its task with its
  * answer, through the claim gate, and the task's ending reaches this
@@ -106,18 +98,12 @@ import { agentWorkerTurn, type AgentWorkerFlowOptions } from "../agent-worker-fl
 import { foldedRequestIds } from "../worker-default-layer";
 import { STANDING_RULES_ACTION, standingRulesAction } from "../standing-rules/rules-action";
 import { filingSessionIdOf, sessionIdOfFiling } from "../conversation-board/filing-session";
-import { PROJECT_ENTRY_RESOURCES } from "../projects/project-address";
-import {
-  resolveWorkstreamTarget,
-  WORKSTREAM_DELEGATE_ACTION,
-  coordinatorDelegateDefaults,
-  workstreamDelegateEntry,
-  workstreamDelegateSeed
-} from "../projects/project-coordinator";
+import { PROJECT_ENTRY_RESOURCES } from "@flow-state-dev/projects/internal";
+import { delegateDefaultsOf, withRoster } from "../delegates/worker-delegates";
 import { isTerminalStatus, type Task, type TaskInit } from "@flow-state-dev/orchestration/tasks";
 import { derivedTitle, TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { conversationLedgerAt } from "../conversation-board/ledger";
-import { defineSessionBoard, workerMessageStateShape } from "../conversation-board/session-board";
+import { defineWorkerTaskBoard, workerMessageStateShape } from "../conversation-board/worker-task-board";
 import { workerTaskEntry } from "../conversation-board/task-entry";
 import {
   AFTER_REPLY_CONCURRENCY,
@@ -133,9 +119,9 @@ import { declareBuiltInRoles, markRolePiece } from "../worker-roles";
 import { reportRescuedFailure } from "../error-reporter/rescued";
 import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { workerRoutineVerbs } from "../routines/routines";
-import { SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
+import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { doorFields, setSessionFieldsAction } from "../workers/session-fields";
-import { setWorkProjectAction } from "../projects/work-project";
+import { setWorkProjectAction } from "../project-work/work-project";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import {
   coordinatorConfigProblems,
@@ -218,9 +204,9 @@ export interface CoordinatorFlowOptions {
   routeModel: string | EvaluationModel;
   /**
    * What the judgment turn is built with: the options the app gives the
-   * built-in `agent` flow (its tool catalog, capabilities, skills and model
+   * built-in `agent` flow (its tool catalog, mixins, skills and model
    * choices). Judgment is the agent's own turn, so a coordinator worker's
-   * `model`, `tools`, `skills` and `capabilities` read the way an `agent`
+   * `model`, `tools`, `skills` and `mixins` read the way an `agent`
    * worker's do, against the same catalog. Its `isolateUserState` keys this
    * flow's user-scoped storage by its copy, as it does the agent flow's.
    * Omitted, the agent's defaults.
@@ -363,11 +349,15 @@ function fitOf(placed: Exclude<BestFitPlacement, { by: "held" | "evaluated" }>, 
 /**
  * A routed task's id: one per message, round and delegate record, so a second
  * filing of the same pick finds the first. Each part is URI-encoded, since a
- * ledger keeps a task id to one path segment and a workstream target has
- * slashes.
+ * ledger keeps a task id to one path segment and a target can have slashes.
  */
 function routedTaskId(messageRequestId: string, round: number, delegate: DelegateRef): string {
   return `routed:${routedIdParts(messageRequestId, round, delegate)}`;
+}
+
+/** The prefix every routed task of one round's id starts with: a round's rows, read by it. */
+function routedRoundPrefix(messageRequestId: string, round: number): string {
+  return `routed:${[messageRequestId, String(round)].map(encodeURIComponent).join(":")}:`;
 }
 
 function routedIdParts(messageRequestId: string, round: number, delegate: DelegateRef): string {
@@ -401,11 +391,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * check, the four delegate actions and tools, the eight task tools and
    * actions over its board.
    */
-  const sessionBoard = defineSessionBoard({
+  const sessionBoard = defineWorkerTaskBoard({
     installation,
     flowKind: COORDINATOR_FLOW,
-    // A project's coordinator starts with its user's open workstreams there.
-    seed: workstreamDelegateSeed,
     // Read at the turn, so a change applies to the next forward.
     inferredWork: (ctx) => (workerConfigOf(ctx) as unknown as Partial<CoordinatorConfig>).inferredWork ?? "observe",
     // The judgment turn hands a message on with `createTask` and the routing
@@ -415,7 +403,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       description:
         "On this turn you are routing a message: to hand it to one of this conversation's delegates, call " +
         'createTask with assignee (the delegate\'s worker id), session: "ongoing", resultTo: "conversation" and a goal ' +
-        "saying what you want of it, and target when that delegate's record names a workstream. The delegate reads " +
+        "saying what you want of it. The delegate reads " +
         "the message as written, with your goal beside it, and its answer lands in this conversation under its name. " +
         "A delegate takes each message once per round; a new message is a new one, even when it repeats an earlier ask.",
       file: (ctx, init) => fileJudged(ctx, init)
@@ -425,15 +413,14 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   const resources = { ...installation.resources, ...PROJECT_ENTRY_RESOURCES };
 
   /**
-   * The worker this conversation runs as, and its defaults, with the
-   * conversation's seed while its list was never written. Refuses a session
-   * that names none.
+   * The worker this conversation runs as, and its defaults. Refuses a
+   * session that names none.
    */
   const coordinatorOf = async (ctx: BlockContext) => {
     const worker = await installation.resolveWorker(ctx, COORDINATOR_FLOW);
     const config = worker.config as unknown as CoordinatorConfig;
     // `delegates: all` is the roster as it stands, read now (FIX-2081 D2).
-    const defaults = await coordinatorDelegateDefaults(ctx, worker.config, installation);
+    const defaults = await withRoster(installation, ctx, delegateDefaultsOf(worker.config));
     return { worker, config, defaults };
   };
 
@@ -457,6 +444,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   const roundTasksOf = async (ctx: RoutingContext): Promise<RoundTasks> => {
     const open = ctx.session.state[ROUNDS_STATE];
     const ref = open.length === 0 ? undefined : await conversationLedgerAt(ctx);
+    // A durable board holds the tasks in play: each open round's rows, finished ones too, are read by their ids' prefix.
+    for (const { messageRequestId, round } of open) await ref?.loadIdsStartingWith?.(routedRoundPrefix(messageRequestId, round));
     const byRound = new Map<string, Task[]>();
     for (const row of ref?.list() ?? []) {
       const brief = routedBriefOf(row);
@@ -468,7 +457,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     for (const { messageRequestId, round, begun, opening } of open) {
       const rows = byRound.get(JSON.stringify([messageRequestId, round])) ?? [];
       const replied = rows.flatMap((row) => {
-        const brief = row.status === "completed" && answerTextOf(row.output) !== undefined ? routedBriefOf(row) : undefined;
+        const brief = row.status === "done" && answerTextOf(row.output) !== undefined ? routedBriefOf(row) : undefined;
         return brief === undefined ? [] : [brief.delegate];
       });
       read.set(JSON.stringify([messageRequestId, round]), {
@@ -524,8 +513,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * derived from the message, the round and the record, so a delegate already
    * handed this message in this round files nothing. In a round below the
    * limit, its round's first task sets the round's deadline, owed as a wake. A
-   * record with a target runs in the session its target names now; one whose
-   * target names none yet files nothing.
+   * saved record with a target is an abandoned workstream delegate: refused
+   * by name before anything is written.
    *
    * @param filing What the judgment turn's model filed with, kept beside the
    *   brief: its goal and the rest. A policy files the message as the goal.
@@ -537,6 +526,17 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     filing?: TaskInit
   ): Promise<{ routed: RoutedDelegate; taskId?: string }> => {
     const named = bare(request.delegate);
+    // An old stored shape is refused by name, never tolerated (BP-034).
+    if (named.target !== undefined) {
+      const refusal = new TaskWriteRefusedError(
+        "target_unavailable",
+        `the saved delegate "${delegateLabel(named)}" is an abandoned workstream delegate, so nothing can run there. ` +
+          `Remove it and add "${named.worker}" again. Nothing was filed.`
+      );
+      // The judgment turn's model reads the refusal; a policy's pick records it.
+      if (filing !== undefined) throw refusal;
+      return { routed: { ...named, outcome: "failed", reason: refusal.message } };
+    }
     const now = Date.now();
     // The judgment turn's tool call: the same on its replay. A policy's filing has none.
     const call = filing === undefined ? undefined : logicalBlockIdOf(ctx);
@@ -559,13 +559,6 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     );
     // Another routing's write landed first with another deadline: owe that one too.
     if (timed !== undefined && timed !== planned) await oweRoundDeadline(ctx, timed);
-    // A record with a target runs in the session its target names now.
-    let targetSessionId: string | undefined;
-    if (named.target !== undefined) {
-      const resolved = await resolveWorkstreamTarget(ctx, { worker: named.worker, target: named.target });
-      if ("problem" in resolved) return { routed: { ...named, outcome: "failed", reason: resolved.problem } };
-      targetSessionId = resolved.sessionId;
-    }
     const brief: RoutedBrief = {
       body: request.body,
       from: request.from,
@@ -596,13 +589,13 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         resultTo: "conversation",
         // A routed task has one attempt (FIX-2080's rule for a conversation-result task).
         maxAttempts: 1,
-        ...(named.target !== undefined ? { target: named.target, targetSessionId } : {}),
         sealed: brief
       });
       if (filed === "exists") {
         // The same tool call replayed after a crash: its own task, filed the first time.
-        const same = brief.call !== undefined
-          && routedBriefOf((await conversationLedgerAt(ctx, sessionIdOfFiling(request.filingSessionId)))?.get(id))?.call === brief.call;
+        const ledger = await conversationLedgerAt(ctx, sessionIdOfFiling(request.filingSessionId));
+        await ledger?.load?.([id]);
+        const same = brief.call !== undefined && routedBriefOf(ledger?.get(id))?.call === brief.call;
         return same ? { routed: { ...named, outcome: "delivered" }, taskId: id } : { ...handedBefore, taskId: id };
       }
       return { routed: { ...named, outcome: "delivered" }, taskId: id };
@@ -834,7 +827,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const again = filed.routed.outcome === "delivered" && current.dispatches.some((entry) => entry.outcome === "delivered" && sameDelegate(entry, filed.routed));
       return again ? current : { ...current, dispatches: [...current.dispatches, filed.routed] };
     });
-    const row = filed.taskId === undefined ? undefined : (await conversationLedgerAt(ctx, sessionIdOfFiling(post.filingSessionId)))?.get(filed.taskId);
+    const ledger = filed.taskId === undefined ? undefined : await conversationLedgerAt(ctx, sessionIdOfFiling(post.filingSessionId));
+    await ledger?.load?.([filed.taskId!]);
+    const row = filed.taskId === undefined ? undefined : ledger?.get(filed.taskId);
     if (filed.routed.outcome === "delivered" && row !== undefined) return row;
     // A refusal's reason is a sentence of its own, often with its period.
     throw new TaskWriteRefusedError(
@@ -851,11 +846,11 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   /**
    * The judgment turn: the built-in agent's own turn, shared rather than
    * copied, run as this conversation's worker. It reads the worker's
-   * instructions, model, tools, skills and capabilities as an `agent` worker's
+   * instructions, model, tools, skills and mixins as an `agent` worker's
    * are read, and carries the delegate tools (`listDelegates`, and the three
    * that change the list on one set to `editsOwnDelegates`), the dispatch
    * tool and the task tools on every coordinator, whatever the worker's
-   * `tools:` line grants. The task tools come from one capability instance, the
+   * `tools:` line grants. The task tools come from one mixin instance, the
    * conversation's board's, composed by the turn once, so no skill or preset
    * adds a second set; they are on a turn while one of its delegates takes a
    * task.
@@ -1701,14 +1696,15 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
           ])
         );
 
-  const boardEntries = sessionBoard.entries(
-    turn.run,
-    (ctx) => {
-      const { routing } = workerConfigOf(ctx) as unknown as CoordinatorConfig;
-      return coordinatorRunsOwnTurn(routing) ? "judgment" : "fixed";
-    },
-    onRoutedEnded
-  );
+  // A task's ending wakes the coordinator's turn only when its routing runs one (judgment or best-fit);
+  // under a fixed policy it is the line alone.
+  const boardEntries = sessionBoard.entries({
+    onMessageReceived: turn.run,
+    onTaskSettled: turn.run,
+    endingWakes: (ctx) => coordinatorRunsOwnTurn((workerConfigOf(ctx) as unknown as CoordinatorConfig).routing),
+    steerTurn: turn.run,
+    onRouted: onRoutedEnded
+  });
 
   const session = installation.session({ ...coordinatorStateShape, ...conversationBoardStateShape, ...workerMessageStateShape });
   const flow = defineFlow({
@@ -1748,6 +1744,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
+      // Fold the conversation into its history summary on request, once the turn in flight ends.
+      [COMPACT_ACTION]: turn.compact,
       // The app's session fields, when it declares any. Deferred on the reply line: it runs once the turn in flight,
       // and any notice waiting ahead of it, has ended, so it never changes a running turn's.
       ...(Object.keys(installation.sessionFields).length === 0
@@ -1770,17 +1768,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         [ROUTE_ON_ACTION]: markRolePiece({ inputSchema: routeOnSchema, block: routeOnEntry, concurrency: REPLY_CONCURRENCY }, "coordinator"),
         // A filing's wake (one run of this conversation's board, as its
         // owner), and a task this conversation filed ended: its notice.
-        ...boardEntries,
-        // A workstream's entry path adds or removes its record, on a project's
-        // coordinator only (FIX-1793). Never public: a record with a target
-        // is written nowhere else.
-        [WORKSTREAM_DELEGATE_ACTION]: markRolePiece(
-          {
-            ...workstreamDelegateEntry({ check, defaults: async (ctx) => (await coordinatorOf(ctx)).defaults }),
-            concurrency: "queue" as const
-          },
-          "coordinator"
-        )
+        ...boardEntries
       }
     },
     // A coordinator worker can be a delegate that takes a task.

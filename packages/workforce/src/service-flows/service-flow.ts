@@ -19,7 +19,7 @@
  *   thread), checks a private event's thread is still readable as that user
  *   (ER-4), drops a version the cursor has seen (a redelivery, a re-poll) or
  *   another delivery is still sending (a copy at once, costing no slot),
- *   holds what is past the cap, and sends one message through `sendMessage`'s
+ *   holds what is past the cap, and sends one message through `tell`'s
  *   exempt path from `service:<provider>`, under the id
  *   `<object>@<version>:<session>` (epic D4), so a second session on one PR
  *   gets its own message and a repeat in one session lands once.
@@ -73,7 +73,7 @@ import { z } from "zod";
 import type { WorkerMessageResourceState } from "../messages/log-row";
 import { messageLogOf, workerMessagesResources } from "../messages/message-log";
 import { sendServiceMessage } from "../messages/send-message";
-import { retryOnConflict } from "../projects/cas-retry";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import { criteriaState, deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";

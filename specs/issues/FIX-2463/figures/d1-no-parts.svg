@@ -74,10 +74,10 @@
     <text class="t-lbl" x="32" y="293">SURFACE</text>
     <text class="mark plus" x="228" y="282">+</text>
     <text class="t-b" x="248" y="281">Unchanged</text>
-    <text class="t-s" x="248" y="299">capabilities stay block-level</text>
+    <text class="t-s" x="248" y="299">mixins stay block-level</text>
     <text class="mark minus" x="592" y="282">−</text>
     <text class="t-b" x="612" y="281">A new noun to learn</text>
-    <text class="t-s" x="612" y="299">beside flow, capability, block</text>
+    <text class="t-s" x="612" y="299">beside flow, mixin, block</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">

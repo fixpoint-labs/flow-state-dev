@@ -56,7 +56,7 @@ describe.each(BACKINGS)("a row's wait slot (%s)", (_name, makeBacking) => {
     expect((tasks.get("t") as Task).wait).toEqual({ gateId: "g1", deadline: 9_000, requestId: "r1" });
     expect(events.at(-1)).toMatchObject({ kind: "wait_changed" });
 
-    expect(await tasks.markWait!("t", slot("g2", "r2"))).toEqual({ outcome: "declined", reason: "disallowed", status: "pending" });
+    expect(await tasks.markWait!("t", slot("g2", "r2"))).toEqual({ outcome: "declined", reason: "disallowed", status: "queued" });
     expect((tasks.get("t") as Task).wait?.gateId).toBe("g1");
     // The same gate again is a replay of the call that took it.
     expect(await tasks.markWait!("t", slot("g1", "r1"))).toEqual({ outcome: "unchanged" });
@@ -103,8 +103,8 @@ describe.each(BACKINGS)("a row's wait slot (%s)", (_name, makeBacking) => {
     const claimed = await tasks.claim("w", { leaseDurationMs: 10_000 });
     await tasks.complete(claimed!.id, "done");
     // The ending won: it owes the parked request its resume, and nothing lapses.
-    expect(tasks.get("t")).toMatchObject({ status: "completed", resumeOwed: true });
-    expect(await tasks.lapseWait!("t", "g1", "r1")).toEqual({ outcome: "declined", reason: "terminal", status: "completed" });
+    expect(tasks.get("t")).toMatchObject({ status: "done", resumeOwed: true });
+    expect(await tasks.lapseWait!("t", "g1", "r1")).toEqual({ outcome: "declined", reason: "terminal", status: "done" });
     expect((tasks.get("t") as Task).wait?.lapsed).toBeUndefined();
   });
 
@@ -142,7 +142,7 @@ describe("an ending held for the request whose wait lapsed", () => {
     ({
       id: "t",
       goal: "g",
-      status: "completed",
+      status: "done",
       attempts: 1,
       createdAt: 1,
       updatedAt: 1000,

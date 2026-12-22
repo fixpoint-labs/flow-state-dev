@@ -21,13 +21,13 @@ Most terms link to their full page.
 
 ## The layers
 
-<Figure svg={LayersDrawing} caption="Each layer is built from the ones below it" description={"Five stacked layers. Contracts at the bottom holds the item types and block instance ids. Core above it holds blocks, flows, actions, scopes, resources and capabilities. The third layer holds Engine, which runs flows and stores what they write, Client and React for the browser, Orchestration, which builds tasks and task boards, and the smaller packages Memory, Tools and Workspace. The fourth layer holds the hosts and stores built on Engine, Workforce built on Core and Orchestration, and Patterns and Harness manager. Shift Manager sits on top: an app that serves a Workforce through the Engine and reads it."} />
+<Figure svg={LayersDrawing} caption="Each layer is built from the ones below it" description={"Five stacked layers. Contracts at the bottom holds the item types and block instance ids. Core above it holds blocks, flows, actions, scopes, resources and mixins. The third layer holds Engine, which runs flows and stores what they write, Client and React for the browser, Orchestration, which builds tasks and task boards, and the smaller packages Memory, Tools and Workspace. The fourth layer holds the hosts and stores built on Engine, Workforce built on Core and Orchestration, and Patterns and Harness manager. Shift Manager sits on top: an app that serves a Workforce through the Engine and reads it."} />
 
 A package uses only the layers under it. Workforce imports Core and Orchestration and nothing from Engine: when it needs to register a flow or open a session, your app passes in the function that does it.
 
 ## Core and Engine: from a block to a running flow
 
-<Figure svg={CoreDrawing} caption="Core: from a block to a running flow" description={"Core builds up in five steps. A block is a typed unit of work, in one of five kinds. A sequencer is a block that runs other blocks in order. An action wraps one root block under a name. A flow is a kind that declares its actions, scopes, resources and capabilities. A flow instance is the flow called with an id and settings. The Engine registers instances and opens sessions on them, and each request on a session runs one action and streams items. Beside the chain, a tool is a block a generator may call, a capability bundles resources, state and tools a block pulls in with uses, and a resource collection is a family of resources keyed by a pattern."} />
+<Figure svg={CoreDrawing} caption="Core: from a block to a running flow" description={"Core builds up in five steps. A block is a typed unit of work, in one of five kinds. A sequencer is a block that runs other blocks in order. An action wraps one root block under a name. A flow is a kind that declares its actions, scopes, resources and mixins. A flow instance is the flow called with an id and settings. The Engine registers instances and opens sessions on them, and each request on a session runs one action and streams items. Beside the chain, a tool is a block a generator may call, a mixin bundles resources, state and tools a block pulls in with uses, and a resource collection is a family of resources keyed by a pattern."} />
 
 The top row builds left to right: each box is made of the one before it. The Engine row runs what the top row defines. A tool is an ordinary block, and so is a dispatcher.
 
@@ -53,8 +53,8 @@ The top row builds left to right: each box is made of the one before it. The Eng
 | **Session** | core | The scope that keeps many requests to one flow instance together as one record: its state, its history, its items. A chat conversation is one use of it. You open one against a flow instance. | Scope, flow instance |
 | **Resource** | core | Named, typed data, with optional content, kept at `session`, `user` or `org` scope. See [Resources](../concepts/resources.md). | Scope, state |
 | **Resource collection** | core | A family of resources keyed by a pattern such as `files/*`, with `get`, `list`, `create`, `upsert` and `delete`. See [Resources](./resources.md). | Resource |
-| **Capability** | core | A bundle of resources, state schemas, prompt context, tools and helper functions a block or flow pulls in with `uses`. See [Capabilities](../concepts/capabilities.md). | Resources, state, tools, other capabilities |
-| **Flow** | core | `defineFlow` with a `kind`. It declares actions, scope state, resources, capabilities, authentication and schedules. See [Flows and actions](../concepts/flows-and-actions.md). | Actions, scopes, resources, capabilities |
+| **Mixin** | core | A bundle of resources, state schemas, prompt context, tools and helper functions a block or flow pulls in with `uses`. See [Mixins](../concepts/mixins.md). | Resources, state, tools, other mixins |
+| **Flow** | core | `defineFlow` with a `kind`. It declares actions, scope state, resources, mixins, authentication and schedules. See [Flows and actions](../concepts/flows-and-actions.md). | Actions, scopes, resources, mixins |
 | **Flow instance** | core | A flow called with an id and settings: `myFlow({ id, config })`. Its id is its address. See [Flows](./flows.md). | Flow |
 | **Kit** | core | The unit an app installs, made with `defineKit`. A flow is what the server runs; a kit packages flows for an app to install, and its `install` returns them. You pass kits to `createFlowState({ kits: [...] })` in any order: `workforce({ agent: { model } })` and `harnesses({ workspace })` are both kits. Its `install` may also return `onStarted`, run once when the app begins serving. A kit has no browser half. See [Kits and slots](../concepts/kits-and-slots.md). | Flows, slots |
 | **Slot** | core | A typed place a kit declares for other kits to fill. A keyed slot (`slot.keyed(schema)`) holds entries by key: if two kits give the same key, the app refuses to start and the error names both. A list slot (`slot.list(schema)`) appends every contribution in install order. An app drops a kit's contribution with `kit.without(slot)`, or one keyed entry with `kit.without(slot, key)`. See [Kits](./kits.md). | Kit, a Zod schema |
@@ -85,7 +85,7 @@ The top row builds left to right: each box is made of the one before it. The Eng
 |---|---|---|---|
 | **Task** | orchestration | One unit of work: a goal, a status, dependencies, an optional assignee, input and output. See [Task collections](./task-collections.md). | None |
 | **Task collection** | orchestration | Where tasks are kept, whichever store backs them. See [Task collections](./task-collections.md). | State, or a resource collection |
-| **Task board** | orchestration | `taskBoard()`: drains a task collection with a pool of workers, holding back tasks whose dependencies aren't done. See [Task board](./task-board.md). | Sequencer, task collection, capability |
+| **Task board** | orchestration | `taskBoard()`: drains a task collection with a pool of workers, holding back tasks whose dependencies aren't done. See [Task board](./task-board.md). | Sequencer, task collection, mixin |
 | **Task tools** | orchestration | What a model changes a task with: the filer's `createTask`, `getTask`, `listTasks` and `updateTask`, and the worker's `reportProgress`. See [Task board](./task-board.md). | Task, task board |
 | **Board worker** | orchestration | A block that runs one claimed task. | Block |
 | **Assignee** | orchestration | Who a task goes to: one of a task board's workers, or, in Workforce, one of a worker's delegates. See [Task board](./task-board.md). | Board worker, task |
@@ -94,8 +94,8 @@ The top row builds left to right: each box is made of the one before it. The Eng
 | **Wait** | orchestration | What a caller does on a task it filed, or a request it dispatched, when its next step needs the result, with `getTask({ id, wait: true })` or `dispatcher({ wait: true })`. Its turn pauses until the work ends or a deadline passes. The deadline cancels nothing: the task keeps running, and the turn goes on without its result. A board's `onIdle: "wait"` is a different setting. See [Background work](./background-work.md). | Dispatch a task |
 | **Hand-off** | orchestration | A session that was doing the work passes it to another session, mid-work. Giving another worker new work isn't a hand-off; it's dispatching a task. | Dispatch a task |
 | **Goal-seek loop** | orchestration | Drains a board, asks a judge whether the goal is met, replans, and drains again. See [Goal-seek loop](../catalog/patterns/goal-seek-loop.md). | Task board, sequencer |
-| **Flow policy** | orchestration | Which earlier tasks' results a worker sees. See [Task collections](./task-collections.md). | Capability |
-| **Skill** | orchestration | A `SKILL.md` folder a generator loads when needed. See [Skills](../catalog/skills.md). | Resource collection, capability, tools |
+| **Flow policy** | orchestration | Which earlier tasks' results a worker sees. See [Task collections](./task-collections.md). | Mixin |
+| **Skill** | orchestration | A `SKILL.md` folder a generator loads when needed. See [Skills](../catalog/skills.md). | Resource collection, mixin, tools |
 | **Harness manager** | harness-manager | A board worker that turns one task into one supervised coding run in its own checkout. See [Harness runs](./harness-runs.md). | Board worker, sequencer, harness block, resource collection |
 | **Pattern** | patterns | A function that returns a composed block for a common shape. See [Patterns](./patterns.md). | Sequencer, generators, sometimes a task board |
 
@@ -105,8 +105,8 @@ The `memory`, `tools` and `workspace` packages sit beside Orchestration on Core 
 
 | Term | Package | What it is | Built from |
 |---|---|---|---|
-| **Memory tier** | memory | One of four layers of memory: `working`, `episodic`, `semantic` and `digest`. See [Memory](./memory.md). | Resource, capability |
-| **`tools`** | tools | The package's ready-made tools for a generator's `tools`: `search`, `fetch`, `crawl` and `createBashTool`, plus an MCP capability from `@flow-state-dev/tools/mcp`. See [Tools](../catalog/tools/index.md). | Tool, capability |
+| **Memory tier** | memory | One of four layers of memory: `working`, `episodic`, `semantic` and `digest`. See [Memory](./memory.md). | Resource, mixin |
+| **`tools`** | tools | The package's ready-made tools for a generator's `tools`: `search`, `fetch`, `crawl` and `createBashTool`, plus an MCP mixin from `@flow-state-dev/tools/mcp`. See [Tools](../catalog/tools/index.md). | Tool, mixin |
 | **Place** | workspace | Wherever an agent actually works, such as a folder on the host or in memory. Files sync between a place and resources. See [Workspace](../catalog/tools/workspace.md). | Resource collection |
 
 ## Workforce: workers, coordinators, projects
@@ -117,7 +117,7 @@ The `memory`, `tools` and `workspace` packages sit beside Orchestration on Core 
 |---|---|---|---|
 | **Worker** | workforce | What you might call an agent: a configuration with an owner. It names the flow that runs it and carries its own instructions, skills and tools. A worker belongs to one user and acts as them. See [Workers](../concepts/workers.md). | A resource in the user's scope |
 | **Worker flow** | workforce | The flow a worker runs on. See [Workforce](./workforce.md). | Flow |
-| **Standard worker** | workforce | A worker every user has, read from the installation's files and the same for everyone. Nothing in the app writes the file. When you edit one, your first edit copies it onto your own roster under the same id. You see your copy, and every other user keeps seeing the file's version. Your copy keeps reading the file's instructions, capabilities and tools, so an edit adds instructions after the file's and cannot replace them. A reset deletes your copy. See [Workforce](./workforce.md#what-happens-when-a-user-edits-a-standard-worker). | Worker, the installation's files |
+| **Standard worker** | workforce | A worker every user has, read from the installation's files and the same for everyone. Nothing in the app writes the file. When you edit one, your first edit copies it onto your own roster under the same id. You see your copy, and every other user keeps seeing the file's version. Your copy keeps reading the file's instructions, mixins and tools, so an edit adds instructions after the file's and cannot replace them. A reset deletes your copy. See [Workforce](./workforce.md#what-happens-when-a-user-edits-a-standard-worker). | Worker, the installation's files |
 | **Fork** | workforce | Copies a standard worker, or one of your own, into a new worker of your own under a new id, starting from its configuration. The copy is on your roster only. | Worker |
 | **Roster** | workforce | The workers one user has, standard ones included. See [Workforce](../catalog/workforce/index.md). | Workers |
 | **Address** | workforce | A worker's id. See [WORKER.md](./worker-md.md). | None |

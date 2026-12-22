@@ -117,7 +117,7 @@ const ROWS = [
     probe: () => grep(CORE, /export\s+const\s+SESSION_REQUEST_END_HOOK\b/) },
   { n: 9, name: "request-end list", fate: "stays",
     probe: () => grep(CORE, /export\s+function\s+onRequestEnded\b/) },
-  { n: 10, name: "capability fields", fate: "stays",
+  { n: 10, name: "mixin fields", fate: "stays",
     probe: () => inType(CORE, "PresetDef", FIELD("tools|context", "")) },
   { n: 11, name: "stream observers", fate: "stays",
     probe: () => grep(["packages/engine/src"], /^\s*addEventObserver\s*\(/) },

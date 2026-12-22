@@ -1,0 +1,13 @@
+{
+  "name": "needs-ui",
+  "version": "1.0.0",
+  "description": "A panel this plugin cannot do without.",
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {
+    "required": [
+      "ui/panel.tsx"
+    ]
+  }
+}

@@ -1,0 +1,177 @@
+/**
+ * Teammates on the `.flow-state/` layout: its settings are the `teammates` kit's, read by the app
+ * kit, so a folder nobody trusted can't set a command that runs on this machine; `TEAMMATES_*` come
+ * from where Teammates was started, never a key file; and a folder on the layout from before
+ * `.flow-state/` is refused by name by `init`, `start` and `doctor`, which write nothing.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { grantTrust, kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
+import { teammates } from "../../kit.mts";
+import { OLD_LAYOUT, resolveSettings, teamName } from "../../server/kit.ts";
+
+const BIN = fileURLToPath(new URL("../../bin/teammates.mjs", import.meta.url));
+const HOME = mkdtempSync(join(tmpdir(), "teammates-layout-home-"));
+const ENV: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME, NO_COLOR: "1" };
+const homeBefore = process.env.HOME;
+beforeAll(() => {
+  process.env.HOME = HOME;
+});
+afterAll(() => {
+  process.env.HOME = homeBefore;
+  rmSync(HOME, { recursive: true, force: true });
+});
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+/** A folder holding `files`, by path relative to it. */
+function folder(files: Record<string, string> = {}): string {
+  const root = mkdtempSync(join(tmpdir(), "teammates-layout-"));
+  roots.push(root);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+const CHECKS = { ".flow-state/settings.json": JSON.stringify({ teammates: { model: "openai/gpt-6-luna", checks: ["node -e 1"], setup: "node -e 2" } }) };
+
+describe("the teammates kit's settings", () => {
+  it("leaves a command an untrusted folder sets unread, and reads it once init confirmed it", async () => {
+    const root = folder(CHECKS);
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    const untrusted = await read();
+    expect(untrusted.model).toBe("openai/gpt-6-luna");
+    expect(untrusted.checks).toBeUndefined();
+    expect(untrusted.setup).toBeUndefined();
+    await grantTrust(root, [teammates]);
+    const trusted = await read();
+    expect(trusted.checks).toEqual(["node -e 1"]);
+    expect(trusted.setup).toBe("node -e 2");
+  });
+
+  it("refuses a misspelled setting by name, and the settings it no longer has", async () => {
+    for (const [key, value] of [["modle", "x"], ["workdir", "/repo"], ["port", 4401]] as const) {
+      const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { [key]: value } }) });
+      await expect(kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) })).rejects.toThrow(new RegExp(`"${key}" is not a setting`));
+    }
+  });
+
+  it("pins a setting from where Teammates was started, naming the variable", () => {
+    const resolved = resolveSettings({ model: "openai/gpt-6-luna" }, { TEAMMATES_MODEL: "anthropic/claude-sonnet-5-5", TEAMMATES_CHECKS: "pnpm test; pnpm lint" });
+    expect(resolved.model).toBe("anthropic/claude-sonnet-5-5");
+    expect(resolved.checks).toEqual(["pnpm test", "pnpm lint"]);
+    expect(resolved.pinned).toEqual([
+      { setting: "model", variable: "TEAMMATES_MODEL" },
+      { setting: "checks", variable: "TEAMMATES_CHECKS" },
+    ]);
+    expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "vim" })).toThrow(/TEAMMATES_HARNESS/);
+  });
+
+  // Loading the operator's own ~/.claude is opt-in, pinned by its variable, and a folder nobody trusted can't turn it on.
+  it("reads whether Claude Code loads the operator's own settings: off by default, TEAMMATES_CLAUDE_USER_SETTINGS over it, trusted only", async () => {
+    expect(resolveSettings({}, {}).claudeUserSettings).toBe(false);
+    expect(resolveSettings({ claudeUserSettings: true }, {}).claudeUserSettings).toBe(true);
+    const pinned = resolveSettings({ claudeUserSettings: true }, { TEAMMATES_CLAUDE_USER_SETTINGS: "false" });
+    expect(pinned.claudeUserSettings).toBe(false);
+    expect(pinned.pinned).toEqual([{ setting: "claudeUserSettings", variable: "TEAMMATES_CLAUDE_USER_SETTINGS" }]);
+    expect(() => resolveSettings({}, { TEAMMATES_CLAUDE_USER_SETTINGS: "yes" })).toThrow(/TEAMMATES_CLAUDE_USER_SETTINGS/);
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { claudeUserSettings: true } }) });
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect((await read()).claudeUserSettings).toBeUndefined();
+    await grantTrust(root, [teammates]);
+    expect((await read()).claudeUserSettings).toBe(true);
+  });
+
+  // The keys a coding run is handed beyond its coder's own: named once, the folder's list or TEAMMATES_PASS over it.
+  it("reads the keys coding runs are handed, from the settings or TEAMMATES_PASS, refusing what isn't a variable name", async () => {
+    expect(resolveSettings({}, {}).pass).toEqual([]);
+    expect(resolveSettings({ pass: ["LINEAR_API_KEY"] }, {}).pass).toEqual(["LINEAR_API_KEY"]);
+    const pinned = resolveSettings({ pass: ["LINEAR_API_KEY"] }, { TEAMMATES_PASS: "NOTION_TOKEN, SENTRY_TOKEN" });
+    expect(pinned.pass).toEqual(["NOTION_TOKEN", "SENTRY_TOKEN"]);
+    expect(pinned.pinned).toEqual([{ setting: "pass", variable: "TEAMMATES_PASS" }]);
+    expect(() => resolveSettings({}, { TEAMMATES_PASS: "GOOD,$(id)" })).toThrow(/TEAMMATES_PASS: .*"\$\(id\)"/);
+    // A folder nobody trusted can't name the server's keys; a trusted one can, and a bad name is refused where it was written.
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { pass: ["LINEAR_API_KEY", " LINEAR_API_KEY "] } }) });
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect((await read()).pass).toBeUndefined();
+    await grantTrust(root, [teammates]);
+    expect((await read()).pass).toEqual(["LINEAR_API_KEY"]);
+    const bad = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { pass: ["1BAD"] } }) });
+    await grantTrust(bad, [teammates]);
+    await expect(kitSettings(teammates).read({ workingRoot: bad, trust: await resolveTrust(bad, [teammates]) })).rejects.toThrow(/"1BAD"/);
+  });
+
+  // The sign-in page's name: a name pinned where serve was started still shows when the settings don't read.
+  it("names the team from TEAMMATES_NAME when the folder's settings don't read", async () => {
+    const root = folder({ ".flow-state/settings.json": "{ not json\n" });
+    expect(await teamName(root, { TEAMMATES_NAME: "Day shift" })).toBe("Day shift");
+    expect(await teamName(root, {})).toBe("Teammates");
+  });
+
+  // A trusted folder's .env reaches process.env at start, outside what init confirmed: a command there must not run.
+  it("never takes TEAMMATES_CHECKS from a trusted folder's .env", async () => {
+    const root = folder({ ".flow-state/settings.json": "{}\n", ".flow-state/.env": "TEAMMATES_CHECKS=node -e 3\n" });
+    await grantTrust(root, [teammates]);
+    try {
+      const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
+      // The file did reach the process: the hazard is real, and the settings don't read it.
+      expect(process.env.TEAMMATES_CHECKS).toBe("node -e 3");
+      expect(resolveSettings(opened.settings, opened.launchEnv).checks).toEqual([]);
+    } finally {
+      delete process.env.TEAMMATES_CHECKS;
+    }
+  });
+});
+
+describe("the layout from before .flow-state/", () => {
+  const cases: Record<string, Record<string, string>> = {
+    "teammates.json": { "teammates.json": "{}" },
+    ".teammates": { ".teammates/teammates.sqlite": "" },
+    "kits/*/kit.json": { "kits/reviews/kit.json": "{}" },
+  };
+
+  it("is the list Teammates hands the app kit", () => {
+    expect([...OLD_LAYOUT].sort()).toEqual(Object.keys(cases).sort());
+  });
+
+  it.each(Object.entries(cases))("init, start and doctor refuse %s by name, and write nothing", (_name, files) => {
+    const root = folder(files);
+    const named = Object.keys(files)[0]!.split("/").slice(0, Object.keys(files)[0]!.endsWith("kit.json") ? 3 : 1).join("/");
+    for (const command of [["init", root, "--trust"], ["start", root, "--no-open"], ["doctor", root]]) {
+      const run = spawnSync(process.execPath, [BIN, ...command], { env: ENV, encoding: "utf8", timeout: 60_000 });
+      expect(run.status, `${command[0]}: ${run.stdout}${run.stderr}`).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`, command[0]).toContain(join(root, named));
+      expect(existsSync(join(root, ".flow-state")), command[0]).toBe(false);
+    }
+  }, 120_000);
+
+  it("leaves a bare kits/ folder alone: it is ordinary in a repository", () => {
+    const root = folder({ "kits/README.md": "ours" });
+    const run = spawnSync(process.execPath, [BIN, "init", root], { env: ENV, encoding: "utf8", timeout: 60_000 });
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    expect(existsSync(join(root, ".flow-state", "settings.json"))).toBe(true);
+  }, 60_000);
+});
+
+// Off loopback with no password hash, `start` would serve the whole network as its operator: the kit refuses it.
+describe("teammates start off loopback", () => {
+  it("refuses a host that isn't loopback with no password hash, naming it, before anything listens", () => {
+    const root = folder({ ".flow-state/settings.json": "{}\n" });
+    execFileSync("git", ["init", "-q", root]);
+    for (const host of ["0.0.0.0", "::", "192.0.2.10"]) {
+      const run = spawnSync(process.execPath, [BIN, "start", root, "--host", host, "--port", "0", "--no-open"], { env: ENV, encoding: "utf8", timeout: 60_000 });
+      expect(run.status, `${host}: ${run.stdout}${run.stderr}`).toBe(2);
+      expect(`${run.stdout}${run.stderr}`).toMatch(/TEAMMATES_PASSWORD_HASH/);
+    }
+  }, 120_000);
+});
+

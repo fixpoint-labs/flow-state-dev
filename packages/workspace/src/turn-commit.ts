@@ -27,7 +27,7 @@ import { GIT_TIMEOUT_MS } from "./exec";
 import { programsOff, requireGit, type Git } from "./land";
 import type { WorkspacePlace } from "./local-host";
 import { WorkspaceRefusedError } from "./refused";
-import { hostGitText } from "./host-git";
+import { authorEnv, hostGitText } from "./host-git";
 import { writeExcludeRule } from "./worktree";
 
 /** What {@link commitTurn} is told. */
@@ -48,9 +48,6 @@ export interface CommitTurnOptions {
 export interface TurnCommit {
   commit: string | null;
 }
-
-/** The author a commit names when this host's git names none. */
-const HOST_AUTHOR = { name: "fsdev host", email: "host@fsdev.invalid" } as const;
 
 /**
  * Commit every change in `place`'s checkout, git's ignore rules applied, as one
@@ -145,16 +142,4 @@ async function submodulePaths(git: Git, cwd: string): Promise<string[]> {
 function pinnedGit(gitDir: string, workTree: string, deadline: number, env: Record<string, string>): Git {
   const git = hostGitText(() => Math.max(1, deadline - Date.now()), env);
   return (cwd, args, extra) => git(cwd, [...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], extra);
-}
-
-/** The author and committer when this host's git names none, so the commit doesn't fail for want of one. */
-async function authorEnv(git: Git, cwd: string): Promise<Record<string, string>> {
-  const email = await git(cwd, ["config", "user.email"]).catch(() => "");
-  if (email !== "") return {};
-  return {
-    GIT_AUTHOR_NAME: HOST_AUTHOR.name,
-    GIT_AUTHOR_EMAIL: HOST_AUTHOR.email,
-    GIT_COMMITTER_NAME: HOST_AUTHOR.name,
-    GIT_COMMITTER_EMAIL: HOST_AUTHOR.email,
-  };
 }

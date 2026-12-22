@@ -79,9 +79,10 @@ export type BlockDispatchType = "internal" | "task";
  * - `{ by }` — chosen per row (see {@link TaskSessionChoice}): a keyed child,
  *   as `{ key }` makes, or an **existing** session by id. One board can then
  *   send some rows to a child of their own and others into a session that is
- *   already running. An id is delivered into, never created, and refused by
- *   name when it is missing or not this principal's on this flow, so an id
- *   read off a row cannot reach a session the claimer could not.
+ *   already running. An id is delivered into, created only from the `state`
+ *   its choice carries, and refused by name when it is missing with no
+ *   `state` or not this principal's on this flow, so an id read off a row
+ *   cannot reach a session the claimer could not.
  *
  * The presets frame the board id into the key, so two boards' children stay
  * apart even when their task ids coincide; a custom key is used as returned.
@@ -107,8 +108,12 @@ export type KeyedTaskSessionPolicy<TPayload = unknown> = Exclude<
  * What a `{ by }` session policy answers for one row: a child `key`, minted on
  * first use and adopted after exactly as a `{ key }` policy's is, or the `id`
  * of an existing session to deliver into (the {@link SessionTarget} `{ id }`).
+ * An `id` with `state` is created there from that state when absent, judged by
+ * the target flow's create check, as a {@link SessionTarget} `{ id, state }` is.
  */
-export type TaskSessionChoice = { readonly key: string } | { readonly id: string };
+export type TaskSessionChoice =
+  | { readonly key: string }
+  | { readonly id: string; readonly state?: Readonly<Record<string, unknown>> };
 
 /**
  * A `task` address's entry, chosen per row: `by` answers, for each row, one of
@@ -379,7 +384,7 @@ export async function resolveTaskSessionTarget(
   ctx: BlockContext
 ): Promise<SessionTarget> {
   const choice = await chooseTaskSession(blockName, address.session, envelope, task, ctx);
-  if ("id" in choice) return { id: choice.id };
+  if ("id" in choice) return choice.state === undefined ? { id: choice.id } : { id: choice.id, state: choice.state };
   const state = await resolveTaskState(blockName, address, task, ctx);
   return state === undefined ? { key: choice.key } : { key: choice.key, state };
 }
@@ -396,18 +401,19 @@ async function chooseTaskSession(
   }
   const choice: unknown = await policy.by(task, ctx);
   if (typeof choice === "object" && choice !== null) {
-    const { key, id } = choice as { key?: unknown; id?: unknown };
-    if (key !== undefined && id === undefined && typeof key === "string" && key.length > 0) {
+    const { key, id, state } = choice as { key?: unknown; id?: unknown; state?: unknown };
+    if (key !== undefined && id === undefined && state === undefined && typeof key === "string" && key.length > 0) {
       return { key };
     }
     if (id !== undefined && key === undefined && typeof id === "string" && id.length > 0) {
-      return { id };
+      if (state === undefined) return { id };
+      if (typeof state === "object" && state !== null && !Array.isArray(state)) return { id, state: state as Record<string, unknown> };
     }
   }
   throw new Error(
     `[dispatcher] "${blockName}" chose a session for task "${task.taskId}" that is not one ` +
       `non-empty \`key\` or \`id\` (${JSON.stringify(choice)}). Answer \`{ key }\` for a child ` +
-      `session or \`{ id }\` for an existing one.`
+      `session, \`{ id }\` for an existing one, or \`{ id, state }\` for one created there when absent.`
   );
 }
 
@@ -810,7 +816,7 @@ export type TaskBinding = {
    * The board hands its rows to an entry that declares where it takes tasks
    * from (`TaskEntry.from`) through that entry's own gate, which reads the row
    * off this board's ledger by id (a worker's step filed
-   * `session: "new"`, handed to its own `work` entry). Without it, an entry
+   * `session: "new"`, handed to its own `onTaskReceived` entry). Without it, an entry
    * with `from` that this board also dispatches to is refused. An entry
    * without `from` still runs behind this board's gate, and a flow that
    * declares no such entry is not refused: it files no row for it, and a

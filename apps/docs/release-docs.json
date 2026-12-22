@@ -1,6 +1,6 @@
 {
   "changesets": [
-    "a-capability-has-one-config-verb",
+    "a-mixin-has-one-config-verb",
     "a-coder-hired-on-a-harness-locks-to-it",
     "a-coding-board-task-carries-its-pull-requests",
     "a-coding-board-task-names-its-requests",
@@ -65,7 +65,7 @@
     "cursor-cached-input-usage",
     "cursor-orphaned-active-run",
     "dead-process-worktree-locks",
-    "declared-capability-resources",
+    "declared-mixin-resources",
     "devtool-dark-dialog-dim-layer",
     "devtool-evaluator-shows-input",
     "devtool-sidebar-resources-only",

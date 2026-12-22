@@ -24,7 +24,7 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { goalTmpDir, runGoal, silentLogger, workforceTree } from "../../lib/index.mts";
+import { goalTmpDir, runGoal, silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { runPatchedGoal, type ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
 
@@ -134,7 +134,7 @@ const follower = workerFlow(
       },
       // No turn: a message lands as its items and nothing runs.
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
     });
   },
   { roles: ["contributor"] }
@@ -160,7 +160,7 @@ const modelResolver = Object.assign((modelId: string, blockName?: string) => {
 let captured: InboundTransportHost | undefined;
 const stores = inMemoryStores();
 const state = createFlowState({
-  kits: [workforce({ directory, routines: { providers: [github] } })],
+  kits: [workforce({ routines: { providers: [github] } })], folders: workforceFolders(directory),
   fill: { [workforce.slots.workerFlows]: { follower }, [workforce.slots.flows]: { service } },
   stores: { default: { primary: stores } },
   modelResolver,

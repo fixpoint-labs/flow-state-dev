@@ -4,7 +4,7 @@
  * default (it does not carry into the next turn).
  *
  * Drives the REAL block-build path: `generator({ uses: [skills.with(...)] })`
- * runs resolveCapabilities → mergeCapabilities → the skills config resolver →
+ * runs resolveMixins → mergeMixins → the skills config resolver →
  * the generator's assembled context/tool surface. We then execute that real
  * assembled surface (the reader context functions, and the load tool) against
  * an in-memory skills collection, and assert on the rendered system context.
@@ -27,13 +27,13 @@ import { createSkillsLibrary } from "@flow-state-dev/orchestration";
 import { DEFAULT_MODEL, loadFixture, runGoal } from "../../lib/index.mts";
 
 /**
- * `createSkillsLibrary` returns a bare `DefinedCapability` — it does not carry
+ * `createSkillsLibrary` returns a bare `DefinedMixin` — it does not carry
  * its own config schema in its return type, so `.with()` types the bag as
  * PRESET overrides only (`boolean | PresetOverrideFn`). The binding config
  * fields (`active`, `allowed`, `dynamicActivation`) are read by the resolver at
  * runtime but don't appear in that type. Cast at the one call site rather than
  * widen the goal; the real fix is for the factory to return a parameterized
- * capability, which is an orchestration change, not a goal change.
+ * mixin, which is an orchestration change, not a goal change.
  */
 function bindSkills(
   library: ReturnType<typeof createSkillsLibrary>,

@@ -25,7 +25,7 @@ cannot be hired.
 `test/hire.test.ts`, the hire README. Never to kitchen-sink.
 
 **Kitchen-sink runs the expensive half of both subsystems the agent kind shares with it.** It
-picked `system()` over `createMemoryCapability` for memory, and the activator with its LLM
+picked `system()` over `createMemoryMixin` for memory, and the activator with its LLM
 classifier tier left on for skills. Copied forward as defaults, that is a recurring model-call
 bill on every seat anybody ever hires. **§2c prices it precisely** — read that table before
 citing a number.
@@ -47,11 +47,11 @@ to rosters already hired.
 
 | Path | Canonical docs | Kitchen-sink |
 |---|---|---|
-| `createSkillsLibrary` + `.with(binding)` + separate `createSkillActivator` | `apps/docs/docs/skills/binding.md`, `activation.md` | **Uses this** (`flows/chat-agent/shared/capabilities/features.ts`) |
-| `createSkillsCapability` + `readSkillsDirectory` — one capability carrying collection, `activeSkills` fragment, catalog tools, body formatter, default-on `runSkill` preset | `createSkillsCapability` header | Not used |
+| `createSkillsLibrary` + `.with(binding)` + separate `createSkillActivator` | `apps/docs/docs/skills/binding.md`, `activation.md` | **Uses this** (`flows/chat-agent/shared/mixins/features.ts`) |
+| `createSkillsMixin` + `readSkillsDirectory` — one mixin carrying collection, `activeSkills` fragment, catalog tools, body formatter, default-on `runSkill` preset | `createSkillsMixin` header | Not used |
 
 The two overlap heavily and cross-reference each other. **Both work with the activator** —
-`createSkillsCapability`'s own header tells callers doing up-front activation to drop its
+`createSkillsMixin`'s own header tells callers doing up-front activation to drop its
 default `runSkill` preset, and it exposes the same `skills` collection and session
 `activeSkills` slot the activator drives. The differentiator is not activation: it is the
 **per-generator binding surface** (`.with(binding)`), which is what a per-seat register
@@ -62,7 +62,7 @@ basis. FIX-1362 should reconcile the two entry points, not assume only one can a
 re-derive one.
 
 > **Author trap.** `apps/docs/guides/adding-skills-to-your-app.md` teaches the
-> **capability-first** path, while kitchen-sink and the epic's decision both use
+> **mixin-first** path, while kitchen-sink and the epic's decision both use
 > **library + binding**. A sibling author who reads the published guide and the app will see two
 > different answers.
 
@@ -107,7 +107,7 @@ is `org ∪ team ∪ worker-local`, per seat. **Name the difference; do not copy
 
 ### 2e. Most of `chat-agent` is not agent-kind material
 
-The spine is `flows/chat-agent/run/` plus `shared/capabilities/features.ts`. **Everything else
+The spine is `flows/chat-agent/run/` plus `shared/mixins/features.ts`. **Everything else
 under `flows/chat-agent/` is demo surface** — thinking-style pipelines, bias check, perspective
 capture, artifacts, a bash sandbox, optional MCP, human-in-the-loop actions, voice, auto-titling.
 
@@ -195,8 +195,8 @@ evidence, not a decision.
 | **Up-front skill activation works** (FIX-421 lineage) | `packages/orchestration/src/skills/skill-activator.ts`; wired as `skillActivatorBlock` in `features.ts` | Three tiers — literal `/<skill>` prefix, keyword scan over `keywords` frontmatter, LLM classifier. Returns a `.tap()`-able sequencer that patches state and passes input through, so it drops into any chain. Tier 3 is opt-out via `enableLlmClassifier: false`. |
 | **Activator and reader agree through one state slot** | `features.ts` — activator `activeState` mirrored on the library binding | Matched skills land in the slot; the binding's formatter reads the same slot and injects bodies under `<skills>`. **This handshake is the mechanism to re-home**, whatever scope it ends up at. |
 | **Per-generator skill scoping works** (FIX-911 lineage) | `createSkillsLibrary({ itemVisibility })` in `features.ts` | Attached as a **static** `uses` entry, because dynamic `uses` callbacks contribute tools and context but **not resources** — the collection must install at build time. Visibility stops worker generators inside patterns replicating skill bodies. |
-| **Cross-turn memory works** | `run/cognition.ts`, `flow.ts` (`resources: { ...mem.userResources }`) | Four tiers (working / episodic / semantic / digest), capability on the generators, resources registered flat on the flow per FIX-435. |
-| **Capability bundling** | `featuresCapability` in `features.ts` | One capability composing static `uses`, a dynamic `uses` callback for the optional MCP surface, and a `presets` block for feature-gated tools. This is the shape the kind's default tool/context surface should take. |
+| **Cross-turn memory works** | `run/cognition.ts`, `flow.ts` (`resources: { ...mem.userResources }`) | Four tiers (working / episodic / semantic / digest), mixin on the generators, resources registered flat on the flow per FIX-435. |
+| **Mixin bundling** | `featuresMixin` in `features.ts` | One mixin composing static `uses`, a dynamic `uses` callback for the optional MCP surface, and a `presets` block for feature-gated tools. This is the shape the kind's default tool/context surface should take. |
 
 ---
 

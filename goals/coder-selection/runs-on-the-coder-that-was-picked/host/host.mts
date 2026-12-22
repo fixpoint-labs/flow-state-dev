@@ -28,14 +28,15 @@ import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev
 import { commitScriptedWork, harnessStub, type CompletionRunContext, type HarnessStub, type PromptRunContext, type StubRun } from "@flow-state-dev/harness-manager";
 import { harnesses, type CoderFlowOptions } from "@flow-state-dev/harness-manager/kit";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
-import { filingConversationBoard, workerConfigOf } from "@flow-state-dev/workforce";
+import { filingTaskBoard, workerConfigOf } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { sleep } from "../../../lib/time.mts";
+import { workforceFolders } from "../../../lib/workers.mts";
 
 export const USER = "alice";
 /** The user scope the run records are kept under. */
 export const USER_KEY = `${USER}:~org:${DEFAULT_ORG_ID}`;
-const ENDED = ["completed", "errored", "failed", "cancelled"];
+const ENDED = ["done", "failed", "cancelled"];
 export const HARNESS_IDS = ["alpha", "beta", "planner", "gamma"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
@@ -99,7 +100,7 @@ const helperModels: ModelResolver = Object.assign(
 export async function boot(options: BootOptions) {
   const root = options.again?.root ?? join(options.dir, `app-${Math.random().toString(36).slice(2, 8)}`);
   const repo = join(root, "repo");
-  const team = join(root, "team");
+  const team = join(root, "workforce");
   if (options.again === undefined) {
     mkdirSync(repo, { recursive: true });
     git(repo, "init", "-q", "--initial-branch=main", ".");
@@ -145,7 +146,7 @@ export async function boot(options: BootOptions) {
       const child = hooks.child;
       if (child === undefined || !input.prompt.includes(child.when)) return {};
       hooks.child = undefined;
-      const board = await filingConversationBoard(ctx as never);
+      const board = await filingTaskBoard(ctx as never);
       if (board === undefined) throw new Error("setup: the coding run found no board to file on");
       await board.tasks.createTask({ goal: child.goal, assignee: child.assignee, ...(child.input === undefined ? {} : { input: child.input }), ...(child.metadata === undefined ? {} : { metadata: child.metadata }) });
       return {};
@@ -186,8 +187,9 @@ export async function boot(options: BootOptions) {
         defaultHarness: options.defaultHarness ?? "alpha",
         ...modes,
       }),
-      workforce({ directory: team }),
+      workforce(),
     ],
+    folders: workforceFolders(team),
     fill: { [harnesses.slots.harnesses]: HARNESS_IDS.map(harness) },
     stores: { default: { primary } },
     ...(options.helper === true ? { modelResolver: helperModels } : {}),
@@ -270,7 +272,9 @@ export async function boot(options: BootOptions) {
   const release = async (id: string, change: (row: Record<string, any>) => Record<string, unknown> = (r) => r) => {
     await rewrite(id, (stored) => {
       const { output: _o, completedAt: _c, leaseUntil: _l, error: _e, ...rest } = stored;
-      return { ...change(rest), status: "pending" };
+      // Queued, its filer's release hold closed: an open hold keeps any task from being claimed.
+      const holds = ((rest.holds ?? []) as Array<{ source?: { kind?: string }; ask?: { kind?: string } }>).filter((h) => !(h.source?.kind === "board" && h.ask?.kind === "release"));
+      return { ...change({ ...rest, holds }), status: "queued" };
     });
     await kick();
     return ended(id);

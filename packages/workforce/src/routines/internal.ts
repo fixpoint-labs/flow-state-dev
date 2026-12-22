@@ -7,7 +7,7 @@
  * declared routine itself. And the four worker verbs as blocks, for a check
  * that runs them as actions, as a model would, with no model. Not an
  * adopter's surface: a worker flow gets the verbs through the routines
- * capability.
+ * mixin.
  */
 export { CLOCK_ROUTINE_PREFIX, DECLARED_ROUTINE_KEY_PREFIX, EVENT_ROUTINE_PREFIX } from "./keys";
 export { declaredRoutineKey, seedDeclaredRoutines, workerRoutineVerbs, type SeedOutcome } from "./routines";

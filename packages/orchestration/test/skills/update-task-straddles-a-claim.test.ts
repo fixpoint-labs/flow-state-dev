@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskTools } from "../../src/skills/task-tools-capability";
+import { buildTaskTools } from "../../src/skills/task-tools-mixin";
 import {
   type Task,
   type TaskCollectionRef,
@@ -62,12 +62,12 @@ const updateTaskOver = (ref: TaskCollectionRef): GeneratorTool => {
 describe.each(BACKINGS)("updateTask across a claim (%s)", (_name, make) => {
   it.each([
     ["a reassignment", { assignee: "writer" }, "assignee"],
-    ["a hold", { status: "held" }, "a hold or a release"],
+    ["a hold", { status: "waiting" }, "a hold or a release"],
   ] as const)("refuses %s once the task has started under it, and writes nothing", async (_what, edit, named) => {
     const ref = await make();
     await ref.createTask({ id: "a", goal: "g", assignee: "researcher" });
     const before = ref.get("a")!;
-    expect(before.status).toBe("pending");
+    expect(before.status).toBe("queued");
     const { ctx } = buildDelegationCtx({ self: false });
 
     const result = (await runForTest(updateTaskOver(startsInBetween(ref, "a", before)), { id: "a", ...edit }, ctx)) as {
@@ -78,8 +78,8 @@ describe.each(BACKINGS)("updateTask across a claim (%s)", (_name, make) => {
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/^field_locked_after_start: /);
     expect(result.error).toContain(named);
-    expect(result.error).toContain("it is in_progress");
-    expect(ref.get("a")).toMatchObject({ status: "in_progress", assignee: "researcher" });
+    expect(result.error).toContain("it is running");
+    expect(ref.get("a")).toMatchObject({ status: "running", assignee: "researcher" });
   });
 });
 

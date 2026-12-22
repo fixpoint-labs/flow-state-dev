@@ -1,13 +1,14 @@
 /**
- * Which of a teammate's panel tabs is open, kept per teammate in this browser:
- * a teammate opened again shows the tab you left it on. A blocked or emptied
+ * Which of a teammate's panel tabs is open, a built-in one or a plugin's (its
+ * `panelTabs` key), kept per teammate in this browser: a teammate opened again
+ * shows the tab you left it on. A blocked or emptied
  * store only forgets, and every teammate starts on *Tasks*.
  */
 import { useCallback, useState } from "react";
 
 const KEY = "teammates.panelTab";
 
-/** The panel's tabs, in order. */
+/** The panel's built-in tabs, in order. A plugin's tabs come after them. */
 export const PANEL_TABS = ["tasks", "pull-requests", "routines"] as const;
 export type PanelTab = (typeof PANEL_TABS)[number];
 
@@ -21,18 +22,19 @@ function load(): Record<string, string> {
 }
 
 /**
- * Teammate `workerId`'s open tab among `visible` (in {@link PANEL_TABS}' order),
+ * Teammate `workerId`'s open tab among `visible` (the built-in ones in {@link PANEL_TABS}' order, then the plugins'),
  * and a call that opens another and remembers it. A remembered tab that isn't
  * visible now opens the first visible one instead, and stays remembered, so it
- * opens again once it shows.
+ * opens again once it shows. While `pending` (the plugins' tabs not listed yet), a
+ * remembered plugin tab is kept open rather than swapped for *Tasks* and back.
  */
-export function usePanelTab(workerId: string, visible: readonly PanelTab[]): [PanelTab, (tab: PanelTab) => void] {
-  const [tab, setTab] = useState<PanelTab>(() => {
+export function usePanelTab(workerId: string, visible: readonly string[], pending = false): [string, (tab: string) => void] {
+  const [tab, setTab] = useState<string>(() => {
     const kept = load()[workerId];
-    return (PANEL_TABS as readonly string[]).includes(kept ?? "") ? (kept as PanelTab) : "tasks";
+    return typeof kept === "string" && kept !== "" ? kept : "tasks";
   });
   const choose = useCallback(
-    (next: PanelTab) => {
+    (next: string) => {
       setTab(next);
       try {
         window.localStorage.setItem(KEY, JSON.stringify({ ...load(), [workerId]: next }));
@@ -42,5 +44,6 @@ export function usePanelTab(workerId: string, visible: readonly PanelTab[]): [Pa
     },
     [workerId],
   );
-  return [visible.includes(tab) ? tab : (visible[0] ?? tab), choose];
+  const waiting = pending && !(PANEL_TABS as readonly string[]).includes(tab);
+  return [visible.includes(tab) || waiting ? tab : (visible[0] ?? tab), choose];
 }

@@ -61,15 +61,14 @@ import {
   goalTmpDir,
   intentFreeEnv,
   modulePatchEnv,
-  onClosed,
   runGoal,
   sleep,
-  stopProcessGroup,
+  startHost,
   type ModulePatch,
   type Tell
 } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { freePort, refuseIfAnswering } from "../../lib/server.mts";
+import { freePort } from "../../lib/server.mts";
 import { forkPeer, type Peer } from "../../lib/peers.mts";
 import { startPostgres, type RunningPostgres } from "../../lib/postgres.mts";
 import { buildShiftManagerPages, labRoutes, personPage, startShiftManager } from "../../lib/shift-manager.mts";
@@ -805,7 +804,7 @@ async function legB(
     const from = Date.now();
     await delay(IDLE_MS);
     const to = Date.now();
-    tell.over("b:no-read-between · the open task drawn on the panel in the window", board.rows.filter((r) => r.at < to && r.rows.some((row) => row.status === "in_progress")));
+    tell.over("b:no-read-between · the open task drawn on the panel in the window", board.rows.filter((r) => r.at < to && r.rows.some((row) => (row.status === "running" || row.status === "waiting"))));
     const windowReads = board.sent.filter((s) => s.at >= from && s.at < to && isRead(s));
     const cause = (at: number) => board.frames.some((f) => f.frame.type === "notice" && f.at <= at && at - f.at < BOUND_MS);
     const between = tell.over(
@@ -832,7 +831,7 @@ async function legB(
       let shown: number | undefined;
       while (shown === undefined && Date.now() < deadline) {
         const drawn = board.rows.findIndex((r) => mine(r) !== undefined);
-        shown = drawn < 0 ? undefined : board.rows.slice(drawn).find((r) => mine(r) === undefined || mine(r)!.status === "completed")?.at;
+        shown = drawn < 0 ? undefined : board.rows.slice(drawn).find((r) => mine(r) === undefined || mine(r)!.status === "done")?.at;
         if (shown === undefined) await delay(5);
       }
       if (!board.rows.some((r) => mine(r) !== undefined)) failures.push(`b:settles: the board never drew "${goal}", so its settling can't be read`);
@@ -857,7 +856,7 @@ async function legB(
       // a cancelled run stops when its next lease renewal is refused.
       for (const boardSession of [lead, conversation]) {
         for (const row of await lab.collection(boardSession, "tasks/**")) {
-          if (row.status !== "in_progress" && row.status !== "pending") continue;
+          if ((row.status !== "running" && row.status !== "waiting") && row.status !== "queued") continue;
           await lab.act(flowOf.get(boardSession)!, boardSession, "updateTask_tasks", { id: row.id, status: "cancelled" });
         }
       }
@@ -935,7 +934,7 @@ async function legB(
         const ended = (async () => {
           for (const until = Date.now() + SAMPLE_WAIT_MS; Date.now() < until; await delay(5)) {
             const [row] = await db.query<{ status: string }>("SELECT status FROM requests WHERE id = $1", [requestId]);
-            if (row !== undefined && row.status !== "in_progress" && row.status !== "pending") return Date.now();
+            if (row !== undefined && (row.status !== "running" && row.status !== "waiting") && row.status !== "queued") return Date.now();
           }
           return undefined;
         })();
@@ -1163,6 +1162,8 @@ type Lab = {
   config: string;
   host: string;
   storeLine: string;
+  /** Where its process runs: the folder it opens (Teammates opens the folder it runs in). Default the checkout's root. */
+  cwd?(repo: string): string;
   env(dir: string, repo: string): Record<string, string>;
   /** On process 1, as another client: the conversation the scene writes into. */
   open(fsd: ReturnType<typeof createClient>, repo: string): Promise<string>;
@@ -1197,11 +1198,13 @@ const LABS: Record<string, Lab> = {
   "j2-teammates": {
     name: "teammates",
     pkg: "@flow-state-dev/teammates",
-    app: "@flow-state-dev/teammates/app",
+    // Its module file, so it resolves from the folder the process runs in.
+    app: join(REPO_ROOT, "packages", "teammates", "cli", "index.ts"),
     config: join(HERE, "labs", "teammates.config.mts"),
+    cwd: (repo) => repo,
     host: "packages/teammates/host.mts",
     storeLine: String.raw`sqliteStores\(\{ filename: options\.store \}\)`,
-    env: (dir, repo) => ({ TEAMMATES_STORE: join(dir, "teammates.sqlite"), TEAMMATES_USER: LAB_USER, TEAMMATES_WORKDIR: repo, TEAMMATES_RUNS: join(dir, "runs") }),
+    env: () => ({ TEAMMATES_USER: LAB_USER, TEAMMATES_MODEL: "test/scripted" }),
     open: async (fsd) => (await createWorkforceClient(fsd).ensureWorkerSession({ worker: TEAMMATES_LEAD.id })).id,
     show: async (page, origin) => {
       await page.goto(origin);
@@ -1239,7 +1242,7 @@ const LABS: Record<string, Lab> = {
       conversation: 'main[aria-label="Main thread"]',
       running: `() => [...document.querySelectorAll('main[aria-label="Main thread"] [role=status]')].some((el) => /working/.test(el.textContent ?? ''))`,
       working: `() => document.querySelector('nav[aria-label="Sessions"] li button[aria-current="true"] [aria-label="running"]') !== null`,
-      settled: 'aside[aria-label="Background tasks"] [data-task-status="completed"]'
+      settled: 'aside[aria-label="Background tasks"] [data-task-status="done"]'
     })
   }
 };
@@ -1266,9 +1269,6 @@ type ServedLab = { name: string; origin: string; log: () => string; stop(): Prom
  */
 async function serveLab(lab: Lab, name: string, db: RunningPostgres, dir: string, repo: string): Promise<ServedLab> {
   const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  // Another process can take the port between freePort and the bind; its answers would pass the readiness poll below.
-  await refuseIfAnswering(origin);
   const swap: ModulePatch = {
     module: lab.host,
     from: lab.storeLine,
@@ -1279,41 +1279,35 @@ async function serveLab(lab: Lab, name: string, db: RunningPostgres, dir: string
   const mark = control?.mark ?? join(SCRATCH, `swap-mark-${RUN_STAMP}`);
   const patches = [...(PATCHES[CONTROL] ?? []), swap];
   let log = "";
-  const child = spawn(join(REPO_ROOT, "node_modules", ".bin", "tsx"), ["packages/fsdev/src/bin.ts", "dev", "--config", lab.config, "--app", lab.app, "--port", String(port), "--no-open"], {
-    cwd: REPO_ROOT,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
+  // Another process can take the port between freePort and the bind; startHost refuses one that answers.
+  const host = await startHost({
+    name: `setup: ${name}`,
+    command: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
+    args: [join(REPO_ROOT, "packages/fsdev/src/bin.ts"), "dev", "--config", lab.config, "--app", lab.app, "--port", String(port), "--no-open"],
+    cwd: lab.cwd?.(repo) ?? REPO_ROOT,
     env: intentFreeEnv(process.env, {
       GOAL_CONTROL: "",
       FSD_DB_URL: withAppName(db.url, `goal-${name}`),
       ...lab.env(dir, repo),
       ...modulePatchEnv(patches, REPO_ROOT, mark)
-    })
-  });
-  const keep = (chunk: unknown) => {
-    log += String(chunk);
-    writeFileSync(join(dir, `${name}.log`), log);
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  let gone = false;
-  const exited = new Promise<void>((resolve) => onClosed(child, () => ((gone = true), resolve())));
-  const stop = async () => {
-    stopProcessGroup(child);
-    await exited;
-  };
-  for (const until = Date.now() + 120_000; Date.now() < until && !gone; await delay(500)) {
-    if (!/Data:/.test(log)) continue;
-    if ((await fetch(origin).then((r) => r.status, () => 0)) !== 200) continue;
-    // The swap took: this process talks to Postgres under its own name (the SQLite store would log nothing there).
-    if (db.log !== undefined && !statements(db.log).some((s) => s.app === `goal-${name}`)) {
-      await stop();
-      throw new Error(`setup: ${name} serves, but Postgres logged nothing from it: its store is not the swapped one`);
+    }),
+    port,
+    readyLog: /Data:/,
+    onOutput: (chunk) => {
+      log += chunk;
+      writeFileSync(join(dir, `${name}.log`), log);
     }
-    return { name, origin, log: () => log, stop };
+  });
+  const stop = async () => {
+    host.stop();
+    await host.exited;
+  };
+  // The swap took: this process talks to Postgres under its own name (the SQLite store would log nothing there).
+  if (db.log !== undefined && !statements(db.log).some((s) => s.app === `goal-${name}`)) {
+    await stop();
+    throw new Error(`setup: ${name} serves, but Postgres logged nothing from it: its store is not the swapped one`);
   }
-  await stop();
-  throw new Error(`setup: ${name} never served on ${origin}. Log tail:\n${log.slice(-2000)}`);
+  return { name, origin: host.origin, log: () => log, stop };
 }
 
 /**
@@ -1463,7 +1457,7 @@ async function journeyLab(
       let settled: number | undefined;
       let accepted = false;
       for (let n = 0, deadline = Date.now() + 60_000; settled === undefined && Date.now() < deadline; n++, await delay(5)) {
-        if ((await db.query<{ status: string }>(taskQuery, [`Task ${tag}`])).some((r) => ["completed", "failed", "cancelled"].includes(r.status))) settled = Date.now();
+        if ((await db.query<{ status: string }>(taskQuery, [`Task ${tag}`])).some((r) => ["done", "failed", "cancelled"].includes(r.status))) settled = Date.now();
         else if (!accepted && n % 40 === 0) {
           const board = (await fsd.view(codingBoardViewRef(), { sessionId: session })).value as Array<{ title: string; asks: InboxHold[] }>;
           const review = board.find((t) => t.title === `Task ${tag}`)?.asks.find((hold) => hold.ask.kind === "review");
@@ -1475,7 +1469,7 @@ async function journeyLab(
       }
       if (settled === undefined) throw new Error(`setup: ${scene}: "Task ${tag}" never settled in the store within 60 s`);
       const [task] = await db.query<{ status: string; id: string }>("SELECT state->>'status' AS status, state->>'id' AS id FROM resource_state WHERE resource_key LIKE 'tasks/%' AND state->>'title' = $1", [`Task ${tag}`]);
-      if (task?.status !== "completed") throw new Error(`setup: ${scene}: "Task ${tag}" settled ${task?.status}, not completed`);
+      if (task?.status !== "done") throw new Error(`setup: ${scene}: "Task ${tag}" settled ${task?.status}, not completed`);
       const drawn = await labShownAt(drawings, sent, (r) => r.settled.some((text) => text.includes(`Task ${tag}`)), SAMPLE_WAIT_MS);
       if (drawn === undefined) {
         missed("task", `"Task ${tag}" settled`);

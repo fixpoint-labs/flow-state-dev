@@ -1,10 +1,10 @@
 /**
- * The lab this goal serves: the Teammates lab's own host
- * (`packages/teammates/host.mts`) on the goal's copy of its workers, with every coding harness
- * the scripted one (two models each, its answer naming what it ran with), and
- * each request taken as the user it is signed in as (`signedInUser`), so a
- * second principal can post to the first one's session. The lab itself takes
- * every request as its own user. `fsdev dev --config` serves it.
+ * The lab this goal serves: the folder this process runs in, opened as `teammates start` opens
+ * one and built by the same start hook (`teammatesApp`), on the goal's copy of its workers
+ * (`GOAL_WORKERS_TREE`), with every coding harness the scripted one (two models each, its answer
+ * naming what it ran with), and each request taken as the user it is signed in as
+ * (`signedInUser`, an in-process override), so a second principal can post to the first one's
+ * session. `fsdev dev --config` serves it.
  *
  * One harness more than the lab's: `claude-code-plan`, a scripted plan harness
  * (read-only, so each of its runs is a plan run). A run of it whose task names
@@ -13,14 +13,14 @@
  * file `GOAL_DELEGATE_GATE` exists (the driver writes it when the
  * conversation's pick has moved off the plan harness).
  */
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
 import { z } from "zod";
 import { handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema, type Harness, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "@flow-state-dev/harness-manager";
-import { filingConversationBoard } from "@flow-state-dev/workforce";
-import { openTeammates } from "../../../packages/teammates/host.mts";
+import { filingTaskBoard } from "@flow-state-dev/workforce";
+import { teammatesApp } from "../../../packages/teammates/server/app.ts";
+import { openTeammatesFolder } from "../../../packages/teammates/server/kit.ts";
 import { signedInUser } from "../lab.mts";
 
 const need = (key: string) => {
@@ -46,7 +46,7 @@ const fileBelow = handler({
     for (const until = Date.now() + 120_000; !existsSync(need("GOAL_DELEGATE_GATE")); await new Promise((r) => setTimeout(r, 200))) {
       if (Date.now() > until) throw new Error("code-with lab: the delegate gate never opened");
     }
-    const board = await filingConversationBoard(ctx as never);
+    const board = await filingTaskBoard(ctx as never);
     if (board === undefined) throw new Error("code-with lab: the plan run found no board to file on");
     await board.tasks.createTask({ title: "Hand the change on", goal: need("GOAL_DELEGATE_ASK"), assignee: need("GOAL_DELEGATE_TO") });
     return {};
@@ -65,17 +65,7 @@ const planner: Harness = {
   models: async () => ({ status: "models", models: [1, 2].map((n) => ({ id: `${PLANNER}-m${n}`, label: `plan m${n}`, isDefault: n === 1 })) }),
 };
 
-const store = need("TEAMMATES_STORE");
-mkdirSync(dirname(store), { recursive: true });
+/** The folder this process runs in, opened as `teammates start` opens one. */
+const opened = await openTeammatesFolder();
 
-export default await openTeammates({
-  store,
-  model: process.env.TEAMMATES_MODEL ?? "openai/gpt-6-luna",
-  userId: need("TEAMMATES_USER"),
-  user: signedInUser,
-  workdir: need("TEAMMATES_WORKDIR"),
-  runsRoot: join(dirname(store), "teammates-runs"),
-  tree: need("TEAMMATES_TREE"),
-  scriptedHarnessStepMs: STEP_MS,
-  moreHarnesses: [planner],
-});
+export default await teammatesApp(opened, { user: signedInUser, tree: need("GOAL_WORKERS_TREE"), scriptedHarnessStepMs: STEP_MS, moreHarnesses: [planner] });

@@ -1,4 +1,4 @@
-// FIX-1794 S3 to S5, FIX-1802 S1 and S2; FIX-1802 D1, FIX-2081; FIX-2076 D1; FIX-1802 S5; FIX-2080; FIX-2083; FIX-2078.
+// FIX-1794 S3 to S5, FIX-1802 S1 and S2; FIX-1802 D1, FIX-2081; FIX-2076 D1; FIX-1802 S5; FIX-2080; FIX-2083; FIX-2078; FIX-3311.
 /**
  * A session's task board: where a
  * session files tasks for its delegates, who takes each one, and how a filing
@@ -6,7 +6,7 @@
  *
  * - **The board.** One `taskBoard` over the conversation ledger
  *   (`./ledger`), run only in its own session, as its owner. Its one
- *   assignee, the default one, hands every row to the `work` entry on the flow
+ *   assignee, the default one, hands every row to the `onTaskReceived` entry on the flow
  *   its delegate runs on, in a task session: a new child of the filing
  *   session, keyed by the task and the worker, named for both, for the filing
  *   session (`filingSessionId`) and for the flow it runs on (`filingFlow`). A
@@ -19,23 +19,23 @@
  *   the user's whole roster as it stands (`../delegates`). A task session
  *   files its task's pieces, which its task then waits on (`./split`), for
  *   the same delegates. An unassigned row goes to the only one.
- * - **Steps for itself**. On a flow that plans its turns
- *   ({@link ConversationBoard.planned}), a worker's own turn is offered the
- *   task tools whether or not it has delegates, and a filing that names the
- *   worker itself is a *step*: a row on the session's plan ledger (`./plan`),
- *   worked by the same request after the turn, never a child session of
- *   itself. The tools list both ledgers and route each write by the row: a
- *   step can be edited before it starts, or cancelled, never completed,
- *   failed or held by a call (its turn's answer is its result), and its
- *   assignee doesn't cross to a delegate, nor a delegate's to the worker. A
- *   filing naming the worker from anywhere but its own turn, such as a public
- *   action, is refused.
+ * - **Steps for itself**. On a flow that takes tasks, a worker's own turn
+ *   is offered the task tools whether or not it has delegates, and a filing
+ *   for `"self"` (or its own id) is a task for the worker itself, stored
+ *   under its id on this board: the pass starts it once its deps end, in a
+ *   session of its own, through the flow's task entry, as it starts a
+ *   delegate's. It may depend on a delegate's task. Its ending wakes the
+ *   filer when it is the last one open (`./task-settled`); a turn so woken
+ *   files more for itself at most `MAX_ANSWERS_AGAIN` times in a row
+ *   (`./answer-again`). Its assignee doesn't cross to a delegate, nor a
+ *   delegate's to the worker. A filing for the worker from anywhere but its
+ *   own turn, such as a public action, is refused.
  * - **The limits**. A filing past the chain's depth or its
  *   breadth is refused in the ref the resolver returns (`./chain`), as the
  *   task substrate refuses a full board: `total_task_cap_exceeded`.
  * - **The tools and the actions.** Orchestration's task tools, on the
  *   model's turn and as public actions, over one resolver and one roster. The
- *   tools are one capability whose tools are on a turn only while the session
+ *   tools are one mixin whose tools are on a turn only while the session
  *   files, read per call. The resolver is the running session's own board,
  *   and none while it doesn't file, so an action answers
  *   `no_delegation_board`. The roster is the session's delegates that take a
@@ -54,13 +54,11 @@
  *   result goes to its filer, or, filed `resultTo: "conversation"`, to the
  *   conversation, with one attempt. A task's session takes neither:
  *   `createTask` refuses them there, naming the setting.
- * - **A workstream's record**. A delegate record with a target is a
- *   workstream its worker leads. A task for it names that target (`target`, a
- *   filing setting), and the filing resolves the workstream's session then,
- *   server-written on the row (`targetSessionId`): filed `session:
- *   "ongoing"`, the task runs there. A worker that is only a workstream here
- *   takes no task without its target, and a filer with no such record takes
- *   no target.
+ * - **A workgroup's target**. A filing whose `target` names a
+ *   workgroup the assignee is in runs in the assignee's session on the
+ *   workgroup's board: the filing resolves that session, server-written on the
+ *   row (`targetSessionId`, with `session: "ongoing"`), and the hand-over
+ *   opens it as a message would. Any other `target` is refused by name.
  * - **Routed tasks**. A coordinator hands a user's message to a
  *   delegate as an ordinary task with the routing settings, carrying the
  *   message in its server-written brief: through
@@ -96,8 +94,10 @@ import {
   assertFilingCallerContext,
   assertFilingSettings,
   assertFollowUpHasRun,
+  loadFilingTasks,
   assertIdsFree,
   assertUniqueIds,
+  boardHoldOf,
   hasStarted,
   nextHoldDue,
   NOTICE_DUE_MS,
@@ -118,7 +118,7 @@ import {
   type TaskInit,
   type TaskWriteOutcome
 } from "@flow-state-dev/orchestration/tasks";
-import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
+import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import { markDispatcher } from "@flow-state-dev/core/types";
 import { requestHostOf, dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { carriedHopState, freshHopMark, heldFromFiling, hopMarkOf, INFERRED_FORWARD_METADATA, sessionUserLinesOf, turnHopMark } from "../messages/hop";
@@ -130,13 +130,13 @@ import { callLineKey, type FiledTaskValue } from "../messages/line-values";
 import { soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delegates";
 import { delegateKey } from "../delegates/delegate-list";
 import { carriedSessionFields, type SessionFields } from "../workers/session-fields";
-import { resolveWorkstreamTarget } from "../projects/project-coordinator";
-import { cancelIfParentEnded, refuseIfParentCancelled, stampFiledMarker } from "./cascade";
+import { cancelIfParentEnded, refuseIfParentCancelled } from "./cascade";
+import { projectAddressSchema, parseProjectRef, projectRef } from "@flow-state-dev/projects";
+import type { ProjectAddressRef } from "@flow-state-dev/projects/browser";
 import {
   FILING_FLOW_STATE_KEY,
   FILING_WORKER_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
-  FILING_WORKSTREAM_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   TASK_CHAIN_STATE_KEY,
   TASK_FLOW_STATE_KEY,
@@ -144,7 +144,7 @@ import {
   TASK_TITLE_STATE_KEY,
   WORKER_ID_STATE_KEY
 } from "../workers/keys";
-import { FILED_HOP, FILED_PROJECT, PIECE_OF, DISPATCH_ENTRY } from "./board-entries";
+import { FILED_HOP, FILED_PROJECT, DISPATCH_ENTRY } from "./board-entries";
 import { operatorLinksStamp } from "./operator-links";
 import {
   DEFAULT_TASK_CHAIN_LIMIT,
@@ -157,10 +157,8 @@ import {
   taskChainOf,
   taskChainResources
 } from "./chain";
-import { projectAddressSchema } from "../projects/collections";
-import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
-import { parseProjectRef, projectRef, type ProjectAddressRef } from "../projects/workstream-ref";
-import { filingProjectAddressOf, filingSessionIdOf, filingWorkstreamOf } from "./filing-session";
+import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
+import { filingProjectAddressOf, filingSessionIdOf } from "./filing-session";
 import {
   CONVERSATION_LEDGER_ID,
   callerMetadata,
@@ -173,13 +171,15 @@ import { STEER_TURN_NOT_STARTED, startOwedSteerTurn } from "./steer-turn-start";
 import { holdRoutedSession, routedSessionResources, sessionsHeldElsewhere } from "./routed-session";
 import { conversationDelivery } from "./delivery";
 import { filedProjectOf, filingProjectStampOf, pieceOwnerOf, serverFieldsStamp } from "./held-task";
-import { PLAN_LEDGER_ID, STEP_ATTEMPTS, definePlanning, planLedgerAt, planLedgerResources, type PlanRequestState } from "./plan";
+import { MAX_ANSWERS_AGAIN, SELF_WAKES_STATE, answersAgain } from "./answer-again";
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration";
 import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
 import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
-import { taskTitle } from "@flow-state-dev/orchestration/tasks";
+import { MAX_TASK_PAGE, taskTitle } from "@flow-state-dev/orchestration/tasks";
+import { boardSessionAddress, boardSessionState, isWorkgroupMessageBoard, messageBoardWorkers, onPairMessageBoard, workgroupOfSession } from "../messages/message-board";
+import { answersWaitedQuestion } from "../messages/message-log";
 
 /**
  * How many attempts a filed task gets: a failure with one left runs the task
@@ -204,7 +204,7 @@ export interface ConversationBoardOptions {
   flowKind: string;
   // FIX-2082 D2.
   /**
-   * Whether the worker flow takes tasks through its own `work` entry, the one
+   * Whether the worker flow takes tasks through its own `onTaskReceived` entry, the one
    * a conversation hands tasks to: then a step it files for itself may run in
    * a new session of its own (`session: "new"`). Omitted, it
    * can't, and such a step is refused.
@@ -214,7 +214,7 @@ export interface ConversationBoardOptions {
   chainLimit?: () => number | undefined;
   // FIX-2894; FIX-2333.
   /**
-   * What a delegate's flow takes: the declaration on its `work` entry, read
+   * What a delegate's flow takes: the declaration on its `onTaskReceived` entry, read
    * per call, so a roster change counts. Every write that files a task for
    * one of its workers, or moves one onto it, is checked against it
    * (`../task-input/filing-check`), its project requirement included, before
@@ -227,7 +227,7 @@ export interface ConversationBoardOptions {
    * its declared configuration, as a flow's task-input hooks are handed it.
    * Omitted, its flow as this session's delegates have it, with no configuration.
    */
-  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
+  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>>; readonly fromFile?: boolean } | undefined>;
   /**
    * The app's session fields (the installation's `sessionFields`): each
    * hand-over carries the filer's values down to the session it opens, beside
@@ -243,7 +243,7 @@ export interface ConversationBoardOptions {
   routes?: RoutedFiling;
   // FIX-2538 D2.
   /**
-   * The confirm a filing on the running turn waits on (its prompt), and the
+   * The approval a filing on the running turn waits on (its prompt), and the
    * marker the task carries for it, or `undefined` when it files as asked:
    * read on every write that files a task (one, a batch, a routed one),
    * server-side, so a model can't file around it. A step for
@@ -253,7 +253,7 @@ export interface ConversationBoardOptions {
   // FIX-2240.
   /**
    * The messages the session sent that are still owed: the pass's
-   * first half pays them, beside the plan ledger's debts, and its settle
+   * first half pays them, beside the board's debts, and its settle
    * keeps the next one's due time. `resources` are what the step reads.
    */
   messages?: {
@@ -281,21 +281,21 @@ export interface RoutedFiling {
 }
 
 /**
- * `init`, waiting on the confirm `holdsFiling` names for the running turn; or
+ * `init`, waiting on the approval `holdsFiling` names for the running turn; or
  * as given when it names none. Its marker is written with the task's other
  * server-written metadata ({@link heldMarker}), after a caller's is cut. The
- * board's confirm is always its own: a No cancels and no deadline closes it.
+ * board's approval is always its own: a No cancels and no deadline closes it.
  * A caller's question with the same prompt is replaced by it, never kept in
- * its place (a caller's confirm may let the work go on after a No), so
- * applying this twice files one confirm.
+ * its place (a caller's approval may let the work go on after a No), so
+ * applying this twice files one approval.
  */
 function heldAs<T extends TaskInit>(holdsFiling: ConversationBoardOptions["holdsFiling"], ctx: BlockContext, init: T): T {
   const held = holdsFiling?.(ctx, init);
   if (held === undefined) return init;
-  const others = (init.questions ?? []).filter((q) => q.prompt !== held.prompt);
+  const others = (init.askUser ?? []).filter((q) => q.prompt !== held.prompt);
   return {
     ...init,
-    questions: [...others, { kind: "confirm" as const, prompt: held.prompt, onNo: "cancel" as const, untimed: true as const }]
+    askUser: [...others, { kind: "approval" as const, prompt: held.prompt, onReject: "cancel" as const, untimed: true as const }]
   };
 }
 
@@ -305,15 +305,15 @@ function heldMarker(holdsFiling: ConversationBoardOptions["holdsFiling"], ctx: B
 }
 
 /**
- * Whether the user answered the board's confirm on an inferred task: the hold
- * its marker names by prompt, answered by the user's own steer. The confirm
+ * Whether the user answered the board's approval on an inferred task: the hold
+ * its marker names by prompt, answered by the user's own steer. The approval
  * cancels on a No before any answer is kept, so an answer kept is the yes. A
  * marker that names no prompt reads as no yes.
  */
 function saidYes(task: Task): boolean {
   const prompt = (task.metadata?.[INFERRED_FORWARD_METADATA] as { confirm?: unknown } | undefined)?.confirm;
   if (typeof prompt !== "string") return false;
-  const confirm = (task.holds ?? []).find((hold) => hold.source.kind === "task" && hold.ask.kind === "confirm" && hold.ask.prompt === prompt);
+  const confirm = (task.holds ?? []).find((hold) => hold.source.kind === "task" && hold.ask.kind === "approval" && hold.ask.prompt === prompt);
   return confirm !== undefined && (task.steers ?? []).some((steer) => steer.answers === confirm.id && steer.from === "user");
 }
 
@@ -355,39 +355,68 @@ function dependencyOrder<T extends { id: string; deps?: string[] }>(batch: reado
   return ordered;
 }
 
-// FIX-2083.
 /**
- * The workstream rule for a row's assignee: a row naming a target
- * goes only to the worker whose record names it; a row naming none goes to
- * no worker that is only a workstream here.
+ * Refuse a filing that names a `target` where none resolves: a routed task's.
  *
- * @throws TaskWriteRefusedError naming the rule.
+ * @throws TaskWriteRefusedError `target_unavailable`.
  */
-function assertTargetFits(
-  records: readonly { readonly worker: string; readonly target?: string }[],
+function refuseTarget(init: Pick<TaskInit, "target">): void {
+  if (init.target === undefined) return;
+  throw new TaskWriteRefusedError(
+    "target_unavailable",
+    `target "${init.target}" names nothing a task can run in here. Leave target out. Nothing was filed.`
+  );
+}
+
+// FIX-3311.
+/**
+ * A filing's `target`, resolved: a workgroup the assignee is in, to the
+ * assignee's session on its board, written on the row server-side with
+ * `session: "ongoing"` so the hand-over runs it there. A filing with no target
+ * is as given.
+ *
+ * @param assignee The worker the row will have: the one named, or the conversation's only delegate.
+ * @param flowOf The flow a delegate of the filer runs on, or `undefined` for none.
+ * @throws TaskWriteRefusedError `target_unavailable` (no workgroup of the
+ *   user's by that id, or a follow-up, which runs where its root ran) or
+ *   `not_a_member` (the assignee isn't in it, or isn't a delegate here).
+ */
+async function withWorkgroupTarget(
+  ctx: BlockContext,
+  init: TaskInit,
   assignee: string | undefined,
-  target: string | undefined,
-  how: "filed" | "reassigned"
-): void {
-  if (assignee === undefined) return;
-  const written = how === "filed" ? "Nothing was filed." : "Nothing was changed.";
-  if (target !== undefined) {
-    if (!records.some((record) => record.worker === assignee && record.target === target)) {
-      throw new TaskWriteRefusedError(
-        "target_not_a_delegate",
-        `the task is for workstream "${target}", and "${assignee}" doesn't lead it here. ${written}`
-      );
-    }
-    return;
-  }
-  const led = records.filter((record) => record.worker === assignee);
-  if (led.length > 0 && led.every((record) => record.target !== undefined)) {
+  flowOf: (worker: string) => Promise<string | undefined>
+): Promise<TaskInit> {
+  const { target } = init;
+  if (target === undefined) return init;
+  const workers = isWorkgroupMessageBoard(target) && init.followUpOf === undefined ? await messageBoardWorkers(ctx, target) : undefined;
+  if (workers === undefined) {
     throw new TaskWriteRefusedError(
-      "target_required",
-      `"${assignee}" leads ${led.length === 1 ? "a workstream" : "workstreams"} here (${led.map((record) => record.target).join(", ")}), ` +
-        `so a task for it names one with target. ${written}`
+      "target_unavailable",
+      `target "${target}" names no workgroup of yours a task can run in. Leave target out. Nothing was filed.`
     );
   }
+  const flow = assignee === undefined || !workers.includes(assignee) ? undefined : await flowOf(assignee);
+  if (assignee === undefined || flow === undefined) {
+    throw new TaskWriteRefusedError(
+      "not_a_member",
+      `a task for workgroup "${target}" goes to one of its workers you can file for (${workers.join(", ")}): name it as the assignee. Nothing was filed.`
+    );
+  }
+  const { sessionId } = await boardSessionAddress(ctx, assignee, flow, target);
+  return { ...init, assignee, session: "ongoing", targetSessionId: sessionId };
+}
+
+// FIX-3311.
+/** In a workgroup's session, the line that says who is in it and how a task for one of them names it. */
+async function workgroupLine(ctx: BlockContext): Promise<string | undefined> {
+  const group = workgroupOfSession(ctx);
+  const workers = group === undefined ? undefined : await messageBoardWorkers(ctx, group);
+  if (group === undefined || workers === undefined) return undefined;
+  return (
+    `This session is in workgroup ${JSON.stringify(group)}, with ${workers.join(", ")}. A tell or askSession to one of them goes on ` +
+    `the workgroup's board. A task for one of them names target ${JSON.stringify(group)}, so it runs in that worker's session here.`
+  );
 }
 
 /** Write the session's project over a named `project`, so a guess isn't refused `other-project`. */
@@ -415,64 +444,84 @@ function rosterOf(delegates: TaskDelegates): AssigneeRoster {
 }
 
 // FIX-2076 D1.
+// FIX-3302 D2.
+/** The assignee word a worker's own turn files a task for itself with; stored as its worker id. */
+const SELF_ASSIGNEE = "self";
+
 /**
- * A turn's roster: the board's, plus the worker itself, whose filing is a step
- * it works next in the same request.
+ * `roster`, with the worker itself: `"self"`, or its own id, files a task its
+ * own flow takes, in a session of its own.
  */
 export function withSelf(roster: AssigneeRoster, self: string): AssigneeRoster {
   return {
-    has: (name) => name === self || roster.has(name),
-    describe: () => `${roster.describe()}. Yourself ("${self}"): a step you work next, in this request`,
+    has: (name) => name === SELF_ASSIGNEE || name === self || roster.has(name),
+    describe: () =>
+      `${roster.describe()}. Yourself ("${SELF_ASSIGNEE}"): a step of your own, worked in a session of yours once its deps end; ` +
+      "when the last one you filed ends, you are woken to answer with what they produced",
     ...(roster.soleAssignee === undefined ? {} : { soleAssignee: roster.soleAssignee }),
     // What the board does with a task naming nobody is the board's, so a turn keeps it (FIX-2735).
     ...(roster.claimsUnassigned === undefined ? {} : { claimsUnassigned: roster.claimsUnassigned })
   };
 }
 
-/** The refusal for a filing naming the worker itself from anywhere but its own turn. */
+/** `delegates`, with the worker itself taking its own tasks on `flow`; as given when it files none. */
+function withSelfDelegate(delegates: TaskDelegates, self: string | undefined, flow: string): TaskDelegates {
+  if (self === undefined || delegates.available.has(self)) return delegates;
+  return { ...delegates, available: new Map([...delegates.available, [self, flow]]) };
+}
+
+/** The refusal for a filing for the worker itself from anywhere but its own turn, or on a flow that takes no task. */
 const stepFromItsOwnTurn = (self: string) =>
   new TaskWriteRefusedError(
     "step_from_its_own_turn",
-    `"${self}" is this session's own worker: a step for itself is filed only by its own turn, on a flow that works its steps, ` +
-      "and it works the step in that same request. File it for a delegate instead. Nothing was filed."
+    `"${self}" is this session's own worker: a task for itself is filed only by its own turn, on a flow that takes tasks. ` +
+      "File it for a delegate instead. Nothing was filed."
   );
 
-/** The refusal for a hold or a release of a step: the drain works a step in its request, and never waits on a held one. */
-const stepNotHeld = (taskId: string) =>
+/** The refusal for a filing that names a task on its own board as its parent. */
+const parentFilesItsOwn = (parent: string) =>
   new TaskWriteRefusedError(
-    "step_cannot_be_held",
-    `task "${taskId}" is a step for yourself, and it runs in this request: it can't be held or released. ` +
-      "File it for a delegate, held, instead. Nothing was written.",
-    taskId
+    "parent_files_its_own",
+    `a task waits only on the work its own turns file, so "${parent}" would never see this one end. ` +
+      "File it from that task's turn, or leave parent unset. Nothing was filed."
   );
 
-// FIX-2383.
-/** The refusal for a retry of a step: only its worker's own turn runs a step, so a retry would start nothing. */
-const stepNotRetried = (taskId: string) =>
-  new TaskWriteRefusedError(
-    "step_cannot_be_retried",
-    `task "${taskId}" is a step a worker planned for itself: it runs only in that worker's own turn, so a retry would start nothing. ` +
-      "Ask the worker to try it again, or file a follow-up. Nothing was written.",
-    taskId
-  );
-
-// FIX-2082.
-/** The refusal for a wait on a step: it runs after the waiting turn, in its request. */
-const stepCannotWait = (taskId: string) =>
-  new TaskWriteRefusedError(
-    "step_cannot_wait",
-    `task "${taskId}" is a step for yourself: it runs after this turn, in this request, so this turn can't wait on it. ` +
-      "End the turn, and you hear how it ended when it has. Nothing was written.",
-    taskId
-  );
-
-/** The refusal for an assignee change that crosses the worker itself. */
+/** The refusal for moving a task onto the worker itself, or off it: a task for itself is filed so. */
 const filedApart = (taskId: string) =>
   new TaskWriteRefusedError(
     "step_and_task_filed_apart",
-    "a step for yourself and a task for a delegate are filed apart: cancel and file again. Nothing was written.",
+    "a task for yourself is filed for yourself, and a task for a delegate for a delegate: cancel it and file it again. Nothing was written.",
     taskId
   );
+
+/** Request state: this turn was woken by the ending of its own steps. */
+const WOKEN_BY_STEPS_STATE = "wokenBySteps";
+
+/** Whether the running turn was woken by its own steps' ending. */
+function wokenBySteps(ctx: BlockContext): boolean {
+  return (ctx.request?.state as Record<string, unknown> | undefined)?.[WOKEN_BY_STEPS_STATE] === true;
+}
+
+/** How many turns in a row the session's own steps woke. */
+function selfWakesOf(ctx: BlockContext): number {
+  const count = (ctx.session?.state as Record<string, unknown> | undefined)?.[SELF_WAKES_STATE];
+  return typeof count === "number" ? count : 0;
+}
+
+/** A turn filed for itself: one its steps didn't wake starts the count again. */
+async function noteSelfFiled(ctx: BlockContext): Promise<void> {
+  if (!wokenBySteps(ctx) && selfWakesOf(ctx) !== 0) await ctx.session.patchState({ [SELF_WAKES_STATE]: 0 });
+}
+
+/**
+ * Mark the running request as a turn its own steps woke, and count it on the
+ * session: the woken turn may file more for itself at most
+ * {@link MAX_ANSWERS_AGAIN} times in a row.
+ */
+export async function noteWokenBySteps(ctx: BlockContext): Promise<void> {
+  await ctx.request.patchState({ [WOKEN_BY_STEPS_STATE]: true });
+  await ctx.session.patchState({ [SELF_WAKES_STATE]: selfWakesOf(ctx) + 1 });
+}
 
 /**
  * The task session's key: one per task and worker, so a retry re-enters the
@@ -488,14 +537,15 @@ function taskSessionKey(taskId: string, worker: string): string {
 // FIX-2080, FIX-2083.
 /**
  * The `session` setting of the row the board is handing over, and the
- * workstream session its filing resolved, read off the row on its own board:
+ * session its `targetSessionId` names, read off the row on its own board:
  * server-written at filing, never input.
  */
-async function sessionSettingOf(ctx: BlockContext, taskId: string): Promise<Pick<Task, "session" | "targetSessionId">> {
+async function sessionSettingOf(ctx: BlockContext, taskId: string): Promise<Pick<Task, "session" | "target" | "targetSessionId">> {
   const ref = await conversationLedgerAt(ctx);
   const row = ref?.get(taskId);
   return {
     ...(row?.session !== undefined ? { session: row.session } : {}),
+    ...(row?.target !== undefined ? { target: row.target } : {}),
     ...(row?.targetSessionId !== undefined ? { targetSessionId: row.targetSessionId } : {})
   };
 }
@@ -566,7 +616,7 @@ function claimOf(ctx: BlockContext): { assignee?: string; followUpOf?: string } 
  * The session a row runs in, as the one-open-task rule keys it:
  * a task's own session (its root's, for a follow-up), or, filed `session:
  * "ongoing"`, the delegate's ongoing session for the conversation, or the
- * workstream session its filing resolved. A follow-up's row
+ * session its `targetSessionId` names. A follow-up's row
  * carries its root's setting, so it keys where its root ran.
  */
 function sessionKeyOf(task: Pick<Task, "id" | "assignee" | "followUpOf" | "session" | "targetSessionId">): string | undefined {
@@ -584,7 +634,7 @@ function sessionKeyOf(task: Pick<Task, "id" | "assignee" | "followUpOf" | "sessi
  * user's retry reopened waits like a new one until it is claimed.
  */
 function holdsSession(task: Task): boolean {
-  return !isTerminalStatus(task.status) && task.status !== "held" && task.retryPending !== true && hasStarted(task);
+  return !isTerminalStatus(task.status) && boardHoldOf(task, "release") === undefined && task.retryPending !== true && hasStarted(task);
 }
 
 // FIX-1875 S6, FIX-2080.
@@ -616,7 +666,7 @@ function isStartable(task: Task, rows: readonly Task[]): boolean {
 export function owesStartAfterRelease(tasks: readonly Task[], now = Date.now()): boolean {
   const lookup = (id: string): Task | undefined => tasks.find((task) => task.id === id);
   return tasks.some((task) => {
-    if (task.status !== "pending" || !isClaimable(task, lookup, now) || !isStartable(task, tasks)) return false;
+    if (task.status !== "queued" || !isClaimable(task, lookup, now) || !isStartable(task, tasks)) return false;
     const key = sessionKeyOf(task);
     if (key === undefined) return false;
     return tasks.some((other) => other.id !== task.id && isTerminalStatus(other.status) && sessionKeyOf(other) === key);
@@ -662,7 +712,7 @@ async function takeTargetSessions(ctx: BlockContext, collection: TaskCollectionR
   const first = new Map<string, Task>();
   for (const task of rows) {
     const target = task.targetSessionId;
-    if (target === undefined || (task.status !== "pending" && task.status !== "in_progress")) continue;
+    if (target === undefined || (task.status !== "queued" && task.status !== "running")) continue;
     if (!isStartable(task, rows) || !isClaimable(task, lookup, now)) continue;
     const seen = first.get(target);
     if (seen === undefined || task.createdAt < seen.createdAt) first.set(target, task);
@@ -743,7 +793,7 @@ function hasStartable(collection: TaskCollectionRef, id?: string, heldToo = fals
   const held = heldToo ? undefined : heldElsewhere.get(heldKeyOf(collection));
   return rows.some(
     (task) =>
-      (task.status === "pending" || task.status === "in_progress") &&
+      (task.status === "queued" || task.status === "running") &&
       (id === undefined || task.id === id) &&
       isStartable(task, rows) &&
       !heldByAnotherBoard(task, held) &&
@@ -935,16 +985,13 @@ const HELD_ELSEWHERE_RETRY_MS = 5_000;
  * What one pass keeps between its steps, in its own request's state (so a
  * failed or aborted pass leaves nothing behind, and a pass resumed elsewhere
  * reads it back): the wake as read at its start, settled at its end against
- * that version, the rounds run so far, and when the plan ledger's next debt
- * falls due (a resume owed to a drain parked on a step in its own session),
- * which the settle keeps. Correctness rests on this. The
+ * that version, and the rounds run so far. Correctness rests on this. The
  * process-wide record of passes sent and running ({@link notePassStarted})
  * is only a saving, and lives in module state for that reason.
  */
 const passStateSchema = z.object({
   passWake: z.object({ dueAt: z.number(), landBy: z.number(), version: z.number() }).optional(),
   passRounds: z.number().optional(),
-  passPlanDue: z.number().optional(),
   passMessagesDue: z.number().optional()
 });
 
@@ -953,7 +1000,7 @@ const passStateSchema = z.object({
  * declares: the drain behind the run entry, the tools for the model's turn,
  * the actions, and the ledger.
  */
-export function defineConversationBoard(options: ConversationBoardOptions) {
+export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   const heldAsTurnSays = <T extends TaskInit>(ctx: BlockContext, init: T): T => heldAs(options.holdsFiling, ctx, init);
   /** The roster the task tools and actions check an assignee against: the delegates. */
   const roster: AssigneeRosterSource = async (ctx) => rosterOf(await options.delegates(ctx));
@@ -972,9 +1019,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
    * worker's flow is its flow as this session's delegates have it, and the
    * project rule is the one `runProjectOf` reads, in the same order (its
    * `no-project` stays the backstop: a change to one belongs in the other).
-   * A project is the filer's workstream; a `target`'s (a target names a
-   * workstream a delegate leads, and a workstream is always in a project);
-   * the one the row is stamped with (a follow-up's root's, or an edited
+   * A project is the one the row is stamped with (a follow-up's root's, or an edited
    * row's own); or one the task names, whose shape and existence the run
    * checks.
    *
@@ -984,7 +1029,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
   const inputLookup = (
     ctx: BlockContext,
     ref: TaskCollectionRef,
-    subject: Pick<TaskInit, "target" | "followUpOf"> & { readonly task?: Task },
+    subject: Pick<TaskInit, "followUpOf"> & { readonly task?: Task },
     own?: ProjectAddressRef,
     self?: string
   ): InputLookup => ({
@@ -996,16 +1041,12 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       if (delegateFlow === undefined) return undefined;
       const record = await options.workerOf?.(ctx, assignee);
       if (record !== undefined && record.flow !== delegateFlow) return undefined;
-      return { id: assignee, flow: delegateFlow, config: record?.config ?? {} };
+      return { id: assignee, flow: delegateFlow, config: record?.config ?? {}, ...(record?.fromFile === true ? { fromFile: true } : {}) };
     },
     declarationOf: (flow) => options.taskInputOf?.(flow),
     hasProject: async (input) => {
-      if (subject.target !== undefined) return true;
-      // A follow-up runs where its root ran, with its worker and its target (`withFollowUpPlacement`).
+      // A follow-up runs where its root ran, with its worker (`withFollowUpPlacement`).
       const named = subject.followUpOf === undefined ? undefined : ref.get(subject.followUpOf);
-      const root = named?.followUpOf === undefined ? named : ref.get(named.followUpOf);
-      if (root?.target !== undefined) return true;
-      if (filingWorkstreamOf(ctx.session.state) !== undefined) return true;
       if (subject.task !== undefined) {
         if (filedProjectOf(subject.task) !== undefined) return true;
       } else if ((await filedProjectFor(ctx, named)).stamp !== null) return true;
@@ -1028,86 +1069,15 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input, undefined, followUpIn(ref, init));
   };
 
-  // FIX-2082 D2.
+  // FIX-3302 D2.
   /**
-   * The hand-over of a step filed `session: "new"`: to the
-   * worker's own `work` entry, in a session keyed by the step and the worker,
-   * born naming the worker, the conversation its steps are filed in, this
-   * flow, the step, and its place in the chain, one board deeper. All
-   * server-written: the claim the plan board took, and this session's state.
+   * The worker this request's turn was verified to run as, when its flow
+   * takes tasks through its own task entry: then its turn files tasks for
+   * itself, each run in a session of its own like a delegate's.
    */
-  const stepAddress: DispatchAddress = {
-    type: "task",
-    action: WORKER_TASK_ENTRY,
-    session: {
-      by: async (task) => ({ key: taskSessionKey(task.taskId, task.assignee) })
-    },
-    state: async (task, ctx) => {
-      const filing = await filingSessionIdOf(ctx.session);
-      const workstream = filingWorkstreamOf(ctx.session.state);
-      // The session's project, or, in a delegate's ongoing session, the held task's (FIX-2161).
-      const project = (await filingProjectStampOf(ctx)) ?? undefined;
-      return {
-        [WORKER_ID_STATE_KEY]: task.assignee,
-        [FILING_SESSION_STATE_KEY]: filing,
-        [FILING_FLOW_STATE_KEY]: options.flowKind,
-        ...filingWorkerOf(ctx.session.state),
-        [TASK_ID_STATE_KEY]: task.taskId,
-        [TASK_CHAIN_STATE_KEY]: chainOfFiling(ctx, filing, task.taskId).birth,
-        ...carriedHopState(ctx.session.state),
-        [TASK_FLOW_STATE_KEY]: options.flowKind,
-        ...(workstream === undefined ? {} : { [FILING_WORKSTREAM_STATE_KEY]: workstream }),
-        ...(project === undefined ? {} : { [FILING_PROJECT_STATE_KEY]: project }),
-        ...carriedSessionFields(options.sessionFields ?? {}, ctx.session.state)
-      };
-    }
-  };
-  const stepToOwnSession = markDispatcher(
-    handler({
-      name: "plan-step-dispatch",
-      inputSchema: z.unknown(),
-      outputSchema: z.unknown(),
-      execute: () => {
-        throw new Error("A step's hand-over runs through its plan board, never on its own.");
-      }
-    }),
-    stepAddress
-  );
+  const stepper = (ctx: BlockContext): string | undefined => (options.takesOwnTasks?.() === true ? verifiedWorkerOf(ctx.session) : undefined);
 
-  // FIX-2076.
-  /** The flow's planning: its turns, wrapped so the steps they file run in their request. */
-  // FIX-2113.
-  /**
-   * After a request worked its plan and answered: the notices this
-   * session turned away while that turn waited on its own step
-   * (`anotherTurnWaitsOnItsPlan`) are sent now, past their backoff, by the
-   * session's pass. After the task's check, so they run after this turn,
-   * one turn at a time.
-   */
-  const sendWaitingNotices = handler({
-    name: "conversation-plan-send-waiting-notices",
-    inputSchema: z.unknown(),
-    resources: { ...conversationLedgerResources },
-    execute: async (_input, ctx) => {
-      await afterTaskCheck(ctx, async () => {
-        const own = await conversationLedgerAt(ctx);
-        const owed = (own?.list() ?? []).filter((row) => noticeDueAt(row) !== undefined);
-        if (own === undefined || owed.length === 0) return;
-        for (const row of owed) {
-          const patch = resendNowPatch(row);
-          if (Object.keys(patch).length > 0) await own.patchMetadata(row.id, patch);
-        }
-        await triggerPass(ctx);
-      });
-    }
-  });
-
-  const planning = definePlanning({ newSession: stepToOwnSession, afterPlan: sendWaitingNotices });
-
-  /** The worker this request's turn was verified to run as, when steps are worked on this flow. */
-  const stepper = (ctx: BlockContext): string | undefined => (planning.wired() ? verifiedWorkerOf(ctx.session) : undefined);
-
-  /** A turn's roster: the board's, with the worker itself when it works steps. */
+  /** A turn's roster: the board's, with the worker itself when it files for itself. */
   const turnRoster: AssigneeRosterSource = async (ctx) => {
     const base = await roster(ctx);
     const self = stepper(ctx);
@@ -1115,19 +1085,20 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
   };
 
   // FIX-2076 D1.
-  /** Whether a turn gets the task tools: it files for a delegate, or it works steps for itself. */
+  /** Whether a turn gets the task tools: it files for a delegate, or it files for itself. */
   const turnFiles = async (ctx: BlockContext): Promise<boolean> => stepper(ctx) !== undefined || (await files(ctx));
 
-  // The hand-over: every row to `work` on its delegate's flow, in a task
+  // The hand-over: every row to `onTaskReceived` on its delegate's flow, in a task
   // session keyed by the task and the worker. Built as an address rather than
   // through `dispatcher()`, whose per-task target is held to a "per-task"
   // session, keyed by the task alone: a reassign would then re-enter a session
   // named for the first worker, and run as it. Keying by the worker too keeps
   // one session to one task and one worker, which is the rule's own reason.
-  const handedFlowOf = handoverFlowReader((ctx) => options.delegates(ctx));
+  // The worker itself takes the tasks its own turn filed for it, on this flow (FIX-3302 D2).
+  const handedFlowOf = handoverFlowReader(async (ctx) => withSelfDelegate(await options.delegates(ctx), stepper(ctx), options.flowKind));
   const address: DispatchAddress = {
     type: "task",
-    // Every row, a routed task's included, goes to `work`.
+    // Every row, a routed task's included, goes to `onTaskReceived`.
     action: WORKER_TASK_ENTRY,
     session: {
       // The board's dispatch computes it while the claim it took is still on
@@ -1140,10 +1111,16 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
           throw new Error(`Task "${task.taskId}" names no delegate, so it has no session to run in.`);
         }
         // A task filed `session: "ongoing"` runs in the delegate's session for
-        // this conversation (FIX-2080), or in the workstream session its
-        // filing resolved (FIX-2083), read off the row the board claimed.
+        // this conversation (FIX-2080), or in the session its `targetSessionId`
+        // names (FIX-2083), read off the row the board claimed.
         const setting = await sessionSettingOf(ctx, task.taskId);
         if (setting.session === "ongoing") {
+          // A worker's session on a workgroup's board, opened as a message opens it when absent (FIX-3311):
+          // its derived id is its worker and board, so it is born carrying only those and its flow.
+          if (setting.targetSessionId !== undefined && setting.target !== undefined && isWorkgroupMessageBoard(setting.target)) {
+            const flow = handedFlowOrRefuse(await handedFlowOf(ctx, task.taskId, worker), task.taskId, worker);
+            return { id: setting.targetSessionId, state: boardSessionState(worker, flow, setting.target) };
+          }
           return setting.targetSessionId !== undefined
             ? { id: setting.targetSessionId }
             : { key: `delegate:${delegateKey({ worker })}` };
@@ -1164,12 +1141,9 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     // that filed it and the flow that session runs on, its own flow, and its
     // place in the chain (the board its task is on, and the chain's top),
     // each a readonly field the worker flow's create check confirms; all
-    // from server-written data. A filer that works for a workstream (its
-    // lead's session, or a task filed from one) passes the workstream down,
-    // so a coding run in the task session finds its project (FIX-1793 S6);
-    // one that belongs to a project (a project's conversation, or a task
-    // filed from one) passes the project down the same way. A workstream's
-    // session, by id, is never created.
+    // from server-written data. A filer that belongs to a project (a
+    // project's conversation, or a task filed from one) passes the project
+    // down, so a coding run in the task session finds it.
     state: async (task, ctx) => {
       const filing = await filingSessionIdOf(ctx.session);
       // Always written: a hand-over that resolves no flow is refused by name, so no session is born without `taskFlow`.
@@ -1194,7 +1168,6 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       // The session's task: a follow-up's root, though the root's own
       // hand-over has already opened it, so this is only ever the root.
       const taskId = claimOf(ctx)?.followUpOf ?? task.taskId;
-      const workstream = filingWorkstreamOf(ctx.session.state);
       const project = await handedProjectOf(ctx, taskId);
       return {
         [WORKER_ID_STATE_KEY]: task.assignee,
@@ -1209,7 +1182,6 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         // filed it. Never the task chain's.
         ...carriedHopState(ctx.session.state),
         [TASK_FLOW_STATE_KEY]: flow,
-        ...(workstream === undefined ? {} : { [FILING_WORKSTREAM_STATE_KEY]: workstream }),
         ...(project === undefined ? {} : { [FILING_PROJECT_STATE_KEY]: project }),
         ...carriedSessionFields(options.sessionFields ?? {}, ctx.session.state)
       };
@@ -1284,11 +1256,41 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
    * caller write reaches a notice marker or a split marker. A write that ends
    * a split task cancels its open pieces, down the chain.
    */
-  const guarded = (ctx: BlockContext, ref: TaskCollectionRef, filing: string): TaskCollectionRef => {
-    // The worker itself is no delegate: its step is a plan row (`withSteps`,
-    // which takes such a filing before it reaches here), never a child session
-    // of itself (FIX-2076).
+  const guarded = (ctx: BlockContext, ref: TaskCollectionRef, filing: string, routesSelf = false): TaskCollectionRef => {
+    // The worker itself is no delegate, but its own turn files tasks for
+    // `"self"` on a flow that takes tasks: each runs in a session of its own,
+    // handed to its own task entry by this board (FIX-3302 D2).
     const self = verifiedWorkerOf(ctx.session);
+    const ownSteps = stepper(ctx);
+    /** Whether moving `id` to `assignee` moves it onto the worker itself or off it. */
+    const crossesSelf = (id: string, assignee: string): boolean => {
+      const ontoSelf = assignee === SELF_ASSIGNEE || (self !== undefined && assignee === self);
+      const fromSelf = self !== undefined && ref.get(id)?.assignee === self;
+      return ontoSelf !== fromSelf;
+    };
+    /**
+     * A filing for the worker itself, as stored: `"self"` (or its own id)
+     * resolved to its id, checked first. Any other filing as given.
+     */
+    const forSelf = <T extends TaskInit>(init: T): T => {
+      if (init.assignee !== SELF_ASSIGNEE && (self === undefined || init.assignee !== self)) return init;
+      if (!routesSelf || ownSteps === undefined) throw stepFromItsOwnTurn(self ?? SELF_ASSIGNEE);
+      // A task for itself runs in a session of its own, never in an ongoing one.
+      if (init.session === "ongoing") {
+        throw new TaskWriteRefusedError(
+          "step_session_ongoing",
+          'a task for yourself runs in a session of its own: never in an ongoing one. File it without session. Nothing was filed.'
+        );
+      }
+      // A turn its own steps woke may file more for itself only so many times in a row.
+      if (wokenBySteps(ctx) && selfWakesOf(ctx) > MAX_ANSWERS_AGAIN) {
+        throw new TaskWriteRefusedError(
+          "self_step_limit",
+          `your own steps have woken you ${MAX_ANSWERS_AGAIN} times in a row: finish the rest yourself in this answer, or file it for a delegate. Nothing was filed.`
+        );
+      }
+      return { ...init, assignee: ownSteps };
+    };
     const fromTaskSession = typeof ctx.session.state[TASK_ID_STATE_KEY] === "string";
     // FIX-2080.
     /**
@@ -1300,49 +1302,13 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
      * never run.
      */
     const checkFiling = (init: TaskInit, filedWith?: ReadonlyMap<string, TaskInit & { id: string }>): void => {
-      if (self !== undefined && init.assignee === self) throw stepFromItsOwnTurn(self);
       assertFilingCallerContext(init, { fromTaskSession });
       assertFilingSettings(init, CONVERSATION_BOARD_SETTINGS, ref.collectionId);
       assertFollowUpHasRun(init, (id) => filedWith?.get(id) ?? ref.get(id));
-    };
-    // FIX-2083.
-    /**
-     * A workstream's record: a task naming a target names one of
-     * the filer's records with it; a worker that is only a workstream here
-     * takes no task without one. Then the target's session, resolved now and
-     * written on the row, server-side. Read per filing, from the list as it
-     * stands.
-     */
-    const withTarget = async (init: TaskInit): Promise<TaskInit> => {
-      // A follow-up runs where its root ran, and the ledger writes the root's
-      // workstream on it (FIX-2111): there is no target to choose or resolve.
-      if (init.followUpOf !== undefined) return init;
-      const { records } = await options.delegates(ctx);
-      // The assignee the row will have: the one named, or the one the board
-      // gives a row with none (the conversation's only task-taking delegate).
-      const assignee = init.assignee ?? (await soleDelegate());
-      if (init.target === undefined) {
-        assertTargetFits(records, assignee, undefined, "filed");
-        return init;
-      }
-      if (!records.some((record) => record.target !== undefined)) {
-        throw new TaskWriteRefusedError(
-          "target_unavailable",
-          `target names a workstream a delegate leads here, and none of this conversation's delegates leads one. Leave target out. Nothing was filed.`
-        );
-      }
-      if (assignee === undefined || !records.some((record) => record.worker === assignee && record.target === init.target)) {
-        throw new TaskWriteRefusedError(
-          "target_not_a_delegate",
-          `no delegate here is "${assignee ?? "(no assignee)"}" for workstream "${init.target}". ` +
-            `Read your delegates with listDelegates, and name an assignee with the target its record names. Nothing was filed.`
-        );
-      }
-      const resolved = await resolveWorkstreamTarget(ctx, { worker: assignee, target: init.target });
-      if ("problem" in resolved) {
-        throw new TaskWriteRefusedError("target_unreachable", `workstream "${init.target}" can't take it now: ${resolved.problem}. Nothing was filed.`);
-      }
-      return { ...init, assignee, targetSessionId: resolved.sessionId };
+      // A task here runs in a session of its own and waits only on that session's board, where
+      // its own turns file its pieces under it (the parent the ledger writes). A parent on this
+      // board would never see the piece end, so it isn't named.
+      if (init.parent !== undefined && (filedWith?.get(init.parent) ?? ref.get(init.parent)) !== undefined) throw parentFilesItsOwn(init.parent);
     };
     // FIX-2894.
     /**
@@ -1358,13 +1324,25 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       const followed = withRootWorker(ref, init);
       const assignee = followed.assignee ?? (followed.followUpOf === undefined ? await soleDelegate() : undefined);
       const pinned = assignee !== undefined && followed.assignee === undefined ? { ...followed, assignee } : followed;
-      return { init: pinned, checked: await checkInitInput(ctx, ref, pinned, assignee) };
+      return { init: pinned, checked: await checkInitInput(ctx, ref, pinned, assignee, ownSteps) };
     };
     // FIX-2894.
-    /** An edit of a row's settings: its input and worker through the filing check, on one revision of the row. */
+    /**
+     * An edit of a row's settings: its input and worker through the filing check, on one revision of the row.
+     * A step's worker is the session's own, as its filing's was.
+     */
     const checkedEdit = (id: string, patch: Parameters<TaskCollectionRef["patchSettings"]>[1]): Promise<TaskWriteOutcome> => {
       const edited = ref.get(id);
-      return checkedPatch(inputLookup(ctx, ref, { target: edited?.target, followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }), ctx, ref, id, patch, (i, p) =>
+      // A workgroup's task runs in its assignee's session there, resolved at filing (FIX-3311): it keeps its worker.
+      if (edited?.targetSessionId !== undefined && patch.assignee !== undefined && patch.assignee !== edited.assignee) {
+        return Promise.reject(
+          new TaskWriteRefusedError(
+            "assignee_fixed",
+            `task "${id}" runs in "${edited.assignee}"'s session in workgroup "${edited.target}"; for another worker, file a new task. Nothing was changed.`
+          )
+        );
+      }
+      return checkedPatch(inputLookup(ctx, ref, { followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }, undefined, ownSteps), ctx, ref, id, patch, (i, p) =>
         ref.patchSettings(i, p)
       );
     };
@@ -1372,17 +1350,12 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     const soleDelegate = async (): Promise<string | undefined> => {
       return soleTaskDelegate(await options.delegates(ctx));
     };
-    // FIX-2083.
-    /**
-     * A reassign (`setAssignee`) keeps the row's workstream rule: a row naming a
-     * target goes only to that target's lead, and a row naming none to no
-     * worker that is only a workstream here.
-     */
-    const assertReassignable = async (id: string, assignee: string): Promise<void> => {
-      const row = ref.get(id);
-      if (row === undefined || row.assignee === assignee) return;
-      const { records } = await options.delegates(ctx);
-      assertTargetFits(records, assignee, row.target, "reassigned");
+    // FIX-3311.
+    /** A filing with its workgroup `target` resolved ({@link withWorkgroupTarget}), against this conversation's delegates, read now. */
+    const targeted = async (init: TaskInit): Promise<TaskInit> => {
+      if (init.target === undefined) return init;
+      const { available } = await options.delegates(ctx);
+      return withWorkgroupTarget(ctx, init, init.assignee ?? soleTaskDelegate({ available }), async (worker) => available.get(worker));
     };
     // FIX-2129.
     /**
@@ -1413,7 +1386,6 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       const metadata = {
         ...(given ?? {}),
         ...heldMarker(options.holdsFiling, ctx, init),
-        ...(owner === undefined ? {} : { [PIECE_OF]: owner }),
         [FILED_HOP]: heldFromFiling(init) ? freshHopMark(ctx) : turnHopMark(ctx),
         [FILED_PROJECT]: project,
         ...(await serverFieldsStamp(ctx, options.sessionFields ?? {})),
@@ -1423,9 +1395,6 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       };
       // A checked input had the session's project written over a named one before its parse.
       const input = checked === undefined ? ownProjectIn(init.input, own) : checked.input;
-      // The task this piece is for learns where its session is first, so its
-      // ending's cascade can reach the piece (FIX-2080 D2).
-      if (owner !== undefined) await stampFiledMarker(ctx, owner, conversationLedgerAt);
       // A start owed has a due time before the row exists (FIX-2078).
       await owePass(ctx);
       const added = await ref.createTask({
@@ -1436,28 +1405,36 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         maxAttempts: init.maxAttempts ?? (init.resultTo === "conversation" ? 1 : TASK_ATTEMPTS),
         ...(assignee !== undefined ? { assignee } : {}),
         metadata,
-        // The task this piece is for, server-written (FIX-2081): `listTasks({ filedByTask })` reads it.
-        ...(owner !== undefined ? { filedByTask: owner } : {})
+        // The task it is under: one on this board the filing named, else, in a task session, the
+        // session's task, server-written (FIX-2081). `listTasks({ under })` reads it.
+        ...((init.parent ?? owner) !== undefined ? { parent: init.parent ?? owner } : {})
       });
       await markAdded();
       if (owner !== undefined && (await cancelIfParentEnded(ctx, owner, ref, added.id, conversationLedgerAt))) {
         return ref.get(added.id) ?? added;
       }
-      if (added.status !== "held" && isStartable(added, ref.list())) await triggerPass(ctx);
+      if (added.status !== "waiting" && isStartable(added, ref.list())) await triggerPass(ctx);
       return added;
     };
     const createTask: TaskCollectionRef["createTask"] = async (asFiled) => {
       // A caller never writes the session a target resolved to.
       const { targetSessionId: _resolved, ...asked } = asFiled;
-      const init = heldAsTurnSays(ctx, asked);
+      const init = heldAsTurnSays(ctx, forSelf(asked));
+      // The checks read the board by id: a durable one reads the rows they name first.
+      await loadFilingTasks(ref, [init]);
       checkFiling(init);
+      if (init.assignee !== undefined && init.assignee === ownSteps) await noteSelfFiled(ctx);
       // On a turn routing a message, a filing whose result goes to the
       // conversation is a routed task: its layer attaches the message.
       // One at a time: a batch on such a turn files plain tasks.
-      if (init.resultTo === "conversation" && options.routes?.routing(ctx) === true) return writeTaskLine(ctx, await options.routes.file(ctx, init));
-      const { init: targeted, checked } = await checkedFor(await withTarget(init));
+      if (init.resultTo === "conversation" && options.routes?.routing(ctx) === true) {
+        // Before the route, which writes its round's state first: a routed task takes no target.
+        refuseTarget(init);
+        return writeTaskLine(ctx, await options.routes.file(ctx, init));
+      }
+      const { init: pinned, checked } = await checkedFor(await targeted(init));
       await refuseUnderCancelledTask();
-      return writeTaskLine(ctx, await fileReserved(targeted, await reserveFiling(ctx, ref, filing, targeted, true), checked));
+      return writeTaskLine(ctx, await fileReserved(pinned, await reserveFiling(ctx, ref, filing, pinned, true), checked));
     };
     /**
      * The options a write on this board presents: a claim the running
@@ -1519,7 +1496,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         : {
             async retry(id: string) {
               // A retry of a cancelled inferred task the user never said yes to would start work its
-              // confirm never released (a No cancels before any answer is kept). Filed again, it waits on their yes.
+              // approval never released (a No cancels before any answer is kept). Filed again, it waits on their yes.
               const task = ref.get(id);
               if (task?.status === "cancelled" && task.metadata?.[INFERRED_FORWARD_METADATA] !== undefined && !saidYes(task)) {
                 throw new TaskWriteRefusedError(
@@ -1543,7 +1520,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
             async steer(id: string, steer: Parameters<NonNullable<TaskCollectionRef["steer"]>>[1]) {
               const outcome = await ref.steer!(id, steer);
               const after = ref.get(id);
-              if (outcome.outcome === "recorded" && (after?.keptOpenBy === "steer" || after?.turnOwed === true) && after.assignee !== undefined) {
+              if (outcome.outcome === "recorded" && after?.turnOwed === true && after.assignee !== undefined) {
                 // Kept, but no turn runs it: say so, so the sender isn't told it is under way. Only this path has a
                 // sender to tell: an answer's turn (`goOnAfterAnswer`) has none, and a line in the task's own session
                 // (`./steer`) is in the session the turn starts in.
@@ -1583,7 +1560,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       // metadata keeps its server-written keys. An edit that leaves a row
       // startable starts the board.
       async patchSettings(id, patch) {
-        if (self !== undefined && patch.assignee === self) throw filedApart(id);
+        if (patch.assignee !== undefined && crossesSelf(id, patch.assignee)) throw filedApart(id);
         const metadata = patch.metadata === undefined ? undefined : (callerMetadata(patch.metadata) ?? {});
         await owePass(ctx);
         // An edit of a row's input or worker is the filing check, on one revision of the row (FIX-2894).
@@ -1601,18 +1578,21 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         // reservation a later refusal strands lapses with its lease. Then each
         // row is added after the rows it depends on.
         assertUniqueIds(inits);
+        // The checks read the board by id: a durable one reads the rows they name first.
+        await loadFilingTasks(ref, inits);
         assertIdsFree(inits, (id) => ref.get(id));
         // A caller never writes the session a target resolved to.
-        const unresolved = inits.map(({ targetSessionId: _resolved, ...init }) => ({ ...heldAsTurnSays(ctx, init), id: init.id ?? newTaskId() }));
+        const unresolved = inits.map(({ targetSessionId: _resolved, ...init }) => ({ ...heldAsTurnSays(ctx, forSelf(init)), id: init.id ?? newTaskId() }));
+        if (ownSteps !== undefined && unresolved.some((init) => init.assignee === ownSteps)) await noteSelfFiled(ctx);
         const ordered = dependencyOrder(unresolved);
         const filedWith = new Map(ordered.map((init) => [init.id, init]));
         for (const init of ordered) checkFiling(init, filedWith);
         const batch: Array<TaskInit & { id: string }> = [];
-        const targeted: Array<TaskInit & { id: string }> = [];
-        for (const init of ordered) targeted.push({ ...(await withTarget(init)), id: init.id });
+        const resolved: Array<TaskInit & { id: string }> = [];
+        for (const init of ordered) resolved.push({ ...(await targeted(init)), id: init.id });
         // Every row's input is checked before the first add: one that doesn't fit files none of them.
         const checked = new Map<string, CheckedInput | undefined>();
-        for (const init of targeted) {
+        for (const init of resolved) {
           const done = await checkedFor(init);
           batch.push(done.init);
           checked.set(init.id, done.checked);
@@ -1632,8 +1612,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         return added;
       },
       async setAssignee(id, assignee) {
-        if (self !== undefined && assignee === self) throw filedApart(id);
-        await assertReassignable(id, assignee);
+        if (crossesSelf(id, assignee)) throw filedApart(id);
         await owePass(ctx);
         // Every move of a task on the board is the checked edit (FIX-2894 D2), onto an open flow too, where its stamp is cleared.
         const outcome = ref.get(id) !== undefined ? await checkedEdit(id, { assignee }) : await ref.setAssignee(id, assignee);
@@ -1647,279 +1626,16 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     };
   };
 
-  // FIX-2076.
   /**
-   * The board as the tools see it, with the session's plan ledger beside it:
-   * a filing naming the worker itself goes on the plan ledger as a
-   * step, any other to the board; both are listed; a write by id goes to the
-   * ledger holding the row. A step counts toward the chain's breadth as a
-   * piece does, and adds no depth: it runs in this session.
-   *
-   * @param routesSelf Whether this caller is the worker's own turn, which may
-   *   file a step. Anywhere else a filing naming the worker is refused.
+   * Whether `ref` holds a step the session's worker filed for itself. A durable board's `list()`
+   * holds only the tasks in play, so finished steps are looked for on the newest page of its history.
    */
-  const withSteps = (
-    ctx: BlockContext<PlanRequestState>,
-    board: TaskCollectionRef,
-    plan: TaskCollectionRef,
-    filing: string,
-    self: string,
-    routesSelf: boolean
-  ): TaskCollectionRef => {
-    /** Every check a step passes before anything is written. */
-    const checkStep = (init: TaskInit): void => {
-      if (!routesSelf) throw stepFromItsOwnTurn(self);
-      // A step runs in this request, so nothing could confirm it: work a turn's filings wait on goes to a delegate.
-      if (options.holdsFiling?.(ctx, init) !== undefined) {
-        throw new TaskWriteRefusedError(
-          "step_needs_a_yes",
-          "what you file on this turn waits on the user's yes, and a step for yourself runs now, so it can't. File it for a delegate; it starts once they say yes. Nothing was filed."
-        );
-      }
-      if (ctx.request?.state?.planStepping === true) {
-        throw new TaskWriteRefusedError(
-          "no_step_while_stepping",
-          "you are working a step, and a step files no step for itself: do this step, and say in your answer what is left. Nothing was filed."
-        );
-      }
-      if (ctx.request?.state?.planAnswering === true) {
-        throw new TaskWriteRefusedError(
-          "no_step_while_answering",
-          "your steps have ended and this turn gives your answer: do the work yourself, or answer. A task for a delegate is still dispatched. Nothing was filed."
-        );
-      }
-      if (init.followUpOf !== undefined) {
-        throw new TaskWriteRefusedError(
-          "step_follows_nothing",
-          "a step for yourself runs here, in this request, and follows up no task. File it without followUpOf. Nothing was filed."
-        );
-      }
-      // A step runs here, or, filed `session: "new"`, in a new session of this
-      // worker (FIX-2082 D2): never in an ongoing one.
-      if (init.session === "ongoing") {
-        throw new TaskWriteRefusedError(
-          "step_session_ongoing",
-          'a step for yourself runs in this session, or, filed session: "new", in a new session of yours: never in an ongoing one. Nothing was filed.'
-        );
-      }
-      if (init.session === "new" && options.takesOwnTasks?.() !== true) {
-        throw new TaskWriteRefusedError(
-          "step_session_new_unsupported",
-          'a step filed session: "new" runs in a new session of yours, through the entry your flow takes tasks through, and your flow declares none. File it without session to run it here. Nothing was filed.'
-        );
-      }
-      // A step runs in this request, after this turn, so nothing would answer
-      // one filed on questions (FIX-2133), as nothing would release one held.
-      if (init.questions !== undefined && init.questions.length > 0) {
-        throw new TaskWriteRefusedError(
-          "step_cannot_hold_questions",
-          "a step for yourself runs after this turn, in this request, so it can't wait on the user's answers. Ask them in your answer, or file the task for a delegate with its questions. Nothing was filed."
-        );
-      }
-      // A step runs in this request, after this turn, so nothing would release
-      // one filed held (FIX-2080).
-      if (init.held === true) {
-        throw new TaskWriteRefusedError(
-          "step_cannot_be_held",
-          "a step for yourself runs after this turn, in this request, so it can't be filed held. File it without held, or file it later. Nothing was filed."
-        );
-      }
-    };
-    // FIX-2894.
-    /** A step filed `session: "new"`, checked as a filing for the worker's own flow; an inline step stays open. */
-    const newSessionStepInput = async (init: TaskInit): Promise<CheckedInput | undefined> =>
-      init.session === "new" ? checkInitInput(ctx, plan, init, self, self) : undefined;
-    /** Add one checked step under its chain reservation. */
-    const fileReservedStep = async (init: TaskInit, reserved: { id: string; markAdded: () => Promise<void> }, checked?: CheckedInput): Promise<Task> => {
-      const { id, markAdded } = reserved;
-      const given = callerMetadata(init.metadata);
-      // A step carries its filer's server fields as a delegate's task does: its own session reads them off it.
-      const server = await serverFieldsStamp(ctx, options.sessionFields ?? {});
-      const metadata =
-        checked === undefined && Object.keys(server).length === 0 ? given : { ...(given ?? {}), ...server, ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor }) };
-      // The project the step's own session is handed, so a guess in its input
-      // matches it (FIX-2161).
-      const input = checked !== undefined ? checked.input : ownProjectIn(init.input, (await filedProjectFor(ctx)).own);
-      // A step a task session plans is that task's, server-written (FIX-2081).
-      const owner = await pieceOwnerOf(ctx);
-      const added = await plan.createTask({
-        ...init,
-        ...(input !== undefined ? { input } : {}),
-        ...(owner !== undefined ? { filedByTask: owner } : {}),
-        id,
-        assignee: self,
-        maxAttempts: init.maxAttempts ?? STEP_ATTEMPTS,
-        ...(metadata !== undefined ? { metadata } : {})
-      });
-      await markAdded();
-      return added;
-    };
-    const fileStep: TaskCollectionRef["createTask"] = async (init) => {
-      checkStep(init);
-      // A step in a session of its own runs through the worker's own `work` entry, so its input is checked against the worker's own flow (FIX-2894).
-      const checked = await newSessionStepInput(init);
-      // A step in a session of its own is one board deeper (FIX-2082 D2).
-      return fileReservedStep(init, await reserveFiling(ctx, plan, filing, init, init.session === "new"), checked);
-    };
-    /**
-     * Each ledger resolves `deps` only among its own rows, so a dep on the
-     * other ledger would never be met: neither a step waiting on a delegate's
-     * task nor a delegate's task waiting on a step would ever start. Refused
-     * at filing, before anything is written.
-     */
-    const depsOnOneLedger = (init: TaskInit, step: boolean, otherInBatch: ReadonlySet<string> = new Set()): void => {
-      const other = step ? board : plan;
-      const across = (init.deps ?? []).filter((dep) => other.get(dep) !== undefined || otherInBatch.has(dep));
-      if (across.length === 0) return;
-      throw new TaskWriteRefusedError(
-        "deps_across_ledgers",
-        step
-          ? `a step for yourself can depend only on your other steps, and ${across.map((dep) => `"${dep}"`).join(", ")} is a task for a delegate. ` +
-              "Do the step after that task ends, from the turn its ending wakes. Nothing was filed."
-          : `a task for a delegate can depend only on other tasks for delegates, and ${across.map((dep) => `"${dep}"`).join(", ")} is a step for yourself. ` +
-              "Dispatch it once that step has ended, or give the delegate what it needs in the task. Nothing was filed."
-      );
-    };
-    const isStepFiling = (init: TaskInit): boolean => init.assignee !== undefined && init.assignee === self;
-    const createTask: TaskCollectionRef["createTask"] = async (init) => {
-      const step = isStepFiling(init);
-      depsOnOneLedger(init, step);
-      return step ? fileStep(init) : board.createTask(init);
-    };
-    /** The ledger holding `id`: the plan ledger for a step, the board for anything else. */
-    const holder = (id: string): TaskCollectionRef => (board.get(id) === undefined && plan.get(id) !== undefined ? plan : board);
-    const isStep = (id: string): boolean => holder(id) === plan;
-    /** A write by id, sent to the ledger holding the row. */
-    const byRow =
-      <K extends keyof TaskCollectionRef>(method: K) =>
-      (id: string, ...rest: any[]) =>
-        (holder(id)[method] as (...args: any[]) => any)(id, ...rest);
-    /** A settle a step never takes from a call: its turn's answer is its result. */
-    const notOnAStep =
-      <K extends "complete" | "fail">(method: K) =>
-      (id: string, ...rest: any[]) => {
-        if (isStep(id)) {
-          throw new TaskWriteRefusedError(
-            "step_settles_itself",
-            `task "${id}" is a step you filed for yourself: it ends when its turn answers, so do the step and answer with its result. Nothing was written.`,
-            id
-          );
-        }
-        return (board[method] as (...args: any[]) => any)(id, ...rest);
-      };
-    return {
-      ...board,
-      createTask,
-      async createTasks(inits) {
-        // A refused batch files nothing (FIX-2080). Before the first add: the
-        // batch's ids (unique, and none already on either ledger), each row's
-        // ledger (the batch's rows for the other ledger count), and for the
-        // steps everything the plan ledger's own add would check (the step
-        // rules, the settings, the dependencies, where the batch's steps
-        // count) and every step's place in the chain. The delegates' tasks go
-        // to the board as one batch, which checks them whole before its first
-        // add; then the steps are added, each after the steps it depends on.
-        // A reservation a later refusal strands lapses with its lease.
-        assertUniqueIds(inits);
-        assertIdsFree(inits, (id) => plan.get(id) ?? board.get(id));
-        const batch = inits.map((init) => ({ ...init, id: init.id ?? newTaskId() }));
-        const stepIds = new Set(batch.filter(isStepFiling).map((init) => init.id));
-        const taskIds = new Set(batch.filter((init) => !isStepFiling(init)).map((init) => init.id));
-        for (const init of batch) {
-          const step = isStepFiling(init);
-          depsOnOneLedger(init, step, step ? taskIds : stepIds);
-          if (step) checkStep(init);
-        }
-        const stepInits = dependencyOrder(batch.filter(isStepFiling));
-        for (const init of stepInits) assertFilingSettings(init, undefined, plan.collectionId);
-        assertDepsFileable(stepInits, (id) => plan.get(id));
-        const stepInputs: Array<CheckedInput | undefined> = [];
-        for (const init of stepInits) stepInputs.push(await newSessionStepInput(init));
-        const reserved: Array<{ id: string; markAdded: () => Promise<void> }> = [];
-        for (const init of stepInits) reserved.push(await reserveFiling(ctx, plan, filing, init, init.session === "new"));
-        const tasks = await board.createTasks(batch.filter((init) => !isStepFiling(init)));
-        const steps: Task[] = [];
-        for (const [i, init] of stepInits.entries()) steps.push(await fileReservedStep(init, reserved[i]!, stepInputs[i]));
-        const byId = new Map([...tasks, ...steps].map((row) => [row.id, row]));
-        return batch.map((init) => byId.get(init.id)!);
-      },
-      // Merged reads rely on task ids being unique across the two ledgers: both mint `task_<random>` ids.
-      get: (id) => board.get(id) ?? plan.get(id),
-      list: (filter) => [...board.list(filter), ...plan.list(filter)],
-      count: (filter) => board.count(filter) + plan.count(filter),
-      complete: notOnAStep("complete") as TaskCollectionRef["complete"],
-      fail: notOnAStep("fail") as TaskCollectionRef["fail"],
-      cancel: byRow("cancel") as TaskCollectionRef["cancel"],
-      // The drain works a step in this request and doesn't wait on a held one.
-      async hold(id) {
-        if (isStep(id)) throw stepNotHeld(id);
-        return board.hold(id);
-      },
-      release: byRow("release") as TaskCollectionRef["release"],
-      ...(board.retry === undefined
-        ? {}
-        : {
-            async retry(id: string) {
-              if (isStep(id)) throw stepNotRetried(id);
-              return board.retry!(id);
-            }
-          }),
-      // A step runs after this turn, in this request: a wait on it would never end.
-      ...(board.markWait === undefined
-        ? {}
-        : {
-            async markWait(id: string, slot: Parameters<NonNullable<TaskCollectionRef["markWait"]>>[1]) {
-              if (isStep(id)) throw stepCannotWait(id);
-              return board.markWait!(id, slot);
-            }
-          }),
-      ...(board.refresh === undefined && plan.refresh === undefined
-        ? {}
-        : {
-            async refresh(id: string) {
-              await board.refresh?.(id);
-              await plan.refresh?.(id);
-            }
-          }),
-      // A question is answered on the ledger holding its row (FIX-2133).
-      ...(board.answer === undefined ? {} : { answer: byRow("answer") as NonNullable<TaskCollectionRef["answer"]> }),
-      ...(board.ask === undefined ? {} : { ask: byRow("ask") as NonNullable<TaskCollectionRef["ask"]> }),
-      // A step takes no message: its task's steers reach it (FIX-2086).
-      async steer(id, steer) {
-        if (isStep(id)) {
-          throw new TaskWriteRefusedError(
-            "step_takes_no_message",
-            `task "${id}" is a step of the task its worker is running: steer the task this step belongs to. Nothing was written.`,
-            id
-          );
-        }
-        if (board.steer === undefined) return { outcome: "declined", reason: "disallowed", status: board.get(id)?.status ?? "pending" };
-        return board.steer(id, steer);
-      },
-      setPriority: byRow("setPriority") as TaskCollectionRef["setPriority"],
-      addLabel: byRow("addLabel") as TaskCollectionRef["addLabel"],
-      removeLabel: byRow("removeLabel") as TaskCollectionRef["removeLabel"],
-      patchMetadata: async (id, patch) => holder(id).patchMetadata(id, callerMetadata(patch) ?? {}),
-      async setAssignee(id, assignee) {
-        // A step is the worker's, and a delegate's task a delegate's: the two are filed apart.
-        if (isStep(id) !== (assignee === self)) throw filedApart(id);
-        return holder(id).setAssignee(id, assignee);
-      },
-      async patchSettings(id, patch) {
-        // A step is the worker's, and a delegate's task a delegate's: the two are filed apart.
-        if (patch.assignee !== undefined && isStep(id) !== (patch.assignee === self)) throw filedApart(id);
-        if (!isStep(id)) return board.patchSettings(id, patch);
-        // The drain works a step in this request and doesn't wait on a held one, in any state.
-        if (patch.held !== undefined) throw stepNotHeld(id);
-        const metadata = patch.metadata === undefined ? undefined : (callerMetadata(patch.metadata) ?? {});
-        const edit = metadata === undefined ? patch : { ...patch, metadata };
-        // A step in a session of its own runs through the worker's own `work` entry: its input is checked against the worker's own flow (FIX-2894).
-        const step = plan.get(id);
-        if (step?.session !== "new" || patch.input === undefined) return plan.patchSettings(id, edit);
-        const lookup = inputLookup(ctx, plan, { target: step.target, followUpOf: step.followUpOf, task: step }, undefined, self);
-        return checkedPatch(lookup, ctx, plan, id, edit, (i, p) => plan.patchSettings(i, p));
-      },
-    };
+  const holdsOwnSteps = async (ctx: BlockContext, ref: TaskCollectionRef): Promise<boolean> => {
+    const self = stepper(ctx);
+    if (self === undefined) return false;
+    if (ref.list().some((task) => task.assignee === self)) return true;
+    const finished = await ref.listPage?.({ assignee: self }, { limit: MAX_TASK_PAGE });
+    return (finished?.tasks.length ?? 0) > 0;
   };
 
   // FIX-2076.
@@ -1943,11 +1659,10 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     // No board to act on while the session doesn't file: none of its
     // delegates takes a task now, so an action answers `no_delegation_board`.
     // A turn of a worker that works steps files them whatever its delegates.
-    if (!(await (routesSelf ? turnFiles(ctx) : files(ctx)))) return undefined;
-    const board = guarded(ctx, ref, filing);
-    const self = verifiedWorkerOf(ctx.session);
-    const plan = planning.wired() && self !== undefined ? await planLedgerAt(ctx) : undefined;
-    return plan === undefined || self === undefined ? board : withSteps(ctx, board, plan, filing, self, routesSelf);
+    // Its steps stay reachable from its app: reaching a row isn't filing one,
+    // and a filing still names no assignee on the session's empty roster.
+    if (!(await (routesSelf ? turnFiles(ctx) : files(ctx))) && !(await holdsOwnSteps(ctx, ref))) return undefined;
+    return guarded(ctx, ref, filing, routesSelf);
   };
 
   /** Every action on the board reaches it here: a caller's move, which files no step for the worker. */
@@ -1961,7 +1676,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
   const readResolver: TaskCollectionResolver = (ctx) => reachBoard(ctx, false, false);
 
   /** The repairs a pass runs before its drain, and again after (`payBoardDebts`). */
-  const delivery = conversationDelivery(CONVERSATION_LEDGER_ID);
+  const delivery = conversationDelivery();
   const repairs = async (ctx: BlockContext, ref: TaskCollectionRef, filing: string, resend = true): Promise<number | undefined> => {
     const debts = await payBoardDebts(ctx, ref, {
       noticeEntry: delivery.noticeEntry!,
@@ -1998,16 +1713,6 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       const filing = await filingSessionIdOf(ctx.session);
       const ref = await conversationLedgerAt(ctx);
       if (ref !== undefined) await repairs(ctx, ref, filing);
-      // A step handed to a session of its own resumes the drain that waits on
-      // it from here (FIX-2082 D2): the plan ledger owes no notice, only that.
-      const plan = planning.wired() ? await planLedgerAt(ctx) : undefined;
-      // A resume it couldn't pay (the drain still parking reads `busy`) stays
-      // owed: the settle keeps its due time, or nothing would retry it before
-      // the wait's deadline.
-      if (plan !== undefined) {
-        const planDebts = await payBoardDebts(ctx, plan, { filerOf: taskFiler, resend: false });
-        if (planDebts.nextDue !== undefined) await ctx.request.patchState({ passPlanDue: planDebts.nextDue });
-      }
       // The messages this session sent that haven't landed (FIX-2240), in
       // any session that sends, filing or not: sent again, or ended and told.
       if (options.messages !== undefined) {
@@ -2054,8 +1759,8 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     requestStateSchema: passStateSchema,
     execute: async (round, ctx) => {
       notePassEnded(ctx);
-      const { passWake, passPlanDue, passMessagesDue } = ctx.request.state;
-      const dues = [round.nextDue, passPlanDue, passMessagesDue].filter((at): at is number => at !== undefined);
+      const { passWake, passMessagesDue } = ctx.request.state;
+      const dues = [round.nextDue, passMessagesDue].filter((at): at is number => at !== undefined);
       const due = dues.length === 0 ? undefined : Math.min(...dues);
       await settlePassWake(ctx, DISPATCH_ENTRY, passWake, due);
       return round.nextDue === undefined ? {} : { nextDue: round.nextDue };
@@ -2074,10 +1779,10 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     .step(settleWake);
 
   /**
-   * The task tools for the model's turn: one capability instance, whose
+   * The task tools for the model's turn: one mixin instance, whose
    * tools are on a turn only while the session files, read before each model
    * call. Orchestration's own tools over this board's resolver and roster;
-   * `controlTools`, as Orchestration's capability carries them, so a worker's
+   * `controlTools`, as Orchestration's mixin carries them, so a worker's
    * `tools:` line doesn't fence them out.
    */
   // Chosen per turn: `getTask`'s wait is offered only where the host can hold
@@ -2092,14 +1797,16 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     dispatches: true
   });
   const routes = options.routes;
-  const tools = defineCapability({
+  const tools = defineMixin({
     name: "taskTools",
-    resources: { ...conversationLedgerResources, ...planLedgerResources, ...taskChainResources },
+    resources: { ...conversationLedgerResources, ...taskChainResources },
     presets: {
       tools: {
-        controlTools: async (ctx) => ((await turnFiles(ctx)) ? eight(ctx) : []),
+        // A turn on a pair's message board files nothing (FIX-3318), nor one answering a waited
+        // question in a workgroup's session; any other turn there may file for a worker in it (FIX-3311).
+        controlTools: async (ctx) => (!onPairMessageBoard(ctx) && !(await answersWaitedQuestion(ctx)) && (await turnFiles(ctx)) ? eight(ctx) : []),
         // The session's project, read from its server-written fields (BP-031),
-        // so a filer in a workstream or a project's conversation never has to
+        // so a filer in a project's conversation never has to
         // guess one: the board writes it on every task filed here anyway. On
         // a turn routing a message, how to hand it on (FIX-2083).
         context: async (_input, ctx) => {
@@ -2118,7 +1825,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
               ? undefined
               : `This conversation works in the ${own.visibility} project ${JSON.stringify(own.id)}. ` +
                 "Every task you file here works in that project, so leave `project` out of a task's `input`.";
-          const lines = [project, declared, routing].filter((line): line is string => line !== undefined);
+          const lines = [project, declared, routing, filing ? await workgroupLine(ctx) : undefined].filter((line): line is string => line !== undefined);
           return lines.length === 0 ? undefined : lines.join("\n\n");
         }
       },
@@ -2146,6 +1853,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) throw new Error("this conversation keeps no board to hand the message on through");
     if (ref.get(filing.id) !== undefined) return "exists";
+    refuseTarget(filing);
     // What a model asked beside the message is a caller's, as on any filing:
     // no board marker in its metadata, and the session's own project in its input.
     // The filing turn's hop count, which the task's turn starts at (FIX-2106).
@@ -2190,8 +1898,8 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     // FIX-2076.
     /**
      * The board as the worker's own turn files through it: the model's task
-     * tools read it, and a step for itself goes on its plan ledger.
-     * `resolver` is the actions', which file no step.
+     * tools read it, and a task for `"self"` goes on it under the worker's
+     * id. `resolver` is the actions', which file none.
      */
     turnResolver,
     runBoard,
@@ -2214,19 +1922,17 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     tools,
     // FIX-2076 D1, D2.
     /**
-     * Wrap a turn (`{ message }` in, the answer out) so the steps it files for
-     * itself are worked in its request, then answered once more. Wrap every turn the flow runs as the worker: its door, its task
-     * entry's turn and the turn `entries` wakes. A worker is offered its steps
-     * only on a flow that wraps one.
+     * Wrap a turn (`{ message }` in, the answer out) with its answer-again
+     * step (`./answer-again`), under the source it is handed.
      */
-    planned: planning.planned,
+    planned: answersAgain,
     /** The task tools as public actions, `<tool>_tasks`. */
     actions: taskToolActions(CONVERSATION_LEDGER_ID, resolver, roster, { dispatches: true }),
     // FIX-2623.
     /** The task list as a session view, `listTasks_tasks`: the same rows, watched with `useView`. For the flow's `views`. */
     views: taskToolViews(CONVERSATION_LEDGER_ID, readResolver),
-    /** The ledger, the plan ledger, the chain records and the routed-session records, for the flow's `resources`. */
-    resources: { ...conversationLedgerResources, ...planLedgerResources, ...taskChainResources, ...routedSessionResources }
+    /** The ledger, the chain records and the routed-session records, for the flow's `resources`. */
+    resources: { ...conversationLedgerResources, ...taskChainResources, ...routedSessionResources }
   };
 }
 

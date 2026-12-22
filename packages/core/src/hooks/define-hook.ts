@@ -6,7 +6,7 @@
  * (`outputSchema`). A flow places it with the sequencer's own verbs:
  * `.tap(h.block)`, `.sideChain(h.block)`, `.step(h.block)`, or a
  * `h.handler()` for a placement that decides. The block that places it fills
- * it from its config (`hooks: { [name]: [blocks] }`) and the capabilities in
+ * it from its config (`hooks: { [name]: [blocks] }`) and the mixins in
  * its `uses`; a kit's fills come after. `defineFlow` resolves every fill as
  * the flow is built; the hook block runs them as its traced children.
  */

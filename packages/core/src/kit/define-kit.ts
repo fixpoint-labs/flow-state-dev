@@ -5,15 +5,16 @@
  * `createFlowState({ kits: [workforce({ model }), harnesses({})] })`. It
  * declares what it needs (`config`, the kits it `requires`), the typed places
  * other kits fill (`slots`), what it fills in the kits it requires
- * (`contributes`), an optional folder it owns in the app (`directory`), and an
- * `install` that returns the flows it serves. It composes existing pieces:
- * resources, views and capabilities ride on the flows the install returns.
+ * (`contributes`), and an `install` that returns the flows it serves. A slot
+ * may name the files that fill it (`files`), wherever the app's folders are:
+ * the app names those once, as scopes, and every kit reads them. It composes
+ * existing pieces: resources, views and mixins ride on the flows the
+ * install returns.
  *
- * This module only defines. Ordering kits by `requires`, merging slots, reading
- * folders and registering flows are the engine's (`createFlowState({ kits })`),
- * so nothing here imports Node: a kit's definition is safe to import anywhere,
- * and only its folder reader, which a kit's server entry supplies, touches the
- * file system.
+ * This module only defines. Ordering kits by `requires`, merging slots,
+ * walking folders and registering flows are the engine's
+ * (`createFlowState({ kits, folders })`), so nothing here imports Node: a
+ * kit's definition is safe to import anywhere.
  */
 import { z } from "zod";
 import type { FlowInstance } from "../types/flow";
@@ -48,6 +49,25 @@ export interface ListSlot<T = unknown> {
   readonly files?: SlotFiles<T | readonly T[]>;
   /** Set when the install fails unless something fills it, a file or code. */
   readonly required?: boolean;
+  /** Set when each entry reaches the install as an {@link AuthoredEntry}, naming who gave it. */
+  readonly authored?: boolean;
+}
+
+/** A list slot whose entries reach the install with their author: what `slot.list(schema, { authored: true })` declares. */
+export interface AuthoredListSlot<T = unknown> extends ListSlot<T> {
+  readonly authored: true;
+}
+
+/**
+ * One entry of an authored list slot, and who gave it, as the slot merge
+ * knows it rather than as the giver says: `kit "<name>"` for a kit's
+ * `contributes`, `the app` for the app's own fill, `plugin "<name>"` for a
+ * file in a plugin, and `the user folder` or `the working folder` for a file
+ * in a scope's own folder.
+ */
+export interface AuthoredEntry<T = unknown> {
+  readonly author: string;
+  readonly value: T;
 }
 
 /**
@@ -92,6 +112,8 @@ export interface SlotOptions<Fill> {
   readonly read?: (file: SlotFile) => Fill | Promise<Fill>;
   /** The install fails unless at least one fill, from a file or from code, lands in the slot. */
   readonly required?: boolean;
+  /** A list slot only: hand each entry to the install with its author ({@link AuthoredEntry}). */
+  readonly authored?: boolean;
 }
 
 /**
@@ -133,7 +155,9 @@ export interface HookSlotFill {
 
 /** What a kit's `install` receives for one slot: the merged entries. */
 export type SlotValue<S> =
-  S extends KeyedSlot<infer T>
+  S extends AuthoredListSlot<infer T>
+    ? readonly AuthoredEntry<T>[]
+    : S extends KeyedSlot<infer T>
     ? Readonly<Record<string, T>>
     : S extends ListSlot<infer T>
       ? readonly T[]
@@ -181,6 +205,13 @@ function slotOptions<Fill>(options: SlotOptions<Fill> | undefined): { files?: Sl
   };
 }
 
+/** `slot.list`: with `authored: true`, a list whose entries reach the install with their author. */
+function listSlot<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options: SlotOptions<T | readonly T[]> & { readonly authored: true }): AuthoredListSlot<T>;
+function listSlot<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<T | readonly T[]>): ListSlot<T>;
+function listSlot<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<T | readonly T[]>): ListSlot<T> {
+  return { kind: "list", schema, ...slotOptions(options), ...(options?.authored === true ? { authored: true } : {}) };
+}
+
 /** The slot shapes, each with the schema its entries are checked against. */
 export const slot = {
   /**
@@ -190,19 +221,21 @@ export const slot = {
    * across scopes the working root's folder wins.
    */
   keyed<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<Readonly<Record<string, T>>>): KeyedSlot<T> {
+    if (options?.authored === true) throw new Error("slot: `authored` is for a list slot; a keyed slot's entries are named by their key.");
     return { kind: "keyed", schema, ...slotOptions(options) };
   },
   /**
    * A slot of entries in a list, appended in install order, the app's last.
    * With `files`, each matched file's reader returns an entry or a list of
    * them, appended in scope order (the user's first), then root order.
+   * With `authored: true`, the install receives each entry with who gave it
+   * ({@link AuthoredEntry}).
    */
-  list<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<T | readonly T[]>): ListSlot<T> {
-    return { kind: "list", schema, ...slotOptions(options) };
-  },
+  list: listSlot,
+
   /**
    * A slot of hook fills for `points`, keyed by the name a contribution uses.
-   * Only points no capability consumer sits under belong here: the request
+   * Only points no mixin consumer sits under belong here: the request
    * points and a kit's own. With `files`, each matched file's reader returns
    * blocks by point name; a file's fill for a point no installed flow of the
    * kit runs is an install-report line, and fails the install only when its
@@ -258,30 +291,8 @@ export function parseHookSlotKey(key: string): { readonly slot: string; readonly
   return at === undefined ? { slot: slotKey!, point: point! } : { slot: slotKey!, point: point!, at: JSON.parse(at) as string };
 }
 
-/**
- * The folder a kit owns, as its reader sees it.
- *
- * Every entry in it is used or refused: the reader claims what it consumed,
- * and anything left unclaimed (except the names that never mean anything,
- * such as `.DS_Store`) stops the app starting, each named. The engine builds
- * this; a kit's reader only reads `path` and calls `claim`.
- */
-export interface KitFolder {
-  /** The folder's absolute path. */
-  readonly path: string;
-  /**
-   * Mark a file or directory as used, by its slash-separated path relative to
-   * the folder (`"teams"`, `"teams/eng/team.md"`). Claiming a directory claims
-   * everything under it; `"."` claims the whole folder. A symlink is refused
-   * wherever it is, claimed or not.
-   */
-  claim(relativePath: string): void;
-}
-
 /** The config a kit's factory takes: its schema's input, or nothing. */
 type ConfigInput<C> = C extends z.ZodTypeAny ? z.input<C> : { readonly [key: string]: never };
-/** The factory argument: the config, plus the app's `directory` for the kit's folder. */
-type FactoryInput<C> = C extends z.ZodTypeAny ? z.input<C> & { readonly directory?: string } : { readonly directory?: string };
 /** The config a kit's own functions receive: its schema's output, or `{}`. */
 type ConfigOutput<C> = C extends z.ZodTypeAny ? z.output<C> : Record<string, never>;
 
@@ -293,7 +304,10 @@ export interface KitInstallation {
    * job-queue worker starts processing. Never in a process that only resolves
    * the runtime (`fsdev run`, chat). Not awaited by start-up: a rejection is
    * logged with the kit's name, and the next start runs it again.
-   * Disposal gives outstanding start-up work up to five seconds before closing stores.
+   * Disposal first aborts `host.signal` ({@link KitStartedHost.signal}), so a
+   * hook that started a process ends it, then gives outstanding start-up work
+   * up to five seconds before closing stores. A host built without a `signal`
+   * gives its kits no stop: their work is then only bounded by that drain.
    */
   readonly onStarted?: (host: KitStartedHost) => Promise<void> | void;
 }
@@ -308,6 +322,13 @@ export interface KitUserCell {
 
 /** What a kit's {@link KitInstallation.onStarted} reads the app's store through. */
 export interface KitStartedHost {
+  /**
+   * Aborts as the app starts to stop (`dispose()`), before the five-second
+   * drain of start-up work ({@link KitInstallation.onStarted}). A kit whose
+   * work starts a process, or waits on one, ends it then, so it never outlives
+   * the app. Optional; the engine always passes it.
+   */
+  readonly signal?: AbortSignal;
   /** Every user cell the app's store holds, each user in each organization they have state in. */
   userCells(): Promise<readonly KitUserCell[]>;
   /** One user cell's stored resources whose key starts with `keyPrefix`, by full storage key. */
@@ -315,11 +336,9 @@ export interface KitStartedHost {
 }
 
 /** What a kit's `install` is handed. */
-export interface KitInstallInput<Config, Folder, Slots> {
+export interface KitInstallInput<Config, Slots> {
   /** The kit's config, as its schema parsed it. */
   readonly config: Config;
-  /** What the kit's `directory.read` returned; `undefined` when it owns no folder. */
-  readonly folder: Folder;
   /** Each declared slot's merged entries. */
   readonly slots: { readonly [K in keyof Slots]: SlotValue<Slots[K]> };
 }
@@ -329,7 +348,6 @@ export interface KitDefinition<
   Name extends string = string,
   ConfigSchema extends z.ZodTypeAny | undefined = z.ZodTypeAny | undefined,
   Slots extends Record<string, SlotDeclaration> = Record<string, SlotDeclaration>,
-  Folder = unknown,
 > {
   /** The kit's name: lowercase letters, digits and single hyphens, unique in an app. */
   readonly name: Name;
@@ -352,19 +370,9 @@ export interface KitDefinition<
     readonly config: ConfigOutput<ConfigSchema>;
     readonly slots: { readonly [K in keyof Slots]: SlotValue<Slots[K]> };
   }) => Readonly<Record<string, unknown>>;
-  /**
-   * The folder this kit owns in the app. `path` is its default, read against
-   * the app's root; an app overrides it with `directory` in the kit's config,
-   * read against the working directory. `read` is the kit's reader, and runs
-   * on the server at start-up.
-   */
-  readonly directory?: {
-    readonly path: string;
-    readonly read: (folder: KitFolder, input: { readonly config: ConfigOutput<ConfigSchema> }) => Folder | Promise<Folder>;
-  };
-  /** Builds the flows the kit serves, from its config, its folder and its slots. */
+  /** Builds the flows the kit serves, from its config and its slots. */
   readonly install: (
-    input: KitInstallInput<ConfigOutput<ConfigSchema>, Folder, Slots>,
+    input: KitInstallInput<ConfigOutput<ConfigSchema>, Slots>,
   ) => KitInstallation | Promise<KitInstallation>;
 }
 
@@ -373,11 +381,9 @@ export interface KitInstance {
   /** The kit's name. */
   readonly kitName: string;
   /** The definition the factory was made from. */
-  readonly definition: KitDefinition<string, any, any, any>;
+  readonly definition: KitDefinition<string, any, any>;
   /** The config, as the kit's schema parsed it. */
   readonly config: unknown;
-  /** The folder path the app gave in config, read against the working directory; `undefined` for the kit's default. */
-  readonly directory: string | undefined;
   /** What this instance's contributions are withheld from: a whole slot, or one key of a keyed slot. */
   readonly withheld: readonly KitWithheld[];
   /**
@@ -394,19 +400,15 @@ export interface KitWithheld {
   readonly key?: string;
 }
 
-/**
- * A kit's factory: call it with the kit's config to install it. The config
- * may also carry `directory`, the app's path for the kit's folder, read
- * against the working directory; a kit that owns no folder refuses it.
- */
+/** A kit's factory: call it with the kit's config to install it. */
 export type KitFactory<
   Name extends string = string,
   ConfigSchema extends z.ZodTypeAny | undefined = z.ZodTypeAny | undefined,
   Slots extends Record<string, SlotDeclaration> = Record<string, SlotDeclaration>,
 > = ((
   ...config: {} extends ConfigInput<ConfigSchema>
-    ? [config?: FactoryInput<ConfigSchema>]
-    : [config: FactoryInput<ConfigSchema>]
+    ? [config?: ConfigInput<ConfigSchema>]
+    : [config: ConfigInput<ConfigSchema>]
 ) => KitInstance) & {
   /** The kit's name. */
   readonly kitName: Name;
@@ -419,6 +421,8 @@ export type KitFactory<
   readonly slots: {
     readonly [K in keyof Slots]: Slots[K] extends HooksSlot<infer P> ? HookSlotKeys<P> : SlotKey<Slots[K]>;
   };
+  /** The kits it `requires`, read-only, without installing it: a plugin's pack checks them against its `package.json`. */
+  readonly requires: readonly AnyKitFactory[];
 };
 
 /** Any kit factory, for `requires`. */
@@ -445,15 +449,14 @@ function hookSlotKeysOf(slotKey: string, declaration: HooksSlot): HookSlotKeys<R
  *
  * Throws when the name breaks the naming rule (it is half of every slot key,
  * joined with a `.`), and, from the factory, when the config fails the kit's
- * schema or names a `directory` for a kit that owns no folder.
+ * schema.
  */
 export function defineKit<
   const Name extends string,
   ConfigSchema extends z.ZodTypeAny | undefined = undefined,
   Slots extends Record<string, SlotDeclaration> = {},
-  Folder = undefined,
 >(
-  definition: KitDefinition<Name, ConfigSchema, Slots, Folder>,
+  definition: KitDefinition<Name, ConfigSchema, Slots>,
 ): KitFactory<Name, ConfigSchema, Slots> {
   const problem = segmentNameProblem(definition.name);
   if (problem !== undefined) {
@@ -470,23 +473,16 @@ export function defineKit<
     }),
   );
 
-  const instance = (config: unknown, directory: string | undefined, withheld: readonly KitWithheld[]): KitInstance => ({
+  const instance = (config: unknown, withheld: readonly KitWithheld[]): KitInstance => ({
     kitName: definition.name,
-    definition: definition as KitDefinition<string, any, any, any>,
+    definition: definition as KitDefinition<string, any, any>,
     config,
-    directory,
     withheld,
-    without: (slotKey, key) => instance(config, directory, [...withheld, key === undefined ? { slot: slotKey } : { slot: slotKey, key }]),
+    without: (slotKey, key) => instance(config, [...withheld, key === undefined ? { slot: slotKey } : { slot: slotKey, key }]),
   });
 
   const factory = (given?: Record<string, unknown>): KitInstance => {
-    const { directory, ...rest } = given ?? {};
-    if (directory !== undefined && definition.directory === undefined) {
-      throw new Error(`kit "${definition.name}": \`directory\` is set, but this kit owns no folder.`);
-    }
-    if (directory !== undefined && typeof directory !== "string") {
-      throw new Error(`kit "${definition.name}": \`directory\` must be a path.`);
-    }
+    const rest = given ?? {};
     let config: unknown = {};
     if (definition.config !== undefined) {
       const parsed = definition.config.safeParse(rest);
@@ -502,12 +498,13 @@ export function defineKit<
         `kit "${definition.name}" takes no config, but was given ${Object.keys(rest).map((key) => `"${key}"`).join(", ")}.`,
       );
     }
-    return instance(config, directory, []);
+    return instance(config, []);
   };
 
   return Object.assign(factory, {
     kitName: definition.name,
     configSchema: definition.config,
     slots: keys,
+    requires: definition.requires ?? [],
   }) as never;
 }

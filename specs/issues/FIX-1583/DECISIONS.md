@@ -93,7 +93,7 @@ kept as policy.
 
 | Alternative | Why not |
 |---|---|
-| A capability (`uses: [facets]`) | A capability contributes resources, tools and context to a block; it can't own a collection's `reactTo`, which is the whole job |
+| A mixin (`uses: [facets]`) | A mixin contributes resources, tools and context to a block; it can't own a collection's `reactTo`, which is the whole job |
 | A lazy `resources` thunk on blocks | Same as the lazy `reactTo`: it fixes a declaration the runtime doesn't read |
 | Auto-reindex when the questions change | The owner's flagged follow-up on #2234. Not here |
 | A facet filter on FIX-1482's work-query tool | Owned there |
@@ -121,7 +121,7 @@ kept as policy.
   collects resources from action roots and the flow's `resources` only, and flow-config
   requirements from blocks reachable from action roots (`collectBlockResources`,
   `collectRequiredFlowConfig`); neither walks `reactTo`. So the definer carries the evaluator's
-  declared resources (its own and its static capabilities') into the returned `resources`
+  declared resources (its own and its static mixins') into the returned `resources`
   (BR-27), and refuses what can't be carried: a `flowConfigSchema`, and a lazy single resource,
   which `defineFlow` rejects at flow level (BR-28).
 - **The evaluator block keeps its config.** CONFIRMED: `buildBlock` carries the config onto the

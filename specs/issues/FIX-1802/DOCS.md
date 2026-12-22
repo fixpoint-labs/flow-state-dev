@@ -57,11 +57,11 @@ Sidebar: `workforce/delegating-work`, right after `workforce/coordinators` in `a
 > to the block that runs the model, and add their actions and the board's entries to the flow:
 >
 > ```ts
-> import { createTaskToolsCapability, taskToolActions } from "@flow-state-dev/orchestration"
+> import { createTaskToolsMixin, taskToolActions } from "@flow-state-dev/orchestration"
 > import { workerConfigSchema, sessionBoard, taskDelegates, sessionBoardEntries, files } from "@flow-state-dev/workforce"
 >
 > // the block that runs the model, with the tools only when the worker files:
-> //   uses: [(ctx) => files(ctx) ? [createTaskToolsCapability(sessionBoard.resolve, taskDelegates)] : []]
+> //   uses: [(ctx) => files(ctx) ? [createTaskToolsMixin(sessionBoard.resolve, taskDelegates)] : []]
 > export const em = defineFlow({
 >   kind: "em",
 >   configSchema: workerConfigSchema().extend({ document: z.string() }),
@@ -131,7 +131,7 @@ FIX-1794's "Splitting work" subsection is not published there; it is the section
 ## UPDATE · `packages/workforce/README.md` · after FIX-1794's paragraph on tasks
 
 > Any worker can file tasks: a delegate that takes tasks in its `WORKER.md`'s `delegates:`, and
-> Orchestration's task tools on its flow, `createTaskToolsCapability` on the model's block and
+> Orchestration's task tools on its flow, `createTaskToolsMixin` on the model's block and
 > `taskToolActions` in the flow's actions, over the session's board (the built-in `agent` and
 > `coordinator` flows carry them). A task's worker can split it the same way, up to five boards
 > deep and 100 tasks under one top task, a cap the app can raise on `hireWorkforce`. See

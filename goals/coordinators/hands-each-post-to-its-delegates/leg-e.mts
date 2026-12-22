@@ -41,7 +41,7 @@
  * request store is read only to wait until nothing is running.
  */
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as core from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -156,15 +156,17 @@ function helperOn(installation: any) {
     ...(typeof wf.messageReceivedEntry === "function"
       ? { internal: { actions: { onMessageReceived: wf.messageReceivedEntry({ installation, flowKind: "helper" }) } } }
       : {}),
-    // A delegate is a worker whose flow takes tasks: a routed task arrives on `work` (FIX-2083).
-    task: { actions: { work: wf.workerTaskEntry({ name: "goal-helper-task", turn: door }) } },
+    // A delegate is a worker whose flow takes tasks: a routed task arrives on its task entry (FIX-2083),
+    // named `onTaskReceived` from the release that exports the entry-point list on.
+    task: { actions: { [Array.isArray(wf.WORKER_ENTRY_POINTS) ? "onTaskReceived" : "work"]: wf.workerTaskEntry({ name: "goal-helper-task", turn: door }) } },
   } as never);
   return helper;
 }
 
 const workforceKit = kit.workforce;
 const state = engine.createFlowState({
-  kits: [workforceKit({ directory: join(HERE, "fixtures", "workforce") })],
+  kits: [workforceKit()],
+  folders: { scopes: [{ path: dirname(join(HERE, "fixtures", "workforce")), scope: "folder" }], trusted: (root: string) => root === dirname(join(HERE, "fixtures", "workforce")) },
   fill: {
     [workforceKit.slots.workerFlows]: {
       helper: wf.workerFlow(helperOn, { roles: ["contributor"] }),

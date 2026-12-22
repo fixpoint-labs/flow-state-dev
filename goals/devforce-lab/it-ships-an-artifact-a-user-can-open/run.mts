@@ -1,5 +1,5 @@
 /**
- * Goal check — a post in a workstream becomes work a person can open and judge.
+ * Goal check — a post to the EM becomes work a person can open and judge.
  *
  * **The third sibling.** `it-wakes-the-worker-a-file-declared` grades what the
  * plumbing carried, model-free. `it-commits-from-the-workers-own-file` grades that
@@ -11,10 +11,10 @@
  *
  * ## What it grades
  *
- * 1. **The workstream is driven.** A person posts one line in Storefront's
- *    `feature` workstream, which the EM leads. The line lands in the
- *    workstream session's transcript, the EM's turn files the coder's task, and
- *    **the workstream session's board holds exactly one row**, naming the
+ * 1. **The EM is driven.** A person posts one line in their conversation
+ *    with the EM. The line lands in the EM session's transcript, the EM's
+ *    turn files the coder's task, and **the EM session's board holds
+ *    exactly one row**, naming the
  *    feature and its phase — enumerated, not looked up, because presence is not
  *    exclusivity. Before the post there is no row (BR-6, BR-7, BR-8, BR-9).
  * 2. **The artifact outlives the run.** The work is published to a bare
@@ -88,6 +88,7 @@ import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
 import { RUN_STAMP, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { CODER_BRANCH_PREFIX, LAB_ORG_ID, LAB_TREE, LAB_USER_ID, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
+import { openWorkerSession } from "../../../packages/shift-manager/teams/devteam/ask.mts";
 import { DRAIN_ENTRY, MESSAGE_ENTRY } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { ACCEPTANCE_MODULE, runAcceptance } from "../../../packages/shift-manager/teams/devteam/acceptance.mts";
@@ -110,13 +111,10 @@ stripIntentOverrides();
 
 /** The seat the board's `coder` assignee is addressed to. */
 const ASSIGNED_SEAT = "eng.coder";
-/** The worker that leads the feature workstream, reads the post, and files the coder's task. */
+/** The worker that reads the post and files the coder's task. */
 const COORDINATOR_SEAT = "eng.em";
 /** Hired into the same kind as the coder, one of the EM's delegates, and never given this work. */
 const REVIEWER_SEAT = "eng.reviewer";
-/** The project, and the workstream in it the post is made in. */
-const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
-const WORKSTREAM_REF = `shared/${STOREFRONT.id}/feature`;
 
 /** The feature, and the line a person posts to ask for it. */
 const ISSUE = "greeting-module";
@@ -324,19 +322,17 @@ async function runBoardUntilSettled(lab: Lab, budgetMs: number): Promise<Task | 
   let row: Task | undefined;
   while (Date.now() < deadline) {
     row = await lab.featureRow(ISSUE);
-    if (row !== undefined && row.status !== "in_progress" && row.status !== "pending") return row;
-    if (row === undefined || row.status === "pending") await lab.drain(COORDINATOR_SEAT);
+    if (row !== undefined && row.status !== "running" && row.status !== "queued" && row.status !== "waiting") return row;
+    if (row === undefined || row.status === "queued") await lab.drain(COORDINATOR_SEAT);
     await sleep(1_000);
   }
   return row;
 }
 
-/** The EM's `feature` workstream session in Storefront: the one opening it created. */
-async function featureSession(lab: Lab): Promise<string> {
+/** The EM's session the post is made in: the EM worker's own, opened as the lab's owner. */
+async function emSession(lab: Lab): Promise<string> {
   const runtime = await lab.state.getRuntime();
-  const [session] = await runtime.stores.session.list({ orgId: LAB_ORG_ID, parentage: "all", state: { workstreamId: WORKSTREAM_REF } });
-  if (session === undefined) throw new Error(`opening ${WORKSTREAM_REF} made no workstream session`);
-  return session.id;
+  return openWorkerSession(runtime.stores, { flow: lab.workers[COORDINATOR_SEAT] as FlowInstance, workerId: COORDINATOR_SEAT, principal: { userId: LAB_USER_ID, orgId: LAB_ORG_ID } });
 }
 
 /** Run one of the EM's actions in `sessionId`, as the lab's owner. */
@@ -354,12 +350,12 @@ async function emAct(lab: Lab, sessionId: string, actionName: string, input: unk
   } as never)) as { error?: unknown };
 }
 
-/** Every row on the workstream session's board, by stored key, in the owner's storage. */
-async function workstreamRows(lab: Lab, sessionId: string): Promise<Record<string, Task>> {
+/** Every row on the EM session's board, by stored key, in the owner's storage. */
+async function boardRows(lab: Lab, sessionId: string): Promise<Record<string, Task>> {
   return (await lab.stored("user", `tasks/${encodeUserSegment(`${sessionId}~`)}`)) as Record<string, Task>;
 }
 
-/** The workers the workstream session's board handed work to: each task session under it. */
+/** The workers the EM session's board handed work to: each task session under it. */
 async function dispatchedFrom(lab: Lab, sessionId: string): Promise<Array<{ workerId: string | undefined }>> {
   const runtime = await lab.state.getRuntime();
   const children = await runtime.stores.session.list({ orgId: LAB_ORG_ID, parentage: { parentOf: sessionId } });
@@ -377,14 +373,14 @@ async function postedLines(lab: Lab, sessionId: string): Promise<string[]> {
     .map((item) => JSON.stringify(item.content ?? item.text ?? item));
 }
 
-/** Run the workstream session's board until its one row stops moving, or give up. */
-async function settleWorkstream(lab: Lab, sessionId: string, budgetMs: number): Promise<Task | undefined> {
+/** Run the EM session's board until its one row stops moving, or give up. */
+async function settleBoard(lab: Lab, sessionId: string, budgetMs: number): Promise<Task | undefined> {
   const deadline = Date.now() + budgetMs;
   let row: Task | undefined;
   while (Date.now() < deadline) {
-    row = Object.values(await workstreamRows(lab, sessionId))[0];
-    if (row !== undefined && row.status !== "in_progress" && row.status !== "pending") return row;
-    if (row === undefined || row.status === "pending") await emAct(lab, sessionId, DRAIN_ENTRY, {});
+    row = Object.values(await boardRows(lab, sessionId))[0];
+    if (row !== undefined && row.status !== "running" && row.status !== "queued" && row.status !== "waiting") return row;
+    if (row === undefined || row.status === "queued") await emAct(lab, sessionId, DRAIN_ENTRY, {});
     await sleep(1_000);
   }
   return row;
@@ -608,12 +604,12 @@ await runGoal(async (failures) => {
       const worked = branchesUnder(dirs.sourceRepo, BRANCH_PREFIX).filter(
         (ref) => commitsAhead(dirs.sourceRepo, BASE_REF, ref) > 0,
       );
-      if (row === undefined || row.status === "in_progress" || row.status === "pending") {
+      if (row === undefined || row.status === "running" || row.status === "queued" || row.status === "waiting") {
         failures.push(
           `control no-harness: the row never reached a terminal state (${row?.status ?? "never"}), ` +
             `so "it did not complete" is a statement about a run still in flight`,
         );
-      } else if (row.status === "completed") {
+      } else if (row.status === "done") {
         failures.push(
           `control no-harness: the row settled "completed" with no harness available, which ` +
             `means something stood in for one`,
@@ -738,12 +734,12 @@ await runGoal(async (failures) => {
           `control rejected-work: nothing was committed, so "the row did not complete" says ` +
             `nothing about the acceptance half of the done-condition`,
         );
-      } else if (row === undefined || row.status === "in_progress" || row.status === "pending") {
+      } else if (row === undefined || row.status === "running" || row.status === "queued" || row.status === "waiting") {
         failures.push(
           `control rejected-work: the row never reached a terminal state ` +
             `(${row?.status ?? "never"})`,
         );
-      } else if (row.status === "completed") {
+      } else if (row.status === "done") {
         failures.push(
           `control rejected-work: a commit that does not satisfy the brief settled the row ` +
             `"completed" — BR-4 says the artifact existing is never sufficient`,
@@ -793,10 +789,7 @@ await runGoal(async (failures) => {
     coderWorkerId: ASSIGNED_SEAT,
     runTimeoutMs: RUN_TIMEOUT_MS,
     logger: silentLogger,
-    // Storefront's `feature` workstream, opened by the lab's owner with the EM as its lead.
     inventory: true,
-    projects: [{ id: STOREFRONT.id, title: "Storefront" }],
-    workstreams: [{ as: "owner", input: { project: STOREFRONT, id: "feature", title: "Feature", lead: COORDINATOR_SEAT } }],
     harnesses: [readyHarness(({ cwd, resume, onSession }) =>
       sequencer({
         name: "devforce-ships-harness",
@@ -824,28 +817,28 @@ await runGoal(async (failures) => {
 
   /** Filled in once the run has been published, so the legs after `dispose` can read them. */
   let branch: string | undefined;
-  let workstream = "";
+  let conversation = "";
   let ledgerKey = "";
 
   try {
-    workstream = await featureSession(lab);
+    conversation = await emSession(lab);
 
     // ---- BR-9, first: the board does not start itself -------------------
-    if (Object.keys(await workstreamRows(lab, workstream)).length !== 0) {
+    if (Object.keys(await boardRows(lab, conversation)).length !== 0) {
       failures.push("a row existed before anybody posted, so the post is not what files it");
       return { failures, evidence: "" };
     }
 
     // ---- BR-6, BR-7: the post drives the filing --------------------------
-    const posted = await emAct(lab, workstream, MESSAGE_ENTRY, { message: POST_LINE });
+    const posted = await emAct(lab, conversation, MESSAGE_ENTRY, { message: POST_LINE });
     if (posted.error !== undefined) {
       return { failures: [`the post was refused — ${JSON.stringify(posted.error)}`], evidence: "" };
     }
 
-    const transcript = await postedLines(lab, workstream);
+    const transcript = await postedLines(lab, conversation);
     if (transcript.length !== 1 || !transcript[0]!.includes(POST_LINE)) {
       failures.push(
-        `the workstream session's transcript carries ${transcript.length} line(s) from the person; wanted exactly ` +
+        `the EM session's transcript carries ${transcript.length} line(s) from the person; wanted exactly ` +
           `the one that was posted`,
       );
     }
@@ -853,7 +846,7 @@ await runGoal(async (failures) => {
     const deadline = Date.now() + FILED_TIMEOUT_MS;
     let filed: Record<string, Task> = {};
     while (Object.keys(filed).length === 0 && Date.now() < deadline) {
-      filed = await workstreamRows(lab, workstream);
+      filed = await boardRows(lab, conversation);
       if (Object.keys(filed).length === 0) await sleep(250);
     }
     // **BR-7 says exactly one row, so enumerate — presence is not exclusivity.**
@@ -861,13 +854,13 @@ await runGoal(async (failures) => {
     const filedRow = Object.values(filed)[0];
     if (filedRow === undefined) {
       return {
-        failures: [`the post landed but the EM filed no row on the workstream session's board`],
+        failures: [`the post landed but the EM filed no row on the EM session's board`],
         evidence: "",
       };
     }
     if (rowKeys.length !== 1) {
       failures.push(
-        `the workstream's board holds ${rowKeys.length} row(s) [${rowKeys.join(", ")}]; BR-7 says one post ` +
+        `the EM session's board holds ${rowKeys.length} row(s) [${rowKeys.join(", ")}]; BR-7 says one post ` +
           `files exactly one row, for the coder`,
       );
     }
@@ -881,12 +874,12 @@ await runGoal(async (failures) => {
     if (failures.length > 0) return { failures, evidence: "" };
     ledgerKey = rowKeys[0]!;
 
-    evidence.push(`one post in ${workstream} produced exactly one row (${filedRow.id}) for ${ASSIGNED_SEAT}, naming ${ISSUE} at implement`);
+    evidence.push(`one post in ${conversation} produced exactly one row (${filedRow.id}) for ${ASSIGNED_SEAT}, naming ${ISSUE} at implement`);
 
     // ---- the run --------------------------------------------------------
-    const row = await settleWorkstream(lab, workstream, SETTLE_TIMEOUT_MS);
+    const row = await settleBoard(lab, conversation, SETTLE_TIMEOUT_MS);
 
-    if (row?.status !== "completed") {
+    if (row?.status !== "done") {
       failures.push(
         `the row settled "${row?.status ?? "never"}"; wanted "completed"` +
           `${row?.feedback === undefined ? "" : ` — ${row.feedback}`}`,
@@ -894,7 +887,7 @@ await runGoal(async (failures) => {
     }
 
     // ---- BR-8, graded where the rule points: the board dispatch record ---
-    const dispatches = await dispatchedFrom(lab, workstream);
+    const dispatches = await dispatchedFrom(lab, conversation);
     const toReviewer = dispatches.filter((child) => child.workerId === REVIEWER_SEAT);
     if (toReviewer.length > 0) {
       failures.push(
@@ -1076,7 +1069,7 @@ await runGoal(async (failures) => {
   // connection, which is a weaker claim than BR-11 makes.
   const freshRead = spawnSync(
     "pnpm",
-    ["tsx", REREAD, STORE_FILE, LAB_USER_ID, LAB_ORG_ID, ledgerKey, workstream],
+    ["tsx", REREAD, STORE_FILE, LAB_USER_ID, LAB_ORG_ID, ledgerKey, conversation],
     { encoding: "utf8", timeout: 120_000 },
   );
   if (freshRead.status !== 0) {
@@ -1090,7 +1083,7 @@ await runGoal(async (failures) => {
       runOutcome: string | null;
       transcriptLines: number | null;
     };
-    if (seen.rowStatus !== "completed") {
+    if (seen.rowStatus !== "done") {
       failures.push(`a fresh process read the row as "${seen.rowStatus}"; wanted "completed"`);
     }
     // Both halves: that a record survived, and that it carries what the run

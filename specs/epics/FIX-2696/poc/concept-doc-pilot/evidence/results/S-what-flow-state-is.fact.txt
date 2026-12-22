@@ -25,7 +25,7 @@ The three counts are off by one each. They may be a different exclusion set or a
 | The org is "the group every user belongs to"; the request/session/scope definitions | `docs/architecture/state-and-scopes.md` not read |
 | "No kit in the published glossary" | `apps/docs/docs/glossary.md` has one match for `kit\|slot\|view` that I did not inspect |
 | "About 24 files" use `reads` | Not counted |
-| "A capability can't add a flow, declare a slot or own a folder" | Only supported by the epic spec's wording; no code check |
+| "A mixin can't add a flow, declare a slot or own a folder" | Only supported by the epic spec's wording; no code check |
 
 **3. RIGHT claims: 98 counted.** Ten representative ones:
 

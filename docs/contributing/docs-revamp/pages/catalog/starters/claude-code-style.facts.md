@@ -1,5 +1,11 @@
 # Facts for The Claude Code-style starter (K-03, catalog)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, package READMEs, tests, `goals/`, and one example that uses it (here the example is the lab itself). No spec, no `docs/internal/`, no `CLAUDE.md`. The page plan's Sources line names `labs/claude-code-style` README; the README is citable (it is the example's own README). Its in-code comments that carry tracker ids are not quoted.
 
 Paths are from the repo root. Abbreviations:
@@ -88,7 +94,7 @@ The page's cast is the lab itself: workers `desk.main`, `desk.coder`, `desk.code
 
 ### 2. Change the main worker's brief
 
-42. **A worker is a folder with a `WORKER.md`: frontmatter, then the brief as the body.** `desk.main` is `lab`workforce/teams/desk/workers/main/WORKER.md: `description`, `delegates: [desk.researcher, desk.coder, desk.coder-plan, desk.coder-codex, desk.coder-cursor]`, `capabilities` (`projectSource: [read]`, `consultSessions: [consult]`, `routines: [tools]`), and the prose (lines 1-38). Its id is the team folder plus the worker folder, `desk.main` (the Workers sheet, `docs/contributing/docs-revamp/pages/concepts/workers.facts.md:262`). **[page]**
+42. **A worker is a folder with a `WORKER.md`: frontmatter, then the brief as the body.** `desk.main` is `lab`workforce/teams/desk/workers/main/WORKER.md: `description`, `delegates: [desk.researcher, desk.coder, desk.coder-plan, desk.coder-codex, desk.coder-cursor]`, `mixins` (`projectSource: [read]`, `consultSessions: [consult]`, `routines: [tools]`), and the prose (lines 1-38). Its id is the team folder plus the worker folder, `desk.main` (the Workers sheet, `docs/contributing/docs-revamp/pages/concepts/workers.facts.md:262`). **[page]**
 43. **`main` has no `flow:` line, so it runs on the built-in `agent` flow.** `main/WORKER.md` frontmatter has none; the host comment: "`desk.main` … is on the built-in `agent` flow with `answerAgain: true`" (`host:7-9`). `desk.researcher` and `desk.thread` are on `agent` too; `desk.lead` is on `coordinator` (`host:11-12`; `lead/WORKER.md:3`). **[page: one clause]**
 44. **`answerAgain: true` on the agent flow takes a background result that settles during a turn into that turn.** `host:7-9`, `host:183`; `readme:195-197` (table row "A result card inside a running turn"); `CLAUDE_CODE_STYLE_ANSWER_AGAIN=off` leaves it off (`readme:122`; `cfg:75`). **[ref; one clause if the page mentions it]**
 45. **What the main brief tells the worker to do**, facts a reader editing it should know: start every reply with one line saying what it will do; do its own part in full and hand long pieces to background tasks; never wait on a task with `getTask`; a task sees only its goal, so the goal names every id, link and what done means; read the project's files itself and send code changes to `desk.coder`. `main/WORKER.md:10-27`. **[page: two or three of these as the "what to look at" for the edit]**

@@ -14,11 +14,11 @@
 import { defineFlow, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { createBearerSecretPrincipalResolver } from "@flow-state-dev/engine";
-import { createKnowledgeBaseCapability } from "./capability";
+import { createKnowledgeBaseMixin } from "./mixin";
 import { conceptStateSchema, CONCEPT_PREFIX } from "./concepts";
 import { DEFAULT_EDGE_TYPE } from "./okf/types";
 
-const kb = createKnowledgeBaseCapability();
+const kb = createKnowledgeBaseMixin();
 
 /** Every concept ref's `uri` is `${scope}/${CONCEPT_PREFIX}/<id>` — e.g. `user/concepts/topics/react`. */
 const URI_LEAD = `${kb.collection.scope}/${CONCEPT_PREFIX}/`;
@@ -40,7 +40,7 @@ const listConceptsHandler = handler({
   inputSchema: z.object({}),
   outputSchema: z.object({ ids: z.array(z.string()) }),
   uses: [noGeneratorPresets],
-  execute: async (_input, ctx) => ({ ids: await ctx.cap.knowledgeBase.listConcepts() }),
+  execute: async (_input, ctx) => ({ ids: await ctx.fns.knowledgeBase.listConcepts() }),
 });
 
 const readConceptHandler = handler({
@@ -55,7 +55,7 @@ const readConceptHandler = handler({
   }),
   uses: [noGeneratorPresets],
   execute: async (input, ctx) => {
-    const result = await ctx.cap.knowledgeBase.readConcept(conceptIdFromUri(input.id));
+    const result = await ctx.fns.knowledgeBase.readConcept(conceptIdFromUri(input.id));
     return result ? { found: true, state: result.state, body: result.body } : { found: false, state: null, body: null };
   },
 });
@@ -71,7 +71,7 @@ const createConceptHandler = handler({
   uses: [noGeneratorPresets],
   execute: async (input, ctx) => {
     const { id, body, ...state } = input;
-    await ctx.cap.knowledgeBase.createConcept(id, state, body);
+    await ctx.fns.knowledgeBase.createConcept(id, state, body);
     return { id };
   },
 });
@@ -87,7 +87,7 @@ const updateConceptHandler = handler({
   uses: [noGeneratorPresets],
   execute: async (input, ctx) => {
     const id = conceptIdFromUri(input.id);
-    await ctx.cap.knowledgeBase.updateConcept(id, {
+    await ctx.fns.knowledgeBase.updateConcept(id, {
       state: input.state ?? undefined,
       body: input.body ?? undefined,
     });
@@ -102,7 +102,7 @@ const deleteConceptHandler = handler({
   uses: [noGeneratorPresets],
   execute: async (input, ctx) => {
     const id = conceptIdFromUri(input.id);
-    await ctx.cap.knowledgeBase.deleteConcept(id);
+    await ctx.fns.knowledgeBase.deleteConcept(id);
     return { id };
   },
 });
@@ -120,7 +120,7 @@ const relateConceptsHandler = handler({
     const from = conceptIdFromUri(input.from);
     const to = conceptIdFromUri(input.to);
     const type = input.type ?? DEFAULT_EDGE_TYPE;
-    await ctx.cap.knowledgeBase.relate(from, to, type);
+    await ctx.fns.knowledgeBase.relate(from, to, type);
     return { from, to, type };
   },
 });
@@ -136,7 +136,7 @@ const importBundleHandler = handler({
   outputSchema: z.object({ imported: z.number(), warnings: z.array(z.string()) }),
   uses: [noGeneratorPresets],
   execute: async (input, ctx) => {
-    const { imported, warnings } = await ctx.cap.knowledgeBase.importBundle(input.dir);
+    const { imported, warnings } = await ctx.fns.knowledgeBase.importBundle(input.dir);
     return { imported, warnings };
   },
 });
@@ -147,7 +147,7 @@ const exportBundleHandler = handler({
   outputSchema: z.object({ exported: z.number() }),
   uses: [noGeneratorPresets],
   execute: async (input, ctx) => {
-    const { exported } = await ctx.cap.knowledgeBase.exportBundle(input.dir);
+    const { exported } = await ctx.fns.knowledgeBase.exportBundle(input.dir);
     return { exported };
   },
 });

@@ -5,8 +5,8 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { FLOW_STATE_DIR, flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
+import { join } from "node:path";
+import { DATA_DIR, FLOW_STATE_DIR, flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import { principalFolder } from "@flow-state-dev/workspace/internal";
 import type { SettingsScope, Where } from "./where";
 
@@ -59,9 +59,19 @@ export function scopeFolderOf(where: Where, scope: SettingsScope): string | unde
  */
 export function dataDir(workingRoot: string, app: string): string {
   const path = flowStateDataPath(workingRoot, app);
-  const data = dirname(path);
-  const ignore = join(data, ".gitignore");
+  dataFolder(workingRoot);
   mkdirSync(path, { recursive: true });
-  if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
   return path;
+}
+
+/**
+ * `<workingRoot>/.flow-state/data/`, created with its `.gitignore` of `*`: the folder every app's
+ * data root, and the host's own staging, sit in.
+ */
+export function dataFolder(workingRoot: string): string {
+  const data = join(workingRoot, FLOW_STATE_DIR, DATA_DIR);
+  const ignore = join(data, ".gitignore");
+  mkdirSync(data, { recursive: true });
+  if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
+  return data;
 }

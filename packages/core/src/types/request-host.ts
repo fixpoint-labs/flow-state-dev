@@ -1,9 +1,9 @@
 // FIX-2129; FIX-2078 D1; FIX-2082; FIX-2160 D2; FIX-999.
 /**
- * The request host — the single declared seam through which a capability reaches
+ * The request host — the single declared seam through which a mixin reaches
  * facilities only the runtime can provide.
  *
- * A capability's helper functions are typed against the context `core` declares,
+ * A mixin's helper functions are typed against the context `core` declares,
  * and `core` must not depend on `engine`. Some helpers need to start a child
  * request, settle a durable row owned by another session, or ask whether work
  * they dispatched is still running — all of which live on the engine's context
@@ -28,7 +28,7 @@
  * session, flow). A caller supplies the *target* of an operation and never the
  * *authority* for it: it hands over a routing seed and the seam derives the child
  * session key from that seed together with the running request's principal *and*
- * parent session. Another user's session is not a value a capability can produce,
+ * parent session. Another user's session is not a value a mixin can produce,
  * and neither is another parent session's child.
  *
  * The seam is **closed at eight verbs**. The fifth, `resumeWait`, was added by
@@ -681,7 +681,7 @@ export interface RequestHost {
 }
 
 /**
- * Thrown by {@link requireRequestHost} when a capability reaches for the runtime
+ * Thrown by {@link requireRequestHost} when a mixin reaches for the runtime
  * in a context that has none — a unit test, a hand-built mock, or a host that was
  * never wired.
  */
@@ -691,7 +691,7 @@ export class NoRequestHostError extends Error {
   constructor(detail?: string) {
     super(
       detail ??
-        "This capability needs a runtime host, and none is wired on this context. " +
+        "This mixin needs a runtime host, and none is wired on this context. " +
           "A host built through the shipped entry points supplies one; a hand-built " +
           "test context must provide `requestHost` explicitly."
     );

@@ -140,15 +140,15 @@ export const <name>Block = handler({
 });
 ```
 
-#### Capabilities (`uses: [...]`)
+#### Mixins (`uses: [...]`)
 
-When a block needs resources, state schemas, context formatters, or tools from a reusable capability, declare it via `uses`:
+When a block needs resources, state schemas, context formatters, or tools from a reusable mixin, declare it via `uses`:
 
 ```typescript
-import { defineCapability, defineResource, handler } from "@flow-state-dev/core";
+import { defineMixin, defineResource, handler } from "@flow-state-dev/core";
 
-// Define a capability (usually in its own file)
-const counterCapability = defineCapability({
+// Define a mixin (usually in its own file)
+const counterMixin = defineMixin({
   name: "counter",
   resources: { counter: defineResource({
     scope: "session",
@@ -167,20 +167,20 @@ const counterCapability = defineCapability({
 // Use it in a block — resources and fns auto-installed
 const myHandler = handler({
   name: "count-up",
-  uses: [counterCapability],
+  uses: [counterMixin],
   inputSchema: z.any(),
   outputSchema: z.object({ newCount: z.number() }),
   execute: async (input, ctx) => {
-    await ctx.cap.counter.increment();
-    return { newCount: ctx.cap.counter.getCount() };
+    await ctx.fns.counter.increment();
+    return { newCount: ctx.fns.counter.getCount() };
   },
 });
 ```
 
-**Capabilities with presets** (common for generators):
+**Mixins with presets** (common for generators):
 
 ```typescript
-const memoryCapability = defineCapability({
+const memoryMixin = defineMixin({
   name: "memory",
   resources: { memory: memoryResource },
   presets: {
@@ -194,10 +194,10 @@ const memoryCapability = defineCapability({
   }),
 });
 
-// Generator with capability (presets auto-apply context + tools)
+// Generator with mixin (presets auto-apply context + tools)
 const agent = generator({
   name: "agent",
-  uses: [memoryCapability],
+  uses: [memoryMixin],
   model: "intent/chat",
   prompt: "You are a helpful assistant.",
 });
@@ -205,18 +205,18 @@ const agent = generator({
 // Opt out of a preset
 const agentNoTools = generator({
   name: "agent-no-tools",
-  uses: [memoryCapability.with({ tools: false })],
+  uses: [memoryMixin.with({ tools: false })],
   model: "intent/chat",
   prompt: "...",
 });
 ```
 
-**Key capability rules:**
+**Key mixin rules:**
 - `uses` works on every block kind
-- Resources declared in capabilities are auto-merged into `declaredResources`
-- `ctx.cap.<name>` provides the capability's `fns` at runtime (memoized)
+- Resources declared in mixins are auto-merged into `declaredResources`
+- `ctx.fns.<name>` provides the mixin's `fns` at runtime (memoized)
 - Presets with `default: [...]` are active unless explicitly disabled
-- Capabilities can compose other capabilities via their own `uses` field
+- Mixins can compose other mixins via their own `uses` field
 
 #### Critical Rules
 

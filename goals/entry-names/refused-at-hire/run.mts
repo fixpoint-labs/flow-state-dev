@@ -12,23 +12,25 @@
  *
  * See goal.md for the contract and the source-revert control.
  *
+ * Built on the goal DSL: one leg, each failure tagged by the entry it is about
+ * (`onTaskSteered`, ...).
+ *
  * Run: pnpm tsx goals/entry-names/refused-at-hire/run.mts
  */
 import { defineFlow, handler } from "@flow-state-dev/core";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   steerTurnEntry,
   workerConfigSchema,
   workerMessagesResources,
   workerTaskEntry,
   workerFlow,
-  workstreamOpenedEntry,
   type WorkerInstallation,
   type WorkerRole,
 } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { hearsMessages, installWorkers, loadFixture, runGoal, workerDoor, workforceTree } from "../../lib/index.mts";
+import { hearsMessages, installWorkers, loadFixture, workerDoor, workforceTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 type Fixture = { typos: Record<string, string>[] };
@@ -59,7 +61,7 @@ const base = (installation: WorkerInstallation, kind: string) => ({
 
 const LEGS: readonly Leg[] = [
   {
-    entry: "work",
+    entry: "onTaskReceived",
     factory: "workerTaskEntry",
     roles: ["contributor"],
     define: (installation, kind, key) =>
@@ -88,32 +90,17 @@ const LEGS: readonly Leg[] = [
       } as never),
   },
   {
-    entry: "onWorkstreamOpened",
-    factory: "workstreamOpenedEntry",
-    define: (installation, kind, key) =>
-      defineFlow({
-        ...base(installation, kind),
-        internal: { actions: { ...hearsMessages(installation, kind), [key]: workstreamOpenedEntry() } },
-      } as never),
-  },
-  {
-    // A worker flow that holds a board: the session board's pieces spread
-    // into their slots, its `onTaskSettled` (orchestration's
-    // `taskSettledEntry`) under `key`.
+    // A worker flow that holds a board: `workerFlow` installs it and the
+    // flow declares its entry points beside its actions, its
+    // `onTaskSettled` (orchestration's `taskSettledEntry`, behind the
+    // builder) under `key`.
     entry: "onTaskSettled",
-    factory: "taskSettledEntry",
-    roles: ["manager"],
-    define: (installation, kind, key) => {
-      const board = defineSessionBoard({ installation, flowKind: kind });
-      const { onTaskSettled, ...entries } = board.entries(turn) as Record<string, unknown>;
-      return defineFlow({
-        ...base(installation, kind),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
-        actions: { ...workerDoor, ...board.actions },
-        internal: { actions: { ...entries, [key]: onTaskSettled } },
-      } as never);
-    },
+    factory: "workerFlow",
+    define: (installation, kind, key) => ({
+      ...base(installation, kind),
+      onMessageReceived: turn,
+      [key]: turn,
+    }),
   },
 ];
 
@@ -129,33 +116,35 @@ async function hireUnder(leg: Leg, key: string): Promise<string | null> {
   }
 }
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const typoSets = tell.over("fixture typo sets", fixture.typos);
-  for (const leg of LEGS) {
-    // The twin under the documented name is hired, so a refusal below is the name's, not the flow's.
-    const twin = await hireUnder(leg, leg.entry);
-    if (twin !== null) {
-      failures.push(`[${leg.entry}] the flow with \`${leg.factory}\` under "${leg.entry}" was refused: ${twin}`);
-      continue;
+await goal("entry-names › it refuses a misnamed entry at hire", { model: "n/a", issue: "FIX-2463" })
+  .it("each entry piece under a misspelled name is refused naming its entry; its twin under the documented name is hired", async ({ fail, over, evidence }) => {
+    const refused: string[] = [];
+    const typoSets = over("fixture typo sets", fixture.typos);
+    for (const leg of LEGS) {
+      // The twin under the documented name is hired, so a refusal below is the name's, not the flow's.
+      const twin = await hireUnder(leg, leg.entry);
+      if (twin !== null) {
+        fail(leg.entry, `the flow with \`${leg.factory}\` under "${leg.entry}" was refused: ${twin}`);
+        continue;
+      }
+      for (const typos of typoSets) {
+        const typo = typos[leg.entry];
+        if (typo === undefined || typo === leg.entry) {
+          fail(leg.entry, `the fixture holds no typo for "${leg.entry}"`);
+          continue;
+        }
+        const refusal = await hireUnder(leg, typo);
+        if (refusal === null) {
+          fail(leg.entry, `\`${leg.factory}\` under "${typo}" was hired`);
+          continue;
+        }
+        if (!refusal.includes(`"${leg.entry}"`) && !refusal.includes(`\`${leg.entry}\``)) {
+          fail(leg.entry, `the refusal of "${typo}" doesn't name "${leg.entry}": ${refusal}`);
+          continue;
+        }
+        refused.push(`${leg.entry}: "${typo}" refused`);
+      }
     }
-    for (const typos of typoSets) {
-      const typo = typos[leg.entry];
-      if (typo === undefined || typo === leg.entry) {
-        failures.push(`[${leg.entry}] the fixture holds no typo for "${leg.entry}"`);
-        continue;
-      }
-      const refusal = await hireUnder(leg, typo);
-      if (refusal === null) {
-        failures.push(`[${leg.entry}] \`${leg.factory}\` under "${typo}" was hired`);
-        continue;
-      }
-      if (!refusal.includes(`"${leg.entry}"`) && !refusal.includes(`\`${leg.entry}\``)) {
-        failures.push(`[${leg.entry}] the refusal of "${typo}" doesn't name "${leg.entry}": ${refusal}`);
-        continue;
-      }
-      evidence.push(`${leg.entry}: "${typo}" refused`);
-    }
-  }
-  return { failures, evidence: `${evidence.length} misnamed pieces refused, each naming its entry; every twin under its documented name hired (${evidence.join("; ")})` };
-});
+    evidence(`${refused.length} misnamed pieces refused, each naming its entry; every twin under its documented name hired (${refused.join("; ")})`);
+  })
+  .run();

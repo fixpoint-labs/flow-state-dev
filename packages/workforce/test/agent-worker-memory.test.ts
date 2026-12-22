@@ -50,7 +50,7 @@ function hire(manifests: WorkerManifest[], flows: HireOptions["workerFlows"] = {
   return mintWorkers(manifests, { workerFlows: flows });
 }
 
-/** The write-side entry point — `createMemoryCapability` would be read-only. */
+/** The write-side entry point — `createMemoryMixin` would be read-only. */
 function memory(semantic: { flowIsolation?: boolean } | true = true) {
   return system({
     model: "openai/gpt-5.4-mini",
@@ -67,7 +67,7 @@ function memory(semantic: { flowIsolation?: boolean } | true = true) {
  * and capture on by default, so listing memory once records each answer.
  */
 /**
- * The same worker flow with memory's tool-bearing presets left ON, so the capability
+ * The same worker flow with memory's tool-bearing presets left ON, so the mixin
  * actually contributes a tool for the fence to act on. `rememberingFlow` turns
  * `recall`/`connect` off — which is the documented recipe, but it also means a
  * fence test built on it has nothing to observe and passes either way.
@@ -75,7 +75,7 @@ function memory(semantic: { flowIsolation?: boolean } | true = true) {
 function toolBearingFlow(mem: ReturnType<typeof memory>) {
   return defineAgentWorkerFlow({
     uses: [
-      mem.capability.with({
+      mem.mixin.with({
         recall: true,
         connect: true,
         semantic: true,
@@ -89,7 +89,7 @@ function toolBearingFlow(mem: ReturnType<typeof memory>) {
 function rememberingFlow(mem: ReturnType<typeof memory>, isolateUserState: boolean) {
   return defineAgentWorkerFlow({
     uses: [
-      mem.capability.with({
+      mem.mixin.with({
         recall: false,
         connect: false,
         semantic: true,
@@ -218,7 +218,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
     expect(second).toContain(FACT);
   });
 
-  // Memory listed once carries its own write half: the capability's capture
+  // Memory listed once carries its own write half: the mixin's capture
   // fills `answerCompleted` on `agent-run`, and the generator's copy has it
   // off. Run twice per answer would double every memory; `capture: false`
   // must record nothing.
@@ -226,7 +226,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
     const observerCalls = async (capture: boolean) => {
       const mem = memory();
       const flow = defineAgentWorkerFlow({
-        uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true, capture } as never)]
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true, capture } as never)]
       });
       const [worker] = hire([record({ id: "engineering.lead", body: "Lead." })], { [AGENT_FLOW]: flow });
       const stores = createInMemoryStores();
@@ -267,7 +267,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
     // tasks off are the whole resource surface — no memory store is declared
     // anywhere in the default worker flow.
     // The standing-rules record is the worker's notes for each user, not memory (FIX-1945), and the
-    // routed-session record is which routed task a workstream's session works (FIX-2083). The
+    // routed-session record is which routed task a session targeted by id works (FIX-2083). The
     // project entries are what the work-project action checks a user's membership against (FIX-2161).
     // The history summary is one conversation's earlier turns, folded (FIX-2500), not memory.
     expect(Object.keys(plain!.resources ?? {}).sort()).toEqual([
@@ -345,7 +345,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
   });
 
   // Covers the general guarantee now, not just the recipe: core fences a
-  // capability's catalog tools behind a declared `tools:` (FIX-1393), and this
+  // mixin's catalog tools behind a declared `tools:` (FIX-1393), and this
   // worker flow declares one on every worker.
   //
   // **This test used to pass for the wrong reason.** It mocked `agent-answer`
@@ -360,7 +360,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
   it("sends zero tools to the model for a worker with an empty `tools:`, on the recipe's worker flow", async () => {
     const mem = memory();
     // Tool-bearing presets ON. With them off (the recipe's own opt-out) the
-    // capability contributes nothing and this test cannot fail — it would
+    // mixin contributes nothing and this test cannot fail — it would
     // observe an empty list whether the fence worked or not.
     const [worker] = hire([record({ id: "engineering.ghost", body: "Says little." })], {
       [AGENT_FLOW]: toolBearingFlow(mem)
@@ -478,7 +478,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
     expect(isolated).not.toMatch(asEpisode);
   });
 
-  it("keeps the skills library working alongside an attached memory capability", async () => {
+  it("keeps the skills library working alongside an attached memory mixin", async () => {
     const mem = memory();
     const flow = defineAgentWorkerFlow({
       skills: [
@@ -487,7 +487,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
           skillMd: "---\ndescription: How we ship.\n---\n\nShip on Fridays."
         }
       ],
-      uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true })]
+      uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true })]
     });
     const [worker] = hire([record({ id: "engineering.lead", body: "Lead." })], {
       [AGENT_FLOW]: flow
@@ -513,7 +513,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
 
     expect(result.error).toBeUndefined();
     // The slash hit still activates the skill, which it could not do if the
-    // memory capability had displaced the skills binding.
+    // memory mixin had displaced the skills binding.
     const activeSkills = runtime.ctx.session.state.activeSkills as Array<{ name: string; source: string }>;
     expect(activeSkills.map((skill) => skill.name)).toContain("shipping");
     expect(activeSkills[0]?.source).toBe("slash");

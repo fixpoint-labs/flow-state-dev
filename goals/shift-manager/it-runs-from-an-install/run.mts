@@ -43,14 +43,14 @@
  * `GOAL_LAB=<dir>` swaps the held-out Lab: a folder with an `fsdev.config.mts`
  * and its tree under `workforce/`, importing only installed packages.
  */
-import { freePort, onClosed } from "../../lib/server.mts";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { freePort, startHost, type Host } from "../../lib/server.mts";
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Page } from "playwright";
 import { sessionIdOfFiling } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, goalTmpDir, intentFreeEnv, readTree, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, intentFreeEnv, readTree, repoPath, runGoal } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { installedNotLinked, installPackedRelease } from "../../lib/packed-install.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 if (!["", "no-page-config", "no-watch"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL=${CONTROL}`);
@@ -65,43 +65,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const sorted = (values: Iterable<string>) => [...values].sort();
 const same = (a: Iterable<string>, b: Iterable<string>) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
-function sh(cmd: string, args: string[], cwd: string): string {
-  const result = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (result.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed (${result.status}):\n${`${result.stderr}${result.stdout}`.slice(-2000)}`);
-  return result.stdout;
-}
-
 // ---- the install ---------------------------------------------------------------
 
 /** Build what a release ships, pack every publishable package, and npm-install the tarballs into an empty project. */
 function install(): { project: string; packed: string[] } {
-  sh("pnpm", ["release:build"], REPO_ROOT);
-  const tarballs = join(SCRATCH, "tarballs");
-  const packed: string[] = [];
-  for (const dir of readdirSync(join(REPO_ROOT, "packages"))) {
-    const manifest = join(REPO_ROOT, "packages", dir, "package.json");
-    if (!existsSync(manifest) || (JSON.parse(readFileSync(manifest, "utf8")) as { private?: boolean }).private === true) continue;
-    sh("pnpm", ["--dir", join(REPO_ROOT, "packages", dir), "pack", "--pack-destination", tarballs], REPO_ROOT);
-    packed.push(dir);
-  }
-  if (!packed.includes("shift-manager")) throw new Error("there is no shift-manager package to install: packages/shift-manager is missing or private");
-  const project = join(SCRATCH, "project");
-  sh("mkdir", ["-p", project], SCRATCH);
-  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "my-lab", private: true, type: "module" }, null, 2));
-  const files = readdirSync(tarballs).map((f) => join(tarballs, f));
-  sh("npm", ["install", "--no-audit", "--no-fund", "--loglevel=error", ...files, "zod@^3.25.0"], project);
-  return { project, packed };
-}
-
-/** Anti-game: every installed `@flow-state-dev/*` package is a real directory inside the project. */
-function installedNotLinked(project: string): string[] {
-  const scope = join(project, "node_modules", "@flow-state-dev");
-  const problems: string[] = [];
-  for (const name of readdirSync(scope)) {
-    const path = join(scope, name);
-    if (lstatSync(path).isSymbolicLink() || !realpathSync(path).startsWith(realpathSync(project) + sep)) problems.push(`@flow-state-dev/${name} is linked from ${realpathSync(path)}`);
-  }
-  return problems;
+  const installed = installPackedRelease(SCRATCH, ["zod@^3.25.0"]);
+  if (!installed.packed.includes("shift-manager")) throw new Error("there is no shift-manager package to install: packages/shift-manager is missing or private");
+  return installed;
 }
 
 /** Anti-game: the Lab's modules import nothing outside the Lab's folder. */
@@ -133,33 +103,22 @@ function dropPageConfig(project: string): void {
 
 // ---- the command ------------------------------------------------------------------
 
-type Served = { origin: string; child: ChildProcess; log: () => string; exited: Promise<void> };
-
 /** The installed command over the Lab, from the project, as its user types it. */
-async function serve(project: string, dev: boolean): Promise<Served> {
+async function serve(project: string, dev: boolean): Promise<Host> {
   const bin = join(project, "node_modules", ".bin", "shift-manager");
   if (!realpathSync(bin).startsWith(realpathSync(project) + sep)) throw new Error(`the shift-manager command resolves outside the project: ${realpathSync(bin)}`);
   const port = await freePort();
   const env = intentFreeEnv(process.env, { INIT_CWD: project, GOAL_CONTROL: "", SHIFT_MANAGER_SHIFT: "" });
   delete env.NODE_OPTIONS;
-  let log = "";
-  const child = spawn(bin, ["--config", "./lab/fsdev.config.mts", "--port", String(port), "--no-open", ...(dev ? ["--dev"] : [])], {
+  return startHost({
+    name: "shift-manager",
+    command: bin,
+    args: ["--config", "./lab/fsdev.config.mts", "--port", String(port), "--no-open", ...(dev ? ["--dev"] : [])],
     cwd: project,
     env,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
+    port,
+    timeoutMs: 90_000,
   });
-  child.stdout!.on("data", (d) => (log += String(d)));
-  child.stderr!.on("data", (d) => (log += String(d)));
-  const exited = new Promise<void>((r) => onClosed(child, () => r()));
-  const origin = `http://127.0.0.1:${port}`;
-  for (const until = Date.now() + 90_000; Date.now() < until; await sleep(250)) {
-    if (child.exitCode !== null) throw new Error(`shift-manager exited ${child.exitCode}. Log tail:\n${log.slice(-2000)}`);
-    const status = await fetch(`${origin}/`).then((r) => r.status, () => 0);
-    if (status === 200) return { origin, child, log: () => log, exited };
-  }
-  stopProcessGroup(child);
-  throw new Error(`shift-manager never answered on ${origin}. Log tail:\n${log.slice(-2000)}`);
 }
 
 // ---- the page -----------------------------------------------------------------------
@@ -288,7 +247,7 @@ await runGoal(async (failures) => {
     if (pageErrors.length > 0) evidence.push(`page errors: ${pageErrors.slice(0, 3).join(" | ")}`);
   } finally {
     await browser.close();
-    stopProcessGroup(served.child);
+    served.stop();
     await Promise.race([served.exited, sleep(10_000)]);
   }
 

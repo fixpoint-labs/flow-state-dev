@@ -13,10 +13,10 @@
  * registry and the open handles. So the goal closes its store, spawns this,
  * and grades what comes back on stdout.
  *
- *   pnpm tsx .../reread/run.mts <db-file> <user-id> <org-id> <row-key> <workstream-session-id>
+ *   pnpm tsx .../reread/run.mts <db-file> <user-id> <org-id> <row-key> <em-session-id>
  *
  * The row is read from the user's storage, because the board is the
- * workstream session's and a session's board is kept in its owner's storage;
+ * EM session's and a session's board is kept in its owner's storage;
  * so is the run record.
  *
  * Prints one JSON object and exits 0, or prints the reason and exits 1. It
@@ -34,7 +34,7 @@ interface Reread {
   /** How many `runs/**` records survived, and the outcome of the first. */
   runRecords: number;
   runOutcome: string | null;
-  /** How many lines from the person the workstream's session still carries. */
+  /** How many lines from the person the EM's session still carries. */
   transcriptLines: number | null;
 }
 
@@ -46,7 +46,7 @@ if (
   rowKey === undefined ||
   sessionId === undefined
 ) {
-  console.error("usage: run.mts <db-file> <user-id> <org-id> <row-key> <workstream-session-id>");
+  console.error("usage: run.mts <db-file> <user-id> <org-id> <row-key> <em-session-id>");
   process.exit(1);
 }
 

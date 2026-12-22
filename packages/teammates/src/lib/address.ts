@@ -5,6 +5,10 @@
  * was filed in (devtool's `SESSION_ADDRESS_PARAM`, so links agree across
  * apps) and the task. A message's popup is not in the address.
  * `?screen=` names a screen open in the conversation's place: `settings`.
+ * `&plugins=preview` is a one-off request from another window (the desktop, after
+ * it stages a dropped pack): the Plugins section opens at that preview, and the
+ * request leaves the address once read. `&plugins=open` (the desktop's Plugins
+ * menu) only brings the Plugins section into view, and leaves the address too.
  */
 import { SESSION_ADDRESS_PARAM } from "@flow-state-dev/devtool/react";
 
@@ -46,4 +50,36 @@ export function writeAddress(address: Address, how: AddressWrite): void {
   if (url.href === window.location.href) return;
   if (how === "push") window.history.pushState(null, "", url);
   else window.history.replaceState(window.history.state, "", url);
+}
+
+const PLUGINS = "plugins";
+
+/**
+ * What the address requests of the Plugins section, read once: `open` (the desktop's Plugins menu:
+ * bring it into view), `preview` (open it at the staged preview), or `undefined`. Pure: a state
+ * initializer can read it.
+ */
+export function pluginsRequest(): "open" | "preview" | undefined {
+  const asked = new URLSearchParams(window.location.search).get(PLUGINS);
+  return asked === "open" || asked === "preview" ? asked : undefined;
+}
+
+/** Take the Plugins request off the address, so a reload doesn't preview or scroll again. */
+export function clearPluginsRequest(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(PLUGINS)) return;
+  url.searchParams.delete(PLUGINS);
+  window.history.replaceState(window.history.state, "", url);
+}
+
+/**
+ * The address that asks for the Plugins section at the staged preview (the desktop's, after a pack
+ * is opened), from the page's address `href`: its own parameters are kept, so the teammate that was
+ * open is open again when the person leaves Settings.
+ */
+export function pluginPreviewAddress(href: string): string {
+  const url = new URL(href);
+  url.searchParams.set(SCREEN, "settings");
+  url.searchParams.set(PLUGINS, "preview");
+  return `${url.pathname}${url.search}`;
 }

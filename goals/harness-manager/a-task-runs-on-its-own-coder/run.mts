@@ -39,9 +39,9 @@ import {
 } from "@flow-state-dev/harness-manager";
 import { harnesses, type CoderFlowOptions } from "@flow-state-dev/harness-manager/kit";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
-import { filingConversationBoard, workerConfigOf } from "@flow-state-dev/workforce";
+import { filingTaskBoard, workerConfigOf } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { goalTmpDir, runGoal, runPatchedGoal } from "../../lib/index.mts";
+import { goalTmpDir, runGoal, runPatchedGoal, workforceFolders } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { PATCHES } from "./controls.mts";
 
@@ -61,7 +61,7 @@ if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
 
 const USER = "alice";
 const USER_KEY = `${USER}:~org:${DEFAULT_ORG_ID}`;
-const ENDED = ["completed", "errored", "failed", "cancelled"];
+const ENDED = ["done", "failed", "cancelled"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
 const worker = (name: string, extra = "") => `---\nname: ${name}\ndescription: ${name}.\nflow: coder\n${extra}---\nYou are ${name}.`;
 
@@ -91,7 +91,7 @@ const hooks: { during?: (run: StubRun) => void | Promise<void>; child?: { when: 
 async function boot(options: BootOptions) {
   const root = options.again?.root ?? join(APPS, `app-${Math.random().toString(36).slice(2, 8)}`);
   const repo = join(root, "repo");
-  const team = join(root, "team");
+  const team = join(root, "workforce");
   if (options.again === undefined) {
     mkdirSync(repo, { recursive: true });
     git(repo, "init", "-q", "--initial-branch=main", ".");
@@ -138,7 +138,7 @@ async function boot(options: BootOptions) {
       const child = hooks.child;
       if (child === undefined || !input.prompt.includes(child.when)) return {};
       hooks.child = undefined;
-      const board = await filingConversationBoard(ctx as never);
+      const board = await filingTaskBoard(ctx as never);
       if (board === undefined) throw new Error("setup: the coding run found no board to file on");
       await board.tasks.createTask({ goal: child.goal, assignee: child.assignee, input: child.input });
       return {};
@@ -177,8 +177,9 @@ async function boot(options: BootOptions) {
         defaultHarness: options.defaultHarness ?? "alpha",
         ...modes,
       }),
-      workforce({ directory: team }),
+      workforce(),
     ],
+    folders: workforceFolders(team),
     fill: {
       [harnesses.slots.harnesses]: [
         harness("alpha", alpha, options.alpha),
@@ -255,7 +256,9 @@ async function boot(options: BootOptions) {
   const release = async (id: string, change: (row: Record<string, any>) => Record<string, unknown> = (r) => r) => {
     await rewrite(id, (stored) => {
       const { output: _o, completedAt: _c, leaseUntil: _l, error: _e, ...rest } = stored;
-      return { ...change(rest), status: "pending" };
+      // Queued, its filer's release hold closed: an open hold keeps any task from being claimed.
+      const holds = ((rest.holds ?? []) as Array<{ source?: { kind?: string }; ask?: { kind?: string } }>).filter((h) => !(h.source?.kind === "board" && h.ask?.kind === "release"));
+      return { ...change({ ...rest, holds }), status: "queued" };
     });
     await kick();
     return ended(id);
@@ -491,8 +494,8 @@ await runGoal(async (failures, tell) => {
     const kept = await again.release(reviewed);
     const fresh = await again.run("core.reviewer", { issue: "FIX-20" }, "review-fresh");
     const freshRow = fresh.ok ? await again.ended(fresh.taskId) : undefined;
-    check("Review", kept?.status === "completed", `a retry after review flipped on runs the frozen review off (${kept?.status})`);
-    check("Review", freshRow !== undefined && freshRow.status !== "completed", `the flip took: a fresh task on the reviewer waits for review (${freshRow?.status})`);
+    check("Review", kept?.status === "done", `a retry after review flipped on runs the frozen review off (${kept?.status})`);
+    check("Review", freshRow !== undefined && freshRow.status !== "done", `the flip took: a fresh task on the reviewer waits for review (${freshRow?.status})`);
   }
   await again.state.dispose();
 
@@ -564,8 +567,8 @@ await runGoal(async (failures, tell) => {
       hooks.during = (run) => (run.prompt.includes(goal) ? during(run) : undefined);
       const filed = await leaky.run("core.p", undefined, goal);
       const ended = filed.ok ? await leaky.row(filed.taskId) : undefined;
-      if (refusal === null) check("Postcheck", ended?.status === "completed", `${goal}: a plan run while another task branches and git fetches and packs passes (${ended?.status}: ${ended?.error})`);
-      else check("Postcheck", ended?.status !== "completed" && refusal.test(ended?.error ?? ""), `${goal}: fails by name (${ended?.status}: ${ended?.error})`);
+      if (refusal === null) check("Postcheck", ended?.status === "done", `${goal}: a plan run while another task branches and git fetches and packs passes (${ended?.status}: ${ended?.error})`);
+      else check("Postcheck", ended?.status !== "done" && refusal.test(ended?.error ?? ""), `${goal}: fails by name (${ended?.status}: ${ended?.error})`);
     }
     hooks.during = undefined;
     await leaky.state.dispose();

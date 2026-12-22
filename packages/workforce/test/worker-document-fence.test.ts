@@ -32,7 +32,7 @@ import { z } from "zod";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import { createExecutionContext, toBareStates } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
-import { readResourcesDirectory } from "../src/loader/readers";
+import { readTree } from "./read-tree";
 import { mintWorkers } from "../src/hire";
 import { workerConfigSchema } from "../src/worker-config";
 import { resourcesFromDocs } from "../src/resources-from-docs";
@@ -63,8 +63,12 @@ afterEach(() => {
  * is run rather than described.
  */
 function treeWithDocuments(isolate: boolean): string {
-  const root = mkdtempSync(join(tmpdir(), "fsd-fence-"));
-  roots.push(root);
+  const app = mkdtempSync(join(tmpdir(), "fsd-fence-"));
+  roots.push(app);
+  const root = join(app, "workforce");
+  // The worker whose folder holds the documents: a worker folder is one with a WORKER.md.
+  mkdirSync(join(root, "teams", TEAM, "workers", "recon"), { recursive: true });
+  writeFileSync(join(root, "teams", TEAM, "workers", "recon", "WORKER.md"), "---\ndescription: Recon.\n---\nRecon.");
 
   const slot = join(root, "teams", TEAM, "workers", "recon", "resources");
   mkdirSync(slot, { recursive: true });
@@ -98,8 +102,7 @@ const REF = {
 
 /** Two workers on one worker flow, hired the way an app hires them, over one store set. */
 async function hireTwoWorkersOver(root: string) {
-  const { documents, errors } = await readResourcesDirectory(root);
-  expect(errors).toEqual([]);
+  const { documents } = await readTree(root);
 
   const resources = resourcesFromDocs(documents);
 

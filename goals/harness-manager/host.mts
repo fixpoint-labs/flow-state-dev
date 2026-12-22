@@ -199,12 +199,12 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
     name: "harness-goal-seed-task",
     inputSchema: harnessTaskInputSchema,
     outputSchema: z.object({ taskId: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       const taskId = harnessTaskId(input.issue, input.phase);
-      const existing = await ctx.cap[boardId].getTask(taskId);
+      const existing = await ctx.fns[boardId].getTask(taskId);
       if (existing !== undefined) return { taskId: existing.id };
-      const task = await ctx.cap[boardId].createTask({
+      const task = await ctx.fns[boardId].createTask({
         id: taskId,
         goal: `Drive ${input.issue} through its ${input.phase} phase.`,
         assignee: ASSIGNEE,
@@ -242,10 +242,10 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
         }),
       ),
     }),
-    uses: [board.capability],
+    uses: [board.mixin],
     resources: { [RUNS]: runRecordCollection },
     execute: async (input, ctx) => {
-      const tasksOnBoard = await ctx.cap[boardId].listTasks();
+      const tasksOnBoard = await ctx.fns[boardId].listTasks();
       const rows = [];
       for (const task of tasksOnBoard) {
         const payload = harnessTaskInputSchema.safeParse(task.input);

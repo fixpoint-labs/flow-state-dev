@@ -28,6 +28,7 @@ import { CONVERSATION_LEDGER_ID, conversationLedgerAt, sessionsHoldingTask } fro
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import { FILING_SESSION_STATE_KEY, TASK_ID_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { messageHearingOf } from "./received-mark";
+import { messageBoardOfState } from "./message-board";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
 /** A message's target: a worker by its id, a task by its id, or one of the user's conversations by its session id. */
@@ -37,6 +38,8 @@ export type MessageTarget = string | { readonly task: string } | { readonly sess
 export interface CheckedTarget {
   readonly sessionId: string;
   readonly worker: RosterWorker;
+  /** The message board the session is on, read off its own record: a message there goes on that board. */
+  readonly board?: string;
 }
 
 /** What a check came to: the target, or a refusal for the model. */
@@ -87,7 +90,7 @@ export async function checkTargetSession(
       );
     }
     // The task and its follow-ups, which run in that session one at a time.
-    if (tasksInSession(of.ledger, sessionId).some((row) => !isTerminalStatus(row.status))) {
+    if ((await tasksInSession(of.ledger, sessionId)).some((row) => !isTerminalStatus(row.status))) {
       return refuse(
         `task_running: task "${of.task}" is still running, and a message would reach the work itself. ` +
           `Read it with getTask, or message it once it has ended.`
@@ -95,12 +98,13 @@ export async function checkTargetSession(
     }
   }
   if (sessionId === ctx.session.identity.id) return refuse("not_yourself: that is the session you're writing from.");
-  return { ok: true, target: { sessionId, worker } };
+  const board = messageBoardOfState(state);
+  return { ok: true, target: { sessionId, worker, ...(board === undefined ? {} : { board }) } };
 }
 
 /**
  * Resolve `{ task: id }` to the session its run named, then check it.
- * No row, no run link (not started, or a plan step), an id held in more than
+ * No row, no run link (not started), an id held in more than
  * one of the user's conversations, and another user's: one refusal,
  * `no_task_session`, so it says nothing of another user's tasks.
  */
@@ -130,6 +134,8 @@ export async function taskSessionOf(
   const held: TaskCollectionRef[] = [];
   for (const session of await sessionsHoldingTask(ctx, CONVERSATION_LEDGER_ID, taskId)) {
     const ledger = await conversationLedgerAt(ctx, session);
+    // A durable board reads a finished task by id.
+    await ledger?.load?.([taskId]);
     if (ledger?.get(taskId) !== undefined) held.push(ledger);
   }
   if (held.length !== 1) return undefined;

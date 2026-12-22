@@ -1,5 +1,11 @@
 # Fact sheet: Runtime configuration (R-12, reference, `reference/runtime`)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Pass 1. Cites only: existing user docs (`apps/docs/**`, package READMEs), the exported surface and its doc
 comments, tests, `goals/`, and the examples under `examples/` and `labs/`. No spec was read. The rows other
 pages' depth passes moved here (the `→ R-12` rows in the `*.record.md` files) are checked in section 20; every
@@ -395,7 +401,7 @@ handed to a job queue is never waited for here, and a side chain is waited on by
 | What a cancelled run's record ends as | `interrupted` (resumable): the drain aborts the run, and the run, seeing an abort it did not record as intentional, settles `interrupted`. The drain writes no terminal status of its own. | `cfs:727-756`; `ra:3070-3095`, `:3236-3262` |
 | Not waited on | queue work (`colocated` hands it to the queue; `enqueue-only` has no consumer here); side chains; work running in another process. | `fst:259-261`; `cfs:1313-1323` |
 | `fsdev run` with a config | stays up after the flow completes while in-process dispatched runs finish, bounded by the same option. | `cfs:607-676`; `fsd:commands/run.ts:274-285` (config path takes the app's runtime); the stay-up behaviour is the drain itself [impl] |
-| `fsdev run` with **no** config | has no request host, so a dispatching block cannot dispatch. **Carried corrected:** the error is `NoDispatchSeamError` (`code: "no-dispatch-seam"`) from `dispatchThroughSeam`, not `NoRequestHostError`; `NoRequestHostError` (`code: "no-request-host"`) is what `requireRequestHost(ctx)` throws for a capability that needs the host. [impl; not run] | `packages/core/src/types/dispatch.ts:553-564`, `:691-698`; `rh:684-725`; `commands/run.ts:342`; `packages/engine/src/context/createExecutionContext.ts:1190-1196`, `:4175-4179` |
+| `fsdev run` with **no** config | has no request host, so a dispatching block cannot dispatch. **Carried corrected:** the error is `NoDispatchSeamError` (`code: "no-dispatch-seam"`) from `dispatchThroughSeam`, not `NoRequestHostError`; `NoRequestHostError` (`code: "no-request-host"`) is what `requireRequestHost(ctx)` throws for a mixin that needs the host. [impl; not run] | `packages/core/src/types/dispatch.ts:553-564`, `:691-698`; `rh:684-725`; `commands/run.ts:342`; `packages/engine/src/context/createExecutionContext.ts:1190-1196`, `:4175-4179` |
 
 ### 7.4 Hot reload and signals
 

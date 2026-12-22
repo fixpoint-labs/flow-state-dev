@@ -43,15 +43,15 @@ import { continueRequest, createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 import { openHolds, type Task } from "@flow-state-dev/orchestration/tasks";
-import { isSuspensionHold } from "@flow-state-dev/orchestration/internal";
+import { isSuspensionHold, parkedOn } from "@flow-state-dev/orchestration/internal";
 import { TASK_ID_STATE_KEY } from "../../../packages/workforce/src/workers/keys.ts";
 import {
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -66,7 +66,8 @@ import {
   silentLogger,
   untilIdle,
   type ModulePatch,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
@@ -149,25 +150,19 @@ const TREE = workforceTree(WORKERS);
 const finishWrites = new Set<string>();
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
     // The desk: a person's conversation. Its turn is never woken (fixed policy).
     const deskTurn = handler({ name: "settles-desk-turn", inputSchema: doorInput, outputSchema: z.unknown(), execute: (input) => `noted: ${input.message}` });
 
     /** The running row this request holds, read the way the gate wrote it. */
     const heldRow = async (ctx: BlockContext): Promise<Task | undefined> => {
-      const above = await filingConversationBoard(ctx);
+      const above = await filingTaskBoard(ctx);
       const claim = currentWorkerClaim(ctx);
       return above?.tasks
-        .list({ status: "in_progress" })
+        .list({ status: ["queued", "running", "waiting"] })
         .find((r) => r.run?.requestId === ctx.request.identity.id || r.id === claim?.taskId);
     };
 
@@ -231,7 +226,7 @@ function buildHost(filename: string) {
      */
     const onMessage = async (ctx: BlockContext, base: Base, message: string) => {
       const taskId = (ctx.session.state as Record<string, unknown> | undefined)?.[TASK_ID_STATE_KEY];
-      const above = await filingConversationBoard(ctx);
+      const above = await filingTaskBoard(ctx);
       const task = typeof taskId === "string" ? above?.tasks.get(taskId) : undefined;
       const claim = currentWorkerClaim(ctx);
       let reported: string | undefined;
@@ -253,7 +248,7 @@ function buildHost(filename: string) {
     };
     /** File the pieces a `[split:N:MS]` mark asks for. */
     const fileSplit = async (ctx: BlockContext, row: Task | undefined, split: RegExpExecArray) => {
-      const ref = await doerBoard.board.resolver(ctx as never);
+      const ref = await taskBoard.tasks(ctx as never);
       for (let i = 0; i < Number(split[1]); i += 1) {
         await ref!.createTask({ goal: `piece ${i} of ${row?.id} ${RUN_STAMP} [slow:${split[2]}]`, assignee: "eng.helper" });
       }
@@ -330,35 +325,36 @@ function buildHost(filename: string) {
       })
     );
 
-    const deskFlow = defineFlow({
+    const deskFlow = () => ({
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
-      resources: { ...installation.resources, ...deskBoard.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message }, ...deskBoard.actions },
-      internal: { actions: deskBoard.entries(deskTurn, () => "fixed") },
-      task: { actions: { work: workerTaskEntry({ name: "settles-desk-task", turn: deskTurn }) } }
-    } as never);
-    const doerFlow = defineFlow({
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: deskTurn,
+      onTaskReceived: workerTaskEntry({ name: "settles-desk-task", turn: deskTurn })
+    });
+    const doerFlow = () => ({
       kind: "doer",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(doerBoard.sessionStateShape), serverOwned: [...doerBoard.serverOwned] },
-      resources: { ...installation.resources, ...doerBoard.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: doerWork, userMessage: (i: { message: string }) => i.message }, ...doerBoard.actions },
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: doerWork, userMessage: (i: { message: string }) => i.message } },
       // A piece's notice wakes the doer's turn (judgment), so its answer can be the task's result.
-      internal: { actions: doerBoard.entries(doerWork, () => "judgment") },
-      task: { actions: { work: { ...workerTaskEntry({ name: "settles-doer-task", turn: doerWork }), durable: true } } },
+      onMessageReceived: doerWork,
+      onTaskSettled: doerWork,
+      onTaskReceived: { ...workerTaskEntry({ name: "settles-doer-task", turn: doerWork }), durable: true },
       request: { onFinished }
-    } as never);
-    return (built = { desk: deskFlow, doer: doerFlow });
+    });
+    return kind === "desk" ? deskFlow() : doerFlow();
   };
 
   const state = createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     stores: { default: { primary: sqliteStores({ filename }) } },
@@ -454,7 +450,7 @@ async function requestIn(run: Run, taskId: string, requestId: string | undefined
 
 /** Whether a row completed after every write in `writes`. */
 const completedAfter = (row: Row | undefined, writes: Proof[]) =>
-  row?.status === "completed" && row.completedAt !== undefined && writes.every((p) => p.at <= row.completedAt!);
+  row?.status === "done" && row.completedAt !== undefined && writes.every((p) => p.at <= row.completedAt!);
 
 /** a. Background work: settled after both background writes, once, with the work's answer. */
 async function legA(run: Run): Promise<void> {
@@ -479,8 +475,8 @@ async function legA(run: Run): Promise<void> {
 /** Whether a task is running, waiting on pieces with no lease, while one of them is open. */
 async function waitsOnOpenPieces(run: Run, taskId: string): Promise<boolean> {
   const row = await run.h.byId(taskId);
-  const open = (await run.h.rows()).filter((r) => r.filedByTask === taskId && r.status !== "completed");
-  return row?.status === "in_progress" && row.keptOpenBy === "filed" && row.leaseUntil === undefined && open.length > 0;
+  const open = (await run.h.rows()).filter((r) => r.parent === taskId && r.status !== "done");
+  return row !== undefined && parkedOn(row) === "children" && row.leaseUntil === undefined && open.length > 0;
 }
 
 /** b, first half: the pieces end after the task's own request ended. */
@@ -491,14 +487,14 @@ async function legBAfter(run: Run): Promise<number> {
   }
   await run.h.idle();
   const row = await run.h.byId(taskId);
-  const pieces = (await run.h.rows()).filter((r) => r.filedByTask === taskId);
+  const pieces = (await run.h.rows()).filter((r) => r.parent === taskId);
   const woken = run.tell.over("b · the turns the pieces' endings woke", proofsOf(taskId, "woken"));
   const lastWoken = woken.at(-1);
-  const piecesDone = pieces.length === 2 && pieces.every((p) => p.status === "completed");
-  if (row?.status !== "completed" || !piecesDone || row.output !== lastWoken?.answer || row.attempts !== 1) {
+  const piecesDone = pieces.length === 2 && pieces.every((p) => p.status === "done");
+  if (row?.status !== "done" || !piecesDone || row.output !== lastWoken?.answer || row.attempts !== 1) {
     run.failures.push(`b:last-turns-answer — wanted it completed once with the last woken turn's answer, both pieces completed; it is ${row?.status}, output ${show(row?.output)}, last woken ${show(lastWoken?.answer)}, pieces ${show(pieces.map((p) => p.status))}`);
   }
-  const running = (await run.h.rows()).filter((r) => r.status === "in_progress");
+  const running = (await run.h.rows()).filter((r) => r.status === "running" || r.status === "waiting");
   const told = await heard(run, taskId);
   if (told.length !== 1 || running.length !== 0) {
     run.failures.push(`b:once — wanted one ending heard and no running row left; heard ${show(told)}, running ${show(running.map((r) => r.id))}`);
@@ -512,14 +508,14 @@ async function legBDuring(run: Run): Promise<unknown> {
   await run.h.idle();
   const own = proofsOf(taskId, "turn")[0];
   const row = await run.h.byId(taskId);
-  const piece = (await run.h.rows()).find((r) => r.filedByTask === taskId);
+  const piece = (await run.h.rows()).find((r) => r.parent === taskId);
   const woken = proofsOf(taskId, "woken").at(-1);
   const work = await requestIn(run, taskId, own?.requestId);
   if (piece?.completedAt === undefined || own === undefined || piece.completedAt > own.at) {
     run.failures.push(`b:piece-ends-during-request — wanted the piece to end while the task's own turn ran; the piece ended ${piece?.completedAt}, the turn answered ${own?.at}`);
   }
   const fromWoken = row?.output === woken?.answer && row?.output !== own?.answer;
-  if (row?.status !== "completed" || !fromWoken || work?.status !== "completed") {
+  if (row?.status !== "done" || !fromWoken || work?.status !== "done") {
     run.failures.push(`b:settles-after-woken-turn — wanted the task's own check to leave it running and the woken turn's answer to be the output; it is ${row?.status}, output ${show(row?.output)}, woken ${show(woken?.answer)}, own ${show(own?.answer)}`);
   }
   return row?.output;
@@ -546,10 +542,10 @@ async function legCOne(run: Run, mark: string): Promise<number> {
   if (!settledFirst) {
     run.failures.push(`c:settles-first — wanted ${mark}'s task completed when its work ended, before its message's turn began; the task ${row?.status} at ${row?.completedAt}, the message's turn at ${said?.at}`);
   }
-  if (said === undefined || said.claimed !== false || said.taskStatus !== "completed" || said.reported !== undefined) {
+  if (said === undefined || said.claimed !== false || said.taskStatus !== "done" || said.reported !== undefined) {
     run.failures.push(`c:outside-the-task — wanted ${mark}'s message turn to hold no claim, see the task completed, and report nothing; it ${show(said)}`);
   }
-  if (row?.status !== "completed" || row.output !== own?.answer || row.attempts !== 1 || row.checkpointed === true) {
+  if (row?.status !== "done" || row.output !== own?.answer || row.attempts !== 1 || row.checkpointed === true) {
     run.failures.push(`c:output — wanted ${mark}'s task completed on attempt 1 with the work's answer, no checkpoint; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
   }
   const told = await heard(run, taskId);
@@ -610,10 +606,10 @@ async function legD(run: Run): Promise<void> {
   for (const [i, [reason, forPerson]] of STOPS.entries()) {
     const row = await run.h.byId(ids[i]!);
     const mirrored = row !== undefined && openHolds(row).some(isSuspensionHold);
-    if (row?.status !== "in_progress" || row.keptOpenBy !== "suspended" || row.leaseUntil !== undefined || mirrored !== forPerson) {
+    if (row === undefined || parkedOn(row) !== "suspended" || row.leaseUntil !== undefined || mirrored !== forPerson) {
       run.failures.push(
-        `d:keeps-its-claim — wanted the ${reason} stop running, kept open by "wait", with no lease, ${forPerson ? "its stop mirrored as an open suspension question" : "and no suspension question"}; ` +
-          `read ${show(row && { status: row.status, keptOpenBy: row.keptOpenBy, leaseUntil: row.leaseUntil, holds: row.holds })}`
+        `d:keeps-its-claim — wanted the ${reason} stop waiting on its stop, with no lease, ${forPerson ? "its stop mirrored as an open suspension question" : "and no suspension question"}; ` +
+          `read ${show(row && { status: row.status, leaseUntil: row.leaseUntil, holds: row.holds })}`
       );
     }
   }
@@ -623,15 +619,15 @@ async function legD(run: Run): Promise<void> {
   await run.h.idle();
   for (const [i, [reason]] of STOPS.entries()) {
     const row = await run.h.byId(ids[i]!);
-    if (row?.status !== "in_progress" || row.attempts !== 1 || proofsOf(ids[i]!, "turn").length !== 0) {
-      run.failures.push(`d:not-run-twice — wanted the ${reason} stop still running on attempt 1 after the lease, its work not run again; it is ${row?.status} on attempt ${row?.attempts}`);
+    if (row?.status !== "waiting" || row.attempts !== 1 || proofsOf(ids[i]!, "turn").length !== 0) {
+      run.failures.push(`d:not-run-twice — wanted the ${reason} stop still waiting on attempt 1 after the lease, its work not run again; it is ${row?.status} on attempt ${row?.attempts}`);
     }
   }
   for (const [i, [reason]] of STOPS.entries()) await resumeStop(run, ids[i]!, reason);
   await run.h.idle();
   for (const [i, [reason]] of STOPS.entries()) {
     const row = await run.h.byId(ids[i]!);
-    if (row?.status !== "completed" || row.attempts !== 1 || !String(row.output).startsWith("resumed")) {
+    if (row?.status !== "done" || row.attempts !== 1 || !String(row.output).startsWith("resumed")) {
       run.failures.push(`d:done-after-resume — wanted the ${reason} stop completed on attempt 1 with the resumed answer; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
     }
   }

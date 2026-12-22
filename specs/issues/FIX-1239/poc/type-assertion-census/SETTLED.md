@@ -29,7 +29,7 @@ pin `never`), 21 `expectTypeOf`.
 | **total** | **214** | **164** | **204** | **5** | **5** | **0** |
 
 - **Compiled today: 164, all live.** By home: 48 in `.test-d.ts` files, 115 in `src/**/*.type-test.ts`,
-  1 inline in `workforce/src/worker-capabilities.ts`.
+  1 inline in `workforce/src/worker-mixins.ts`.
 - **Not compiled today: 50, in 26 test files.** In the program #3433 proposes: 40 live, 5 failing, 5 dead.
   All 21 `expectTypeOf` sites are among them.
 - **Compiled after FIX-1343: 213.** The census's model of #3433's program opens all 214; the one

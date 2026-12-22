@@ -81,7 +81,7 @@ this commit. A row nothing covers is a finding against the child that owns it.
 | Seam | Covered by |
 |---|---|
 | The coordinator's delivery: `handOff` and the ledger gone together, no build with two fences | P1.s at `HEAD`; the report names the commit where the ledger left and shows `handOff` left in the same one |
-| `task-tools-capability.ts` and `wait-for-response.ts`: public surface, then internals renamed | P1.m (the regression checks read only names), P3.c, and the controls of P1.r that patch the wait's text still reaching it (FIX-1875's guardrail) |
+| `task-tools-mixin.ts` and `wait-for-response.ts`: public surface, then internals renamed | P1.m (the regression checks read only names), P3.c, and the controls of P1.r that patch the wait's text still reaching it (FIX-1875's guardrail) |
 | The shared pages | Each page below, mapped |
 
 **The published promises.** The pages [the epic's DOCS.md](../../epics/FIX-1870/DOCS.md#ownership)

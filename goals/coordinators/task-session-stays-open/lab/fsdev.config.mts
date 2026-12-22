@@ -17,7 +17,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createModelResolver, handler } from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -73,8 +73,8 @@ const drawTicket = handler({
 
 // The kit reads the goal-local tree at start, refusing a file it can't load, and serves `agent`
 // (with the ticket tool in its catalog) and the coordinator.
+const TREE = join(HERE, "..", "fixtures", "workforce");
 const kit = workforce({
-  directory: join(HERE, "..", "fixtures", "workforce"),
   agent: { catalog: { drawTicket } },
   coordinator: { routeModel: "scripted/route" },
 });
@@ -83,6 +83,7 @@ const verify = engine.createBearerSecretPrincipalResolver({ secret: ALICE.bearer
 
 export default engine.createFlowState({
   kits: [kit],
+  folders: { scopes: [{ path: dirname(TREE), scope: "folder" }], trusted: (root: string) => root === dirname(TREE) },
   stores: { default: { primary: sqliteStores({ filename: STORE }) } },
   modelResolver,
   resolvePrincipal: verify,

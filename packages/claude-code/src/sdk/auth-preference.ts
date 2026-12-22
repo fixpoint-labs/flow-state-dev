@@ -62,13 +62,30 @@ export interface ApplyClaudeCodeAuthPreferenceOptions {
    * `prefer-login`. `undefined` means it could not tell, and the key is kept.
    * Default: the account probe. A seam for tests.
    */
-  hasLogin?: (env: Record<string, string>) => Promise<boolean | undefined>;
+  hasLogin?: (env: Record<string, string>, signal?: AbortSignal) => Promise<boolean | undefined>;
   /** How the probe loads the SDK. A seam for tests. */
   importSdk?: ClaudeCodeSdkImporter;
+  /**
+   * This caller's stop. It stops this caller's wait: the key is kept. The login probe is shared by
+   * every caller asking about the same environment, so it is stopped, closing the Claude Code it
+   * started, only once every caller waiting on it has stopped. A caller with no signal keeps it
+   * running. A stopped probe is not remembered.
+   */
+  signal?: AbortSignal;
+}
+
+/** One login probe, shared by the callers asking about one key-less environment. */
+interface LoginProbe {
+  readonly answer: Promise<boolean | undefined>;
+  readonly stop: AbortController;
+  /** Callers waiting with a signal that hasn't aborted. */
+  waiting: number;
+  /** A caller with no signal waits too: the probe is then never stopped. */
+  unstoppable: boolean;
 }
 
 /** `prefer-login` answers by key-less environment, for the life of the process. */
-const loginFound = new Map<string, Promise<boolean | undefined>>();
+const loginFound = new Map<string, LoginProbe>();
 
 /**
  * The environment a Claude Code process starts with, under the preference.
@@ -86,20 +103,48 @@ export async function applyClaudeCodeAuthPreference<E extends Record<string, str
   const { [KEY]: _key, ...rest } = env;
   const withoutKey = rest as E;
   if (preference === "login-only") return withoutKey;
+  // Already stopped: no answer is waited for, so no probe is started that nobody would stop.
+  if (options.signal?.aborted === true) return env;
 
-  const hasLogin = options.hasLogin ?? ((e: Record<string, string>) => probeLogin(e, options.importSdk));
+  const hasLogin = options.hasLogin ?? ((e: Record<string, string>, signal: AbortSignal) => probeLogin(e, options.importSdk, signal));
   const cacheKey = JSON.stringify(Object.entries(withoutKey).sort(([a], [b]) => a.localeCompare(b)));
-  let found = loginFound.get(cacheKey);
-  if (found === undefined) {
+  let probe = loginFound.get(cacheKey);
+  if (probe === undefined) {
     const probed = Object.fromEntries(Object.entries(withoutKey).filter((e): e is [string, string] => typeof e[1] === "string"));
-    found = hasLogin(probed);
-    loginFound.set(cacheKey, found);
+    const stop = new AbortController();
+    const started: LoginProbe = { answer: hasLogin(probed, stop.signal), stop, waiting: 0, unstoppable: false };
+    probe = started;
+    loginFound.set(cacheKey, started);
     // An unanswered probe is not remembered: the next start asks again.
-    void found.then((answer) => {
-      if (answer === undefined) loginFound.delete(cacheKey);
+    void started.answer.then((answer) => {
+      if (answer === undefined && loginFound.get(cacheKey) === started) loginFound.delete(cacheKey);
     });
   }
-  return (await found) === true ? withoutKey : env;
+  const signal = options.signal;
+  if (signal === undefined) {
+    probe.unstoppable = true;
+    return (await probe.answer) === true ? withoutKey : env;
+  }
+  const shared = probe;
+  shared.waiting += 1;
+  let leave!: () => void;
+  const stopped = new Promise<undefined>((resolve) => {
+    leave = () => {
+      shared.waiting -= 1;
+      // The last caller waiting has stopped: close the probe, and forget it.
+      if (shared.waiting === 0 && !shared.unstoppable) {
+        if (loginFound.get(cacheKey) === shared) loginFound.delete(cacheKey);
+        shared.stop.abort();
+      }
+      resolve(undefined);
+    };
+    signal.addEventListener("abort", leave, { once: true });
+  });
+  try {
+    return (await Promise.race([shared.answer, stopped])) === true ? withoutKey : env;
+  } finally {
+    signal.removeEventListener("abort", leave);
+  }
 }
 
 /** Forget every `prefer-login` answer. For tests. */
@@ -107,9 +152,9 @@ export function resetClaudeCodeAuthPreferenceCache(): void {
   loginFound.clear();
 }
 
-async function probeLogin(env: Record<string, string>, importSdk?: ClaudeCodeSdkImporter): Promise<boolean | undefined> {
+async function probeLogin(env: Record<string, string>, importSdk?: ClaudeCodeSdkImporter, signal?: AbortSignal): Promise<boolean | undefined> {
   // Asked of the key-less environment as is: the preference is not applied again.
-  const probe = await queryClaudeCodeAccount({ env, ...(importSdk === undefined ? {} : { importSdk }) });
+  const probe = await queryClaudeCodeAccount({ env, ...(importSdk === undefined ? {} : { importSdk }), ...(signal === undefined ? {} : { signal }) });
   if (probe.status === "account") return true;
   if (probe.status === "none" && probe.unanswered !== true) return false;
   return undefined;

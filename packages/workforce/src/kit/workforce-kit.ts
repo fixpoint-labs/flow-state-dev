@@ -1,23 +1,35 @@
 /**
  * The workforce kit: workforce installed into an app with one config object.
  *
- * `createFlowState({ kits: [workforce({ agent: { model } })] })` reads the
- * app's `workforce/` folder (every file used or refused), builds the worker
- * model over the workers it declares, and serves one copy of each worker flow
- * and the roster flow. The host never builds the installation or hires: those
- * are this kit's install.
+ * `createFlowState({ kits: [workforce({ agent: { model } })], folders })`
+ * reads the `workforce/` folder in every folder the app names as a scope (its
+ * own, the repo's `.flow-state/`, the user's, and each enabled plugin), builds
+ * the worker model over the workers they declare, and serves one copy of each
+ * worker flow and the roster flow. The host never builds the installation or
+ * hires: those are this kit's install.
  *
- * Two slots take what other kits and the app add:
+ * One slot per file convention is filled from those folders by the engine's
+ * shared walk (`workforceFileSlots`): `workers` (each `WORKER.md`), `teams`,
+ * `skills`, `packages`, `resources`, `references`, `instructionFills` (lines
+ * a kit or plugin adds to a slot a worker's `instructionSlots:` declares, each
+ * drawn after its instructions with who gave it; a file at
+ * `<worker folder>/slots/<slot>.md`, or `{ worker, slot, text }` in code, at
+ * most 250 characters), and `code`, the files `fsdev gen` registers, checked
+ * against `generated`. On one worker id, a
+ * later scope's file wins, so the repo's folder wins over the user's. A file
+ * under `workforce/` none of them reads is a line in the install report.
+ *
+ * These slots take what other kits and the app add:
  *
  * - `workerFlows` (keyed by flow name): worker flows beside the built-in
  *   `agent`, each an entry as `workerFlow(…)` builds one, so a flow that needs
  *   the installation receives it rather than closing over a variable filled
  *   later. An entry keyed `agent` or `coordinator` replaces the kit's own,
  *   which is then not configured here.
- * - `uses` (a list): capabilities added to the agent and coordinator flows
+ * - `uses` (a list): mixins added to the agent and coordinator flows
  *   this kit builds, as the harness kit adds its readiness.
  * - `flows` (keyed): flows that aren't worker flows but are built on the
- *   installation (an app's projects and workstreams flow, say). Each entry is
+ *   installation (an app's projects flow, say). Each entry is
  *   a builder handed the installation; the kit serves what it returns beside
  *   its worker flows. Workforce ships none of its own.
  * - `sessionFields` (keyed by field name): values on every worker session
@@ -37,15 +49,15 @@
  *   that name. They run after Workforce's own fills on the same point (the
  *   user-turn mark, the routine seed, a failure's report and a failed task's
  *   subscriptions ending), other kits' in install order, the app's last.
- *   An answer point is not here: a kit that wants one adds a capability to `uses`.
+ *   An answer point is not here: a kit that wants one adds a mixin to `uses`.
  *
- * The kit adds three capabilities of workforce's own to those flows, over its
+ * The kit adds three mixins of workforce's own to those flows, over its
  * installation: consulting another conversation (`consultSessions`), the
  * routine tools, and hiring and firing on the user's approval
  * (`hireWorkers`). A worker gets each only by picking it in its file, or by
  * naming its tools in its `tools:` line.
  */
-import { defineKit, slot, type CapabilityRef, type HookSlotFill, type UsesEntry } from "@flow-state-dev/core";
+import { defineKit, slot, type MixinRef, type HookSlotFill, type UsesEntry } from "@flow-state-dev/core";
 import { WORKFORCE_HOOK_POINTS } from "../workers/own-fills";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -55,18 +67,19 @@ import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
 import { defineCoordinatorFlow, type CoordinatorFlowOptions } from "../coordinator/coordinator-flow";
 import type { WorkerFlowEntry } from "../hire";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
-import { readWorkforceFolder, type WorkforceFolder } from "../loader/read-workforce-folder";
-import { consultSessionsCapability, type ConsultSessionsOptions } from "../messages/consult";
+import { assembleRoster, type WorkforceFills } from "../loader/roster";
+import { ungeneratedCode, workforceFileSlots } from "../loader/slots";
+import { consultSessionsMixin, type ConsultSessionsOptions } from "../messages/consult";
 import type { MessageLimits } from "../messages/message-limits";
 import { referencesFromDocs } from "../references-from-docs";
 import type { ResourceModules } from "../resource-modules";
 import { resourcesFromDocs } from "../resources-from-docs";
 import { splitResourceModules } from "../split-resource-modules";
-import { createRoutinesCapability, type RoutinesOptions } from "../routines/routines";
+import { createRoutinesMixin, type RoutinesOptions } from "../routines/routines";
 import { githubServiceFlow, type GitHubServiceFlowOptions } from "../service-flows/github/service-flow";
 import { internalServiceFlow, type InternalServiceFlow, type InternalServiceFlowOptions } from "../service-flows/internal-events/service-flow";
 import type { HireChecks } from "../workers/hire-blocks";
-import { hireWorkersCapability } from "../workers/roster-tools";
+import { hireWorkersMixin } from "../workers/roster-tools";
 import { createWorkerInstallation, type WorkerInstallation } from "../workers/installation";
 import { reassertRoutineIndexes } from "../routines/reassert-indexes";
 import { hireWorkforce } from "../workers/register";
@@ -90,7 +103,7 @@ export interface GeneratedWorkforce {
   /** One block per file under `blocks/`: the agent flow's tool catalog, when its config names none. */
   readonly blocks?: Readonly<Record<string, BlockDefinition<any, any>>>;
   /**
-   * One export per TypeScript file in a `resources/` folder: its capabilities
+   * One export per TypeScript file in a `resources/` folder: its mixins
    * go in the `uses` of the agent and coordinator flows the kit builds, and
    * its resources beside the folder's documents, for a worker to be granted.
    */
@@ -128,8 +141,6 @@ export interface WorkforceConfig {
   taskChainLimit?: number;
   /** The limits on worker messages. */
   messages?: MessageLimits;
-  /** The standard worker each user's project coordinator runs as. */
-  projectCoordinator?: string;
 }
 
 /** Accepts any object: what the field holds is checked where it is used. */
@@ -163,7 +174,13 @@ const configSchema: z.ZodType<WorkforceConfig, z.ZodTypeDef, WorkforceConfig> = 
     generated: generatedSchema.optional(),
     taskChainLimit: z.number().int().positive().optional(),
     messages: object<MessageLimits>().optional(),
-    projectCoordinator: z.string().min(1).optional(),
+    // A dead key is refused by name (BP-034): the project coordinator is gone.
+    projectCoordinator: z
+      .undefined({
+        invalid_type_error:
+          "`projectCoordinator` is gone: a worker with the project tools (`projectTools`) and `setWorkProject` works in a project from any conversation",
+      })
+      .optional(),
   })
   .strict();
 
@@ -180,17 +197,22 @@ const flowsBuilderSchema = z.custom<WorkforceFlowsBuilder>((value) => typeof val
   message: "a `flows` entry is a function that builds flows on the installation",
 });
 
-/** A `uses` entry: a capability, or a function choosing them per turn. */
+/** A `uses` entry: a mixin, or a function choosing them per turn. */
 const usesEntrySchema = z.custom<UsesEntry>(
   (value) => typeof value === "function" || (typeof value === "object" && value !== null),
-  { message: "a `uses` entry is a capability" },
+  { message: "a `uses` entry is a mixin" },
 );
 
 /**
- * Workforce, as a kit. Its folder defaults to `workforce/` beside the app.
+ * Workforce, as a kit. It reads `workforce/` in every folder the app names
+ * as a scope.
  *
  * @example
- *   createFlowState({ kits: [workforce({ agent: { model: "openai/gpt-6-luna" } })], stores });
+ *   createFlowState({
+ *     kits: [workforce({ agent: { model: "openai/gpt-6-luna" } })],
+ *     folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
+ *     stores,
+ *   });
  */
 export const workforce = defineKit({
   name: "workforce",
@@ -201,10 +223,10 @@ export const workforce = defineKit({
     flows: slot.keyed(flowsBuilderSchema),
     sessionFields: slot.keyed(sessionFieldSchema as z.ZodType<SessionField, z.ZodTypeDef, unknown>),
     hooks: slot.hooks(WORKFORCE_HOOK_POINTS),
+    ...workforceFileSlots,
   },
-  directory: { path: "workforce", read: (folder) => readWorkforceFolder(folder) },
-  install: ({ config, folder, slots }) => ({
-    flows: installWorkforce(config, folder as WorkforceFolder, slots),
+  install: ({ config, slots }) => ({
+    flows: installWorkforce(config, slots),
     // A schedule index is mirrored only on write: one lost or reset while the app was down is put back once it serves.
     onStarted: async (host) => {
       const healed = await reassertRoutineIndexes(host, { index: config.routines?.index, pollIndex: config.routines?.poll?.index });
@@ -213,11 +235,11 @@ export const workforce = defineKit({
   }),
 });
 
-/** Build the installation over the folder's workers and hire it. */
+/** Build the installation over the folders' workers and hire it. */
 function installWorkforce(
   config: WorkforceConfig,
-  folder: WorkforceFolder,
-  slots: {
+  slots: WorkforceFills & {
+    readonly code: readonly string[];
     readonly workerFlows: Readonly<Record<string, WorkerFlowEntry>>;
     readonly uses: readonly UsesEntry[];
     readonly flows: Readonly<Record<string, WorkforceFlowsBuilder>>;
@@ -226,6 +248,14 @@ function installWorkforce(
   },
 ): FlowInstance[] {
   const generated = config.generated ?? {};
+  // Checked against the generated module only when the app hands one over; an app that registers its
+  // code by hand has none to check against. A worker flow filled into the slot is registered too.
+  const ungenerated =
+    config.generated === undefined
+      ? []
+      : ungeneratedCode(slots.code, { ...generated, workerFlows: { ...generated.workerFlows, ...slots.workerFlows } });
+  if (ungenerated.length > 0) throw new Error(`workforce: ${ungenerated.join("\n  ")}`);
+  const folder = assembleRoster(slots);
   // A worker flow is the generated module's or the slot's, never both; one
   // keyed `agent` or `coordinator` from either replaces the kit's own, which
   // is then not configured.
@@ -240,17 +270,17 @@ function installWorkforce(
   if (config.coordinator !== undefined && Object.hasOwn(filled, COORDINATOR_FLOW)) {
     throw new Error(`workforce: \`coordinator\` is configured, and the app's worker flows hold a "${COORDINATOR_FLOW}" flow too. Keep one.`);
   }
-  // The `resources/` folders' TypeScript modules: capabilities for the flows, resources for the grants.
+  // The `resources/` folders' TypeScript modules: mixins for the flows, resources for the grants.
   const modules = splitResourceModules(generated.resourceModules ?? {});
-  /** What every flow this kit builds adds: the slot's capabilities and workforce's own three. */
-  const added = (installation: WorkerInstallation): CapabilityRef[] =>
+  /** What every flow this kit builds adds: the slot's mixins and workforce's own three. */
+  const added = (installation: WorkerInstallation): MixinRef[] =>
     [
       ...slots.uses,
-      ...modules.capabilities,
-      consultSessionsCapability(installation, config.consult ?? {}),
-      createRoutinesCapability(installation),
-      hireWorkersCapability(installation, config.hire),
-    ] as CapabilityRef[];
+      ...modules.mixins,
+      consultSessionsMixin(installation, config.consult ?? {}),
+      createRoutinesMixin(installation),
+      hireWorkersMixin(installation, config.hire),
+    ] as MixinRef[];
 
   const builtIn: Record<string, WorkerFlowEntry> = {};
   if (!Object.hasOwn(filled, AGENT_FLOW)) {
@@ -284,7 +314,6 @@ function installWorkforce(
     ...(generated.packageBlocks === undefined ? {} : { packageBlocks: generated.packageBlocks as never }),
     documents: { ...resourcesFromDocs([...folder.documents]), ...modules.resources } as never,
     ...(folder.references.length === 0 ? {} : { references: referencesFromDocs([...folder.references]) as never }),
-    ...(config.projectCoordinator === undefined ? {} : { projectCoordinator: config.projectCoordinator }),
     sessionFields: slots.sessionFields,
     // After Workforce's own fills, which the installation puts first.
     hookFills: slots.hooks,
@@ -312,7 +341,7 @@ const internalEvents = new WeakMap<WorkerInstallation, InternalServiceFlow>();
 /**
  * The internal events the workforce kit serves for `installation`: its
  * `publishEvent`, the resources a block that calls it declares, and its tool
- * as a capability. Call it in a worker flow's builder, or a `flows` builder,
+ * as a mixin. Call it in a worker flow's builder, or a `flows` builder,
  * with the installation it is handed.
  *
  * @throws When the kit that hired `installation` has no `internalEvents` config.

@@ -16,6 +16,25 @@ Today it's for developers. Where it's heading is apps that people who don't writ
 
 Docs: [flow-state.dev/docs](https://flow-state.dev/docs/intro).
 
+## Run Flow State
+
+You need Node.js 24 and pnpm 12.18.0 (`corepack enable && corepack prepare pnpm@12.18.0`). The repository's `.node-version` names Node 24 for version managers that read it, such as fnm and nodenv; with nvm, run `nvm install 24`.
+
+```bash
+git clone https://github.com/fixpoint-labs/flow-state-dev
+cd flow-state-dev
+pnpm install
+pnpm dev
+```
+
+`pnpm dev` checks your Node version, builds the pages and starts Flow State's app, Teammates, on this clone. Open the address it prints as `App:` (`http://localhost:4200` by default). Workers answer on a model, so export a model key in your shell first, such as `export OPENAI_API_KEY=...`. The keys are listed under [Run a starter](#run-a-starter).
+
+Where to go next depends on what you're here for:
+
+- **To use it:** read [Starters](#starters) for what you just started, then [Make it yours](#make-it-yours) to change its workers, flows and pages.
+- **To add Flow State to an app you already have:** [Add it to an app you already have](#add-it-to-an-app-you-already-have), then the [docs](https://flow-state.dev/docs/intro).
+- **To work on Flow State itself:** [Developing Flow State itself](#developing-flow-state-itself).
+
 ## Starters
 
 A starter is a complete app: React pages, a team of workers, and the flows they run on. Every starter runs on the same backend packages, so what differs between them is mostly the UI and the workers' files.
@@ -29,22 +48,17 @@ The starters run from a clone of this repository. They are workspace packages th
 
 ## Run a starter
 
-You need Node.js 24 or newer and pnpm 12.18.0 (`corepack enable && corepack prepare pnpm@12.18.0`). The published packages still support Node 22 and newer; the starters, being apps, need 24.
+`pnpm dev` runs Teammates. The Claude Code-style starter runs from the same clone:
 
 ```bash
-git clone https://github.com/fixpoint-labs/flow-state-dev
-cd flow-state-dev
-pnpm install
-pnpm build:assets   # one time: builds the DevTool
-
-pnpm --filter @flow-state-dev/teammates dev
-# or
 pnpm --filter @flow-state-dev/claude-code-style dev
 ```
 
-Each command builds the starter's pages and serves them with its backend. Open the address it prints as `App:` (`http://localhost:4200` by default). The `DevTool:` line gives the address of a browser inspector that shows every run, item and state change as it happens. It reads `not served` until `pnpm build:assets` has run.
+Either one builds the starter's pages and serves them with its backend, on the address it prints as `App:`. The `DevTool:` line gives the address of a browser inspector that shows every run, item and state change as it happens. It reads `not served` until you build it once with `pnpm build:assets`.
 
-Set keys in your shell or in a `.env.local` at the repository root:
+The starters need Node 24. The published packages still support Node 22 and newer.
+
+Set keys in your shell, or in a `.env.local` at the repository root. A fresh clone isn't trusted yet, so `.env.local` is skipped until you run `pnpm flow-state init` once:
 
 | Key | Needed for |
 | --- | --- |
@@ -56,7 +70,7 @@ Set keys in your shell or in a `.env.local` at the repository root:
 
 You only need the coding-agent sign-ins for the coding workers. At startup each starter logs which coding agents this machine can run and what to run for any that can't.
 
-Both starters keep their data in a SQLite file under `.fsdev/`, so conversations and tasks survive a restart. By default, coding tasks work on the clone the starter runs from, so in your fork they change your fork's code. Each task runs in a git worktree on a branch of its own, and your checked-out branch and files aren't touched. Teammates takes `TEAMMATES_WORKDIR` to point at another checkout. The full list of settings, and a first conversation to try, is in each starter's README: [Teammates](docs/contributing/teammates-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it).
+Both starters keep their data in a SQLite file under `.fsdev/`, so conversations and tasks survive a restart. By default, coding tasks work on the clone the starter runs from, so in your fork they change your fork's code. Each task runs in a git worktree on a branch of its own, and your checked-out branch and files aren't touched. Teammates works in the repository holding the folder it is started in. The full list of settings, and a first conversation to try, is in each starter's README: [Teammates](docs/contributing/teammates-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it).
 
 ## Make it yours
 

@@ -47,8 +47,10 @@ It comes down to adding a plugin: an installed app can restart, but it can't reb
   `RendererRegistry`. An app's own `renderers` prop merges over it, so the app keeps the last word.
   Until a renderer fill has loaded, `resolveRenderer`'s built-in fallback draws the item, and the
   fill takes over when its import resolves.
-- **The host calls one build function**: `./host` exports `buildUiFills(kits, outDir)`, which runs
-  `bundleEntry` for every UI slot fill and returns the rows the view lists. FIX-3181 moves the host
+- **The host calls one build function**: `./host` exports `buildUiFills(kits, outDir, { root?, fill? })`,
+  which runs `bundleEntry` for every UI slot fill and returns the rows the view lists. The third
+  argument is what `createFlowState` is given: `root`, which a relative `entry` reads against, and
+  the app's own `fill`. FIX-3181 moves the host
   out of fsdev and merges first; this issue adds the `buildUiFills` call to the moved host's start
   order (FIX-3181 names the step).
 - **Fills register in code** (`contributes`) until FIX-3166's `files` lands; then a plugin's
@@ -59,6 +61,37 @@ It comes down to adding a plugin: an installed app can restart, but it can't reb
 - **Slot keys for the page** (review N8): `<UiSlot kit="my-app" slot="panels">` takes strings,
   since the page can't import server-side kit code. Export each kit's slot-key strings from a
   module the page can import, so a typo fails at build time.
+
+## Paid after merge: a fill's stylesheet (FIX-3203)
+
+The SPEC's debt line ("`UiSlot` loads a fill's module only") is paid by
+[FIX-3203](https://linear.app/fixpoint-labs/issue/FIX-3203), a bug with no spec of its own. Its
+engineering calls, each an EM call checked against the epic's D4 and ER-6 (a fill's bytes reach the
+page through the view's addresses; one bundler, its build unchanged):
+
+- **The view lists the stylesheet beside the module** (EM call). A built fill's listing gains an
+  optional `css`, its stylesheet's address, with the module's build hash. The listing's shape is the
+  host's and the page's own contract, exported from no subpath, so the change stays inside the
+  package. Nothing new is built or served: `bundleEntry` already wrote the file, and the fills route
+  already answered `.css` to the caller the view admits.
+- **A fill draws once its stylesheet has loaded** (EM call). `UiSlot` links the stylesheet into the
+  page's head as the page's user, as it imports the module, and waits for both. A fill drawn before
+  its styles would flash unstyled. A stylesheet that doesn't load is the fill's error in its place,
+  as a module that doesn't load is: a fill that renders unstyled with no error is the bug's symptom.
+- **One cache key per fill, the module's address** (EM call). The stylesheet shares the module's
+  build hash, so a new stylesheet always arrives at a new module address.
+- **One link per stylesheet address** (EM call, from review). `loadFillStylesheet` keeps each
+  address's load, so a fill loaded again (a slot switched A, B, A, which drops A's module from the
+  cache) reuses A's link instead of adding a later one that would reorder the cascade. A link that
+  fails is dropped, so a later request links it afresh.
+- **One stylesheet per fill, by the build** (settled in review with a test). `bundleEntry` builds one
+  entry with no code splitting, so esbuild puts every stylesheet a fill reaches (its own, another
+  module's, a package's) into one `<entry>.css`. Turning splitting on would break this, and
+  `build-ui-fills.test.ts` fails if it does.
+- **Not paid: a forgotten fill's stylesheet stays linked** (EM call, debt). When the host restarts
+  with a rebuilt fill, the page links the new stylesheet and keeps the old one until the page
+  reloads. The new link comes later in the head, so its rules win at equal specificity. Removing the
+  old link would unstyle another `UiSlot` on the page still drawing that build.
 
 ## Considered and dropped
 

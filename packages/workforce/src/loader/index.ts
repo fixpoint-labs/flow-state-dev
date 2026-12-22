@@ -1,20 +1,21 @@
 /**
- * `@flow-state-dev/workforce/loader` — the workforce folder, as the workforce
- * kit reads it.
+ * `@flow-state-dev/workforce/loader` — the workforce folder's conventions, as
+ * the workforce kit reads them.
  *
- * Node-only. `readWorkforceFolder` reads a workforce folder through a kit's
- * folder (`KitFolder`): its workers, teams, documents and references, every
- * path it reads claimed, and every reader problem a refusal, named. The
- * workforce kit is its caller; an app reads the records it asserts on here.
+ * The kit declares one slot per convention (`workforceFileSlots`: workers,
+ * teams, skills, packages, resources, references, and the `code` `fsdev gen`
+ * registers), each with the files it reads and a reader handed one file at a
+ * time by the engine's shared walk, from every folder in scope.
+ * `assembleRoster` puts the fills back together into workers carrying their
+ * skills, packages and team, and `readWorkforceRoster` runs that read over a
+ * host's folders with nothing hired.
  *
- * The readers under it (one per convention: workers, skills, teams,
- * resources, references, packages) and the walk over `teams/` are internal.
- * **One rule binds every reader, and the next one added beside them.**
- * Anything the published convention tells an author they may write is either
- * consumed or refused loudly, naming it — never passed over in silence.
+ * **One rule binds every reader, and the next one added beside them.** A file
+ * a reader cannot load fails the install, naming it; a file no slot reads is a
+ * line in the install report — never passed over in silence.
  */
 
-export {
-  readWorkforceFolder,
-  type WorkforceFolder,
-} from "./read-workforce-folder";
+export { readWorkforceFills, readWorkforceRoster } from "./read-roster";
+export { assembleRoster, type WorkforceFills, type WorkforceRoster } from "./roster";
+export { teamKey } from "./read-team";
+export { workforceFileSlots } from "./slots";

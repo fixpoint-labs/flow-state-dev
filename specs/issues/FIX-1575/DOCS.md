@@ -40,7 +40,7 @@ pin also picks where the instance stores a person's shared user data: one cell p
 person), never the person's cross-org cell (FIX-1538,
 [State and Scopes](./state-and-scopes.md#the-owner-pinned-cell)).
 
-## UPDATE · `docs/architecture/capabilities.md` · "A worker-colocated tool…" paragraph
+## UPDATE · `docs/architecture/mixins.md` · "A worker-colocated tool…" paragraph
 
 **A tool registered per instance is not an exemption from this fence.** A higher layer may
 register a block for one flow instance only (Workforce does, from an instance's own `blocks/`

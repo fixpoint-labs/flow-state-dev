@@ -19,7 +19,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runForTest } from "@flow-state-dev/testing";
-import { taskToolActions } from "../../src/skills/task-tools-capability";
+import { taskToolActions } from "../../src/skills/task-tools-mixin";
 import { ticketForClaim } from "../../src/tasks";
 import { taskRowView } from "../../src/inbox";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";

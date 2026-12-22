@@ -9,7 +9,7 @@ at a point.
 flowchart LR
   subgraph sources["Sources, in ER-2 order"]
     S1["1 · the placing block's own hooks config"]
-    S2["2 · capabilities in the placing block's own uses, in uses order"]
+    S2["2 · mixins in the placing block's own uses, in uses order"]
     S3["3 · kit fills in install order, the app's last (session config)"]
   end
   sources --> R["the resolver, in defineFlow's second walk"]
@@ -22,7 +22,7 @@ flowchart LR
   HB -->|"hook(fill, value)"| CR["the child runner: a traced child at fill[name][n]"]
 ```
 
-All three sources fill: the placing block's config, then the capabilities its
+All three sources fill: the placing block's config, then the mixins its
 own `uses` lists, then a kit's fills. Each keeps its ER-2 position and changes
 neither placement nor order.
 
@@ -104,12 +104,12 @@ children: a step, a branch arm, a rescue handler. Fills are the placing block's
 children: the flow walks them like any child, so their resources install. A
 hook block nothing places (an action's own block) gets kit fills only.
 
-## Filling a point from a capability
+## Filling a point from a mixin
 
-A capability preset carries `hooks` beside `tools` and `context`:
+A mixin preset carries `hooks` beside `tools` and `context`:
 
 ```ts
-const audit = defineCapability({
+const audit = defineMixin({
   name: "audit",
   presets: { record: { hooks: { reviewed: [notify] } } }
 });
@@ -117,30 +117,30 @@ const audit = defineCapability({
 sequencer({ name: "review", uses: [audit] }).step(judge).tap(reviewed.block);
 ```
 
-A capability fills only a block whose own `uses` lists it and that places the
+A mixin fills only a block whose own `uses` lists it and that places the
 point (epic D2). It never reaches an outer or inner block, and a block that
 lists it without placing the point is refused as the flow is built, naming
-the capability, the preset and the point. `.with({ record: false })` turns the
-fills off. The resolver reads the block's resolved capabilities, so a
-capability reached twice fills once, and their fills run after the block's own
+the mixin, the preset and the point. `.with({ record: false })` turns the
+fills off. The resolver reads the block's resolved mixins, so a
+mixin reached twice fills once, and their fills run after the block's own
 config, in `uses` order. The fills are the block's children, walked like the
 config's.
 
 Fills resolve only when the flow is built. A preset carrying `hooks` that a
 dynamic `uses` entry has on is refused by name when the entry resolves; a
-worker file in Workforce naming one is refused at the mint. A capability that
+worker file in Workforce naming one is refused at the mint. A mixin that
 only defines such a preset is not refused.
 
 A block's lifecycle points are raised when either source fills them (`filledPoints`,
-which `filledPointsOf` computes from the same two sources the resolver reads), so a capability-only fill on
+which `filledPointsOf` computes from the same two sources the resolver reads), so a mixin-only fill on
 `blockCompleted` runs.
 
-**Listing one capability on two blocks.** A sequencer refuses a capability's
+**Listing one mixin on two blocks.** A sequencer refuses a mixin's
 generator surface (`context`, `tools`), and a generator places no point. A flow
 that answers with a generator inside a sequencer that places the point lists a
-fill-carrying capability twice: on the sequencer with its
+fill-carrying mixin twice: on the sequencer with its
 generator presets off, on the generator with its hooks presets off.
-`splitHookCapabilities` (`core/internal`) writes both copies for Workforce's
+`splitHookMixins` (`core/internal`) writes both copies for Workforce's
 agent flow; a hand-built flow writes them itself. `.with()` keeps the base
 identity, so resources install once.
 
@@ -180,8 +180,8 @@ request-point fills join `lifecycleFills` after the flow's own `request.hooks`;
 the rest join each placement's list after its placing block's own. The flow keeps
 the kit fills it joined (`joinedKitFills`); a fill none of its kit's flows
 joined refuses start-up ([`kits.md`](./kits.md)). A kit's slot
-takes only points no capability sits under: the request points and its own
-(epic ER-5). An answer point comes through a capability instead.
+takes only points no mixin sits under: the request points and its own
+(epic ER-5). An answer point comes through a mixin instead.
 
 ## Where it runs
 
@@ -237,24 +237,46 @@ tool observer and no execution seam.
 | `actionErrored` | the request, when it fails, with `{ requestId, actionName, error }` | an entry's `hooks` | wait | rescued and reported |
 | `blockCompleted` | every block, once its output passes its schema, with the output | the block's `hooks` | wait | fails the block, and `blockErrored` then runs |
 | `blockErrored` | every block, when it throws anything but a suspension, with the error | the block's `hooks` | wait | rescued and reported |
-| `answerStarted` | Workforce's `agent-run`, before the worker answers, with the turn's input | the agent option `hooks`, then capabilities in `agent.uses` | wait (`.tap(answerStarted.block)`) | one fill: fails the turn. Several: logged, the next runs |
-| `answerCompleted` | Workforce's `agent-run`, after the worker answers, with the answer text; Kitchen Sink's `run` sequencer | the agent option `hooks`, then capabilities (memory's `capture`) | alongside (`.sideChain()`; Workforce's is a `.handler()`) | in a task, fails the attempt unless its result goes to the conversation; never fails a conversation turn |
+| `answerStarted` | Workforce's `agent-run`, before the worker answers, with the turn's input | the agent option `hooks`, then mixins in `agent.uses` | wait (`.tap(answerStarted.block)`) | one fill: fails the turn. Several: logged, the next runs |
+| `answerCompleted` | Workforce's `agent-run`, after the worker answers, with the answer text; Kitchen Sink's `run` sequencer | the agent option `hooks`, then mixins (memory's `capture`) | alongside (`.sideChain()`; Workforce's is a `.handler()`) | in a task, fails the attempt unless its result goes to the conversation; never fails a conversation turn |
 | `orchestration.taskSettled` | orchestration's `onTaskSettled` entry (its `task-settled` `.handler()`, after the notice is taken and before the flow's block), and Workforce's running-turn take (`take-finished.ts`, a `.handler()` that raises it once per notice), with `{ notice, task, board }` | the placing block's `hooks`, a kit's `hooks` slot (`workforce.slots.hooks.taskSettled`) | wait | any fill fails the step, so the notice stays owed and is sent again |
+| `orchestration.taskUndeliverable` | a hook block the ledger carries, raised by orchestration where a notice is settled undeliverable (the ending's write, whose filer's session is gone; the filer's pass, past the maximum debt age), right after the board's `onUndeliverable`, with `taskSettled`'s value naming the board it read the row from | a kit's fills only (Workforce's own, on `installation.session()`); not on the kit's `hooks` slot | wait | logged; the settle it follows stands, and nothing resends it |
+| `orchestration.midwayQuestionAsked` | a hook block the ledger carries, raised by `askMidway` once the question is written and the row has a filer, with `{ boardId, task, holds }` (the row's open midway questions); a durable replay raises it again by the same hold ids | a kit's fills only (Workforce's own); not on the kit's `hooks` slot | wait | logged; the question stands in the Inbox |
 
 `orchestration.taskSettled` is defined in orchestration (`taskSettledHook`, on `@flow-state-dev/orchestration/internal`,
-`tasks/notice/task-settled-entry.ts`), where it is placed, and carries the
+`tasks/notice/points.ts`; placed by `tasks/notice/task-settled-entry.ts`), and carries the
 package's prefix. Workforce fills it with a final failure's report
 (`workforce-report-task-failure`) and a failed or cancelled task's subscriptions
 ending (`workforce-end-task-subscriptions`), so the board's own settle paths
 call neither. An ending no conversation hears (a filer that is gone while its
-board remains, a notice aged out) raises nothing: the board's `onUndeliverable`
-reports it (`conversation-board/delivery.ts`, still importing the report until
-the ledger is built per installation). Deleting a conversation deletes its board
+board remains, a notice aged out) raises `orchestration.taskUndeliverable`
+instead, and Workforce's fill reports it once (`workforce-report-undeliverable`),
+best effort: a report the Error Reporter doesn't take is logged and lost. The
+board's `onUndeliverable` only says, in the writing session, that the
+conversation couldn't be told; the board imports neither the reporter nor
+subscriptions (FIX-3143). Deleting a conversation deletes its board
 and the tasks on it, so a task that fails after the delete has no row to end and
 is not reported. A refused turn's failures are reported through the
 same report function before its notices are settled
 (`error-reporter/refused-failures.ts`), and raise nothing either: the refused
 turn runs inside whichever block loads the worker.
+
+**A point a ledger carries.** `orchestration.taskUndeliverable` (beside
+`taskSettledHook`) and `orchestration.midwayQuestionAsked`
+(`tasks/notice/points.ts`) are raised from many blocks: the claim gate,
+the result recorder, a cancel tool, the filer's pass, each block that opens a
+midway question. What they share is the ledger, so the ledger carries the points
+(`defineTaskCollection({ carries })`, which puts one hook block per point on
+the collection), and core's walk places a collection's hook blocks in every
+flow that declares it (`helpers/block-graph.ts`, `carriedHookBlocks`). Each has
+no placing block, so only a kit's fills reach it: a block's or a mixin's
+`hooks` config that names it is refused, as any fill for a point its block
+places nowhere is. Orchestration raises one with `raiseCarriedHook`
+(`blocks/hook-block.ts`), which runs it as a traced child of the writing block
+at `hook[<name>][<key>…]`, keyed by the board (an undeliverable raise adds the
+board's session, since two boards of one ledger may share a task id), the task
+and the attempt or hold ids, so a durable replay finds its recorded run. The conversation ledger
+carries both; no other ledger carries any.
 
 Workforce also fills the request points on every worker flow: `requestStarted`
 marks a request on the flow's door (`respond`, the worker-door contract hire
@@ -265,7 +287,7 @@ The lifecycle points live in `core/src/hooks/lifecycle.ts`, each with the
 internal declaration it runs by (`rescue: "report"` or none): the framework
 raises them, no flow places them, and they run through the engine's list runner
 (`engine/src/execution/run-observer.ts`), not a hook block. The answer points live in `core/src/hooks/points.ts` and are
-public (`@flow-state-dev/core/hooks`): a capability package fills them and
+public (`@flow-state-dev/core/hooks`): a mixin package fills them and
 depends only on core, and the placement chooses how they run. Once the action's block has returned, no fill fails the request
 (FIX-3133 D1); only `requestStarted`, which runs before anything else, can. A
 request or action point's fill runs on a top-level path beside the action's
@@ -278,8 +300,8 @@ block with no fills of its own on them raises neither, so a block the flow's
 walk cannot reach (a tool a function returns at run time) runs as before. One
 that has fills and was not reached is refused when it raises, as any point is:
 fills resolve when the flow is built, never at run time. A generator's
-capability tools given as an array are walked like its own `tools`, so a
-capability's tool (Claude Code's workspace agent) is reached. A
+mixin tools given as an array are walked like its own `tools`, so a
+mixin's tool (Claude Code's workspace agent) is reached. A
 `.connectOutput()` copy raises `blockCompleted` on the authored output, before
 its mapper.
 

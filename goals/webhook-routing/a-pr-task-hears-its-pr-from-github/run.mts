@@ -33,7 +33,7 @@ import {
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceFolders, workforceTree } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
 
@@ -157,7 +157,7 @@ const coder = workerFlow(
       },
       // No turn on a message: it lands as its items and nothing runs, so no model is asked.
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "coder" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "coder-task", turn: door }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "coder-task", turn: door }) } }
     }),
   { roles: ["contributor"] }
 );
@@ -213,10 +213,10 @@ const stores = inMemoryStores();
 const state = createFlowState({
   kits: [
     workforce({
-      directory,
       ...(CONTROL === "session-id" ? {} : { github: { provider: github, trustedBots: TRUSTED_BOTS, capPerHour: 10_000 } })
     })
   ],
+  folders: workforceFolders(directory),
   fill: { [workforce.slots.workerFlows]: { coder } },
   flows: bindingFlows,
   stores: { default: { primary: stores } },

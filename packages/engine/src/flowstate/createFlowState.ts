@@ -279,6 +279,8 @@ class InternalFlowState<TSettings extends object>
   #kitStarts: InstalledKits["started"] = [];
   /** In-flight start-up hooks use the stores too; drain them before the adapters close. */
   #kitStartWork: Promise<void> | undefined;
+  /** The kits' `host.signal`: aborted as `dispose()` begins, so start-up work that runs a process ends it. */
+  readonly #kitStop = new AbortController();
   readonly #profileKeys: string[];
   readonly #allAdapters: StoreAdapter[];
   #resolvedProfile: string | undefined;
@@ -380,6 +382,13 @@ class InternalFlowState<TSettings extends object>
         "createFlowState: the `worker` option is now `jobQueue`. Pass the same adapter as `jobQueue`."
       );
     }
+    // `root` only told a kit's own folder where to resolve. No kit owns one now,
+    // so a config still passing it would have it silently ignored.
+    if ((options as { root?: unknown }).root !== undefined) {
+      throw new FlowStateConfigError(
+        "createFlowState: the `root` option is gone: no kit reads files by it. Name the folders kits read in `folders` (`{ scopes, trusted }`)."
+      );
+    }
     const jobQueueMode = options.jobQueue?.mode;
     if (jobQueueMode !== undefined && !JOB_QUEUE_MODES.includes(jobQueueMode)) {
       throw new FlowStateConfigError(
@@ -419,10 +428,10 @@ class InternalFlowState<TSettings extends object>
     for (const flow of options.flows ?? []) {
       this.#registry.register(flow);
     }
-    // Kits: ordered, their slots merged and their folders resolved now, so a
-    // list nobody can install throws here. Their folders are read and their
+    // Kits: ordered and their slots merged now, so a
+    // list nobody can install throws here. Their files are read and their
     // flows registered at start-up (`#buildRuntime`).
-    this.#kitPlan = planKits(options.kits ?? [], options.fill, options.root);
+    this.#kitPlan = planKits(options.kits ?? [], options.fill);
 
     this.#allAdapters = collectAdapters(this.#stores);
 
@@ -495,6 +504,7 @@ class InternalFlowState<TSettings extends object>
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#kitStop.abort();
 
     // The schedule tick dispatches through the router and writes the stores:
     // stop it, and let a running tick settle, before either closes.
@@ -1016,9 +1026,9 @@ class InternalFlowState<TSettings extends object>
    * stores or diverge on which `StoreRegistry` they use.
    */
   async #buildRuntime(): Promise<FlowStateRuntime> {
-    // Kits first: a folder with an unused file refuses the app before any
-    // store opens, and every entry point that reaches the runtime gets the
-    // same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
+    // Kits first: a file a slot's reader refuses fails the app before any
+    // store opens (a file no slot reads is only a report line), and every
+    // entry point that reaches the runtime gets the same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
     // only after start-up.
     const kits = await installKits(this.#kitPlan, this.#options.folders);
     for (const flow of kits.flows) {
@@ -1509,7 +1519,7 @@ class InternalFlowState<TSettings extends object>
     const starts = this.#kitStarts;
     if (starts.length === 0) return;
     this.#kitStarts = [];
-    const host = kitStartedHost(stores);
+    const host = kitStartedHost(stores, this.#kitStop.signal);
     this.#kitStartWork = Promise.all(starts.map(({ kitName, onStarted }) =>
       Promise.resolve()
         .then(() => onStarted(host))

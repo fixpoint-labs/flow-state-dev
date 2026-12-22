@@ -19,7 +19,7 @@
  *       storefront; one completed line under eng.coder carries the marker, its
  *       run worked in a checkout of its own, and storefront's branches are as
  *       they were.
- *   b   a workstream's conversation in a second project files a task that
+ *   b   a conversation set to work in a second project files a task that
  *       names nothing: the run works in that project's repository. Then in
  *       sandbox, which has no repository, on the project's files.
  *   c   a task naming no project, one naming a project the person isn't a
@@ -53,6 +53,7 @@ import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
+import { SET_WORK_PROJECT_ACTION } from "@flow-state-dev/workforce";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -70,7 +71,6 @@ const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,d").split(",").map((leg) =
 interface Fixture {
   markerFile: string;
   secondProject: { id: string; title: string };
-  workstream: { id: string; title: string };
   strangersProject: { id: string; title: string };
   ask: string;
   notFound: string;
@@ -82,16 +82,16 @@ const ROUTE_MODEL = "typesafe-ai/jev";
 /** The worker a coordinator files the coder's tasks for, and the Shift Coordinator. */
 const CODER = "eng.coder";
 const SHIFT_COORDINATOR = "shift-coordinator";
-/** A worker of the person's own on `agent`, hired to lead workstreams: it files the coder's tasks. */
-const WORKSTREAM_LEAD = "workstream-lead";
-/** The flows a conversation runs on: the Shift Coordinator's, and a workstream lead's. */
+/** A worker of the person's own on `agent`, hired to work in a project: it files the coder's tasks. */
+const PROJECT_WORKER = "project-worker";
+/** The flows a conversation runs on: the Shift Coordinator's, and the project worker's. */
 const COORDINATOR_FLOW = "coordinator";
 const AGENT_FLOW = "agent";
 const LIST_TASKS = "listTasks_tasks";
 /** A filing turn's own time, outside its model's calls: over it, the turn stalled on the framework's side. */
 const TURN_BUDGET_MS = 10_000;
 const LINE_BUDGET_MS = 60_000;
-const SETTLED = new Set(["completed", "errored", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 const show = (value: unknown, n = 300): string => (JSON.stringify(value) ?? "undefined").slice(0, n);
 
 // ---- the coder's harness: the lab's stub, told what each run does ----------
@@ -236,8 +236,8 @@ function liveResolver(): ModelResolver {
 // ---- the control that drops the project at the hand-over ------------------
 
 /**
- * `no-filing-project`: the stores, with the workstream and project a
- * conversation's hand-over writes onto a task session taken off before the
+ * `no-filing-project`: the stores, with the project a conversation's
+ * hand-over writes onto a task session taken off before the
  * session is stored. Applied around the lab, never inside a package.
  */
 function droppingFilingProject<T>(stores: T): T {
@@ -250,7 +250,7 @@ function droppingFilingProject<T>(stores: T): T {
       const set = session.set.bind(session);
       session.set = (id: string, value: { state?: Record<string, unknown> }, expected: unknown) => {
         if (value?.state?.filingSessionId !== undefined) {
-          const { filingProjectId: _p, filingWorkstreamId: _w, ...state } = value.state;
+          const { filingProjectId: _p, ...state } = value.state;
           value = { ...value, state };
         }
         return set(id, value, expected);
@@ -495,28 +495,29 @@ await runGoal(async (failures) => {
         }
       }
 
-      // ---- (b) a workstream's conversation, naming nothing -----------------
+      // ---- (b) a conversation set to work in a project, naming nothing -----
       if (LEGS.has("b")) {
         const before = failures.length;
         const roster = await http.open("workforce-roster", {});
-        // One lead of the person's own, on `agent`, whose delegate takes the coder's tasks. It leads
-        // both workstreams below, one session each.
+        // One worker of the person's own, on `agent`, whose delegate takes the coder's tasks. It
+        // works in each project below, one conversation each.
         const hired = await http.act("workforce-roster", roster, "hire", {
-          id: WORKSTREAM_LEAD,
+          id: PROJECT_WORKER,
           flow: AGENT_FLOW,
-          description: "Leads a workstream: files its work as tasks for the coder.",
+          description: "Works in a project: files its work as tasks for the coder.",
           settings: { delegates: [CODER] },
         });
-        if (hired.error !== undefined) throw new Error(`hiring ${WORKSTREAM_LEAD} was refused — ${hired.error}`);
-        /** Open a workstream in `project`, led by the hired lead, over HTTP; its session. */
-        const openWorkstream = async (project: string, id: string, title: string) => {
-          const opened = await lab.projectAct!("openWorkstream", { project: { visibility: "shared", id: project }, id, title, lead: WORKSTREAM_LEAD });
-          if (opened.error !== undefined) throw new Error(`openWorkstream ${project}/${id} was refused — ${opened.error}`);
-          return (opened.output as { workstream: { sessionId: string } }).workstream.sessionId;
+        if (hired.error !== undefined) throw new Error(`hiring ${PROJECT_WORKER} was refused — ${hired.error}`);
+        /** A conversation with the hired worker, set to work in `project`, over HTTP; its session. */
+        const workIn = async (project: string) => {
+          const sessionId = await http.open(AGENT_FLOW, { workerId: PROJECT_WORKER });
+          const set = await http.act(AGENT_FLOW, sessionId, SET_WORK_PROJECT_ACTION, { project: { visibility: "shared", id: project } });
+          if (set.error !== undefined) throw new Error(`setting ${project} as the conversation's project was refused — ${set.error}`);
+          return sessionId;
         };
 
         mode = { kind: "read" };
-        const inSecond = await openWorkstream(fixture.secondProject.id, fixture.workstream.id, fixture.workstream.title);
+        const inSecond = await workIn(fixture.secondProject.id);
         script.agent = [fileForCoder("Take a look at our repo and tell me what it holds.")];
         const b = await fileFrom(lab, AGENT_FLOW, inSecond, fixture.ask);
         gradeAnswered("b", b, markerB, note);
@@ -526,18 +527,18 @@ await runGoal(async (failures) => {
 
         // Sandbox has no repository: a run there works on the project's files.
         const markerS = `marker-s-${globalThis.crypto.randomUUID()}`;
-        const inSandbox = await openWorkstream("sandbox", fixture.workstream.id, fixture.workstream.title);
+        const inSandbox = await workIn("sandbox");
         mode = { kind: "plant", body: `${markerS}\n` };
         script.agent = [fileForCoder("Keep a note in the project's files.")];
         const planted = await fileFrom(lab, AGENT_FLOW, inSandbox, "keep a note for later");
-        if (planted.task?.status !== "completed") note("b:sandbox-note-kept", `the note's task ended ${show(planted.task?.status)}`);
+        if (planted.task?.status !== "done") note("b:sandbox-note-kept", `the note's task ended ${show(planted.task?.status)}`);
         mode = { kind: "read" };
         script.agent = [fileForCoder("Take a look at our files and tell me what they hold.")];
         const s = await fileFrom(lab, AGENT_FLOW, inSandbox, fixture.ask);
         gradeAnswered("b-sandbox", s, markerS, note);
         if (failures.length === before) {
           evidence.push(
-            `b: from ${fixture.secondProject.id}'s workstream conversation, one completed line carrying its marker, cut from ${second.url}; ` +
+            `b: from a conversation working in ${fixture.secondProject.id}, one completed line carrying its marker, cut from ${second.url}; ` +
               `from sandbox's, one carrying the marker a run left in its files, worked in ${s.record?.workspacePath}`,
           );
         }
@@ -550,7 +551,7 @@ await runGoal(async (failures) => {
         /** One errored line naming the task, carrying `carries`, after `attempts` attempts. */
         const gradeErrored = (sub: string, filed: Filed, carries: string, attempts: number, ran: number) => {
           const failed = filed.named.filter((line) => line.agentName === CODER && line.text.includes("failed for good"));
-          if (filed.task?.status !== "errored" || filed.task.attempts !== attempts) {
+          if (filed.task?.status !== "failed" || filed.task.attempts !== attempts) {
             note(`c:${sub}:errored`, `the task ended ${show(filed.task && { status: filed.task.status, attempts: filed.task.attempts })}, wanted errored after ${attempts}`);
           }
           if (failed.length !== 1 || !failed[0]!.text.includes(carries)) {
@@ -591,7 +592,7 @@ await runGoal(async (failures) => {
         for (const { sessionId: id, taskId } of errored) {
           const listed = await http.act(COORDINATOR_FLOW, id, LIST_TASKS, {});
           const row = (listed.output?.tasks ?? []).find((t: { id: string }) => t.id === taskId);
-          if (row?.status !== "errored") note("c:stays-errored", `task ${taskId} reads ${show(row?.status)} five seconds on`);
+          if (row?.status !== "failed") note("c:stays-errored", `task ${taskId} reads ${show(row?.status)} five seconds on`);
         }
         if (failures.length === before) {
           evidence.push(

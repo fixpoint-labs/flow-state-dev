@@ -23,7 +23,7 @@ afterEach(() => {
 
 const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): RosterEntry => rosterEntry({ id, name, ...extra });
 const coder = { flow: CODER_FLOW };
-const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, githubProblem: null, model: "m", models: [], harness: "cursor", setup: null, checks: [], delegates });
+const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates });
 
 describe("the first run's lines", () => {
   it("names the delegates the roster and the declared list give, so two rosters read differently", () => {
@@ -196,6 +196,22 @@ describe("the context strip", () => {
     } as unknown as Client;
     render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
     expect((await screen.findByTestId("context-folder-problem")).textContent).toContain("does not ignore .flow-state/data/harness-manager/ask");
+  });
+
+  // FIX-3258: with coding off, nothing on screen offers coding, and the strip and the composer say why.
+  it("with coding off and no working folder, says so with the reason, and offers no coder", async () => {
+    const lab = scriptedServer({ speed: 0.05 });
+    const off = { on: false, reason: "git isn't installed", remedy: "Install it and restart." };
+    const client = editedReads(lab, (view, value) => (view === "context" ? { ...(value as object), folder: null, coding: off } : value));
+    render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+    expect((await screen.findByTestId("coding-off", {}, { timeout: 3_000 })).textContent).toBe("Coding is off: git isn't installed. Install it and restart.");
+    expect(screen.queryByRole("button", { name: /^Code with/ })).toBeNull();
+    await openNotch();
+    const strip = await screen.findByRole("region", { name: "Working context" });
+    const folder = await within(strip).findByTestId("context-folder");
+    expect(folder.textContent).toBe("Working folder none · coding off");
+    expect(folder.title).toBe("No working folder. Coding is off: git isn't installed. Install it and restart.");
+    expect(within(strip).queryByTestId("context-harness")).toBeNull();
   });
 });
 

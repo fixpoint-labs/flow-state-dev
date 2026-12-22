@@ -87,7 +87,7 @@ deferred generator option ships.
 ## Decided, not asked
 
 - **The public name is `guidance`**, on a block's config beside `description`, and on `.as()`. It
-  matches the bash and MCP capabilities' word for the same job. Checked against
+  matches the bash and MCP mixins' word for the same job. Checked against
   `docs/contributing/glossary.mjs`: no entry retires it, and none needs adding.
 - **A line is a string, or a line that names other tools by the names the generator holds them
   under.** It prints only when every named tool is held. A tool held under another name hides
@@ -109,7 +109,7 @@ deferred generator option ships.
 |---|---|
 | Each line in the tool's description (the simpler shape) | Fine for a tool's own lines; a line about another tool then names one the worker may lack |
 | Retire or shrink the `<tools>` list, as the issue offered | Changes every core generator's prompt (ER-2); the epic's [round 1](../../epics/FIX-2490/DECISIONS.md#decided-in-review-recorded-so-no-child-reopens-them) kept it |
-| A capability context preset | Prints when the fence dropped the tools (FIX-2708) |
+| A mixin context preset | Prints when the fence dropped the tools (FIX-2708) |
 | A workforce section from held tools | Workforce only; FIX-2498 owns the sections (ER-1) |
 | A function `(held) => string` | Not inspectable as data; the data shape covers every proposed line |
 

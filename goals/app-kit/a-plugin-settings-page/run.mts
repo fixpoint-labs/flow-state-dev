@@ -1,10 +1,10 @@
 /**
  * Goal: a plugin gets a working settings page in any app on the kit from its
- * `plugin.json` alone, a value the operator saves there is the value the
+ * `package.json` → `flowState.config` alone, a value the operator saves there is the value the
  * plugin reads, and nobody else can save one. See goal.md.
  *
  * Model-free, real host, real browser. The run writes a folder with a
- * hand-written `plugin.json` (a string, an enum, a number, a nested object, an
+ * hand-written `package.json` (a string, an enum, a number, a nested object, an
  * array of strings, a `trustedOnly` field) in its `plugins/`, and another in
  * the user scope, trusts the folder and enables both. The page
  * (`fixtures/page.tsx`) is built once and knows no plugin. The host
@@ -22,7 +22,7 @@
  *   a:status        the page shows the last failed start, and after a save that a restart applies it
  *   b:refused       as a second principal: the page shows no form, the view and the save are refused
  *   b:unchanged     as a second principal: the settings files and the .env are unchanged
- *   c:keys          the keys route: a set key is in the user .env at 0600, the keys view says where from and
+ *   c:keys          the keys route: a set key is in the install's .env at 0600, the keys view says where from and
  *                   carries no value; a name off the allowlist, a value over 4096 bytes, one that doesn't read
  *                   back, a cross-site and a non-JSON request are refused
  *   d:untrusted     on a folder nobody trusted, its plugin is listed as untrusted with no fields
@@ -63,7 +63,7 @@ const untrustedRoot = join(scratch, "work", "cloned");
 const staticDir = join(scratch, "static");
 const fixture = (name: string) => fixturePath(import.meta.url, name);
 
-/** The hand-written plugin.json config: what FIX-3173's generator will write, before it lands. */
+/** The hand-written package.json → flowState.config: what FIX-3173's generator will write, before it lands. */
 const CONFIG = {
   type: "object",
   properties: {
@@ -102,7 +102,7 @@ function plant(root: string, files: Record<string, string>): void {
 }
 
 async function installPlugin(scopePath: string, name: string, enable: boolean): Promise<void> {
-  plant(scopePath, { [`plugins/${name}/plugin.json`]: JSON.stringify({ name, version: "0.1.0", config: CONFIG }, null, 2) });
+  plant(scopePath, { [`plugins/${name}/package.json`]: JSON.stringify({ name, version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { config: CONFIG } }, null, 2) });
   // The enable `add` records: the home's `.flow-state/` is the user scope, any other is its folder's.
   const userScope = scopePath === join(home, ".flow-state");
   const from = { workingRoot: userScope ? trustedRoot : dirname(scopePath), trust: { trusted: true } };
@@ -179,7 +179,8 @@ await runGoal(async (failures, tell) => {
 
   const folderFile = join(trustedRoot, ".flow-state", "settings.json");
   const userFile = join(home, ".flow-state", "settings.json");
-  const envFile = join(home, ".flow-state", ".env");
+  // Keys are per install (FIX-3230): the keys route writes the trusted folder's `.env`, never the user scope's.
+  const envFile = join(trustedRoot, ".flow-state", ".env");
 
   const browser = await launchChromium();
   const port = await freePort();
@@ -250,12 +251,12 @@ await runGoal(async (failures, tell) => {
     const want = { set: 200, offList: 400, tooLong: 400, noRoundTrip: 400, crossSite: 403, notJson: 415 };
     for (const [name, status] of Object.entries(want)) if (statuses[name] !== status) failures.push(`c:keys: ${name} answered ${statuses[name]}, want ${status}`);
     const envText = read(envFile);
-    if (!envText.includes(`${KEY}=sk-goal-secret`)) failures.push(`c:keys: the user .env doesn't hold the key set`);
+    if (!envText.includes(`${KEY}=sk-goal-secret`)) failures.push(`c:keys: the install's .env doesn't hold the key set`);
     const mode = statSync(envFile).mode & 0o777;
-    if (mode !== 0o600) failures.push(`c:keys: the user .env is mode ${mode.toString(8)}, want 600`);
+    if (mode !== 0o600) failures.push(`c:keys: the install's .env is mode ${mode.toString(8)}, want 600`);
     const keysView = (await opNode.client.view(viewRef("app-admin", "keys"))).value as { keys: { name: string; from: string | null }[] };
     const entry = keysView.keys.find((k) => k.name === KEY);
-    if (entry?.from !== "user" && entry?.from !== "environment") failures.push(`c:keys: the keys view says ${KEY} is from ${JSON.stringify(entry?.from)}`);
+    if (entry?.from !== "folder" && entry?.from !== "environment") failures.push(`c:keys: the keys view says ${KEY} is from ${JSON.stringify(entry?.from)}`);
     if (JSON.stringify(keysView).includes("sk-goal-secret")) failures.push("c:keys: the keys view carries a key's value");
     evidence.push(`keys route ${JSON.stringify(statuses)}, .env mode ${mode.toString(8)}, view ${JSON.stringify(entry)}`);
 

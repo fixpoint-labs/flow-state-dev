@@ -1,30 +1,48 @@
 /**
- * `createAppCli`: an app's `init [folder] [--trust]`, `start [folder]` and
- * `doctor [folder]`. `init` is trust's one confirmation; `start` opens a folder
- * (the one named, else this one when it holds `.flow-state/settings.json`, else
- * the app's default) and serves the app's `start` hook through the one host;
- * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
- * An app adds its own commands through `commands`, parsed and listed in the
- * help as the built-ins are. With `gitRepository`, `init` also makes a folder
- * it trusts a git repository, when none holds it.
+ * `createAppCli`: an app's `init [folder] [--trust]`, `start [folder]`,
+ * `doctor [folder]` and `hash-password`. `init` is trust's one confirmation;
+ * `start` opens a folder (the one named, else this one when it holds
+ * `.flow-state/settings.json`, else the app's default) and serves the app's
+ * `start` hook through the one host, behind the host's sign-in when
+ * `<APP>_PASSWORD_HASH` is in the launch environment, and only on loopback
+ * without it (`sign-in.ts`); `doctor` only reads. Settings are the kit's
+ * `config`, so it takes no others.
+ * Every app also has the plugin commands `add`, `pack` and `share`, mounted as
+ * `AppCommand`s (`plugin-commands.ts`). An app adds its own commands through
+ * `commands`, parsed and listed in the help as the built-ins are. With
+ * `gitRepository`, `init` also makes a folder it trusts a git repository, when
+ * none holds it and git is installed, and commits its settings.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
 import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { hostGit } from "@flow-state-dev/workspace/internal";
-import { readKeys } from "../../keys";
+import { repositoryIdentity } from "@flow-state-dev/workspace";
+import { hostAuthorEnv, hostGit } from "@flow-state-dev/workspace/internal";
+import { launchEnv, readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
-import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { folderLine, IGNORED_HOME_KEYS, keysGoIn, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { pluginCommands } from "./plugin-commands";
+import { hashPasswordCommand, hostSignIn, signInVariables } from "./sign-in";
+import { signInMeta } from "../../sign-in-meta";
 import { AppHostError } from "../server/host-error";
-import { recordFailure } from "../server/last-failure";
-import { runAppHost } from "../server/serve-host";
+import { recordFailure, recordRetryFailure } from "../server/last-failure";
+import { restartPutBack } from "../server/put-back";
+import { launcherPrompt, reportStartFailed, signInFromParent } from "../server/restart-parent";
+import { DEFAULT_HOST, runAppHost, type AppHostSignIn } from "../server/serve-host";
+import { START_SECRET_FILE } from "../../admin/start-secret";
+import { dataDir } from "../../scopes";
+import { isLoopbackHost } from "@flow-state-dev/node/sign-in";
+
+/** The banner line of a `start` behind the sign-in. A restart keeps sessions: the restart parent holds the cookie key. */
+const SIGNED_IN_BANNER = "Sign-in: on. Sessions end when this command stops.";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
 export interface ReadinessReport {
@@ -51,16 +69,29 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly kits?: readonly TrustedKit[];
   /** The port `start` listens on when `--port` names none. Default: a free one. */
   readonly defaultPort?: number;
+  /**
+   * The app's pages as `fsdev dev --app` names them: a package or subpath whose
+   * `getAssetPath()` returns them, resolved from the app's own package. Default:
+   * the package whose command this process runs.
+   */
+  readonly pages?: string;
   /** The folder `start` and `init` open when none is named and this one isn't an app's (D1). `~` is the home folder. */
   readonly defaultFolder: string;
   /**
    * `"single"` (default): one person's install; start-up applies the keys to
-   * `process.env`. `"multi"`: a server for many; each model call resolves with
-   * its own principal's keys, which are never written to `process.env`.
+   * `process.env`. `"multi"`: a server for many; user-scope settings are each
+   * principal's own. Model keys are per install on either (no user `.env` is
+   * read for them), and every principal's calls use them.
    */
   readonly principals?: Principals;
-  /** For `doctor`: each coding harness's readiness, from `harnessReadiness`. */
-  readonly readiness?: () => Promise<readonly ReadinessReport[]>;
+  /**
+   * What the app says about a folder beyond its settings, such as a part of it that is off and why,
+   * one line each: `init` prints them once it is done, and `start` adds them to its banner. Read for
+   * the folder the command opened, before `start` serves it. Default: none.
+   */
+  readonly notices?: (workingRoot: string) => Promise<readonly string[]>;
+  /** For `doctor`: each coding harness's readiness, from `harnessReadiness`, for the folder `doctor` opened. */
+  readonly readiness?: (workingRoot: string) => Promise<readonly ReadinessReport[]>;
   /**
    * Build the server for an opened folder: the app's FlowState, with
    * `createFlowState({ dataRoot: opened.dataRoot, modelResolver: opened.models(...) })`.
@@ -73,7 +104,8 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   /**
    * The app's own commands, by the name typed after the app's. Each is parsed
    * and listed in the help as `init`, `start` and `doctor` are. A name that is
-   * a built-in's (`init`, `start`, `doctor`, `help`) throws when the CLI is made.
+   * a built-in's (`init`, `start`, `doctor`, `hash-password`, `add`, `pack`, `share`, `help`)
+   * throws when the CLI is made.
    */
   readonly commands?: Readonly<Record<string, AppCommand>>;
   /**
@@ -83,15 +115,41 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * `.flow-state/` is written and the folder is trusted, whether this run
    * granted trust (a first grant, or changed values re-confirmed) or the folder
    * was trusted already. When `init` asks, it says first that it makes one;
-   * either way it prints `Created a git repository in <folder>.`. A repository
-   * that holds the folder, a parent's included, is left alone. A `.git` that
+   * either way it prints `Created a git repository in <folder>.`. It then
+   * commits `.flow-state/settings.json` and `.flow-state/.gitignore`, and
+   * nothing else, as `<app> init: folder settings`, so the repository has a
+   * HEAD a coding run can branch from, and prints `Committed the folder's
+   * settings.`. The commit is the operator's when their git names both
+   * `user.name` and `user.email`, else the host author turn commits use
+   * (`fsdev host <host@fsdev.invalid>`), set in that command's env alone. Like
+   * every host git call it runs no hooks; the operator's signing config
+   * applies. A failed commit exits 1 naming it, and the repository and the
+   * trust stay. With the option or without, a `.flow-state/` there that isn't
+   * a real folder, or a settings file or `.gitignore` there that isn't a real
+   * file (a link), fails `init` (exit 1), naming it, before anything is
+   * written or asked. A repository
+   * that holds the folder, a parent's included, is left alone: nothing is
+   * committed into it. A `.git` that
    * is there but is no repository fails `init` (exit 1), naming it, and is left
    * untouched: before trust is asked, or after, with the trust kept, when it
    * appears while trust is being asked. A confirmation declined, or an `init`
    * refused, makes none. A failed `git init` exits 1 with git's message, and
-   * the folder's trust stays. Default `false`.
+   * the folder's trust stays. Without git (`folderRepository`), `init` makes
+   * no repository and `start` goes on, unless a `.git` is at or above the
+   * folder: then both refuse, writing nothing. Default `false`.
    */
   readonly gitRepository?: boolean;
+  /**
+   * Extra `<meta name content>` on every page `start` serves (`runAppHost`'s
+   * `pageMeta`), read in the process that serves, so a value can come from its
+   * launch environment. Never a secret: every page carries it.
+   */
+  readonly pageMeta?: () => Readonly<Record<string, string>>;
+  /**
+   * The name the sign-in page shows, for the folder `start` serves (a team's own
+   * name, say), read in the process that serves. Default: the app's name.
+   */
+  readonly signInName?: (workingRoot: string) => string | Promise<string>;
 }
 
 /**
@@ -145,20 +203,26 @@ class UsageError extends Error {}
 const LOCAL_GIT_TIMEOUT_MS = 30_000;
 
 /** The commands every app has; an app's own may not take these names. */
-const BUILT_IN_COMMANDS = ["init", "start", "doctor", "help"] as const;
+const BUILT_IN_COMMANDS = ["init", "start", "doctor", "hash-password", "add", "pack", "share", "link", "help"] as const;
 
 /**
- * An app's `init`, `start` and `doctor`, and its own `commands`.
+ * An app's `init`, `start`, `doctor`, `hash-password`, `add`, `pack` and `share`, and its own `commands`.
  *
- * @throws Error when one of `commands` takes a built-in command's name.
+ * @throws Error when one of `commands` takes a built-in command's name, or for `loopbackOnly`, which is gone.
  */
 export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>): AppCli {
   const { app } = options;
-  const commands = options.commands ?? {};
-  for (const name of BUILT_IN_COMMANDS) {
-    if (Object.hasOwn(commands, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
+  // Gone with no alias: off loopback `start` signs callers in, or refuses.
+  if (Object.hasOwn(options, "loopbackOnly")) {
+    throw new Error(`${app}: createAppCli's loopbackOnly is gone. Off loopback, start needs ${signInVariables(app).hash} and signs callers in; without it, start binds loopback only.`);
   }
+  const own = options.commands ?? {};
+  for (const name of BUILT_IN_COMMANDS) {
+    if (Object.hasOwn(own, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
+  }
+  // The plugin commands are mounted as an app's own are: one dispatch, one help list.
   const principals = options.principals ?? "single";
+  const commands: Readonly<Record<string, AppCommand>> = { ...pluginCommands({ app, defaultFolder: options.defaultFolder, principals }), ...own };
   const kits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
   const help = `${app}
 
@@ -166,6 +230,7 @@ Usage:
   ${app} init [folder] [--trust]     Make an app folder and trust it
   ${app} start [folder]              Open the app (--port n, --host h, --no-open, --dotenv file)
   ${app} doctor [folder]             Check what the folder needs
+  ${app} hash-password < password    Print the hash ${signInVariables(app).hash} takes
 ${Object.entries(commands)
   .map(([name, command]) => `  ${app} ${name.padEnd(27)} ${command.summary}\n`)
   .join("")}
@@ -173,7 +238,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
 `;
 
   const folderOf = (positionals: readonly string[], io: AppCliIo) =>
-    resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder });
+    resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder, oldLayout: options.oldLayout });
 
   async function init(argv: readonly string[], io: AppCliIo): Promise<number> {
     const { values, positionals } = args(argv, { trust: { type: "boolean" } });
@@ -181,7 +246,14 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     // Before anything is made: a folder still on the old layout isn't made an app's.
     const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
     if (oldLayout !== undefined) throw new AppHostError(oldLayout);
+    // Before anything is made: a repository at or above `$HOME` (dotfiles) gets no app folder, and
+    // with no git, neither does a folder a `.git` is at or above.
+    const repository = options.gitRepository === true ? await folderRepository(workingRoot) : undefined;
     const folder = join(workingRoot, FLOW_STATE_DIR);
+    // Nothing is written through a link (`mkdirSync` and `writeFileSync` follow one), nor committed as one.
+    refuseUnreal(folder, "directory");
+    refuseUnreal(join(folder, SETTINGS_FILE), "file");
+    refuseUnreal(join(folder, ".gitignore"), "file");
     mkdirSync(folder, { recursive: true });
     if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
     // ER-2: the folder's keys stay out of git.
@@ -190,7 +262,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
     io.write(`${app} folder: ${workingRoot}`);
     let makeRepository = false;
-    if (options.gitRepository === true && !(await inRepository(workingRoot))) {
+    // With no git, no repository is made: the app goes on without one (FIX-3258 D1).
+    if (repository?.gitRuns === true && repository.top === undefined) {
       // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
       // elsewhere), keeping a planted config or hooks, or writing through the link.
       if (pathTaken(dotGitOf(workingRoot))) throw notRepository(workingRoot);
@@ -227,7 +300,15 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         throw new AppHostError(`git init in ${workingRoot} failed: ${errorText(error)}`, 1);
       }
       io.write(`Created a git repository in ${workingRoot}.`);
+      try {
+        await commitSettings(workingRoot, app);
+      } catch (error) {
+        // The repository stays: it was made in a folder the operator trusted.
+        throw new AppHostError(`Committing the folder's settings in ${workingRoot} failed: ${errorText(error)}`, 1);
+      }
+      io.write("Committed the folder's settings.");
     }
+    for (const line of (await options.notices?.(workingRoot)) ?? []) io.write(line);
     return 0;
   }
 
@@ -241,25 +322,61 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const port = values.port === undefined ? (options.defaultPort ?? 0) : Number(values.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port ?? options.defaultPort}`);
     const { workingRoot, choice } = folderOf(positionals, io);
+    const host = values.host ?? DEFAULT_HOST;
+    // A restart child has no hash in its environment: its parent hands it over IPC, with the cookie key.
+    const handed = await signInFromParent();
+    const launched = handed === undefined ? launchEnv() : { ...launchEnv(), [signInVariables(app).hash]: handed.hash };
+    // D1, D2: before anything listens. Off loopback, no hash, no start, whatever the app's resolver.
+    const checked = hostSignIn({ app, host, workingRoot, launched });
+    const signIn = checked === undefined || options.signInName === undefined ? checked : { ...checked, name: await options.signInName(workingRoot) };
+    // Read: from here the restart parent holds the hash, so no child, and nothing a child starts (a
+    // coding run included), inherits it. This process's own launch record still holds it (FIX-3151 D8).
+    delete process.env[signInVariables(app).hash];
+    // Before the host runs or anything is written, as in `init`: the home repository gets no app data.
+    if (options.gitRepository === true) await folderRepository(workingRoot);
     const check = () => {
+      // Before the settings file: a folder still on the old layout is refused by name, not sent to init.
+      const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
+      if (oldLayout !== undefined) throw new AppHostError(oldLayout);
       if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
         throw new AppHostError(`${workingRoot} is not an ${app} folder yet. Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
       }
     };
+    const notices = (await options.notices?.(workingRoot)) ?? [];
     const pkg = ownPackage();
-    const host = await runAppHost({
-      host: values.host,
+    const served = await runAppHost({
+      host,
       port,
+      ...(signIn === undefined ? {} : { signIn }),
       cwd: pkg?.root ?? io.cwd,
-      app: pkg?.name,
+      app: options.pages ?? pkg?.name,
       supervise: true,
       open: values["no-open"] !== true,
-      banner: [folderLine(workingRoot, choice)],
+      banner: [folderLine(workingRoot, choice), ...notices, ...(signIn === undefined ? [] : [SIGNED_IN_BANNER]), ...proxyNotice(app, host, signIn)],
+      // Every page says whether it sits behind the sign-in, so it can offer Sign out (`POST /sign-out`).
+      pageMeta: { ...options.pageMeta?.(), ...(signIn === undefined ? {} : { [signInMeta(app)]: "1" }) },
       check,
-      runtime: async () => {
+      // The restart parent's put-back of a restart that fails : its own copies, never a file the child writes.
+      restarts: restartPutBack({ app, workingRoot, principals, dataRoot: flowStateDataPath(workingRoot, app) }),
+      // FIX-3227: a secret made once per start, in the app's data root: the admin flow's guarded changes need it.
+      startSecret: { file: () => join(dataDir(workingRoot, app), START_SECRET_FILE) },
+      runtime: async ({ afterRestart, recovering, startSecret }) => {
         check();
+        const dataRoot = flowStateDataPath(workingRoot, app);
         try {
-          const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [], oldLayout: options.oldLayout ?? [] });
+          // A git address is staged only where the server is this machine's own (open 1, decided): from
+          // the host's own bind, principals and proxy setting, never a request (BP-031).
+          const gitSources = isLoopbackHost(host) && principals === "single" && launched[signInVariables(app).trustProxy] !== "1";
+          const opened = await openAppFolder({
+            app,
+            kit: options.kit,
+            workingRoot,
+            principals,
+            dotenv: values.dotenv ?? [],
+            oldLayout: options.oldLayout ?? [],
+            ...(startSecret === undefined ? {} : { startSecret }),
+            gitSources,
+          });
           const flowState = await options.start(opened);
           let flowNames: string[];
           try {
@@ -268,15 +385,29 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             await flowState.dispose().catch(() => {});
             throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
           }
-          return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
+          // The user the app declares for its pages (`createFlowState({ devtool })`): without it a page
+          // names the DevTool's default user, and every per-user route refuses it as someone else's.
+          const devtoolConfig = flowState.meta.devtool;
+          return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, ...(devtoolConfig === undefined ? {} : { devtoolConfig }), releaseRuntime: () => flowState.dispose() };
         } catch (error) {
           // The next start's Settings screen shows what failed, and when (the admin flow's lastFailure).
-          recordFailure(flowStateDataPath(workingRoot, app), errorText(error));
+          const message = errorText(error);
+          // The start after a failed restart was put back failed too: recorded beside the first, and the command ends (D2).
+          if (recovering) recordRetryFailure(dataRoot, message);
+          // A restart the app asked for is undone by the restart parent, which records it: this child writes nothing.
+          else if (afterRestart) await reportStartFailed(message);
+          // A cold start follows the person's own edit: recorded, never undone (D1).
+          else recordFailure(dataRoot, message);
           throw error;
         }
       },
+    }).catch((error: unknown) => {
+      // serve()'s guard, which runs behind the sign-in too: a flow on the default resolver would
+      // take a caller-named user. Refused as bad input, as a host with no hash is.
+      if (error instanceof AppHostError && error.message.startsWith(`Refusing to bind ${host}:`)) throw new AppHostError(error.message, EXIT_USAGE);
+      throw error;
     });
-    return host.exited;
+    return served.exited;
   }
 
   async function doctor(argv: readonly string[], io: AppCliIo): Promise<number> {
@@ -309,9 +440,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       for (const problem of error.problems) line("fail", "Settings", `${problem.file}: ${problem.message}`);
     }
     const keys = await readKeys(where);
-    for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy or a provider base URL`, "Set it in the shell, or remove it");
+    for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs`, "Set it in the shell, or remove it");
     if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
-    for (const harness of (await options.readiness?.()) ?? []) {
+    for (const file of keys.ignored) line("off", "Keys", `${file} is not read: ${IGNORED_HOME_KEYS}`, keysGoIn(workingRoot));
+    for (const harness of (await options.readiness?.(workingRoot)) ?? []) {
       if (harness.ready) line("ok", harness.label, "ready");
       else line("off", harness.label, `not set up: ${harness.reason ?? "unknown"}`, harness.remedy ?? undefined);
     }
@@ -341,6 +473,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
           case "doctor":
             code = await doctor(rest, io);
             break;
+          case "hash-password":
+            args(rest, {});
+            code = await hashPasswordCommand({ input: process.stdin, write: io.write, error: (text) => process.stderr.write(text) });
+            break;
           default:
             if (command !== undefined && Object.hasOwn(commands, command)) {
               const mounted = commands[command]!;
@@ -359,6 +495,15 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
   };
 }
 
+/**
+ * The start-up line for a sign-in on loopback with no `<APP>_TRUST_PROXY`: a proxy in front that
+ * keeps the public Host gets 403 then (the loopback Host check), and the 403 itself says nothing.
+ */
+function proxyNotice(app: string, host: string, signIn: AppHostSignIn | undefined): string[] {
+  if (signIn === undefined || signIn.trustProxy === true || !isLoopbackHost(host)) return [];
+  return [`Sign-in: behind a proxy that keeps the public Host header? Set ${signInVariables(app).trustProxy}=1, or its requests get 403.`];
+}
+
 /** `parseArgs`, folder positional allowed, its refusals as usage errors. */
 function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], config: T) {
   try {
@@ -369,21 +514,161 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
 }
 
 /**
- * Whether a git repository holds `folder`, its own or a parent's. Only git's
- * own answer, exit 128 with "not a git repository", means none.
+ * The top of the git repository that holds `folder`, its own or a parent's;
+ * `undefined` when none does. Only git's own answer, exit 128 with "not a git
+ * repository", means none.
  *
- * @throws AppHostError when git can't answer (a timeout, no git, a `.git` it can't read).
+ * @throws AppHostError (exit 1) when git can't answer (a timeout, a `.git` it
+ *   can't read), with git's own message; when git isn't installed, saying how
+ *   to install it; for a repository another
+ *   user owns, which git refuses, naming the repository top git names, its owner, and how to run as them or
+ *   take the folder over.
  */
-async function inRepository(folder: string): Promise<boolean> {
+export async function repositoryTop(folder: string): Promise<string | undefined> {
   try {
     // The match below is on git's English message: `LC_ALL=C` overrides the host's `LANG`/`LC_*`
     // that `hostGit` passes, and under C gettext ignores `LANGUAGE` (which isn't passed anyway).
-    await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
-    return true;
+    const { stdout } = await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
+    return resolve(stdout.trim());
   } catch (error) {
     const { code, stderr } = error as { code?: unknown; stderr?: unknown };
-    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
+    if (code === "ENOENT") throw new AppHostError("git is not installed, and an app's folder lives in a git repository. Install git (on a Mac: xcode-select --install; on Linux: your package manager's git) and run this again.", 1);
+    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return undefined;
+    // Git refuses a repository another user owns (a host bind mount, say); nothing here turns that check off.
+    if (typeof stderr === "string" && /dubious ownership/i.test(stderr)) {
+      // Git refuses over who owns the repository's top, which it names; `folder` may be below it.
+      // The quotes end the line: git doesn't escape an apostrophe inside the path.
+      const owned = /dubious ownership in repository at '(.*)'\s*$/m.exec(stderr)?.[1] ?? folder;
+      const { uid, gid } = statSync(owned);
+      throw new AppHostError(
+        `${owned} belongs to uid ${uid}, and git refuses a repository another user owns. ` +
+          `Run as that user (in Docker: docker run --user ${uid}:${gid} …), or take the folder over: chown -R $(id -u):$(id -g) ${owned}`,
+        1,
+      );
+    }
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
+  }
+}
+
+/**
+ * `repositoryTop` for a folder an app works in, refusing the repository that holds `$HOME`. A home
+ * directory under git (dotfiles) holds every folder below it, and the app would otherwise write and
+ * commit into it. Refused when the repository's top is `$HOME` or above it, or when it is the home
+ * repository by identity (the same common git dir, `repositoryIdentity`): a `.git` file pointing at
+ * it, or a linked worktree of it, has a top of its own but commits into the home repository. A
+ * separate repository below `$HOME`, a submodule's included (its git dir is its own), is allowed.
+ * Paths are compared real, so a symlinked home (macOS `/var` → `/private/var`) is still seen.
+ * `init` and `start` (with `gitRepository`) run it before writing anything, on a folder that may not
+ * exist yet; an app's `start` hook may run it again when it opens its working repository.
+ *
+ * @throws AppHostError (exit 1) naming the repository and `git init <folder>`, when it is the
+ *   home repository; what `repositoryTop` throws.
+ */
+export async function workingRepositoryTop(folder: string): Promise<string | undefined> {
+  // Ask from the folder's nearest existing ancestor, since git can't run in a folder that isn't there.
+  let existing = folder;
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  const top = await repositoryTop(existing);
+  if (top === undefined) return undefined;
+  const home = realpathSync(homedir());
+  const toHome = relative(realpathSync(top), home);
+  const holdsHome = !toHome.startsWith("..") && !isAbsolute(toHome);
+  const identity = repositoryIdentity(existing);
+  if (holdsHome || (identity !== undefined && identity === repositoryIdentity(home))) {
+    const where = holdsHome ? `inside the git repository at ${top}, which holds your home directory` : `in the git repository your home directory is in (${identity})`;
+    throw new AppHostError(`${folder} is ${where}, so nothing is written there. Give the folder its own repository: git init ${folder}`, 1);
+  }
+  return top;
+}
+
+/**
+ * What a folder an app works in has: whether git runs on this machine, and when it does, the
+ * repository that holds the folder (`workingRepositoryTop`; `undefined` when none does).
+ */
+export type FolderRepository = { readonly gitRuns: false } | { readonly gitRuns: true; readonly top: string | undefined };
+
+/**
+ * `gitRepository`'s check of a folder an app works in, before anything is written there. The folder
+ * and its parents are walked for a `.git` first ({@link dotGitHolder}), before git is asked anything,
+ * along the path as named and along its real path, so a link into a repository is no way around it;
+ * then whether git runs at all is asked on its own (`git --version`), so a `git` that only opens an
+ * installer (exits non-zero) reads as none. With no git, a folder no `.git` is at or above answers
+ * `{ gitRuns: false }`: the app goes on without a repository. With git, the repository that holds it,
+ * as `workingRepositoryTop` answers.
+ *
+ * @throws AppHostError (exit 1) when git doesn't run and a `.git` is at or above the folder, naming
+ *   it, installing git and removing it: nothing tells what that `.git` protects without git. When
+ *   `git --version` doesn't end in time. What `workingRepositoryTop` throws.
+ */
+export async function folderRepository(folder: string): Promise<FolderRepository> {
+  const holder = dotGitHolder(folder) ?? dotGitHolder(realFolder(folder));
+  if (!(await gitRuns())) {
+    if (holder !== undefined) {
+      throw new AppHostError(
+        `git isn't installed, or doesn't run, and ${join(holder, ".git")} is at or above ${folder}, so nothing is written there. ` +
+          `Install git (on a Mac: xcode-select --install; on Linux: your package manager's git), or remove that .git, and run this again.`,
+        1,
+      );
+    }
+    return { gitRuns: false };
+  }
+  return { gitRuns: true, top: await workingRepositoryTop(folder) };
+}
+
+/**
+ * Whether git runs here: `git --version`, asked on its own. Not found, or a non-zero exit (the
+ * macOS installer stub), is no.
+ *
+ * @throws AppHostError (exit 1) when it doesn't end in time: that is git failing, not git missing.
+ */
+async function gitRuns(): Promise<boolean> {
+  try {
+    await hostGit(["--version"], { cwd: tmpdir(), timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+    return true;
+  } catch (error) {
+    const { code, killed } = error as { code?: unknown; killed?: unknown };
+    if (code === "ENOENT" || (typeof code === "number" && killed !== true)) return false;
+    throw new AppHostError(`git didn't answer git --version: ${errorText(error)}`, 1);
+  }
+}
+
+/**
+ * The folder that holds a `.git` (a folder or a file), `folder` itself or its nearest parent;
+ * `undefined` when none does. Read from the disk alone, git is asked nothing, so a refusal resting on
+ * it holds where git doesn't run. `folder` need not exist yet.
+ */
+export function dotGitHolder(folder: string): string | undefined {
+  for (let dir = folder; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/** `folder`'s real path: its nearest existing parent's (or its own), links resolved, with the part not made yet kept. */
+function realFolder(folder: string): string {
+  let existing = resolve(folder);
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  return join(realpathSync(existing), relative(existing, resolve(folder)));
+}
+
+/** `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}. */
+async function commitSettings(workingRoot: string, app: string): Promise<void> {
+  const git = (args: string[], env?: Record<string, string>) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS, ...(env ? { env } : {}) });
+  await git(["add", "--", `${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `${FLOW_STATE_DIR}/.gitignore`]);
+  await git(["commit", "--quiet", "-m", `${app} init: folder settings`], await hostAuthorEnv(workingRoot));
+}
+
+/**
+ * `init`'s refusal, before it writes anything, of a settings path that is
+ * there but isn't a real `kind` (a link, say): `init` would write through it,
+ * and git would commit it as a link.
+ *
+ * @throws AppHostError (exit 1) naming `path`.
+ */
+function refuseUnreal(path: string, kind: "directory" | "file"): void {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat !== undefined && !(kind === "directory" ? stat.isDirectory() : stat.isFile())) {
+    throw new AppHostError(`${path} isn't a real ${kind}; replace it with one, then run init again`, 1);
   }
 }
 
@@ -408,8 +693,10 @@ function pathTaken(path: string): boolean {
   }
 }
 
-/** The process's io: a question only where both ends are a terminal. */
+/** The process's io: a question in the launcher's window when one started it, else only where both ends are a terminal. */
 function processIo(): AppCliIo {
+  const launcher = launcherPrompt();
+  if (launcher !== undefined) return { cwd: process.cwd(), ...launcher };
   const prompt = terminalPrompt(process.stdout);
   return {
     cwd: process.cwd(),

@@ -59,16 +59,17 @@ import { continueRequest, createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
+import { parkedOn } from "@flow-state-dev/orchestration/internal";
 import { TASK_ID_STATE_KEY } from "../../../packages/workforce/src/workers/keys.ts";
 import { createMockModelResolver, mockGenerator } from "@flow-state-dev/testing";
 import {
   defineAgentWorkerFlow,
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -83,7 +84,8 @@ import {
   silentLogger,
   untilIdle,
   type ModulePatch,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
@@ -200,25 +202,19 @@ const transports = new Map<string, AbortController>();
 const capturedOnce = new Set<string>();
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
     // The desk: a person's conversation. Its turn is never woken (fixed policy).
     const deskTurn = handler({ name: "bg-desk-turn", inputSchema: doorInput, outputSchema: z.unknown(), execute: (input) => `noted: ${input.message}` });
 
     /** The running row this request holds, read the way the gate wrote it. */
     const heldRow = async (ctx: BlockContext): Promise<Task | undefined> => {
-      const above = await filingConversationBoard(ctx);
+      const above = await filingTaskBoard(ctx);
       const claim = currentWorkerClaim(ctx);
       return above?.tasks
-        .list({ status: "in_progress" })
+        .list({ status: ["queued", "running", "waiting"] })
         .find((r) => r.run?.requestId === ctx.request.identity.id || r.id === claim?.taskId);
     };
 
@@ -290,12 +286,12 @@ function buildHost(filename: string) {
       });
       const priorOutput = row?.output;
       if (message.includes("[checkpoint]") && row !== undefined) {
-        const above = await filingConversationBoard(ctx);
+        const above = await filingTaskBoard(ctx);
         await above!.tasks.reportProgress!(row.id, { output: `checkpoint ${base.requestId}` }, { claim: currentWorkerClaim(ctx)! });
       }
       const split = /\[split:(\d+):(\d+)\]/.exec(message);
       if (split !== null) {
-        const ref = await doerBoard.board.resolver(ctx as never);
+        const ref = await taskBoard.tasks(ctx as never);
         for (let i = 0; i < Number(split[1]); i += 1) {
           await ref!.createTask({ goal: `piece ${i} of ${row?.id} ${RUN_STAMP} [slow:${split[2]}]`, assignee: "eng.helper" });
         }
@@ -327,7 +323,7 @@ function buildHost(filename: string) {
         if (message.startsWith("Message ")) {
           // A message is conversation in the task's session: it may run after the task settled.
           const taskId = (ctx.session.state as Record<string, unknown> | undefined)?.[TASK_ID_STATE_KEY];
-          const task = typeof taskId === "string" ? (await filingConversationBoard(ctx))?.tasks.get(taskId) : undefined;
+          const task = typeof taskId === "string" ? (await filingTaskBoard(ctx))?.tasks.get(taskId) : undefined;
           plans.set(base.requestId, { after: message.includes("[msg-bg]") });
           return answered("message", { ...base, ...(task !== undefined ? { taskId: task.id, attempt: task.attempts } : {}) }, `the message's answer ${base.requestId}`, {
             claimed: currentWorkerClaim(ctx) !== undefined,
@@ -422,31 +418,28 @@ function buildHost(filename: string) {
         step(name, () => true)
       );
 
-    const deskFlow = defineFlow({
+    const deskFlow = () => ({
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
-      resources: { ...installation.resources, ...deskBoard.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message }, ...deskBoard.actions },
-      internal: { actions: deskBoard.entries(deskTurn, () => "fixed") },
-      task: { actions: { work: workerTaskEntry({ name: "bg-desk-task", turn: deskTurn }) } }
-    } as never);
-    const doerFlow = defineFlow({
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: deskTurn,
+      onTaskReceived: workerTaskEntry({ name: "bg-desk-task", turn: deskTurn })
+    });
+    const doerFlow = () => ({
       kind: "doer",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(doerBoard.sessionStateShape), serverOwned: [...doerBoard.serverOwned] },
-      resources: { ...installation.resources, ...doerBoard.resources },
-      actions: { respond: { inputSchema: doorInput.strict(), block: doerWork, userMessage: (i: { message: string }) => i.message }, ...doerBoard.actions },
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: doerWork, userMessage: (i: { message: string }) => i.message } },
       // A piece's notice wakes the doer's turn (judgment).
-      internal: { actions: doerBoard.entries(doerWork, () => "judgment") },
-      task: {
-        actions: {
-          work: { ...workerTaskEntry({ name: "bg-doer-task", turn: doerWork }), durable: true }
-        }
-      },
+      onMessageReceived: doerWork,
+      onTaskSettled: doerWork,
+      onTaskReceived: { ...workerTaskEntry({ name: "bg-doer-task", turn: doerWork }), durable: true },
       // Two fills on one point: a step the first starts, and a step the second starts.
       request: { hooks: { requestFinished: [throwingHook("bg-on-finished", "finish"), throwingHook("bg-on-completed", "completed")] } }
-    } as never);
+    });
     // The memo worker's capture: fails its first run in each task session, as a capture that times out once does.
     const memoryCapture = handler({
       name: "memory-capture",
@@ -461,16 +454,17 @@ function buildHost(filename: string) {
         if (first) throw new Error("memory-capture timed out");
       }
     });
-    return (built = { desk: deskFlow, doer: doerFlow, agent: defineAgentWorkerFlow({ installation, hooks: { answerCompleted: [memoryCapture] } }) });
+    if (kind === "agent") return defineAgentWorkerFlow({ installation, hooks: { answerCompleted: [memoryCapture] } });
+    return kind === "desk" ? deskFlow() : doerFlow();
   };
 
   const state = createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] }),
-        agent: workerFlow((installation) => flowsOn(installation).agent)
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard)),
+        agent: workerFlow((installation, taskBoard) => flowsOn("agent", installation, taskBoard))
       }
     },
     stores: { default: { primary: sqliteStores({ filename }) } },
@@ -564,7 +558,7 @@ async function gradeRetried(run: Run, leg: string, taskId: string): Promise<void
   const turns = run.tell.over(`${leg} · the task's own turns`, proofsOf(taskId, "turn"));
   const second = turns.find((t) => t.attempt === 2);
   const firstAnswers = turns.filter((t) => t.attempt === 1).map((t) => t.answer);
-  if (row?.status !== "completed" || row.attempts !== 2 || second === undefined || row.output !== second.answer) {
+  if (row?.status !== "done" || row.attempts !== 2 || second === undefined || row.output !== second.answer) {
     run.failures.push(
       `${leg}:done-on-attempt-2 — wanted it completed on attempt 2 with that attempt's answer; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}, attempt 2 answered ${show(second?.answer)}`
     );
@@ -579,7 +573,7 @@ async function gradeRetried(run: Run, leg: string, taskId: string): Promise<void
 /** "As b": failed after 1 attempt, its error naming `stepName`, one ending heard. */
 async function gradeFailed(run: Run, leg: string, taskId: string, stepName: string): Promise<void> {
   const row = await run.h.byId(taskId);
-  if (row?.status !== "errored" || row.attempts !== 1) {
+  if (row?.status !== "failed" || row.attempts !== 1) {
     run.failures.push(`${leg}:failed-after-1-attempt — wanted it failed after 1 attempt; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
   }
   if (!errorOf(row).includes(`"${stepName}"`)) {
@@ -624,7 +618,7 @@ async function legA(run: Run): Promise<void> {
   const row = await run.h.byId(checkpointed);
   const turns = proofsOf(checkpointed, "turn");
   const [first, second] = [turns.find((t) => t.attempt === 1), turns.find((t) => t.attempt === 2)];
-  if (row?.status !== "completed" || row.attempts !== 2 || row.output !== `checkpoint ${second?.requestId}`) {
+  if (row?.status !== "done" || row.attempts !== 2 || row.output !== `checkpoint ${second?.requestId}`) {
     run.failures.push(`a:done-on-attempt-2 — wanted the checkpointed task completed on attempt 2 with that attempt's checkpoint; it is ${row?.status} on ${row?.attempts}, output ${show(row?.output)}`);
   }
   if (second?.priorOutput !== `checkpoint ${first?.requestId}`) {
@@ -670,7 +664,7 @@ async function legD(run: Run): Promise<void> {
 /** e. A cancel while background work runs. */
 async function legE(run: Run): Promise<void> {
   const taskId = await file(run, word("[cancel-steps][hold:1500] cancel me while I work"));
-  if (!(await run.h.until(async () => (await run.h.byId(taskId))?.status === "in_progress", 10_000))) {
+  if (!(await run.h.until(async () => (await run.h.byId(taskId))?.status === "running", 10_000))) {
     run.failures.push(`e:cancelled — the task never started: ${show(await run.h.byId(taskId))}`);
     return;
   }
@@ -725,13 +719,13 @@ async function legG(run: Run): Promise<void> {
   if (messages.length === 0 || threw.length === 0) {
     run.failures.push(`g:message-ran — wanted a message's turn on the task's session whose step threw; turns ${show(messages)}, threw ${show(threw)}`);
   }
-  const inside = messages.filter((m) => m.claimed !== false || m.taskStatus !== "completed");
+  const inside = messages.filter((m) => m.claimed !== false || m.taskStatus !== "done");
   if (inside.length > 0) {
     run.failures.push(`g:outside-the-task — wanted every message turn to run after the task completed, holding no claim; ${show(inside)}`);
   }
   const row = await run.h.byId(taskId);
   const turn = proofsOf(taskId, "turn").find((t) => t.attempt === 1);
-  if (row?.status !== "completed" || row.attempts !== 1 || row.output !== turn?.answer || row.error != null || row.feedback != null) {
+  if (row?.status !== "done" || row.attempts !== 1 || row.output !== turn?.answer || row.error != null || row.feedback != null) {
     run.failures.push(
       `g:done-on-attempt-1 — wanted it completed on attempt 1 with that attempt's answer, no error, no feedback; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}, error ${show(row?.error)}, feedback ${show(row?.feedback)}`
     );
@@ -758,8 +752,8 @@ async function legI(run: Run): Promise<void> {
   await run.h.idle();
   for (const id of ids) {
     const row = await run.h.byId(id);
-    if (row?.status !== "in_progress" || row.keptOpenBy !== "suspended") {
-      run.failures.push(`i:stopped — wanted it stopped and waiting; it is ${row?.status}, waiting on ${show(row?.keptOpenBy)}`);
+    if (row === undefined || parkedOn(row) !== "suspended") {
+      run.failures.push(`i:stopped — wanted it stopped and waiting; it is ${row?.status}, waiting on ${show(row?.holds)}`);
     }
   }
   for (const id of ids) await resumeStop(run, id);
@@ -771,7 +765,7 @@ async function legI(run: Run): Promise<void> {
   if (reruns.length < 2) run.failures.push(`i:reran — wanted the resume to rerun the failed step in both; it reran ${reruns.length}`);
   await gradeFailed(run, "i", ids[0]!, "bg-before");
   const row = await run.h.byId(ids[1]!);
-  if (row?.status !== "completed" || row.attempts !== 1 || row.error !== undefined || row.feedback != null) {
+  if (row?.status !== "done" || row.attempts !== 1 || row.error !== undefined || row.feedback != null) {
     run.failures.push(`i:clean-rerun-done — wanted the clean rerun done on attempt 1 with no failure; it is ${row?.status} on ${row?.attempts}, error ${show(row?.error)}, feedback ${show(row?.feedback)}`);
   }
   run.notes.push(`i: the throwing rerun failed the task; the clean rerun completed on attempt 1`);
@@ -795,13 +789,13 @@ async function legK(run: Run): Promise<void> {
   const captures = run.tell.over("k · the captures that threw", readProofs().filter((p) => p.kind === "capture" && p.did === "threw"));
   if (captures.length < 2) run.failures.push(`k:capture-failed — wanted the capture to fail once in each task; it failed ${captures.length} times`);
   const conv = await run.h.byId(toConversation);
-  if (conv?.status !== "completed" || conv.attempts !== 1 || conv.output !== MEMO_ANSWER || conv.feedback != null || conv.error !== undefined) {
+  if (conv?.status !== "done" || conv.attempts !== 1 || conv.output !== MEMO_ANSWER || conv.feedback != null || conv.error !== undefined) {
     run.failures.push(
       `k:conversation-done-on-attempt-1 — wanted the conversation-result task done on attempt 1 with its answer and no failure; it is ${conv?.status} on ${conv?.attempts}, output ${show(conv?.output)}, error ${show(conv?.error ?? conv?.feedback)}`
     );
   }
   const filer = await run.h.byId(toFiler);
-  if (filer?.status !== "completed" || filer.attempts !== 2 || filer.output !== MEMO_ANSWER) {
+  if (filer?.status !== "done" || filer.attempts !== 2 || filer.output !== MEMO_ANSWER) {
     run.failures.push(`k:done-on-attempt-2 — wanted the filer-result task retried and done on attempt 2; it is ${filer?.status} on ${filer?.attempts}, output ${show(filer?.output)}`);
   }
   for (const id of [toConversation, toFiler]) {

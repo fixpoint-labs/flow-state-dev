@@ -13,7 +13,7 @@ to the owner.
 flowchart TD
   E["FIX-3130"] --> D1["D1 · three children and a closure, one door each"]
   D1 -.->|"rejected"| X1["six issues, one per step of the sketch"]
-  E --> D2["D2 · a capability fills only a block whose own uses lists it"]
+  E --> D2["D2 · a mixin fills only a block whose own uses lists it"]
   D2 -.->|"rejected"| X2["the nearest declaring block at or above it"]
   E --> D3["D3 · requestFinished runs where onFinished runs today"]
   D3 -.->|"rejected"| X3["an entry on the request-end list"]
@@ -26,7 +26,7 @@ flowchart TD
 | | |
 |---|---|
 | **Instead of** | Six issues, one per step of the design sketch's order · or one issue for the lot |
-| **Because** | A door with no user is speculative. Each child adds one way to fill and moves the job that needs it: block config takes the lifecycle points, a capability takes memory, a kit takes the board, the user turn and the routine seed, because only the kit reaches every worker flow ([FIX-2145](../../issues/FIX-2145/DECISIONS.md#decided-not-asked)'s guarantee). The sketch's stream-observer and coordinator steps are out of scope; its handler step is folded into FIX-3133, which the task-settled point needs |
+| **Because** | A door with no user is speculative. Each child adds one way to fill and moves the job that needs it: block config takes the lifecycle points, a mixin takes memory, a kit takes the board, the user turn and the routine seed, because only the kit reaches every worker flow ([FIX-2145](../../issues/FIX-2145/DECISIONS.md#decided-not-asked)'s guarantee). The sketch's stream-observer and coordinator steps are out of scope; its handler step is folded into FIX-3133, which the task-settled point needs |
 | **Locks in** | FIX-3133 is the largest child and may ship as stacked PRs. Two triggers: a child whose spec finds no decision of its own folds into FIX-3133; FIX-3133 splits into the mechanism and the lifecycle points if its spec finds they don't fit one review. Two pieces need no hooks and may ship early as quick fixes, the implementer's call: deleting tool observers and the engine seams (FIX-3133), and the devteam EM's one-line `.tap(markUserTurnStep)` (FIX-3135; cf. `agent-worker-flow.ts:1475`) |
 
 **What would change my mind:** FIX-3133's spec finding the mechanism can't land without one of
@@ -37,31 +37,31 @@ the migrations. Then that migration moves into it.
 It comes down to proof: each door ships with the job that needs it, or it waits.
 
 <a name="d2"></a>
-## D2 · A capability fills only a block whose own `uses` lists it and that declares the point
+## D2 · A mixin fills only a block whose own `uses` lists it and that declares the point
 
 | | |
 |---|---|
 | **Instead of** | The nearest block, at or above the consuming one, that declares the point |
-| **Because** | It is the owner's rule, and the premise for loosening it was false. Apps list memory once, in Workforce's `agent.uses` (`labs/teammates/host.mts:123`); `agentWorkerFlow` places it on the generator (`agent-worker-flow.ts:1147`) and builds `agent-run` itself (:1351), so the framework can list it on both. Nearest-ancestor would let a capability on a generator nested in a pattern silently fill an outer point |
-| **Locks in** | Any other placement is refused at build, naming the capability and the point. `agentWorkerFlow` passes `agent-run` every capability it puts on the generator that carries fills: the app's `agent.uses` and the history summary's. One capability reaching one declaration twice fills it once |
+| **Because** | It is the owner's rule, and the premise for loosening it was false. Apps list memory once, in Workforce's `agent.uses` (`labs/teammates/host.mts:123`); `agentWorkerFlow` places it on the generator (`agent-worker-flow.ts:1147`) and builds `agent-run` itself (:1351), so the framework can list it on both. Nearest-ancestor would let a mixin on a generator nested in a pattern silently fill an outer point |
+| **Locks in** | Any other placement is refused at build, naming the mixin and the point. `agentWorkerFlow` passes `agent-run` every mixin it puts on the generator that carries fills: the app's `agent.uses` and the history summary's. One mixin reaching one declaration twice fills it once |
 
-**What it costs.** The capability resolves on two blocks. Resources install once:
+**What it costs.** The mixin resolves on two blocks. Resources install once:
 `mergeDeclaredResources` (`core/src/blocks/internal/build-block.ts:61`) skips the same
-`defineResource()` reference, although `flattenCapabilities` (`capability/merge.ts:120`) dedups
+`defineResource()` reference, although `flattenMixins` (`mixin/merge.ts:120`) dedups
 only within one block's list. Memory adds no block-own state. The real cost: a sequencer refuses
-a capability's context and tools (`merge.ts:561-630`). The existing `.with()` handles it, so no new
-public API: `agent-run` takes `cap.with({ <each preset carrying context, tools or history>: false })`.
-`.with()` keeps the base identity (`capability/define-capability.ts:142-156`), so resources install
+a mixin's context and tools (`merge.ts:561-630`). The existing `.with()` handles it, so no new
+public API: `agent-run` takes `mixin.with({ <each preset carrying context, tools or history>: false })`.
+`.with()` keeps the base identity (`mixin/define-mixin.ts:142-156`), so resources install
 once, and a chained `.with()` keeps the app's own toggles. Memory and the history summary keep all
 their generator surfaces in presets. Picking those presets reads preset definitions, so FIX-3134
 puts that in an internal core helper (`@flow-state-dev/core/internal`), not a published export. A
-capability that fills an answer point and has context or tools outside a preset is refused by name
+mixin that fills an answer point and has context or tools outside a preset is refused by name
 on `agent-run`. The guard stays for anything an app places by hand.
 
 **What would change my mind:** hand-built flows hitting the refusal often. Then a named opt-in,
 never nearest-ancestor.
 
-![D2: only a block whose own uses lists the capability, chosen, beside the nearest declaring block above. Decides it: a nested pattern's fill stays inside. Tie: memory is listed once either way. Price: it resolves on two blocks. Flips if hand-built flows hit the refusal often](figures/d2-own-uses-only.svg)
+![D2: only a block whose own uses lists the mixin, chosen, beside the nearest declaring block above. Decides it: a nested pattern's fill stays inside. Tie: memory is listed once either way. Price: it resolves on two blocks. Flips if hand-built flows hit the refusal often](figures/d2-own-uses-only.svg)
 
 It comes down to a nested pattern: under the nearest rule its fill escapes outward.
 
@@ -106,11 +106,11 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
-| ER-1 | One registry, checked in the build walk. Defining a hook registers it, with its input schema. A second definition of a name, and a fill or declaration of an unregistered hook, are refused as the flow is built, on `walkBlockGraph` (`core/src/helpers/block-graph.ts:52`) and the identity refusal in `capability/merge.ts:321`. No module-global registry | FIX-3133 | FIX-3134's and FIX-3135's spec review |
-| ER-2 | One placement rule and one order, for all three ways in, resolved at build. A block's config fills its own declarations; a capability fills only a block whose `uses` lists it and that declares the point ([D2](#d2)); a kit fills declared points, and `.at(name)` names a declaring block; a worker flow the kit didn't define receives the kit's fills through `installation.session()`, which every worker flow already spreads, and the resolver reads them there. Anything else is refused. Order: the block's config, capabilities in `uses` order, kit fills in install order, the app's last. Selecting at runtime a preset whose `hooks` are on (`workforce/src/worker-capabilities.ts:481`, `agent-worker-flow.ts:1055`) is refused by name; a capability that only defines one is not; no second path | FIX-3133 defines · 3134, 3135 add their source · 3134 builds the runtime-preset refusal | Cross-spec review |
+| ER-1 | One registry, checked in the build walk. Defining a hook registers it, with its input schema. A second definition of a name, and a fill or declaration of an unregistered hook, are refused as the flow is built, on `walkBlockGraph` (`core/src/helpers/block-graph.ts:52`) and the identity refusal in `mixin/merge.ts:321`. No module-global registry | FIX-3133 | FIX-3134's and FIX-3135's spec review |
+| ER-2 | One placement rule and one order, for all three ways in, resolved at build. A block's config fills its own declarations; a mixin fills only a block whose `uses` lists it and that declares the point ([D2](#d2)); a kit fills declared points, and `.at(name)` names a declaring block; a worker flow the kit didn't define receives the kit's fills through `installation.session()`, which every worker flow already spreads, and the resolver reads them there. Anything else is refused. Order: the block's config, mixins in `uses` order, kit fills in install order, the app's last. Selecting at runtime a preset whose `hooks` are on (`workforce/src/worker-mixins.ts:481`, `agent-worker-flow.ts:1055`) is refused by name; a mixin that only defines one is not; no second path | FIX-3133 defines · 3134, 3135 add their source · 3134 builds the runtime-preset refusal | Cross-spec review |
 | ER-3 | The declaration fixes how a point runs (wait, or alongside) and what a failure does (rescued and reported, or fails the step); a fill never chooses. Failing the request stays with the request-end verdicts ([D3](#d3)). Fills are taps: their output is dropped | FIX-3133 | Every child's spec review |
-| ER-4 | A point a capability package fills is defined in core, in `packages/core/src/hooks/points.ts` (`@flow-state-dev/core/hooks`), because memory depends only on core; so are the request, action and block points. A point only a kit fills is defined where it is declared: `taskSettled` in orchestration | FIX-3133 creates · 3134 adds the answer points | FIX-3134's spec review |
-| ER-5 | `<kit>.slots.hooks` fills only points no capability consumer sits under: the request points and `taskSettled`. A kit that wants an answer point uses `workforce.slots.uses` (`workforce/src/kit/workforce-kit.ts:191`), with a capability's fills; it reaches only the built-in agent and coordinator flows (:245-264), so a custom worker flow lists the capability itself | FIX-3135 | FIX-3135's goal check |
+| ER-4 | A point a mixin package fills is defined in core, in `packages/core/src/hooks/points.ts` (`@flow-state-dev/core/hooks`), because memory depends only on core; so are the request, action and block points. A point only a kit fills is defined where it is declared: `taskSettled` in orchestration | FIX-3133 creates · 3134 adds the answer points | FIX-3134's spec review |
+| ER-5 | `<kit>.slots.hooks` fills only points no mixin consumer sits under: the request points and `taskSettled`. A kit that wants an answer point uses `workforce.slots.uses` (`workforce/src/kit/workforce-kit.ts:191`), with a mixin's fills; it reaches only the built-in agent and coordinator flows (:245-264), so a custom worker flow lists the mixin itself | FIX-3135 | FIX-3135's goal check |
 | ER-6 | A deleted option is refused by name, never aliased (BP-034). No child adds a single-owner callback or option where a hook would do | FIX-3136 counts · every child obeys | The closure's count and refusals; a new callback, at spec review |
 
 ## Coordination seams
@@ -118,17 +118,17 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 | Seam | Between | Rule |
 |---|---|---|
 | The fill resolver in core | FIX-3133, 3134, 3135 | FIX-3133 owns it and the placement rule for all three ways in. FIX-3134 and FIX-3135 each add one source in its ER-2 position and change neither placement nor order |
-| `agent-worker-flow.ts` | FIX-3134, 3135 | FIX-3134 declares the answer points on `agent-run` and passes it those capabilities with their generator presets off; FIX-3135 removes the door's mark tap, which a `requestStarted` fill replaces. The second to land rebases; neither moves the other's |
+| `agent-worker-flow.ts` | FIX-3134, 3135 | FIX-3134 declares the answer points on `agent-run` and passes it those mixins with their generator presets off; FIX-3135 removes the door's mark tap, which a `requestStarted` fill replaces. The second to land rebases; neither moves the other's |
 | `workers/installation.ts` | FIX-3133, 3135 | `workerRequestEnd` keeps the spend verdict on `SESSION_REQUEST_END_HOOK`; the routine seed leaves it for a `requestFinished` fill ([D3](#d3)). `installation.session()` carries the kit's resolved fills; FIX-3135 puts them there and FIX-3133's resolver reads them, refusing as the flow is built (ER-1) |
 | Teammates' host (`labs/teammates/host.mts`) | FIX-3134, [FIX-3025](https://linear.app/fixpoint-labs/issue/FIX-3025) | FIX-3134 changes the host wherever `main` has it when its implementation PR opens. If FIX-3025's split PR is open then, FIX-3134 waits for it to merge and rebases. It never edits both copies |
-| The board's failure report | FIX-3135, [FIX-3118](https://linear.app/fixpoint-labs/issue/FIX-3118) | FIX-3135 turns the report into one Workforce fill on `taskSettled`, and leaves the undeliverable report in the board's `onUndeliverable` (`conversation-board/delivery.ts`), the board's one import of the reporter (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118). FIX-3118, when it resumes, moves both into its kit. FIX-3135 extracts nothing |
-| Contributor docs | FIX-3133, 3134, 3135 | FIX-3133 writes `docs/architecture/hooks.md` with its own points' rows, names `ctx.hook()` in BP-011 and deletes `internal-execution-seams.md`; FIX-3134 and FIX-3135 each add their points' rows in their own PR and link the doc from `capabilities.md` and `kits.md` |
+| The board's failure report | FIX-3135, [FIX-3118](https://linear.app/fixpoint-labs/issue/FIX-3118) | FIX-3135 turns the report into one Workforce fill on `taskSettled`, and leaves the undeliverable report in the board's `onUndeliverable` (`conversation-board/delivery.ts`), the board's one import of the reporter (paid by FIX-3143: the report is Workforce's fill of `orchestration.taskUndeliverable`, a point the conversation ledger carries, and the board imports no reporter). FIX-3118, when it resumes, moves both into its kit. FIX-3135 extracts nothing |
+| Contributor docs | FIX-3133, 3134, 3135 | FIX-3133 writes `docs/architecture/hooks.md` with its own points' rows, names `ctx.hook()` in BP-011 and deletes `internal-execution-seams.md`; FIX-3134 and FIX-3135 each add their points' rows in their own PR and link the doc from `mixins.md` and `kits.md` |
 
 ## Decided in review, recorded so no child reopens them
 
 - **The owner's direction, 2026-12-07.** `defineHook({ name, inputSchema })` registers; fills
   resolve at build. Any block declares: `.hook()` in a sequencer, `ctx.hook()` in a handler,
-  generator hooks built into its loop. Three ways to fill: factory config, a capability preset,
+  generator hooks built into its loop. Three ways to fill: factory config, a mixin preset,
   kit slots with optional targeting by name. Taps only, no pipe kind. No `.with()` on blocks.
   A fill for a hook its block doesn't declare is refused. The issue's out-of-scope list stands.
 - **Block callbacks become hooks that take blocks.** In the epic issue's scope; two users move.
@@ -150,6 +150,9 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
   - *No raise outside a declaring block.* The write-time report is not a `taskSettled` raise;
     ER-2 is not widened. The board's `onUndeliverable` (`conversation-board/delivery.ts`) stays the one remaining
     copy, and the closure names it; owner, Dec 7, below, keeps it in the board as debt.
+    *Amended in part by FIX-3143 (owner, Dec 10):* a hook block a task ledger carries is raised by
+    whichever block writes the ending; ER-2's source order is not widened, since those points take
+    kit fills only. The undeliverable report is Workforce's fill of `orchestration.taskUndeliverable`.
   - *The kit-fill channel.* Kit fills reach worker flows the kit didn't define through
     `installation.session()` (ER-2), not through hire's copy (`workers/register.ts:113-117`):
     #6209 (FIX-3099, approved) limits a copy to `id`, `config` and `resources`, and this epic
@@ -164,7 +167,9 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
   `onUndeliverable` in `conversation-board/delivery.ts` keeps its import of the reporter: the
   ledger is declared once, statically, so supplying it from outside the board means building
   the conversation ledger per installation, its own issue, with FIX-3118. Subscriptions stay
-  barred from the board. Found in FIX-3135's review.
+  barred from the board. Found in FIX-3135's review. *Paid by FIX-3143:* the owner chose the
+  carrier route on Dec 10 instead of a ledger per installation. The ledger carries the point,
+  Workforce fills it on `SESSION_HOOK_FILLS`, and the board imports no reporter.
 - **Spec-set review round 1, the EM's calls (2026-12-07).** Three points with no user dropped
   (D4). No kit fill is removed by name; controls are load-time patches. `hooks.at()` stays, the
   owner's call. FIX-3133 writes `ctx.hook()` into BP-011.
@@ -187,7 +192,7 @@ memory listed once by the app, capture on, in all three apps, with `agent-run` c
 author's inline pass. Each finding and what it changed:
 
 1. **D2's premise was false**; nearest-ancestor loosened the owner's refusal → D2 reversed.
-2. **Where capability-filled points live was undecided**: memory depends only on core, and Kitchen
+2. **Where mixin-filled points live was undecided**: memory depends only on core, and Kitchen
    Sink has no `agent-run` → ER-4; FIX-3134 also declares the answer points on Kitchen Sink's sequencer.
 3. **Runtime-selected presets break build-time resolution** → refused by name (ER-2).
 4. **D3 misstated today's order** and would have held the terminal status → D3 rewritten.

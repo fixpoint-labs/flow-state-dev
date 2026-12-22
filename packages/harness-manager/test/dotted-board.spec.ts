@@ -152,9 +152,9 @@ function host(options: { script: Array<"finished" | "failed">; gate: boolean }) 
     name: "dotted-board-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["dotted-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["dotted-board"];
       if ((await tasks.getTask(TASK_ID)) === undefined) {
         await tasks.createTask({
           id: TASK_ID,
@@ -217,7 +217,7 @@ function host(options: { script: Array<"finished" | "failed">; gate: boolean }) 
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const current = await row();
-      if (current !== undefined && current.status !== "in_progress") return current;
+      if (current !== undefined && current.status !== "running") return current;
       if (Date.now() > deadline) throw new Error(`the row never settled (${current?.status})`);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
@@ -254,7 +254,7 @@ describe("a row on a dotted, organization-scoped board", () => {
     expect(drained.error, messageOf(drained.error)).toBeUndefined();
 
     const settled = await lab.settled();
-    expect(settled.status, String(settled.error ?? settled.feedback)).toBe("completed");
+    expect(settled.status, String(settled.error ?? settled.feedback)).toBe("done");
     expect(settled.attempts).toBe(1);
     // The run is named for its task; the board's id is in the name's hash.
     expect(lab.seen).toHaveLength(1);
@@ -270,7 +270,7 @@ describe("a run on a shared board belongs to the user who started it", () => {
     // Alice's first attempt fails: back to pending, one attempt spent.
     await lab.act(ALICE, "drain");
     const afterAlice = await lab.settled();
-    expect(afterAlice.status).toBe("pending");
+    expect(afterAlice.status).toBe("queued");
     expect(afterAlice.attempts).toBe(1);
     expect((afterAlice.metadata as Record<string, unknown>)[HARNESS_RUN_OWNER_KEY]).toEqual({
       userId: ALICE,
@@ -281,7 +281,7 @@ describe("a run on a shared board belongs to the user who started it", () => {
     expect(bobs.error, "Bob's drain was not refused").toBeDefined();
     expect(messageOf(bobs.error)).toContain(`"${ALICE}"`);
     const afterBob = await lab.settled();
-    expect(afterBob.status).toBe("pending");
+    expect(afterBob.status).toBe("queued");
     expect(afterBob.attempts).toBe(1);
     expect(lab.seen.map((run) => run.user)).toEqual([ALICE]);
 
@@ -289,7 +289,7 @@ describe("a run on a shared board belongs to the user who started it", () => {
     const retried = await lab.act(ALICE, "drain");
     expect(retried.error, messageOf(retried.error)).toBeUndefined();
     const done = await lab.settled();
-    expect(done.status).toBe("completed");
+    expect(done.status).toBe("done");
     expect(done.attempts).toBe(2);
     expect(lab.seen).toHaveLength(2);
     expect(lab.seen[1]!.cwd).toBe(lab.seen[0]!.cwd);
@@ -315,7 +315,7 @@ describe("a run on a shared board belongs to the user who started it", () => {
 
     await lab.act(BOB, "drain");
     const afterBob = await lab.settled();
-    expect(afterBob.status).toBe("pending");
+    expect(afterBob.status).toBe("queued");
     expect(afterBob.attempts).toBe(2);
     expect(String(afterBob.feedback)).toContain(`"${ALICE}"`);
     expect(lab.seen.map((run) => run.user)).toEqual([ALICE]);

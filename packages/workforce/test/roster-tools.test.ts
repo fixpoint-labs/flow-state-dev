@@ -1,5 +1,5 @@
 /**
- * `hire` and `fire` from a conversation (`hireWorkersCapability`): the roster's
+ * `hire` and `fire` from a conversation (`hireWorkersMixin`): the roster's
  * own writes. Only a turn the user's own message started can hire or fire,
  * and each waits for their yes: what they approve is the whole hire,
  * instructions included. Anything the write would refuse is refused first. The app's model list and the key-shaped check
@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GeneratorModel, SuspensionRecord } from "@flow-state-dev/core/types";
 import type { HireChecks } from "../src/workers/hire-blocks";
-import { hireWorkersCapability } from "../src/workers/roster-tools";
+import { hireWorkersMixin } from "../src/workers/roster-tools";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 
 type Step = Awaited<ReturnType<GeneratorModel["generateStep"]>>;
@@ -47,14 +47,14 @@ const analyst = {
   settings: { model: "openai/gpt-6-luna" }
 };
 
-/** A host where otto, which picks the capability, makes the calls `script` scripts; `checks` is the app's hire config. */
+/** A host where otto, which picks the mixin, makes the calls `script` scripts; `checks` is the app's hire config. */
 function open(calls: Call[], checks: HireChecks = {}) {
   const tools: Record<string, string[]> = {};
   const results: string[] = [];
   const h = bootBoardHost({
     durable: true,
-    standard: boardWorkers({ otto: { capabilities: { hireWorkers: ["tools"] } }, lead: { delegates: ["otto"] } }),
-    agentUses: (installation) => [hireWorkersCapability(installation, checks)],
+    standard: boardWorkers({ otto: { mixins: { hireWorkers: ["tools"] } }, lead: { delegates: ["otto"] } }),
+    agentUses: (installation) => [hireWorkersMixin(installation, checks)],
     hire: { hire: checks },
     agentModel: stepModel(calls, tools, results)
   });
@@ -163,7 +163,7 @@ describe("hire from a conversation", () => {
     try {
       await lab.say(await lab.conversation(), "hello");
       expect(lab.tools.otto).toEqual(expect.arrayContaining(["hire", "fire"]));
-      await lab.h.hire("alice", { id: "plain", description: "No capabilities." });
+      await lab.h.hire("alice", { id: "plain", description: "No mixins." });
       await lab.say(await lab.conversation("plain"), "hello");
       expect(lab.tools.other).not.toContain("hire");
       expect(lab.tools.other).not.toContain("fire");

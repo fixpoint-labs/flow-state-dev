@@ -20,7 +20,7 @@ import {
 import { internalEventsOf, workforce } from "@flow-state-dev/workforce/kit";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
 
@@ -157,7 +157,7 @@ const followerFlow = workerFlow(
         ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
       },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower", turn: relay }) } },
-      task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
     });
   },
   { roles: ["contributor"] }
@@ -172,7 +172,7 @@ const modelResolver = Object.assign((modelId: string, blockName?: string) => {
 const stores = inMemoryStores();
 // The kit serves the internal service flow (`internal-service`) and adds its provider to routines.
 const state = createFlowState({
-  kits: [workforce({ directory: TREE, internalEvents: { topics }, messages: { budget: F.budget } })],
+  kits: [workforce({ internalEvents: { topics }, messages: { budget: F.budget } })], folders: workforceFolders(TREE),
   fill: { [workforce.slots.workerFlows]: { follower: followerFlow } },
   stores: { default: { primary: stores } },
   modelResolver,
@@ -237,7 +237,7 @@ const follow = async (user: string, sessionId: string, topic: string, kinds?: st
     | { ok: true }
     | { ok: false; error: string };
 
-type Row = { id: string; from: string; toSession: string; hop: number; chain: string; replyRequested?: true; text: string };
+type Row = { id: string; from: string; toSession: string; hop: number; chain: string; deadlineAt?: number; text: string };
 /** Every message-log row in `user`'s cell. */
 const rowsOf = async (user: string): Promise<Row[]> =>
   Object.values(await runtime.stores.resourceState.getByPrefix("user", `${user}:~org:${orgOf(user)}`, WORKER_MESSAGES_PATTERN.replace("*", ""))).map((v) => v.state as Row);
@@ -362,11 +362,11 @@ await runGoal(async (failures, tell) => {
     failures.push(`e: the ring's ${ringHops.length} deliveries landed at hops ${[...ringHops].sort((a, b) => a - b).join(",")}, expected 1..${F.budget}`);
   }
 
-  // (f) 0 task rows, 0 reply requests, no recipient in any result.
+  // (f) 0 task rows, 0 rows waited on for an answer, no recipient in any result.
   const allRows = [...(await rowsOf("alice")), ...(await rowsOf("bob")), ...(await rowsOf("carol"))];
   tell.over("f · message rows read", allRows);
-  const asking = tell.over("f · rows asking a reply", allRows.filter((r) => r.replyRequested === true), { emptyIs: "the claim: a publish asks no reply" });
-  if (asking.length > 0) failures.push(`f: ${asking.length} row(s) ask a reply`);
+  const asking = tell.over("f · rows waited on for an answer", allRows.filter((r) => r.deadlineAt !== undefined), { emptyIs: "the claim: a publish waits on no answer" });
+  if (asking.length > 0) failures.push(`f: ${asking.length} row(s) waited on for an answer`);
   let taskRows = 0;
   for (const user of Object.keys(F.orgs)) {
     for (const v of Object.values(await runtime.stores.resourceState.getByPrefix("user", `${user}:~org:${orgOf(user)}`, ""))) {

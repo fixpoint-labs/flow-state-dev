@@ -97,7 +97,7 @@ export type { WorktreeAttached, WorktreeCollection, WorktreeOwner, WorktreePullR
 export { acquireLock, refreshLock, releaseLock, tryAcquireLock } from "./lock";
 export { privateTempRoot } from "./private-temp";
 export { stopProcessGroups } from "./process-group";
-export { declaredProcesses, freePort } from "./processes";
+export { declaredProcesses } from "./processes";
 export type { HostProcess, WorkspaceProcess } from "./processes";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
 export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";
@@ -145,7 +145,7 @@ export type {
   WorkspacePlace,
   WorktreeRemovalHook,
 } from "./local-host";
-export { SOURCE_READ_LIMITS } from "./source-read";
+export { readFolderSource, SOURCE_READ_LIMITS } from "./source-read";
 export type { GrepDialect, SourceReadAt, SourceReadCut, SourceReadRequest, SourceReadResult } from "./source-read";
 export { listedRepository, sessionRepositorySource, type SessionRepositorySourceOptions } from "./session-repository";
 export type {

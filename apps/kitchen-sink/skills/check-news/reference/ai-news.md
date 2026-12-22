@@ -49,7 +49,7 @@ Run two or three phrasings and cross-reference. If only one source reports a cla
 
 - **Benchmark gaming**: a new model "beats" an older one on a specific benchmark. Check which benchmarks, at what scale, and whether the comparison is apples-to-apples.
 - **Pre-announced features**: labs preview things that ship months later or not at all. Distinguish "announced" from "available".
-- **Capability claims without a model card**: treat as marketing until a reproducible artifact exists.
+- **Mixin claims without a model card**: treat as marketing until a reproducible artifact exists.
 - **Version numbers**: `GPT-4o`, `GPT-4o-mini`, `GPT-4o-2024-08-06` are different. Be specific.
 - **Geography**: some releases are region-gated. Note if a feature isn't globally available.
 

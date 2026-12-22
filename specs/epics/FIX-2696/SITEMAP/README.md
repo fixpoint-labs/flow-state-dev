@@ -42,7 +42,7 @@ S-1 What Flow State is ─ S-2 Run a starter ─ S-3 Make it yours ─ S-4 Build
 C-01 How it fits together ──────────────────────────────────────────────┘
   The model         C-02 Blocks ─ C-03 Generators and tools ─ C-04 Composition ─ C-05 Flows and actions
                     C-06 Sessions, items and streaming ─ C-07 State and scopes ─ C-08 Resources
-                    C-09 Views ─ C-10 What the browser sees ─ C-11 Capabilities ─ C-12 Kits and slots
+                    C-09 Views ─ C-10 What the browser sees ─ C-11 Mixins ─ C-12 Kits and slots
   Running it        C-13 Serving flows ─ C-14 Persistence ─ C-15 Pausing, resuming and surviving a crash
                     C-16 Background work ─ C-17 Auth and tenancy ─ C-18 Models
                     C-19 When something fails ─ C-20 Testing

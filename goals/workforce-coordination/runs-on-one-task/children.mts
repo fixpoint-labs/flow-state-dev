@@ -42,14 +42,14 @@ export interface Check {
 /** Each child's checks, by issue id. */
 export const CHECKS: Record<string, Check[]> = {
   "FIX-2076": [
-    { goal: "task-board/a-worker-plans-its-own-steps", controls: { "no-plan": ["a1:steps-in-task-session"] }, walked: "a: writer's plan step" },
+    { goal: "task-board/a-worker-plans-its-own-steps", controls: { "deps-across": ["a:dep-after-delegate", "b:dep-after-delegate"] }, walked: "a: writer's step for itself" },
     { goal: "task-board/refuses-a-board-built-wrong", controls: { "no-fence": ["b:refused"] } },
   ],
   "FIX-2077": [{ goal: "task-board/settles-when-its-work-is-over", controls: { "settle-at-return": ["a:after-the-side-chains"] }, walked: "a: writer's task stays running on its research" }],
   "FIX-2078": [{ goal: "task-board/every-ending-reaches-its-filer", controls: { "no-sweeper-payment": ["b:the filer hears within due time", "e:"] }, walked: "b, and a's once" }],
   "FIX-2080": [{ goal: "task-board/runs-by-its-filing-settings", controls: { "no-cascade": ["d:the open filed task is cancelled", "d:the dependent chain is cancelled"] }, walked: "c: the dependent cancelled" }],
   "FIX-2081": [{ goal: "task-tools/five-tools-one-rule-per-field", controls: { "roster-reach": ["c:a piece for a non-delegate is refused"], "edit-any-state": ["b:running:", "b:finished:"] }, walked: "a: Alice's list; j1's tools" }],
-  "FIX-2082": [{ goal: "task-board/waits-on-a-task-it-filed", controls: { "deadline-cancels": ["c:at the deadline the task is in_progress on attempt 1", "c:a second wait gets it completed"], "drain-moves-on": ["d:"] }, walked: "a: the drain waits on a dispatched step; j1" }],
+  "FIX-2082": [{ goal: "task-board/waits-on-a-task-it-filed", controls: { "deadline-cancels": ["c:at the deadline the task is in_progress on attempt 1", "c:a second wait gets it completed"] }, walked: "a: the task waits on its step; j1" }],
   "FIX-2083": [{ goal: "coordinators/routes-each-message-as-a-task", controls: { "round-timer": ["b:restart"], "post-map-off": ["e:legacy"] }, walked: "a: the routed task" }],
   "FIX-2084": [{ goal: "workers/roles-checked-at-hire", controls: { "no-role-check": ["a:refused"] } }],
   "FIX-2085": [{ goal: "scheduled-work/recurring-work-files-a-task", controls: { "memory-dedupe": ["b:exactly-one-task"] } }],
@@ -65,7 +65,7 @@ export const CHECKS: Record<string, Check[]> = {
     { vitest: { filter: "@flow-state-dev/orchestration", files: ["test/task-board/record-error-ends-for-good.test.ts", "test/collection/advisory-fail-no-retry.test.ts"] } },
   ],
   "FIX-2096": [
-    { vitest: { filter: "@flow-state-dev/orchestration", files: ["test/task-board/drain-pays-owed-cascade.test.ts", "test/collection/owes-a-touch.test.ts", "test/collection/filing-settings.test.ts", "test/skills/task-tools-capability.test.ts"] } },
+    { vitest: { filter: "@flow-state-dev/orchestration", files: ["test/task-board/drain-pays-owed-cascade.test.ts", "test/collection/owes-a-touch.test.ts", "test/collection/filing-settings.test.ts", "test/skills/task-tools-mixin.test.ts"] } },
     { vitest: { filter: "@flow-state-dev/workforce", files: ["test/conversation-board-filing-settings.test.ts", "test/worker-plans-its-steps.test.ts"] } },
   ],
   // The closure's own findings, each a child blocking FIX-2087 once filed: its regression tests,
@@ -73,7 +73,7 @@ export const CHECKS: Record<string, Check[]> = {
   "FIX-2097": [{ vitest: { filter: "@flow-state-dev/store-sqlite", files: ["test/write-after-close.test.ts"] }, by: ["workforce/split-to-roster"] }],
   "FIX-2110": [{ vitest: { filter: "@flow-state-dev/workforce", files: ["test/worker-plans-its-steps.test.ts"] }, by: ["a:answers-after-steps", "a:lands-once", "task-board/waits-on-a-task-it-filed"] }],
   "FIX-2111": [
-    { vitest: { filter: "@flow-state-dev/workforce", files: ["test/task-session-stays-open.test.ts", "test/project-coordinator.test.ts"] }, by: ["a:follow-up", "a:once", "task-tools/steer-and-follow-up"] },
+    { vitest: { filter: "@flow-state-dev/workforce", files: ["test/task-session-stays-open.test.ts"] }, by: ["a:follow-up", "a:once", "task-tools/steer-and-follow-up"] },
   ],
   "FIX-2112": [
     { vitest: { filter: "@flow-state-dev/orchestration", files: ["test/tasks/wait-on-task.test.ts", "test/tasks/task-notice.test.ts"] }, by: ["j1:read-once", "j1:heard-once", "task-board/waits-on-a-task-it-filed"] },

@@ -18,14 +18,14 @@
  * wait does.
  *
  * Rejected at construction: a non-positive or non-integer `maxIterations`; a sequencer- or
- * factory-backed board (`projectBoard` re-reads through the board capability); and idless
+ * factory-backed board (`projectBoard` re-reads through the board mixin); and idless
  * `initialTasks` with `maxIterations > 1` (they re-seed every drain).
  */
 import { sequencer, handler } from "@flow-state-dev/core";
 import type {
   BlockDefinition,
   SequencerDefinition,
-  DefinedCapability,
+  DefinedMixin,
 } from "@flow-state-dev/core";
 import { isZodObject } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -35,6 +35,7 @@ import { owesTurn, holdActorOf } from "../tasks/collection/holds";
 import type { TaskBoardHandle } from "./index";
 import { createApplyReplan, type TaskContextSupply } from "./apply-replan";
 import { setNextDrainUnseeded } from "./blocks/seed-collection";
+import { readEveryTask } from "../tasks/helpers/every-task";
 
 // ---------------------------------------------------------------------------
 // Public contract
@@ -269,7 +270,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
   // with a row still running.
   if (board.mode === "delegation") {
     throw new Error(
-      `[goalSeekLoop] "${name}" can't loop over "${board.capability.name}", a delegation board: ` +
+      `[goalSeekLoop] "${name}" can't loop over "${board.mixin.name}", a delegation board: ` +
         `its drain returns while the tasks it handed to other sessions still run, so the judge ` +
         `would rule on unfinished work. Loop over a plan board, whose drain waits on every task.`,
     );
@@ -282,7 +283,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     );
   }
 
-  const boardCapName = board.capability.name;
+  const boardMixinName = board.mixin.name;
   const merged = mergeStateSchema(stateSchema, name);
 
   // ---- Small state-touching helpers (read/patch the loop-owner container) --
@@ -292,10 +293,10 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
   const noteWaiting = handler({
     name: `${name}-gsl-note-waiting`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     sequencerStateSchema: goalSeekLoopStateSchema,
     execute: async (_input, ctx) => {
-      const ref = await ctx.cap[boardCapName].tasks();
+      const ref = await ctx.fns[boardMixinName].tasks();
       const rows = ref.list();
       const on = rows.map((row) => holdActorOf(row));
       const waitingOnWho = on.includes("user") ? "user" : on.includes("system") ? "system" : null;
@@ -337,11 +338,11 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
   const stashDrainProjection = handler({
     name: `${name}-gsl-stash-projection`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     sequencerStateSchema: goalSeekLoopStateSchema,
     execute: async (_input, ctx) => {
-      const ref = await ctx.cap[boardCapName].tasks();
-      const projection = projectCollection(ref);
+      const ref = await ctx.fns[boardMixinName].tasks();
+      const projection = await projectCollection(ref);
       await ctx.sequencer!.patchState({ goalSeekLoopDrainResult: projection });
     },
   });
@@ -355,9 +356,9 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
       ? handler({
           name: `${name}-gsl-judge`,
           inputSchema: z.unknown(),
-          uses: [board.capability],
+          uses: [board.mixin],
           execute: async (drainResult, ctx) => {
-            const collection = await ctx.cap[boardCapName].tasks();
+            const collection = await ctx.fns[boardMixinName].tasks();
             return judge({ collection, drainResult }, ctx);
           },
         })
@@ -437,7 +438,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     name,
     maxAttemptsPerTask,
     ...(taskContext !== undefined ? { taskContext } : {}),
-    capability: board.capability,
+    mixin: board.mixin,
     sequencerStateSchema: merged,
   });
 
@@ -472,7 +473,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     name,
     inputSchema,
     stateSchema: merged,
-    uses: [board.capability],
+    uses: [board.mixin],
     ...(activeStatusMessage ? { activeStatusMessage } : {}),
   });
 
@@ -481,7 +482,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
   // One pass's drain: drain, read the board, and drain again while a task owes a turn and none
   // waits on a person. No state schema, so it shares the loop's state. A re-drain does not re-seed
   // (an id-less initial task would be added twice).
-  const drainPass = sequencer({ name: `${name}-gsl-drain-pass`, inputSchema: z.unknown(), uses: [board.capability] })
+  const drainPass = sequencer({ name: `${name}-gsl-drain-pass`, inputSchema: z.unknown(), uses: [board.mixin] })
     .step((input: unknown, ctx: BlockContext) => {
       if (board.hasIdlessInitialTasks) setNextDrainUnseeded(ctx, board.collectionId, owedNow(input, ctx));
       return input;
@@ -538,11 +539,12 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
 // ---------------------------------------------------------------------------
 
 /** Build the settled-board projection `finalize`/omitted-`finalize` return. */
-function projectCollection(ref: TaskCollectionRef): {
+async function projectCollection(ref: TaskCollectionRef): Promise<{
   tasks: Array<{ id: string; goal: string; status: string; output: unknown; error?: string }>;
   results: unknown[];
-} {
-  const tasks = ref.list();
+}> {
+  // The judge reads every result: on a durable board, every page of its history too.
+  const tasks = await readEveryTask(ref);
   return {
     tasks: tasks.map((t) => ({
       id: t.id,
@@ -552,7 +554,7 @@ function projectCollection(ref: TaskCollectionRef): {
       ...(t.error !== undefined ? { error: t.error } : {}),
     })),
     results: tasks
-      .filter((t) => t.status === "completed")
+      .filter((t) => t.status === "done")
       .map((t) => t.output)
       .filter((o): o is unknown => o !== undefined),
   };

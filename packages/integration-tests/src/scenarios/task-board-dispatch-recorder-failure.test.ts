@@ -95,7 +95,7 @@ function poisonSettlementWrites(stores: StoreRegistry): StoreRegistry {
           target.set as unknown as (...a: unknown[]) => Promise<unknown>
         ).apply(target, args);
         const status = (args[3] as { status?: string } | undefined)?.status;
-        if (status === "completed" || status === "errored") {
+        if (status === "done" || status === "failed") {
           throw new Error(ANNOUNCE_ERROR);
         }
         return result;
@@ -306,7 +306,7 @@ describe("FIX-963: a recorder failure on a dispatched task fails the child run",
     expect(child.error).toBeUndefined();
     expect(recorderFailureEntries(child.items)).toHaveLength(0);
     expect(await durableRow(stores, kind, "t1")).toMatchObject({
-      status: "completed",
+      status: "done",
     });
   });
 });

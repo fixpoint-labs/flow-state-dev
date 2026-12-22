@@ -3,7 +3,7 @@
  * reads back from the Lab's store to grade it.
  *
  * A person asks the Shift Coordinator in Shift Manager's Shift Coordinator view,
- * answers asks in Inbox, posts in a project's Stream or a workstream's
+ * answers asks in Inbox, posts in a project's Stream or a conversation's
  * composer, and reads PROJECTS and TEAMS in the sidebar. What happened is read
  * through the Lab's routes as a verified user ({@link labRoutes}), never from
  * Shift Manager's own state. Every graded turn runs once (D2): nothing here
@@ -302,17 +302,10 @@ export async function rosterOwn(world: World): Promise<Array<{ id: string; text:
   return world.page.locator("[data-testid=roster-worker][data-own=true]").evaluateAll((els) => els.map((e) => ({ id: e.getAttribute("data-worker-id") ?? "", text: (e as HTMLElement).innerText.replace(/\s+/g, " ").trim() })));
 }
 
-/** PROJECTS as drawn: each group's project id and its workstream ids. */
-export async function projectsDrawn(page: Page): Promise<Array<{ id: string; streams: string[] }>> {
+/** PROJECTS as drawn: each group's project id. */
+export async function projectsDrawn(page: Page): Promise<Array<{ id: string }>> {
   await page.getByTestId("project-group").first().waitFor({ timeout: 10_000 }).catch(() => undefined);
-  return page.getByTestId("project-group").evaluateAll((els) =>
-    els.map((g) => ({
-      id: g.getAttribute("data-project-id") ?? "",
-      streams: [...g.querySelectorAll("[data-testid^=nav-workstream-]")].map((e) =>
-        e.getAttribute("data-testid") === "nav-workstream-gone" ? `gone:${e.getAttribute("data-mailbox-id")}` : e.getAttribute("data-testid")!.slice("nav-workstream-".length),
-      ),
-    })),
-  );
+  return page.getByTestId("project-group").evaluateAll((els) => els.map((g) => ({ id: g.getAttribute("data-project-id") ?? "" })));
 }
 
 /** The Inbox's listed asks, by suspension id, on a fresh load. */

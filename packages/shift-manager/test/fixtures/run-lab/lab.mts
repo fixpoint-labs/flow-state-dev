@@ -69,7 +69,6 @@ import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engi
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
   COORDINATOR_FLOW,
-  defineSessionBoard,
   inventoryWorkers,
   inventoryWriterActions,
   openInventory,
@@ -82,12 +81,13 @@ import {
   workerMessagesResources,
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { hearingDoor, untaskedHearingDoor } from "./hearing-door.mts";
+import { workforceFolders } from "../../../teams/devteam/workforce-folders.mts";
 
 /** The tree this Lab reads. */
 const RUN_LAB_TREE = join(dirname(fileURLToPath(import.meta.url)), "workforce");
@@ -261,7 +261,7 @@ const scriptedRun = handler({
 
 /** Read the tree, refusing it whole if anything did not load. The workforce kit reads it again, and claims its files. */
 async function readTree() {
-  return readWorkforceFolder({ path: RUN_LAB_TREE, claim: () => undefined });
+  return readWorkforceRoster(workforceFolders(RUN_LAB_TREE));
 }
 
 /**
@@ -302,21 +302,18 @@ export async function openRunLab(options: { asking?: boolean; holdAsk?: boolean;
     if (built !== undefined && installation === on) return built;
     installation = on;
 
-  // The lead's flow carries the session board: its delegates give its
-  // conversation the task tools and actions, and the board hands each task
-  // to a task session on its worker's flow.
-  const board = defineSessionBoard({ installation, flowKind: leadFlow });
-  const leadWorkerFlow = defineFlow({
+  // The lead's flow is a definition `workerFlow` installs a task board on:
+  // its delegates give its conversation the task tools and actions, and the
+  // board hands each task to a task session on its worker's flow.
+  const leadWorkerFlow = {
     kind: leadFlow,
     cardinality: "collection",
     configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...board.resources },
-    // The board's task list and the delegates, as session views the task screen watches.
-    views: board.views,
-    actions: { ...hearingDoor, ...board.actions },
-    internal: { actions: board.entries(hearingDoor.respond.block, () => "fixed") },
-  } as never);
+    session: installation.session(),
+    resources: { ...installation.resources },
+    actions: { ...hearingDoor },
+    onMessageReceived: hearingDoor.respond.block,
+  };
   // Each worker's flow takes tasks through Workforce's task entry; the one on
   // a flow of its own also declares the collections a recording harness writes.
   const workerFlowName = (flow: string, records: boolean) =>
@@ -337,7 +334,7 @@ export async function openRunLab(options: { asking?: boolean; holdAsk?: boolean;
       },
       actions: { ...(options.untaskedDoors === true ? untaskedHearingDoor : hearingDoor) },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: flow }) } },
-      task: { actions: { work: workerTaskEntry({ name: `run-lab-${flow}-task`, turn: scriptedRun }) } },
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: `run-lab-${flow}-task`, turn: scriptedRun }) } },
     } as never);
   built = {
     [leadFlow]: leadWorkerFlow,
@@ -351,10 +348,11 @@ export async function openRunLab(options: { asking?: boolean; holdAsk?: boolean;
     internal: { actions: { ...inventoryWriterActions() } },
   } as never) as unknown as FlowInstance;
   const flowState = createFlowState({
-    kits: [workforce({ directory: RUN_LAB_TREE, coordinator: { routeModel: ROUTE_MODEL } })],
+    kits: [workforce({ coordinator: { routeModel: ROUTE_MODEL } })],
+    folders: workforceFolders(RUN_LAB_TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        [leadFlow]: workerFlow((on) => builtOn(on)[leadFlow], { roles: ["manager"] }),
+        [leadFlow]: workerFlow((on) => builtOn(on)[leadFlow]),
         ...Object.fromEntries(flowsOfWorkers.map((flow) => [flow, workerFlow((on) => builtOn(on)[flow], { roles: ["contributor"] })])),
       },
     },

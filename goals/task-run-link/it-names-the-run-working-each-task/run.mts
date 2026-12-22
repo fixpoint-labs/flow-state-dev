@@ -50,7 +50,6 @@ import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import type { Task, TaskRunLink } from "@flow-state-dev/orchestration/tasks";
 import {
   TASK_ID_STATE_KEY,
-  defineSessionBoard,
   workerConfigSchema,
   workerFlow,
   workerMessagesResources,
@@ -68,7 +67,8 @@ import {
   runGoal,
   silentLogger,
   untilIdle,
-  type ModulePatch
+  type ModulePatch,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 
@@ -102,7 +102,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
   ],
   "no-list-link": [
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`\.\.\.\(t\.run != null \? \{ run: t\.run \} : \{\}\),`,
       to: ""
     }
@@ -200,24 +200,20 @@ await runGoal(async (failures) => {
   // hires it from the tree and hands it to each flow's builder.
   const doorInput = z.object({ message: z.string() });
 
-  // The filer's flow carries the session board: its delegates give it the
-  // task tools and actions, and its board hands each task to the delegate's
-  // own flow.
+  // The filer's flow gets its task board from `workerFlow`: its delegates give
+  // it the task tools and actions, and its board hands each task to the
+  // delegate's own flow.
   const filerTurn = handler({ name: "run-link-goal-filer-turn", inputSchema: doorInput, execute: async () => "Noted." });
-  const filerFlow = (installation: WorkerInstallation) => {
-    const board = defineSessionBoard({ installation, flowKind: filerKind });
-    return defineFlow({
-      kind: filerKind,
-      configSchema: workerConfigSchema(),
-      session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-      resources: { ...installation.resources, ...board.resources },
-      actions: {
-        respond: { inputSchema: doorInput.strict(), block: filerTurn, userMessage: (input: { message: string }) => input.message },
-        ...board.actions
-      },
-      internal: { actions: board.entries(filerTurn, () => "fixed") }
-    } as never);
-  };
+  const filerFlow = (installation: WorkerInstallation) => ({
+    kind: filerKind,
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources },
+    actions: {
+      respond: { inputSchema: doorInput.strict(), block: filerTurn, userMessage: (input: { message: string }) => input.message }
+    },
+    onMessageReceived: filerTurn
+  });
 
   // Each delegate's flow takes tasks through Workforce's task entry.
   const takerFlow = (installation: WorkerInstallation, kind: string) => {
@@ -229,14 +225,14 @@ await runGoal(async (failures) => {
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: turn, userMessage: (input: { message: string }) => input.message } },
       internal: { actions: hearsMessages(installation, kind) },
-      task: { actions: { work: workerTaskEntry({ name: `run-link-goal-${kind}-task`, turn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: `run-link-goal-${kind}-task`, turn }) } }
     } as never);
   };
   const state = createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        [filerKind]: workerFlow(filerFlow, { roles: ["manager"] }),
+        [filerKind]: workerFlow(filerFlow),
         ...Object.fromEntries(kinds.map((kind) => [kind, workerFlow((installation) => takerFlow(installation, kind), { roles: ["contributor"] })]))
       }
     },
@@ -374,7 +370,7 @@ await runGoal(async (failures) => {
     const retriedRow = rows.get(retried.taskId);
     const first = proofOf(retried.taskId, 1);
     const second = proofOf(retried.taskId, 2);
-    if (retriedRow?.status !== "completed" || retriedRow.attempts !== 2 || first === undefined || second === undefined) {
+    if (retriedRow?.status !== "done" || retriedRow.attempts !== 2 || first === undefined || second === undefined) {
       failures.push(`retry: ${retried.taskId} did not complete on its second run (status ${retriedRow?.status}, attempts ${retriedRow?.attempts})`);
     } else {
       if (retriedRow.run?.requestId === first.requestId) failures.push(`retry: ${retried.taskId} still names its failed first run ${first.requestId}`);
@@ -383,7 +379,7 @@ await runGoal(async (failures) => {
     }
     const failingRow = rows.get(failing.taskId);
     const lastFailed = proofOf(failing.taskId, failingRow?.attempts);
-    if (failingRow?.status !== "errored" || lastFailed === undefined) {
+    if (failingRow?.status !== "failed" || lastFailed === undefined) {
       failures.push(`retry: ${failing.taskId} did not end errored after its runs (status ${failingRow?.status})`);
     } else if (failingRow.run?.requestId !== lastFailed.requestId) {
       failures.push(`retry: ${failing.taskId} ended errored naming ${failingRow.run?.requestId}, not the run that last failed ${lastFailed.requestId}`);

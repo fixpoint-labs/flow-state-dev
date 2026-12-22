@@ -89,6 +89,31 @@ export function harnessEnv(options: HarnessEnvOptions): Record<string, string> {
   return env;
 }
 
+/** A variable name a pass list can carry. */
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** What {@link parseHarnessPass} reads from a host setting. */
+export interface HarnessPassNames {
+  /** The variable names, trimmed, each once, in the order given. */
+  readonly names: readonly string[];
+  /** The entries that are not variable names: a host refuses them, naming its own setting. */
+  readonly invalid: readonly string[];
+}
+
+/**
+ * Read a host setting that names the variables a harness run is handed beyond
+ * its package's own list, for {@link harnessEnv}'s `pass`: a comma list (an
+ * environment variable) or a list (a settings file). Each entry is trimmed,
+ * blanks are dropped, a repeat counts once. An entry that is not a variable
+ * name is returned in `invalid`, never passed: the host refuses it by the
+ * name of the setting it came from.
+ */
+export function parseHarnessPass(value: string | readonly string[] | undefined): HarnessPassNames {
+  const entries = typeof value === "string" ? value.split(",") : (value ?? []);
+  const given = [...new Set(entries.map((entry) => entry.trim()).filter((entry) => entry !== ""))];
+  return { names: given.filter((name) => VARIABLE_NAME.test(name)), invalid: given.filter((name) => !VARIABLE_NAME.test(name)) };
+}
+
 /** A GitHub account a coding run acts as, when it isn't the person whose machine runs it. */
 export interface GitHubAccount {
   /** A token of the account: what `gh` sends, and the password git sends to github.com over https. */

@@ -16,13 +16,14 @@
  * It serves one flow of its own, `harnesses`, through workforce's `flows` slot,
  * whose `readiness` view has one entry per harness filled, read with no
  * session; `{ refresh: true }` checks them again. Its `codingBoard` view is a
- * conversation's coding board, at user scope (`codingBoardViewRef`). With `logReadiness`, it checks them at start and logs a table.
+ * conversation's coding board, at user scope (`codingBoardViewRef`). With `logReadiness`, it checks them once the app serves and
+ * logs a table; stopping the app ends those checks.
  *
  * Only this subpath imports workforce: the package root never does.
  */
 import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
+import { screenshotCommandSchema } from "../screenshots";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardView } from "./coding-board";
 import { CODING_BOARD_VIEW, HARNESSES_FLOW, MODELS_VIEW } from "../coding-board-ref";
@@ -33,7 +34,7 @@ import { isZodSchema } from "@flow-state-dev/core/helpers";
 import {
   formatHarnessReadiness,
   harnessReadiness,
-  harnessReadinessCapability,
+  harnessReadinessMixin,
   harnessReadinessView,
   type HarnessReadinessRead,
 } from "../readiness";
@@ -42,9 +43,21 @@ import { coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerEx
 import { CODER_FLOW } from "../coder-flow-name";
 import { assertBranchPrefix } from "../workspace";
 
-/** The harness kit's config: where runs work, and the coding worker flow's policy. */
-export type HarnessesConfig = CoderFlowOptions & {
-  /** Check every harness at start and log the rows as a table, never awaited: a missing sign-in never stops the app. Default false. */
+/**
+ * The harness kit's config: where runs work, and the coding worker flow's policy.
+ *
+ * No `workspace` means coding is off: the kit serves the coding board alone (every task card reads
+ * it), with no coding flow, readiness context, readiness view, *Code with* field or readiness check,
+ * whatever fills the `harnesses` slot. A filled slot can't mean "on": a plugin can fill it.
+ */
+export type HarnessesConfig = Omit<CoderFlowOptions, "workspace"> & {
+  /** Where each run works. Absent: coding is off, and the kit serves the coding board alone. */
+  workspace?: CoderFlowOptions["workspace"];
+  /**
+   * Check every harness once the app serves and log the rows as a table, never
+   * awaited: a missing sign-in never stops the app. Stopping the app aborts the
+   * checks, and `dispose()` waits for them (the kit's start-up work). Default false.
+   */
   logReadiness?: boolean;
   /**
    * Give the `readiness` view's callers who each harness is signed in as (an
@@ -58,7 +71,7 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
   .object({
     workspace: z.custom<WorkspaceHost>((value) => typeof value === "object" && value !== null, {
       message: "`workspace` is the host a run works in (`localWorkspaceHost(…)`)",
-    }),
+    }).optional(),
     defaultHarness: z.string().min(1).optional(),
     review: z.boolean().optional(),
     pullRequests: z.boolean().optional(),
@@ -119,7 +132,15 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
   .strict() as unknown as z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig>;
 
 /**
- * One readiness read per filled slot: the capability `contributes` adds and
+ * Why there is a stop at all: a real readiness check starts a process (Claude Code writes under
+ * `$HOME`), and a check started by any read (the start log, the readiness view, a task's refusal)
+ * must end when the app stops. So each read is built with a stop, which `onStarted` links to the
+ * engine's `host.signal`.
+ */
+const stops = new WeakMap<HarnessReadinessRead, AbortController>();
+
+/**
+ * One readiness read per filled slot: the mixin `contributes` adds and
  * the view `install` serves read the same kept rows.
  */
 const readinessOf = (() => {
@@ -127,6 +148,7 @@ const readinessOf = (() => {
   return (filled: Readonly<Record<string, Harness>>): HarnessReadinessRead => {
     let read = reads.get(filled);
     if (read === undefined) {
+      const stop = new AbortController();
       read = harnessReadiness(
         Object.fromEntries(
           Object.values(filled).map((harness) => [
@@ -134,7 +156,9 @@ const readinessOf = (() => {
 { label: harness.label ?? harness.id, check: harness.readiness },
           ]),
         ),
+        { signal: stop.signal },
       );
+      stops.set(read, stop);
       reads.set(filled, read);
     }
     return read;
@@ -154,6 +178,15 @@ const modelListsOf = (() => {
   };
 })();
 
+/** The kit's own flow, `harnesses`, serving `views`. Nobody talks to it. */
+const harnessesFlow = (views: Record<string, unknown>) =>
+  defineFlow({
+    kind: HARNESSES_FLOW,
+    actions: {},
+    description: "The coding harnesses' readiness and the coding board, read as views. Nobody talks to it.",
+    views,
+  } as Parameters<typeof defineFlow>[0])({ id: HARNESSES_FLOW });
+
 /**
  * Coding harnesses, as a kit. Requires workforce.
  *
@@ -169,13 +202,16 @@ export const harnesses = defineKit({
   config: configSchema,
   slots: { harnesses: slot.keyed(harnessSchema) },
   contributes: ({ config, slots }) => {
+    const { workspace } = config;
+    // Coding off: the board alone, which every task card reads.
+    if (workspace === undefined) return { [workforce.slots.flows]: { [HARNESSES_FLOW]: (installation: WorkerInstallation) => [harnessesFlow({ [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness) })] } };
     const filled = slots.harnesses;
     const readiness = readinessOf(filled);
     const models = modelListsOf(filled);
     return {
-      [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id)) },
+      [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow({ ...config, workspace }, filled, readiness) },
       // The turn's pick is named by its label; a session whose filings would be refused names none.
-      [workforce.slots.uses]: [harnessReadinessCapability(readiness, config.defaultHarness, instructedPick)],
+      [workforce.slots.uses]: [harnessReadinessMixin(readiness, config.defaultHarness, instructedPick)],
       // The user's *Code with* pick, written by each of their turns.
       // And a coding run's settings, which each hand-over below it carries.
       [workforce.slots.sessionFields]: { [CODE_WITH_FIELD]: codeWithField(filled, models), [CODING_RUN_FIELD]: codingRunField() },
@@ -183,23 +219,32 @@ export const harnesses = defineKit({
       // reads the roster for a task's `harness:`.
       [workforce.slots.flows]: {
         [HARNESSES_FLOW]: (installation: WorkerInstallation) => [
-          defineFlow({
-            kind: HARNESSES_FLOW,
-            actions: {},
-            description:
-              "The coding harnesses' readiness and the coding board, read as views. Nobody talks to it.",
-            views: {
-              readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
-              [MODELS_VIEW]: harnessModelsView(filled, models),
-              [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
-            },
-          } as Parameters<typeof defineFlow>[0])({ id: HARNESSES_FLOW }),
+          harnessesFlow({
+            readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true, ...(config.defaultHarness === undefined ? {} : { defaultHarness: config.defaultHarness }) }),
+            [MODELS_VIEW]: harnessModelsView(filled, models),
+            [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
+          }),
         ],
       },
     };
   },
   install: ({ config, slots }) => {
-    if (config.logReadiness === true) void readinessOf(slots.harnesses).read().then((entries) => console.log(formatHarnessReadiness(entries)));
-    return { flows: [] };
+    // Coding off: nothing to check, so nothing to stop.
+    if (config.workspace === undefined) return { flows: [] };
+    const readiness = readinessOf(slots.harnesses);
+    const stop = stops.get(readiness)!;
+    return {
+      flows: [],
+      // Start-up work, so `dispose()` waits for the start log.
+      onStarted: async ({ signal }) => {
+        if (signal !== undefined) {
+          if (signal.aborted) stop.abort();
+          else signal.addEventListener("abort", () => stop.abort(), { once: true });
+        }
+        if (config.logReadiness !== true) return;
+        const entries = await readiness.read();
+        if (!stop.signal.aborted) console.log(formatHarnessReadiness(entries));
+      },
+    };
   },
 });

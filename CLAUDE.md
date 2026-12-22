@@ -137,6 +137,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/bullmq`            | BullMQ host/runtime adapter — durable background jobs, native cron, full-flow worker dispatch |
 | `@flow-state-dev/mcp`               | MCP transport adapter                                                   |
 | `@flow-state-dev/scheduled`         | Schedule collections, resolver and schedule-index contract (the dispatch endpoint is the engine's) |
+| `@flow-state-dev/workstreams`       | The workstreams kit: work that runs in milestones, as config of act and judge blocks (`defineWorkstream`), one flow that runs it to a judged done, `openWorkstream` by key, and the progress entry anyone in the org reads |
 | `@flow-state-dev/voice-openai`      | OpenAI voice transport                                                  |
 | `@flow-state-dev/claude-code`       | Claude Code integration — run a Claude Code agent in-process as a harness block (Agent SDK) |
 | `@flow-state-dev/codex`             | Codex integration — run OpenAI's Codex agent as a block through the Codex SDK, returning core's neutral harness handle |
@@ -144,6 +145,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/tools`             | Reusable tool blocks                                                    |
 | `@flow-state-dev/orchestration`     | Task substrate, dispatchers, the task-board primitive, and the skills runtime |
 | `@flow-state-dev/workforce`         | The workforce kit (`workforce`, from `./kit`), the `WORKER.md` loader, and personas (Layer 2 on orchestration) |
+| `@flow-state-dev/projects`          | Shared and private projects: their entries, files, MCP servers and keys, and the writes and reads on them. Workforce depends on it, never the reverse |
 | `@flow-state-dev/patterns`          | Higher-level composition patterns (built on the task board)             |
 | `@flow-state-dev/harness-manager`   | Task-board worker that turns a row into a supervised coding run — own checkout, verdict before settlement, question channel, and the coding harness as a slot |
 | `@flow-state-dev/shift-manager`     | The browser app a Workforce Lab is worked through, run as the `shift-manager` command over `fsdev dev --app` |
@@ -234,7 +236,7 @@ Development task skills live in `.agents/skills/` — the harness-neutral home, 
 | ------------------- | ------------------------------------------------------------------------------ |
 | `create-block`      | Create a new block (handler, generator, utility, router) with tests            |
 | `create-pattern`    | Create a multi-block composable pattern with tests and docs                    |
-| `add-flow`          | Create a new flow definition with actions, scopes, resources, and capabilities |
+| `add-flow`          | Create a new flow definition with actions, scopes, resources, and mixins |
 | `tdd`               | Red-green-refactor loop. Conventions live in `write-block-tests`               |
 | `write-block-tests` | Conventions reference for block/pattern vitest tests. The red-green loop is `tdd` |
 | `add-store-adapter` | Create a new persistence store adapter package                                 |
@@ -249,13 +251,13 @@ Never dispatch a Claude agent as a stand-in for a bot review. Make sure Codex ha
 
 **You are the engineer; the user is the product owner.** Translate every ask into the business decision they are making, in six parts, batched under one `Need your sign-off` heading, hardest first: the fork as a plain-language heading · plain terms · the trade-off · my recommendation, always · what would change my mind · what being wrong costs. Don't ask what is the implementer's call, derivable, or near-free either way: decide it and note it in a line. **Read [`docs/contributing/asking-for-decisions.md`](docs/contributing/asking-for-decisions.md) (BP-041) before putting any fork, gate, or sign-off to the user.**
 
-## Capabilities
+## Mixins
 
-- **Prefer capabilities over manual plumbing.** Use `defineCapability` + `uses: [cap]` instead of manually spreading `tools`, `context`, `resources` into blocks. Capabilities are self-contained, portable, and composable.
-- **Factory pattern for configurable capabilities.** When a capability needs config (provider type, resource refs), export a factory: `createXCapability(options)` → `DefinedCapability`.
-- **Prefer static capability entries over manual context functions.** If a capability already provides context presets, use the capability in `uses` rather than reimplementing its formatting in a `context` slot. Gate conditional behavior at the pipeline level (e.g., `sideChainIf` on capture) instead of at the context injection level.
-- **Dynamic `uses` for conditional capabilities.** `uses` arrays accept `(ctx) => CapabilityRef[]` functions. Static entries install resources at build time; dynamic entries add context/tools at runtime. Resources must be declared statically somewhere.
-- **Presets for opt-in/opt-out.** Use presets to bundle context/tools that consumers can enable/disable: `cap.with({ tools: false })`. `.with()` is the one consumer builder (it takes preset flags and config keys in one bag, and rejects a misspelled key).
+- **Prefer mixins over manual plumbing.** Use `defineMixin` + `uses: [mixin]` instead of manually spreading `tools`, `context`, `resources` into blocks. Mixins are self-contained, portable, and composable.
+- **Factory pattern for configurable mixins.** When a mixin needs config (provider type, resource refs), export a factory: `createXMixin(options)` → `DefinedMixin`.
+- **Prefer static mixin entries over manual context functions.** If a mixin already provides context presets, use the mixin in `uses` rather than reimplementing its formatting in a `context` slot. Gate conditional behavior at the pipeline level (e.g., `sideChainIf` on capture) instead of at the context injection level.
+- **Dynamic `uses` for conditional mixins.** `uses` arrays accept `(ctx) => MixinRef[]` functions. Static entries install resources at build time; dynamic entries add context/tools at runtime. Resources must be declared statically somewhere.
+- **Presets for opt-in/opt-out.** Use presets to bundle context/tools that consumers can enable/disable: `mixin.with({ tools: false })`. `.with()` is the one consumer builder (it takes preset flags and config keys in one bag, and rejects a misspelled key).
 - **`ToolsSlot` and `UsesSlot`** are framework types exported from `@flow-state-dev/core` for factory interfaces.
 - **Pattern factories accept `uses`.** `planAndExecute`, `supervisor`, `blackboard` all forward `uses` to their default internal generators.
 
@@ -270,7 +272,7 @@ Never dispatch a Claude agent as a stand-in for a bot review. Make sure Codex ha
 - Package boundary: `react` wraps `client` — no transport logic in react
 - Package boundary: `engine` never depends on `client` or `react`
 - Kitchen Sink is glue, not a feature home: `apps/kitchen-sink/CLAUDE.md` → "What belongs here, and what belongs in the framework".
-- Resources are declared on blocks, not wired per flow: a block's `resources` map bubbles up through sequencers and routers, and `defineFlow` merges it into the flow. Including a block in a flow installs its resources (session-scoped ones included), so a block that needs a resource is portable on its own. When a design asks "how does every flow get resource X?", the answer is a block (or capability) that declares it. See `docs/architecture/state-and-scopes.md` → "Block-Level State" and `resources-and-client-data.md` → "Block-Level Resource Declarations".
+- Resources are declared on blocks, not wired per flow: a block's `resources` map bubbles up through sequencers and routers, and `defineFlow` merges it into the flow. Including a block in a flow installs its resources (session-scoped ones included), so a block that needs a resource is portable on its own. When a design asks "how does every flow get resource X?", the answer is a block (or mixin) that declares it. See `docs/architecture/state-and-scopes.md` → "Block-Level State" and `resources-and-client-data.md` → "Block-Level Resource Declarations".
 - Collection key resolution: `collection.create("key")` auto-prepends the pattern prefix. `ref.name` returns the full storage key (e.g., `"artifacts/my-doc"`). Strip the prefix for bare keys.
 - Resource mutations emit `resource_change` SSE events via `onResourceChanged` in `createScopeResourceRegistry`. These are transient items — `useSession` checks for them before the transient filter.
 

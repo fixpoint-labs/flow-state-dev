@@ -4,7 +4,7 @@ Resources are **concrete persisted data** attached to a scope. Client data entri
 
 ## Resources
 
-A resource carries an intrinsic `scope` (`"session"`, `"user"`, or `"org"`) and lives in a single flat `resources` map on a flow, block, or capability. The resource's scope routes its storage to the right layer; consumers reach for it via `ctx.resources.<accessor>` regardless of where it lives.
+A resource carries an intrinsic `scope` (`"session"`, `"user"`, or `"org"`) and lives in a single flat `resources` map on a flow, block, or mixin. The resource's scope routes its storage to the right layer; consumers reach for it via `ctx.resources.<accessor>` regardless of where it lives.
 
 ```ts
 import { defineResource } from "@flow-state-dev/core";
@@ -75,7 +75,7 @@ Resources can also carry file-like text content. Use `content` for inline templa
 - `readContentRaw()` returns the stored raw body (`string`) or `null`.
 - Empty content (`""`) is valid and distinct from `null`.
 - Rendering is **opt-in**, one of two ways. `render` is a function you supply, `(content, state) => string`, handed the raw content and the resource's state. `contentTemplate` is a role-tagged Markdown template (`parseResourceTemplate` from `@flow-state-dev/core/resource-template`, or a path the server loads at start through `loadResourceTemplate`), rendered against the resource's state by LiquidJS with strict variables; templates longer than 512 KB are rejected. `render` and `contentTemplate` are mutually exclusive.
-- LLM content access is **tool-driven and opt-in**. Add `readResourceContentTool()` / `writeResourceContentTool()` to a generator's `tools` list when you want these capabilities available.
+- LLM content access is **tool-driven and opt-in**. Add `readResourceContentTool()` / `writeResourceContentTool()` to a generator's `tools` list when you want these mixins available.
 
 ```ts
 const soul = defineResource({
@@ -299,7 +299,7 @@ const planManager = handler({
 });
 ```
 
-Declared resources surface on `BlockDefinition.declaredResources` as a flat `Record<string, DefinedResource | DefinedResourceCollection>`. Sequencers, routers, and capability-merge utilities walk this metadata to bubble resource declarations up to the flow level.
+Declared resources surface on `BlockDefinition.declaredResources` as a flat `Record<string, DefinedResource | DefinedResourceCollection>`. Sequencers, routers, and mixin-merge utilities walk this metadata to bubble resource declarations up to the flow level.
 
 #### Sequencer Resource Collection
 
@@ -307,7 +307,7 @@ Sequencers automatically collect `declaredResources` from all child blocks added
 
 #### Flow-Level Resource Merge
 
-`defineFlow` collects `declaredResources` from every block reachable from its action blocks — through composition and through a generator's static `tools` array, including when a `uses` capability also contributes tools — and merges them into the flow's flat `resources` map. Tools returned by a function-valued `tools` slot are resolved per call, so their declarations are not collected; declare those resources on the flow. The merge errors at build time when two definitions share an accessor key but are different references, whether both come from blocks or one is the flow's own entry:
+`defineFlow` collects `declaredResources` from every block reachable from its action blocks — through composition and through a generator's static `tools` array, including when a `uses` mixin also contributes tools — and merges them into the flow's flat `resources` map. Tools returned by a function-valued `tools` slot are resolved per call, so their declarations are not collected; declare those resources on the flow. The merge errors at build time when two definitions share an accessor key but are different references, whether both come from blocks or one is the flow's own entry:
 
 ```ts
 const myFlow = defineFlow({
@@ -327,7 +327,7 @@ Two collision modes are checked at flow-build time:
 1. **Same accessor key, different references** — same as before. Use the same `defineResource()` reference everywhere or pick distinct accessor keys.
 2. **Different accessor keys, same effective storage key** — two definitions that resolve to the same `(scope, ref, flowIsolation, flowInstanceId?)` tuple would silently share storage. Hard error. The isolated coordinate is the resolved instance id, not the kind (FIX-1323). `ref` here is the cell the engine actually writes, resolved by the same rule the persistence path uses (`core/types/storage-identity.ts`): a collection keys on its `pattern` — and anything carrying a string `pattern` is a collection, whatever defined it — while a single resource keys on its `ref`, else the first accessor its definition appears under. A `ref` on a collection is never read, so two collections sharing a pattern collide whatever `ref` each carries (FIX-1257).
 
-Identity-equal re-registration is always safe (diamond dependencies through capabilities). Different accessor names pointing at the **same** `DefinedResource` reference share storage by design — the persisted slot is keyed by ref identity, not accessor name.
+Identity-equal re-registration is always safe (diamond dependencies through mixins). Different accessor names pointing at the **same** `DefinedResource` reference share storage by design — the persisted slot is keyed by ref identity, not accessor name.
 
 ## Client Data
 

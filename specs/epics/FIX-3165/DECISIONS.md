@@ -3,7 +3,8 @@
 [Spec](SPEC.md) · **Decisions**
 
 The owner's decisions of 2026-12-10 (kit and plugin as two nouns, UI slots as a kit, config per
-app, data in `.flow-state/data/<app>/`) are inputs, not cards.
+app, data in `.flow-state/data/<app>/`) and of 2026-12-13 ([keys per install](#keys-per-install),
+which replaces 2026-12-12's per-app wording) are inputs, not cards.
 
 ## The tree
 
@@ -23,11 +24,13 @@ flowchart TD
   D6 -.->|"rejected"| X6["data/.gitignore as the guard"]
   E --> D7["D7 · keys · the user file outranks the folder · discovered env files only fill"]
   D7 -.->|"rejected"| X7["the folder .env above the user file"]
-  E --> D8["D8 · user scope per principal on a shared host"]
+  E --> D8["D8 · user-scope settings per principal on a shared host"]
   D8 -.->|"rejected"| X8["one ~/.flow-state for the process"]
   E --> A1["Decided · A1 · a folder is trusted once, by path"]
   A1 --> Q1["Decided · A1 b · a changed trustedOnly hash holds those fields until re-confirmed"]
   Q1 -.->|"rejected"| QX["keep A1 as merged · re-prompt on any change"]
+  E --> K1["Decided · keys per install"]
+  K1 -.->|"rejected"| KX["keys per principal"]
 ```
 
 <a name="d1"></a>
@@ -124,32 +127,43 @@ It comes down to whether the run can get them committed: settlement refuses the 
 <a name="d7"></a>
 ## D7 · Keys: the user file outranks the folder, and a discovered env file only fills
 
+*Amended 2026-12-13: [keys per install](#keys-per-install). No user file is read for keys any more,
+so this card's "user file first" half no longer holds: the order is the process environment,
+`--dotenv`, then the install's `.flow-state/.env` and the `.env.local` walk-up. The rest stands: a
+discovered file is read only once trusted, fills only unset names, and never sets a
+`FOLDER_ENV_REFUSED` name. The figure shows the card as decided.*
+
 | | |
 |---|---|
 | **Instead of** | The folder `.env` above `~/.flow-state/.env` (round 1), so a repository could replace the person's key |
 | **Because** | `applyEnvFile` (`fsdev/src/load-env.ts`) writes `process.env` and never overwrites a set name, so the first file read wins. A cloned `.env` read first sets `OPENAI_API_KEY`, which `createModelResolver` hands to the provider as its only option (`factory({ apiKey })`), and `https_proxy`, which `HARNESS_BASE_PASS` (`core/src/helpers/harness-env.ts`) passes to every child, git remotes included. fsdev's `loadEnvFiles` (called from `resolve-runtime.ts`) also walks `.env.local` up from the working directory, a second source a repository controls |
-| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--dotenv` files, the user `.env`, then the discovered files: the folder `.env`, then (under fsdev only) the `.env.local` walk-up. A discovered file is any env file found by searching rather than named by the operator. None is read until the folder is trusted ([A1](#decided-trust)), each fills only names still unset, and none sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. The process environment and `--dotenv` are the operator's explicit choices and stay unrestricted. FIX-3176's |
+| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--dotenv` files, the user `.env`, then the discovered files: the folder `.env`, then (under fsdev only) the `.env.local` walk-up. A discovered file is any env file found by searching rather than named by the operator. None is read until the folder is trusted ([A1](#decided-trust)), each fills only names still unset, and none sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. The process environment and `--dotenv` are the operator's explicit choices and stay unrestricted. FIX-3176's `readKeys` is the one loader that applies this (ER-3) |
 
 **What would change my mind:** teams routinely needing a per-repository key that differs from their own; then a trusted folder may outrank the user file for names off the deny-list.
 
-![D7, the order keys are read in. Chosen: the process, --dotenv, the user file, then the folder file, which only fills unset names and never sets a proxy or base URL. Instead of: the folder file above the user file. Decides it: whether a cloned .env replaces the person's key or proxy. Above the user file, its OPENAI_API_KEY and https_proxy win, so prompts go out under another key and every child, git included, uses its proxy. Price: a folder can't override a user key; a per-repository key goes through --dotenv or the shell. Locks in: the named deny-list in the contract, for the folder file and the .env.local walk-up alike. Flips if teams routinely need a per-repository key](figures/d7-key-precedence.svg)
+![D7, the order keys are read in. Chosen: the process, --dotenv, the user file, then the folder file, which only fills unset names and never sets any name in FOLDER_ENV_REFUSED (packages/app/src/keys.ts). Instead of: the folder file above the user file. Decides it: whether a cloned .env replaces the person's key or proxy. Above the user file, its OPENAI_API_KEY and https_proxy win, so prompts go out under another key and every child, git included, uses its proxy. Price: a folder can't override a user key; a per-repository key goes through --dotenv or the shell. Locks in: the named deny-list in the contract, for the folder file and the .env.local walk-up alike. Flips if teams routinely need a per-repository key](figures/d7-key-precedence.svg)
+
+*The figure shows the original two refused classes, proxies and base URLs; the shipped list (#6383) is wider, as the [contract](#the-contract-fix-3169-and-fix-3166-build-against) says.*
 
 It comes down to a cloned env file, in `.flow-state/` or a `.env.local`: unrestricted, its key and proxy win.
 
 <a name="d8"></a>
-## D8 · On a host that serves more than one principal, the user scope is per principal
+## D8 · On a host that serves more than one principal, user-scope settings are per principal
+
+*Amended 2026-12-12: settings only. Keys are per install ([the owner's decision of 2026-12-13](#keys-per-install), replacing 2026-12-12's per-app wording).*
 
 | | |
 |---|---|
-| **Instead of** | One `~/.flow-state/` for the process, as round 1's `resolveScopes`, `readKeys` and `writeKey` read it |
-| **Because** | None of those took a principal, so on a server the second user reads the first's keys and settings, and a `writeKey` replaces the key the first's model calls use. `writeKey`'s mode 0600 separates OS users, not principals in one process |
-| **Locks in** | A single-user install keeps `~/.flow-state/`. A host declared multi-principal resolves the user scope to `~/.flow-state/principals/<tenant>/<org>/<user>/`, each segment from `scopeFolder`'s encoder (`workspace/src/segments.ts`, absence tagged). `scopeFolder`'s own user scope keys on the user alone, so FIX-3176 adds the tenant- and org-keyed path beside it rather than calling it. `resolveScopes`, `kitSettings` and both key functions take the principal; a multi-principal host that omits it throws, never falls back. The principal comes from the verified identity (BP-031). An anonymous request gets no user scope. The per-principal directory holds settings and keys only: folder trust stays in the host OS user's `~/.flow-state/` ([A1](#decided-trust)). Leg d reads keys and settings, after a `writeKey` too |
+| **Instead of** | One `~/.flow-state/` for the process, as round 1's `resolveScopes` and `kitSettings` read it |
+| **Because** | Neither took a principal, so on a server the second user reads the first's settings, and a user-scope `write` replaces them |
+| **Locks in** | A single-user install keeps `~/.flow-state/`. A host declared multi-principal resolves the user scope to `~/.flow-state/principals/<tenant>/<org>/<user>/`, each segment from `scopeFolder`'s encoder (`workspace/src/segments.ts`, absence tagged). `scopeFolder`'s own user scope keys on the user alone, so FIX-3176 adds the tenant- and org-keyed path beside it rather than calling it. `resolveScopes` and `kitSettings` take the principal; a multi-principal host that omits it throws, never falls back. The principal comes from the verified identity (BP-031). An anonymous request gets no user scope. The per-principal directory holds settings only. The user scope is not read for keys on any host: keys are per install ([keys per install](#keys-per-install)), and `writeKey` to the user scope refuses by name. Folder trust stays in the host OS user's `~/.flow-state/` ([A1](#decided-trust)). Leg d reads settings and data |
+| **Open with the owner** | Whether per-principal settings stay at all. They stay until he decides; if they go, this card and ER-11 go with them ([keys per install](#keys-per-install)). Tracked as [FIX-3254](https://linear.app/fixpoint-labs/issue/FIX-3254) since the wrap |
 
 **What would change my mind:** no host ever serving more than one principal from one process; then the principal is dead weight on every call.
 
-![D8, where user-scope settings and keys live on a server. Chosen: a directory per principal, encoded as scopeFolder encodes, on a host that serves more than one principal; a single-user install keeps ~/.flow-state. Instead of: one ~/.flow-state for the whole process. Decides it: whether a second principal reads the first's keys. With one directory it does, and its writeKey replaces them. Price: every read and write takes the principal, and a multi-principal host that omits it throws. Tie: a single-user install keeps ~/.flow-state either way. Locks in: leg d reads keys and settings. Flips if no host ever serves more than one principal](figures/d8-user-scope.svg)
+![D8, where user-scope settings live on a server; model keys are per install, not here. Chosen: a directory per principal, encoded as scopeFolder encodes, on a host that serves more than one principal; a single-user install keeps ~/.flow-state. Instead of: one ~/.flow-state for the whole process. Decides it: whether a second principal reads the first's settings. With one directory it does, and its write replaces them. Price: every read and write takes the principal, and a multi-principal host that omits it throws. Tie: a single-user install keeps ~/.flow-state either way. Locks in: leg d reads settings and data; keys are the install's. Flips if no host ever serves more than one principal](figures/d8-user-scope.svg)
 
-It comes down to a second principal: with one directory, it reads and replaces the first's keys.
+It comes down to a second principal: with one directory, it reads and replaces the first's settings.
 
 ## Who owns what
 
@@ -165,9 +179,9 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | ER-6 | A UI slot is a keyed kit slot ([D4](#d4)); one bundler, leaving out `HOST_LIBRARIES` | FIX-3178 · 3179 uses | FIX-3179's, FIX-3166's spec reviews |
 | ER-7 | A coined name enters the glossary in its PR; settings scopes are not state scopes | FIX-3176 · 3178 uses | PR checks |
 | ER-8 | Settings are declared one way, a kit's `config`, through `kitSettings` ([D5](#d5)) | FIX-3176 · 3180, 3181 use | Closure legs a, b |
-| ER-9 | `data/<app>/` is a root only: per-principal paths under it come from `scopeFolder` (`workspace/src/segments.ts`) or `checkoutPathFor` (`harness-manager/src/workspace.ts`), tenant, org and user kept | FIX-3177 | Closure leg d |
+| ER-9 | `data/<app>/` is a root only: per-principal paths under it come from `scopeFolder` (`workspace/src/segments.ts`) or `checkoutPathFor` (`harness-manager/src/workspace.ts`), tenant, org and user kept. **Known gap at the wrap:** `scopeFolder`'s user and org scopes key on the id alone, so they break this rule. The fix is [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247), owner-deferred on 2026-12-15. The rule's text is unchanged | FIX-3177 | Closure leg d, through `principalFolder`. It never reached `scopeFolder` (FIX-3247) |
 | ER-10 | A plugin's page reads only `plugin.json` → `config`, never its code; fields from `analyzeResumeSchema`; values under `plugins.<name>` | FIX-3180 | The closure |
-| ER-11 | On a multi-principal host the user scope is per principal, from the verified identity; no call falls back to `~/.flow-state/` ([D8](#d8)) | FIX-3176 · 3180, 3181 use | Closure leg d |
+| ER-11 | On a multi-principal host user-scope settings are per principal, from the verified identity; no settings call falls back to `~/.flow-state/`. Keys are the install's, never a principal's ([D8](#d8), [keys per install](#keys-per-install)) | FIX-3176 · 3180, 3181 use | Closure leg d |
 
 ## Coordination seams
 
@@ -177,8 +191,8 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | Teammates on `.flow-state/` | This epic and FIX-3169 (FIX-3151) | **Acknowledged by FIX-3151, 2026-12-10.** Whichever of FIX-3169 and FIX-3179 merges first declares the `teammates` kit ([D5](#d5)), and the second rebases onto it. FIX-3169 owns its `config`; FIX-3179 owns its slots and the `teammatesSidebar` kit that fills them with the built-in tabs. FIX-3169 reads `TEAMMATES_ALLOW_HTTP` and `TEAMMATES_SECURE_COOKIE` from `launchEnv` (FIX-3176 D2) and deletes #6322's snapshot. It later deletes `teammates-admin` and moves Settings onto the app kit's admin flow. FIX-3169 swaps onto the kit's APIs and CLI, deletes its copy, and refuses its old layout by name. FIX-3176 and FIX-3181 block it; it blocks the closure |
 | Goals and labs | FIX-3177 and FIX-3170 (FIX-3151) | Both edit them: FIX-3177 their `.fsdev` spellings, FIX-3170 this repository's `.flow-state/` and the goals move. The second to merge rebases; FIX-3177 moves no goal |
 | Settings screen, restart | FIX-3180, 3181 and FIX-3154 | FIX-3154's screen mounts FIX-3180's page; its restart exits 75 to the kit's parent |
-| The app kit's admin flow | FIX-3180, FIX-3181, FIX-3154 and FIX-3169 (FIX-3151) | **Accepted by FIX-3151, 2026-12-10.** FIX-3151 D7's operator-only `teammates-admin` flow, extended into the app kit's. FIX-3180 owns its view of each enabled plugin's `plugin.json` → `config`, and its settings and key actions; FIX-3181 mounts it and owns the restart (exit 75), the last failed start and the `changed` flag. Every view and action is refused unless the principal is the folder's operator. FIX-3154 reuses it, and FIX-3169 later deletes `teammates-admin` |
-| One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, trustedOnlyHash?, plugins: { <name>: { hash, enabledAt } } }` (`trustedOnlyHash` added by [A1 (b)](#decided-trust), #6339). FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
+| The app kit's admin flow | FIX-3180, FIX-3181, FIX-3154 and FIX-3169 (FIX-3151) | **Accepted by FIX-3151, 2026-12-10.** FIX-3151 D7's operator-only `teammates-admin` flow, extended into the app kit's. FIX-3180 owns its view of each enabled plugin's `plugin.json` → `config`, its settings and key actions, the last failed start and the `changed` flag; FIX-3181 mounts it and owns the restart (exit 75). Re-owned 2026-12-12 ([Decided in review](#decided-in-review)). A save never grants trust: a folder-scope save that sets a `trustedOnly` field answers `needsInit`. Every view and action is refused unless the principal is the folder's operator. FIX-3154 reuses it, and FIX-3169 later deletes `teammates-admin` |
+| One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, trustedOnlyHash?: { <settings key>: hash }, plugins: { <name>: { hash, enabledAt } } }` (`trustedOnlyHash` added by [A1 (b)](#decided-trust), #6339; a hash per kit's settings key, as #6331 shipped). FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
 | Plugin commands | FIX-3181 and FIX-3166 (FIX-3173) | **Confirmed by both, 2026-12-10**, with FIX-3181's command registration mounting `add`, `pack` and `share`; *superseded by the 2026-12-11 amendment* ([below](#decided-in-review-recorded-so-no-child-reopens-them)). FIX-3181 hosts `createAppCli`; FIX-3173 owns its one mount, `createAppCli({ commands })`, through which `add`, `pack` and `share` are mounted, and `createAppCli({ gitRepository })`. FIX-3173 owns what they do. FIX-3173's host-side code is exported from `./host` (folder `src/host/plugins/`); there is no new subpath, so D2's `./kit`, `./host`, `./react` stand |
 | Glossary | ER-7 and FIX-3166 | FIX-3166 owns *Kit* and *Plugin*; this set adds *App kit*, *UI slot*, *working root*, the scopes |
 
@@ -197,18 +211,19 @@ type SettingsScope = "user" | "folder";
 
 /** Who a read is for, from the verified identity (BP-031). Omitted only on a single-user install (D8). */
 interface SettingsPrincipal { tenantId?: string; orgId?: string; userId: string }
-/** Whether this folder is in the trust record, bound to its path (A1). `trustedOnlyChanged`: trusted,
- *  but the hash of its `trustedOnly` values differs from the one `grantTrust` recorded (A1 (b)). */
-type FolderTrust = { trusted: boolean; trustedOnlyChanged: boolean };
-// A trusted record with no `trustedOnlyHash` reads as changed (fails closed); `grantTrust` always
-// writes one, the hash of an empty set included. A missing field's rule, not a migration (BP-034).
+/** Whether this folder is in the trust record, bound to its path (A1). `confirmed`, by settings key:
+ *  whether that kit's `trustedOnly` values still hash to what `grantTrust` recorded for its key (A1 (b)). */
+type FolderTrust = { trusted: boolean; confirmed?: Readonly<Record<string, boolean>> };
+// `trustedOnlyHash` is a map, one hash per settings key. A key with no recorded hash, a trusted
+// record with no `trustedOnlyHash` included, is not confirmed (fails closed); `grantTrust` always
+// writes each kit's hash, the empty set's included. A missing field's rule, not a migration (BP-034).
 interface Where { workingRoot: string; principal?: SettingsPrincipal }
 interface ReadFrom extends Where { trust: FolderTrust }
 
-/** Reads the record for this folder and hashes its folder-scope `trustedOnly` values across `kits`. */
+/** Reads the record for this folder and hashes each kit's folder-scope `trustedOnly` values. */
 function resolveTrust(workingRoot: string, kits: readonly KitWithConfig[]): Promise<FolderTrust>;
-/** The one writer, called by `init` after confirmation: records trust and the hash of the
- *  `trustedOnly` values it showed the operator. */
+/** The one writer, called only by `init` after confirmation: records trust and, per kit's settings
+ *  key, the hash of the `trustedOnly` values it showed the operator. */
 function grantTrust(workingRoot: string, kits: readonly KitWithConfig[]): Promise<void>;
 type KitWithConfig = { readonly kitName: string; readonly configSchema: z.ZodTypeAny };
 
@@ -224,9 +239,9 @@ function kitSettings<C extends z.ZodTypeAny>(
   options?: { key?: string },
 ): KitSettings<C>;
 interface KitSettings<C extends z.ZodTypeAny> {
-  /** The user file's value, then the folder's over it, validated. On an untrusted folder, or one
-   *  whose `trustedOnlyChanged` is set, every `trustedOnly` field keeps the user file's value or the
-   *  default, never the folder's. */
+  /** The user file's value, then the folder's over it, validated. On an untrusted folder, or for a
+   *  kit not `confirmed`, every `trustedOnly` field keeps the user file's value or the default,
+   *  never the folder's. */
   read(from: ReadFrom): Promise<z.output<C>>;
   /** One scope's own value, unmerged, for a screen that edits it. */
   readScope(from: ReadFrom, scope: SettingsScope): Promise<z.input<C> | undefined>;
@@ -236,7 +251,7 @@ interface KitSettings<C extends z.ZodTypeAny> {
 }
 
 /** Keys, from the one `.env` loader. Highest first: the process environment, fsdev's `--dotenv`
- *  paths, the user `.env`, the folder's `.flow-state/.env`, then (under fsdev only) the `.env.local`
+ *  paths, the install's `.flow-state/.env` (keys are per install: no user `.env` is read for keys), then (under fsdev only) the `.env.local`
  *  walk-up. A set variable is never overwritten. A discovered file (the folder `.env`, the walk-up)
  *  is read only when `trust` is trusted, fills only names still unset, and never sets a
  *  `FOLDER_ENV_REFUSED` name (D7). `--dotenv` paths and the process environment are unrestricted.
@@ -244,14 +259,19 @@ interface KitSettings<C extends z.ZodTypeAny> {
  *  assigns `process.env`. `refused` names each skipped name with its file (FIX-3176). */
 function readKeys(from: ReadFrom, options?: { dotenv?: readonly string[]; walkUp?: boolean }):
   Promise<{ keys: Readonly<Record<string, string>>; refused: readonly { name: string; file: string }[] }>;
-/** Set or remove (`null`) one key in that scope's `.env`, mode 0600. Untrusted `"folder"`: throws, as `write`. */
+/** Set or remove (`null`) one key in the install's `.env`, mode 0600. Untrusted `"folder"`: throws, as `write`.
+ *  `"user"`: throws on every host, naming the install's file, as keys are per install. */
 function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void>;
 
-/** Never set from a discovered env file, compared case-insensitively: proxies and provider base URLs. */
+/** Never set from a discovered env file, compared case-insensitively: any name that steers what a
+ *  child process loads, runs or reads its config from. Proxies and provider base URLs, and also
+ *  certificates, home and config directories, the programs git runs, shell start-up files and
+ *  language loaders. The list is `packages/app/src/keys.ts` (#6383, FIX-3200). */
 const FOLDER_ENV_REFUSED: {
-  readonly names: readonly ["http_proxy", "https_proxy", "all_proxy", "no_proxy"];
-  /** `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENAI_API_BASE`, and every other provider's. */
-  readonly pattern: RegExp; // /_(BASE_URL|API_BASE)$/i
+  /** The proxy names (`PROXY_ENV_NAMES`), `NODE_OPTIONS`, `HOME`, `CODEX_HOME`, `EDITOR`, `BASH_ENV`, `PYTHONPATH`, … */
+  readonly names: readonly string[];
+  /** Every provider's base URL, and every `LD_`, `DYLD_`, `GIT_`, `npm_config_` and `COREPACK_` name. */
+  readonly pattern: RegExp; // /_(BASE_URL|API_BASE)$|^(LD|DYLD|GIT|NPM_CONFIG|COREPACK)_/i
 };
 ```
 
@@ -303,7 +323,8 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   6287220909). D6 gained a settlement refusal; leg d checks each model call's key. The admin flow
   and the one allow file are seams, acknowledged by FIX-3151 and FIX-3166.
 - **A1 reopened and answered (b), the owner, 2026-12-10; joint amendment #6339 with FIX-3166.**
-  The trust record gains `trustedOnlyHash`; `resolveTrust` reports `trustedOnlyChanged`;
+  The trust record gains `trustedOnlyHash`; `resolveTrust` reports `trustedOnlyChanged`
+  (superseded 2026-12-12: per-key `confirmed`);
   `grantTrust` records the hash it showed. Recorded in [A1](#decided-trust) with its accepted
   risk; FIX-3176 D1 and its goal check, FIX-3181's `init` and FIX-3166's A1 and ER-3 follow.
 - **Amendment, 2026-12-11 (FIX-3173's second PR, #6359):** FIX-3181 merged with no way to mount
@@ -311,6 +332,30 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   mount, `createAppCli({ commands })`, used by `add`, `pack` and `share` and by apps such as
   Teammates (`serve`, `hash-password`), and `createAppCli({ gitRepository })`, from FIX-3151.
   The plugin-commands seam says so; its 2026-12-10 confirmation is kept, marked superseded.
+- **Amendment, 2026-12-12: what the children shipped, recorded.** No direction changes, except
+  that the closure's refused-name check now covers every `FOLDER_ENV_REFUSED` name (EM call).
+  `trustedOnlyHash` is a map by settings key and `resolveTrust` reports `confirmed` per key, not
+  one `trustedOnlyChanged` (FIX-3176, #6331). `init` is `grantTrust`'s only caller; an admin save
+  that sets a `trustedOnly` field answers `needsInit` (the product owner; FIX-3180, #6358).
+  On 2026-12-12, for FIX-3169's condition (c), FIX-3151 accepts FIX-3180 (#6358, `host/server/last-failure.ts`) as owner of `last-failure.json` and the `changed` flag, replacing FIX-3181, which keeps only the restart (exit 75). `FOLDER_ENV_REFUSED`
+  covers every name that steers what a child loads, runs or reads config from (FIX-3200, #6383).
+  The children's own records: FIX-3178 (`buildUiFills`' third argument, a CSS debt line), FIX-3179
+  (`uiSlotValueWith`, `UiFill`, the fold's key), FIX-3181 (no plugin commands mounted; a debt line
+  for evaluators on a multi-principal host). The debt lines are FIX-3203 and FIX-3204. FIX-3176's
+  owner ask (does fsdev read an untrusted `.env.local`?) was answered (a) on 2026-12-12, as #6331 built it (FIX-3176 D3).
+- **At the wrap, 2026-12-15** ([the wrap](SPEC.md#wrapped)). The closure (#6478)
+  found that `scopeFolder`'s user and org scopes key on the id alone, against [ER-9](#who-owns-what).
+  The owner deferred the fix, [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247), and moved it out of the epic. ER-9 is marked
+  with the gap and its text is unchanged: narrowing it would change direction. FIX-3198's D1 and
+  D2 are the owner's sign-in rules ([#6403](https://github.com/fixpoint-labs/flow-state-dev/pull/6403)).
+- **Amendment, 2026-12-13: keys per install** ([the owner's decision](#keys-per-install)). It
+  replaces the per-app wording below; [FIX-3230](https://linear.app/fixpoint-labs/issue/FIX-3230)
+  builds it, D7's user-file half and the user-scope key paths go, and FIX-3182's leg d checks it.
+- **Amendment, 2026-12-12: model keys are per app** (now [keys per install](#keys-per-install)). D8,
+  ER-11 and the contract's key functions narrow to settings; the per-principal key code that
+  FIX-3181 shipped is removed by FIX-3212, into which FIX-3204 folds. The epic-wide control
+  "today's `main`: every leg fails" is replaced by FIX-3182's per-leg controls, because leg b's
+  checks already pass on `main`.
 
 <a name="decided-trust"></a><a name="a1"></a>
 ## Decided: folder trust (A1, owner 2026-12-10; (b) added 2026-12-10)
@@ -337,11 +382,13 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
   the owner's wording, not a change of direction.
 - **A changed `trustedOnly` value is held until confirmed again** (the owner, answering the
   reopened A1 with (b), 2026-12-10; #6339). `grantTrust` records `trustedOnlyHash`, a hash of the
-  folder's `trustedOnly` values it showed the operator. `resolveTrust` recomputes it and reports
-  `trustedOnlyChanged` on a mismatch. While set, every `trustedOnly` field is read as on an
-  untrusted folder: the user file's value or the default, never the folder's. Everything else
+  folder's `trustedOnly` values it showed the operator. `resolveTrust` recomputes it and reports a kit
+  not `confirmed` on a mismatch (the hash is kept per kit's settings key). For that kit, every
+  `trustedOnly` field is read as on an untrusted folder: the user file's value or the default, never the folder's. Everything else
   trust opens stays open. Confirmation is still explicit only: `init`'s prompt or `--trust`, which
-  records the new hash. Other settings edits never prompt. This closes the residual risk the
+  records the new hash; `init` is `grantTrust`'s only caller. Other settings edits never prompt,
+  and an admin save that sets a `trustedOnly` field answers `needsInit` instead of granting trust
+  (the product owner, recorded 2026-12-12). This closes the residual risk the
   merged A1 carried, where a pulled commit or an agent's write changed `setup` and it ran unasked.
 - **Accepted risk: (b) fingerprints only the `trustedOnly` values.** Other content pulled into an
   already-trusted folder still loads on the next start without a prompt. Two owners revisit it:
@@ -354,3 +401,41 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
     directly in the repo's `.flow-state/`).
   - **(ii) [FIX-3174](https://linear.app/fixpoint-labs/issue/FIX-3174)** owns only the opt-in
     `.agents/` and `.claude/` kits, if they ship.
+
+<a name="keys-per-install"></a><a name="keys-per-app"></a>
+## Decided: keys per install (owner, 2026-12-13)
+
+The product owner's decision of 2026-12-13, not an engineering call; an input here, not a card. It
+replaces the per-app wording of 2026-12-12 (below). Verbatim: "yes, do one key file per install
+and file BYOK. Org level BYOK would be the target, not user level. ... for right now we are
+focused on single user setups with only keeping things open for multi-org later."
+
+- **`~/.flow-state/` is the personal layer (settings, plugins, workers, trust), never keys; keys
+  live in the install folder's `.flow-state/.env`, launch env overrides.** Every app run from one
+  install shares its keys. Highest first: the launch environment, `--dotenv`, the trusted
+  install's `.flow-state/.env`, then fsdev's `.env.local` walk-up. Outside a project an app opens
+  its own default folder (`~/Teammates` for Teammates), and that folder is the install.
+- **Old records are not read.** A key left in `~/.flow-state/.env` is not migrated and not read
+  as a fallback; start-up and `doctor` name the file and where keys go now.
+- **The Settings screen saves to the install's `.flow-state/.env`** on every host. A user-scope
+  key write is refused by name; an untrusted install's refusal names `<app> init --trust`.
+- **Filed, not built:** org-level BYOK, [FIX-3231](https://linear.app/fixpoint-labs/issue/FIX-3231).
+  Nothing here closes it off: a key source above the install slots in after `--dotenv`. The
+  shared-server key-source hardening is shelved into
+  [FIX-3229](https://linear.app/fixpoint-labs/issue/FIX-3229).
+
+### Before: model keys are per app (owner, 2026-12-12; replaced 2026-12-13)
+
+Verbatim: "Not sure where per person/user came from. At most I'd imagine per org, but for now it
+can be per app".
+
+- **Model API keys are per app.** No key is read from or written to a principal's directory. On
+  a multi-principal host the user scope is not read for keys, and every principal's model calls,
+  generators and evaluators alike, use the app's key. It replaces the keys half of [D8](#d8),
+  which round 2 had folded as an engineering call.
+- **Removal:** [FIX-3212](https://linear.app/fixpoint-labs/issue/FIX-3212) removes the
+  per-principal key path FIX-3181 shipped. [FIX-3204](https://linear.app/fixpoint-labs/issue/FIX-3204)
+  (evaluators refused on a multi-principal host) folds into it: the gap exists only in that path.
+- **Open with the owner:** whether per-principal *settings* stay (D8, ER-11). They stay until he
+  decides otherwise.
+- **Later, not built now:** per-org keys. Nothing in this set builds them.

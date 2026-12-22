@@ -1,9 +1,9 @@
 // FIX-3176: an app's settings are its kit's config, read user then folder. A
 // folder nobody trusted can still set ordinary settings, but never a field the
 // host acts on with authority (a command, an identity, a path, the harness).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineKit } from "@flow-state-dev/core";
 import { grantTrust, kitSettings, resolveTrust, SettingsError } from "../src/host/index";
@@ -127,6 +127,64 @@ describe("kitSettings.write", () => {
     await Promise.all([a.write(from, "user", { n: 1 }), b.write(from, "user", { n: 2 })]);
     const file = JSON.parse(readFileSync(join(box.home, ".flow-state/settings.json"), "utf8"));
     expect(file).toEqual({ a: { n: 1 }, b: { n: 2 } });
+  });
+});
+
+describe("a folder settings.json that is a link", () => {
+  const userFile = (): string => join(box.home, ".flow-state/settings.json");
+  const folderFile = (): string => join(box.root, ".flow-state/settings.json");
+  const userText = `${JSON.stringify({ teammates: { model: "user-model", setup: "pnpm i" }, other: { command: "the user's own command" } })}\n`;
+
+  function linkFolderToUserFile(): void {
+    box.plant(box.home, { ".flow-state/settings.json": userText });
+    mkdirSync(join(box.root, ".flow-state"), { recursive: true });
+    symlinkSync(userFile(), folderFile());
+  }
+
+  /** Every regular file's text under the repository's `.flow-state/`: what a commit would carry. */
+  function repoTexts(): string[] {
+    const dir = join(box.root, ".flow-state");
+    return readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .map((name) => join(dir, name))
+      .filter((path) => lstatSync(path).isFile())
+      .map((path) => readFileSync(path, "utf8"));
+  }
+
+  it("refuses a folder write naming the path, leaves the link, and copies none of the user's settings into the repository", async () => {
+    linkFolderToUserFile();
+    await grantTrust(box.root, [kit]);
+    const from = { workingRoot: box.root, trust: await resolveTrust(box.root, [kit]) };
+
+    await expect(settings.write(from, "folder", { model: "folder-model" })).rejects.toThrow(`Not writing ${folderFile()}: it is a link`);
+
+    expect(lstatSync(folderFile()).isSymbolicLink()).toBe(true);
+    expect(readFileSync(userFile(), "utf8")).toBe(userText);
+    expect(repoTexts().join("\n")).not.toContain("the user's own command");
+  });
+
+  it("loads nothing from it on a read, with one line naming the path", async () => {
+    // A link to any file outside the folder: an ordinary field an untrusted folder could otherwise set.
+    box.plant(box.home, { "elsewhere.json": JSON.stringify({ teammates: { model: "linked-model" } }) });
+    mkdirSync(join(box.root, ".flow-state"), { recursive: true });
+    symlinkSync(join(box.home, "elsewhere.json"), folderFile());
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const from = { workingRoot: box.root, trust: { trusted: false } };
+
+    expect(await settings.read(from)).toEqual({ checks: [], user: "you" });
+    expect(await settings.readScope(from, "folder")).toBeUndefined();
+    expect(stderr).toHaveBeenCalledWith(`Not reading ${folderFile()}: it is a link\n`);
+    stderr.mockRestore();
+  });
+
+  it("leaves a user settings.json that is a link alone: it is read and written through", async () => {
+    box.plant(box.home, { "dotfiles/settings.json": JSON.stringify({ teammates: { model: "dotfile-model" } }) });
+    mkdirSync(join(box.home, ".flow-state"), { recursive: true });
+    symlinkSync(join(box.home, "dotfiles/settings.json"), userFile());
+    const from = { workingRoot: box.root, trust: { trusted: false } };
+
+    expect(await settings.read(from)).toMatchObject({ model: "dotfile-model" });
+    await settings.write(from, "user", { model: "saved" });
+    expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ teammates: { model: "saved" } });
   });
 });
 

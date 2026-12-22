@@ -26,7 +26,7 @@ function tree(files: Record<string, string>): string {
 
 describe("treeHash", () => {
   it("is the same for the same bytes at the same paths, wherever the tree is", async () => {
-    const files = { "plugin.json": "{}", "notes/a.md": "a" };
+    const files = { "package.json": "{}", "notes/a.md": "a" };
     expect(await treeHash(tree(files))).toBe(await treeHash(tree(files)));
   });
 

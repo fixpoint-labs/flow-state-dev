@@ -1,6 +1,6 @@
 // FIX-3180 (epic FIX-3165).
 /**
- * A plugin's settings page, drawn from its `plugin.json` → `config` alone:
+ * A plugin's settings page, drawn from its `package.json` → `flowState.config` alone:
  * the page never loads the plugin's code (the epic's ER-10). It reads through
  * the app kit's admin flow and saves through its action, which writes the
  * plugin's install scope (D2); it never touches a file itself.
@@ -21,7 +21,9 @@ import {
   APP_ADMIN_FLOW,
   APP_ADMIN_SAVE,
   APP_ADMIN_SETTINGS_VIEW,
+  type LastFailureAnswer,
   type ListedPlugin,
+  type PluginPutBack,
   type saveAnswer,
   type settingsAnswer,
 } from "../admin/contract";
@@ -36,8 +38,14 @@ export interface AppSettings {
   readonly app: z.infer<typeof settingsAnswer>["app"] | undefined;
   /** Whether a settings or key file changed since the server started: a restart applies it. */
   readonly changed: boolean;
-  /** The last start that failed, until cleared. */
-  readonly lastFailure: { readonly message: string; readonly at: string } | null;
+  /** The last start that failed, until cleared, with what a failed restart put back. */
+  readonly lastFailure: LastFailureAnswer | null;
+  /** Where the folder's settings are saved, built by the server; `undefined` until the first read lands. */
+  readonly folderSettingsFile: string | undefined;
+  /** Whether a git address may be staged here: the server is this machine's own. `false` until the first read lands. */
+  readonly canStageGit: boolean;
+  /** Whether the folder is trusted, so a plugin installs into it. `false` until the first read lands. */
+  readonly folderTrusted: boolean;
   /** Why the last read failed (the caller isn't the operator, say). */
   readonly failure: string | undefined;
   /** Read again now. */
@@ -53,6 +61,9 @@ export function useAppSettings(): AppSettings {
     app: value?.app,
     changed: value?.changed ?? false,
     lastFailure: value?.lastFailure ?? null,
+    folderSettingsFile: value?.folderSettingsFile,
+    canStageGit: value?.canStageGit ?? false,
+    folderTrusted: value?.folderTrusted ?? false,
     failure: read.stale ? (read.failure?.message ?? "The settings didn't load.") : undefined,
     refresh: read.refresh,
   };
@@ -64,31 +75,81 @@ export interface SettingsStatusProps {
   readonly lastFailure: AppSettings["lastFailure"];
   /** Called once Dismiss has cleared the failure: read the settings again. */
   readonly onCleared?: () => void;
+  /**
+   * The app's restart: with it, a waiting change offers *Restart now*, which
+   * calls it. It resolves once the new server answers, or rejects with why
+   * not, which the line shows. The restart itself, and the wait, are the app's.
+   */
+  readonly onRestart?: () => Promise<void>;
 }
 
 /**
  * The line a Settings screen shows once, above its pages: that a change waits
- * for a restart, and the last start that failed, with Dismiss.
+ * for a restart (with *Restart now*, given `onRestart`), and the last start
+ * that failed, with Dismiss. When a failed restart put settings back, it names
+ * each setting put back (never its value), when those settings were saved,
+ * and where the version that failed is kept; and each plugin it left off.
  */
-export function SettingsStatus({ changed, lastFailure, onCleared }: SettingsStatusProps): ReactNode {
+export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: SettingsStatusProps): ReactNode {
   const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action: APP_ADMIN_CLEAR_FAILURE, result: true });
+  const [restarting, setRestarting] = useState(false);
+  const [problem, setProblem] = useState<string>();
   const dismiss = async () => {
     await execute({}, oneOffSessionId());
     onCleared?.();
   };
+  const restart = async () => {
+    setRestarting(true);
+    setProblem(undefined);
+    try {
+      await onRestart!();
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      setRestarting(false);
+    }
+  };
   return createElement(
     "div",
     { "data-settings-status": "" },
-    changed ? createElement("p", { role: "status", "data-changed": "" }, "Settings changed since this server started. Restart to apply them.") : null,
+    changed
+      ? createElement(
+          "div",
+          { role: "status", "data-changed": "" },
+          createElement("p", null, "Settings changed since this server started. Restart to apply them."),
+          onRestart === undefined ? null : createElement("button", { type: "button", disabled: restarting, onClick: () => void restart() }, restarting ? "Restarting…" : "Restart now"),
+        )
+      : null,
+    problem === undefined ? null : createElement("p", { role: "alert", "data-restart-problem": "" }, problem),
     lastFailure === null
       ? null
       : createElement(
           "div",
           { role: "alert", "data-last-failure": "" },
           createElement("p", null, `The last start failed at ${lastFailure.at}: ${lastFailure.message}`),
+          ...(lastFailure.rolledBack ?? []).map((file) =>
+            createElement(
+              "p",
+              { key: file.file, "data-rolled-back": file.scope },
+              `Put back ${file.settings === null ? "the whole file" : file.settings.join(", ")} in ${file.file} to the settings as they were when the restart began, at ${file.savedAt}.${file.failedCopy === null ? "" : ` The version that failed is kept in ${file.failedCopy}.`}`,
+            ),
+          ),
+          ...(lastFailure.plugins ?? []).map((plugin) =>
+            createElement("p", { key: `${plugin.scope}/${plugin.name}`, "data-plugin-put-back": plugin.outcome }, pluginPutBackLine(plugin)),
+          ),
+          lastFailure.retry === undefined
+            ? null
+            : createElement("p", { "data-retry-failed": "" }, `Starting once more failed too, at ${lastFailure.retry.at}: ${lastFailure.retry.message}`),
           createElement("button", { type: "button", onClick: () => void dismiss() }, "Dismiss"),
         ),
   );
+}
+
+/** One plugin a failed restart left off, as a sentence. */
+function pluginPutBackLine({ scope, name, outcome }: PluginPutBack): string {
+  if (outcome === "off") return `Turned off plugin ${name} (${scope}): it was enabled since the last good start.`;
+  if (outcome === "replaced") return `Left plugin ${name} (${scope}) off: its files changed since the last good start.`;
+  return `Plugin ${name} (${scope}) was removed, not restored: its files are gone.`;
 }
 
 /** Props for {@link PluginSettingsPage}. */
@@ -139,7 +200,7 @@ function notice(text: string): ReactNode {
 }
 
 /**
- * One plugin's settings page: its fields from `plugin.json` → `config`, its
+ * One plugin's settings page: its fields from `package.json` → `flowState.config`, its
  * scope's saved value, and Save. It reads nothing itself: the screen reads
  * `useAppSettings()` once and hands each plugin in. A plugin in a folder the operator hasn't
  * trusted is shown as untrusted, with no fields.

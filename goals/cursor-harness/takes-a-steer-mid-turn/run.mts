@@ -214,9 +214,9 @@ await runGoal(async (failures) => {
       name: "goal-seed",
       inputSchema: z.object({}),
       outputSchema: z.unknown(),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) =>
-        (ctx as { cap: Record<string, any> }).cap["goal-board"].createTask({
+        (ctx as { fns: Record<string, any> }).fns["goal-board"].createTask({
           id: TASK,
           goal: "the files",
           input: { issue: "GOAL-1", phase: "implement" },
@@ -228,7 +228,7 @@ await runGoal(async (failures) => {
       name: "goal-steer",
       inputSchema: z.object({ message: z.string() }),
       outputSchema: z.unknown(),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (input, ctx) => (await tasks(ctx as never)).steer!(TASK, { message: input.message, from: "user", by: "goal" }),
     });
     const flow = defineFlow({
@@ -261,10 +261,10 @@ await runGoal(async (failures) => {
       void act("drain");
       await until(() => checkout !== "" && existsSync(join(checkout, "step-1.txt")), "h: the step's first file");
       await act("steer", { message: steerLine(token) });
-      await until(async () => ["completed", "failed", "cancelled"].includes((await row())?.status ?? ""), "h: the task to end");
+      await until(async () => ["done", "failed", "cancelled"].includes((await row())?.status ?? ""), "h: the task to end");
       const done = await row();
       if (runs !== 1) failures.push(`h: ${runs} Cursor runs, not one: the steer took a step of its own`);
-      if (done?.status !== "completed") failures.push(`h: the task ended ${done?.status}`);
+      if (done?.status !== "done") failures.push(`h: the task ended ${done?.status}`);
       if (done?.attempts !== 1) failures.push(`h: attempt ${done?.attempts}, not 1`);
       const steers = done?.steers ?? [];
       if (steers.length !== 1 || steers[0]?.takenBy !== 1 || !steers[0]?.takenIn?.startsWith("live:")) {

@@ -6,7 +6,7 @@
  * tool walks the semantic resource's typed-edge graph (relations tier). The
  * agent installs it on a generator via `tools: [mem.tool.connect()]` like any
  * other framework tool. It is only installed when the relations tier is enabled
- * (see the `connect` preset in the composed memory capability).
+ * (see the `connect` preset in the composed memory mixin).
  *
  * Two modes, selected by whether the agent supplies `to`:
  *   - `from` + `to` → `shortestPath`: the chain of edges connecting the two

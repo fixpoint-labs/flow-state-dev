@@ -2,15 +2,23 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient } from "@flow-state-dev/client";
 import { readBasePath, readBearerToken, readUserId, withBearerToken } from "@flow-state-dev/devtool/react";
+import { provideHostLibraries, withStartSecret } from "@flow-state-dev/app/react";
 import { AppProvider } from "./app";
+import * as sidebarBodies from "./components/sidebar-bodies";
 import { App } from "./components/App";
+import { PluginCards } from "./components/lines";
+import { DesktopPacks } from "./components/DesktopPacks";
 import { applyTheme, initialTheme } from "./lib/theme";
 import "./styles.css";
 
 // The served lab, as the user the page was served for: one client, which every package hook shares,
-// and the connection it was served with, for a line's files and react's own hooks.
-const connection = { basePath: readBasePath(), fetcher: withBearerToken(readBearerToken()) };
+// and the connection it was served with, for a line's files and react's own hooks. Every admin request
+// carries the start secret `teammates start` opened the page with (FIX-3227).
+const connection = { basePath: readBasePath(), fetcher: withStartSecret(withBearerToken(readBearerToken())) };
 const client = createClient({ userId: readUserId(), baseUrl: connection.basePath, fetcher: connection.fetcher });
+
+// The sidebar's built-in tabs are fills that read the page's own bodies: the same module, not a copy (`kit.mts`).
+provideHostLibraries({ "@flow-state-dev/teammates/sidebar": sidebarBodies });
 
 // The theme is set before the first paint, so the page never flashes the other one.
 applyTheme(initialTheme());
@@ -18,7 +26,12 @@ applyTheme(initialTheme());
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppProvider client={client} connection={connection}>
-      <App />
+      {/* Plugins' cards join Teammates' own lines, for everything that decides or draws one. */}
+      <PluginCards>
+        <App />
+        {/* A pack opened or dropped on the desktop app; nothing outside it. */}
+        <DesktopPacks />
+      </PluginCards>
     </AppProvider>
   </StrictMode>,
 );

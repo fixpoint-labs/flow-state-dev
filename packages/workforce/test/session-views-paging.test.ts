@@ -20,10 +20,10 @@ const listed = (id: string, state: Record<string, unknown>): ListedSession => ({
 
 describe("conversationCandidates", () => {
   it("answers each session once when a write between two pages shifts a session onto the next one", async () => {
-    // The first page: 50 conversations and 50 project sessions, so it reads on.
+    // The first page: 50 conversations and 50 task sessions, so it reads on.
     const first = [
       ...Array.from({ length: 50 }, (_, at) => listed(`c${at}`, { workerId: "otto" })),
-      ...Array.from({ length: 50 }, (_, at) => listed(`p${at}`, { workerId: "otto", projectId: `p${at}` }))
+      ...Array.from({ length: 50 }, (_, at) => listed(`t${at}`, { workerId: "otto", taskId: `t${at}` }))
     ];
     // A session moved to the front meanwhile, so the second page starts with the first page's last conversation.
     const second = [listed("c49", { workerId: "otto" }), listed("c50", { workerId: "otto" })];

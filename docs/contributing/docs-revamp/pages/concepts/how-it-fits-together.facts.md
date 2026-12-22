@@ -1,5 +1,11 @@
 # Facts for how-it-fits-together.md (concept, C-01)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line, from what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `examples/`. No spec, no `docs/internal/`, no `CLAUDE.md`, no `docs/architecture/`.
 
 Short forms (paths from the repo root): `core` = `packages/core/src`; `engine` = `packages/engine/src`; `react` = `packages/react/src`; `client` = `packages/client/src`; `docs` = `apps/docs/docs`; `hc-cfg` = `examples/hello-chat/fsdev.config.ts`; `hc-flow` = `examples/hello-chat/src/flows/hello-chat/flow.ts`; `hc-app` = `examples/hello-chat/src/app.tsx`; `hc-route` = `examples/hello-chat/app/api/flows/[[...path]]/route.ts`. Names in the example (`hello-chat`, `chat`) come from `examples/hello-chat`; the page's own app (help desk) is the page's choice and carries the same shapes.
@@ -23,7 +29,7 @@ Short forms (paths from the repo root): `core` = `packages/core/src`; `engine` =
 ## The layers: one sentence each, and what teaches it
 
 - The framework is built in layers; a package uses only the layers under it. `docs/glossary.md:15`, `:25`
-- Order, bottom to top (the glossary figure's description): Contracts (item types, block instance ids); Core (blocks, flows, actions, scopes, resources, capabilities); Engine, Client, React, Orchestration, and the smaller packages Memory, Tools and Workspace; the hosts and stores built on Engine, Workforce (on Core and Orchestration), Patterns and Harness manager; Shift Manager on top. `docs/glossary.md:23`
+- Order, bottom to top (the glossary figure's description): Contracts (item types, block instance ids); Core (blocks, flows, actions, scopes, resources, mixins); Engine, Client, React, Orchestration, and the smaller packages Memory, Tools and Workspace; the hosts and stores built on Engine, Workforce (on Core and Orchestration), Patterns and Harness manager; Shift Manager on top. `docs/glossary.md:23`
 - Workforce imports Core and Orchestration and nothing from Engine. `docs/glossary.md:25`
 - Engine runs flows and stores what they write. Store adapters (`store-sqlite`, `store-postgres`) and host adapters plug into it. `docs/glossary.md:23`, `:72-73`
 - The client is how code outside the server talks to your flows: Node, browser and edge, no React or DOM dependency; HTTP and SSE, or an engine in the same process. `docs/client/overview.md:7`
@@ -35,7 +41,7 @@ Short forms (paths from the repo root): `core` = `packages/core/src`; `engine` =
 ### Kit
 - A kit packages a feature so an app installs it with one config object. `core/kit/define-kit.ts:3-5`
 - It declares its config (`config`), the kits it `requires`, the typed places other kits fill (`slots`), what it fills in the kits it requires (`contributes`), an optional folder it owns (`directory`), and an `install` that returns the flows it serves. `core/kit/define-kit.ts:5-9`, `:117-125`
-- It composes existing pieces: resources, views and capabilities ride on the flows its install returns. `core/kit/define-kit.ts:9-10`
+- It composes existing pieces: resources, views and mixins ride on the flows its install returns. `core/kit/define-kit.ts:9-10`
 - Name: lowercase letters, digits, single hyphens, unique in an app; a kit listed twice is refused. `core/kit/define-kit.ts:117`; `engine/flowstate/kits.ts:56-62`
 - `createFlowState({ kits })` takes kits in any order and installs them in `requires` order; their flows are served beside `flows`. `engine/flowstate/types.ts:126-131`; test `engine/test/flowstate/kits.test.ts:92`
 - Only a kit that requires a slot's owner can fill the slot; the app fills slots itself with `fill`, by slot key. `core/kit/define-kit.ts:123-124`; `engine/flowstate/kits.ts:138-141`; `engine/flowstate/types.ts:139-145`

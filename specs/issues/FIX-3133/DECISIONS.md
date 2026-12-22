@@ -75,14 +75,14 @@ not into a second issue.
   (`declaredReachable`, `defineFlow.ts:1535`). The registry is per flow and keyed by definition
   identity: two definitions with one name are refused, and so is a fill on a block that doesn't
   declare its point. Fill blocks are walked like any child, so their resources install.
-- **The convergence point (tenet 5)** is that resolver. Block config, a capability preset
+- **The convergence point (tenet 5)** is that resolver. Block config, a mixin preset
   (FIX-3134) and a kit slot (FIX-3135) all pass through it, in ER-2's order. A kit's fills reach
   a worker flow the kit didn't define through the flow's session config: `installation.session()`
   carries them, every worker flow already spreads it ([FIX-2145](../FIX-2145/DECISIONS.md#decided-not-asked)),
   and the resolver in `defineFlow` reads them there as the kit source. Their refusals fire as the
   flow is built (ER-1), not at start-up. Selecting at runtime a preset whose `hooks` are on
-  (`worker-capabilities.ts:481`) is refused where dynamic `uses` resolves; FIX-3134 builds that
-  refusal, in the first PR where a preset can carry `hooks`. A capability that only defines such
+  (`worker-mixins.ts:481`) is refused where dynamic `uses` resolves; FIX-3134 builds that
+  refusal, in the first PR where a preset can carry `hooks`. A mixin that only defines such
   a preset is not refused.
 - **`requestStarted`'s value stays `{ requestId, actionName }`** (`runAction.ts:2442-2445`).
   FIX-3135's user-turn fill keys on `actionName`.

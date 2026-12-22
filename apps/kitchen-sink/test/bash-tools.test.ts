@@ -5,7 +5,7 @@
  * opt-in/opt-out, Vercel auto-detect, and the safe `just-bash` fallback.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { selectBashProvider } from "../flows/chat-agent/shared/capabilities/bash";
+import { selectBashProvider } from "../flows/chat-agent/shared/mixins/bash";
 
 const VARS = [
   "VERCEL",
@@ -113,11 +113,11 @@ describe("selectBashProvider", () => {
   });
 
   it("module-init smoke test: importing the kitchen-sink bash-tools module succeeds", async () => {
-    // The kitchen-sink's `features-capability.ts` calls selectBashProvider()
+    // The kitchen-sink's `features-mixin.ts` calls selectBashProvider()
     // at module-init time. If the selector ever throws, the entire flow
     // registration crashes on cold start. This test guards against that.
     await expect(
-      import("../flows/chat-agent/shared/capabilities/bash"),
+      import("../flows/chat-agent/shared/mixins/bash"),
     ).resolves.toBeDefined();
   });
 });

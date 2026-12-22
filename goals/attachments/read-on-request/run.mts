@@ -1,16 +1,16 @@
 /**
- * Goal check, FIX-2636: in a flow that installs the attachments capability, a
+ * Goal check, FIX-2636: in a flow that installs the attachments mixin, a
  * person asks about any document their session was sent, however many turns
  * back, and the model reads it on request through the one resolver; no call
  * carries an earlier turn's document text unless the model read it in that
- * turn. A flow without the capability keeps FIX-2517 D1's window. See goal.md.
+ * turn. A flow without the mixin keeps FIX-2517 D1's window. See goal.md.
  *
  *   Server A: `host.mts`, a local server on on-disk SQLite. Session A on
- *             `with-capability`: turn 1 sends a PDF (doc 1), turn 2 a `.md`
+ *             `with-mixin`: turn 1 sends a PDF (doc 1), turn 2 a `.md`
  *             (doc 2) and four small files, turn 3 a `.csv` (doc 3) and four
  *             more, each with a fresh code word. Turns 4 to 7: turn 5 asks
  *             about doc 2, which the scripted model reads by the id its
- *             history line names. Session B on `without-capability`: the
+ *             history line names. Session B on `without-mixin`: the
  *             three documents, then a fourth turn. The server is crashed.
  *   Server B: the same store. Turn 8 asks about doc 1 by the name the person
  *             uses; its turn has left the three-turn window and ten newer
@@ -27,7 +27,6 @@
  *
  * Run: pnpm tsx goals/attachments/read-on-request/run.mts
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,17 +41,17 @@ import {
   describePatches,
   goalTmpDir,
   modulePatchEnv,
-  refuseIfAnswering,
   runGoal,
-  stopProcessGroup,
+  startHost,
+  type Host,
   type ModulePatch,
 } from "../../lib/index.mts";
 
 const CONTROLS: Record<string, ModulePatch[]> = {
-  // The capability installed, its history rule off: FIX-2517 D1's window.
+  // The mixin installed, its history rule off: FIX-2517 D1's window.
   resend: [
     {
-      module: "packages/core/src/helpers/attachments-capability.ts",
+      module: "packages/core/src/helpers/attachments-mixin.ts",
       from: String.raw`history: \{ history: \{ earlierDocuments: "named" \} \}`,
       to: 'history: { history: { earlierDocuments: "window" } }',
     },
@@ -68,7 +67,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   // The tool takes an id only.
   "id-only": [
     {
-      module: "packages/core/src/helpers/attachments-capability.ts",
+      module: "packages/core/src/helpers/attachments-mixin.ts",
       from: String.raw`\} else if \(input\.name !== undefined && input\.name !== ""\) \{`,
       to: "} else if (false) {",
     },
@@ -94,25 +93,19 @@ const SMALL = 2 * 1024;
 /** A fresh code word per run: ten capital letters, which no other text here holds. */
 const word = () => Array.from({ length: 10 }, () => String.fromCharCode(65 + randomInt(26))).join("");
 
-async function startHost(): Promise<ChildProcess> {
-  await refuseIfAnswering(ORIGIN);
+function serve(): Promise<Host> {
   const control = PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, MARK) : {};
-  const child = spawn(TSX, [HOST], {
+  return startHost({
+    name: "the host",
+    command: TSX,
+    args: [HOST],
     cwd: SCRATCH,
     env: { ...process.env, ...control, PORT: String(PORT), GOAL_DB: DB, GOAL_CALLS: CALLS },
-    stdio: ["ignore", "inherit", "inherit"],
-    detached: true,
+    port: PORT,
+    ready: "/healthz",
+    timeoutMs: 30_000,
+    onOutput: (chunk) => process.stderr.write(chunk),
   });
-  for (let i = 0; i < 120; i += 1) {
-    try {
-      if ((await fetch(`${ORIGIN}/healthz`)).ok) return child;
-    } catch {
-      // not up yet
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  stopProcessGroup(child, "SIGKILL");
-  throw new Error("the host never answered /healthz");
 }
 
 const as =
@@ -159,7 +152,7 @@ const shown = (messages: Message[]): string => {
 /** The tool results a call carries, as text. */
 const toolResults = (messages: Message[]) => messages.filter((m) => m.role === "tool").map((m) => JSON.stringify(m.content));
 
-let host: ChildProcess | undefined;
+let host: Host | undefined;
 await runGoal(async (failures, tell) => {
   try {
     if (CONTROL !== "") console.error(`control ${CONTROL}:\n${describePatches(PATCHES, REPO_ROOT)}`);
@@ -169,7 +162,7 @@ await runGoal(async (failures, tell) => {
     const hasWord = (text: string) => words.filter((w) => text.includes(w));
 
     // --- Server A ---------------------------------------------------------------
-    host = await startHost();
+    host = await serve();
     const alice = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") });
     const docs = async (flow: string) => {
       const handle = alice.flow(flow);
@@ -190,7 +183,7 @@ await runGoal(async (failures, tell) => {
       if (status !== "completed") throw new Error(`setup: "${message}" ended ${status}`);
     };
 
-    const a = await docs("with-capability");
+    const a = await docs("with-mixin");
     const sessionA = (await a.handle.createSession()).id;
     const fillers = async (batch: string) => {
       const out: FileContent[] = [];
@@ -205,7 +198,7 @@ await runGoal(async (failures, tell) => {
     await turn(a.handle, sessionA, "A6 ok");
     await turn(a.handle, sessionA, "A7 ok");
 
-    const b = await docs("without-capability");
+    const b = await docs("without-mixin");
     const sessionB = (await b.handle.createSession()).id;
     await turn(b.handle, sessionB, "B1 here is the Q3 report", [b.doc1]);
     await turn(b.handle, sessionB, "B2 and the plan", [b.doc2]);
@@ -213,8 +206,8 @@ await runGoal(async (failures, tell) => {
     await turn(b.handle, sessionB, "B4 thanks");
 
     // --- The crash, and Server B on the same store -------------------------------
-    host = await crashAndRestart(host, startHost);
-    const after = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") }).flow("with-capability");
+    host = await crashAndRestart(host.child, serve);
+    const after = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") }).flow("with-mixin");
     const ask8 = "ASK Q3-Report.pdf";
     await turn(after, sessionA, ask8);
     const doc1Id = parseBlobRef(a.doc1.data)!;
@@ -280,10 +273,10 @@ await runGoal(async (failures, tell) => {
       failures.push(`other-session: reading doc 1's id from another session answered ${JSON.stringify(otherResults.slice(0, 200))}`);
     }
 
-    // without: the flow without the capability keeps the window.
+    // without: the flow without the mixin keeps the window.
     const b4 = tell.over("without · B4's calls", callsOf(calls, "B4 thanks"));
     const b4Words = hasWord(shown(b4[0] ?? []));
-    if (b4Words.length !== 3) failures.push(`without: turn 4 without the capability carries ${b4Words.length} of 3 code words`);
+    if (b4Words.length !== 3) failures.push(`without: turn 4 without the mixin carries ${b4Words.length} of 3 code words`);
 
     if (CONTROL !== "") assertPatched(PATCHES, REPO_ROOT, MARK);
     return {
@@ -292,10 +285,10 @@ await runGoal(async (failures, tell) => {
         `SIGKILL and restart on SQLite; turn 8 read doc 1 by name (${t8.length} calls), turn 5 read doc 2 by id; ` +
         `turns 4-7 (${quiet.length} calls) carry no other document text; ${outputs.length} tool_output items and ` +
         `${listed.length} list entries (each under 2 KB) hold no code word; another session's id answers ` +
-        `"not in this conversation"; without the capability turn 4 carries ${b4Words.length} of 3 words`,
+        `"not in this conversation"; without the mixin turn 4 carries ${b4Words.length} of 3 words`,
     };
   } finally {
-    stopProcessGroup(host, "SIGKILL");
+    host?.stop("SIGKILL");
     rmSync(SCRATCH, { recursive: true, force: true });
   }
 });

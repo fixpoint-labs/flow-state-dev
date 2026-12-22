@@ -139,7 +139,7 @@ export interface RoundRobinConfig<
   instructions?: InstructionsSlot<RoundRobinInput>;
   /** Default model for internal generators. Default `"intent/chat"`. */
   model?: string;
-  /** Capabilities forwarded to default roster agents, referee, synthesizer. */
+  /** Mixins forwarded to default roster agents, referee, synthesizer. */
   uses?: UsesSlot;
   /** Tools forwarded to default roster agents, referee, synthesizer. */
   tools?: ToolsSlot;

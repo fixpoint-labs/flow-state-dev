@@ -5,7 +5,7 @@
  * record lacks.
  *
  * The schema a read fills from is {@link scopeStateSchema}: the flow's own
- * `stateSchema` merged at `defineFlow` with what its blocks and capabilities
+ * `stateSchema` merged at `defineFlow` with what its blocks and mixins
  * declare, so a field only a block declares reads its default too. Every read
  * of stored scope state takes its schema from there.
  *
@@ -58,7 +58,7 @@ import { isJsonObject } from "../utils/json-helpers";
  * The schema `scope`'s reads fill defaults from, and its readonly fields are
  * read off: the flow's merged one, which
  * `defineFlow` builds from the flow's own `stateSchema` and every declaration
- * its reachable blocks and their capabilities make. An instance built without
+ * its reachable blocks and their mixins make. An instance built without
  * `defineFlow` carries none, and reads its own `stateSchema`.
  */
 export function scopeStateSchema(

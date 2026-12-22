@@ -35,9 +35,9 @@ own `pnpm install`. No production module is registered.
 | 3 control | The same record without that key binds | Otherwise the refusal is "everything throws" |
 | 4 | `openChannels` on an already-bound room does not change members and does not delete the session | Real binder, in-memory session client, second open with a longer member list |
 | 4 control | The binder does delete a session when the id is held by an empty one, and then writes the members | If deletes stayed at 0, the "not deleted" assertion would be blind |
-| 5 | The Door B sketch is catalog `tools` named `create`, `delete`, `invite`, `uninvite`, not `controlTools`, not a Channel type. Create defaults `kind` to `channel` and refuses a source field | Inspect `createChannelAdminCapability` and parse its input. Control: a present `controlTools` is what the inspector would fail; a `source` field fails the strict parse |
+| 5 | The Door B sketch is catalog `tools` named `create`, `delete`, `invite`, `uninvite`, not `controlTools`, not a Channel type. Create defaults `kind` to `channel` and refuses a source field | Inspect `createChannelAdminMixin` and parse its input. Control: a present `controlTools` is what the inspector would fail; a `source` field fails the strict parse |
 
-`sketch-capability.mts` is the shape a ship would start from. It is not imported by
+`sketch-mixin.mts` is the shape a ship would start from. It is not imported by
 `packages/workforce`. Do not promote it by moving the file. The verb names are the
 recommended cut, still open.
 
@@ -71,7 +71,7 @@ room is declared is what decides it. The same room without that key binds.
 in place and does not delete the session. An empty session on the same id is deleted
 and opened with its members, so the delete counter is real.
 
-**The sketch is catalog tools.** `createChannelAdminCapability` is named `channel-admin`,
+**The sketch is catalog tools.** `createChannelAdminMixin` is named `channel-admin`,
 exposes `create`, `delete`, `invite`, and `uninvite` on `tools`, and has no
 `controlTools`. Omitted `kind` parses as `channel`. A `source` field is refused.
 
@@ -80,7 +80,7 @@ open. Door B still composes the session spine that already exists.
 
 ## Limits
 
-- It does not run a model. The tools fence is inspected on the capability object, not
+- It does not run a model. The tools fence is inspected on the mixin object, not
   driven through a generator loop. Core already enforces that half; this proves we
   did not put room admin on the bypass.
 - It does not call Collab. The mint seam on the sketch is unread by the check on

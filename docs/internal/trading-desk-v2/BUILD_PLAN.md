@@ -256,7 +256,7 @@ from the Layer-2 reorg design doc itself (`docs/oversight/TRADING_DESK_LAYER2_RE
   expressed as a FIX-702 Agent without losing its typed output. So even if we wanted registry
   Agents, v2's new participants can't be them yet. They stay plain generators. This is precisely
   the highest-value pressure-test finding the reorg doc says to feed back into FIX-702 review.
-- The reorg's flat `usesCapabilities: string[]` can't express `tradingDesk.presets({...})` (reorg
+- The reorg's flat `usesMixins: string[]` can't express `tradingDesk.presets({...})` (reorg
   doc §6.2) — and every v2 generator uses parameterized presets.
 
 **The one genuinely-safe, genuinely-additive slice of the reorg** (reorg doc §10.3) is the
@@ -306,8 +306,8 @@ spec already flags).
 | RISK-F1 | **HIGH (framework)** | **Lens-pack double-build / conflict.** Specs 05 and 07 define incompatible lens systems (different phase, schema, sizing semantics). Building both as-written ships two lens models. | §7 ruling: **one lens pack.** 05 builds lens v1 (foundation + convergence resource); 07 is the enrichment delta. Phase placement decided in §7. The convergence resource shape is owned by one file. |
 | RISK-F2 | **MED (framework)** | **Strict-output regression (BP-016).** The lens verdict + `portfolioFit` are generator outputs; this example has been bitten by strict-mode failures 3×. | Both new generator schemas added to `test/output-schemas-strict.spec.ts` as explicit cases (05 §6, 07 §7). Enums-of-literals + empty-string sentinels only; no record/optional/default/union. |
 | RISK-F3 | **MED (framework)** | **Lens cost multiplier.** N parallel/sequential heavy generators per run multiply token spend. | Cost-gate: lenses run on `costPreset === "full"` only (07 §6.5, 05 §10.4). `fast` skips the pack entirely. Tune N (default 4–5) against observed run cost before growing. |
-| RISK-F4 | **MED (framework)** | **Shared-file write collisions across slices.** `flow.ts`, `state.ts`, `resources.ts`, `capability.ts`, `phase-5/writer.ts`, `agents.ts`, `theses-pane.tsx`, `app/page.tsx` are each touched by 3–5 features. | Serialize the slices that edit the same hot file (see §8 ownership). The `ThesesPane` thesis-form removal happens once in 03. The `app/page.tsx` view-switcher contract is fixed before parallelizing 02/04. |
-| RISK-F5 | **LOW (framework)** | **Import cycles (BP-019).** New resources/formatters (portfolio, lens, price-history) can create capability↔resource cycles. | Every new resource/schema in its own leaf file importing only core+zod; capability imports the leaf, generator imports the capability (05 §2.7 note, 07 §6.2 guard, 06 §4.1). |
+| RISK-F4 | **MED (framework)** | **Shared-file write collisions across slices.** `flow.ts`, `state.ts`, `resources.ts`, `mixin.ts`, `phase-5/writer.ts`, `agents.ts`, `theses-pane.tsx`, `app/page.tsx` are each touched by 3–5 features. | Serialize the slices that edit the same hot file (see §8 ownership). The `ThesesPane` thesis-form removal happens once in 03. The `app/page.tsx` view-switcher contract is fixed before parallelizing 02/04. |
+| RISK-F5 | **LOW (framework)** | **Import cycles (BP-019).** New resources/formatters (portfolio, lens, price-history) can create mixin↔resource cycles. | Every new resource/schema in its own leaf file importing only core+zod; mixin imports the leaf, generator imports the mixin (05 §2.7 note, 07 §6.2 guard, 06 §4.1). |
 | RISK-F6 | **LOW (real-money)** | **Convergence mis-read as truth.** A "convergent" lens panel means philosophies agree, not that the call is correct; "divergent" is information, not failure. | UI copy: "robust across philosophies," never "high probability of being right"; robustness adjusts sizing **down only**, never up (07 §13). Under-claiming robustness is the safe failure mode. |
 
 ---

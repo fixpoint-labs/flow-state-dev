@@ -70,7 +70,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
   // The board's partial answer re-runs only the rows whose keys are the ids: a follow-up's root goes stale.
   "identity-only": [
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`return board\.filter\(\(t\) => chains\.has\(t\.followUpOf \?\? t\.id\)\);`,
       to: "return board.filter((t) => ids.includes(t.id));",
     },

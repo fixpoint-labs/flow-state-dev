@@ -31,7 +31,7 @@ flowchart TD
 without stalling. Then N is N−1 and the second issue should not have been filed.
 
 <a name="d2"></a>
-## D2 · `list_flows` and `capabilities` are authenticated-global; kinds are not per-principal
+## D2 · `list_flows` and `mixins` are authenticated-global; kinds are not per-principal
 
 | | |
 |---|---|

@@ -87,7 +87,7 @@ mechanisms:
     doc: docs/architecture/flows-and-actions.md
 
   - id: kit-folder
-    job: Read a folder an app hands a kit without following a symlink, and refuse every entry no reader claimed. The walk primitives (classify, openRoot, openStructuralDirectory and the refusal wordings) on the Node-only engine/folder subpath, and the claim pass createFlowState runs over each kit's folder. Also the shared walk that fills slots from files (fillFromFiles), one walk per scope across a host's trusted scopes and enabled plugins, with treeHash, the hash a plugin is enabled by, listFiles, the listing it hashes, passedPlugins, the gate's verdict a host imports a plugin's code by, and the install report.
+    job: Read the folders an app names without following a symlink. The walk primitives (classify, openRoot, openStructuralDirectory, ignoredName and the refusal wordings) on the Node-only engine/folder subpath, and the shared walk that fills slots from files (fillFromFiles), one walk per scope across a host's trusted scopes and enabled plugins (an app's own folder read only where a slot's pattern reaches), with treeHash, the hash a plugin is enabled by, listFiles, the listing it hashes, passedPlugins, the gate's verdict a host imports a plugin's code by, and the install report.
     package: "@flow-state-dev/engine"
     anchor: openRoot
     file: packages/engine/src/folder/walk.ts
@@ -97,20 +97,20 @@ mechanisms:
     doc: docs/architecture/kits.md
 
   - id: kit
-    job: Install a feature into an app with one config object. A kit declares the kits it requires, the slots other kits fill, an optional folder it owns, and an install that returns flows; createFlowState({ kits }) orders them, merges slots and reads each folder through the claim pass.
+    job: Install a feature into an app with one config object. A kit declares the kits it requires, the slots other kits and files fill, and an install that returns flows; createFlowState({ kits, folders }) orders them, fills slots from the app's folders through the shared walk, and merges slots.
     package: "@flow-state-dev/core"
     anchor: defineKit
     file: packages/core/src/kit/define-kit.ts
     builtOn: [flow, kit-folder]
     overlaps:
-      - { id: capability, relation: distinct-jobs, note: "A capability installs into one block; a kit installs flows into an app and can declare slots." }
+      - { id: mixin, relation: distinct-jobs, note: "A mixin installs into one block; a kit installs flows into an app and can declare slots." }
       - { id: workforce, relation: distinct-jobs, note: "Workforce is installed as a kit (`workforce`, FIX-2627); hireWorkforce is what its install runs, so an app installs it through this row, not that one." }
     status: canonical
     doc: docs/architecture/kits.md
 
   # The app kit's readers of an app's .flow-state/ folder (@flow-state-dev/app/host, FIX-3176).
   - id: app-folder-scopes
-    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, or the principal's own folder on a multi-principal host) comes first, then the working root's .flow-state/. dataDir gives each app its data root under data/<app>/.
+    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, the personal layer, or for settings the principal's own folder on a multi-principal host) comes first, then the working root's .flow-state/, the install. Keys are per install, so no user scope is read for them on any host. dataDir gives each app its data root under data/<app>/.
     package: "@flow-state-dev/app"
     anchor: resolveScopes
     file: packages/app/src/scopes.ts
@@ -128,18 +128,18 @@ mechanisms:
     file: packages/app/src/settings.ts
     builtOn: [kit, app-folder-scopes, app-folder-trust]
     overlaps:
-      - { id: kit, relation: distinct-jobs, note: "A kit's factory checks the config an app passes at install. This reads the same schema (configSchema) from settings.json without installing the kit. Teammates' server/settings.ts does the same job and goes in FIX-3169." }
+      - { id: kit, relation: distinct-jobs, note: "A kit's factory checks the config an app passes at install. This reads the same schema (configSchema) from settings.json without installing the kit. Teammates reads its settings through this (its kit's config, server/kit.ts) and keeps no loader of its own." }
     status: canonical
     doc: specs/issues/FIX-3176/SPEC.md
 
   - id: app-keys
-    job: The one .env loader. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, the user .env, then, only once the folder is trusted, the folder .env and fsdev's .env.local walk-up. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in a scope's .env. The loader never assigns process.env.
+    job: The one .env loader. Keys are per install, every app run from one .flow-state/ sharing its .env. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, then, only once the folder is trusted, the install's .flow-state/.env and fsdev's .env.local walk-up. ~/.flow-state/.env, the personal layer, is never read for keys; one that holds keys is named in ignored. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in the install's .env, and refuses the user scope by name. The loader never assigns process.env.
     package: "@flow-state-dev/app"
     anchor: readKeys
     file: packages/app/src/keys.ts
     builtOn: [app-folder-scopes, app-folder-trust]
     overlaps:
-      - { id: fsdev, relation: distinct-jobs, note: "fsdev's own loader (load-env.ts, an unrestricted .env.local walk-up) moved here and was deleted. fsdev now applies readKeys' result to process.env at one site. Teammates' server/env-file.ts is the same job as this row and goes in FIX-3169." }
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev's own loader (load-env.ts, an unrestricted .env.local walk-up) moved here and was deleted. fsdev now applies readKeys' result to process.env at one site. Teammates keeps no env-file loader of its own: its keys come through this row." }
       - { id: coding-harness, relation: distinct-jobs, note: "harnessEnv decides which names a harness child sees. This decides which values the host process holds. The proxy names are one list (PROXY_ENV_NAMES) shared by both." }
     status: canonical
     doc: specs/issues/FIX-3176/SPEC.md
@@ -157,7 +157,7 @@ mechanisms:
 
   # The app kit's UI slots (@flow-state-dev/app, FIX-3178).
   - id: app-ui-slots
-    job: A place on an app's screen other kits fill with components. A UI slot is an ordinary keyed kit slot of uiSlotValue (an entry module and a title). The host builds every fill when it starts (bundleEntry, HOST_LIBRARIES left for the page to supply) and lists them through a view; UiSlot imports them all at once and draws each in its own error boundary. Item renderers are one, folded into the registry FlowProvider takes. This row covers every export of the job, uiSlotValue, itemRenderers, bundleEntry and HOST_LIBRARIES (./kit); buildUiFills and serveUiFills (./host), and uiFills on the folder createAppCli opens, which an app's start hook calls with the kits it installs to build them into the app's data folder and serve them; UiSlot, useUiSlot, UiRenderers and provideHostLibraries, which adds a @flow-state-dev/* package to the libraries the page supplies its fills (./react).
+    job: A place on an app's screen other kits fill with components. A UI slot is an ordinary keyed kit slot of uiSlotValue (an entry module and a title). The host builds every fill when it starts (bundleEntry, HOST_LIBRARIES left for the page to supply) and lists them through a view; UiSlot imports them all at once and draws each in its own error boundary. Item renderers are one, folded into the registry FlowProvider takes. A slot's value may add fields of the app's own with uiSlotValueWith (a tab's order, an item's opens), listed with each fill. This row covers every export of the job, uiSlotValue, uiSlotValueWith, itemRenderers, bundleEntry and HOST_LIBRARIES (./kit); buildUiFills and serveUiFills (./host), and uiFills on the folder createAppCli opens, which an app's start hook calls with the kits it installs to build them into the app's data folder and serve them; UiSlot, useUiSlot, UiFill (one fill in its boundary, for a page that lays a slot out itself), UiRenderers and provideHostLibraries, which adds a @flow-state-dev/* package to the libraries the page supplies its fills (./react).
     package: "@flow-state-dev/app"
     anchor: buildUiFills
     file: packages/app/src/host/ui-fills.ts
@@ -170,23 +170,23 @@ mechanisms:
 
   # The app kit's host and command line (@flow-state-dev/app/host, FIX-3181).
   - id: app-host
-    job: Serve an app's runtime (its flow API under /api/flows, its pages at the root, the DevTool beside them) under the one restart parent. The parent re-runs the command as a child on fixed ports, restarts it on exit 75 always (requestRestart) and on a file change only under --watch (fsdev dev, Shift Manager's --dev; an app's start never watches), opens the browser once and drains on SIGTERM. fsdev dev and Shift Manager hand it their runtime; an app's start does through app-cli. AppHostError, reportWatchFiles and resolvePackageExport are its pieces.
+    job: Serve an app's runtime (its flow API under /api/flows, its pages at the root, the DevTool beside them) under the one restart parent. The parent re-runs the command as a child on fixed ports, restarts it on exit 75 always (requestRestart) and on a file change only under --watch (fsdev dev, Shift Manager's --dev; an app's start never watches), opens the browser once, and stops a child by asking it to close over their IPC channel, with SIGTERM only as the fallback. It counts a child ready only on the port it fixed and once it gets an HTTP answer there, and reports that port, its restarts and its exit to a launcher that set FSDEV_LAUNCHER=ipc (LauncherEvent), and stops when that channel closes. With startSecret the parent makes a secret once per command, writes it to the app's data root at 0600, puts it in the address it opens and the banner prints and in each launcher ready, and hands it to each child over IPC. With restarts (RestartSupervision) it supervises a restart a child asked for until the next child is ready; one that exits, is signalled, reports a throw or misses the readiness timeout is stopped, put back, and followed by one recovery start. With signIn it signs callers in on every port it opens (sign-in, composed on serve()'s own request path and upgrade handler; GET /healthz and the sign-in routes open), verifying the operator before any flow's resolver names the principal; the parent makes the cookie key once and hands it to each child over IPC, so a restart signs no one out. serve()'s network guard still runs behind it. fsdev dev, fsdev serve (no app, no DevTool, no restart parent, no sign-in) and Shift Manager hand it their runtime; an app's start does through app-cli. AppHostError, reportWatchFiles and resolvePackageExport are its pieces.
     package: "@flow-state-dev/app"
     anchor: runAppHost
     file: packages/app/src/host/server/serve-host.ts
     builtOn: [host]
     overlaps:
       - { id: host, relation: distinct-jobs, note: "host is the process that holds createFlowState and answers a platform; node's serve() is its adapter. This decides which process serves (parent or child), restarts it and serves an app's pages beside the API, through that adapter." }
-      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev was the host; it now resolves only its runtime (a config, or discovered flows) and hands it here. Teammates' server/supervise.ts is a second restart parent and goes in FIX-3169." }
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev and fsdev serve were hosts; they now resolve only their runtime (a config, or discovered flows) and hand it here. Teammates' start is createAppCli's, so it runs under this restart parent too, and its serve is that start with the sign-in required." }
     status: canonical
     doc: specs/issues/FIX-3181/SPEC.md
 
   - id: app-cli
-    job: The command line every app on the kit gets, init, start and doctor, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too, asking through terminalPrompt) - a terminal's yes or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host each model call resolves with its principal's keys. doctor reads and reports.
+    job: The command line every app on the kit gets, init, start, doctor and hash-password, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too, asking through terminalPrompt, or in a launcher's window as LauncherEvent ask when started with FSDEV_LAUNCHER=ipc) - a terminal's or the window's yes, or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host every principal's model calls use the app's keys. A restart the app asked for that fails, a settings file that fails to load included, is put back by the restart parent from its own copies (put-back.ts, from the enables copied at each ready and every settings file and the whole allow file copied after the old child exits and before the new child exists, written under the trust lock; a plugin whose files changed comes back off, one whose files are gone is named removed), recorded for the settings page, and followed by one recovery start; the failing child only reports its throw and writes nothing. A cold start never rewrites settings. Off loopback start needs <APP>_PASSWORD_HASH (with _SECURE_COOKIE, _ALLOW_HTTP, _TRUST_PROXY, read from the launch environment only, never a folder .env) and serves behind app-host's sign-in; with no hash it binds loopback only (exit 2), whatever the app's resolver, and a hash turns the sign-in on loopback too. A flow serve()'s guard refuses behind the sign-in exits 2. hash-password reads a password on stdin and prints the hash; signInVariables and sessionCookie name the variables and the cookie. doctor reads and reports.
     package: "@flow-state-dev/app"
     anchor: createAppCli
     file: packages/app/src/host/cli/cli.ts
-    builtOn: [app-host, app-folder-scopes, app-kit-settings, app-keys, app-folder-trust]
+    builtOn: [app-host, sign-in, app-folder-scopes, app-kit-settings, app-keys, app-folder-trust]
     overlaps:
       - { id: app-folder-trust, relation: distinct-jobs, note: "app-folder-trust records and reads trust (grantTrust, resolveTrust). This is the one place that asks the operator before grantTrust is called." }
     status: canonical
@@ -194,20 +194,20 @@ mechanisms:
 
   # The app kit's admin flow and plugin settings page (FIX-3180), extended from FIX-3151 D7's teammates-admin.
   - id: app-admin
-    job: What an app's Settings screen reads and changes in its folder, served to the folder's operator only. appAdmin builds the app-admin flow (a settings view with the app's own kit settings by scope, each plugin in the read's scopes with its plugin.json config and saved value, whether a settings or key file changed since start, and the last failed start; a keys view saying where each key is set and never its value; a saveSettings action that writes the app's own key, validated by its kit's config, or a plugin's plugins.<name>, validated against its plugin.json config in its install scope, through kitSettings and never granting trust; clearFailure; restart) and the keys route beside it (guardSecretRoute, an allowlist, a 4096-byte cap, a parseEnv round trip, writeKey's 0600 file). Writes to one scope's folder take turns. The folder createAppCli opens hands it out as admin({ operator }), and start records a failed start in the app's data folder. PluginSettingsPage, SettingsStatus and useAppSettings (./react) draw a plugin's page from its config with the suspension form's field renderer, widened to fieldsets, lists and read-only fields.
+    job: What an app's Settings screen reads and changes in its folder, served to the folder's operator only. appAdmin builds the app-admin flow (a settings view with the app's own kit settings by scope, each plugin in the read's scopes with its package.json flowState.config and saved value, whether a settings or key file changed since start, and the last failed start; a keys view saying where each key is set and never its value; a saveSettings action that writes the app's own key, validated by its kit's config, or a plugin's plugins.<name>, validated against its package.json flowState.config in its install scope, through kitSettings and never granting trust; clearFailure) and the keys route beside it (guardSecretRoute, an allowlist, a 4096-byte cap, a parseEnv round trip, writeKey's 0600 file). Beside it, the app-admin-guarded flow holds restart and the plugin changes (stagePlugin from a git address, only where start says the server is this machine's own, or from a Plugin Builder draft under data/.plugin-drafts/, copied into the slot, its kit built there by bundleEntry confined to the copy and its code read by the plugin reach check, which refuses code it can't read and lists what the rest reaches; previewPlugin, which for a draft adds each changed file's diff against the installed plugin and the reach list; applyPlugin, which hands the staged folder to addPlugin named by its preview's hash; turnPluginOn, turnPluginOff, removePlugin), with an upload route (a pack's bytes, capped while read, staged in the folder's one preview slot under data/, swept at each start) and an export route (pack's archive step, no rebuild). Its resolver refuses every one of them on a host running the development-default resolver (b'), and elsewhere needs the start secret (constant-time) before the host's resolver; the actions then check the operator as the settings flow's do. Writes to one scope's folder take turns, and plugin changes take one turn per folder. The folder createAppCli opens hands it out as admin({ operator }), and start records a failed start in the app's data folder. withStartSecret (./react) keeps the secret start opened the page with for the tab's session and sends it on every admin request. PluginSettingsPage, SettingsStatus and useAppSettings (./react) draw a plugin's page from its config with the suspension form's field renderer, widened to fieldsets, lists and read-only fields.
     package: "@flow-state-dev/app"
     anchor: appAdmin
     file: packages/app/src/admin/flow.ts
     builtOn: [app-kit-settings, app-keys, app-folder-trust, app-folder-scopes, view]
     overlaps:
-      - { id: app-kit-settings, relation: distinct-jobs, note: "kitSettings reads and writes one kit's settings by scope. This decides who may write a plugin's, to which scope, checked against its plugin.json config rather than its code." }
+      - { id: app-kit-settings, relation: distinct-jobs, note: "kitSettings reads and writes one kit's settings by scope. This decides who may write a plugin's, to which scope, checked against its package.json flowState.config rather than its code." }
       - { id: suspension, relation: distinct-jobs, note: "The suspension form keeps its whole-form rule; the page shares only its field renderer, classified per field (analyzeSettingsSchema) so one field it can't draw is read-only, not the whole page." }
     status: canonical
     doc: specs/issues/FIX-3180/SPEC.md
 
   # The app kit's plugins (@flow-state-dev/app/host, FIX-3173).
   - id: plugins
-    job: A folder that fills an app's slots, shared as one archive or a git repository. plugin.json names it, its version and the FSD range it runs on. addPlugin judges a source's shape before any process starts (an archive file, or an https or ssh git remote), needs the folder scope trusted, fetches into a temp folder, shows the tree and its hash, and on allow installs it under plugins/<name>/ and enables exactly that tree. packPlugin bundles the plugin's kit/ (bundleEntry) and writes plugin.json's config from its configSchema; sharePlugin packs and names the git remote. checkPlugin is the walk's plugin answer (host range, required), and pluginKits imports a bundled kit only for a plugin the walk's gate passes. This row covers addPlugin, packPlugin, sharePlugin, checkPlugin and pluginKits.
+    job: A folder that fills an app's slots, shared as one archive or a git repository. Its package.json names it, its version and the FSD range it runs on (its @flow-state-dev/core peer dependency), with FSD's own fields under flowState. addPlugin judges a source's shape before any process starts (an archive file, or an https or ssh git remote, or a staged tree the app's Apply or Turn on names by its hash), needs the folder scope trusted, fetches into a temp folder (a clone's objects capped at the plugin limit while they arrive, its files sized before checkout), resolves the plugins it needs (its peer dependencies that aren't host packages, each an npm range from the registry through workspace's fetchValidated, a Git address cloned at its ref from a public host with no host credentials, or a folder written file:../path that must already be installed; one copy per app, at the highest version every dependent accepts, ranges that share none and loops refused by name; resolveDependencies), shows the tree and its hash with every tree it pulls in on one allow, and on allow installs them under plugins/<name>/ and enables exactly those trees in one write, recording where each came from and who pulled a dependency in. packPlugin bundles the plugin's kit/ (bundleEntry), its plugin dependencies left as imports, and writes flowState.config from its configSchema; sharePlugin packs and names the git remote. checkPlugin is the walk's plugin answer (host range, required, needs), and pluginKits imports a bundled kit only for a plugin the walk's gate passes, an import of a dependency resolving to that dependency's kit, and fails the start for one whose flowState.config is not its kit's configSchema. This row covers addPlugin, resolveDependencies, packPlugin, sharePlugin, checkPlugin and pluginKits.
     package: "@flow-state-dev/app"
     anchor: addPlugin
     file: packages/app/src/host/plugins/add.ts
@@ -216,7 +216,7 @@ mechanisms:
       - { id: kit, relation: distinct-jobs, note: "A kit is installed in code with a config; a plugin is a folder that fills slots and may carry a bundled kit, which the app lists like any other." }
       - { id: kit-folder, relation: distinct-jobs, note: "kit-folder's walk reads plugins/* and gates them by treeHash; this writes them (add) and answers the gate's plugin question. passedPlugins and listFiles, which this calls, are kit-folder's." }
       - { id: app-folder-trust, relation: distinct-jobs, note: "app-folder-trust records the enable (enablePlugin, which refuses an untrusted folder); this decides what is enabled, after the operator allowed the tree it showed." }
-      - { id: workspace, relation: distinct-jobs, note: "workspace's host reaches its configured remotes; add reuses its remote shape check and remote-call settings (from workspace/internal) for one clone the user asked for." }
+      - { id: workspace, relation: distinct-jobs, note: "workspace's host reaches its configured remotes; add reuses its remote shape check and remote-call settings (from workspace/internal) for one clone the user asked for, and its public-URL fetch guard (fetchValidated) for a dependency's registry fetch." }
     status: canonical
     doc: specs/issues/FIX-3173/SPEC.md
 
@@ -266,29 +266,29 @@ mechanisms:
     package: "@flow-state-dev/core"
     anchor: resourceTools
     file: packages/core/src/tools/resource-tools.ts
-    builtOn: [resource, capability]
+    builtOn: [resource, mixin]
     overlaps: []
     status: unconfirmed
     doc: docs/architecture/resources-and-client-data.md
 
-  - id: capability
+  - id: mixin
     job: Bundle tools, context and resources so a block opts in with `uses` instead of spreading that plumbing by hand.
     package: "@flow-state-dev/core"
-    anchor: defineCapability
-    file: packages/core/src/capability/define-capability.ts
+    anchor: defineMixin
+    file: packages/core/src/mixin/define-mixin.ts
     builtOn: [block, resource]
     overlaps: []
     status: canonical
-    doc: docs/architecture/capabilities.md
+    doc: docs/architecture/mixins.md
 
   - id: hook
-    job: Let a flow place a named point as a block (h.block with the sequencer's own verbs, or h.handler() for a placement that decides) and run an ordered list of blocks there as the hook block's traced children, filled from the placing block's config, its capabilities and kits, resolved as the flow is built, instead of an option threaded by hand. A hook with an outputSchema answers.
+    job: Let a flow place a named point as a block (h.block with the sequencer's own verbs, or h.handler() for a placement that decides) and run an ordered list of blocks there as the hook block's traced children, filled from the placing block's config, its mixins and kits, resolved as the flow is built, instead of an option threaded by hand. A hook with an outputSchema answers.
     package: "@flow-state-dev/core"
     anchor: defineHook
     file: packages/core/src/hooks/define.ts
     builtOn: [block, sequencer-dsl]
     overlaps:
-      - { id: capability, relation: distinct-jobs, note: "A capability bundles what one block uses; a hook is a point a flow places as a block, which config fills with blocks." }
+      - { id: mixin, relation: distinct-jobs, note: "A mixin bundles what one block uses; a hook is a point a flow places as a block, which config fills with blocks." }
     status: canonical
     doc: docs/architecture/hooks.md
 
@@ -509,7 +509,7 @@ mechanisms:
     doc: docs/architecture/authentication.md
 
   - id: sign-in
-    job: A password sign-in in front of a self-hosted server that other machines reach, gating every request behind a signed session cookie, with slow guessing and the start refused off loopback over plain HTTP (`plainHttpRefusal`). It names no principal; the super app and `teammates serve` put it in front of what they proxy.
+    job: A password sign-in in front of a self-hosted server that other machines reach, gating every request behind a signed session cookie, with slow guessing and the start refused off loopback over plain HTTP (`plainHttpRefusal`). It names no principal; the super app puts it in front of what it proxies, and serve({ signIn }) runs it on its own port, which is how app-host signs every kit app's callers in, `teammates serve` included.
     package: "@flow-state-dev/node"
     anchor: createSignIn
     file: packages/node/src/sign-in.ts
@@ -622,17 +622,17 @@ mechanisms:
     package: "@flow-state-dev/tools"
     anchor: tools
     file: packages/tools/src/index.ts
-    builtOn: [capability]
+    builtOn: [mixin]
     overlaps: []
     status: canonical
     doc: packages/tools/README.md
 
   - id: mcp-client
-    job: A capability that calls external MCP servers and exposes their tools to a generator.
+    job: A mixin that calls external MCP servers and exposes their tools to a generator.
     package: "@flow-state-dev/tools"
-    anchor: createMcpCapability
-    file: packages/tools/src/mcp/capability.ts
-    builtOn: [capability]
+    anchor: createMcpMixin
+    file: packages/tools/src/mcp/mixin.ts
+    builtOn: [mixin]
     overlaps: []
     status: canonical
     doc: packages/tools/README.md
@@ -663,7 +663,7 @@ mechanisms:
     package: "@flow-state-dev/orchestration"
     anchor: flowPolicy
     file: packages/orchestration/src/tasks/flow-policy/index.ts
-    builtOn: [task, capability]
+    builtOn: [task, mixin]
     overlaps: []
     status: unconfirmed
     doc: packages/orchestration/README.md
@@ -694,7 +694,7 @@ mechanisms:
     package: "@flow-state-dev/orchestration"
     anchor: createSkillsLibrary
     file: packages/orchestration/src/skills/library.ts
-    builtOn: [capability, collection]
+    builtOn: [mixin, collection]
     overlaps: []
     status: canonical
     doc: packages/orchestration/README.md
@@ -775,9 +775,32 @@ mechanisms:
     status: canonical
     doc: packages/patterns/README.md
 
+  # ── Workstreams ───────────────────────────────────────────────────────────
+  - id: workstream
+    job: Work that runs in milestones, written as config of blocks. Each milestone names an act block (its work) and a judge block (what came of it), and maps each verdict the judge can return to a move (next, done, or a named milestone, a loop needing maxRounds). defineWorkstream checks the config when it is defined and refuses, naming each fault, a loop with no cap, a last milestone with no judge, a move to an unknown milestone, or a verdict with nowhere to go. It only defines a workstream; it does not run one.
+    package: "@flow-state-dev/workstreams"
+    anchor: defineWorkstream
+    file: packages/workstreams/src/define.ts
+    builtOn: [block]
+    overlaps:
+      - { id: goal-seek-loop, relation: distinct-jobs, note: "Both ask a judge whether to go on. goalSeekLoop repeats one board drain until its judge is satisfied; a workstream moves through named milestones, each with its own judge, and its verdicts can send it forward or back." }
+      - { id: task-board, relation: distinct-jobs, note: "A board drains rows filed as tasks; a workstream's milestones are blocks in a config, not tasks on a board." }
+    status: canonical
+    doc: specs/issues/FIX-3308/SPEC.md
+
+  - id: pull-request-workstream
+    job: "One workstream per pull request a coding task opens, reviewed to its merge: reviewed (the app's reviewer act on the current head), checksGreen (the head's required checks as a whole), merged; a push goes back to reviewed, three rounds, then the user picks one more round or stop. followPullRequest({ workstream }) opens it by key in the recording session with its own follow of the pull request; it steers the task only at the cap and with the answer, and a failed or cancelled task ends it. workstreamMessages is the workstreams kit's message entry for a Workforce app."
+    package: "@flow-state-dev/workforce"
+    anchor: pullRequestWorkstream
+    file: packages/workforce/src/service-flows/github/pull-request-workstream.ts
+    builtOn: [workstream, workforce]
+    overlaps: []
+    status: canonical
+    doc: specs/issues/FIX-3315/SPEC.md
+
   # ── Workforce ─────────────────────────────────────────────────────────────
   - id: workforce
-    job: "Workers from an app's files, each running on one registered copy of the flow it names. An app installs it as a kit, `workforce` from `@flow-state-dev/workforce/kit`, whose install builds the installation and hires it (FIX-2627); its slots take worker flows, capabilities for the flows it builds, and flows built on the installation. The define* factories beside it are the records and flows a workforce app composes, not separate frameworks."
+    job: "Workers from an app's files, each running on one registered copy of the flow it names. An app installs it as a kit, `workforce` from `@flow-state-dev/workforce/kit`, whose install builds the installation and hires it (FIX-2627); its slots take worker flows, mixins for the flows it builds, and flows built on the installation. The define* factories beside it are the records and flows a workforce app composes, not separate frameworks."
     package: "@flow-state-dev/workforce"
     anchor: workforce
     file: packages/workforce/src/kit/workforce-kit.ts
@@ -787,10 +810,10 @@ mechanisms:
     doc: docs/architecture/workforce-default-worker-flow.md
 
   - id: worker-loader
-    job: Read a workforce folder (WORKER.md, teams, references, resources) through a kit's folder, every path it reads claimed and every reader problem a refusal, into the records the workforce kit hires. Node-only.
+    job: Read the workforce folder in every folder in scope (WORKER.md, teams, skills, packages, resources, references, and the code fsdev gen registers), one slot per convention filled by the shared walk, each reader handed one file and a rejection failing the install, and assemble the fills into the records the workforce kit hires. Node-only.
     package: "@flow-state-dev/workforce"
-    anchor: readWorkforceFolder
-    file: packages/workforce/src/loader/read-workforce-folder.ts
+    anchor: workforceFileSlots
+    file: packages/workforce/src/loader/slots.ts
     builtOn: [workforce, kit-folder]
     overlaps: []
     status: canonical
@@ -807,17 +830,17 @@ mechanisms:
     doc: packages/workforce/README.md
 
   - id: session-board
-    job: A board for one conversation session, and the filing and finished-task turns that run on it.
+    job: A board for one conversation session, and the filing and finished-task turns that run on it, installed by `workerFlow` from the entry points a worker flow declares.
     package: "@flow-state-dev/workforce"
-    anchor: defineSessionBoard
-    file: packages/workforce/src/conversation-board/session-board.ts
+    anchor: workerFlow
+    file: packages/workforce/src/workers/worker-flow.ts
     builtOn: [workforce, task-board, sequencer-dsl]
     overlaps: []
     status: canonical
     doc: packages/workforce/README.md
 
   - id: task-input-schema
-    job: What a worker flow's tasks take, declared on its `work` entry (`taskInputSchema(schema, { serverOwned, fill, refuse, check, project })`). Every write that files a task for one of its workers, or moves one onto it, is checked against it before anything is written, server-owned fields dropped and filled by the flow; the claim parses the stored task again; `listDelegates` shows it as `inputSchema`, JSON Schema. A flow that declares none takes any object.
+    job: What a worker flow's tasks take, declared on its `onTaskReceived` entry (`taskInputSchema(schema, { serverOwned, fill, refuse, check, project })`). Every write that files a task for one of its workers, or moves one onto it, is checked against it before anything is written, server-owned fields dropped and filled by the flow; the claim parses the stored task again; `listDelegates` shows it as `inputSchema`, JSON Schema. A flow that declares none takes any object.
     package: "@flow-state-dev/workforce"
     anchor: taskInputSchema
     file: packages/workforce/src/task-input/declaration.ts
@@ -852,23 +875,23 @@ mechanisms:
     doc: packages/workforce/README.md
 
   - id: projects
-    job: Shared and private project entries, their files, and the workstream entries a project's progress is worked out from.
-    package: "@flow-state-dev/workforce"
+    job: Shared and private project entries, their files, and the writes and reads on them. Workforce runs a project's work on its own machinery and depends on this package, never the reverse.
+    package: "@flow-state-dev/projects"
     anchor: defineProjectsCollection
-    file: packages/workforce/src/projects/collections.ts
-    builtOn: [collection, workforce]
+    file: packages/projects/src/collections.ts
+    builtOn: [collection]
     overlaps: []
     status: unconfirmed
-    doc: packages/workforce/README.md
+    doc: apps/docs/docs/catalog/workforce/projects.md
 
   - id: source-read
-    job: "Three reads of a workspace host's source (glob, read, grep) as a capability, naming no project and installing no resources. projectSourceCapability is this body plus the project resources."
+    job: "Three reads of a workspace host's source (glob, read, grep) as a mixin, naming no project and installing no resources. projectSourceMixin is this body plus the project resources."
     package: "@flow-state-dev/workforce"
-    anchor: sourceReadCapability
+    anchor: sourceReadMixin
     file: packages/workforce/src/source-read.ts
-    builtOn: [capability, workspace]
+    builtOn: [mixin, workspace]
     overlaps:
-      - { id: projects, relation: distinct-jobs, note: "projectSourceCapability, under projects, is the same reads over a project's checkout, with the project resources; this row is the reads alone." }
+      - { id: projects, relation: distinct-jobs, note: "projectSourceMixin, under projects, is the same reads over a project's checkout, with the project resources; this row is the reads alone." }
     status: canonical
     doc: docs/architecture/workforce-default-worker-flow.md
 
@@ -937,9 +960,9 @@ mechanisms:
     doc: packages/workforce/README.md
 
   - id: routines
-    job: See and stop everything that fires on its own as a user, in one list. A routine has one trigger, a clock (a schedule that files a task) or an event (a subscription); four verbs, listRoutines, saveRoutine, pauseRoutine and deleteRoutine, reach both, as roster actions for the user and, for a worker flow that names it in `uses`, as the routines capability's tools. The app's declared routines are seeded per user under cfg_ keys and can only be paused.
+    job: See and stop everything that fires on its own as a user, in one list. A routine has one trigger, a clock (a schedule that files a task) or an event (a subscription); four verbs, listRoutines, saveRoutine, pauseRoutine and deleteRoutine, reach both, as roster actions for the user and, for a worker flow that names it in `uses`, as the routines mixin's tools. The app's declared routines are seeded per user under cfg_ keys and can only be paused.
     package: "@flow-state-dev/workforce"
-    anchor: createRoutinesCapability
+    anchor: createRoutinesMixin
     file: packages/workforce/src/routines/routines.ts
     builtOn: [schedule, subscriptions, flow]
     overlaps: []
@@ -964,7 +987,7 @@ mechanisms:
     anchor: harnessReadiness
     file: packages/harness-manager/src/readiness.ts
     adapters: ["@flow-state-dev/claude-code", "@flow-state-dev/codex", "@flow-state-dev/cursor"]
-    builtOn: [coding-harness, capability]
+    builtOn: [coding-harness, mixin]
     overlaps: []
     status: canonical
     doc: packages/harness-manager/README.md
@@ -1004,11 +1027,11 @@ mechanisms:
 
   # ── Memory and cognition ──────────────────────────────────────────────────
   - id: memory
-    job: Cross-turn memory in working, episodic, semantic and digest tiers, wired into one capability.
+    job: Cross-turn memory in working, episodic, semantic and digest tiers, wired into one mixin.
     package: "@flow-state-dev/memory"
-    anchor: createMemoryCapability
-    file: packages/memory/src/memory-capability.ts
-    builtOn: [capability, resource, graph]
+    anchor: createMemoryMixin
+    file: packages/memory/src/memory-mixin.ts
+    builtOn: [mixin, resource, graph]
     overlaps:
       - { id: thought-fabric, relation: distinct-jobs, note: "memory's system() assembles the tiers; thought-fabric identity's system() assembles a perspective constitution. One export name, two functions." }
     status: canonical
@@ -1019,7 +1042,7 @@ mechanisms:
     package: "@thought-fabric/core"
     anchor: perspectiveObserve
     file: packages/thought-fabric-core/src/identity/perspective-blocks.ts
-    builtOn: [block, capability]
+    builtOn: [block, mixin]
     overlaps: []
     status: canonical
     doc: packages/thought-fabric-core/README.md
@@ -1038,8 +1061,8 @@ mechanisms:
   - id: fsdev
     job: The terminal interface. fsdev run executes a flow, fsdev dev serves it with the DevTool, fsdev gen calls a package's generator hook.
     package: "@flow-state-dev/fsdev"
-    anchor: executeDevCommand
-    file: packages/fsdev/src/commands/dev.ts
+    anchor: loadFsdevConfig
+    file: packages/fsdev/src/load-config.ts
     builtOn: [execution, host]
     overlaps: []
     status: canonical

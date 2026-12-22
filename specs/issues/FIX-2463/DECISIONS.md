@@ -27,7 +27,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | | |
 |---|---|
 | **Instead of** | `defineFlowPart({ actions, reads, internal, resources, session })`, accepted as `defineFlow({ parts })` with collision refusals, which the issue proposed |
-| **Because** | The mistake it guards is already refused. The hire's role table finds a half-spread board (no `dispatch` or `onTaskSettled` built by the board) and names the fix, at hire, not at run time. What a part adds beyond that is shorter code in about five flows that spread a board: the built-in agent, the coordinator, Shift Manager's EM, and two test fixtures. A capability can't carry actions or entries, but nothing here needs one to: `board.entries()` already is the bundle |
+| **Because** | The mistake it guards is already refused. The hire's role table finds a half-spread board (no `dispatch` or `onTaskSettled` built by the board) and names the fix, at hire, not at run time. What a part adds beyond that is shorter code in about five flows that spread a board: the built-in agent, the coordinator, Shift Manager's EM, and two test fixtures. A mixin can't carry actions or entries, but nothing here needs one to: `board.entries()` already is the bundle |
 | **Locks in** | `defineFlow` gains no `parts` slot. A Layer-2 feature hands back keyed records (`board.entries(turn)`, `board.actions`, `board.reads`) that an app spreads, as today. The next feature that wants a flow part starts from this card |
 
 ![D1: no new primitive, chosen, beside defineFlow parts. Decides it: a half-spread board is already refused at hire. Price: five slots to spread by hand. Flips if many Layer-2 features each hand out a bundle](figures/d1-no-parts.svg)

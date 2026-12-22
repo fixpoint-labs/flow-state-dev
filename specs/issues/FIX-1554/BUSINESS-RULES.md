@@ -73,7 +73,7 @@ falls back to another model or a generate call, and nothing fills a missing fiel
 
 | FIX-1560 acceptance (verbatim) | Met by |
 |---|---|
-| Public API + capability contract documented (strings + instances; refuse generate-only) | [SPEC.md → What changes](SPEC.md#what-changes), BR-6 to BR-13, BR-29, BR-30, [DOCS.md](DOCS.md) |
+| Public API + mixin contract documented (strings + instances; refuse generate-only) | [SPEC.md → What changes](SPEC.md#what-changes), BR-6 to BR-13, BR-29, BR-30, [DOCS.md](DOCS.md) |
 | Prefer-Jev (Gateway + optional direct peer/API key) + any evaluation-capable model spelled clearly; adapters cited, not a second stack | [D1](DECISIONS.md#d1), [D2](DECISIONS.md#d2), BR-7 to BR-9, [DOCS.md → Evaluation models](DOCS.md) |
 | Explicit “no generateObject fallback” and “cascade lives in utility” fences | [Failure taxonomy](#failure-taxonomy), BR-14, BR-21, [SPEC.md → What stays](SPEC.md#what-stays-as-it-is), [PLAN.md → Guardrails](PLAN.md#guardrails) |
 | Spec ready for [fixpoint-labs/flow-state-dev#2151](https://linear.app/fixpoint-labs/issue/FIX-1554/impl-core-evaluator-block) without re-opening parent invent-kills | This set: every card sits inside the epic's locks and none reopens one ([DECISIONS.md](DECISIONS.md)) |

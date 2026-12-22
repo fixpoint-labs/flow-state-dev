@@ -23,14 +23,16 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/** An app folder whose `workforce/` holds `files`; returns the app folder. */
 function tree(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-claude-code-harness-"));
-  dirs.push(dir);
+  const app = mkdtempSync(join(tmpdir(), "fsd-claude-code-harness-"));
+  dirs.push(app);
+  const dir = join(app, "workforce");
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
     writeFileSync(join(dir, file), body);
   }
-  return dir;
+  return app;
 }
 
 const workspace = localRepoWorkspaceHost({ root: join(tmpdir(), "fsd-claude-code-harness-runs"), repo: tmpdir() });
@@ -40,7 +42,9 @@ async function start(values: ReturnType<typeof claudeCodeHarness>[], harness: st
     "teams/core/workers/coder/WORKER.md": `---\nname: Coder\ndescription: Codes.\nflow: coder\nharness: ${harness}\n---\nYou code.`,
   });
   const state = createFlowState({
-    kits: [harnesses({ workspace }), workforce({ directory })],
+    kits: [harnesses({ workspace }), workforce()],
+    // The app's own folder, trusted in its own code.
+    folders: { scopes: [{ path: directory, scope: "folder" }], trusted: (root: string) => root === directory },
     fill: { [harnesses.slots.harnesses]: values },
     stores: { default: { primary: inMemoryStores() } },
   });

@@ -96,8 +96,8 @@ FIX-2599 may still grow a package child that blocks it. If FIX-2599's reproducti
 
 ```mermaid
 flowchart LR
-  P["FIX-2597 · harness packages: plan mode and the choice shape"] -->|"the plan capability and the model-choice shape"| D["FIX-2598 · harness and model selector"]
-  D -->|"the selector and the capability read"| E["FIX-2599 · plan mode with sign-off"]
+  P["FIX-2597 · harness packages: plan mode and the choice shape"] -->|"the plan mixin and the model-choice shape"| D["FIX-2598 · harness and model selector"]
+  D -->|"the selector and the mixin read"| E["FIX-2599 · plan mode with sign-off"]
   M["FIX-2458 · model lists · consumed · done"] -.->|"the model lists, Cursor's too"| D
   R["FIX-2585 · plan-first failure · consumed"] -.->|"the filed symptom"| E
   C2["FIX-2879 · package half · epic FIX-2876"] ==>|"the Code with carrier, stamped into task input"| D

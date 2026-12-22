@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
+import { UiFill } from "@flow-state-dev/app/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useTasks } from "../app";
@@ -16,10 +17,17 @@ import { taskSignal } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
 import { AttentionDot } from "./marks";
+import { RailTip, RailTips } from "./RailTip";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
-import { TaskAnchor } from "./task-anchors";
+import { AnchorsOff, TaskAnchor } from "./task-anchors";
+import { PanelCard } from "./PanelCard";
+import { Avatar } from "./Avatar";
+import { HarnessLogo } from "./HarnessLogo";
+import type { BotStatus, Look } from "../lib/looks";
+import { PanelSheetsProvider, SheetItem, type PanelSheets } from "./SheetItem";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
+import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
 import { waitsOnYou } from "../lib/status";
@@ -47,14 +55,39 @@ const SECTIONS = [
 type Section = (typeof SECTIONS)[number]["id"];
 const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open])) as Record<Section, boolean>;
 
-/** The panel's own tabs' names as drawn, short enough to sit side by side in the narrow pane. */
-const PANEL_LABELS: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "PRs", routines: "Routines" };
-
-/** Each tab's whole name: its accessible name and tooltip, where a short label would lose meaning. */
+/** Each tab's name: its accessible name and the title of its hover preview, as the rail shows only its icon. */
 const PANEL_NAMES: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull requests", routines: "Routines" };
+
+/** What each tab holds: the line under its name in the rail's hover preview. */
+const PANEL_HINTS: Record<PanelTab, string> = {
+  tasks: "This teammate's coding tasks, by where each stands",
+  "pull-requests": "The pull requests this teammate's tasks opened",
+  routines: "What this teammate runs on a schedule",
+};
+
+/** What each tab's count, beside its name in the header, counts. */
+const PANEL_COUNTED: Record<PanelTab, string> = { tasks: "active", "pull-requests": "open", routines: "scheduled" };
 
 /** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
 const PANEL_ICONS: Record<PanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
+
+/** The `teammates` kit's slot a plugin adds a tab of this panel with (`kit.mts`). */
+const PLUGIN_TABS = "panelTabs";
+
+/** Whether `id` names a built-in tab, not a plugin's. */
+const isBuiltIn = (id: string): id is PanelTab => (PANEL_TABS as readonly string[]).includes(id);
+
+/**
+ * The plugins' tabs on teammate `workerId`'s panel, in order (`order`, then install order), after
+ * the built-in ones: each with no `worker`, and each whose `worker` is this one. One keyed as a
+ * built-in tab is not drawn, and is reported once on the console. `settled` is whether the fills
+ * view has answered: until it has, a kept plugin tab isn't known to be gone.
+ */
+function usePluginTabs(workerId: string) {
+  const { settled, fills } = usePluginFills(PLUGIN_TABS, PANEL_TABS, "panel tab", "a built-in tab's own key");
+  const shown = useMemo(() => fills.filter((fill) => typeof fill.fields?.worker !== "string" || fill.fields.worker === workerId), [fills, workerId]);
+  return { settled, fills: shown };
+}
 
 /**
  * Newest first: by when it ended, else when it first started, else when it
@@ -104,10 +137,20 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
   };
 }
 
+/** The bot on a teammate's task card, by the section it is listed in: running, waiting on you, idle, else ended. */
+function botState(task: CodingBoardTask, section: Section): BotStatus {
+  if (task.status === "queued") return "queued";
+  return section === "running" ? "running" : section === "waiting" ? "needs" : section === "idle" ? "idle" : "done";
+}
+
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
- * (the open tasks, the routines, the open pull requests), the open one kept per
- * teammate in this browser. No tab carries a yellow count: on *Tasks* the
+ * (the open tasks, the routines, the open pull requests), then a tab for each
+ * fill of the `panelTabs` slot, uncounted, its icon its title's first letter and
+ * its body the fill drawn with this teammate (`TeammatesPanelTabProps`). The open
+ * tab is kept per teammate in this browser. The tabs are icons on a rail at the far right;
+ * clicking the open one folds the panel to that rail (`folded`), and any tab
+ * opens it again. Folded, the lists stay mounted and hidden. No tab carries a yellow count: on *Tasks* the
  * *Waiting on You* title and each card under it carry a small yellow dot, and
  * *PRs* lists what the runs of this conversation's tasks recorded opening
  * (`PullRequestsList`), which has nothing to answer here, it only links out.
@@ -134,21 +177,33 @@ export function TeammatePanel({
   worker,
   sessionId,
   openTask,
+  openedSheet,
   isCoding,
   nameOf,
+  lookOf,
   onOpen,
   onNewRoutine,
+  folded = false,
+  onFold,
 }: {
   worker: RosterEntry;
   /** The teammate's one conversation: the tasks listed are the ones it filed. */
   sessionId: string;
   /** The task open in the sheet, if one is: its card is marked. */
   openTask: string | undefined;
+  /** The plugin sheet open, if one is, and the item it was opened for: that `SheetItem` is marked. */
+  openedSheet?: { sheet: string; item?: string };
   nameOf: (id: string) => string;
+  /** A teammate's look, for the avatar on its tasks' cards. */
+  lookOf: (id: string) => Look;
   isCoding: (id: string) => boolean;
   onOpen: (popup: Popup) => void;
   /** *New routine*: routines are asked for in words, so this hands the teammate's composer a start. */
   onNewRoutine?: () => void;
+  /** Folded to its rail: only the tab icons show. */
+  folded?: boolean;
+  /** Fold or open the panel; without it the open tab never folds it. */
+  onFold?: (folded: boolean) => void;
 }) {
   // The board's read can fail while the conversation's feed is live: its rows are then the last read, and stale too.
   const board = useTasks(sessionId);
@@ -168,19 +223,41 @@ export function TeammatePanel({
   const [showingAll, setShowingAll] = useState<ReadonlySet<Section>>(new Set());
   const name = displayName(worker);
   // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
-  const panelTabs = useRef<Record<PanelTab, HTMLButtonElement | null>>({ tasks: null, routines: null, "pull-requests": null });
+  const panelTabs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pullRequests = useMemo(() => (board.value === undefined ? undefined : teammatePullRequests(newestFirst(board.value))), [board.value]);
-  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines always shows.
-  const visibleTabs = PANEL_TABS.filter((id) =>
-    id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
+  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines and every plugin tab always show.
+  const { settled: pluginTabsSettled, fills: pluginTabs } = usePluginTabs(worker.id);
+  const visibleTabs: string[] = [
+    ...PANEL_TABS.filter((id) =>
+      id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
+    ),
+    ...pluginTabs.map((fill) => fill.key),
+  ];
+  const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs, !pluginTabsSettled);
+  const pluginTab = pluginTabs.find((fill) => fill.key === panelTab);
+  // A kept plugin tab whose fill hasn't been listed yet is named once it is.
+  const tabName = (id: string) => (isBuiltIn(id) ? PANEL_NAMES[id] : (pluginTabs.find((fill) => fill.key === id)?.title ?? ""));
+  // What a plugin tab is drawn with: `openSheet` opens a sheet, for an item or not, or closes it when it is the open one; `SheetItem` is a card that does it.
+  const sheets = useMemo<PanelSheets>(
+    () => ({ opened: openedSheet, open: (sheet, item) => onOpen({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }) }),
+    [openedSheet, onOpen],
   );
-  const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
+  const pluginProps = useMemo(() => ({ workerId: worker.id, sessionId, openSheet: sheets.open, SheetItem }), [worker.id, sessionId, sheets.open]);
+  // The rail shows once there is more than one tab to pick, or as the way back into a folded panel; with one tab its header folds it.
+  const rail = visibleTabs.length > 1 || folded;
+  // Set by a fold from the header, which hides itself, or a click on the open tab, which needn't focus it.
+  const refocusTab = useRef(false);
+  useEffect(() => {
+    if (!folded || !refocusTab.current) return;
+    refocusTab.current = false;
+    panelTabs.current[panelTab]?.focus();
+  }, [folded, panelTab]);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
   // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
   const openPullRequests = useMemo(() => openPullRequestsByTask(pullRequests ?? []), [pullRequests]);
   const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
     e.preventDefault();
     const next = visibleTabs[(visibleTabs.indexOf(panelTab) + step + visibleTabs.length) % visibleTabs.length]!;
@@ -200,39 +277,40 @@ export function TeammatePanel({
     const line = taskLine({ title: t.title, to: workerOf(t) }, coding, nameOf);
     const status = taskStatus(t);
     const active = isActive(t);
+    const slim = status === "done" || isIdle(t);
     const runs = { harness: harnessOf(t), model: modelOf(t) };
     const { view, run } = timeSignalOf(t);
     const signal = taskSignal(view, run, now, { stale });
     const long = isLongRunning(t, now);
     const elapsed = elapsedOf(t, now, signal);
     const tokens = tokenTotal(t.spend);
-    const meta = [runs.harness, runs.model, tokens].filter((x): x is string => x !== undefined);
+    // The harness's mark already names it, so the line carries only the model and spend (its accessible name keeps the harness).
+    const meta = [runs.model, tokens].filter((x): x is string => x !== undefined);
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
     // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
     const doing = !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
     const prs = openPullRequests.get(t.id) ?? [];
     return (
       <li key={t.id} className="relative">
-        <button
-          type="button"
-          aria-current={t.id === openTask ? "true" : undefined}
-          aria-label={coding ? taskLabel(line, runs) : line}
-          data-task={status}
+        <PanelCard
+          open={t.id === openTask}
+          label={coding ? taskLabel(line, runs) : line}
+          data={{ "data-task": status }}
           onClick={() => onOpen({ kind: "task", sessionId, taskId: t.id })}
-          className={cn(
-            "relative flex w-full flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-left shadow-(--shadow-card) transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring",
-            // The task open in the sheet beside the panel: ringed, with a mark pointing at the sheet.
-            t.id === openTask && "border-info ring-1 ring-info",
-            // A stale feed greys the whole card: STALE_CLASS only reaches descendants.
-            stale && STALE_CLASS,
-          )}
+          anchor={<TaskAnchor sessionId={sessionId} taskId={t.id} />}
+          // A stale feed greys the whole card: STALE_CLASS only reaches descendants.
+          className={stale ? STALE_CLASS : undefined}
         >
-          <TaskAnchor sessionId={sessionId} taskId={t.id} />
-          {t.id === openTask ? (
-            <span aria-hidden data-open-mark className="absolute top-1/2 -left-2 -translate-y-1/2 border-y-[5px] border-r-[6px] border-y-transparent border-r-info" />
-          ) : null}
           <span className="flex items-start justify-between gap-3">
             {section === "waiting" ? <AttentionDot className="mt-1.5 -mr-1.5" /> : null}
+            {/* Who does it, at a glance: its harness's mark for a coding task, the teammate's bot for a teammate's. */}
+            {coding ? (
+              <HarnessLogo harness={t.harness} className="-mr-1" />
+            ) : workerOf(t) === "" ? null : (
+              <span className="-mr-1 inline-flex" data-task-avatar={workerOf(t)}>
+                <Avatar look={lookOf(workerOf(t))} size="sm" state={botState(t, section)} />
+              </span>
+            )}
             <span className="mr-auto line-clamp-2 text-sm leading-snug font-medium" title={line}>
               {coding ? t.title : line}
             </span>
@@ -248,25 +326,27 @@ export function TeammatePanel({
               {doing}
             </span>
           ) : null}
-          <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
-            {coding ? <TerminalIcon aria-hidden className="size-3 shrink-0" /> : null}
-            {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
-            <span className="ml-auto flex shrink-0 items-center gap-2">
-              {words === undefined ? null : (
-                <span className={cn("max-w-[14rem] truncate rounded-full px-1.5 py-px", words.pill, stale && STALE_CLASS)} data-status title={words.text}>
-                  {words.text}
-                </span>
-              )}
-              {long ? (
-                <span className="rounded-full bg-muted px-1.5 py-px text-text-2" data-long-running>
-                  Long-running
-                </span>
-              ) : null}
+          {/* A done or idle card is one line: what it was and how long it took. What it ran on and spent is in its sheet. */}
+          {slim ? null : (
+            <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
+              {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
+              <span className="ml-auto flex shrink-0 items-center gap-2">
+                {words === undefined ? null : (
+                  <span className={cn("max-w-[14rem] truncate rounded-full px-1.5 py-px", words.pill, stale && STALE_CLASS)} data-status title={words.text}>
+                    {words.text}
+                  </span>
+                )}
+                {long ? (
+                  <span className="rounded-full bg-muted px-1.5 py-px text-text-2" data-long-running>
+                    Long-running
+                  </span>
+                ) : null}
+              </span>
             </span>
-          </span>
+          )}
           {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
           {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
-        </button>
+        </PanelCard>
         {prs.length > 0 ? (
           <span className={cn("absolute right-3 bottom-2.5 left-3 flex h-4 items-center gap-1.5 overflow-hidden", stale && STALE_CLASS)} data-task-pull-requests>
             {prs.map((pr) => (
@@ -279,14 +359,142 @@ export function TeammatePanel({
   };
 
   return (
-    <aside aria-label={`${name}'s panel`} className="flex h-full min-h-0 flex-col border-l border-border bg-inspector">
-      <div role="tablist" aria-label="Panel" className="flex shrink-0 gap-5 border-b border-border px-4" onKeyDown={onPanelTabKey}>
+    <aside aria-label={`${name}'s panel`} data-folded={folded ? "" : undefined} className="flex h-full min-h-0 flex-row border-l border-border bg-inspector">
+      {/* Folded, its cards stay mounted out of sight and show no task: a popup centres rather than docking beside the rail. */}
+      <AnchorsOff off={folded}>
+      <div
+        role={rail ? "tabpanel" : "region"}
+        id="panel-tabpanel"
+        aria-labelledby={rail ? `panel-tab-${panelTab}` : "panel-heading"}
+        hidden={folded}
+        className="flex min-w-0 flex-1 flex-col"
+      >
+        {/* The open tab's name and count head it, so it is clear which one you are in: the rail shows only icons. */}
+        <header data-panel-header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+          <h2 id="panel-heading" className="text-sm font-semibold">{tabName(panelTab)}</h2>
+          {isBuiltIn(panelTab) ? <span className="text-xs text-text-3 tabular-nums">{`${panelCounts[panelTab]} ${PANEL_COUNTED[panelTab]}`}</span> : null}
+          {rail || onFold === undefined ? null : (
+            <button
+              type="button"
+              aria-label="Fold the panel"
+              title="Fold the panel"
+              onClick={() => {
+                // The button hides itself: the cursor goes to the open tab on the rail that folding brings back.
+                refocusTab.current = true;
+                onFold(true);
+              }}
+              className="ml-auto grid size-7 place-items-center rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <PanelRightCloseIcon aria-hidden className="size-4" />
+            </button>
+          )}
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
+          {panelTab === "tasks" ? (
+            <section aria-label="Tasks" className="flex flex-col gap-3">
+              <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
+              {tasks.length === 0 ? <p className="text-xs text-text-3">{`${name} hasn't started any tasks yet.`}</p> : null}
+              {SECTIONS.map(({ id, label }) => {
+                const all = groups[id];
+                if (all.length === 0) return null;
+                const open = isOpen(id);
+                const showAll = showingAll.has(id);
+                const shown = showAll ? all : all.slice(0, FIRST_SHOWN);
+                return (
+                  <PanelSection
+                    key={id}
+                    id={`tasks-section-${id}`}
+                    section={id}
+                    label={label}
+                    marker={id === "waiting" ? <AttentionDot /> : undefined}
+                    count={all.length}
+                    open={open}
+                    onToggle={() => toggleSection(id)}
+                    actions={
+                      id === "failed" ? (
+                        <button
+                          type="button"
+                          aria-label={`Clear failed (${all.length})`}
+                          title="Move these to Done, in this browser. The tasks themselves stay."
+                          onClick={() => clearFailed(all.map(clearMark))}
+                          className="ml-auto text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                        >
+                          Clear
+                        </button>
+                      ) : null
+                    }
+                  >
+                    <ul id={panelSectionListId(`tasks-section-${id}`)} aria-label={label} className="flex flex-col gap-2">
+                      {shown.map((t) => card(t, id))}
+                    </ul>
+                  {all.length > FIRST_SHOWN ? (
+                    <button
+                      type="button"
+                      aria-expanded={showAll}
+                      onClick={() => toggleShowAll(id)}
+                      className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                    >
+                      {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
+                    </button>
+                  ) : null}
+                  </PanelSection>
+                );
+              })}
+            </section>
+          ) : null}
+          {panelTab === "routines" ? (
+            <section aria-label="Routines" className="flex flex-col gap-3">
+              {routines.length > 0 ? (
+                <ul aria-label={`${name}'s routines`} className="flex flex-col gap-2">
+                  {routines.map((r) => (
+                    <li key={r.id} data-routine={r.id} className="flex flex-col gap-1 rounded-lg border border-border bg-card px-3 py-2.5 text-xs">
+                      <span className="flex items-center gap-2 font-medium">
+                        <ClockIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
+                        <span className="min-w-0 truncate">{r.name}</span>
+                        {r.paused ? <span className="ml-auto rounded-sm bg-muted px-1.5 text-text-3">Paused</span> : null}
+                      </span>
+                      <span className="text-text-2">{routineWhen(r)}</span>
+                      {r.description === undefined ? null : <span className="line-clamp-2 text-text-3">{r.description}</span>}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border-strong p-3">
+                <p className="flex items-start gap-2.5 text-xs text-text-2">
+                  <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-text-3">
+                    <ClockIcon className="size-3.5" />
+                  </span>
+                  Schedule a routine for {name}.
+                </p>
+                {onNewRoutine === undefined ? null : (
+                  <button type="button" onClick={onNewRoutine} aria-label="New routine" className="rounded-md border border-border-strong px-3 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+                    + New routine
+                  </button>
+                )}
+              </div>
+            </section>
+          ) : null}
+          {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
+          {pluginTab === undefined ? null : (
+            <section aria-label={tabName(pluginTab.key)} data-plugin-panel-tab={pluginTab.key}>
+              <PanelSheetsProvider value={sheets}>
+                <UiFill fill={pluginTab} where={`${TEAMMATES_KIT}.${PLUGIN_TABS}`} props={pluginProps} />
+              </PanelSheetsProvider>
+            </section>
+          )}
+        </div>
+      </div>
+      </AnchorsOff>
+      <div role="tablist" aria-label="Panel" aria-orientation="vertical" hidden={!rail} className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
+        <RailTips>
         {visibleTabs.map((id) => {
           const selected = panelTab === id;
-          const Icon = PANEL_ICONS[id];
+          const builtIn = isBuiltIn(id);
+          const Icon = builtIn ? PANEL_ICONS[id] : undefined;
+          const count = builtIn ? panelCounts[id] : 0;
           return (
+            <RailTip key={id} side="left" label={tabName(id)} hint={builtIn ? PANEL_HINTS[id] : "A plugin's tab"} note={selected && !folded ? "Click to fold the panel" : undefined}>
             <button
-              key={id}
               ref={(el) => {
                 panelTabs.current[id] = el;
               }}
@@ -294,109 +502,42 @@ export function TeammatePanel({
               role="tab"
               id={`panel-tab-${id}`}
               aria-selected={selected}
+              aria-expanded={selected ? !folded : undefined}
               aria-controls="panel-tabpanel"
-              aria-label={`${PANEL_NAMES[id]} ${panelCounts[id]}`}
-              title={PANEL_NAMES[id]}
+              aria-label={builtIn ? `${tabName(id)} ${count}` : tabName(id)}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setPanelTab(id)}
+              onClick={() => {
+                if (selected && !folded) {
+                  // A click needn't focus the tab (Safari's doesn't): the cursor goes to it, off the body that folds away.
+                  refocusTab.current = true;
+                  onFold?.(true);
+                } else {
+                  setPanelTab(id);
+                  if (folded) onFold?.(false);
+                }
+              }}
               className={cn(
-                "-mb-px flex items-center gap-1.5 border-b-2 pt-3.5 pb-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                selected ? "border-brand font-semibold text-foreground" : "border-transparent text-text-2 hover:text-foreground",
+                "relative flex size-9 flex-col items-center justify-center rounded-md border border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                selected && !folded ? "border-border bg-card text-foreground shadow-(--shadow-card)" : "text-text-2 hover:bg-accent hover:text-foreground",
               )}
             >
-              <Icon aria-hidden data-tab-icon={id} className="size-3.5 shrink-0" />
-              {PANEL_LABELS[id]}{" "}
-              <span className="font-mono text-xs font-normal text-text-3 tabular-nums">{panelCounts[id]}</span>
+              {Icon === undefined ? (
+                <span aria-hidden data-tab-icon={id} className="font-mono text-sm font-semibold">
+                  {tabName(id).trim().charAt(0).toUpperCase()}
+                </span>
+              ) : (
+                <Icon aria-hidden data-tab-icon={id} className="size-4 shrink-0" />
+              )}
+              {count > 0 ? (
+                <span aria-hidden className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-xs leading-none text-text-2 tabular-nums">
+                  {count}
+                </span>
+              ) : null}
             </button>
+            </RailTip>
           );
         })}
-      </div>
-      <div role="tabpanel" id="panel-tabpanel" aria-labelledby={`panel-tab-${panelTab}`} className="flex-1 overflow-y-auto px-4 pt-4 pb-4">
-        {panelTab === "tasks" ? (
-          <section aria-label="Tasks" className="flex flex-col gap-3">
-            <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
-            {tasks.length === 0 ? <p className="text-xs text-text-3">{`${name} hasn't started any tasks yet.`}</p> : null}
-            {SECTIONS.map(({ id, label }) => {
-              const all = groups[id];
-              if (all.length === 0) return null;
-              const open = isOpen(id);
-              const showAll = showingAll.has(id);
-              const shown = showAll ? all : all.slice(0, FIRST_SHOWN);
-              return (
-                <PanelSection
-                  key={id}
-                  id={`tasks-section-${id}`}
-                  section={id}
-                  label={label}
-                  marker={id === "waiting" ? <AttentionDot /> : undefined}
-                  count={all.length}
-                  open={open}
-                  onToggle={() => toggleSection(id)}
-                  actions={
-                    id === "failed" ? (
-                      <button
-                        type="button"
-                        aria-label={`Clear failed (${all.length})`}
-                        title="Move these to Done, in this browser. The tasks themselves stay."
-                        onClick={() => clearFailed(all.map(clearMark))}
-                        className="ml-auto text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
-                      >
-                        Clear
-                      </button>
-                    ) : null
-                  }
-                >
-                  <ul id={panelSectionListId(`tasks-section-${id}`)} aria-label={label} className="flex flex-col gap-2">
-                    {shown.map((t) => card(t, id))}
-                  </ul>
-                {all.length > FIRST_SHOWN ? (
-                  <button
-                    type="button"
-                    aria-expanded={showAll}
-                    onClick={() => toggleShowAll(id)}
-                    className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
-                  >
-                    {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
-                  </button>
-                ) : null}
-                </PanelSection>
-              );
-            })}
-          </section>
-        ) : null}
-        {panelTab === "routines" ? (
-          <section aria-label="Routines" className="flex flex-col gap-3">
-            {routines.length > 0 ? (
-              <ul aria-label={`${name}'s routines`} className="flex flex-col gap-2">
-                {routines.map((r) => (
-                  <li key={r.id} data-routine={r.id} className="flex flex-col gap-1 rounded-lg border border-border bg-card px-3 py-2.5 text-xs">
-                    <span className="flex items-center gap-2 font-medium">
-                      <ClockIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
-                      <span className="min-w-0 truncate">{r.name}</span>
-                      {r.paused ? <span className="ml-auto rounded-sm bg-muted px-1.5 text-text-3">Paused</span> : null}
-                    </span>
-                    <span className="text-text-2">{routineWhen(r)}</span>
-                    {r.description === undefined ? null : <span className="line-clamp-2 text-text-3">{r.description}</span>}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border-strong p-3">
-              <p className="flex items-start gap-2.5 text-xs text-text-2">
-                <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-text-3">
-                  <ClockIcon className="size-3.5" />
-                </span>
-                Schedule a routine for {name}.
-              </p>
-              {onNewRoutine === undefined ? null : (
-                <button type="button" onClick={onNewRoutine} aria-label="New routine" className="rounded-md border border-border-strong px-3 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
-                  + New routine
-                </button>
-              )}
-            </div>
-          </section>
-        ) : null}
-        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
+        </RailTips>
       </div>
     </aside>
   );

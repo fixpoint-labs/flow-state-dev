@@ -73,29 +73,29 @@ function buildFlow(backing: "resource" | "request") {
     // `complete-or-blocked` would see `inFlightCount === 0` and exit
     // `drained` immediately, before the sibling ever adds anything.
     onIdle: "wait",
-    shouldExit: (c) => c.count({ status: ["completed"] }) > 0,
+    shouldExit: (c) => c.count({ status: ["done"] }) > 0,
     idlePollMs: IDLE_POLL_MS,
     maxIterations: 20,
   });
 
   const addedAt: { value: number | undefined } = { value: undefined };
   // Sibling block: does NOT run under `board.drain`. It installs the
-  // durable collection via `board.capability` and adds a task through a
+  // durable collection via `board.mixin` and adds a task through a
   // SEPARATELY resolved ref — exactly the pattern
-  // `task-board.test.ts`'s "sibling using board.capability resolves the
+  // `task-board.test.ts`'s "sibling using board.mixin resolves the
   // collection" case already proves is a supported, independent
   // resolution. Raced against the drain via `.stepAll` so the add lands
   // WHILE the (already-started) worker is mid-wait, not before it.
   const seedAfterStart = handler({
     name: `${backing}-wake-stale-ref-seed-after-start`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       // Give the worker time to run its first empty claim attempt and
       // install its `.waitForCondition` subscription before we add.
       await new Promise((r) => setTimeout(r, IDLE_POLL_MS * 4));
       addedAt.value = Date.now();
-      await ctx.cap[boardName].createTask({
+      await ctx.fns[boardName].createTask({
         id: "late",
         goal: "late-task",
         ...(backing === "resource" ? { input: { topic: "late" } } : {}),

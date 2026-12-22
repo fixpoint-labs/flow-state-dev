@@ -5,7 +5,7 @@
  * restart with no page build. A fill that doesn't build is listed with its
  * error, never a host that doesn't start.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineKit, slot } from "@flow-state-dev/core";
@@ -14,7 +14,7 @@ import { networkAuthenticationError } from "@flow-state-dev/engine/host";
 import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { buildUiFills, serveUiFills } from "../src/host/index";
-import { itemRenderers, uiSlotValue } from "../src/kit/index";
+import { itemRenderers, uiSlotValue, uiSlotValueWith } from "../src/kit/index";
 import { UI_FILLS_PATH } from "../src/ui/contract";
 import { useSandbox } from "./helpers";
 
@@ -48,6 +48,26 @@ describe("buildUiFills", () => {
       expect(file).toBeDefined();
       expect(readFileSync(file!, "utf8")).toContain(fill.key);
     }
+  });
+
+  it("builds every stylesheet a fill's module graph imports into its one stylesheet, a package's included", async () => {
+    box.plant(box.root, {
+      "ui/many.tsx": `import "./own.css";\nimport "./part";\nimport "fancy-lib";\nexport default function Many() { return "many"; }`,
+      "ui/own.css": `.own { color: rgb(1, 1, 1); }`,
+      "ui/part.ts": `import "./part.css";\nexport const part = 1;`,
+      "ui/part.css": `.part { color: rgb(2, 2, 2); }`,
+      "node_modules/fancy-lib/package.json": JSON.stringify({ name: "fancy-lib", main: "index.js" }),
+      "node_modules/fancy-lib/index.js": `import "./fancy.css";`,
+      "node_modules/fancy-lib/fancy.css": `.fancy { color: rgb(3, 3, 3); }`,
+    });
+    const fills = await buildUiFills([myApp(), pluginKit("p", { many: { entry: "./ui/many.tsx" } })], join(box.root, "built"), { root: box.root });
+    const [fill] = fills.listed;
+    if (fill === undefined || !("url" in fill)) throw new Error(JSON.stringify(fill));
+    // One entry and no code splitting: esbuild writes one module and one stylesheet beside it, never a sheet per import.
+    const emitted = readdirSync(join(box.root, "built", "0")).sort();
+    expect(emitted).toEqual(["many.css", "many.js"]);
+    const sheet = readFileSync(fills.file(fill.css!.slice(UI_FILLS_PATH.length).replace(/\?.*$/, ""))!, "utf8");
+    for (const rule of [".own", ".part", ".fancy"]) expect(sheet).toContain(rule);
   });
 
   it("reads a relative entry against the app's root, given as a module URL too", async () => {
@@ -88,6 +108,48 @@ describe("buildUiFills", () => {
     box.plant(box.root, { "ui/own.tsx": `export default () => null;` });
     const fills = await buildUiFills([myApp()], join(box.root, "built"), { root: box.root, fill: { [myApp.slots.panels]: { own: { entry: "./ui/own.tsx" } } } });
     expect(fills.listed.map((fill) => fill.key)).toEqual(["own"]);
+  });
+
+  it("builds a UI slot whose value adds fields, and lists each fill with them", async () => {
+    box.plant(box.root, { "ui/usage.tsx": `export default () => null;` });
+    const tab = uiSlotValueWith({ title: z.string().min(1), order: z.number().optional(), opens: z.string().optional() });
+    const shell = defineKit({ name: "shell", slots: { tabs: slot.keyed(tab) }, install: () => ({ flows: [] }) });
+    const usage = defineKit({ name: "u", requires: [shell], contributes: () => ({ [shell.slots.tabs]: { usage: { entry: "./ui/usage.tsx", title: "Usage", order: 3, opens: "usage/spend" } } }), install: () => ({ flows: [] }) });
+    const fills = await buildUiFills([shell(), usage()], join(box.root, "built"), { root: box.root });
+    expect(fills.listed).toEqual([expect.objectContaining({ slot: "shell.tabs", key: "usage", title: "Usage", fields: { order: 3, opens: "usage/spend" }, url: expect.any(String) })]);
+  });
+
+  it("takes a field made by another copy of zod, as a kit in an install hands it", () => {
+    // Another copy's string schema: its kind and behaviour, but not an instance of this copy's classes.
+    const fromAnotherCopy = (schema: z.ZodTypeAny) => {
+      const copy = Object.assign(Object.create(Object.getPrototypeOf(Object.getPrototypeOf(schema)) as object), schema) as z.ZodTypeAny;
+      Object.defineProperty(copy, "_parse", { value: (schema as unknown as { _parse: (...args: unknown[]) => unknown })._parse.bind(schema) });
+      return copy;
+    };
+    const title = fromAnotherCopy(z.string().min(1));
+    const order = fromAnotherCopy(z.number().optional());
+    expect(title instanceof z.ZodString).toBe(false);
+    const tab = uiSlotValueWith({ title, order });
+    expect(tab.parse({ entry: "./t.tsx", title: "Usage", order: 2 })).toEqual({ entry: "./t.tsx", title: "Usage", order: 2 });
+    expect(tab.safeParse({ entry: "./t.tsx", title: 3 }).success).toBe(false);
+    expect(() => uiSlotValueWith({ extra: fromAnotherCopy(z.object({ a: z.string() })) as never })).toThrow(/extra/);
+  });
+
+  it("builds a UI slot whose value schema another copy of the app kit made, as a plugin's kit in an install does", async () => {
+    box.plant(box.root, { "ui/usage.tsx": `export default () => null;` });
+    // Another copy's uiSlotValue: an equal schema, not this module's object, carrying the global mark.
+    const theirs = z.object({ entry: z.string().min(1), title: z.string().optional() }).strict();
+    Object.defineProperty(theirs, Symbol.for("@flow-state-dev/app:ui-slot-value"), { value: true });
+    const shell = defineKit({ name: "shell", slots: { panels: slot.keyed(theirs) }, install: () => ({ flows: [] }) });
+    const usage = defineKit({ name: "u", requires: [shell], contributes: () => ({ [shell.slots.panels]: { usage: { entry: "./ui/usage.tsx" } } }), install: () => ({ flows: [] }) });
+    const fills = await buildUiFills([shell(), usage()], join(box.root, "built"), { root: box.root });
+    expect(fills.listed).toEqual([expect.objectContaining({ slot: "shell.panels", key: "usage", url: expect.any(String) })]);
+  });
+
+  it("refuses a value field that isn't a string, number or boolean: the view lists fields as they are", () => {
+    // @ts-expect-error -- an object field can't ride on the listing.
+    expect(() => uiSlotValueWith({ extra: z.object({ a: z.string() }) })).toThrow(/extra/);
+    expect(() => uiSlotValueWith({ entry: z.number() })).toThrow(/entry/);
   });
 
   it("lists the renderers slot's fills under item-renderers.renderers", async () => {
@@ -135,6 +197,32 @@ describe("serveUiFills", () => {
       expect(text).not.toMatch(/\/\/ [^\n]*usage\.tsx/);
       expect(text).not.toContain(box.root);
       expect((await fetch(`http://local${UI_FILLS_PATH}9/nope.js?userId=u1`)).status).toBe(404);
+    } finally {
+      await flowState.dispose();
+    }
+  });
+
+  it("lists the stylesheet a fill imports beside its module, and serves it at its own address", async () => {
+    box.plant(box.root, {
+      "ui/styled.tsx": `import "./styled.css";\nexport default function Styled() { return "styled-fill"; }`,
+      "ui/styled.css": `.styled-fill { color: rgb(1, 2, 3); }`,
+      "ui/plain.tsx": `export default function Plain() { return "plain-fill"; }`,
+    });
+    const built = await buildUiFills([myApp(), pluginKit("p", { styled: { entry: "./ui/styled.tsx" }, plain: { entry: "./ui/plain.tsx" } })], join(box.root, "built"), { root: box.root });
+    const served = serveUiFills(built);
+    const flowState = createFlowState({ kits: [served.kit], adapters: [served.adapter] });
+    const fetch = createInProcessFetch(flowState);
+    try {
+      const [styled, plain] = (await listFills(fetch, "my-app.panels", { userId: "u1" })) as { key: string; url: string; css?: string }[];
+      // A fill that imports no stylesheet lists none, so the page links nothing for it.
+      expect(plain).not.toHaveProperty("css");
+      // The stylesheet's address carries the build's hash, as the module's does: a rebuilt fill is never read from a cache.
+      expect(styled!.css).toMatch(new RegExp(`^${UI_FILLS_PATH}\\d+/[^/?]+\\.css\\?v=[0-9a-f]+$`));
+      expect(styled!.css!.slice(styled!.css!.indexOf("?"))).toBe(styled!.url.slice(styled!.url.indexOf("?")));
+      const sheet = await fetch(`http://local${styled!.css}&userId=u1`);
+      expect(sheet.status).toBe(200);
+      expect(sheet.headers.get("content-type")).toMatch(/^text\/css/);
+      expect(await sheet.text()).toMatch(/\.styled-fill\s*\{\s*color:\s*rgb\(1,\s*2,\s*3\)/);
     } finally {
       await flowState.dispose();
     }
@@ -226,7 +314,7 @@ describe("serveUiFills", () => {
     };
     const pinnedHost = async (pin: { orgId: string; userId?: string }) => {
       const served = serveUiFills(await buildUsage());
-      const { flows } = await served.kit.definition.install({ config: undefined, folder: undefined, slots: {} });
+      const { flows } = await served.kit.definition.install({ config: undefined, slots: {} });
       const flowState = createFlowState({ adapters: [served.adapter], resolvePrincipal: cookieResolver });
       flowState.register(flows[0]!, { pin });
       return flowState;

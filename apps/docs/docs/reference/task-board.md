@@ -50,7 +50,7 @@ Put `researchBoard.drain` in a flow as a step.
 |---|---|
 | `drain` | The sequencer to put in a flow as a step. |
 | `collectionId` | The id of the task list. It matches `data.collectionId` on the items the board emits. |
-| `capability` | Put it in a block's `uses`. The board's tasks are at `ctx.cap.<name>`, with the board's `name` verbatim (`ctx.cap["my-board"]` for a hyphenated one). Its calls are in [The board's capability](#the-boards-capability). |
+| `mixin` | Put it in a block's `uses`. The board's tasks are at `ctx.fns.<name>`, with the board's `name` verbatim (`ctx.fns["my-board"]` for a hyphenated one). Its calls are in [The board's mixin](#the-boards-mixin). |
 | `backing` | Where the list is stored: `"request"`, `"resource"`, `"sequencer"` or `"factory"`. See [Where the list is stored](#where-the-list-is-stored). |
 | `mode` | `"plan"` or `"delegation"`. |
 | `boardId` | The declared id, or absent. |
@@ -259,7 +259,7 @@ Neither claims a task with unmet `deps`.
 - On a request-backed board the list ends with the request, so 100 pending and 500 total apply per request.
 - The enqueue bound applies only when a task is created. A task returning to `pending` by retry, release or reclaim is not bounded, so `pending` can exceed `maxEnqueuedTasks`. `maxTotalTasks` is the hard ceiling.
 - An omitted enqueue bound is `min(100, maxTotalTasks)` when the total is a number. An explicit one above the lifetime bound throws, as do `0`, a negative, a fraction, `NaN` and `Infinity`.
-- The bounds belong to the collection reference the board built. A second reference over the same list, made without `board.caps`, enforces none. `createApplyReplan` with `capability: board.capability` uses the board's, and with only `name` it enforces none.
+- The bounds belong to the collection reference the board built. A second reference over the same list, made without `board.caps`, enforces none. `createApplyReplan` with `mixin: board.mixin` uses the board's, and with only `name` it enforces none.
 - The cap options exist only on `backing: "state"`. Passing them with `backing: "resource"` is a TypeScript error.
 
 A result the board stores but cannot report, and the `task-board-recorder-failure` item it emits, are in [Task collections](./task-collections.md).
@@ -270,8 +270,8 @@ The `collection` option picks where the list is stored. `board.backing` reads th
 
 | Choice (`collection:`) | `backing` | Lasts | Who can reach it |
 |---|---|---|---|
-| Omitted, `{ collectionId?, stateKey? }` or `{ backing: "request", ... }` | `"request"` | The request. A new request starts empty. It survives every block boundary in the request, including a second `board.drain` (a replan loop) and adds from sibling steps. | Any block in the request that lists `board.capability`, or resolves it by `collectionId` with `getOrCreateTaskCollection({ ctx, backing: "state", collectionId })`. |
-| `{ backing: "sequencer", collectionId, stateKey? }` | `"sequencer"` | One `board.drain` invocation. Two calls give two lists. The parent sequencer's `stateSchema` needs a `Record<string, Task>` slot at `stateKey` (default `"tasks"`). No public schema for it is exported. | Blocks inside the board's own sequencer. The capability throws from outside it. |
+| Omitted, `{ collectionId?, stateKey? }` or `{ backing: "request", ... }` | `"request"` | The request. A new request starts empty. It survives every block boundary in the request, including a second `board.drain` (a replan loop) and adds from sibling steps. | Any block in the request that lists `board.mixin`, or resolves it by `collectionId` with `getOrCreateTaskCollection({ ctx, backing: "state", collectionId })`. |
+| `{ backing: "sequencer", collectionId, stateKey? }` | `"sequencer"` | One `board.drain` invocation. Two calls give two lists. The parent sequencer's `stateSchema` needs a `Record<string, Task>` slot at `stateKey` (default `"tasks"`). No public schema for it is exported. | Blocks inside the board's own sequencer. The mixin throws from outside it. |
 | `defineTaskCollection({ id, scope, ... })` | `"resource"` | Stored as resources, so it outlives the request, for the scope named. No cap or retry budget is enforced. | By `scope`. `"session"`: one board per session, and a block reaches another session's by naming it. `"user"`: one board for the user within one organization. `"org"`: one for the organization. |
 | A function `(ctx) => TaskCollectionRef` | `"factory"` | Whatever your store does. `collectionId` is the literal `"factory-supplied"`. The board applies no caps. | Whatever your store allows. |
 
@@ -286,11 +286,11 @@ Which sessions and users reach a stored list is in [Resources](./resources.md).
 | `task-change` and `task-board-meta` items | The request that made the change | The client, not the model's history | The request's item stream | One `task-change` key per task, one `task-board-meta` key per `collectionId` |
 | The tool-result cache | The board run | The board run | Memory, torn down when the run ends | One per run |
 
-The options of `defineTaskCollection` are in [Task collections](./task-collections.md#definetaskcollection). `taskToolActions` throws for a board on any backing but a `defineTaskCollection`. Including a board in a flow installs its collection resources on the drain and on `board.capability`.
+The options of `defineTaskCollection` are in [Task collections](./task-collections.md#definetaskcollection). `taskToolActions` throws for a board on any backing but a `defineTaskCollection`. Including a board in a flow installs its collection resources on the drain and on `board.mixin`.
 
-### The board's capability
+### The board's mixin
 
-A block that lists `board.capability` in `uses` gets the board at `ctx.cap.<name>`. A read after an add in the same request sees the new task.
+A block that lists `board.mixin` in `uses` gets the board at `ctx.fns.<name>`. A read after an add in the same request sees the new task.
 
 | Call | Resolves to |
 |---|---|
@@ -303,7 +303,7 @@ A block that lists `board.capability` in `uses` gets the board at `ctx.cap.<name
 
 ### A board in another session
 
-A board whose list is a `defineTaskCollection({ scope: "session" })` exists once per session, and its capability has three more calls.
+A board whose list is a `defineTaskCollection({ scope: "session" })` exists once per session, and its mixin has three more calls.
 
 ```ts title="src/flows/research/blocks/stored-research-board.ts"
 import { defineTaskCollection } from "@flow-state-dev/orchestration/tasks";
@@ -328,12 +328,12 @@ export const everySession = handler({
   name: "every-session",
   inputSchema: z.object({ session: z.string() }),
   outputSchema: z.object({ open: z.number(), sessions: z.array(z.string()) }),
-  uses: [storedResearchBoard.capability],
+  uses: [storedResearchBoard.mixin],
   execute: async (input, ctx) => {
-    const there = ctx.cap.research.at({ session: input.session });
+    const there = ctx.fns.research.at({ session: input.session });
     const open = await there.countTasks({ status: "pending" });
 
-    const page = await ctx.cap.research.acrossSessions().list();
+    const page = await ctx.fns.research.acrossSessions().list();
     return { open, sessions: page.entries.map((entry) => entry.session) };
   },
 });
@@ -353,7 +353,7 @@ export const everySession = handler({
 | `{ session }` | One session's board. A session the caller cannot reach reads as an empty board. |
 | `{ session, taskId }` | One task on one session's board. |
 
-- A worker whose run is in a session other than the one that filed its task settles it there: `ctx.cap.research.at({ session: ctx.cap.research.task()!.session })`.
+- A worker whose run is in a session other than the one that filed its task settles it there: `ctx.fns.research.at({ session: ctx.fns.research.task()!.session })`.
 - A view that is open on a board updates when another session files a task on it.
 - A [view](./views.md) that reads `acrossSessions()` runs again when any of the owner's sessions writes a task, a session created after the view opened included.
 - Only a durable, session-scoped board has the three calls, and TypeScript enforces it. A `user` or `org` board, a request, sequencer or factory board, and a session board declared `sharedToLineage: true` (one board for the whole lineage) have none, and calling one is a compile error.

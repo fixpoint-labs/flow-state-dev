@@ -16,7 +16,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster } from "@flow-state-dev/workforce/loader";
+import { workforceFolders } from "../teams/devteam/workforce-folders.mts";
 
 const pkg = fileURLToPath(new URL("../", import.meta.url));
 const repo = join(pkg, "../..");
@@ -42,7 +43,7 @@ const sources = walk(src).filter((f) => /\.(tsx?|css)$/.test(f));
 async function treeNames(): Promise<Set<string>> {
   const names = new Set<string>();
   for (const tree of ["packages/shift-manager/teams/devteam/workforce", "packages/shift-manager/test/fixtures/multi-worker-collab/workforce"]) {
-    const roster = await readWorkforceFolder({ path: join(repo, tree), claim: () => undefined });
+    const roster = await readWorkforceRoster(workforceFolders(join(repo, tree)));
     for (const worker of roster.workers) {
       const [team, ...rest] = worker.id.split(".");
       names.add(worker.id).add(team!).add(rest.join("."));
@@ -111,9 +112,9 @@ describe("V8", () => {
   });
 
   it("reads conversation boards from the collection their task actions are named for", async () => {
-    // Workforce's conversation ledger id isn't exported; the boards' own
-    // action name is, by the task tools' rule (`<tool>_<ledger id>`), and the
-    // Lab tests that read a board end to end fail if either drifts.
+    // The board id is Workforce's exported `WORKER_TASK_BOARD_ID`; the boards'
+    // own action name follows it by the task tools' rule (`<tool>_<board id>`),
+    // and the Lab tests that read a board end to end fail if either drifts.
     const { CONVERSATION_BOARD_COLLECTION } = await import("../src/lib/boards");
     const { LIST_TASKS_ACTION } = await import("../src/lib/conversation-tasks");
     expect(LIST_TASKS_ACTION).toBe(`listTasks_${CONVERSATION_BOARD_COLLECTION}`);

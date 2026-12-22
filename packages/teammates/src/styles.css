@@ -279,3 +279,33 @@
 @media (prefers-reduced-motion: reduce) {
   .ld-stage * { animation-play-state: paused !important; }
 }
+
+/*
+ * The Plugins section of Settings: the app kit's `PluginManager` and `PluginApproval` draw bare
+ * elements marked with data attributes, and this lab dresses them as its other Settings forms
+ * (`field`, `plain` and `primary` in `TeammateForms.tsx`).
+ */
+@layer components {
+  [data-plugin-manager] { @apply flex flex-col gap-4 text-sm; }
+  [data-plugin-manager] button { @apply rounded-sm border border-border-strong px-3 py-1.5 hover:bg-accent disabled:opacity-40; }
+  [data-plugin-empty] { @apply text-text-3; }
+  [data-plugin-manager] > ul:empty { @apply hidden; }
+  [data-plugin-manager] > ul { @apply flex flex-col divide-y divide-border; }
+  [data-plugin-row] { @apply flex flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0; }
+  [data-plugin-row] > span:first-child { @apply mr-auto font-medium text-foreground; }
+  [data-plugin-row] > span + span { @apply basis-full text-xs text-destructive; }
+  [data-plugin-install] { @apply flex flex-col gap-3; }
+  [data-plugin-install] > button { @apply self-start; }
+  [data-plugin-install] form { @apply flex items-end gap-2; }
+  [data-plugin-install] form label { @apply flex flex-1 flex-col gap-1 text-text-2; }
+  [data-plugin-install] input[name="git"] { @apply rounded-sm border border-border-strong bg-card px-2 py-1.5 font-mono text-xs text-foreground; }
+  [data-plugin-problem], [data-approval-problem] { @apply whitespace-pre-wrap text-destructive; }
+  [data-restart-needed] { @apply text-xs text-text-3; }
+  [data-plugin-approval] { @apply flex flex-wrap items-center gap-3 rounded-sm border border-border-strong p-3; }
+  [data-plugin-approval] > :not(button) { @apply basis-full; }
+  [data-plugin-approval] h4 { @apply font-medium text-foreground; }
+  [data-plugin-approval] section { @apply flex flex-col gap-1 text-text-2; }
+  [data-plugin-approval] ul { @apply max-h-48 overflow-auto font-mono text-xs; }
+  [data-plugin-approval] [role="note"] { @apply text-xs text-text-3; }
+  [data-plugin-approval] button[data-approve] { @apply border-transparent bg-brand font-semibold text-brand-foreground hover:bg-brand; }
+}

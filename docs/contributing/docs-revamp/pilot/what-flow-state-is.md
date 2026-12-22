@@ -49,8 +49,10 @@ import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { workforce } from "@flow-state-dev/workforce";
 
 export default createFlowState({
+  // The app's own folder, which holds workforce/, trusted in its own code.
+  folders: { scopes: [{ path: ".", scope: "folder" }], trusted: (root) => root === "." },
   kits: [
-    workforce({ directory: "./workforce" }),
+    workforce(),
     harnesses({ workspace: { root: "./runs", sourceRepo: ".", baseRef: "main" } }),
     claudeCode(),
   ],

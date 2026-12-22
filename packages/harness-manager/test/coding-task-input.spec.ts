@@ -16,7 +16,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -26,7 +26,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { scriptedHarness } from "../src/scripted-harness";
-import { seedRepo } from "./fixtures";
+import { seedRepo, workforceFolders } from "./fixtures";
 import { harnesses } from "../src/kit";
 import { resolveCoderModes } from "../src/kit/coder-modes";
 import { isCheckedCodingTask } from "../src/kit";
@@ -46,8 +46,8 @@ const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription
  * role-specific coder whose own harness is not the default; two workers carry a lock.
  */
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-coding-task-input-")), "workforce");
+  dirs.push(dirname(dir));
   const files: Record<string, string> = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.locked-to-codex\n  - core.reasoner\n  - core.drafter\n  - core.sketcher\n"),
     "teams/core/workers/solo/WORKER.md": worker("Solo", "delegates:\n  - core.coder\n"),
@@ -83,7 +83,7 @@ type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
 async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}, cursor: Partial<Harness> = {}) {
   const state = createFlowState({
-    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", ...shiftManager, defaultMode }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", ...shiftManager, defaultMode }), workforce()], folders: workforceFolders(team()),
     fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor", cursor)] },
     stores: { default: { primary: inMemoryStores() } },
   });
@@ -285,7 +285,7 @@ describe("the plan setting a task filed under a Code with pick carries", () => {
     const taskId = filedId(await app.file("core.coder"));
     expect((await app.stored(taskId)).input).toMatchObject({ harness: "cursor", plan: true });
     // The run's first claim freezes the same plan setting the task stores.
-    expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
+    expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
     let runs = await app.runModes(taskId);
     for (let n = 0; n < 500 && runs.length === 0; n++) {
       await new Promise((r) => setTimeout(r, 20));
@@ -414,6 +414,19 @@ describe("the filler", () => {
   const fill = (ctx: BlockContext, at: "filing" | "claim" = "filing") =>
     declaration.fill!({ ctx, at, input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
 
+  // A hired worker's `harness:` was set at runtime and approved on a prompt that doesn't name it, so it isn't a
+  // user's choice: with no pick and no default, a model's filing for that worker is asked, not run on it. A worker
+  // file's `harness:` is the developer's choice, so a model's filing for it runs there.
+  it("with no pick and no default, refuses a model's filing for a hired worker naming its own harness, and takes it for a user's or a worker file's", async () => {
+    const bare = codingTaskInput({ modes: resolved, harnesses: ["codex", "cursor"] });
+    const fillAs = (ctx: BlockContext, fromFile?: true) =>
+      bare.fill!({ ctx, at: "filing", input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" }, ...(fromFile ? { fromFile } : {}) }, flow: "coder" });
+    await expect(fillAs(filing({ state: {} }, new Map()))).rejects.toMatchObject({ code: "harness_unchosen" });
+    const byUser = { ...filing({ state: {} }, new Map()), _blockIdentity: { blockInstanceId: "req_1:root:1", blockPath: "root" } } as unknown as BlockContext;
+    expect(await fillAs(byUser)).toMatchObject({ harness: "cursor" });
+    expect(await fillAs(filing({ state: {} }, new Map()), true)).toMatchObject({ harness: "cursor" });
+  });
+
   it("writes the filing coding run's settings, whatever the worker's own harness says", async () => {
     const session = { state: {} };
     noteRunSettings(session, { harness: "cursor" });
@@ -477,13 +490,13 @@ describe("a row stored before this change, at its claim", () => {
       const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
       return { ...task, input, metadata };
     });
-    expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
+    expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
     let task = await app.stored(taskId) as { status: string; error?: string };
-    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
+    for (let n = 0; n < 500 && !["done", "failed", "cancelled"].includes(task.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
       task = await app.stored(taskId) as { status: string; error?: string };
     }
-    expect(task.status).not.toBe("completed");
+    expect(task.status).not.toBe("done");
     expect(task.error).toContain(refusal);
     expect(await app.runModes(taskId)).toEqual([]);
   });
@@ -500,13 +513,13 @@ describe("a lock set after a task was filed", () => {
     const taskId = filedId(await app.file("core.explainer"));
     // Filed while its worker took implement: the stored task, stamp and all, as that filing wrote it.
     await app.restore(taskId, (task) => ({ ...task, input: { ...task.input, mode: "implement", issue: "FIX-2165" } }));
-    expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
+    expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
     let task = await app.stored(taskId) as { status: string; error?: string };
-    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
+    for (let n = 0; n < 500 && !["done", "failed", "cancelled"].includes(task.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
       task = await app.stored(taskId) as { status: string; error?: string };
     }
-    expect(task.status).not.toBe("completed");
+    expect(task.status).not.toBe("done");
     expect(task.error).toContain('mode_locked: worker "core.explainer" always runs with mode answer; this task asked for implement.');
     expect(task.error).toContain("Nothing ran.");
     expect(await app.runModes(taskId)).toEqual([]);
@@ -527,9 +540,9 @@ describe("a field a model wrote on a row stored before this change", () => {
       const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
       return { ...task, input, metadata };
     });
-    expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
+    expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
     let task = await app.stored(taskId) as { status: string; error?: string };
-    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
+    for (let n = 0; n < 500 && !["done", "failed", "cancelled"].includes(task.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
       task = await app.stored(taskId) as { status: string; error?: string };
     }
@@ -538,14 +551,14 @@ describe("a field a model wrote on a row stored before this change", () => {
 
   it("never chooses its mode: a plain implement runs the default mode, on no issue", async () => {
     const { task, runs } = await runUnstamped({ mode: "implement", issue: "FIX-123" });
-    expect(task.status, JSON.stringify(task)).toBe("completed");
+    expect(task.status, JSON.stringify(task)).toBe("done");
     expect(runs.map((run) => run.mode)).toEqual(["answer"]);
     expect(runs[0]!.branch).not.toContain("fix-123");
   });
 
   it("runs a plain mode the app doesn't have in the default mode, not as an error", async () => {
     const { task, runs } = await runUnstamped({ mode: "bogus" });
-    expect(task.status, JSON.stringify(task)).toBe("completed");
+    expect(task.status, JSON.stringify(task)).toBe("done");
     expect(runs.map((run) => run.mode)).toEqual(["answer"]);
   });
 });

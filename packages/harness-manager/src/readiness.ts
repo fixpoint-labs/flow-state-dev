@@ -6,7 +6,7 @@
  * harness (`checkClaudeCodeReadiness`, `checkCodexReadiness`,
  * `checkCursorReadiness`). The rows feed {@link formatHarnessReadiness} (the
  * start log and the coordinator's context), {@link harnessReadinessView} (a
- * screen's chips), {@link harnessReadinessCapability} (a coordinator context
+ * screen's chips), {@link harnessReadinessMixin} (a coordinator context
  * entry) and `refusal(harness)` (a coding flow's gate before a task starts).
  *
  * - **Never fatal.** `read()` never throws. A check that throws, rejects or
@@ -16,12 +16,15 @@
  *   harness's check share one call.
  * - **Nothing is stored.** Readiness is this machine's state, held in memory.
  */
-import { defineCapability, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
+import { defineMixin, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { harnessModelLabel, type HarnessModel, type HarnessReadiness, type HarnessReadinessCheck } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { answerWithin } from "./answer-within";
 import { singleFlight } from "./single-flight";
+import { chosenHarness, readyAgents } from "./chosen-harness";
+import { CODE_WITH_FIELD } from "./code-with-field";
+import { requestHostOf } from "@flow-state-dev/core/internal";
 
 /** How long a check may take before it reads as unanswered: 30 s, a cold Codex start. */
 export const READINESS_CHECK_TIMEOUT_MS = 30_000;
@@ -66,6 +69,12 @@ export type HarnessReadinessView = z.infer<typeof harnessReadinessViewSchema>;
 export interface HarnessReadinessOptions {
   /** How long one check may take. Default {@link READINESS_CHECK_TIMEOUT_MS}. */
   timeoutMs?: number;
+  /**
+   * The host's stop. Once it aborts, every check running is aborted, whichever
+   * read started it, and reads as unanswered once it settles; a check started
+   * after it reads that way at once.
+   */
+  signal?: AbortSignal;
 }
 
 /** What {@link HarnessReadinessRead.read} is asked for. */
@@ -112,7 +121,7 @@ export function harnessReadiness(
   const run = (harness: string): Promise<HarnessReadinessView> =>
     once(harness, () => {
       const slot = slots[harness]!;
-      return checkWithin(slot.check, timeoutMs).then((answer) => {
+      return checkWithin(slot.check, timeoutMs, options.signal).then((answer) => {
         const row = rowOf(harness, slot.label ?? harness, answer, Date.now());
         rows.set(harness, row);
         return row;
@@ -161,10 +170,10 @@ function withStop(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-/** Run one check, reading a throw, a rejection or a timeout as not ready. */
-function checkWithin(check: HarnessReadinessCheck, timeoutMs: number): Promise<HarnessReadiness> {
+/** Run one check, reading a throw, a rejection or a timeout as not ready. `stop` aborts the check too. */
+function checkWithin(check: HarnessReadinessCheck, timeoutMs: number, stop?: AbortSignal): Promise<HarnessReadiness> {
   return answerWithin<HarnessReadiness>(
-    check,
+    ({ signal }) => check({ signal: stop === undefined ? signal : AbortSignal.any([signal, stop]) }),
     timeoutMs,
     () => ({ ready: false, reason: `The check did not answer within ${timeoutMs / 1000} s`, unanswered: true }),
     (error) => ({ ready: false, reason: `The check failed: ${messageOf(error)}`, unanswered: true }),
@@ -220,11 +229,16 @@ export function formatHarnessReadiness(rows: readonly HarnessReadinessView[]): s
   return ["Coding harnesses on this machine:", ...lines].join("\n");
 }
 
-/** What the readiness view takes: `refresh: true` is Re-check. */
-const readinessViewInputSchema = z.object({ refresh: z.boolean().optional() });
+/** What the readiness view takes: `refresh: true` is Re-check; `sessionId` reads the mark for that conversation. */
+const readinessViewInputSchema = z.object({ refresh: z.boolean().optional(), sessionId: z.string().min(1).optional() });
 
-/** What the readiness view answers: one row per harness, keyed by harness. */
-const readinessViewOutputSchema = z.array(harnessReadinessViewSchema);
+/** What the readiness view answers: one row per harness, keyed by harness, each saying whether it is the chosen agent. */
+const readinessViewOutputSchema = z.array(
+  harnessReadinessViewSchema.extend({
+    /** The agent a coding task filed now runs on (`chosenHarness`): the conversation's pick, else the app's default. At most one row; none while nothing is chosen. */
+    chosen: z.boolean(),
+  }),
+);
 
 /** The readiness view, as {@link harnessReadinessView} builds it. Import as a type in client code. */
 export type HarnessReadinessViewDefinition = ViewDefinition<
@@ -240,6 +254,21 @@ export interface HarnessReadinessViewOptions {
    * user is the machine's owner turns it on. The credential kind is always given.
    */
   exposeAccount?: boolean;
+  /** The app's default agent (the harness kit's `defaultHarness`), marked `chosen` where no pick names another. */
+  defaultHarness?: string;
+}
+
+/**
+ * The *Code with* pick's harness in the conversation `sessionId`, read as the caller's own session;
+ * `undefined` for none, a session that isn't the caller's, or a host that can't read sessions.
+ */
+async function pickIn(ctx: BlockContext, sessionId: string): Promise<string | undefined> {
+  const sessions = requestHostOf(ctx)?.sessions;
+  if (sessions === undefined) return undefined;
+  // `read` answers readonly fields alone; a turn-written pick is read from the list, which owns the same rule.
+  const listed = (await sessions.list({ ids: [sessionId] })).sessions[0];
+  const pick = listed?.state[CODE_WITH_FIELD] as { harness?: unknown } | undefined;
+  return typeof pick?.harness === "string" ? pick.harness : undefined;
 }
 
 /**
@@ -264,7 +293,11 @@ export function harnessReadinessView(readiness: HarnessReadinessRead, options: H
       name: "harness-readiness",
       inputSchema: readinessViewInputSchema,
       outputSchema: readinessViewOutputSchema,
-      execute: async (input) => (await readiness.read({ refresh: input.refresh === true })).map(shown),
+      execute: async (input, ctx) => {
+        const entries = await readiness.read({ refresh: input.refresh === true });
+        const chosen = chosenHarness({ pick: input.sessionId === undefined ? undefined : await pickIn(ctx, input.sessionId), setting: options.defaultHarness });
+        return entries.map((entry) => ({ ...shown(entry), chosen: entry.harness === chosen }));
+      },
     }),
   }) as HarnessReadinessViewDefinition;
 }
@@ -297,12 +330,24 @@ function pickedCoderLine(label: string, model: HarnessModel | undefined): string
   );
 }
 
+/**
+ * The line under the rows when no agent is chosen (no pick, no default): name
+ * the ready agents and ask for a pick, since a filing before one is refused.
+ */
+function unchosenLine(entries: readonly HarnessReadinessView[]): string {
+  const which = readyAgents(entries) ?? "none is ready on this machine";
+  return (
+    `No coding agent is chosen in this conversation: ${which}. Before you file coding work, ask the user to pick one in Code with; ` +
+    `a coding task you file before that is refused.`
+  );
+}
+
 /** The *Code with* pick a turn's filings run on, as the harness kit resolves it for the turn's session; `undefined` for none. */
 export type CodeWithPickOf = (ctx: BlockContext) => Promise<{ readonly harness: string; readonly model?: HarnessModel } | undefined>;
 
 /**
  * The readiness rows in a generator's context, for a host's coordinator:
- * `uses: [harnessReadinessCapability(readiness)]`. Reads the kept rows; they
+ * `uses: [harnessReadinessMixin(readiness)]`. Reads the kept rows; they
  * move on a Re-check, or a task start through `refusal` on a harness not
  * marked ready.
  *
@@ -311,8 +356,8 @@ export type CodeWithPickOf = (ctx: BlockContext) => Promise<{ readonly harness: 
  * @param pickOf The turn's *Code with* pick, named in place of the default by
  *   its row's label. A pick whose harness has no row names nothing.
  */
-export function harnessReadinessCapability(readiness: HarnessReadinessRead, defaultHarness?: string, pickOf?: CodeWithPickOf) {
-  return defineCapability({
+export function harnessReadinessMixin(readiness: HarnessReadinessRead, defaultHarness?: string, pickOf?: CodeWithPickOf) {
+  return defineMixin({
     name: "harness-manager:readiness",
     presets: {
       context: {
@@ -321,16 +366,18 @@ export function harnessReadinessCapability(readiness: HarnessReadinessRead, defa
             const entries = await readiness.read();
             const labelOf = (harness: string | undefined) => entries.find((entry) => entry.harness === harness)?.label;
             const pick = await pickOf?.(ctx);
-            const picked = pick === undefined ? undefined : labelOf(pick.harness);
-            const label = labelOf(defaultHarness);
+            // The one order (`chosenHarness`): the pick, then the app's default; with neither, nothing is chosen.
+            // A worker's own `harness:` is that worker's, not the conversation's, so it marks nothing here.
+            const chosen = chosenHarness({ pick: pick?.harness, setting: defaultHarness });
+            const label = labelOf(chosen);
             const named =
-              pick !== undefined
-                ? picked === undefined
-                  ? ""
-                  : `\n\n${pickedCoderLine(picked, pick.model)}`
+              chosen === undefined
+                ? `\n\n${unchosenLine(entries)}`
                 : label === undefined
                   ? ""
-                  : `\n\n${defaultCoderLine(label)}`;
+                  : pick !== undefined
+                    ? `\n\n${pickedCoderLine(label, pick.model)}`
+                    : `\n\n${defaultCoderLine(label)}`;
             return { harnessReadiness: `${formatHarnessReadiness(entries)}${named}\n\n${READINESS_GUIDANCE}` };
           },
         ],

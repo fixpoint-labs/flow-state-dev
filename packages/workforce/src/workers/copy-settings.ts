@@ -12,7 +12,7 @@
  * - **append** (`instructions`): the file's text is the core, read on each
  *   turn; the copy adds its own after it (`additionalInstructions`, in
  *   `worker-instructions.ts`) and can't replace it.
- * - **locked** (`capabilities`, `tools`: what the worker may call): read from
+ * - **locked** (`mixins`, `tools`: what the worker may call): read from
  *   the file on each turn. The copy stores none, an edit can't change them, and
  *   a grant the file drops leaves the copy. A fork under a new id is how to
  *   change them.
@@ -28,7 +28,7 @@ type CopyFieldPolicy = "override" | "append" | "locked";
 /** The fields a copy doesn't simply override. Any setting not named here is `override`. */
 const COPY_FIELDS = {
   instructions: "append",
-  capabilities: "locked",
+  mixins: "locked",
   tools: "locked"
 } as const satisfies Record<string, CopyFieldPolicy>;
 

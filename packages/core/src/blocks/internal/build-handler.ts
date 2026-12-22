@@ -6,7 +6,7 @@
 import type { BlockConfig, BlockDefinition } from "../../types/block";
 import type { HandlerConfig } from "../handler";
 import { buildBlock, type BuildBlockOptions } from "./build-block";
-import { resolveCapabilities } from "./resolve-capabilities";
+import { resolveMixins } from "./resolve-mixins";
 
 /**
  * Build a handler. `internal` is a builder's own: an `execute` that also gets
@@ -27,16 +27,16 @@ export function buildHandler(
         "h.handler({ execute(input, ctx, { fills, hook }) }), calling hook(fill, value) for each fill. A sequencer places it with .tap(h.block)."
     );
   }
-  const { declaredResources, resolvedCapabilities, stateSchema } = resolveCapabilities(config, "handler");
+  const { declaredResources, resolvedMixins, stateSchema } = resolveMixins(config, "handler");
 
   return buildBlock({
     kind: "handler",
     config: { ...config, stateSchema } as unknown as BlockConfig,
     declaredResources,
     // A handler is a leaf — its OWN declarations equal its bubble-up set
-    // (own `resources` + capability-injected resources, no descendants).
+    // (own `resources` + mixin-injected resources, no descendants).
     ownDeclaredResources: declaredResources,
-    resolvedCapabilities,
+    resolvedMixins,
     ...internal
   });
 }

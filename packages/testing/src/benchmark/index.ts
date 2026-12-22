@@ -78,7 +78,7 @@ export type ComparePatternsConfig = Omit<RunBenchmarkConfig, "subjects"> & {
    * on that model, named `pure-<model>`.
    */
   baselineModels?: string[];
-  /** Capabilities forwarded to each adapter's `build({ uses })`, so benchmarks
+  /** Mixins forwarded to each adapter's `build({ uses })`, so benchmarks
    *  that need tools (web search, code execution) can run via this convenience
    *  path rather than building subjects by hand. */
   uses?: UsesSlot;

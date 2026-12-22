@@ -19,7 +19,7 @@ afterEach(cleanup);
 
 const NOW = 10_000_000;
 const MIN = 60_000;
-const view = (state: string, times: Partial<TaskSignalView["times"]> = {}): TaskSignalView => ({ state, times: { updatedAt: null, completedAt: null, ...times } });
+const view = (status: string, times: Partial<TaskSignalView["times"]> = {}): TaskSignalView => ({ status, times: { updatedAt: null, completedAt: null, ...times } });
 
 describe("taskSignal", () => {
   it("times a running row from this attempt's run start, not from anything older", () => {
@@ -48,9 +48,8 @@ describe("taskSignal", () => {
     expect(taskSignal(view("running", { updatedAt: NOW - 40 * MIN }), lapsed, NOW, { stale: true })?.kind).toBe("working");
   });
 
-  it("never reads a running task no lease holds as working: no run is on it (kept open, waiting on a pull request), so it reads idle since its last write", () => {
-    // A task parked for days with no live run must not read "working · 72h"; nor
-    // "waiting", which a pane's counts use for a task held for a person.
+  it("never reads a running task no lease holds as working: no run is on it, so it reads idle since its last write", () => {
+    // A task with no live run must not read "working · 72h".
     const parked = taskSignal(view("running", { updatedAt: NOW - 3 * 24 * 60 * MIN }), { startedAt: NOW - 4 * 24 * 60 * MIN }, NOW);
     expect(parked).toEqual({ kind: "idle", text: "idle · 3d" });
     expect(taskSignal(view("running", { updatedAt: NOW - 24 * MIN }), { startedAt: NOW - 30 * MIN, leaseUntil: null }, NOW)?.text).toBe("idle · 24m");
@@ -78,9 +77,9 @@ describe("taskSignal", () => {
     expect(taskSignal(view("done"), undefined, NOW)).toBeNull();
   });
 
-  it("says nothing for a queued, held or waiting row", () => {
-    for (const state of ["queued", "held", "waiting"]) {
-      expect(taskSignal(view(state, { updatedAt: NOW - MIN }), { startedAt: NOW - MIN, leaseUntil: NOW - 1 }, NOW)).toBeNull();
+  it("says nothing for a queued or waiting row", () => {
+    for (const status of ["queued", "waiting"]) {
+      expect(taskSignal(view(status, { updatedAt: NOW - MIN }), { startedAt: NOW - MIN, leaseUntil: NOW - 1 }, NOW)).toBeNull();
     }
   });
 });
@@ -93,10 +92,10 @@ describe("agoText", () => {
 
 describe("taskCounts", () => {
   it("counts running, waiting, failed and done, in that order, without zeros", () => {
-    const states = ["done", "running", "failed", "waiting", "running", "queued", "held", "cancelled", ...Array(27).fill("done")];
-    expect(taskCounts(states.map((state) => ({ state })))).toBe("2 running · 1 waiting · 1 failed · 28 done");
-    expect(taskCounts([{ state: "done" }])).toBe("1 done");
-    expect(taskCounts([{ state: "queued" }])).toBe("");
+    const statuses = ["done", "running", "failed", "waiting", "running", "queued", "cancelled", ...Array(27).fill("done")];
+    expect(taskCounts(statuses.map((status) => ({ status })))).toBe("2 running · 1 waiting · 1 failed · 28 done");
+    expect(taskCounts([{ status: "done" }])).toBe("1 done");
+    expect(taskCounts([{ status: "queued" }])).toBe("");
     expect(taskCounts([])).toBe("");
   });
 });

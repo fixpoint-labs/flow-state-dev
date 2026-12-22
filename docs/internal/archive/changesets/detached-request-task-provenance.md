@@ -19,7 +19,7 @@ the `workstream` bag as provenance only when the record's `source` is
 `"workstream"` — an application can write any `metadata` it likes on its own
 requests, while `source` is set by the framework.
 
-Capabilities that start detached work themselves supply this through the new
+Mixins that start detached work themselves supply this through the new
 `provenance` field on `startDetached`, which is for server-derived facts only
 and is deliberately separate from `record` (the caller's own bookkeeping, which
 stays on the child session and never reaches the request record).

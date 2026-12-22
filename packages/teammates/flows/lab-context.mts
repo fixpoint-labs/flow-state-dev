@@ -1,9 +1,9 @@
 // FIX-2624; FIX-2771.
 /**
  * What the lab works on and with, as a user-scope view the page reads with no
- * session: the working folder and the problem a coding run's checkout of it
+ * session: the working folder (if any), whether coding is on and why not, and the problem a coding run's checkout of it
  * would be refused with, the setup and checks a coding worktree runs, the model, the models a teammate may reply with and
- * where each one's calls would go (`describeModelRoute`: names only, never a key), the default harness, and each worker's
+ * where each one's calls would go (`describeModelRoute`: names only, never a key), and each worker's
  * declared delegates. The page draws its context strip and first-run lines
  * from it, through `appContextView` (`lab-context-ref.mts`); the host serves
  * the flow ({@link appContextFlow}). Its answer is the host's settings, the
@@ -36,24 +36,26 @@ export async function gitHubProblem(github: OperatorGitHubTokenRead | undefined,
 }
 
 const appContextSchema = z.object({
-  /** The working folder, as an absolute path. */
-  folder: z.string(),
-  /** Why a coding run's checkout of the folder would be refused, or `null` when it wouldn't. */
+  /** The working folder, as an absolute path: the repository that holds the folder Teammates opened, or `null` when none does. */
+  folder: z.string().nullable(),
+  /** Why a coding run's checkout of the folder would be refused, or `null` when it wouldn't (or coding is off). */
   folderProblem: z.string().nullable(),
+  /** Whether coding is on, as resolved at start; off says why (`reason`, a clause) and what to do (`remedy`, a sentence). */
+  coding: z.union([z.object({ on: z.literal(true) }), z.object({ on: z.literal(false), reason: z.string(), remedy: z.string() })]),
   /** Why the lab can't poll GitHub (no token at start, or one GitHub refused), or `null` when it can. */
   githubProblem: z.string().nullable(),
   /** The model the teammates answer on. */
   model: z.string(),
   /** The models a teammate may reply with (`TEAMMATES_MODELS`, and always `model`), each with where its calls would go or why they can't. */
   models: z.array(z.object({ id: z.string(), available: z.boolean(), via: z.string().optional(), reason: z.string().optional() })),
-  /** The harness a coding worker whose file names none runs on. */
-  harness: z.string(),
   /** The command each fresh coding worktree runs before its run (`TEAMMATES_SETUP`), or `null` when none. Display only: its arguments joined by spaces, quoting lost, so never run it. */
   setup: z.string().nullable(),
   /** The commands a coding run's worktree must pass before its task is done (`TEAMMATES_CHECKS`). Display only, like `setup`. */
   checks: z.array(z.string()),
   /** Each worker's declared delegates, by worker id: ids, or `"all"`. A worker with none is absent. */
   delegates: z.record(z.string(), z.union([z.literal("all"), z.array(z.string())])),
+  /** The settings a `TEAMMATES_*` variable pins where Teammates was started, which the Settings screen can't change, each with the value it pins, as read. */
+  pinned: z.array(z.object({ setting: z.string(), variable: z.string(), value: z.unknown() })).optional(),
 });
 
 /** What the lab works on and with, as the view answers it. */
@@ -73,7 +75,7 @@ export function appContextViewOf(read: () => Promise<AppContextInput>) {
     scope: "user",
     block: handler({
       name: "lab-context",
-      description: "What the lab works on and with: the working folder and its problem if any, the setup and checks a coding worktree runs, the model and the models a teammate may reply with (with their routes), the default harness, and each worker's delegates.",
+      description: "What the lab works on and with: the working folder and its problem if any, the setup and checks a coding worktree runs, the model and the models a teammate may reply with (with their routes), and each worker's delegates.",
       inputSchema: z.object({}),
       outputSchema: appContextSchema,
       execute: async () => withModelRoutes(await read()),

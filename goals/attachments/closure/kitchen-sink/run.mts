@@ -16,13 +16,13 @@
  * Run:  PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/closure/kitchen-sink/run.mts
  *       GOAL_CONTROL=strip-file-parts (legs a and b must FAIL on names-both and code-word)
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { KITCHEN_SINK, goalTmpDir, intentFreeEnv, runGoal, sleep } from "../../../lib/index.mts";
 import { launchChromium } from "../../../lib/playwright.mts";
-import { refuseIfAnswering, stopProcessGroup } from "../../../lib/server.mts";
+import { startHost, type Host } from "../../../lib/server.mts";
 import { controlName, draw, harnessReadiness, missingModel, plantControl, refuseStubs, walkSurface, type Surface } from "../legs.mts";
 
 refuseStubs();
@@ -53,11 +53,9 @@ function scratchCheckout(): string {
   return repo;
 }
 
-let server: ChildProcess | undefined;
+let server: Host | undefined;
 
 async function start(): Promise<void> {
-  await refuseIfAnswering(ORIGIN);
-  let log = "";
   const env = intentFreeEnv(process.env, {
     NODE_ENV: "development",
     KITCHEN_SINK_REAL_HARNESS: "1",
@@ -65,20 +63,21 @@ async function start(): Promise<void> {
     XDG_STATE_HOME: join(SCRATCH, "state"),
     GOAL_CONTROL: "",
   });
-  server = spawn("pnpm", ["exec", "next", "dev", "--port", String(PORT)], { cwd: KITCHEN_SINK, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-  server.stdout?.on("data", (c: Buffer) => (log += c.toString()));
-  server.stderr?.on("data", (c: Buffer) => (log += c.toString()));
-  for (let i = 0; i < 480; i += 1) {
-    if ((await fetch(`${ORIGIN}/api/flows`).then((r) => r.status, () => 0)) === 200) return;
-    if (server.exitCode !== null) throw new Error(`setup: next dev exited (${server.exitCode}):\n${log.slice(-2000)}`);
-    await sleep(500);
-  }
-  throw new Error(`setup: next dev never served ${ORIGIN}/api/flows:\n${log.slice(-2000)}`);
+  server = await startHost({
+    name: "setup: next dev",
+    command: "pnpm",
+    args: ["exec", "next", "dev", "--port", String(PORT)],
+    cwd: KITCHEN_SINK,
+    env,
+    port: PORT,
+    ready: "/api/flows",
+    timeoutMs: 240_000,
+  });
 }
 
 /** Stop the server's whole process group, wait until the port is free, and start it again on the same store. */
 async function restart(): Promise<void> {
-  stopProcessGroup(server);
+  server?.stop();
   for (let i = 0; i < 100 && (await fetch(`${ORIGIN}/api/flows`).then(() => true, () => false)); i += 1) await sleep(200);
   await start();
 }
@@ -140,7 +139,7 @@ await runGoal(async (failures, tell) => {
     }
   } finally {
     await browser?.close();
-    stopProcessGroup(server);
+    server?.stop();
     putBack();
   }
   return { failures, evidence: evidence.join(" · ") };

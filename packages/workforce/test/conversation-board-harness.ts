@@ -18,6 +18,7 @@
  * block name (`coordinator-judgment`), from the script a test hands in.
  */
 import { defineFlow, handler } from "@flow-state-dev/core";
+import type { KitInstance } from "@flow-state-dev/core";
 import type { FlowInstance, GeneratorModel } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores, runAction, type StoreRegistry } from "@flow-state-dev/engine";
 import type { SchedulerAdapter } from "@flow-state-dev/engine/host";
@@ -160,7 +161,7 @@ function taskerFlow(installation: WorkerInstallation, runs: TaskRun[], holds: Re
     actions: { respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message } },
     // Like a coding worker: it hears messages only in its tasks' sessions.
     internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "tasker", hears: "task-sessions" }) } },
-    task: { actions: { work: workerTaskEntry({ name: "tasker-task", turn }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "tasker-task", turn }) } }
   });
 }
 
@@ -178,7 +179,7 @@ function helperFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources, ...workerMessagesResources },
     actions: { respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message } },
     internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "helper", hears: "task-sessions" }) } },
-    task: { actions: { work: workerTaskEntry({ name: "helper-task", turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "helper-task", turn: door }) } }
   });
 }
 
@@ -195,13 +196,13 @@ export type BoardHostOptions = {
   judgment?: MockGeneratorInstance;
   /** The agent worker's scripted model. */
   agentAnswer?: MockGeneratorInstance;
-  /** The options the judgment turn is built with: the agent worker flow's catalog and capabilities. */
+  /** The options the judgment turn is built with: the agent worker flow's catalog and mixins. */
   agent?: CoordinatorFlowOptions["agent"];
   /** The coordinator flow takes the routine verbs as actions (`routines: true`). */
   coordinatorRoutines?: boolean;
   /** The `agent` flow's `answerAgain` (FIX-2159), which the coordinator flow doesn't take. */
   answerAgain?: AgentWorkerFlowOptions["answerAgain"];
-  /** Capabilities the `agent` flow installs that need the installation (FIX-2173's consult). */
+  /** Mixins the `agent` flow installs that need the installation (FIX-2173's consult). */
   agentUses?: (installation: WorkerInstallation) => NonNullable<AgentWorkerFlowOptions["uses"]>;
   stores?: StoreRegistry;
   /** Told the names of the tools each model call is handed, by the calling block's name. */
@@ -245,6 +246,8 @@ export type BoardHostOptions = {
   plainFlows?: Record<string, FlowInstance>;
   /** Flows that are no worker flow but are built on the installation (a subscription service flow), keyed by id. */
   plainFlowsOf?: (installation: WorkerInstallation) => Record<string, FlowInstance>;
+  /** Kits installed beside the flows, built on the installation (the workstreams kit). */
+  kitsOf?: (installation: WorkerInstallation) => KitInstance[];
   /** The engine's `errorCapture` handler (FIX-1983's reporter). */
   errorCapture?: (event: any) => void;
   /** Inbound transport adapters for the router, such as the scheduled-dispatch one. */
@@ -366,6 +369,7 @@ export function bootBoardHost(options: BoardHostOptions = {}) {
   });
   const state = createFlowState({
     flows: Object.values(instances),
+    ...(options.kitsOf === undefined ? {} : { kits: options.kitsOf(installation) }),
     stores: { default: { primary: stores } },
     ...(options.durable === true ? { durable: true } : {}),
     ...(options.maxDebtAgeMs === undefined ? {} : { maxDebtAgeMs: options.maxDebtAgeMs }),

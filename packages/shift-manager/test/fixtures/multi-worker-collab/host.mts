@@ -36,10 +36,12 @@ import {
   type WorkerInstallation,
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { readWorkforceFolder, type WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
+import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { fileURLToPath } from "node:url";
 import { PLANNER_FLOW, definePlannerFlow } from "./workforce/flows/workers/planner.mts";
 import { WORKER_FLOW, defineWorkerFlow, type WorkerControl } from "./workforce/flows/workers/worker.mts";
+import { workforceFolders } from "../../../teams/devteam/workforce-folders.mts";
 
 /** The authored tree — the one path this code names. Everything else is walked. */
 const LAB_TREE = fileURLToPath(new URL("./workforce", import.meta.url));
@@ -87,7 +89,7 @@ export function routesFor(control: string): Record<string, string> {
 export interface LabTree {
   /** The tree's folder. */
   root: string;
-  roster: WorkforceFolder;
+  roster: WorkforceRoster;
   /** The coordinator's id — the team's front door, on Workforce's coordinator flow. */
   coordinatorId: string;
   /** The planner's id, read off the tree. */
@@ -111,8 +113,8 @@ export interface LabTree {
  * @throws Naming every problem in one pass, or the first missing fact.
  */
 export async function readLabTree(root: string = LAB_TREE): Promise<LabTree> {
-  // The workforce kit reads it again when the lab starts, and claims its files; this read is the lab's own checks'.
-  const roster = await readWorkforceFolder({ path: root, claim: () => undefined });
+  // The workforce kit reads it again when the lab starts; this read is the lab's own checks'.
+  const roster = await readWorkforceRoster(workforceFolders(root));
 
   // Exactly the declared topology — one coordinator, one planner, two
   // workers, nothing else. A stray third worker would still hire and run, and
@@ -169,8 +171,10 @@ export interface HireLabOptions {
 
 /** What a hire hands back: what a `FlowState` installs, and the installation they run, once it has started. */
 export interface HiredLab {
-  /** The workforce kit, over the tree. */
+  /** The workforce kit. */
   kits: KitInstance[];
+  /** The folders it reads: the tree's, as the app's own folder scope. */
+  folders: FolderSources;
   /** The kit's slots, as the lab fills them. */
   fill: Record<string, unknown>;
   /** The lab's own flows beside the kit's: the inventory writer. */
@@ -197,7 +201,8 @@ export function hireLab(options: HireLabOptions): HiredLab {
   return {
     // The planner and the workers take no delegated post, so a post to the
     // queue reaches nobody; its rows are the planner's to file.
-    kits: [workforce({ directory: tree.root, coordinator: { routeModel: ROUTE_MODEL } })],
+    kits: [workforce({ coordinator: { routeModel: ROUTE_MODEL } })],
+    folders: workforceFolders(tree.root),
     fill: {
       [workforce.slots.workerFlows]: {
         [WORKER_FLOW]: workerFlow(
@@ -209,7 +214,7 @@ export function hireLab(options: HireLabOptions): HiredLab {
             }),
           { roles: ["contributor"] },
         ),
-        [PLANNER_FLOW]: workerFlow((on) => definePlannerFlow({ installation: on }), { roles: ["manager"] }),
+        [PLANNER_FLOW]: workerFlow((on) => definePlannerFlow({ installation: on })),
       },
       // Kept for the boot's inventory, which lists the standard workers.
       // Builds no flow: the entry only keeps the installation the kit hands it.

@@ -17,7 +17,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
-import type { CapabilityRef } from "@flow-state-dev/core";
+import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
+import type { MixinRef } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import type { FlowStateRuntime } from "@flow-state-dev/engine/host";
@@ -36,7 +37,9 @@ import { MIN_LEASE_DURATION_MS } from "../../src/tasks/collection/internal";
 import { openOwnHolds } from "../../src/tasks/collection/holds";
 import { askMidway, taskBoard, taskToolActions, taskWorkerInputSchema } from "../../src/task-board";
 import { currentLeaseRenewal } from "../../src/tasks/lease-renewal-scope";
+import { midwayQuestionAskedHook } from "../../src/tasks/notice/points";
 import { heard } from "../fixtures/heard";
+import { everyTask } from "../helpers";
 
 const USER_ID = "u_cross_dispatch";
 const SENDER = "task-sender";
@@ -174,7 +177,7 @@ describe("a cross-flow task-board dispatch", () => {
       // no task entry "work". In-process dispatch may finish the child
       // before this assertion, so "already completed" is success; errored
       // is the hole this test exists to close.
-      if (afterParent?.status === "errored") {
+      if (afterParent?.status === "failed") {
         throw new Error(
           `dispatch failed the originating row before a child ran: ${afterParent.error ?? "(no error)"}`
         );
@@ -182,12 +185,12 @@ describe("a cross-flow task-board dispatch", () => {
 
       await until(async () => {
         const row = await durableRow(runtime.stores, "t1");
-        return row?.status === "completed";
+        return row?.status === "done";
       }, "the recipient worker to settle the originating row");
 
       expect(ran).toEqual(["t1"]);
       const afterChild = await durableRow(runtime.stores, "t1");
-      expect(afterChild?.status).toBe("completed");
+      expect(afterChild?.status).toBe("done");
 
       const children = await runtime.stores.session.list({
         userId: USER_ID,
@@ -220,16 +223,19 @@ const BOB = "bob";
 /** Each telling of a midway question to its filer (FIX-2241): the row, its filer, the questions. */
 const told: Array<{ taskId: string; filer: string | undefined; questions: string[]; prompts: string[] }> = [];
 
-const perSessionLedger = defineTaskCollection({
-  id: PARTITION_LEDGER,
-  scope: "session",
-  // The board's default delivery, plus a declared telling of midway questions.
-  delivery: {
-    onMidwayQuestion: async (_ctx, row, holds) => {
-      told.push({ taskId: row.id, filer: row.filer?.sessionId, questions: holds.map((h) => h.id), prompts: holds.map((h) => h.ask.prompt) });
-    },
+// The board's default delivery; the ledger carries the midway point (FIX-3143).
+const perSessionLedger = defineTaskCollection({ id: PARTITION_LEDGER, scope: "session", carries: [midwayQuestionAskedHook] });
+
+/** A kit's fill of the midway point, on every flow's session config, as Workforce's installation hands it. */
+const tellFiller = handler({
+  name: "tell-filer",
+  inputSchema: midwayQuestionAskedHook.inputSchema,
+  execute: ({ task, holds }) => {
+    told.push({ taskId: task.id, filer: task.filer?.sessionId, questions: holds.map((h) => h.id), prompts: holds.map((h) => h.ask.prompt) });
+    return {};
   },
 });
+const kitSession = { [SESSION_HOOK_FILLS]: [{ hook: midwayQuestionAskedHook, block: tellFiller }] };
 
 /** Each run of the agent-flow entry, with where and as whom it ran. */
 const agentRuns: Array<{ taskId: string; attempt: number; userId: string; sessionId: string; task?: unknown }> = [];
@@ -279,9 +285,9 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
     name: "conv-file",
     inputSchema: z.object({ id: z.string() }),
     outputSchema: z.null(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
-      await (ctx.cap as any).conv_board.createTask({ id: input.id, goal: input.id, assignee: "work" });
+      await (ctx.fns as any).conv_board.createTask({ id: input.id, goal: input.id, assignee: "work" });
       return null;
     },
   });
@@ -290,15 +296,16 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
     name: "conv-read",
     inputSchema: z.object({}),
     outputSchema: z.object({ ids: z.array(z.string()) }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const rows = (await (ctx.cap as any).conv_board.listTasks({})) as Array<{ id: string }>;
+      const rows = await everyTask(await (ctx.fns as any).conv_board.tasks());
       return { ids: rows.map((row) => row.id).sort() };
     },
   });
 
   return defineFlow({ internal: { actions: { ...heard } },
     kind: COORD,
+    session: kitSession,
     ...(isolated ? { isolateUserState: true } : {}),
     actions: {
       file,
@@ -307,31 +314,31 @@ function conversationCoordinator(sameFlow = false, isolated = false) {
       // The board's task tools as public actions: `listTasks_conversation-tasks`, …
       ...taskToolActions(board),
     },
-    ...(sameFlow ? { task: { actions: { work: { block: agentWorker(board.capability, "conv_board") } } } } : {}),
+    ...(sameFlow ? { task: { actions: { work: { block: agentWorker(board.mixin, "conv_board") } } } } : {}),
   })({ id: COORD });
 }
 
 /**
  * The task entry's worker: records each run, then does what its script says.
- * It reaches its task's board through the board's own capability, at the
+ * It reaches its task's board through the board's own mixin, at the
  * session `.task` names: the conversation that filed it, never its own.
  */
-function agentWorker(capability: CapabilityRef, capName: string) {
+function agentWorker(mixin: MixinRef, mixinName: string) {
   return handler({
     name: "agent-work",
     inputSchema: taskWorkerInputSchema,
     outputSchema: z.object({ handled: z.string() }),
-    uses: [capability],
+    uses: [mixin],
     execute: async (input: TaskWorkerInput, ctx) => {
-      const cap = (ctx.cap as any)[capName];
+      const boardFns = (ctx.fns as any)[mixinName];
       agentRuns.push({
         taskId: input.taskId,
         attempt: input.attempts,
         userId: ctx.session.identity.userId as string,
         sessionId: ctx.session.identity.id,
-        task: cap.task(),
+        task: boardFns.task(),
       });
-      const boardOfTask = async () => cap.at({ session: cap.task().session }).tasks();
+      const boardOfTask = async () => boardFns.at({ session: boardFns.task().session }).tasks();
       const step = scripts.get(input.taskId)?.(input.attempts) ?? "complete";
       if (step === "die") {
         // The run dies as far as the board can tell: its renewal stops and it
@@ -381,10 +388,11 @@ function conversationAgent() {
     },
   });
 
-  const worker = agentWorker(board.capability, "agent_board");
+  const worker = agentWorker(board.mixin, "agent_board");
 
   return defineFlow({ internal: { actions: { ...heard } },
     kind: AGENT,
+    session: kitSession,
     actions: { drain: { block: board.drain } },
     task: { actions: { work: { block: worker } } },
   })({ id: AGENT });
@@ -452,10 +460,10 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       // E1's wake: the drain reaches its exit rather than polling on a row it
       // can never claim.
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "done", "a1");
 
       // U1: conv_b's task was not taken. It waits, pending, for its own conversation.
-      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("queued");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       // E1's read: each conversation lists its own row only.
       expect(await h.ids(ALICE, "conv_a")).toEqual(["a1"]);
@@ -467,10 +475,10 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       expect(JSON.stringify(listed.output)).not.toContain('"b1"');
       // A cancel naming conv_b's task from conv_a reaches nothing.
       await h.act(ALICE, "conv_a", "updateTask_conversation-tasks", { id: "b1", status: "cancelled" });
-      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("queued");
 
       // The task session ran on the agent flow, as alice, a child of conv_a,
-      // and its board's capability named the task and the session holding it.
+      // and its board's mixin named the task and the session holding it.
       const a1 = agentRuns[0]!;
       expect(a1.userId).toBe(ALICE);
       expect(a1.task).toEqual({ id: "a1", session: "conv_a" });
@@ -482,7 +490,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
 
       // conv_b's own drain runs conv_b's task, in a child of conv_b.
       expect((await h.drained(ALICE, "conv_b"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_b", "b1"))?.status === "completed", "b1");
+      await until(async () => (await h.row(ALICE, "conv_b", "b1"))?.status === "done", "b1");
       const b1 = agentRuns.find((run) => run.taskId === "b1")!;
       expect((await h.stores.session.get(b1.sessionId))?.parentSessionId).toBe("conv_b");
     } finally {
@@ -498,7 +506,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
     try {
       expect((await h.act(ALICE, "conv_a", "file", { id: "a1" })).error).toBeUndefined();
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "done", "a1");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       expect(await h.ids(ALICE, "conv_a")).toEqual(["a1"]);
     } finally {
@@ -512,8 +520,8 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       await h.act(ALICE, "conv_a", "file", { id: "a1" });
       await h.act(ALICE, "conv_b", "file", { id: "b1" });
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
-      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "done", "a1");
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("queued");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       expect((await h.stores.session.get(agentRuns[0]!.sessionId))).toMatchObject({
         flowKind: COORD,
@@ -531,8 +539,8 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       await h.act(ALICE, "conv_a", "file", { id: "same" });
       await h.act(ALICE, "conv_b", "file", { id: "same" });
       await h.drained(ALICE, "conv_a");
-      await until(async () => (await h.row(ALICE, "conv_a", "same"))?.status === "completed", "conv_a's row");
-      expect((await h.row(ALICE, "conv_b", "same"))?.status).toBe("pending");
+      await until(async () => (await h.row(ALICE, "conv_a", "same"))?.status === "done", "conv_a's row");
+      expect((await h.row(ALICE, "conv_b", "same"))?.status).toBe("queued");
     } finally {
       await h.state.dispose();
     }
@@ -546,8 +554,8 @@ describe("a ledger kept per conversation, handed to a task session", () => {
 
       expect(await h.ids(BOB, "conv_bob")).toEqual(["x1"]);
       await h.drained(BOB, "conv_bob");
-      await until(async () => (await h.row(BOB, "conv_bob", "x1"))?.status === "completed", "x1");
-      expect((await h.row(ALICE, "conv_a", "a1"))?.status).toBe("pending");
+      await until(async () => (await h.row(BOB, "conv_bob", "x1"))?.status === "done", "x1");
+      expect((await h.row(ALICE, "conv_a", "a1"))?.status).toBe("queued");
       expect(agentRuns.map((run) => run.userId)).toEqual([BOB]);
     } finally {
       await h.state.dispose();
@@ -577,9 +585,9 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       // Past the first lease: only the task session's renewal keeps it ahead.
       await sleep(MIN_LEASE_DURATION_MS * 1.2);
       const renewed = await h.row(ALICE, "conv_a", "slow");
-      expect(renewed?.status).toBe("in_progress");
+      expect(renewed?.status).toBe("running");
       expect(renewed!.leaseUntil!).toBeGreaterThan(first);
-      await until(async () => (await h.row(ALICE, "conv_a", "slow"))?.status === "completed", "slow");
+      await until(async () => (await h.row(ALICE, "conv_a", "slow"))?.status === "done", "slow");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["slow"]);
     } finally {
       await h.state.dispose();
@@ -594,7 +602,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       await h.drained(ALICE, "conv_a");
       const held = async () => {
         const row = await h.row(ALICE, "conv_a", "ask");
-        return row !== undefined && row.status === "in_progress" && openOwnHolds(row).length === 1;
+        return row !== undefined && row.status === "waiting" && openOwnHolds(row).length === 1;
       };
       await until(held, "the question");
       // The request's end leaves a held row held: nothing settles it.
@@ -650,11 +658,11 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       // Another conversation's drain never reaches the row.
       await h.drained(ALICE, "conv_b");
       expect(agentRuns).toHaveLength(1);
-      expect((await h.row(ALICE, "conv_a", "t"))?.status).toBe("in_progress");
+      expect((await h.row(ALICE, "conv_a", "t"))?.status).toBe("running");
 
       // Its own board takes it back and runs it once more.
       await h.act(ALICE, "conv_a", "drain");
-      await until(async () => (await h.row(ALICE, "conv_a", "t"))?.status === "completed", "the reclaim");
+      await until(async () => (await h.row(ALICE, "conv_a", "t"))?.status === "done", "the reclaim");
       expect(agentRuns.map((run) => run.attempt)).toEqual([1, 2]);
       const settled = (await h.row(ALICE, "conv_a", "t"))!;
       expect(settled.attempts).toBe(2);

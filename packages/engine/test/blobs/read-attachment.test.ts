@@ -11,7 +11,7 @@
  * turns and a restart is the goal check's (`goals/attachments/read-on-request`).
  */
 import { defineFlow, generator, handler, sequencer } from "@flow-state-dev/core";
-import { attachmentsCapability, recordAttachments } from "@flow-state-dev/core/attachments";
+import { attachmentsMixin, recordAttachments } from "@flow-state-dev/core/attachments";
 import type { FileContent } from "@flow-state-dev/core/items";
 import type { GeneratorModel, ItemQuery, LLMMessage } from "@flow-state-dev/core/types";
 import { describe, expect, it } from "vitest";
@@ -60,8 +60,8 @@ function scriptedResolver(calls: LLMMessage[][], turns: ToolCall[][]) {
 
 const input = z.object({ message: z.string() });
 
-/** `tools`: the generator's own tools. `capability`: the attachments capability and its block instead. */
-function setup(turns: ToolCall[][], options: { tools?: Array<ReturnType<typeof handler>>; capability?: boolean; history?: ItemQuery }) {
+/** `tools`: the generator's own tools. `mixin`: the attachments mixin and its block instead. */
+function setup(turns: ToolCall[][], options: { tools?: Array<ReturnType<typeof handler>>; mixin?: boolean; history?: ItemQuery }) {
   const calls: LLMMessage[][] = [];
   const answer = generator({
     name: "answer",
@@ -69,10 +69,10 @@ function setup(turns: ToolCall[][], options: { tools?: Array<ReturnType<typeof h
     prompt: "You answer.",
     history: options.history ?? true,
     ...(options.tools !== undefined ? { tools: options.tools } : {}),
-    ...(options.capability === true ? { uses: [attachmentsCapability] } : {}),
+    ...(options.mixin === true ? { uses: [attachmentsMixin] } : {}),
     user: (value: { message: string }) => value.message
   });
-  const chat = options.capability === true
+  const chat = options.mixin === true
     ? sequencer({ name: "chat", inputSchema: input }).tap(recordAttachments).step(answer)
     : sequencer({ name: "chat", inputSchema: input }).step(answer);
   const registry = createFlowRegistry();
@@ -173,12 +173,12 @@ const shown = (messages: LLMMessage[]) => JSON.stringify(messages);
 /** The id the model reads a file by: its blob id. */
 const idOf = (file: FileContent) => file.data.slice("fsd-blob:".length);
 
-describe("the attachments capability", () => {
+describe("the attachments mixin", () => {
   // D2 and D1 together: an earlier document is one line with its id; the
   // model reads it by that id, and the text reaches that turn's loop only.
   it("names an earlier document with its id, reads it by that id, and names it again on the next turn", async () => {
     const turns: ToolCall[][] = [[], [], [{ toolName: "readAttachment", args: {} }], []];
-    const { calls, upload, send } = setup(turns, { capability: true });
+    const { calls, upload, send } = setup(turns, { mixin: true });
     const doc = await upload("the code word is MARIGOLD", "text/markdown", "plan.md");
     expect((await send("s1", "here is the plan", [doc])).status).toBe("completed");
     // The turn that sent it carries it in full.
@@ -205,7 +205,7 @@ describe("the attachments capability", () => {
 
   it("lists the session's newest documents in context, and reads one off the list by its name", async () => {
     const turns: ToolCall[][] = [[], [], [], [{ toolName: "readAttachment", args: { name: "OLDEST.md" } }]];
-    const { calls, upload, send } = setup(turns, { capability: true, history: { limit: { turns: 2 } } });
+    const { calls, upload, send } = setup(turns, { mixin: true, history: { limit: { turns: 2 } } });
     const oldest = await upload("the code word is MARIGOLD", "text/markdown", "oldest.md");
     expect((await send("s1", "first", [oldest])).status).toBe("completed");
     for (const batch of [0, 1]) {
@@ -227,7 +227,7 @@ describe("the attachments capability", () => {
 
   it("answers a name that matches several documents with their ids, and no text", async () => {
     const turns: ToolCall[][] = [[], [], [{ toolName: "readAttachment", args: { name: "notes.md" } }]];
-    const { calls, upload, send } = setup(turns, { capability: true });
+    const { calls, upload, send } = setup(turns, { mixin: true });
     expect((await send("s1", "one", [await upload("first MARIGOLD", "text/markdown", "notes.md")])).status).toBe("completed");
     expect((await send("s1", "two", [await upload("second TULIP", "text/markdown", "notes.md")])).status).toBe("completed");
     calls.length = 0;
@@ -241,7 +241,7 @@ describe("the attachments capability", () => {
   // resolver bound to this session, so another session's file is not read.
   it("does not read another session's file, whatever id the model passes", async () => {
     const turns: ToolCall[][] = [[], [{ toolName: "readAttachment", args: {} }]];
-    const { calls, upload, send } = setup(turns, { capability: true });
+    const { calls, upload, send } = setup(turns, { mixin: true });
     const theirs = await upload("their code word is MARIGOLD", "text/markdown", "theirs.md");
     expect((await send("other", "mine", [theirs])).status).toBe("completed");
     turns[1]![0]!.args = { id: idOf(theirs) };
@@ -254,7 +254,7 @@ describe("the attachments capability", () => {
 
   it("does not read an image on request", async () => {
     const turns: ToolCall[][] = [[], [{ toolName: "readAttachment", args: {} }]];
-    const { calls, upload, send } = setup(turns, { capability: true });
+    const { calls, upload, send } = setup(turns, { mixin: true });
     const shot = await upload(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]), "image/png", "shot.png");
     expect((await send("s1", "look", [shot])).status).toBe("completed");
     turns[1]![0]!.args = { id: idOf(shot) };
@@ -265,7 +265,7 @@ describe("the attachments capability", () => {
 
   it("makes a document whose text is over the cap the tool's error, not a failed turn", async () => {
     const turns: ToolCall[][] = [[], [{ toolName: "readAttachment", args: { name: "dense.pdf" } }]];
-    const { calls, upload, send } = setup(turns, { capability: true });
+    const { calls, upload, send } = setup(turns, { mixin: true });
     // A page holds 50 lines of text; 60 pages of 80-character lines is over 200 KB.
     const page = Array.from({ length: 50 }, () => "x".repeat(80)).join("\n");
     const dense = await upload(makePdf(Array.from({ length: 60 }, () => page)), "application/pdf", "dense.pdf");

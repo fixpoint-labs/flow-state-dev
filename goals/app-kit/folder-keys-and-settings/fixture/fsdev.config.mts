@@ -26,6 +26,5 @@ const probe = defineFlow({
 
 export default createFlowState({
   flows: [probe],
-  root: import.meta.url,
   stores: { default: { primary: inMemoryStores() } },
 });

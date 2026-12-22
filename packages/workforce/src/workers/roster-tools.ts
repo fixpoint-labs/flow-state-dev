@@ -26,11 +26,11 @@
  * it only by picking it in its own file:
  *
  * ```yaml
- * capabilities:
+ * mixins:
  *   hireWorkers: [tools]
  * ```
  */
-import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
+import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { isUserTurn } from "../standing-rules/user-turn-read";
@@ -38,8 +38,8 @@ import { createWorkerHireBlocks, checkedHire, type HireChecks } from "./hire-blo
 import type { WorkerInstallation } from "./installation";
 import { WORKERS_RESOURCE } from "./keys";
 
-/** The capability's name, as a worker file names it. */
-const HIRE_WORKERS_CAPABILITY = "hireWorkers";
+/** The mixin's name, as a worker file names it. */
+const HIRE_WORKERS_MIXIN = "hireWorkers";
 
 /** Refuse unless the user's own message started this turn. */
 function refuseUnasked(ctx: BlockContext, verb: string): void {
@@ -49,11 +49,11 @@ function refuseUnasked(ctx: BlockContext, verb: string): void {
 }
 
 /**
- * `hire` and `fire` over `installation`, as the capability `hireWorkers`.
+ * `hire` and `fire` over `installation`, as the mixin `hireWorkers`.
  * `checks` is what the roster's own hire is checked against: pass the app's
  * `hire` config, the same the kit gives the roster flow.
  */
-export function hireWorkersCapability(installation: WorkerInstallation, checks: HireChecks = {}) {
+export function hireWorkersMixin(installation: WorkerInstallation, checks: HireChecks = {}) {
   const blocks = createWorkerHireBlocks(installation, checks);
 
   // Every check the write makes, before it: a refusal names the reason, and nothing is written.
@@ -123,8 +123,8 @@ export function hireWorkersCapability(installation: WorkerInstallation, checks: 
     .tap(confirmFire)
     .step(blocks.fire);
 
-  return defineCapability({
-    name: HIRE_WORKERS_CAPABILITY,
+  return defineMixin({
+    name: HIRE_WORKERS_MIXIN,
     resources: { ...installation.resources },
     presets: { tools: { tools: [hire, fire] }, default: ["tools"] }
   });

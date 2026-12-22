@@ -16,9 +16,9 @@ import { asRuntime } from "../../types/block";
 import type { DefinedResource } from "../../types/resource";
 import type { DefinedResourceCollection } from "../../types/resource-collection";
 import type { JsonObject } from "../../schema/common";
-import type { CapabilityRef } from "../../capability/types";
+import type { MixinRef } from "../../mixin/types";
 import type { DispatchAddress } from "../../types/dispatch";
-import { capabilityHookFills, getBaseCapability } from "../../capability/merge";
+import { mixinHookFills, getBaseMixin } from "../../mixin/merge";
 import { matchesRescueHandler, toError } from "./utils";
 import { emitToolOutputAround } from "./emit-tool-output";
 import { SuspensionError } from "../../errors/suspension-error";
@@ -59,7 +59,7 @@ export function extractDeclaredResources(config: {
  * **Never writes to either argument, and never returns one — the result is
  * always a fresh object.** Builders hand this function sets a block has already
  * published, and some pass ONE reference as both a block's own set and its
- * bubble-up accumulator (a sequencer's capability resources, a leaf's
+ * bubble-up accumulator (a sequencer's mixin resources, a leaf's
  * `resources`). Merging in place therefore rewrote the published
  * `ownDeclaredResources` that the block-dispatch prefetch hook reads. Copying is what lets callers keep sharing that reference.
  */
@@ -115,15 +115,15 @@ export type BuildBlockOptions<
   // FIX-688.
   /**
    * This block's OWN declared resources — its own `resources` config plus its
-   * own capability-injected resources, EXCLUDING resources that bubble up from
+   * own mixin-injected resources, EXCLUDING resources that bubble up from
    * descendant/child blocks. For leaf blocks (handler/generator) this equals
    * `declaredResources`. For composites (sequencer/router) it is the strict
    * subset the block itself contributes. Used by the block-dispatch prefetch
    * hook to load just this block's declarations.
    */
   ownDeclaredResources?: DeclaredResources;
-  /** Resolved capabilities from `uses`, stored for ctx.cap construction at runtime. */
-  resolvedCapabilities?: CapabilityRef[];
+  /** Resolved mixins from `uses`, stored for ctx.fns construction at runtime. */
+  resolvedMixins?: MixinRef[];
   /**
    * Every block this block statically composes — a sequencer's step children
    * and chain-level rescue handlers, a router's routes, the block `asTool`
@@ -145,7 +145,7 @@ export type BuildBlockOptions<
   completedRaisedByExecute?: boolean;
   /**
    * A transparent wrapper (`.asTool()`): it forwards its inner block's
-   * capabilities and resources, but installs none of their fills. The inner
+   * mixins and resources, but installs none of their fills. The inner
    * block raises its own points with them.
    */
   transparent?: boolean;
@@ -208,7 +208,7 @@ export function stampInformationalOutputSchema(block: BlockDefinition<any, any>,
 /**
  * Raise one of a block's own lifecycle points, as `definition`, with its fills
  * as children at `<block path>/hook[<point>][0]`. Raised only when a source the
- * fill resolver reads fills the point (the block's own config, or a capability
+ * fill resolver reads fills the point (the block's own config, or a mixin
  * its `uses` lists): a block with none raises nothing, so a block no build walk
  * saw (a tool a function returns at run time) runs as it did, and one with
  * fills the walk never reached is refused by the runner. A context with no
@@ -261,9 +261,9 @@ export function buildBlock<
     outputSchema: resolvedOutputSchema
   };
 
-  // Store resolved capabilities for ctx.cap construction at runtime.
-  if (options.resolvedCapabilities && options.resolvedCapabilities.length > 0) {
-    (runtimeConfig as any).__resolvedCapabilities = options.resolvedCapabilities;
+  // Store resolved mixins for ctx.fns construction at runtime.
+  if (options.resolvedMixins && options.resolvedMixins.length > 0) {
+    (runtimeConfig as any).__resolvedMixins = options.resolvedMixins;
   }
 
   const transient = config.transient === true;
@@ -279,16 +279,16 @@ export function buildBlock<
   // Hook fills are folded in the same way, from `config.hooks`: a fill runs as
   // a real block in the request, so the flow walks it like any child and its
   // resources install.
-  // A capability's preset fills are children too, read once here from the
-  // block's resolved capabilities; the fill resolver reads the same list.
-  const capabilityHooks = options.transparent === true ? [] : capabilityHookFills(options.resolvedCapabilities ?? []);
+  // A mixin's preset fills are children too, read once here from the
+  // block's resolved mixins; the fill resolver reads the same list.
+  const mixinHooks = options.transparent === true ? [] : mixinHookFills(options.resolvedMixins ?? []);
   // The points a source fills, read on every block completion and error.
-  const filledPoints = filledPointsOf(config.hooks, capabilityHooks);
+  const filledPoints = filledPointsOf(config.hooks, mixinHooks);
   const childBlocks: readonly BlockDefinition<any, any>[] = [
     ...(options.childBlocks ?? []),
     ...(config.rescue ?? []).map((handler) => handler.block),
     ...fillBlocksOf(config.hooks),
-    ...capabilityHooks.flatMap((entry) => fillBlocksOf(entry.hooks))
+    ...mixinHooks.flatMap((entry) => fillBlocksOf(entry.hooks))
   ];
 
   /**
@@ -311,7 +311,7 @@ export function buildBlock<
       execute: internalExecute,
       declaredResources: definition.declaredResources,
       ownDeclaredResources: definition.ownDeclaredResources,
-      resolvedCapabilities: options.resolvedCapabilities,
+      resolvedMixins: options.resolvedMixins,
       childBlocks: options.childBlocks,
       hookPlacement: options.hookPlacement,
       // An adapted copy raises with its original's fills.
@@ -336,7 +336,7 @@ export function buildBlock<
     ownDeclaredResources: options.ownDeclaredResources,
     childBlocks,
     ...(options.hookPlacement !== undefined ? { hookPlacement: options.hookPlacement } : {}),
-    ...(capabilityHooks.length > 0 ? { capabilityHooks } : {}),
+    ...(mixinHooks.length > 0 ? { mixinHooks } : {}),
     ...(filledPoints.size > 0 ? { filledPoints } : {}),
     ...(options.hookOwner !== undefined ? { hookOwner: options.hookOwner } : {}),
     ...(options.staticTools !== undefined ? { staticTools: options.staticTools } : {}),
@@ -355,23 +355,23 @@ export function buildBlock<
           });
         }
 
-        // Build `ctx.cap.<name>` accessors for the capabilities THIS block
+        // Build `ctx.fns.<name>` accessors for the mixins THIS block
         // declares, so a block that lists `uses: [cap]` reaches its own
-        // capability accessors regardless of nesting depth. Additive and
+        // mixin accessors regardless of nesting depth. Additive and
         // skip-by-name: accessors provided by an ancestor are inherited
         // untouched (the server's executeBlock builds the root block's set,
         // and parents pass their ctx down), and a block only constructs the
         // caps it adds. Without this, nested blocks — which run only through
         // this core path, never the server's executeBlock — would see an
-        // empty ctx.cap even though they declared the capability.
-        const blockCaps = options.resolvedCapabilities;
-        if (blockCaps !== undefined && blockCaps.length > 0) {
-          const capCtx = ctx as { cap?: Record<string, unknown> };
-          const capObj = capCtx.cap ?? (capCtx.cap = {});
-          for (const capRef of blockCaps) {
-            const base = getBaseCapability(capRef);
-            if (base.fns !== undefined && !(base.name in capObj)) {
-              capObj[base.name] = base.fns(ctx);
+        // empty ctx.fns even though they declared the mixin.
+        const blockMixins = options.resolvedMixins;
+        if (blockMixins !== undefined && blockMixins.length > 0) {
+          const mixinCtx = ctx as { fns?: Record<string, unknown> };
+          const mixinObj = mixinCtx.fns ?? (mixinCtx.fns = {});
+          for (const mixinRef of blockMixins) {
+            const base = getBaseMixin(mixinRef);
+            if (base.fns !== undefined && !(base.name in mixinObj)) {
+              mixinObj[base.name] = base.fns(ctx);
             }
           }
         }
@@ -579,7 +579,7 @@ export function buildBlock<
         outputSchema: runtimeConfig.outputSchema,
       };
 
-      // declaredResources / resolvedCapabilities are forwarded so the inner
+      // declaredResources / resolvedMixins are forwarded so the inner
       // block's declarations still bubble up to the flow when the wrapper is the
       // surface added to a sequencer chain. The wrapper genuinely composes the
       // inner block — it runs it — so the inner block is its child, and the
@@ -590,8 +590,8 @@ export function buildBlock<
         execute: wrappedExecute,
         declaredResources: definition.declaredResources,
         ownDeclaredResources: definition.ownDeclaredResources,
-        resolvedCapabilities: options.resolvedCapabilities,
-        // The inner block raises its own points with its capabilities' fills.
+        resolvedMixins: options.resolvedMixins,
+        // The inner block raises its own points with its mixins' fills.
         transparent: true,
         childBlocks: [definition],
       });

@@ -65,7 +65,7 @@ ${OUTPUT_ONLY}`;
 
 /**
  * Personalize prompt. Memories about the user are injected by the memory
- * capability under a `<memory>` tag in the system context — the prompt
+ * mixin under a `<memory>` tag in the system context — the prompt
  * instructs the model to use them only where they naturally fit, rather
  * than retrofitting irrelevant facts into every paragraph.
  */

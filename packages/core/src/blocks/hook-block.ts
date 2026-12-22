@@ -29,15 +29,15 @@ import type {
 } from "../types/block";
 import type { AnyResourceRef } from "../types/resource";
 import type {
-  InferCapabilities,
-  InferCapabilityOwnState,
-  InferCapabilityResources,
-  InferCapabilitySequencerState,
-  InferCapabilitySessionState,
+  InferMixinFns,
+  InferMixinOwnState,
+  InferMixinResources,
+  InferMixinSequencerState,
+  InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
   UsesEntry
-} from "../capability/types";
+} from "../mixin/types";
 import type { HookDefinition } from "../hooks/define-hook";
 import { SuspensionError } from "../errors/suspension-error";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
@@ -45,6 +45,7 @@ import { blockPathBranch, extendBlockPath, ROOT_BLOCK_PATH } from "./internal/bl
 import type { HandlerConfig } from "./handler";
 import { buildHandler } from "./internal/build-handler";
 import { executeBlock as executeChildBlock } from "./sequencer";
+import { blockPathHook } from "../hooks/raise";
 
 /** What a fill of a hook returns to `hook()`: the hook's `outputSchema` output, or nothing on an observe-only hook. */
 export type HookAnswer<TOutputSchema extends ZodTypeAny | undefined> = TOutputSchema extends ZodTypeAny ? z.output<TOutputSchema> : void;
@@ -61,7 +62,7 @@ export type HookBlock<TSchema extends ZodTypeAny, TOutputSchema extends ZodTypeA
 
 /** The third argument of a hook handler's `execute`: this placement's fills, and the one way to run one. */
 export type HookPlacement<TSchema extends ZodTypeAny, TOutputSchema extends ZodTypeAny | undefined> = {
-  /** This placement's fills, in order: the placing block's `hooks`, its `uses` capabilities, then kit fills. */
+  /** This placement's fills, in order: the placing block's `hooks`, its `uses` mixins, then kit fills. */
   readonly fills: readonly BlockDefinition<any, any>[];
   /**
    * Run `fill` with `value`, as a traced child of this hook block, and return
@@ -95,12 +96,12 @@ export type HookHandlerConfig<
   TStateSchema extends ZodTypeAny | undefined,
   TFlowConfigSchema extends ZodTypeAny | undefined,
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>
 > = Omit<
   HandlerConfig<
     TInputSchema, TOutputSchema, z.infer<TInputSchema>, z.infer<TOutputSchema>,
@@ -128,7 +129,7 @@ export type HookHandlerConfig<
     input: z.infer<TInputSchema>,
     ctx: BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState, TResources, TSequencerState, unknown,
-      MergeTargetSchemas<undefined, TUses>, InferCapabilities<TUses>, TSelfState, InferStateFromSchema<undefined>, InferFlowConfigFromSchema<TFlowConfigSchema>
+      MergeTargetSchemas<undefined, TUses>, InferMixinFns<TUses>, TSelfState, InferStateFromSchema<undefined>, InferFlowConfigFromSchema<TFlowConfigSchema>
     >,
     placement: HookPlacement<TSchema, THookOutputSchema>
   ) => Promise<z.infer<TOutputSchema>> | z.infer<TOutputSchema>;
@@ -307,4 +308,30 @@ export function hookHandlerOf(hook: HookDefinition<any, any>, config: HookHandle
       }
     }
   );
+}
+
+// FIX-3143 D1.
+/**
+ * Raise a hook block a collection carries (`DefinedResourceCollection.__hookBlocks`)
+ * from `ctx`'s block: run it as a traced child of that block, through the
+ * child runner `hook(fill, value)` uses, at `hook[<name>][<key>…]` under it
+ * (`blockPathHook`). `key` names what the raise is about (a board, a task, an
+ * attempt), so a durable replay of the same raise finds its recorded run, and
+ * two raises in one block never share a path. The block checks `value`
+ * against its hook's `inputSchema` and runs its fills by the default rules.
+ *
+ * Throws what the block throws: the caller decides whether a failed fill
+ * fails its own work.
+ *
+ * @internal
+ */
+export async function raiseCarriedHook(
+  ctx: BlockContext,
+  block: BlockDefinition<any, any>,
+  value: unknown,
+  key: readonly string[]
+): Promise<void> {
+  const hook = block.hookPlacement?.hook;
+  if (hook === undefined) throw new Error(`raiseCarriedHook: block "${block.name}" is no hook block.`);
+  await executeChildBlock(block, value, ctx, extendBlockPath(ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH, blockPathHook(hook.name, key)));
 }

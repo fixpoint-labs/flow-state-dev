@@ -5,11 +5,11 @@
  * Runs after the replanner, or after a judge that returned `tasks` inline, and returns
  * `{ decision: "continue" }` so the loop re-enters the board. A replanner often re-emits an
  * existing id ("redo task-1"), so colliding ids get a `-replan-N` suffix and within-batch deps
- * are remapped. With a board `capability`, tasks go through the board's own accessor
- * (`ctx.cap.<name>.tasks()`); without one, the request-backed ref is rebuilt by name.
+ * are remapped. With a board `mixin`, tasks go through the board's own accessor
+ * (`ctx.fns.<name>.tasks()`); without one, the request-backed ref is rebuilt by name.
  */
 import { handler } from "@flow-state-dev/core";
-import type { BlockDefinition, DefinedCapability } from "@flow-state-dev/core";
+import type { BlockDefinition, DefinedMixin } from "@flow-state-dev/core";
 import { z, type ZodTypeAny } from "zod";
 import {
   getOrCreateTaskCollection,
@@ -18,7 +18,7 @@ import {
   type TaskCollectionRef,
   type TaskInit,
 } from "../tasks";
-import type { TaskBoardCapabilityAccessor } from "./capability";
+import type { TaskBoardMixinAccessor } from "./mixin";
 import { SKIPPED_LABEL } from "../tasks/collection/cascade";
 import { skippedFor } from "../tasks/collection/cascade";
 import { generateId } from "../tasks/generate-id";
@@ -42,10 +42,10 @@ export interface ApplyReplanOptions {
    */
   taskContext?: TaskContextSupply;
   /**
-   * Board capability for backing-aware resolution: when provided, tasks are read and written
-   * through `ctx.cap.<capability.name>.tasks()`. Omit to rebuild the request-backed ref by name.
+   * Board mixin for backing-aware resolution: when provided, tasks are read and written
+   * through `ctx.fns.<mixin.name>.tasks()`. Omit to rebuild the request-backed ref by name.
    */
-  capability?: DefinedCapability<any, any>;
+  mixin?: DefinedMixin<any, any>;
   /**
    * Sequencer state schema the block declares, so its `ctx.sequencer.state.goal` read is typed
    * against the caller's real container and no field is stripped. Defaults to a passthrough with an
@@ -70,13 +70,13 @@ export function createApplyReplan(options: ApplyReplanOptions) {
     taskContext = "goal",
     sequencerStateSchema = defaultApplyReplanStateSchema,
   } = options;
-  const capability: DefinedCapability<string, Pick<TaskBoardCapabilityAccessor, "tasks">> | undefined =
-    options.capability;
+  const mixin: DefinedMixin<string, Pick<TaskBoardMixinAccessor, "tasks">> | undefined =
+    options.mixin;
   const collectionId = name;
 
   return handler({
     name: `${name}-apply-replan`,
-    ...(capability ? { uses: [capability] } : {}),
+    ...(mixin ? { uses: [mixin] } : {}),
     inputSchema: z
       .object({
         tasks: z.array(
@@ -101,17 +101,23 @@ export function createApplyReplan(options: ApplyReplanOptions) {
 
     execute: async (input, ctx) => {
       // Backing-aware resolution: route through the board's own accessor when a
-      // capability is supplied, else reconstruct the request-backed ref by name.
+      // mixin is supplied, else reconstruct the request-backed ref by name.
       const collection =
-        capability !== undefined
-          ? await ctx.cap[capability.name].tasks()
+        mixin !== undefined
+          ? await ctx.fns[mixin.name].tasks()
           : await getOrCreateTaskCollection({
               ctx,
               backing: "state",
               collectionId,
             });
 
-      const taken = new Set(collection.list().map((t) => t.id));
+      // Ids this batch took, beside the board's own: a durable board reads a finished one by id.
+      const taken = new Set<string>();
+      const isTaken = async (id: string): Promise<boolean> => {
+        if (taken.has(id)) return true;
+        await collection.load?.([id]);
+        return collection.get(id) !== undefined;
+      };
 
       // One unique final id per task (by index): collisions with existing rows are suffixed, and two
       // batch tasks with the same id stay distinct, or `createTasks` would reject the batch. `idRemap`
@@ -125,7 +131,7 @@ export function createApplyReplan(options: ApplyReplanOptions) {
         }
         let candidate = t.id;
         let suffix = 1;
-        while (taken.has(candidate)) {
+        while (await isTaken(candidate)) {
           candidate = `${t.id}-replan-${suffix}`;
           suffix++;
         }
@@ -217,7 +223,7 @@ function skipWithDependents(batch: TaskInit[], id: string, stored: (id: string) 
   if (!batch.some((row) => row.id !== undefined && skip.has(row.id) && row.status !== "cancelled")) return batch;
   const causeOf = (row: TaskInit): Pick<Task, "id" | "status"> | undefined => {
     const deps = row.deps ?? [];
-    const ended = deps.map(stored).find((dep) => dep?.status === "errored" || dep?.status === "cancelled");
+    const ended = deps.map(stored).find((dep) => dep?.status === "failed" || dep?.status === "cancelled");
     if (ended !== undefined) return ended;
     const skippedDep = deps.find((dep) => dep !== row.id && skip.has(dep));
     return skippedDep === undefined ? undefined : { id: skippedDep, status: "cancelled" };

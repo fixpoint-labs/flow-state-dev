@@ -2,7 +2,7 @@
 /**
  * The app kit's admin flow: what an app's Settings screen reads and changes in
  * its folder. Its views read the app's own settings by scope, each plugin with
- * its `plugin.json` → `config` and saved value, whether a change waits for a
+ * its `package.json` → `flowState.config` and saved value, whether a change waits for a
  * restart, the last failed start, and whether each key the app takes is set
  * and where from; its actions save the app's or a plugin's settings, forget
  * the last failed start, and ask for a restart. A save never grants trust. Keys are set
@@ -23,27 +23,45 @@ import { parseEnv } from "node:util";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
-import { ENV_FILE, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { PLUGIN_MAX_BYTES, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
-import { createKeyedAsyncGate, guardSecretRoute, type InboundTransportAdapter } from "@flow-state-dev/engine/host";
+import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
+import { PrincipalResolutionError } from "@flow-state-dev/engine";
+import { createKeyedAsyncGate, guardSecretRoute, isDefaultBodyUserIdPrincipalResolver, type InboundTransportAdapter, type PrincipalResolver, type SecretRouteGuard } from "@flow-state-dev/engine/host";
 import { extractTenantId, jsonSchemaIssues, type JsonSchemaIssue } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
-import { envLine, launchEnv, readKeys, writeKey } from "../keys";
+import { installKeyFile, launchEnv, readKeys, writeKeys } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
 import { resolveScopes, scopeFolderOf } from "../scopes";
 import { kitSettings } from "../settings";
 import { trustedOnlyValues } from "../trusted-only";
-import { resolveTrust } from "../trust";
+import { readEnables, resolveTrust } from "../trust";
 import type { ReadFrom, SettingsPrincipal, SettingsScope } from "../where";
+import { carriesStartSecret } from "./start-secret";
+import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, stageDraft, stageGit, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
 import {
   APP_ADMIN_FLOW,
+  APP_ADMIN_GUARDED_FLOW,
+  APP_PLUGIN_APPLY,
+  APP_PLUGIN_EXPORT_PATH,
+  APP_PLUGIN_OFF,
+  APP_PLUGIN_ON,
+  APP_PLUGIN_PREVIEW,
+  APP_PLUGIN_REMOVE,
+  APP_PLUGIN_STAGE,
+  APP_PLUGIN_UPLOAD_PATH,
+  appliedAnswer,
+  previewAnswer,
+  stagedAnswer,
+  turnOnAnswer,
   APP_ADMIN_KEYS_PATH,
   APP_ADMIN_KEYS_VIEW,
   APP_ADMIN_CLEAR_FAILURE,
   APP_ADMIN_RESTART,
   APP_ADMIN_SAVE,
   APP_ADMIN_SETTINGS_VIEW,
+  keysAnswer,
   listedKey,
   saveAnswer,
   settingsAnswer,
@@ -52,7 +70,9 @@ import { listPlugins, pluginSettingsKey } from "./plugins";
 
 /** What the admin flow needs from the host that serves it. */
 export interface AppAdminOptions {
-  /** The folder the app opened: its `.flow-state/` is the folder scope. */
+  /** The app's command, named in the fix a refused key gives (`<app> init --trust`). */
+  readonly app?: string;
+  /** The folder the app opened: its `.flow-state/` is the folder scope, the install whose `.env` holds the keys. */
   readonly workingRoot: string;
   /**
    * Who may read and change the folder. A `userId` alone on a single-principal
@@ -65,7 +85,10 @@ export interface AppAdminOptions {
   readonly kit?: { readonly kitName: string; readonly configSchema: z.ZodTypeAny; readonly key?: string };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
   readonly dataRoot?: string;
-  /** `"multi"` on a host serving many principals: the user scope read is the caller's own. Default `"single"`. */
+  /**
+   * `"multi"` on a host serving many principals: the user scope settings read is the caller's own. Keys
+   * are per install on every host, saved to the folder scope. Default `"single"`.
+   */
   readonly principals?: "single" | "multi";
   /** Keys the app takes beyond every model provider's and gateway's. */
   readonly keys?: readonly string[];
@@ -73,26 +96,69 @@ export interface AppAdminOptions {
   readonly dotenv?: readonly string[];
   /** Ask the restart parent for a new server; absent when nothing would start one. */
   readonly restart?: () => void;
+  /**
+   * The secret the restart parent made at this start (`start-secret.ts`): every guarded action and
+   * route needs it. Absent: they are all refused.
+   */
+  readonly startSecret?: string;
+  /**
+   * Whether a git address may be staged: the host decides it from where it listens, whom it serves
+   * and its proxy setting (loopback, one principal, no trusted proxy), never from a request. Default `false`.
+   */
+  readonly gitSources?: boolean;
 }
 
-/** The admin flow, the keys route beside it, and their shared state. */
+/** The admin flows, the routes beside them, and their shared state. */
 export interface AppAdmin {
-  /** The flow, to pass among `createFlowState`'s `flows`. */
-  readonly flow: ReturnType<typeof buildFlow>;
-  /** The keys route, to pass among `createFlowState`'s `adapters`. */
+  /**
+   * The settings flow (`app-admin`) and the guarded flow (`app-admin-guarded`: restart and the
+   * plugin changes), to pass among `createFlowState`'s `flows`.
+   */
+  readonly flows: readonly [ReturnType<typeof buildFlow>, ReturnType<typeof buildGuardedFlow>];
+  /** The keys, upload and export routes, to pass among `createFlowState`'s `adapters`. */
   readonly adapter: InboundTransportAdapter;
 }
 
 /** The words every refusal of someone who isn't the operator says. */
 const NOT_OPERATOR = "Only this folder's operator can read or change its settings.";
 
+/** The labels the upload and export routes hand the guarded flow's resolver: no action answers to them. */
+const UPLOAD_LABEL = "uploadPlugin";
+const EXPORT_LABEL = "exportPlugin";
+/** Which installed plugin an off or remove names. */
+const pluginNamed = z.object({ scope: z.enum(["user", "folder"]), name: z.string().min(1) }).strict();
+
+/** The guarded flow's actions and routes, by the label the resolver reads: each needs the start secret. */
+const GUARDED: ReadonlySet<string> = new Set([
+  APP_ADMIN_RESTART,
+  APP_PLUGIN_STAGE,
+  APP_PLUGIN_PREVIEW,
+  APP_PLUGIN_APPLY,
+  APP_PLUGIN_ON,
+  APP_PLUGIN_OFF,
+  APP_PLUGIN_REMOVE,
+  UPLOAD_LABEL,
+  EXPORT_LABEL,
+]);
+
+/**
+ * Whether a request to the guarded flow needs the start secret: a guarded action or route, and any
+ * other write. The engine's own routes (retry, continue, abort, a session change) hand the resolver
+ * the route's kind, not an action, and a retry re-runs a plugin change with new input; only a plain
+ * read is left to the host's resolver alone.
+ */
+function needsStartSecret(context: PrincipalResolutionContext): boolean {
+  if (GUARDED.has(context.envelope.action)) return true;
+  const method = context.request?.method ?? "POST";
+  return method !== "GET" && method !== "HEAD";
+}
+
 /** The most a key's value may be, in bytes. */
 const MAX_KEY_BYTES = 4096;
 
 /**
  * Who a block's caller is, as the host signed them in: the request's identity, which carries the
- * run's verified user, org and tenant (the user scope's carries no org), so a flow read names the
- * same principal the keys route and the runtime's model resolver do.
+ * run's verified user, org and tenant, so a flow read names that principal's user-scope settings.
  */
 type Caller = { readonly request?: { readonly identity?: { readonly userId?: string; readonly orgId?: string; readonly tenantId?: string } } };
 
@@ -153,7 +219,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     actions: {
       [APP_ADMIN_SAVE]: action(
         "save-settings",
-        "Save one settings key in one scope: a plugin's, checked against its plugin.json config and saved in the scope it is installed in, or with no plugin the app's own.",
+        "Save one settings key in one scope: a plugin's, checked against its package.json flowState.config and saved in the scope it is installed in, or with no plugin the app's own.",
         z.object({ plugin: z.string().optional(), scope: z.enum(["user", "folder"]), value: z.record(z.string(), z.unknown()) }).strict(),
         saveAnswer,
         async ({ plugin, scope, value }, from) => {
@@ -180,18 +246,11 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
         if (options.dataRoot !== undefined) clearLastFailure(options.dataRoot);
         return { ok: true as const };
       }),
-      [APP_ADMIN_RESTART]: action("restart", "Start the server again, so saved changes apply.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
-        const restart = options.restart;
-        if (restart === undefined) throw new Error("Nothing would start this server again. Restart it yourself.");
-        // Answer first: the restart ends this request's connection.
-        setTimeout(restart, 250);
-        return { ok: true as const };
-      }),
     },
     views: {
       [APP_ADMIN_SETTINGS_VIEW]: view(
         "settings",
-        "The app's own settings by scope, each plugin in this folder's scopes with its plugin.json config and saved value, whether a change waits for a restart, and the last failed start.",
+        "The app's own settings by scope, each plugin in this folder's scopes with its package.json flowState.config and saved value, whether a change waits for a restart, and the last failed start.",
         settingsAnswer,
         async (from) => {
           const kit = options.kit;
@@ -206,31 +265,160 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
             changed: state.changed(),
             canRestart: options.restart !== undefined,
             lastFailure: options.dataRoot === undefined ? null : readLastFailure(options.dataRoot),
+            folderSettingsFile: join(folderOf(from), SETTINGS_FILE),
+            canStageGit: options.gitSources === true,
+            folderTrusted: from.trust.trusted,
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value.", z.object({ keys: z.array(listedKey) }), async (from) => ({
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
+        keyFile: installKeyFile(from) ?? null,
       })),
     },
   })({ id: APP_ADMIN_FLOW });
+}
+
+/** A block of the admin flows that runs `run` for the operator's read; anyone else is refused before it runs. */
+function operatorAction<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(state: AdminState, name: string, description: string, inputSchema: I, outputSchema: O, run: (input: z.infer<I>, from: ReadFrom) => Promise<z.infer<O>>) {
+  return {
+    block: handler({
+      name: `app-admin-${name}`,
+      description,
+      inputSchema,
+      outputSchema,
+      execute: async (input: z.infer<I>, ctx: Caller) => run(input, await state.readFrom(ctx)),
+    }),
+  };
+}
+
+/**
+ * The guarded flow: restart and the plugin changes. Its resolver is {@link guardResolver}, so a
+ * request reaches an action only with the start secret, on a host that signs callers in; each
+ * action then checks the operator, as the settings flow's do.
+ */
+function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
+  const action = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, run: (input: z.infer<I>, from: ReadFrom) => Promise<z.infer<O>>) =>
+    operatorAction(state, name, description, inputSchema, outputSchema, run);
+  /** Run a plugin change in its turn; once it has changed what the next start reads, a restart waits for it. */
+  const change = async <T>(run: () => Promise<T>, made: (out: T) => boolean = () => true): Promise<T> => {
+    const out = await state.pluginTurn(run);
+    if (made(out)) state.saved = true;
+    return out;
+  };
+  return defineFlow({
+    kind: APP_ADMIN_GUARDED_FLOW,
+    authentication: { resolvePrincipal: (context) => guardResolver(state, options.startSecret, context) },
+    actions: {
+      [APP_ADMIN_RESTART]: action("restart", "Start the server again, so saved changes and plugin changes apply.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
+        const restart = options.restart;
+        if (restart === undefined) throw new Error("Nothing would start this server again. Restart it yourself.");
+        // Answer first: the restart ends this request's connection.
+        setTimeout(restart, 250);
+        return { ok: true as const };
+      }),
+      [APP_PLUGIN_STAGE]: action(
+        "stage-plugin",
+        "Stage a plugin into the folder's preview slot: from an https or ssh git address, only where the server is this machine's own, or a draft Plugin Builder wrote.",
+        // One of `git` or `draft`; `scope` goes with a draft. An object, not a union: an action's input is one object schema.
+        z.object({ git: z.string().min(1).max(2048).optional(), draft: z.string().min(1).max(256).optional(), scope: z.enum(["user", "folder"]).optional() }).strict(),
+        stagedAnswer,
+        async ({ git, draft, scope }, from) => {
+          if ((git === undefined) === (draft === undefined) || (git !== undefined && scope !== undefined)) {
+            throw new Error("Stage one plugin: a git address as { git }, or a draft as { draft, scope? }.");
+          }
+          if (draft !== undefined) return { ok: true as const, source: await state.pluginTurn(() => stageDraft(from.workingRoot, draft, scope ?? "folder")) };
+          if (git === undefined) throw new Error("Stage one plugin: a git address as { git }, or a draft as { draft, scope? }.");
+          if (options.gitSources !== true) {
+            throw new Error("A git address is staged only where the server is this machine's own: listening on loopback, serving one person, behind no trusted proxy. Upload the plugin's pack instead.");
+          }
+          return { ok: true as const, source: await state.pluginTurn(() => stageGit(from.workingRoot, git)) };
+        },
+      ),
+      [APP_PLUGIN_PREVIEW]: action("preview-plugin", "Show the staged plugin: its files, its hash, its name, and the hash it replaces; or why it can't be applied.", z.object({}).strict(), previewAnswer, (_input, from) =>
+        state.pluginTurn(() => previewStage(from)),
+      ),
+      [APP_PLUGIN_APPLY]: action(
+        "apply-plugin",
+        "Install and enable the staged plugin, only while it still hashes to the hash its preview showed. A restart applies it.",
+        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder"), dependencies: z.array(z.string().min(1)).default([]), scripts: z.array(z.string().min(1)).default([]) }).strict(),
+        appliedAnswer,
+        ({ hash, scope, dependencies, scripts }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies, scripts)),
+      ),
+      [APP_PLUGIN_ON]: action(
+        "turn-plugin-on",
+        "Turn an installed plugin on: without a hash, show its tree; with one, enable it only while it still hashes to that.",
+        z.object({ scope: z.enum(["user", "folder"]), name: z.string().min(1), hash: z.string().min(1).optional() }).strict(),
+        turnOnAnswer,
+        ({ scope, name, hash }, from) => change(() => turnOn(from, options.principals ?? "single", scope, name, hash), (shown) => shown.enabled),
+      ),
+      [APP_PLUGIN_OFF]: action("turn-plugin-off", "Turn an installed plugin off: its enable is dropped, its files kept.", pluginNamed, z.object({ ok: z.literal(true) }), async ({ scope, name }, from) => {
+        await change(() => turnOff(from, options.principals ?? "single", scope, name));
+        return { ok: true as const };
+      }),
+      [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin, and the plugins its listing offers with it: each enable is dropped, then each folder deleted.", pluginNamed.extend({ alsoRemove: z.array(z.string().min(1)).default([]) }), z.object({ ok: z.literal(true) }), async ({ scope, name, alsoRemove }, from) => {
+        try {
+          await change(() => removePlugin(from, options.principals ?? "single", scope, name, alsoRemove));
+        } catch (error) {
+          // The enable goes first: once it is gone, the next start runs without the plugin, whatever the delete did.
+          try {
+            const folder = scopeFolderOf(from, scope);
+            if (folder !== undefined && (await readEnables(folder))[name] === undefined) state.saved = true;
+          } catch {
+            // Keep the plugin-removal error as the one the caller sees.
+          }
+          throw error;
+        }
+        return { ok: true as const };
+      }),
+    },
+  })({ id: APP_ADMIN_GUARDED_FLOW });
+}
+
+// b' (2026-12-14): keyed on the resolver the host runs, not on whether sign-in is on.
+/** Why a host on the development-default resolver takes no guarded change. */
+const DEFAULT_RESOLVER_REFUSED =
+  "This server signs nobody in: it runs the framework's development-default resolver, which takes the caller's userId from the request, so it takes no restart or plugin change. Configure the host's resolvePrincipal.";
+
+/**
+ * The guarded flow's resolver. A host on the development-default resolver is refused outright:
+ * that resolver trusts the body's `userId`, and wrapping it would lose the brand the engine
+ * reads it by. Any other host's guarded action or route, and any write to this flow, needs the
+ * start secret, compared in constant time, before the host's own resolver names the caller. A
+ * plain read is the host resolver's alone.
+ */
+async function guardResolver(state: AdminState, secret: string | undefined, context: PrincipalResolutionContext) {
+  const host = state.hostResolver;
+  if (host === undefined) throw new PrincipalResolutionError("This server's admin routes aren't bound, so it takes no change.", { status: 503 });
+  if (isDefaultBodyUserIdPrincipalResolver(host)) throw new PrincipalResolutionError(DEFAULT_RESOLVER_REFUSED, { status: 403 });
+  if (needsStartSecret(context)) {
+    if (secret === undefined) throw new PrincipalResolutionError("This server was started without a start secret, so it takes no restart or plugin change. Start it with its app's start command.", { status: 403 });
+    if (!carriesStartSecret(context.request?.headers, secret)) {
+      throw new PrincipalResolutionError("This change needs the start secret: open the app from the address its start command opened or printed.", { status: 401 });
+    }
+  }
+  return host(context);
 }
 
 /** Where each of `names` is set for this read, highest source first; never a value. */
 async function keyStates(from: ReadFrom, names: readonly string[], dotenv: readonly string[]): Promise<z.infer<typeof listedKey>[]> {
   const launch = launchEnv();
   const { files } = await readKeys(from, { dotenv });
-  const user = scopeFolderOf(from, "user");
-  const userFile = user === undefined ? undefined : join(user, ENV_FILE);
-  // `files` is highest first: the `dotenv` files, the user file, then the folder's.
+  // `files` is highest first: the `dotenv` files, then the install's and the walk-up's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
     if (launch[name] !== undefined) return { name, from: "environment" as const };
     const holder = read.find((entry) => entry.vars[name] !== undefined);
     if (holder === undefined) return { name, from: null };
-    const where = holder.file === userFile ? ("user" as const) : read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const);
-    return { name, from: where };
+    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const) };
   });
+}
+
+/** The folder scope's directory, which every read has. @throws Error if a read had none. */
+function folderOf(from: ReadFrom): string {
+  const folder = scopeFolderOf(from, "folder");
+  if (folder === undefined) throw new Error(`The read of ${from.workingRoot} has no folder scope.`);
+  return folder;
 }
 
 /** What the flow and the keys route share. */
@@ -244,15 +432,26 @@ interface AdminState {
   readFrom(caller: Caller): Promise<ReadFrom>;
   /** Run `write` once every earlier write to `scope`'s folder has finished. */
   inTurn<T>(from: ReadFrom, scope: SettingsScope, write: () => Promise<T>): Promise<T>;
+  /** Run `change` once every earlier plugin change to this folder (a stage, an Apply, on, off, remove) has finished. */
+  pluginTurn<T>(change: () => Promise<T>): Promise<T>;
+  /** The host's own resolver, as the routes' bindings found it: the guarded flow's resolver reads it. */
+  hostResolver?: PrincipalResolver;
 }
 
 /** The source stamped on the keys route's principal lookups. */
 const KEYS_SOURCE = "app-admin-keys";
+/** The source stamped on the upload and export routes' principal lookups. */
+const PLUGINS_SOURCE = "app-admin-plugins";
 
-/** What the keys route takes: keys to set, or with `null` remove, in one scope (default the user's). */
+/**
+ * What the keys route takes: keys to set, or with `null` remove, in the install's `.env`, the folder
+ * scope (`scope` may name it, and names nothing else). Keys are per install on every host: a `"user"`
+ * scope is refused by name.
+ */
 function keysInput(names: readonly string[]) {
   const value = z.string().refine((v) => Buffer.byteLength(v, "utf8") <= MAX_KEY_BYTES, `A key's value is at most ${MAX_KEY_BYTES} bytes.`);
-  return z.object({ scope: z.enum(["user", "folder"]).default("user"), keys: z.record(z.enum(names as [string, ...string[]]), value.nullable()) }).strict();
+  const scope = z.enum(["folder"], { errorMap: () => ({ message: 'keys are per install: a key is saved to this folder\'s .flow-state/.env, scope "folder". The user scope takes no keys.' }) }).default("folder");
+  return z.object({ scope, keys: z.record(z.enum(names as [string, ...string[]]), value.nullable()) }).strict();
 }
 
 /**
@@ -270,7 +469,11 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
   const writes = createKeyedAsyncGate();
   // The settings and key files as they were when this server started: a later change waits for a restart.
   const startedFrom = new Map<string, string>();
-  const scopeFiles = (from: ReadFrom): string[] => resolveScopes(from).flatMap(({ path }) => [join(path, SETTINGS_FILE), join(path, ENV_FILE)]);
+  // Every scope's settings file, and the install's key file: the only `.env` start-up reads (keys per install).
+  const scopeFiles = (from: ReadFrom): string[] => {
+    const keyFile = installKeyFile(from);
+    return [...resolveScopes(from).map(({ path }) => join(path, SETTINGS_FILE)), ...(keyFile === undefined ? [] : [keyFile])];
+  };
   const startRead: ReadFrom = { workingRoot: options.workingRoot, trust: { trusted: false }, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
   for (const file of scopeFiles(startRead)) startedFrom.set(file, fingerprint(file));
   /** The operator's user, and on a pinned host its org: the part of the check that needs no tenant. */
@@ -296,63 +499,131 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
       if (folder === undefined) throw new Error(`This read has no ${scope} scope.`);
       return writes.runExclusive(folder, write);
     },
+    pluginTurn: (change) => writes.runExclusive(stageSlot(options.workingRoot), change),
   };
+  // Each start begins with nothing staged: a slot an earlier start left is never applied.
+  sweepStage(options.workingRoot);
   const input = keysInput(state.keys);
+  /**
+   * The operator's read for an adapter route, or the `Response` that refuses the caller. Refusals in
+   * order: the guard (cross-site, signed out, not JSON; for a guarded route, the guarded flow's
+   * resolver: the start secret and the host's resolver), the operator's user and org, a malformed
+   * tenant, then the pinned tenant.
+   */
+  const routeCaller = async (host: Parameters<InboundTransportAdapter["createBindings"]>[0], req: Request, guard: SecretRouteGuard): Promise<ReadFrom | Response> => {
+    const caller = await guardSecretRoute(host, req, guard);
+    if (caller instanceof Response) return caller;
+    if (!isOperatorUser(caller)) return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
+    // The request's tenant, read as every flow route reads it (the resolver's principal carries none):
+    // a pinned operator's tenant must match it too.
+    let tenantId: string | undefined;
+    try {
+      tenantId = extractTenantId(req);
+    } catch (error) {
+      return Response.json({ error: "invalid-tenant", message: errorText(error) }, { status: 400 });
+    }
+    try {
+      return await fromPrincipal({ userId: caller.userId, ...(caller.orgId === undefined ? {} : { orgId: caller.orgId }), ...(tenantId === undefined ? {} : { tenantId }) });
+    } catch {
+      return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
+    }
+  };
+  /** A plugin route's refusal, as JSON with its status. */
+  const refused = (error: unknown): Response =>
+    error instanceof PluginChangeRefused
+      ? Response.json({ error: "refused", message: error.message }, { status: error.status })
+      : Response.json({ error: "refused", message: errorText(error) }, { status: 400 });
   const adapter: InboundTransportAdapter = {
     source: KEYS_SOURCE,
-    createBindings: (host) => ({
-      routes: [
-        {
-          method: "POST",
-          path: APP_ADMIN_KEYS_PATH,
-          handler: async (req) => {
-            // Refusals in order: the guard (cross-site, signed out, not JSON), the operator's user and
-            // org, a malformed tenant, then the pinned tenant. `setKeys` is a label for the resolver to
-            // read: no action answers to it.
-            const caller = await guardSecretRoute(host, req, {
-              source: KEYS_SOURCE,
-              envelope: { flowKind: APP_ADMIN_FLOW, action: "setKeys", input: {} },
-              crossSite: "A key can't be set from another site.",
-              jsonBody: 'Send the keys as `application/json`: `{ "keys": { "NAME": "<key>" } }`.',
-            });
-            if (caller instanceof Response) return caller;
-            if (!isOperatorUser(caller)) return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
-            // The request's tenant, read as every flow route reads it (the resolver's principal carries none),
-            // so a key lands in the principal folder the run's model calls read.
-            let tenantId: string | undefined;
-            try {
-              tenantId = extractTenantId(req);
-            } catch (error) {
-              return Response.json({ error: "invalid-tenant", message: errorText(error) }, { status: 400 });
-            }
-            let from: ReadFrom;
-            try {
-              from = await fromPrincipal({ userId: caller.userId, ...(caller.orgId === undefined ? {} : { orgId: caller.orgId }), ...(tenantId === undefined ? {} : { tenantId }) });
-            } catch {
-              return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
-            }
-            const parsed = input.safeParse(await req.json().catch(() => undefined));
-            if (!parsed.success) {
-              return Response.json({ error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
-            }
-            const { scope, keys } = parsed.data;
-            try {
-              // Every value is checked before any is written, so a batch lands whole or not at all.
-              for (const [name, value] of Object.entries(keys)) if (value !== null) envLine(name, value);
-              await state.inTurn(from, scope, async () => {
-                for (const [name, value] of Object.entries(keys)) await writeKey(from, scope, name, value);
+    createBindings: (host) => {
+      // The guarded flow's resolver checks which resolver this host runs (b').
+      state.hostResolver = host.resolvers?.principal;
+      return {
+        routes: [
+          {
+            method: "POST",
+            path: APP_ADMIN_KEYS_PATH,
+            handler: async (req) => {
+              // `setKeys` is a label for the resolver to read: no action answers to it.
+              let from = await routeCaller(host, req, {
+                source: KEYS_SOURCE,
+                envelope: { flowKind: APP_ADMIN_FLOW, action: "setKeys", input: {} },
+                crossSite: "A key can't be set from another site.",
+                jsonBody: 'Send the keys as `application/json`: `{ "keys": { "NAME": "<key>" } }`.',
               });
-            } catch (error) {
-              return Response.json({ error: "invalid-keys", message: errorText(error) }, { status: 400 });
-            }
-            state.saved = true;
-            return Response.json({ ok: true });
+              if (from instanceof Response) return from;
+              // Keys are the install's, so no principal aims a write: on a multi-principal host the read
+              // carries none, and only the folder scope is there.
+              if (multi) from = { ...from, principal: null };
+              const file = installKeyFile(from);
+              if (file !== undefined && !from.trust.trusted) {
+                const fix = `${options.app === undefined ? "" : `${options.app} `}init --trust`;
+                return Response.json({ error: "untrusted", message: `${options.workingRoot} is not a trusted folder, so a key can't be saved to ${file}. Trust it first: ${fix}.` }, { status: 400 });
+              }
+              const parsed = input.safeParse(await req.json().catch(() => undefined));
+              if (!parsed.success) {
+                return Response.json({ error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
+              }
+              const { scope, keys } = parsed.data;
+              const writeTo = from;
+              try {
+                // One write for the whole batch: it lands whole or not at all.
+                await state.inTurn(writeTo, scope, () => writeKeys(writeTo, keys, scope));
+              } catch (error) {
+                return Response.json({ error: "invalid-keys", message: errorText(error) }, { status: 400 });
+              }
+              state.saved = true;
+              return Response.json({ ok: true });
+            },
           },
-        },
-      ],
-    }),
+          {
+            method: "POST",
+            path: APP_PLUGIN_UPLOAD_PATH,
+            handler: async (req) => {
+              const from = await routeCaller(host, req, {
+                source: PLUGINS_SOURCE,
+                envelope: { flowKind: APP_ADMIN_GUARDED_FLOW, action: UPLOAD_LABEL, input: {} },
+                crossSite: "A plugin can't be sent from another site.",
+              });
+              if (from instanceof Response) return from;
+              // Refused before a byte is read when the request says it is past the cap.
+              const length = Number(req.headers.get("content-length") ?? "0");
+              if (length > PLUGIN_MAX_BYTES) return refused(new PluginChangeRefused(`A plugin pack is at most ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; this one is larger.`, 413));
+              const name = new URL(req.url).searchParams.get("name") ?? "";
+              try {
+                const source = await state.pluginTurn(() => stageUpload(from.workingRoot, req.body, name));
+                return Response.json({ ok: true, source } satisfies z.infer<typeof stagedAnswer>);
+              } catch (error) {
+                return refused(error);
+              }
+            },
+          },
+          {
+            method: "GET",
+            path: APP_PLUGIN_EXPORT_PATH,
+            handler: async (req) => {
+              const from = await routeCaller(host, req, {
+                source: PLUGINS_SOURCE,
+                envelope: { flowKind: APP_ADMIN_GUARDED_FLOW, action: EXPORT_LABEL, input: {} },
+                crossSite: "A plugin can't be exported to another site.",
+              });
+              if (from instanceof Response) return from;
+              const params = new URL(req.url).searchParams;
+              const scope = params.get("scope") ?? "folder";
+              if (scope !== "folder" && scope !== "user") return refused(new PluginChangeRefused(`"${scope}" is no scope: it is user or folder.`, 400));
+              try {
+                const { fileName, bytes } = await state.pluginTurn(() => exportPlugin(from, options.principals ?? "single", scope, params.get("name") ?? ""));
+                return new Response(new Blob([new Uint8Array(bytes)]), { headers: { "content-type": "application/gzip", "content-disposition": `attachment; filename="${fileName}"`, "cache-control": "no-store" } });
+              } catch (error) {
+                return refused(error);
+              }
+            },
+          },
+        ],
+      };
+    },
   };
-  return { flow: buildFlow(options, state), adapter };
+  return { flows: [buildFlow(options, state), buildGuardedFlow(options, state)], adapter };
 }
 
 /** A file's size and modified time, or `-` when it doesn't exist: enough to tell it changed. */

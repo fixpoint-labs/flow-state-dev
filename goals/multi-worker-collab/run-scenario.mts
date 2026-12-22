@@ -24,12 +24,10 @@
  * measures the machine (FIX-1511).
  */
 
-import { onClosed } from "../lib/server.mts";
-import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce";
-import { REPO_ROOT, intentFreeEnv, refuseIfAnswering, stopProcessGroup } from "../lib/index.mts";
+import { REPO_ROOT, intentFreeEnv, startHost, type Host } from "../lib/index.mts";
 import { allTaskRows, requests as storedRequests, type StoredTask } from "../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { LAB_DB_PATH, LAB_USER_ID, type LabTree } from "../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
 import type { PieceInput } from "../../packages/shift-manager/test/fixtures/multi-worker-collab/piece.mts";
@@ -74,75 +72,53 @@ export async function serveLab(options: {
   writeFileSync(outbox, "", "utf8");
   // Never a fixed port: an incumbent on it would answer the readiness probe
   // while our child died on EADDRINUSE. A random port can still land on one,
-  // so the pre-flight refuses it; the exit watch below closes the same hole.
+  // so `startHost` refuses it, and its exit watch closes the same hole.
   const port = 4300 + Math.floor(Math.random() * 600);
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
 
   let log = "";
-  let exited: string | undefined;
-  const child: ChildProcess = spawn(
-    join(REPO_ROOT, "node_modules", ".bin", "tsx"),
-    [
-      join(REPO_ROOT, "packages", "fsdev", "bin", "fsdev.ts"),
-      "dev",
-      "--config",
-      LAB_CONFIG,
-      "--no-open",
-      "--port",
-      String(port),
-    ],
-    {
+  let host: Host;
+  try {
+    host = await startHost({
+      name: "the dev server",
+      command: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
+      args: [
+        join(REPO_ROOT, "packages", "fsdev", "bin", "fsdev.ts"),
+        "dev",
+        "--config",
+        LAB_CONFIG,
+        "--no-open",
+        "--port",
+        String(port),
+      ],
       cwd: options.workDir,
       env: intentFreeEnv(process.env, {
         GOAL_CONTROL: options.control,
         MULTI_WORKER_COLLAB_OUTBOX: outbox,
         ...(options.debugEndpoints === false ? { FSDEV_DEBUG_ENDPOINTS: "0" } : {}),
       }),
-      stdio: ["ignore", "pipe", "pipe"],
-      // Detached, so `stop` reaches the whole group, not only the `tsx` wrapper.
-      detached: true,
-    },
-  );
-  child.stdout?.on("data", (chunk) => (log += String(chunk)));
-  child.stderr?.on("data", (chunk) => (log += String(chunk)));
-  const exitedPromise = new Promise<void>((resolve) =>
-    onClosed(child, (code, signal) => {
-      exited = `code ${code}, signal ${signal}`;
-      resolve();
-    }),
-  );
-
-  for (let i = 0; i < 240; i += 1) {
-    if (exited !== undefined) break;
-    try {
-      if ((await fetch(`${origin}/healthz`)).status === 200 && exited === undefined) {
-        return {
-          origin,
-          workDir: options.workDir,
-          outbox,
-          log: () => log,
-          stop: () => stopProcessGroup(child),
-          exited: () => exitedPromise,
-        };
-      }
-    } catch {
-      /* not listening yet */
+      port,
+      ready: "/healthz",
+      timeoutMs: 60_000,
+      onOutput: (chunk) => (log += chunk),
+    });
+  } catch (error) {
+    if (log.includes("DevTool assets not found")) {
+      throw new Error(
+        "the DevTool bundle is not built, so `fsdev dev` refused to start. Build it once:\n" +
+          "  pnpm --filter @flow-state-dev/devtool build\n" +
+          "  pnpm --filter @flow-state-dev/devtool build:assets",
+      );
     }
-    await new Promise((r) => setTimeout(r, 250));
+    throw error;
   }
-  stopProcessGroup(child);
-  if (log.includes("DevTool assets not found")) {
-    throw new Error(
-      "the DevTool bundle is not built, so `fsdev dev` refused to start. Build it once:\n" +
-        "  pnpm --filter @flow-state-dev/devtool build\n" +
-        "  pnpm --filter @flow-state-dev/devtool build:assets",
-    );
-  }
-  throw new Error(
-    `the dev server ${exited === undefined ? "never became ready" : `exited before it was ready (${exited})`} ` +
-      `on ${origin}. Log tail:\n${log.slice(-2000)}`,
-  );
+  return {
+    origin: host.origin,
+    workDir: options.workDir,
+    outbox,
+    log: () => host.log(),
+    stop: () => host.stop(),
+    exited: () => host.exited,
+  };
 }
 
 /** One request, as the server recorded it. */

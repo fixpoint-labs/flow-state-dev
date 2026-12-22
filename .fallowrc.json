@@ -29,6 +29,13 @@
     "packages/fsdev/bin/*.ts",
     // The preload the app host's restart parent passes to a `--watch` child with `--import`.
     "packages/app/src/host/server/watch-preload.ts",
+    // The resolve hooks importKit registers with node (`module.register`) by path; node calls their exports.
+    "packages/app/src/host/plugins/host-library-hooks.ts",
+    // The host process the plugin tests run under plain node by path.
+    "packages/app/test/fixtures/*.mts",
+    // Teammates' built-in sidebar section fills: the teammatesSidebar kit names each by path as a
+    // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
+    "packages/teammates/src/sidebar-fills/*.ts",
     // Each fixtures* directory is a project the CLI tests load by cwd.
     "packages/fsdev/test/fixtures*/**/*.{ts,mjs}",
     // Fake Codex programs the codex specs spawn by path.
@@ -51,6 +58,10 @@
     "apps/build-site/api/*.js",
     // The preload the super app's lab servers load with `tsx --import <path>`.
     "apps/super-app/record-server-inputs.mjs",
+    // The desktop app's preload (`webPreferences.preload`) and its own pages' scripts and styles,
+    // which Electron loads by path (`dist/preload.cjs`, and `<script>`/`<link>` in pages/*.html).
+    "apps/teammates-desktop/src/preload.ts",
+    "apps/teammates-desktop/pages/*.{js,css}",
 
     "examples/*/test/**/*.{test,spec}.ts",
     // Neither a package.json entry nor seeded by the Next plugin.
@@ -61,11 +72,8 @@
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
     "packages/teammates/fsdev.config.mts",
-    // `teammates start` spawns the server process by path; the publish check runs by path.
-    "packages/teammates/server/main.ts",
+    // The publish check runs by path.
     "packages/teammates/scripts/*.mjs",
-    // A preload a start test passes to the server process with `--import`.
-    "packages/teammates/test/app-folder/fail-record.mjs",
 
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",
@@ -109,6 +117,8 @@
     "spec-poc/**",
     "specs/**",
     "plugins/flow-state-dev/skills/install-fsd/templates/**",
+    // Example app plugins have no package.json of their own; their host libraries resolve from the host app at pack/runtime.
+    "examples/plugins/**",
     "scripts/packed-install/fixtures/**",
     // Files the docs brand lint reads to prove each rule can fail.
     "apps/docs/scripts/brand-lint-fixtures/**",
@@ -119,6 +129,8 @@
     "goals/*/*/host/**",
     // Goal pages copied into an app's scratch tree and built there by its Vite.
     "goals/*/*/pages/**",
+    // Plugin fixtures a goal packs and installs: their imports resolve from the registry and Git the goal serves.
+    "goals/app-kit/a-plugin-brings-what-it-needs/fixture/plugins/**",
     // flow-state.build is a static page: its HTML loads the stylesheet, which no import reaches.
     "apps/build-site/public/**"
   ],
@@ -181,7 +193,10 @@
     { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageFiles"] },
     // Kitchen Sink's byte copy of the registry's message: it re-exports `MessageResponseProps`
     // so installs that typed it from `message` keep compiling; the app itself doesn't name the type.
-    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] }
+    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] },
+    // The desktop goal's controls and the signal each must fail: the workflow reads them by path
+    // (`.github/workflows/teammates-desktop.yml`), which no import reaches.
+    { "file": "apps/teammates-desktop/scripts/controls.mjs", "exports": ["CONTROL_SIGNALS"] }
   ],
 
   // Dead code fails `fallow audit` at its default severity. Complexity reports

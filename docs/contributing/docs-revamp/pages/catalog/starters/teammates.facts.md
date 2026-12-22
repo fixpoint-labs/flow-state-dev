@@ -1,5 +1,11 @@
 # Facts for Teammates (K-02, catalog, starter template)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `goals/`, one example (the lab). No spec, issue, changeset, `docs/internal` or `CLAUDE.md` was read. The kit surfaces named here are built, so no fact is a spec's name marked for reconciling.
 
 Paths are from the repo root. Abbreviations:
@@ -51,9 +57,9 @@ Legend: **[page]** the page states it. **[ref]** it belongs on a Reference page;
 
 The five worker files, as read from `tree/workers/*/WORKER.md`:
 
-| Worker (id) | `name` | Flow | Tools / capabilities | Delegates | Icon, colour | Source |
+| Worker (id) | `name` | Flow | Tools / mixins | Delegates | Icon, colour | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| `teammates.chief-of-staff` | Chief of Staff | `agent` (no `flow:`) | no `tools:` line; `capabilities: consultSessions: [consult]`, `routines: [tools]` | `delegates: all` | `★`, amber | `tree/workers/chief-of-staff/WORKER.md:1-10` |
+| `teammates.chief-of-staff` | Chief of Staff | `agent` (no `flow:`) | no `tools:` line; `mixins: consultSessions: [consult]`, `routines: [tools]` | `delegates: all` | `★`, amber | `tree/workers/chief-of-staff/WORKER.md:1-10` |
 | `teammates.researcher` | researcher | `agent` | `tools: [globProjectSource, readProjectSource, grepProjectSource, search, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine]` | none | `🔎`, teal | `tree/workers/researcher/WORKER.md:1-7` |
 | `teammates.writer` | writer | `agent` | `tools: [globProjectSource, readProjectSource, grepProjectSource, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine]` (no `search`) | none | `✎`, violet | `tree/workers/writer/WORKER.md:1-7` |
 | `teammates.claude-code` | Claude Code | `coder` | none | none | none | `tree/workers/claude-code/WORKER.md:1-6` (`harness: claude-code`) |
@@ -80,9 +86,9 @@ The five worker files, as read from `tree/workers/*/WORKER.md`:
 
 ### What the three talkers have and the coding workers do not
 
-- Memory and a history summary: `agent` installs `mem.capability` with presets `recall: false, connect: false, semantic: true, episodic: true`, records each turn with `afterAnswer: mem.captureFromItems`, and keeps a history summary: `uses: [..., earlier.capability]`, `beforeAnswer: earlier.fold`. `host:305-318`, `host:376-378`. These belong to the `agent` flow, so every worker on it has them: Chief of Staff, researcher, writer and any hired teammate. [page, one sentence: "the three keep a summary of old turns"]
+- Memory and a history summary: `agent` installs `mem.mixin` with presets `recall: false, connect: false, semantic: true, episodic: true`, records each turn with `afterAnswer: mem.captureFromItems`, and keeps a history summary: `uses: [..., earlier.mixin]`, `beforeAnswer: earlier.fold`. `host:305-318`, `host:376-378`. These belong to the `agent` flow, so every worker on it has them: Chief of Staff, researcher, writer and any hired teammate. [page, one sentence: "the three keep a summary of old turns"]
 - `maxSteps: 100` so researcher can read a repository a file at a time; the default is 50. `host:380`; `wf/agent-worker-flow.ts:141` (`DEFAULT_MAX_STEPS = 50`), `bw:110`. [ref]
-- The tool catalog every worker on `agent` can name in `tools:`: the working folder's source tools (`projectSourceTools(workspace)`: `globProjectSource`, `readProjectSource`, `grepProjectSource`), `search` and `fetch`. `host:371-375`, `wf/projects/project-source.ts:5`. The routine tools come from the `routines` option: `host:382-386`. Chief of Staff gets them through `capabilities: routines: [tools]`; researcher and writer name them in `tools:`. `tree/workers/*/WORKER.md`. [page for "give a worker a tool"; the full catalog rule is `bw:45`, [ref]]
+- The tool catalog every worker on `agent` can name in `tools:`: the working folder's source tools (`projectSourceTools(workspace)`: `globProjectSource`, `readProjectSource`, `grepProjectSource`), `search` and `fetch`. `host:371-375`, `wf/projects/project-source.ts:5`. The routine tools come from the `routines` option: `host:382-386`. Chief of Staff gets them through `mixins: routines: [tools]`; researcher and writer name them in `tools:`. `tree/workers/*/WORKER.md`. [page for "give a worker a tool"; the full catalog rule is `bw:45`, [ref]]
 
 ## 3. Where you see one worker message another (question 2)
 
@@ -193,10 +199,10 @@ Two doors.
 - A written `tools:` list is the whole of what the worker can call. `bw:49`. [page]
 - In this app the catalog is in `host.mts`: `catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() }`. So the names `globProjectSource`, `readProjectSource`, `grepProjectSource`, `search` and `fetch` are available to any worker on `agent`; a tool outside them needs an entry in the catalog (an edit in `host.mts`) or a `blocks/` folder beside the worker. `host:371-375`, `bw:45`, `bw:93`. [page: the example is adding `search` to writer's `tools:` line]
 - Example of the smallest change: add `search` to writer's `tools:` (writer's line has no `search`; researcher's has): `tree/workers/writer/WORKER.md:6` vs `tree/workers/researcher/WORKER.md:6`. Web search then needs a search provider key. `readme:222-224`. [page; verified: `search` is in the catalog, `host:373`]
-- Routine tools are named in `tools:` too: `listRoutines`, `saveRoutine`, `pauseRoutine`, `deleteRoutine`; Chief of Staff gets them through `capabilities: routines: [tools]`. `tree/workers/*/WORKER.md`, `host:382-386`. [ref]
-- A capability preset can carry tools too: `capabilities: consultSessions: [consult]` gives Chief of Staff `consultSessionHistory`, which reads a teammate's conversation without waking it. `tree/workers/chief-of-staff/WORKER.md:7-9`, `:20-21`, `:62-67`; `mw:378-394`. [page, one clause or ref]
+- Routine tools are named in `tools:` too: `listRoutines`, `saveRoutine`, `pauseRoutine`, `deleteRoutine`; Chief of Staff gets them through `mixins: routines: [tools]`. `tree/workers/*/WORKER.md`, `host:382-386`. [ref]
+- A mixin preset can carry tools too: `mixins: consultSessions: [consult]` gives Chief of Staff `consultSessionHistory`, which reads a teammate's conversation without waking it. `tree/workers/chief-of-staff/WORKER.md:7-9`, `:20-21`, `:62-67`; `mw:378-394`. [page, one clause or ref]
 - Reading versus messaging: asked what the user already told researcher or writer, Chief of Staff reads the conversation with `consultSessionHistory` (`of` is the teammate's id) instead of messaging; the answer is as of when it was read. `tree/workers/chief-of-staff/WORKER.md:62-67`; goal `goals/teammates-lab/consults-a-conversation-without-waking-it/`. [ref]
-- A worker whose `tools:` line is absent can call the tools of the capability presets it selected and the blocks of the packages it holds, and nothing else. `bw:49`. [ref]
+- A worker whose `tools:` line is absent can call the tools of the mixin presets it selected and the blocks of the packages it holds, and nothing else. `bw:49`. [ref]
 - The working folder's tools are read-only: no worker has a tool that writes a file, so writer answers with the draft rather than saving it. `tree/workers/writer/WORKER.md:6`, `readme:293-294`. [page, in not wired]
 
 ## 8. The four questions, for each stored part

@@ -11,7 +11,7 @@ scripted-model fix, and FIX-1590's heard turn, filter and `no-author-filter` con
 
 | ID | Package · role | Change | Rules |
 |---|---|---|---|
-| S1 | `workforce` · a new capability beside `createSeatHireCapability` | Contributes one catalog tool, `post-to-channel`: closed input `{ channel, body }`; reads the author from the seat's `seatId` (FIX-1589's key: the seat record's id, as `members:` lists it, [FIX-1589 D3](../FIX-1589/DECISIONS.md#d3)) and refuses by name when it is missing; dispatches the built-in channel kind's internal `post` into the named channel's session. Returns "handed over", or fails the call with the refusal the dispatcher returns at once (`external-dispatcher`, unknown channel). No membership check of its own (D3), and no test-mode switch. Export it from the package root | BR-1–BR-8 BR-16 BR-17 BR-19 · D1 D2 D3 |
+| S1 | `workforce` · a new mixin beside `createSeatHireMixin` | Contributes one catalog tool, `post-to-channel`: closed input `{ channel, body }`; reads the author from the seat's `seatId` (FIX-1589's key: the seat record's id, as `members:` lists it, [FIX-1589 D3](../FIX-1589/DECISIONS.md#d3)) and refuses by name when it is missing; dispatches the built-in channel kind's internal `post` into the named channel's session. Returns "handed over", or fails the call with the refusal the dispatcher returns at once (`external-dispatcher`, unknown channel). No membership check of its own (D3), and no test-mode switch. Export it from the package root | BR-1–BR-8 BR-16 BR-17 BR-19 · D1 D2 D3 |
 | S2 | kitchen-sink · `workforce/hire.ts` and `support.otto`'s `WORKER.md` | Compose S1 into the agent kind's `uses`; add `post-to-channel` to otto's `tools:`. Nobody else names it | BR-7 |
 | S3 | kitchen-sink · the scripted model (`lib/e2e-mock-script.ts`) | The `[scenario:reply-in-channel]` scenario for the agent kind's generators: a step with a `post-to-channel` call and no text, then a text step. The line's body carries a line marker and the run's token. Reuses FIX-1589 S4's dispatcher fix (latest-user-turn matching, a cursor per request); adds the scenario only | BR-2 · goal check |
 | S4 | kitchen-sink · the `post-without-author` control, test mode only | Under `GOAL_CONTROL=post-without-author` and `KITCHEN_SINK_TEST_MODE=1`, kitchen-sink registers its own `post-to-channel` that dispatches the same `post` without `author`, in place of S1's. `GOAL_CONTROL=no-author-filter` is FIX-1590's, pinned there and consumed here | goal check |
@@ -47,7 +47,7 @@ flowchart TD
 | The scenario marker | `[scenario:reply-in-channel]` | The goal check and the script share it |
 | Read, pinned elsewhere | `seatId` (FIX-1589) · `GOAL_CONTROL=no-author-filter` and the heard turn `<writer> in <channel>: <body>` (FIX-1590) | Consumed as those specs pin them |
 
-Everything else, including the capability's export name, is yours.
+Everything else, including the mixin's export name, is yours.
 
 ## Guardrails
 
@@ -91,7 +91,7 @@ came from P4.
   the item client-visible; the POC ran on the older transcript in state.
 - Each seat post costs the channel two requests (the post and its fan-out) against `read`'s
   window (FIX-1585 D1). Nothing to do; know it.
-- Re-read `seat-hire-capability.ts` for the sibling's current shape before writing S1.
+- Re-read `seat-hire-mixin.ts` for the sibling's current shape before writing S1.
 
 ## Follow-ups
 

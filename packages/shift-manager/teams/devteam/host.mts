@@ -5,8 +5,8 @@
  *
  * What `openLab` does, in order, and nothing else: read the tree, build the
  * installation and the worker flows on it, register one copy of each worker flow,
- * write the organization's inventory when asked, create the projects and open
- * the workstreams it was given, and hand back the handles. Every convention
+ * write the organization's inventory when asked, create the projects it was
+ * given, and hand back the handles. Every convention
  * file it reads is found by walking from one root; no file is named in this
  * code.
  *
@@ -14,8 +14,7 @@
  * worker's sessions each keep one (Workforce's session board): its
  * `WORKER.md` names the coder and the reviewer as delegates, and a task it
  * files there is handed to its delegate in a task session of its own, and
- * reports back to the session that filed it. A workstream the EM leads is a
- * session of the EM, so its board is the workstream's.
+ * reports back to the session that filed it.
  *
  * Three pieces here are the lab's rather than the framework's, each because
  * the framework has no opinion at that spot:
@@ -51,7 +50,7 @@ import {
 } from "@flow-state-dev/engine";
 import { ensureSessionRecord, type PrincipalResolver } from "@flow-state-dev/engine/host";
 import { createSchedulerPrincipalResolver, ensureCronSecret } from "@flow-state-dev/engine/internal";
-import { defineCapability, readResourceContentTool, resourceSearchTools } from "@flow-state-dev/core";
+import { defineMixin, readResourceContentTool, resourceSearchTools } from "@flow-state-dev/core";
 import {
   type FlowInstance,
   type InitialSkill,
@@ -81,37 +80,24 @@ import {
   AGENT_FLOW,
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  hireWorkersCapability,
-  createRoutinesCapability,
-  createWorkforceCapability,
+  hireWorkersMixin,
+  createRoutinesMixin,
+  createWorkforceMixin,
   defineAgentWorkerFlow,
   githubTrustedReviewers,
   operatorGitHub,
   defineWorkerInventoryCollection,
   inventoryWorkers,
   inventoryWriterActions,
-  connectorKeyStatuses,
-  defineProjectBlocks,
-  projectTools,
-  defineWorkstreamBlocks,
-  projectCoordinatorTools,
-  projectChecks,
-  projectSourceTools,
-  projectWorkspace,
   openInventory,
   resourcesFromDocs,
-  type CreateProjectInput,
-  type CreateProjectOutput,
   type HireOptions,
   type WorkerFlowEntry,
+  type WorkerFlowBuilder,
   type WorkerRole,
   workerFlow,
-  type OpenWorkstreamInput,
-  type OpenWorkstreamOutput,
-  type ProjectCheckout,
   type WorkerInstallation,
-  projectMcpTools,
-  type ProjectMcpServers,
+  runProjectLookup,
   type InventoryActionRequest,
   createErrorReporter,
   defineErrorHistoryCollection,
@@ -123,12 +109,24 @@ import {
   type ErrorReporter,
   type ErrorReporterHarnessFeeds,
   type ErrorReporterHost,
-  type ErrorReporterOptions,
-  type ProjectBlocks,
-  type WorkstreamBlocks,
-  PROJECTS_FLOW,
+  type ErrorReporterOptions
 } from "@flow-state-dev/workforce";
-import { readWorkforceFolder, type WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import {
+  connectorKeyStatuses,
+  defineProjectBlocks,
+  projectTools,
+  projectMcpTools,
+  projectSourceTools,
+  projectWorkspace,
+  type CreateProjectInput,
+  type ProjectCheckout,
+  type ProjectMcpServers,
+  type CreateProjectOutput,
+  type ProjectBlocks,
+  PROJECTS_FLOW
+} from "@flow-state-dev/projects";
+import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
+import { workforceFolders } from "./workforce-folders.mts";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { CODER_FLOW, codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { defineFlow } from "@flow-state-dev/core";
@@ -160,6 +158,7 @@ import {
 /** The authored tree — the one path this code names. Everything else is walked. */
 export const LAB_TREE = fileURLToPath(new URL("./workforce", import.meta.url));
 
+
 /** What each coding run's branch starts with, so a branch says Shift Manager cut it (the harness kit's `branchPrefix`). */
 export const CODER_BRANCH_PREFIX = "shift-manager/";
 
@@ -168,7 +167,7 @@ export const CODER_BRANCH_PREFIX = "shift-manager/";
 export { PROJECTS_FLOW };
 
 /** The session the lab's own project writes run in, as the owner. */
-export const PROJECTS_SESSION = "devforce-projects";
+const PROJECTS_SESSION = "devforce-projects";
 
 /**
  * The collection a session's board keeps its rows in: Workforce's
@@ -180,14 +179,7 @@ const SESSION_BOARD_COLLECTION = "tasks";
 const EVALUATION_MODEL = "typesafe-ai/jev";
 
 /** The flow the inventory's worker entries are written from: the lab's own, carrying the writer. */
-export const INVENTORY_WRITER_FLOW = "inventory-writer";
-
-/**
- * The standard worker every user's project coordinator runs as: the
- * installation names it, and each user's coordinator for a project is a
- * session of it (`org/workers/project-coordinator/`).
- */
-export const PROJECT_COORDINATOR = "project-coordinator";
+const INVENTORY_WRITER_FLOW = "inventory-writer";
 
 /** Who the lab runs as, and the org every document read is bound to. */
 export const LAB_USER_ID = "u_devforce_lab";
@@ -283,8 +275,8 @@ const labPrincipalResolver = (scheduler: PrincipalResolver): PrincipalResolver =
  * records; the workforce kit reads the tree again when it installs, and is the
  * one that claims its files.
  */
-export async function readDevTeamTree(root: string = LAB_TREE): Promise<WorkforceFolder> {
-  return readWorkforceFolder({ path: root, claim: () => undefined });
+export async function readDevTeamTree(root: string = LAB_TREE): Promise<WorkforceRoster> {
+  return readWorkforceRoster(workforceFolders(root));
 }
 
 /**
@@ -292,7 +284,7 @@ export async function readDevTeamTree(root: string = LAB_TREE): Promise<Workforc
  * flow, as a profile or goal passes it to {@link openLab}'s `coderWorkerId`.
  * Throws when the tree declares no EM, or the EM names no such delegate.
  */
-export function labCoderWorkerId(roster: WorkforceFolder): string {
+export function labCoderWorkerId(roster: WorkforceRoster): string {
   const flowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
   const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
   if (em === undefined) throw new Error("the DevTeam tree declares no EM");
@@ -301,40 +293,17 @@ export function labCoderWorkerId(roster: WorkforceFolder): string {
   return coder;
 }
 
-/**
- * The lead flows as the workstream writes check them: the built-in `agent`
- * flow and the EM's `em` flow each declare the entry that starts a
- * workstream's session. Read before the flows are built, which need the
- * writes' tools in their catalogs.
- */
-const LEAD_FLOWS = [AGENT_FLOW, EM_FLOW].map((flow) => ({ kind: flow, internal: { actions: { onWorkstreamOpened: {} } } }));
-
 /** The project tools, by the names the Shift Coordinator's and the project coordinator's `tools:` lines spell. */
-const PROJECT_TOOL_NAMES: readonly string[] = ["createProject", "setRepository", "setBrief", "openWorkstream", "editWorkstream", "listProjects"];
+const PROJECT_TOOL_NAMES: readonly string[] = ["createProject", "setRepository", "setBrief", "listProjects"];
 
 /**
  * The project writes as the Shift Coordinator's tools: Workforce's project
  * tools (`projectTools`: `listProjects`, `createProject`, `setRepository`,
- * `setBrief`), and `openWorkstream`, the workstream open under the name its
- * `tools:` line spells.
- *
- * `openWorkstream` names its lead: a worker on the user's roster that can
- * lead, and whose description says it does the work. The project coordinator
- * opens workstreams through the same block.
+ * `setBrief`).
  */
-export function shiftCoordinatorProjectTools(blocks: ProjectBlocks, workstreams: WorkstreamBlocks) {
+export function shiftCoordinatorProjectTools(blocks: ProjectBlocks) {
   const { listProjects, ...writes } = projectTools(blocks);
-  return {
-    listProjects,
-    openWorkstream: workstreams.openWorkstreamTool.as({
-      name: "openWorkstream",
-      description:
-        "Open a workstream for the user you are talking to, in a project, by the project's address " +
-        "(`visibility` and `id`): a short lowercase `id`, its `title`, and its `lead`, a worker on their " +
-        "roster that leads it. They own it, and nobody else can change it. On a shared project, members only.",
-    }),
-    ...writes,
-  };
+  return { listProjects, ...writes };
 }
 
 export interface OpenLabOptions {
@@ -362,11 +331,10 @@ export interface OpenLabOptions {
    * `{ root, repo, baseRef }`: every feature run is a new branch of one
    * fixed repository, as the older checks run, on `localRepoWorkspaceHost`
    * over that repository. `{ root, remotes }`: a
-   * workspace host whose source is `projectWorkspace()`, so a run works in a
+   * workspace host whose source is `projectWorkspace(runProjectLookup)`, so a run works in a
    * branch of its project's repository (reached only if `remotes.allow` lists
    * it), or on its project's files when the project has none. Its project is
-   * the one of the workstream its task was filed from, or the one the task
-   * names.
+   * the one its task was filed from, or the one the task names.
    */
   workspace: (LocalRepoWorkspaceHostOptions & { baseRef: string }) | LabWorkspaceHost;
   /**
@@ -454,14 +422,6 @@ export interface OpenLabOptions {
    * **Absent means absent**: nothing is created, as the other checks run.
    */
   projects?: readonly CreateProjectInput[];
-  /**
-   * Workstreams to open at open, after the projects, each as one of the
-   * {@link LAB_USERS}, through the same `openWorkstream` action Shift Manager
-   * opens one with. A workstream already open is handed back unchanged.
-   *
-   * **Absent means absent**: nothing is opened.
-   */
-  workstreams?: readonly { as: keyof typeof LAB_USERS; input: OpenWorkstreamInput }[];
   /**
    * The MCP servers this Lab offers its projects, by name: each one's HTTP
    * address, and optionally the variable that seeds the Lab user's key. A
@@ -614,7 +574,7 @@ export interface LabWorkspaceHost {
   remotes: { allow: readonly string[] };
   /**
    * Checkouts on this machine that named shared projects' runs work in, as
-   * `projectWorkspace({ checkouts })` takes them: a run on one gets a
+   * `projectWorkspace(runProjectLookup, { checkouts })` takes them: a run on one gets a
    * worktree of the checkout instead of a clone of its remote. Both of the
    * lab's hosts (a board's rows and a conversation's tasks) get them, and
    * each checkout is listed in both hosts' `localRepositories`. Absent: no
@@ -642,7 +602,7 @@ export type WorkerSkill = InitialSkill;
 /** Everything a check needs to drive and observe one lab. */
 export interface Lab {
   /** The tree as declared. */
-  roster: WorkforceFolder;
+  roster: WorkforceRoster;
   /**
    * Each declared worker, by id, with the one registered copy of the flow it
    * runs on. Workers on one flow share its copy; the session names the worker.
@@ -717,13 +677,8 @@ export interface Lab {
    */
   projects?: CreateProjectOutput[];
   /**
-   * What opening each of `workstreams` returned, in order. Absent when
-   * `workstreams` was not asked for.
-   */
-  workstreams?: OpenWorkstreamOutput[];
-  /**
-   * Run one of the project and workstream writes (`createProject`,
-   * `setRepository`, `openWorkstream`, `updateWorkstream`) as the lab's owner,
+   * Run one of the project writes (`createProject`, `setRepository`,
+   * `setBrief`) as the lab's owner,
    * or as another of the {@link LAB_USERS}, in that user's projects
    * session. Absent when `projects` was not asked for.
    */
@@ -773,8 +728,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // The tree as declared: what the Lab's own checks and the controls' edits read. The workforce kit reads it again, through its claim pass.
   const roster = await readDevTeamTree(root);
 
-  // A feature task works in its project: the workstream's it was filed from,
-  // or the one it names.
+  // A feature task works in its project: the one it was filed from, or the
+  // one it names.
   const lab = "remotes" in options.workspace ? options.workspace : undefined;
   const remotes = lab?.remotes.allow ?? [];
   const saveNothing = options.saveNothing === true;
@@ -817,19 +772,13 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   });
 
   // The project writes, built once: the flow that creates projects at open runs
-  // them as actions, and the Shift Coordinator calls the same ones as tools. The
-  // workstream writes are built with the installation, below.
-  // They serve the project setup view (which worker each user's project
-  // coordinator runs as, read from the installation the tree opens, below)
-  // and each user's connector keys route, for the servers offered here.
-  const projectBlocks = defineProjectBlocks({
-    mcpServers: Object.keys(options.mcpServers ?? {}),
-    projectCoordinator: () => installation.projectCoordinator()?.worker ?? null,
-  });
+  // them as actions, and the Shift Coordinator calls the same ones as tools.
+  // They serve each user's connector keys route, for the servers offered here.
+  const projectBlocks = defineProjectBlocks({ mcpServers: Object.keys(options.mcpServers ?? {}) });
 
   // A coding run's MCP servers, relayed with its owner's key. Built here so a
   // malformed entry refuses the open; the Lab user is the one `seedEnv` seeds.
-  const mcpTools = options.mcpServers === undefined ? undefined : projectMcpTools(options.mcpServers, { operator: LAB_USER_ID });
+  const mcpTools = options.mcpServers === undefined ? undefined : projectMcpTools(runProjectLookup, options.mcpServers, { operator: LAB_USER_ID });
 
   // The controls mutate the RECORD, before the mint, so a perturbed worker
   // genuinely runs on what the control gave it rather than being graded as if
@@ -1036,28 +985,16 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const hired = (on: WorkerInstallation) => {
     if (hiredOn !== undefined && installation === on) return hiredOn;
     installation = on;
-  // The workstream writes. A workstream's lead runs on the built-in `agent`
-  // flow or the EM's `em` flow, each of which declares the entry that starts
-  // its workstream session. A worker's open is checked against the lead's
-  // description first: told in prose, the small model still opened research
-  // under the EM, the one lead it had.
-  const workstreamBlocks = defineWorkstreamBlocks({
-    installation,
-    leadFlows: LEAD_FLOWS,
-    leadFit: { model: "openai/gpt-6-luna" },
-  });
-  const { listProjects, ...projectWrites } = shiftCoordinatorProjectTools(projectBlocks, workstreamBlocks);
+  const { listProjects, ...projectWrites } = shiftCoordinatorProjectTools(projectBlocks);
   const projectTools = options.withoutProjectList === true ? projectWrites : { listProjects, ...projectWrites };
-  // The EM: its doors file for the worker the caller names, and its turn holds
-  // the lead's tool, which updates the workstream its session leads. A worker
-  // that isn't one of its delegates is refused at the hand-over.
+  // The EM: its doors file for the worker the caller names. A worker that
+  // isn't one of its delegates is refused at the hand-over.
   const emFlow = defineEmWorkerFlow({
-    installation,
     coderWorker: options.coderWorkerId,
     resources,
-    catalog: { updateWorkstream: workstreamBlocks.updateWorkstreamTool },
+    catalog: {},
     // The EM is a worker you talk to, so it manages its routines too: its file names the four tools.
-    uses: [createRoutinesCapability(installation)],
+    uses: [createRoutinesMixin(installation)],
     ...(options.fileBeforeAsking === true ? { fileBeforeAsking: true } : {}),
   });
 
@@ -1066,7 +1003,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // worker holds hire, fire and the project writes only by naming them in
   // its `tools:`: in this tree the Shift Coordinator names them, and the project
   // coordinator names the writes to its own project. Hire and fire are
-  // Workforce's (`hireWorkersCapability`), and write the roster of the user
+  // Workforce's (`hireWorkersMixin`), and write the roster of the user
   // talking to it: a worker of their own, which runs on that user's turns only.
   // A hire lands at once, on the user's own turn only; a fire and a project's
   // repository wait for a user's Approve in Inbox, which needs durable
@@ -1081,9 +1018,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const agentTurn = {
     // The project tools and the roster writes a worker names in `tools:`.
     // The worker flow carries them, and only the Shift Coordinator's line names
-    // the roster writes; a project coordinator's line names `readProject`,
-    // `setBrief`, `setRepository`, `listLeads`, `openWorkstream` and
-    // `editWorkstream`, and a workstream's lead's `updateWorkstream`.
+    // the roster writes.
     // The researcher's line names the lookups: web search, fetch, and the
     // reads of its session's project, on the coder's host when the lab has
     // one and otherwise on the answer host, which has the same run source.
@@ -1092,41 +1027,37 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       // The trusted GitHub reviewers, on the operator's own word: only the Shift Coordinator's line names it.
       // The list's only writer: no HTTP action writes it.
       setGitHubReviewers: reviewers.tool,
-      ...projectCoordinatorTools,
-      listLeads: workstreamBlocks.listLeadsTool,
-      updateWorkstream: workstreamBlocks.updateWorkstreamTool,
-      ...(options.withoutProjectTools === true ? {} : { editWorkstream: workstreamBlocks.editWorkstreamTool }),
-      ...projectSourceTools(workspaceHost ?? answerHost),
+      ...projectSourceTools(runProjectLookup, workspaceHost ?? answerHost),
       search: search(),
       fetch: fetch(),
       ...readTools,
     },
     uses: [
       // The Error Reporter's history, read-only and filtered by caller. With no reporter in the Lab it has no record.
-      defineCapability({
+      defineMixin({
         name: "error-history",
         resources: { [ERROR_HISTORY_RESOURCE]: defineErrorHistoryCollection({ reporter }) },
       }),
       // The worker inventory, which the discovery door reads.
-      defineCapability({
+      defineMixin({
         name: "lab-inventory",
         resources: { workerInventory: defineWorkerInventoryCollection() },
       }),
-      createWorkforceCapability({
+      createWorkforceMixin({
         roster: { workers: installation.standardWorkers() },
         inventory: { workers: "workerInventory" },
       }),
       // List, save, pause and delete routines, on the `agent` flow and the coordinator's turn alike: a
       // worker names the four tools in its `tools:` line (each conversation worker here does).
-      createRoutinesCapability(installation),
+      createRoutinesMixin(installation),
       // Hire and fire (a fire on the user's Approve): only the Shift Coordinator's line names them.
-      hireWorkersCapability(installation),
+      hireWorkersMixin(installation),
     ],
   };
   const agentFlow = defineAgentWorkerFlow({ installation, ...agentTurn });
   const builtFlows: NonNullable<HireOptions["workerFlows"]> = {
     // The EM takes tasks (its coordinator's routed ones) and files the coder's.
-    [EM_FLOW]: { flow: emFlow as never, roles: ["contributor", "manager"] },
+    [EM_FLOW]: emFlow,
     [AGENT_FLOW]: agentFlow as never,
     // The Shift Coordinator's flow. A routed task reaches a delegate on any flow
     // that takes a conversation's tasks: here the Shift Coordinator hands feature
@@ -1156,17 +1087,12 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     }) as never;
   }
 
-  // The flow projects and workstreams are written through: the project and
-  // workstream writes, as an app installs them. A project is created through
-  // it at open, and Shift Manager reads the project setup from it. The Shift
-  // Coordinator and the project coordinator open workstreams with the same
-  // writes as tools.
+  // The flow projects are written through: the project writes, as an app
+  // installs them. A project is created through it at open, and Shift Manager
+  // reads the project setup from it.
   const projectsFlow = defineFlow({
     kind: PROJECTS_FLOW,
-    actions: {
-      ...projectBlocks.actions,
-      ...workstreamBlocks.actions,
-    },
+    actions: { ...projectBlocks.actions },
     // The project setup view among them: which worker each user's project coordinator runs as.
     views: { ...projectBlocks.views },
   } as never)() as unknown as FlowInstance;
@@ -1191,10 +1117,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       ? defineFlow({ kind: INVENTORY_WRITER_FLOW, internal: { actions: { ...inventoryWriterActions() } } } as never)()
       : undefined;
 
-  if (options.workstreams !== undefined && options.projects === undefined) {
-    throw new Error("openLab: `workstreams` needs `projects`: a workstream opens in a project");
-  }
-
   const latencyEnv = process.env.DEVFORCE_LAB_WRITE_LATENCY_MS;
   const writeLatency = latencyEnv === undefined || latencyEnv === "" ? undefined : Number(latencyEnv);
   if (writeLatency !== undefined && !(writeLatency > 0)) {
@@ -1215,6 +1137,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     workerFlow(
       (on) => {
         const entry = hired(on).builtFlows[name]! as { flow?: unknown; roles?: readonly WorkerRole[] };
+        // The EM's is a worker flow builder of its own: built here, it brings its task board.
+        if (name === EM_FLOW) return (entry as unknown as WorkerFlowBuilder).build(on);
         return typeof entry === "function" || entry.flow === undefined ? entry : entry.flow;
       },
       (() => {
@@ -1225,14 +1149,12 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     );
 
   const state = createFlowState({
+    folders: workforceFolders(edited.folder),
     kits: [
       workforce({
-        directory: edited.folder,
         // Clock routines and GitHub's polls tick from two indexes (`serve()` ticks both).
         routines: { index: scheduleIndexAt(clockDb), providers: [github], poll: { index: scheduleIndexAt(pollDb) } },
         github: { provider: github, poll: true },
-        // Each user's coordinator for a project, when the tree declares it.
-        ...(roster.workers.some((worker) => worker.id === PROJECT_COORDINATOR) ? { projectCoordinator: PROJECT_COORDINATOR } : {}),
       }),
       // The coder, and which harnesses can run here: the harness kit's `coder` flow, its `readiness` view
       // (read with no session) and its start log, all over the one harness list.
@@ -1450,25 +1372,9 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     }
   }
 
-  /** The session a user's own project and workstream writes run in. */
+  /** The session a user's own project writes run in. */
   const projectsSessionOf = (as: keyof typeof LAB_USERS): string =>
     as === "owner" ? PROJECTS_SESSION : `${PROJECTS_SESSION}-${as}`;
-
-  // The workstreams, once their projects exist: one `openWorkstream` each, as
-  // the user it names, in their projects session. One already open comes
-  // back unchanged.
-  let workstreams: OpenWorkstreamOutput[] | undefined;
-  if (options.workstreams !== undefined) {
-    workstreams = [];
-    for (const { as, input } of options.workstreams) {
-      const result = await actOn(projectsFlow, projectsSessionOf(as), "openWorkstream", input, LAB_USERS[as].userId);
-      if (result.error !== undefined) {
-        await state.dispose();
-        throw new Error(`openLab: workstream "${input.id}" was not opened: ${result.error}`);
-      }
-      workstreams.push(result.output as OpenWorkstreamOutput);
-    }
-  }
 
   /**
    * The rows on the board of the EM worker's own session.
@@ -1553,7 +1459,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const settled = async (timeoutMs: number): Promise<void> => {
     const deadline = Date.now() + timeoutMs;
     const busy = (rows: Record<string, Task>) =>
-      Object.values(rows).some((row) => row.status === "pending" || row.status === "in_progress");
+      Object.values(rows).some((row) => row.status === "queued" || row.status === "running");
     while (busy(await emRows()) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -1712,7 +1618,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
           projectAct: (actionName: string, input: unknown, as: keyof typeof LAB_USERS = "owner") =>
             actOn(projectsFlow, projectsSessionOf(as), actionName, input, LAB_USERS[as].userId),
         }),
-    ...(workstreams === undefined ? {} : { workstreams }),
     ...(workspaceHost === undefined ? {} : { workspaceHost }),
     state,
     door,
@@ -1727,7 +1632,7 @@ const harnessStateRemovers = () => [cursorStateRemover(), claudeCodeStateRemover
 
 /**
  * A workspace host of the lab's: `localWorkspaceHost` over `root`, reaching
- * only the `remotes` listed, with `projectWorkspace()` as its source, given
+ * only the `remotes` listed, with `projectWorkspace(runProjectLookup)` as its source, given
  * the lab's `checkouts` ({@link checkoutSource}). The lab builds two: a
  * board's rows' and, beside it, a conversation's answer tasks'. `saveNothing`
  * is the `no-sync-back` control's seam: the host is the same, and its `save`
@@ -1759,9 +1664,9 @@ function workspaceHostOf(
  * host may work in, and no other is.
  */
 function checkoutSource(checkouts: LabWorkspaceHost["checkouts"]) {
-  if (checkouts === undefined || checkouts.length === 0) return { source: projectWorkspace() };
+  if (checkouts === undefined || checkouts.length === 0) return { source: projectWorkspace(runProjectLookup) };
   return {
-    source: projectWorkspace({ checkouts }),
+    source: projectWorkspace(runProjectLookup, { checkouts }),
     localRepositories: [...new Set(checkouts.map((entry) => entry.checkout))],
   };
 }

@@ -156,7 +156,7 @@ const ROWS: readonly InventoryRow[] = [
     probe: (ix) => grep(ix, CORE, /export\s+function\s+onRequestEnded\b/) },
   // Both generator surfaces, each with its own type: a field typed `never`, or
   // only one of the two, is not the mechanism.
-  { n: 10, name: "capability fields", fate: "stays",
+  { n: 10, name: "mixin fields", fate: "stays",
     probe: (ix) => inType(ix, CORE, "PresetDef", TYPED_FIELD("context", "PresetContextEntry"), TYPED_FIELD("tools", "GeneratorTool")) },
   { n: 11, name: "stream observers", fate: "stays",
     probe: (ix) => grep(ix, ["packages/engine/src"], /^\s*addEventObserver\s*\(/) },

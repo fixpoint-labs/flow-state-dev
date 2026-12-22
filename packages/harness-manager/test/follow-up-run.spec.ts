@@ -21,7 +21,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessStub } from "../src/harness-stub";
 import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { harnesses } from "../src/kit";
-import { seedRepo } from "./fixtures";
+import { seedRepo, workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -33,7 +33,7 @@ afterEach(async () => {
 const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`;
 
 function team(root: string): string {
-  const dir = join(root, "team");
+  const dir = join(root, "workforce");
   const files = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
     "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: stub\n"),
@@ -80,7 +80,7 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
   const directory = team(root);
   const workspace = localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) });
   const state = createFlowState({
-    kits: [harnesses({ workspace, ...modes }), workforce({ directory })],
+    kits: [harnesses({ workspace, ...modes }), workforce()], folders: workforceFolders(directory),
     fill: { [harnesses.slots.harnesses]: [harness, otherHarness] },
     stores: { default: { primary: inMemoryStores() } },
   });
@@ -117,7 +117,7 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
     expect(filed.ok, JSON.stringify(filed)).toBe(true);
     const id = filed.taskId ?? filed.task!.id;
     let task = await stored(id);
-    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
+    for (let n = 0; n < 500 && !["done", "failed", "cancelled"].includes(task.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
       task = await stored(id);
     }
@@ -141,7 +141,7 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
   /** Wait for the stored task `taskId` to end. */
   const settled = async (taskId: string) => {
     let task = await stored(taskId);
-    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
+    for (let n = 0; n < 500 && !["done", "failed", "cancelled"].includes(task.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
       task = await stored(taskId);
     }
@@ -167,7 +167,7 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
   };
   /** Release a held task, then run a pass over the board with a task of its own, and wait for `taskId` to end. */
   const release = async (taskId: string) => {
-    await rewriteTask(taskId, (task) => ({ ...task, status: "pending" }));
+    await rewriteTask(taskId, (task) => ({ ...task, status: "queued", holds: task.holds?.filter((hold: { ask: { kind: string } }) => hold.ask.kind !== "release") }));
     await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
     return settled(taskId);
   };
@@ -179,9 +179,9 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     const { stub, logs, send, fileAndSettle } = await boot();
 
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
-    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.status, JSON.stringify(root)).toBe("done");
     const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
-    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(followUp.status, JSON.stringify(followUp)).toBe("done");
     expect(followUp.followUpOf).toBe(root.id);
 
     const [first, second] = stub.runs;
@@ -202,11 +202,11 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
   it("runs on the harness its chain froze, resuming the session, whatever its own filing resolves to", async () => {
     const { stub, other, fileAndSettle, rewriteRecord } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
-    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.status, JSON.stringify(root)).toBe("done");
     // The chain froze `other`; the follow-up's own filing resolves to its worker's `stub`.
     await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
     const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
-    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(followUp.status, JSON.stringify(followUp)).toBe("done");
     // It continues the chain's run: on the chain's harness, resuming the chain's session.
     expect(stub.runs).toHaveLength(1);
     expect(other.runs).toHaveLength(1);
@@ -219,12 +219,12 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     const { stub, other, pick, fileAndSettle, runRecord } = await boot();
     expect((await pick("stub")).status).toBe("completed");
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
-    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.status, JSON.stringify(root)).toBe("done");
     expect(root.input).toMatchObject({ harness: "stub" });
     // The user moves the pick; the follow-up is filed after.
     expect((await pick("other")).status).toBe("completed");
     const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
-    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(followUp.status, JSON.stringify(followUp)).toBe("done");
     // Ran: the chain's run, on the chain's harness.
     expect(other.runs).toHaveLength(0);
     expect(stub.runs).toHaveLength(2);
@@ -237,16 +237,16 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     const { other, pick, fileAndSettle } = await boot(twoModes);
     await pick("stub");
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
-    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.status, JSON.stringify(root)).toBe("done");
     await pick("other");
     const followUp = await fileAndSettle({ goal: "Now say what else reads it", followUpOf: root.id, input: { mode: "second" } });
-    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(followUp.status, JSON.stringify(followUp)).toBe("done");
     expect(followUp.input.harness).toBe("other");
     expect(other.runs).toHaveLength(1);
     // The next follow-up in that mode continues that run, whatever the pick is by then.
     await pick("stub");
     const next = await fileAndSettle({ goal: "And what writes it", followUpOf: root.id, input: { mode: "second" } });
-    expect(next.status, JSON.stringify(next)).toBe("completed");
+    expect(next.status, JSON.stringify(next)).toBe("done");
     expect(other.runs).toHaveLength(2);
     expect(other.runs[1]!.resume).toBe(other.runs[0]!.session);
     expect(next.input.harness).toBe("other");
@@ -255,18 +255,18 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
   it("keeps a follow-up that froze its own mode on it, and its session, though it now reads as the mode its root froze", async () => {
     const { stub, fileAndSettle, rewriteTask, settled } = await boot(twoModes);
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
-    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.status, JSON.stringify(root)).toBe("done");
     // The follow-up runs in another mode than its root: its own run, frozen in `second`.
     const followUp = await fileAndSettle({ goal: "Now say what else reads it", followUpOf: root.id, input: { mode: "second" } });
-    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(followUp.status, JSON.stringify(followUp)).toBe("done");
     expect(stub.runs.map((run) => run.prompt)).toEqual(["first", "second"]);
     // A legacy row naming no mode, so it reads as the default, the mode its root froze; then retried.
     await rewriteTask(followUp.id, ({ output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, input, ...rest }) => {
       const { mode: _mode, ...unmoded } = input as Record<string, unknown>;
-      return { ...rest, input: unmoded, status: "pending" };
+      return { ...rest, input: unmoded, status: "queued" };
     });
     await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
-    expect((await settled(followUp.id)).status).toBe("completed");
+    expect((await settled(followUp.id)).status).toBe("done");
     // The retry ran in the mode it froze, resuming its own session, never its root's. The task the
     // pass was started with runs in a checkout of its own.
     const ran = JSON.stringify(stub.runs.map((run) => [run.prompt, run.resume]));
@@ -279,7 +279,7 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
   it("shows a queued follow-up on the harness its chain froze, which it will run on", async () => {
     const { fileAndSettle, rewriteRecord, file, board } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
-    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.status, JSON.stringify(root)).toBe("done");
     await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
     const followUp = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
     // Its own filing resolves to its worker's `stub`; the chain froze `other`.
@@ -289,7 +289,7 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
   it("shows an unstamped follow-up on the harness its chain froze, as its claim reads it", async () => {
     const { fileAndSettle, rewriteRecord, rewriteTask, file, board } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
-    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.status, JSON.stringify(root)).toBe("done");
     await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
     const followUp = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
     // A row stored before the filing check stamped it: the claim reads it as legacy, in the default mode.
@@ -304,11 +304,11 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     const { stub, fileAndSettle, file, deleteTask, release } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
     const first = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
-    expect(first.status, JSON.stringify(first)).toBe("completed");
+    expect(first.status, JSON.stringify(first)).toBe("done");
     // Queued behind it, then the follow-up that last wrote the run is deleted.
     const second = await file({ goal: "And the deleted ones", followUpOf: root.id, held: true });
     await deleteTask(first.id);
-    expect((await release(second.id)).status).toBe("completed");
+    expect((await release(second.id)).status).toBe("done");
     // It continues the chain's run: the session the deleted follow-up left.
     const ranSecond = stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd).slice(2);
     expect(ranSecond.length, JSON.stringify(stub.runs.map((run) => [run.cwd, run.resume]))).toBeGreaterThan(0);
@@ -318,11 +318,11 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
   it("never adopts a frozen record under the chain's key that no task of the chain wrote", async () => {
     const { stub, other, fileAndSettle, rewriteRecord } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
-    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.status, JSON.stringify(root)).toBe("done");
     // The record under the chain's key names a task outside the chain, frozen on `other`.
     await rewriteRecord((record) => ({ ...record, taskId: "task_outside_the_chain", chainRoot: "task_outside_the_chain", frozenHarness: "other" }));
     const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
-    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(followUp.status, JSON.stringify(followUp)).toBe("done");
     // Not this run's: the follow-up freezes its own settings, on its worker's `stub`, and starts fresh.
     expect(other.runs).toHaveLength(0);
     expect(stub.runs).toHaveLength(2);

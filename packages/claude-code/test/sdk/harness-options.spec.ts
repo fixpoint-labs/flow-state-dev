@@ -67,6 +67,19 @@ describe("a Claude Code run from claudeCodeHarness()", () => {
     expect(edit!.access === undefined ? undefined : await edit!.access({})).toBe(fed);
   });
 
+  // A run stays the same whoever operates the machine unless the host opts in; opted in, it reads
+  // the operator's own settings as the CLI does, and a hook in them still never runs.
+  it.each([false, true])("loads the operator's own settings only with userSettings, hooks off either way (plan=%s)", (plan) => {
+    claudeCodeHarness({ plan }).agent(feeds as never);
+    claudeCodeHarness({ plan, userSettings: false }).agent(feeds as never);
+    claudeCodeHarness({ plan, userSettings: true }).agent(feeds as never);
+    const [unset, off, on] = seen.options;
+    expect(unset!.settingSources).toEqual(["project"]);
+    expect(off!.settingSources).toEqual(["project"]);
+    expect(on!.settingSources).toEqual(["user", "project"]);
+    expect(on!.settings).toEqual({ disableAllHooks: true });
+  });
+
   it("keeps only the default tool list when extraAllowedTools is omitted", () => {
     claudeCodeHarness().agent(feeds as never);
     expect(seen.options.at(-1)!.allowedTools).toEqual(["Read", "Write", "Edit", "Bash"]);

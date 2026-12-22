@@ -15,13 +15,13 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
-import { defineSessionBoard, filingConversationBoard, workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { filingTaskBoard, workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation, type WorkerTaskBoard } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { filingSessionIdOf } from "@flow-state-dev/workforce/internal";
 import type { Harness, HarnessModelList } from "@flow-state-dev/core/harness";
@@ -31,6 +31,7 @@ import { harnesses } from "../src/kit";
 import { resolveCoderModes } from "../src/kit/coder-modes";
 import { codingTaskInput } from "../src/kit/coding-task-input";
 import { instructedPick } from "../src/kit/code-with";
+import { workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -43,8 +44,8 @@ const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription
 
 /** Lead files coding work on one coder that names no harness, so nothing but the server picks it. */
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-code-with-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-code-with-")), "workforce");
+  dirs.push(dirname(dir));
   const files: Record<string, string> = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
     "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\n"),
@@ -74,7 +75,7 @@ type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
 async function boot() {
   const state = createFlowState({
-    kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce()], folders: workforceFolders(team()),
     fill: {
       [harnesses.slots.harnesses]: [
         harness("codex", { defaultModel: "gpt-6-luna", models: listing("gpt-6-luna", "gpt-6") }),
@@ -285,14 +286,13 @@ describe("a coding task filed below a coding run", () => {
    * is filed held, so only what the filing stored is graded. With `raw`, the run files "split" as a coding
    * run's flow does, which keeps no board of its own: through the handle on the board its task was filed on.
    */
-  const takerFlow = (raw: boolean) => (installation: WorkerInstallation) => {
-    const board = defineSessionBoard({ installation, flowKind: "taker" });
+  const takerFlow = (raw: boolean) => (installation: WorkerInstallation, taskBoard: WorkerTaskBoard) => {
     const taken = new Set<string>();
     const doorInput = z.object({ message: z.string() });
     const turn = handler({
       name: "taker-turn",
       inputSchema: doorInput,
-      resources: { ...installation.resources, ...board.resources },
+      resources: { ...installation.resources },
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         await installation.resolveWorker(rawCtx, "taker");
@@ -300,16 +300,16 @@ describe("a coding task filed below a coding run", () => {
         const goal = ["run the fix", "split the fix", "step through the fix"].find((g) => input.message.includes(g));
         if (goal === undefined || taken.has(goal)) return "idle";
         taken.add(goal);
-        const ref = await board.board.resolver(ctx as never);
+        const ref = await taskBoard.tasks(ctx as never);
         const code = (what: string) => ref!.createTask({ goal: what, assignee: "core.coder", held: true });
         if (goal === "run the fix") {
           await ctx.session.patchState({ codingRun: { harness: "cursor", plan: true } });
-          const filing = raw ? (await filingConversationBoard(ctx))!.tasks : ref!;
+          const filing = raw ? (await filingTaskBoard(ctx))!.tasks : ref!;
           await filing.createTask({ goal: "split the fix", assignee: "core.helper" });
         } else if (goal === "split the fix") {
           await code("code from the split");
           // A step for itself is filed through the turn's own resolver, as the model's task tools file it.
-          const own = await board.board.turnResolver(ctx as never);
+          const own = await taskBoard.tasks(ctx as never);
           await own!.createTask({ goal: "step through the fix", assignee: "core.helper", session: "new" });
         } else {
           await code("code from the step");
@@ -317,24 +317,24 @@ describe("a coding task filed below a coding run", () => {
         return "done";
       },
     });
-    const planned = board.planned(turn);
-    return defineFlow({
+    return ({
       kind: "taker",
       configSchema: workerConfigSchema(),
-      session: installation.session(board.sessionStateShape),
-      resources: { ...installation.resources, ...board.resources },
-      actions: { respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-      internal: { actions: board.entries(planned) },
-      task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } },
-    } as never);
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: turn,
+      onTaskSettled: turn,
+      onTaskReceived: workerTaskEntry({ name: "taker-task", turn }),
+    });
   };
 
   it.each([
     ["the run's own board", false],
     ["the board the run's task was filed on, as a coding run's flow files", true],
   ])("runs on the run's settings, plan included, over the conversation's pick, from a delegate and from its step, filed through %s", { timeout: 30_000 }, async (_through, raw) => {
-    const dir = mkdtempSync(join(tmpdir(), "fsd-code-with-below-"));
-    dirs.push(dir);
+    const dir = join(mkdtempSync(join(tmpdir(), "fsd-code-with-below-")), "workforce");
+    dirs.push(dirname(dir));
     const files: Record<string, string> = {
       "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.runner\n  - core.helper\n"),
       "teams/core/workers/runner/WORKER.md": worker("Runner", "flow: taker\ndelegates:\n  - core.helper\n"),
@@ -346,10 +346,10 @@ describe("a coding task filed below a coding run", () => {
       writeFileSync(join(dir, file), body);
     }
     const state = createFlowState({
-      kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce({ directory: dir })],
+      kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce()], folders: workforceFolders(dir),
       fill: {
         [harnesses.slots.harnesses]: [harness("codex", { defaultModel: "gpt-6-luna", models: listing("gpt-6-luna", "gpt-6") }), harness("cursor", { models: listing("composer-2", "grok-5") })],
-        [workforce.slots.workerFlows]: { taker: workerFlow(takerFlow(raw), { roles: ["contributor", "manager"] }) },
+        [workforce.slots.workerFlows]: { taker: workerFlow(takerFlow(raw)) },
       },
       stores: { default: { primary: inMemoryStores() } },
       // A step in a session of its own waits on a durable host.

@@ -382,7 +382,7 @@ function assertDispatchersRoutable(
     }
 
     for (const child of block.childBlocks ?? []) queue.push(child);
-    // A generator keeps its authored tools on `staticTools`: a capability that
+    // A generator keeps its authored tools on `staticTools`: a mixin that
     // contributes tools turns `config.tools` into a resolver.
     for (const tool of block.staticTools ?? []) queue.push(tool);
   }

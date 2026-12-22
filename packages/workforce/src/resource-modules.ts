@@ -11,7 +11,7 @@
  * the generated module imports them the way it already imports `HireOptions`.
  */
 
-import type { DeclaredResources, DefinedCapability } from "@flow-state-dev/core";
+import type { DeclaredResources, DefinedMixin } from "@flow-state-dev/core";
 
 /**
  * One entry of a flow's resource map — a resource or a collection.
@@ -24,20 +24,20 @@ import type { DeclaredResources, DefinedCapability } from "@flow-state-dev/core"
 type DeclaredResourceEntry = DeclaredResources[string];
 
 /**
- * A module in the organisation's or a team's `resources/` folder: a capability
+ * A module in the organisation's or a team's `resources/` folder: a mixin
  * the worker flow installs, or a resource that merges into the one resource map.
  *
  * A module exporting neither fails here, in the app's own typecheck, naming its
  * file — which is where a check on an export's shape belongs, since nothing in
  * the walk ever looks inside one.
  */
-export type ResourceModuleExport = DefinedCapability | DeclaredResourceEntry;
+export type ResourceModuleExport = DefinedMixin | DeclaredResourceEntry;
 
 /**
  * A module in a single worker's OWN `resources/` folder: a resource, and never
- * a capability.
+ * a mixin.
  *
- * Every worker on a flow shares that flow's capabilities, so a capability
+ * Every worker on a flow shares that flow's mixins, so a mixin
  * installed from one worker's folder would quietly change every other worker on
  * that flow. Giving one worker behaviour nobody else has needs a per-worker
  * install, which the convention rules out on purpose — so the honest answer is

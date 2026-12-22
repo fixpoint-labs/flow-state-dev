@@ -2,15 +2,16 @@
  * `@flow-state-dev/workforce` — the records and helpers a workforce app
  * composes, beside the workforce kit that installs it.
  *
- * An app installs workforce as a kit: `workforce({ directory })` from the
- * `./kit` subpath, in `createFlowState({ kits })`. The kit reads the folder,
+ * An app installs workforce as a kit: `workforce({ … })` from the `./kit`
+ * subpath, in `createFlowState({ kits, folders })`. The kit reads the
+ * `workforce/` folder in every folder the app names as a scope,
  * builds the installation every worker flow runs on, and registers one copy
  * of each worker flow and the roster flow. The root carries what an app
  * composes around that: `WorkerManifest`, the record a worker is made of,
  * whether described in files or written by hand; `workerFlow`, which hands a
  * flow of the app's own the installation from the kit's `workerFlows` slot;
  * and the entries, roles and contracts such a flow declares. Reading the
- * folder off disk is the `./loader` subpath's job (`readWorkforceFolder`),
+ * folder off disk is the `./loader` subpath's job (`workforceFileSlots`),
  * kept out of the root so importing this package does not pull a consumer
  * onto `node:fs`.
  *
@@ -20,7 +21,7 @@
  * TypeScript beside the Markdown, and that half lands the same way:
  * `./codegen` finds the modules, `fsdev gen` renders them onto a
  * `resourceModules` map, and `splitResourceModules` here separates the
- * capabilities a worker flow `uses` from the resources that merge into the
+ * mixins a worker flow `uses` from the resources that merge into the
  * same one map the documents fill.
  *
  * A worker is a flow plus its instructions; there is no Agent class here,
@@ -29,7 +30,7 @@
  * with no arguments it *is* the built-in, and called with arguments it is how
  * an app replaces it. Beside them sit two helpers: `definePersona`, which
  * declares the persona resources a flow renders as a system prompt, and
- * `createWorkforceCapability`, which surfaces a roster through the capability
+ * `createWorkforceMixin`, which surfaces a roster through the mixin
  * system.
  *
  * Beside the workers sits the **inventory**: an org-scoped resource
@@ -53,21 +54,22 @@
 export { AGENT_FLOW, defineAgentWorkerFlow, type AgentWorkerFlowOptions } from "./agent-worker-flow";
 export { workerDate } from "./worker-default-layer";
 export { definePersona, type PersonaResourceConfig, type PersonaCollectionConfig } from "./define-persona";
-export { createWorkforceCapability, type WorkforceCapabilityOptions } from "./workforce-capability";
+export { createWorkforceMixin, type WorkforceMixinOptions } from "./workforce-mixin";
 export { type HireOptions, type WorkerFlowEntry } from "./hire";
 export { workerFlowProblems } from "./worker-flow-contract";
 export { WORKER_ROLES, type WorkerRole } from "./worker-roles";
 export { sharedResource, writeShared, type SharedWriteContext, type WrittenBy } from "./shared-resource";
 export {
   conversationLedgers,
-  filingConversationBoard,
+  filingTaskBoard,
   workerTaskEntry,
   type WorkerTaskBlockInput,
   type WorkerTaskClaim,
   type WorkerTaskEntryOptions
 } from "./conversation-board/task-entry";
 export { sessionIdOfFiling } from "./conversation-board/filing-session";
-// What a worker flow's tasks take (FIX-2894): the declaration its `work` entry
+export { WORKER_TASK_BOARD_ID } from "./task-board-id";
+// What a worker flow's tasks take (FIX-2894): the declaration its `onTaskReceived` entry
 // carries, checked at every filing and again at claim. Its hooks refuse with
 // `TaskWriteRefusedError`, from `@flow-state-dev/orchestration/tasks`.
 export {
@@ -80,10 +82,10 @@ export {
   type TaskInputRecord,
   type TaskInputWorker
 } from "./task-input/declaration";
-// A routed task's recent lines (FIX-2083), for a flow of its own whose `work` turn is a generator.
+// A routed task's recent lines (FIX-2083), for a flow of its own whose `onTaskReceived` turn is a generator.
 export { routedTaskHistory } from "./coordinator/routed-brief";
 // Steering a task a worker runs (FIX-2086): the turn a late steer is owed, on
-// every flow whose `work` entry is a `workerTaskEntry` (declared as the internal
+// every flow whose `onTaskReceived` entry is a `workerTaskEntry` (declared as the internal
 // entry `onTaskSteered`), and how a write starts it.
 export {
   startOwedSteerTurn,
@@ -105,7 +107,7 @@ export {
   delegateAnswerOf,
   type DelegateAnswer
 } from "./conversation-board/delegate-answer";
-export { MAX_ANSWERS_AGAIN } from "./conversation-board/plan";
+export { MAX_ANSWERS_AGAIN } from "./conversation-board/answer-again";
 export {
   createWorkerLookup,
   type WorkerLookup,
@@ -116,7 +118,7 @@ export { mergeWorkerFlows } from "./merge-worker-flows";
 export { doorTask } from "./worker-door";
 export type { SessionField, SessionFields, SessionFieldWritten } from "./workers/session-fields";
 export { resourcesFromDocs } from "./resources-from-docs";
-export { sourceReadCapability, type SourceReadCapabilityOptions } from "./source-read";
+export { sourceReadMixin, type SourceReadMixinOptions } from "./source-read";
 export { referencesFromDocs } from "./references-from-docs";
 export {
   clearShadowedReferences,
@@ -137,7 +139,7 @@ export type {
   ResourceModules,
   WorkerResourceModuleExport,
 } from "./resource-modules";
-export type { WorkerCapabilitySelection } from "./worker-capabilities";
+export type { WorkerMixinSelection } from "./worker-mixins";
 // Agent discovery (FIX-817) — the workforce's two domains, and the worker-file
 // key that narrows which of a scope's domains one worker reads.
 export {
@@ -146,7 +148,7 @@ export {
   type WorkforceManifestSourceOptions,
 } from "./manifest-sources";
 // `workerDiscoverSelection` / `narrowToWorkerSelection` stay internal: the
-// capability is their only caller, and an export with no consumer is a
+// mixin is their only caller, and an export with no consumer is a
 // contract nobody asked for. `WORKER_DISCOVER_KEY` is public because the key it
 // names is authored by hand in a `WORKER.md` and a second spelling of it is
 // the bug this package refuses rather than resolves.
@@ -158,7 +160,7 @@ export {
 } from "./worker-config";
 export type { WorkerManifest, TeamManifest, ResourceDoc, PackageManifest } from "./manifest";
 export * from "./inventory";
-export * from "./projects";
+export * from "./project-work";
 export * from "./workers";
 export * from "./coordinator";
 export * from "./delegates";
@@ -169,8 +171,3 @@ export * from "./schedules";
 export * from "./subscriptions";
 export * from "./service-flows";
 export * from "./routines";
-export {
-  defineSessionBoard,
-  type SessionBoard,
-  type SessionBoardOptions
-} from "./conversation-board/session-board";

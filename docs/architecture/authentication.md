@@ -302,6 +302,51 @@ error saying to set `authentication: { requireUser }` instead.
 
 ---
 
+## Serving on a network: the guard and the host's sign-in
+
+Two checks stand between a server and a network, and they answer different
+questions.
+
+- **The network guard** (`assertNetworkBindIsAuthenticated`, run by
+  `serve()` before it listens and again per request) asks whether a served
+  flow would run on the default resolver, which takes the caller's
+  `body.userId`. Off loopback it refuses that one resolver; a constant
+  resolver, or one that reads a header or the body, passes it. Loopback and
+  `allowUnauthenticated` skip it.
+- **The host's sign-in** (`createSignIn`, composed on `serve()`'s own request
+  path and upgrade handler through `ServeOptions.signIn`) asks whether the
+  caller holds the operator's password. Without its session cookie a page
+  load goes to `/sign-in` and the API and a WebSocket upgrade get 401;
+  `GET /healthz` and the sign-in routes answer without one. It names no
+  principal: behind it, the flow's resolver still does, and must answer from
+  a constant or from the operator the gate verified, never from the body, the
+  query or a header (BP-031). The guard still runs behind it.
+
+Which callers are held to what:
+
+| Caller | Off loopback |
+| --- | --- |
+| An app on the kit (`createAppCli`'s `start`) | Needs `<APP>_PASSWORD_HASH` in the launch environment, which turns the host's sign-in on (on loopback too). With no hash, `start` exits 2 before anything listens, whatever the app's resolver. With one, the guard still refuses a flow on the default resolver (exit 2, naming it). No override. |
+| `fsdev serve`, `fsdev dev`, `serve()` directly | The guard alone; `--allow-unauthenticated` / `allowUnauthenticated` skips it. A constant resolver binds a network until FIX-3043 settles how a resolver that checks a credential is told apart. |
+
+A kit app's four variables are `<APP>_PASSWORD_HASH`, `<APP>_SECURE_COOKIE`,
+`<APP>_ALLOW_HTTP` and `<APP>_TRUST_PROXY`, `<APP>` the app name upper-cased
+with `-` as `_`. They are read only from the launch environment
+(`launchEnv()`), never a folder `.env`, so nothing that writes the folder can
+turn the sign-in off or change its password. Off loopback, plain HTTP is
+refused unless `_SECURE_COOKIE=1` (TLS ends in front) or `_ALLOW_HTTP=1`.
+A loopback bind answers only a loopback `Host` (against DNS rebinding);
+`_TRUST_PROXY=1`, the operator saying a proxy on this machine forwards every
+request, lifts that check behind the sign-in only, since such a proxy keeps the
+public `Host`. Without it, `start` says so in its start-up lines; the 403
+itself names nothing.
+`<app> hash-password` makes the hash from a password on stdin. The session
+cookie is named per app folder, and its signing key is made once by the
+restart parent and handed to each child over IPC, never the environment or a
+file, so an exit-75 restart signs no one out.
+
+---
+
 ## Edge cases
 
 - **`body.userId` is not the principal.** Action identity comes from the

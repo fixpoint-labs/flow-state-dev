@@ -7,12 +7,13 @@ One exception: a lab that finishes its incubation can be preserved here as a **f
 | Directory | Purpose | Docs page |
 |-----------|---------|-----------|
 | `hello-chat/` | Minimal chat flow — generator + handler + sequencer in ~50 lines, with a Next.js chat UI. The best starting point. | [Quick start](https://flow-state.dev/docs/getting-started/quick-start) |
-| `knowledge-base/` | A complete personal knowledge wiki: OKF import/export, a concept-CRUD capability, and a secured MCP server. Frozen reference app — grew up in [`labs/`](../labs/), preserved here as a standalone example. Its successor is [`labs/knowledge-hub`](../labs/knowledge-hub). | — |
+| `knowledge-base/` | A complete personal knowledge wiki: OKF import/export, a concept-CRUD mixin, and a secured MCP server. Frozen reference app — grew up in [`labs/`](../labs/), preserved here as a standalone example. Its successor is [`labs/knowledge-hub`](../labs/knowledge-hub). | — |
 | `guides/board-lifecycle/` | When a task board's drain runs, and how a collection is shared across blocks. No API key. | [Board lifecycle](https://flow-state.dev/guides/board-lifecycle) |
 | `guides/custom-pattern/` | A `planMapReduce` pattern factory wrapping `taskBoard`, and a flow that uses it. No API key. | [Create your own pattern](https://flow-state.dev/guides/create-your-own-pattern) |
 | `guides/index-time-facets/` | Classify each ticket once when it's written, then search the stored answers with no model call. | [Find by facets](https://flow-state.dev/docs/resources/searching#find-by-facets) |
 | `guides/research-team/` | Analysts in parallel and a synthesizer, as a static board and as a runtime fan-out. No API key. | [Building a research team](https://flow-state.dev/guides/building-a-research-team) |
 | `guides/routing-with-evaluators/` | Support-ticket triage on `evaluator` blocks and a `cascadingRouter` tree. | [Routing with evaluators](https://flow-state.dev/guides/routing-with-evaluators) |
+| `plugins/decision-log/` | Example Teammates plugin: adds an Archivist worker, decision-tracking tools, shared user-scoped storage, and a right-panel tab and sheets. | — |
 
 Trading Desk now lives at https://github.com/fixpoint-labs/trading-desk. The knowledge base made the reverse trip: it finished incubating in `labs/` and landed here as a frozen reference.
 

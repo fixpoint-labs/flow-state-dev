@@ -32,7 +32,7 @@ describe("a coordinator's failures reach the Error Reporter", () => {
     expect(turn.error).toBeUndefined();
     await host.settled();
     const [row] = await host.routedRows("alice");
-    expect(row).toMatchObject({ status: "errored", assignee: "eng.em" });
+    expect(row).toMatchObject({ status: "failed", assignee: "eng.em" });
     expect(taken).toEqual([
       expect.objectContaining({ kind: "task", taskId: row.id, assignee: "eng.em", error: "eng.em could not answer", userId: "alice" })
     ]);

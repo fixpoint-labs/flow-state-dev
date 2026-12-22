@@ -190,7 +190,7 @@ changed, and #1996's module-scope `await flowstate.getRuntime()` is what
   FIX-1429 (#1989) and possibly FIX-1475 will have moved them.
 - **Drive S8 through `goals/lib/driver.mts`'s `runHarness`, with `apps/kitchen-sink` as the
   app** — a checked-in `harness.mts` copied into the app root and run there, so the app's `@/*`
-  aliases and its `node_modules` both resolve and top-level await works. `capabilities-come-from-files-alone`
+  aliases and its `node_modules` both resolve and top-level await works. `mixins-come-from-files-alone`
   and `suspension/completes-via-the-resume-endpoint` are the two worked examples. Prefer it over
   copying `goals/channel-boards/…/run.mts`'s hand-rolled session client, which predates the
   driver. **One expectation to set explicitly in `goal.md`:** importing the app's real

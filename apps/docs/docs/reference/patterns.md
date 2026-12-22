@@ -134,7 +134,7 @@ Plan, run workers in parallel, review each result, retry on rejection, label fai
 | `outputSchema` | Zod schema | `z.string()` | Output of the default synthesizer |
 | `context` | context slot | none | Forwarded to the default planner, reviewer and synthesizer |
 | `history` | history config | none | Forwarded to the default planner and synthesizer |
-| `uses` | capabilities | none | Forwarded to the default reviewer and synthesizer |
+| `uses` | mixins | none | Forwarded to the default reviewer and synthesizer |
 | `reviewerVisibility` | `ItemVisibility` | `{ client: true, history: false }` | Default reviewer's items |
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default synthesizer's items |
 
@@ -209,7 +209,7 @@ A custom evaluator returns `{ decision: "continue" | "complete" | "replan", scor
 | `search` | `boolean \| GeneratorSearchConfig` | none | Default executor only |
 | `executionInstructions` | `string` | none | Appended to the default executor's prompt |
 | `synthesizeInstructions` | `string` | none | Appended to the default synthesizer's prompt |
-| `uses` | capabilities | none | Default executor, replanner and synthesizer. Not the planner or the evaluator |
+| `uses` | mixins | none | Default executor, replanner and synthesizer. Not the planner or the evaluator |
 | `stepExecutorVisibility` | `ItemVisibility` | `{ client: true, history: false }` | Default executor |
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default synthesizer |
 | `resources` | `Record<string, any>` | none | Declared on the default executor |
@@ -245,7 +245,7 @@ A controller picks which specialist block runs next, over a shared workspace, un
 | `initialState` | object or `(input) => object` | none | Applied with `setState` once at the start of each run. Without it the workspace keeps what the session holds |
 | `model` | `string` | `"openai/gpt-6-luna"` | Default controller and synthesizer |
 | `context` | context slot | none | Default controller and synthesizer |
-| `uses` | capabilities | none | Default controller and synthesizer |
+| `uses` | mixins | none | Default controller and synthesizer |
 | `controllerVisibility` | `ItemVisibility` | `{ client: true, history: false }` | Default controller |
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default synthesizer |
 | `synthesizer` | block or `false` | LLM synthesizer | `false` returns `{ workspace, iterations, history }` |

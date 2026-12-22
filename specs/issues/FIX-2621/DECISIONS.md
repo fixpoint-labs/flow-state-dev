@@ -36,7 +36,7 @@ removes the drift instead of catching it.
 
 - **Touches are recorded per resource, collection and board, not per key.** `dependsOn`
   declares resources; keys are FIX-2625's ([O4](../../epics/FIX-2618/DECISIONS.md#o4) is decided; parked with stage 2 under D2).
-- **Two real reads, not a toy.** The board's read reaches data through a capability, which is
+- **Two real reads, not a toy.** The board's read reaches data through a mixin, which is
   the path most likely to hide from a recorder.
 - **The POC lives under this issue**, at `specs/issues/FIX-2621/poc/dependency-check/`. The
   Linear description said the epic's `poc/`; the issue owns the experiment, the epic the
@@ -50,7 +50,7 @@ removes the drift instead of catching it.
 
 | Alternative | Why not |
 |---|---|
-| Check `dependsOn` statically, from the block's source | Can't see through a capability or a helper; the same blind spot the proof exists to measure |
+| Check `dependsOn` statically, from the block's source | Can't see through a mixin or a helper; the same blind spot the proof exists to measure |
 | Infer dependencies now and skip the declaration | FIX-2623's call, and only worth weighing once the cost is known; this proof measures it |
 
 <a name="settled"></a>
@@ -92,7 +92,7 @@ whole set by the spec-set author; see the set PR.
 4. **New factors** — none since the epic's analysis.
 5. **Necessity** — earns its place: O2's answer is tested by it.
 6. **Ergonomics** — the failure must name the missing entry, or developers turn it off.
-7. **Concerns** — a capability that reads through a handle the context never sees.
+7. **Concerns** — a mixin that reads through a handle the context never sees.
 
 ## How it got here
 

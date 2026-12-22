@@ -6,7 +6,7 @@
  * ```json
  * { "<real path of a .flow-state folder>": { "trusted": true, "grantedAt": "…",
  *     "trustedOnlyHash": { "<settings key>": "<hash>" },
- *     "plugins": { "<name>": { "hash": "…", "enabledAt": "…" } } } }
+ *     "plugins": { "<name>": { "hash": "…", "enabledAt": "…", "source": "…" } } } }
  * ```
  *
  * - **Keyed by the folder's real path**, never its content or its remote: a
@@ -36,7 +36,7 @@ import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { FLOW_STATE_DIR, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
-import { segmentNameProblem } from "@flow-state-dev/core/helpers";
+import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
 import { valueHash } from "./confirmed";
@@ -50,13 +50,38 @@ import type { FolderTrust, ReadFrom, SettingsScope } from "./where";
 export interface PluginEnable {
   readonly hash: string;
   readonly enabledAt: string;
+  /** Where the tree came from: a git address without its credential, or the pack's file name. Absent on an enable that recorded none. */
+  readonly source?: string;
+  /**
+   * The plugins whose add brought this one in only as their dependency: a remove of
+   * the last of them offers it too. Absent on a plugin added on its own.
+   */
+  readonly pulledInBy?: string[];
+  /**
+   * The shown tree's hash the card's script switch allowed install scripts for: a new version,
+   * shown at another hash, asks again. Absent when the switch was off.
+   */
+  readonly scripts?: string;
+  /** For a plugin linked in developer mode: the source folder on this machine it loads from, by its real path. */
+  readonly developer?: string;
+}
+
+/** One enable {@link enablePlugins} writes: plugin `name` in `scope`, at `hash`. */
+export interface PluginEnableWrite {
+  readonly scope: SettingsScope;
+  readonly name: string;
+  readonly hash: string;
+  readonly source?: string;
+  readonly pulledInBy?: readonly string[];
+  readonly scripts?: string;
+  readonly developer?: string;
 }
 
 const entrySchema = z.object({
   trusted: z.boolean().optional(),
   grantedAt: z.string().optional(),
   trustedOnlyHash: z.record(z.string()).optional(),
-  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string() })).default({}),
+  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string(), source: z.string().optional(), pulledInBy: z.array(z.string()).optional(), scripts: z.string().optional(), developer: z.string().optional() })).default({}),
 });
 const fileSchema = z.record(entrySchema);
 type TrustRecord = z.infer<typeof fileSchema>;
@@ -94,14 +119,25 @@ function readRecord(): TrustRecord {
   return parsed.data;
 }
 
-/** Read, change and write the allow file under its lock. */
-async function updateRecord(change: (record: TrustRecord) => void): Promise<void> {
+/**
+ * Read, change and write the allow file under its lock. `first` runs under the lock before it
+ * is read; `unread`, given, stands in for a record that doesn't read (else that throws).
+ */
+async function updateRecord(change: (record: TrustRecord) => void | Promise<void>, first?: () => Promise<void>, unread?: () => TrustRecord): Promise<void> {
   const file = trustFile();
   await mkdir(dirname(file), { recursive: true });
   const lease = await acquireLock(`${file}.lock`, TRUST_LOCK_BOUNDS, { owner: "trust.json", what: file });
   try {
-    const record = readRecord();
-    change(record);
+    await first?.();
+    let record: TrustRecord;
+    try {
+      record = readRecord();
+    } catch (error) {
+      if (unread === undefined) throw error;
+      record = unread();
+      process.stderr.write(`${errorText(error)}\nPutting it back from the copy taken when this start began.\n`);
+    }
+    await change(record);
     await atomicWriteFile(file, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   } finally {
     releaseLock(lease);
@@ -200,28 +236,152 @@ export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[
 /**
  * Record that `scope` of the read `from` (the user's own `.flow-state/`, or
  * the working root's) enables plugin `name` at `hash`, as `writeKey` writes a
- * key. Never records trust.
+ * key, with where its tree came from (`source`) when known. Never records trust.
  *
  * @throws Error naming the folder for a `"folder"` enable in an untrusted folder.
  * @throws Error when `name` is not a legal segment name, or the read has no user scope and `scope` is `"user"`.
  */
-export async function enablePlugin(from: ReadFrom, scope: SettingsScope, name: string, hash: string): Promise<void> {
+export async function enablePlugin(from: ReadFrom, scope: SettingsScope, name: string, hash: string, source?: string): Promise<void> {
+  await enablePlugins(from, [{ scope, name, hash, ...(source === undefined ? {} : { source }) }]);
+}
+
+/**
+ * Record every enable in `writes` in one write of the allow file, as {@link enablePlugin} records
+ * one: all of them, or, when the write fails, none. What `add` writes for a plugin and the
+ * plugins it pulls in.
+ *
+ * @throws Error as {@link enablePlugin} does, for any of them, before anything is written.
+ */
+export async function enablePlugins(from: ReadFrom, writes: readonly PluginEnableWrite[]): Promise<void> {
+  const targets = writes.map((write) => ({ write, key: enableTarget(from, write.scope, write.name, "enabled").key }));
+  await updateRecord((record) => {
+    const enabledAt = new Date().toISOString();
+    for (const { write, key } of targets) {
+      const entry = record[key] ?? { plugins: {} };
+      const enable = {
+        hash: write.hash,
+        enabledAt,
+        ...(write.source === undefined ? {} : { source: write.source }),
+        ...(write.pulledInBy === undefined ? {} : { pulledInBy: [...write.pulledInBy] }),
+        ...(write.scripts === undefined ? {} : { scripts: write.scripts }),
+        ...(write.developer === undefined ? {} : { developer: write.developer }),
+      };
+      record[key] = { ...entry, plugins: { ...entry.plugins, [write.name]: enable } };
+    }
+  });
+}
+
+// FIX-3227: the drop writer, for off and remove.
+/**
+ * Drop plugin `name`'s enable in `scope` of the read `from`, under the same lock as
+ * {@link enablePlugin}; its files stay. A plugin not enabled there changes nothing.
+ *
+ * @throws Error as {@link enablePlugin} does: a `"folder"` scope in an untrusted folder, a name
+ *   that is no legal segment, or a `"user"` scope the read has none of.
+ */
+export async function disablePlugin(from: ReadFrom, scope: SettingsScope, name: string): Promise<void> {
+  const { key } = enableTarget(from, scope, name, "changed");
+  await updateRecord((record) => {
+    const entry = record[key];
+    if (entry === undefined || !Object.hasOwn(entry.plugins, name)) return;
+    const { [name]: _dropped, ...plugins } = entry.plugins;
+    record[key] = { ...entry, plugins };
+  });
+}
+
+/** The record key an enable of `name` in `scope` is written under, once the name, the scope and its trust allow the write. */
+function enableTarget(from: ReadFrom, scope: SettingsScope, name: string, verb: string): { key: string } {
   const problem = segmentNameProblem(name);
   if (problem !== undefined) throw new Error(`"${name}" can't name a plugin (${problem}).`);
   const scopePath = scopeFolderOf(from, scope);
   if (scopePath === undefined) throw new Error(`This read has no user scope to enable plugin "${name}" in.`);
   // FIX-3176 D:89: the write-time backstop; a commit in an untrusted folder can never enable its own plugin.
   if (scope === "folder" && !from.trust.trusted) {
-    throw new Error(`${scopePath} is not a trusted folder, so its plugins can't be enabled. Trust it with \`init\` first.`);
+    throw new Error(`${scopePath} is not a trusted folder, so its plugins can't be ${verb}. Trust it with \`init\` first.`);
   }
-  const key = recordKey(scopePath);
-  await updateRecord((record) => {
-    const entry = record[key] ?? { plugins: {} };
-    record[key] = { ...entry, plugins: { ...entry.plugins, [name]: { hash, enabledAt: new Date().toISOString() } } };
-  });
+  return { key: recordKey(scopePath) };
 }
 
 /** The plugins the scope at `scopePath` enables, by name; `{}` when it enables none. */
 export async function readEnables(scopePath: string): Promise<Readonly<Record<string, PluginEnable>>> {
   return readRecord()[recordKey(scopePath)]?.plugins ?? {};
+}
+
+/** The enables a restart parent copies at each ready, by each scope's `.flow-state/` path. */
+export type EnablesCopy = ReadonlyMap<string, Readonly<Record<string, PluginEnable>>>;
+
+/** The whole allow file, as a restart parent copies it when a new server is about to start. Opaque outside this module. */
+export interface AllowFileCopy {
+  readonly record: Readonly<TrustRecord>;
+}
+
+/**
+ * Copy the enables of `scopePaths`, as they are now.
+ *
+ * @throws Error when the allow file can't be read as one.
+ */
+export async function copyEnables(scopePaths: readonly string[]): Promise<EnablesCopy> {
+  const record = readRecord();
+  return new Map(scopePaths.map((path) => [path, record[recordKey(path)]?.plugins ?? {}]));
+}
+
+/**
+ * Copy the whole allow file, as it is now.
+ *
+ * @throws Error when the allow file can't be read as one.
+ */
+export async function copyAllowFile(): Promise<AllowFileCopy> {
+  return { record: structuredClone(readRecord()) };
+}
+
+// FIX-3227 ER-3.
+/** The names {@link putBackEnables} turned off in each scope: enabled just before it, or when the failing start began, and not in its copy. */
+export type EnablesTurnedOff = ReadonlyMap<string, readonly string[]>;
+
+/**
+ * Put the allow file back after a failed restart. It comes back as it stood when the new server
+ * started (`started`): every folder's entry and trust, its confirmed values and its enables, and
+ * no folder entry that copy lacks, so a grant the failing child wrote is undone and an entry it
+ * deleted comes back; a change another process made before then is kept. The exception is the
+ * app's own scopes' enables (`enables`, the copy at the last ready): each goes back only while
+ * `keep` passes it (its tree still hashes to it), so an enable made since the last good start is
+ * dropped. The same holds when the record no longer reads. With no `started` copy, the copy is
+ * built on the record as it stands; if that record doesn't read either, nothing is written and
+ * the read error is thrown. Runs `first` under the allow file's lock before the record
+ * is read, so writes that belong with the put-back (the settings files) take the same turn.
+ */
+export async function putBackEnables(
+  enables: EnablesCopy | undefined,
+  started: AllowFileCopy | undefined,
+  keep: (scopePath: string, name: string, enable: PluginEnable) => Promise<boolean>,
+  first: () => Promise<void>,
+): Promise<EnablesTurnedOff> {
+  const off = new Map<string, string[]>();
+  await updateRecord(
+    async (record) => {
+      // The record as the child found it, read only to name the enables it turns off.
+      const found = structuredClone(record);
+      if (started !== undefined) {
+        for (const key of Object.keys(record)) delete record[key];
+        Object.assign(record, structuredClone(started.record));
+      }
+      for (const [scopePath, copied] of enables ?? []) {
+        const key = recordKey(scopePath);
+        // Named from the child's record and from the copy taken before it was spawned, which it can't
+        // touch: an enable made since the last ready is named even when the child left the record unreadable.
+        const since = new Set([...Object.keys(found[key]?.plugins ?? {}), ...Object.keys(started?.record[key]?.plugins ?? {})]);
+        off.set(scopePath, [...since].filter((name) => !Object.hasOwn(copied, name)));
+        const plugins: Record<string, PluginEnable> = {};
+        for (const [name, enable] of Object.entries(copied)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
+        record[key] = { ...(record[key] ?? {}), plugins };
+      }
+    },
+    first,
+    // A record that no longer reads: the same merge, on the copy from when the new server started. With no
+    // such copy it was broken before then, and writing one would erase every folder's trust: it is left as it is.
+    started === undefined
+      ? undefined
+      : () => ({}),
+  );
+  return off;
 }

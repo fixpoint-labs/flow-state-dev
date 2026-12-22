@@ -18,7 +18,6 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   workerConfigSchema,
   workerFlow,
@@ -37,7 +36,8 @@ import {
   keysServing,
   runGoal,
   silentLogger,
-  type ModulePatch
+  type ModulePatch,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
@@ -166,7 +166,6 @@ function startHost(db: string) {
 
   /** The desk flow, on the installation the workforce kit hires. */
   const deskFlow = (installation: WorkerInstallation) => {
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
     const deskTurn = handler({
       name: "split-to-roster-desk-turn",
       inputSchema: doorInput,
@@ -175,18 +174,17 @@ function startHost(db: string) {
         return "Noted.";
       }
     });
-    const desk = defineFlow({
+    return {
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
-      resources: { ...installation.resources, ...deskBoard.resources },
+      session: installation.session(),
+      resources: { ...installation.resources },
       actions: {
-        respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (input: { message: string }) => input.message },
-        ...deskBoard.actions
+        respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (input: { message: string }) => input.message }
       },
-      internal: { actions: deskBoard.entries(deskTurn) }
-    } as never);
-    return desk;
+      onMessageReceived: deskTurn,
+      onTaskSettled: deskTurn
+    };
   };
 
   /** The taker flow, on the installation the workforce kit hires. */
@@ -228,7 +226,7 @@ function startHost(db: string) {
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: takerTurn, userMessage: (input: { message: string }) => input.message } },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "taker", turn: takerMessageTurn }) } },
-      task: { actions: { work: workerTaskEntry({ name: "split-to-roster-taker-task", turn: takerTurn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "split-to-roster-taker-task", turn: takerTurn }) } }
     } as never);
     return taker;
   };
@@ -240,10 +238,10 @@ function startHost(db: string) {
 
   return createFlowState({
     // The workforce kit over the tree: its built-in `agent`, and the desk and taker flows.
-    kits: [workforce({ directory: TREE, agent: {} })],
+    kits: [workforce({ agent: {} })], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow(deskFlow, { roles: ["manager"] }),
+        desk: workerFlow(deskFlow),
         taker: workerFlow(takerFlow, { roles: ["contributor"] })
       }
     },
@@ -294,10 +292,7 @@ async function quiet(host: Host, budgetMs = QUIET_BUDGET_MS): Promise<boolean> {
   return false;
 }
 
-const pieceOf = (row: Row): string | undefined => {
-  const value = (row.metadata as Record<string, unknown> | undefined)?.pieceOf;
-  return typeof value === "string" ? value : undefined;
-};
+const pieceOf = (row: Row): string | undefined => (row as { parent?: string }).parent;
 /** A task's output as text: its worker's answer (FIX-2077 D3). */
 const answerText = (output: unknown): string | undefined => {
   if (output === undefined) return undefined;
@@ -353,7 +348,7 @@ await runGoal(async (failures) => {
       let during: {
         ended?: "finished" | "parked";
         status?: string;
-        keptOpenBy?: unknown;
+        waitsOn?: string[];
         lease?: unknown;
         running?: number;
         at?: number;
@@ -378,7 +373,7 @@ await runGoal(async (failures) => {
                 ? "parked"
                 : undefined;
           if (ended === undefined) {
-            if (["completed", "errored", "cancelled"].includes(piece.status)) {
+            if (["done", "failed", "cancelled"].includes(piece.status)) {
               during = { bEndedFirst: true, at: Date.now() };
               break;
             }
@@ -386,7 +381,7 @@ await runGoal(async (failures) => {
           }
           const inSession = (await store.requests(own!)).filter((r) => r.status === "in_progress");
           const now = (await store.rows()).find((r) => r.id === taskId);
-          const stillWorking = !["completed", "errored", "cancelled"].includes((await store.rows()).find((r) => r.id === piece.id)?.status ?? "");
+          const stillWorking = !["done", "failed", "cancelled"].includes((await store.rows()).find((r) => r.id === piece.id)?.status ?? "");
           if (!stillWorking) {
             during = { bEndedFirst: true, busy, at: Date.now() };
             break;
@@ -395,10 +390,10 @@ await runGoal(async (failures) => {
             busy = inSession.map((r) => `${r.actionName}:${r.id}`);
             continue;
           }
-          during = { ended, status: now?.status, keptOpenBy: (now as { keptOpenBy?: unknown } | undefined)?.keptOpenBy, lease: now?.leaseUntil, running: 0, at: Date.now() };
+          during = { ended, status: now?.status, waitsOn: ((now as { holds?: Array<{ source: { kind: string }; ask: { kind: string } }> } | undefined)?.holds ?? []).map((h) => `${h.source.kind}:${h.ask.kind}`), lease: now?.leaseUntil, running: 0, at: Date.now() };
           break;
         }
-        if (top !== undefined && ["completed", "errored", "cancelled"].includes(top.status)) break;
+        if (top !== undefined && ["done", "failed", "cancelled"].includes(top.status)) break;
       }
       await quiet(host);
       const rows = await store.rows();
@@ -419,17 +414,17 @@ await runGoal(async (failures) => {
             : `1:waiting-while-b-works — wanted nothing running in A's task session while ${B} still worked; A's turn ended, but ${show(during.busy)} still ran there until ${B}'s piece ended`
         );
       } else if (
-        during.status !== "in_progress" ||
-        during.keptOpenBy !== (during.ended === "parked" ? "wait" : "filed") ||
+        during.status !== "waiting" ||
+        !(during.waitsOn ?? []).some((w) => (during.ended === "parked" ? w === "board:suspended" || w.startsWith("suspension:") : w === "board:children")) ||
         during.lease != null ||
         during.running !== 0
       ) {
         failures.push(
-          `1:waiting-while-b-works — wanted A's task running, waiting on its piece (\`filed\` for a finished turn, \`wait\` for one parked on the piece) with no lease, and no request running in its session once A's turn ended while ${B} worked; read ${show(during)}`
+          `1:waiting-while-b-works — wanted A's task running, waiting on its piece (its children for a finished turn, its stopped request for one parked on the piece) with no lease, and no request running in its session once A's turn ended while ${B} worked; read ${show(during)}`
         );
       }
       const answer = answerText(top?.output);
-      if (top?.status !== "completed" || answer === undefined || !answer.includes(seen.codename) || toB.some((p) => p.status !== "completed")) {
+      if (top?.status !== "done" || answer === undefined || !answer.includes(seen.codename) || toB.some((p) => p.status !== "done")) {
         failures.push(`1:report-is-output — wanted A's task completed with its woken turn's report as its output, holding ${seen.codename}, after ${B}'s piece completed; it is ${top?.status ?? "missing"}, output ${show(top?.output)}`);
       }
       notes.push(`leg 1: ${taskId} ${top?.status}; pieces ${show(pieces.map((p) => `${p.assignee}:${p.status}`))}; during B ${show(during)}; answer ${show(answer)}`);
@@ -443,7 +438,7 @@ await runGoal(async (failures) => {
       const rows = await store.rows();
       const top = rows.find((r) => r.id === taskId);
       const pieces = rows.filter((r) => pieceOf(r) === taskId);
-      const failed = pieces.filter((r) => r.assignee === BROKEN && r.status === "errored");
+      const failed = pieces.filter((r) => r.assignee === BROKEN && r.status === "failed");
       const own = sessionOf(top);
       // The turns a piece's failure for good woke in A's task session.
       const woken =
@@ -453,7 +448,7 @@ await runGoal(async (failures) => {
       // Filed again in a turn after the failure: more pieces than the first.
       const refiled = pieces.length > 1;
       // The woken turn decides (D3): the task completes with its answer, or fails when that turn throws.
-      const ended = top !== undefined && (top.status === "errored" || top.status === "completed");
+      const ended = top !== undefined && (top.status === "failed" || top.status === "done");
       if (failed.length === 0 || woken.length === 0 || !ended) {
         failures.push(
           `2:reads-the-failure — wanted ${BROKEN}'s piece to fail for good, A's woken turn to read it, and A's task to end through that turn; pieces ${show(pieces.map((p) => [p.assignee, p.status]))}, woken turns ${woken.length}, A's task ${top?.status ?? "missing"} ${show(top?.error ?? top?.output)}`
@@ -481,7 +476,7 @@ await runGoal(async (failures) => {
           const rows = await store.rows();
           const piece = rows.find((r) => r.assignee === B && pieceOf(r) === taskId);
           const top = rows.find((r) => r.id === taskId);
-          if (piece?.status === "completed" || (top !== undefined && ["completed", "errored", "cancelled"].includes(top.status))) {
+          if (piece?.status === "done" || (top !== undefined && ["done", "failed", "cancelled"].includes(top.status))) {
             const own = sessionOf(top);
             const notices = own === undefined ? undefined : (await store.requests(own)).filter((r) => r.actionName === "onTaskSettled");
             const noticesEnded = notices === undefined ? -1 : notices.filter((r) => r.status !== "pending" && r.status !== "in_progress").length;
@@ -509,7 +504,7 @@ await runGoal(async (failures) => {
       const deskState = (await store.session(conv))?.state as { taskNotices?: string[] } | undefined;
       const heard = (deskState?.taskNotices ?? []).filter((k) => k.startsWith(`${taskId}:`) && k.endsWith(":completed"));
       const told = seen.deskTurns.filter((t) => t.message.includes(`(${taskId}) completed`));
-      if (atStop.top !== "in_progress" || atStop.piece !== "completed" || atStop.noticesEnded !== 0 || atStop.wokenTurns !== 0 || top?.status !== "completed" || heard.length !== 1 || told.length !== 1) {
+      if (atStop.top !== "in_progress" || atStop.piece !== "done" || atStop.noticesEnded !== 0 || atStop.wokenTurns !== 0 || top?.status !== "done" || heard.length !== 1 || told.length !== 1) {
         failures.push(
           `3:settles-once — wanted the host stopped after B's piece ended and before A's task session acted on its notice, and after the start the task completed and the desk heard it once; at the stop ${show(atStop)}, now ${top?.status ?? "missing"}, heard ${show(heard)}, desk turns on it ${told.length}`
         );

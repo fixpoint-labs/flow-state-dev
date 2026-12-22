@@ -303,7 +303,7 @@ the field so adding it later is a writer change, not a schema migration.
 ## 5. Flow changes
 
 All changes are in the trading-desk flow. They are **additive** to the existing
-`analyze` pipeline. No new generator, no new block kind, no capability/preset
+`analyze` pipeline. No new generator, no new block kind, no mixin/preset
 change. Conforms to BP-011 (no `block.run()` in handlers — we only add
 `patchState`/`setMetadata`/resource writes inside existing handlers), BP-012
 (state-only writes), BP-014 (no `return input`).

@@ -24,7 +24,7 @@
  * generator's tool list, and for a workforce worker that list is assembled per
  * turn: from `ctx.flow.config.tools` plus the worker's own colocated blocks,
  * which are not catalog keys at all, when the worker wrote a `tools:` line; and
- * from the tools of the capability presets it picked when it wrote none. An
+ * from the tools of the mixin presets it picked when it wrote none. An
  * intersection rendered here would be a
  * guess wearing the same grant-shaped sentence. So: describe the skill, say
  * nothing about the consuming generator's access, and say which of the two it

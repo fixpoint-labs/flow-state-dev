@@ -62,7 +62,7 @@ describe("the lab's inventory", () => {
       const app = planted({});
       appendFileSync(join(app.root!, "host.mts"), "// configuration\n".repeat(teammates.configLines! + 1));
       expect(checkInventory(app)).toEqual([
-        expect.stringMatching(new RegExp(`^configuration \\d+ lines, cap ${teammates.configLines} \\(fsdev\\.config\\.mts \\d+, host\\.mts \\d+\\) \\(L2: not on the allowlist\\)$`)),
+        expect.stringMatching(new RegExp(`^configuration \\d+ lines, cap ${teammates.configLines} \\(fsdev\\.config\\.mts \\d+, host\\.mts \\d+, kit\\.mts \\d+\\) \\(L2: not on the allowlist\\)$`)),
         expect.stringMatching(/^configuration: \d+ lines, past its merge-base total of \d+, while over its cap of \d+$/),
       ]);
     });

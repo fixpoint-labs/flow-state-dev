@@ -337,8 +337,8 @@ export interface BlockContext<
   // "no targets" explicitly: its factory passes `undefined`, which reads as a
   // closed `Record<string, never>`.
   TTargets extends Record<string, ZodTypeAny> | undefined = Record<string, ZodTypeAny>,
-  // Derive-once: capability helper namespaces from the `uses` array
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = {},
+  // Derive-once: mixin helper namespaces from the `uses` array
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = {},
   // FIX-914: own state (from this block's `stateSchema`) and the immediate
   // parent's state (from this block's `parentStateSchema`). Appended at the
   // end (rather than interleaved) so existing positional `BlockContext<...>`
@@ -411,7 +411,7 @@ export interface BlockContext<
 
   /**
    * Flat resource registry — every resource declared by this block, the
-   * flow it lives in, or any capability it uses, accessible by its accessor
+   * flow it lives in, or any mixin it uses, accessible by its accessor
    * key. The resource's intrinsic `scope` (set on `defineResource`) routes
    * reads/writes to the right storage layer; consumers don't need to know
    * which scope a resource lives in. Replaces the legacy per-scope
@@ -484,9 +484,9 @@ export interface BlockContext<
 
   targets: InferTargetStatesFromSchemas<TTargets>;
 
-  /** Capability helper functions, keyed by capability name.
-   *  Each capability's fns(ctx) result is memoized on first access. */
-  cap: TCapabilities;
+  /** Mixin helper functions, keyed by mixin name.
+   *  Each mixin's fns(ctx) runs once at block entry; a nested block keeps the names an ancestor already built. */
+  fns: TMixinFns;
 
   /**
    * Namespaced emission API for client-visible items.
@@ -945,7 +945,7 @@ export interface BlockContext<
 export interface InternalBlockContext extends BlockContext {
   // FIX-999.
   /**
-   * The one declared seam through which a capability reaches facilities only the
+   * The one declared seam through which a mixin reaches facilities only the
    * runtime can provide — starting a detached child request, settling the row
    * this request was dispatched for, asking whether dispatched work is still
    * running.
@@ -1273,7 +1273,7 @@ export interface BlockDefinition<
   // FIX-688.
   /**
    * This block's OWN declared resources: its own `resources` config
-   * plus its own capability-injected resources, EXCLUDING resources that bubble
+   * plus its own mixin-injected resources, EXCLUDING resources that bubble
    * up from descendant/child blocks. Where `declaredResources` is the bubble-up
    * (this block + all descendants), `ownDeclaredResources` is the strict subset
    * this block itself contributes. For leaf blocks (handler/generator) the two
@@ -1306,13 +1306,13 @@ export interface BlockDefinition<
    */
   hookPlacement?: HookPlacementInfo;
   /**
-   * @internal The fills this block's capabilities carry, from the active
+   * @internal The fills this block's mixins carry, from the active
    * presets of what its own `uses` lists, in `uses` order. The fill resolver
    * reads them after the block's own `hooks` config.
    */
-  capabilityHooks?: readonly import("../capability/merge").CapabilityHookFills[];
+  mixinHooks?: readonly import("../mixin/merge").MixinHookFills[];
   /**
-   * @internal The names of the points this block's config and capabilities
+   * @internal The names of the points this block's config and mixins
    * fill, computed once when it is built. A block lifecycle point is raised
    * only when it is here.
    */
@@ -1328,7 +1328,7 @@ export interface BlockDefinition<
   /**
    * A generator's authored static `tools` array, kept for the definition-time
    * walk. `generator()` rewrites `config.tools` into one async resolver when a
-   * capability contributes tools, which hides the authored array from a walk
+   * mixin contributes tools, which hides the authored array from a walk
    * that reads `config.tools`; this field keeps the tool edge walkable either
    * way. Absent when `tools` was omitted or authored as a function.
    *
@@ -1394,7 +1394,7 @@ export interface BlockDefinition<
   /**
    * Return a copy of this block under a new name, a new description, or both.
    * Everything else is the same block: schemas, connectors, resources,
-   * capabilities, rescue handlers and the model-output mapper ride the copy.
+   * mixins, rescue handlers and the model-output mapper ride the copy.
    *
    * The new name is the copy's only name: the model calls it by that name,
    * and its items, trace rows, errors and resume points carry it. The original

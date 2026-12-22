@@ -18,23 +18,23 @@ import { describe, expect, it } from "vitest";
 import { NOTICE_DUE_MS } from "@flow-state-dev/orchestration/internal";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
-import { createTaskToolsCapability } from "@flow-state-dev/orchestration";
+import { createTaskToolsMixin } from "@flow-state-dev/orchestration";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src/manifest";
 import { createWorkerInstallation } from "../src/workers/installation";
 import { ROUTED_FROM_STATE_KEY } from "../src/workers/keys";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost, type BoardHostOptions } from "./conversation-board-harness";
 
-/** The capability's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
+/** The mixin's tool list as a turn with no ask host gets it: the list is chosen per turn (FIX-1816). */
 const resolvedControlTools = (list: unknown): GeneratorTool[] =>
   (typeof list === "function" ? list({}) : (list ?? [])) as GeneratorTool[];
 
-/** The task-board capability's own tool names, read off a fresh instance: never a count. */
+/** The task-board mixin's own tool names, read off a fresh instance: never a count. */
 function taskToolNames(): string[] {
-  const capability = createTaskToolsCapability(async () => undefined) as unknown as {
+  const mixin = createTaskToolsMixin(async () => undefined) as unknown as {
     __presetDefs?: { tools?: { controlTools?: unknown } };
   };
-  const names = resolvedControlTools(capability.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
+  const names = resolvedControlTools(mixin.__presetDefs?.tools?.controlTools).map((tool) => tool.config?.name ?? tool.name);
   expect(names.length).toBeGreaterThan(0);
   return names;
 }
@@ -174,7 +174,7 @@ describe("a worker files for its delegates that take a task (BR-1)", () => {
       // On this session's own board, at Alice's scope, worked by the delegate.
       const rows = await h.rows("alice");
       expect(rows.map((row) => [row.goal, row.assignee, row.status, row.createdBy])).toEqual([
-        ["Audit licenses", "eng.tasker", "completed", "alice"]
+        ["Audit licenses", "eng.tasker", "done", "alice"]
       ]);
       expect(h.runs.map((run) => [run.worker, run.userId])).toEqual([["eng.tasker", "alice"]]);
       // Its ending is heard in the session that filed it, once.
@@ -196,7 +196,7 @@ describe("a worker files for its delegates that take a task (BR-1)", () => {
       await list(h, "alice", talk, "agent");
       await h.settled();
       const rows = await h.rows("alice");
-      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Draft the memo TASK: memo", "otto", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Draft the memo TASK: memo", "otto", "done"]]);
       // The filing worker heard it, in a turn of its own.
       const messages = (await h.messages(talk)).map((message) => message.text);
       expect(messages).toContain("Heard it.");
@@ -235,8 +235,8 @@ describe("a worker files for its delegates that take a task (BR-1)", () => {
     });
   }
 
-  it("is refused, by core, when a second task-tools capability instance joins an `agent` turn (ER-32's control)", async () => {
-    const h = host({ agent: { uses: [() => [createTaskToolsCapability(async () => undefined)]] } });
+  it("is refused, by core, when a second task-tools mixin instance joins an `agent` turn (ER-32's control)", async () => {
+    const h = host({ agent: { uses: [() => [createTaskToolsMixin(async () => undefined)]] } });
     try {
       const talk = await agentSession(h, "alice", "ana");
       const turn = await h.act("alice", talk, "respond", { message: "what's on the board?" }, "agent");
@@ -316,7 +316,7 @@ describe("the grant follows the session's delegates, read per call (BR-5)", () =
       // The row filed while it could still file runs, settles and is heard.
       await h.settled();
       const rows = await h.rows("alice");
-      expect(rows.map((row) => [row.goal, row.status])).toEqual([["Count workers [slow:100]", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.status])).toEqual([["Count workers [slow:100]", "done"]]);
       const heard = (await h.requestsOf(talk)).filter((request) => request.actionName === "onTaskSettled");
       expect(heard).toHaveLength(1);
     } finally {
@@ -448,7 +448,7 @@ describe("who it files for, and which board (V2)", () => {
       const filed = await file(h, "alice", conv, { goal: "Tidy the docs", assignee: "eng.tasker" }, "coordinator");
       expect(filed.ok).toBe(true);
       await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.assignee, row.status])).toEqual([["eng.tasker", "completed"]]);
+      expect((await h.rows("alice")).map((row) => [row.assignee, row.status])).toEqual([["eng.tasker", "done"]]);
     } finally {
       await h.dispose();
     }
@@ -465,34 +465,6 @@ describe("who it files for, and which board (V2)", () => {
       expect((await list(h, "alice", one, "agent")).tasks?.map((task) => task.goal)).toEqual(["one's"]);
       expect((await list(h, "alice", two, "agent")).tasks?.map((task) => task.goal)).toEqual(["two's"]);
       expect(new Set((await h.rows("alice")).map((row) => row.partition)).size).toBe(2);
-    } finally {
-      await h.dispose();
-    }
-  });
-
-  it("files from a workstream lead's session, and hears the ending there (BR-12)", async () => {
-    const h = host();
-    try {
-      const lead = await agentSession(h, "alice", "ana");
-      // A lead's workstream session, as a workstream's open leaves it: the
-      // session names its workstream in readonly state. Written to the store,
-      // since opening one needs a project; the board reads nothing of it.
-      const stored = await h.session(lead);
-      await (await h.state.getRuntime()).stores.session.set(
-        lead,
-        {
-          ...stored,
-          state: { ...stored.state, workstreamId: "private/launch/billing" },
-          version: stored.version + 1,
-          updatedAt: Date.now()
-        } as never,
-        "any"
-      );
-      expect((await file(h, "alice", lead, { goal: "Price the tiers", assignee: "eng.tasker" }, "agent")).ok).toBe(true);
-      await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.goal, row.status])).toEqual([["Price the tiers", "completed"]]);
-      const heard = (await h.requestsOf(lead)).filter((request) => request.actionName === "onTaskSettled");
-      expect(heard.map((request) => request.status)).toEqual(["completed"]);
     } finally {
       await h.dispose();
     }
@@ -517,13 +489,13 @@ describe("who it files for, and which board (V2)", () => {
       // The routed task to ana is a task on the conversation's board; her filing is the other.
       const all = await h.rows("alice");
       const routed = all.filter((row) => typeof row.sealed?.messageRequestId === "string");
-      expect(routed.map((row) => [row.assignee, row.status])).toEqual([["ana", "completed"]]);
+      expect(routed.map((row) => [row.assignee, row.status])).toEqual([["ana", "done"]]);
       const rows = all.filter((row) => row.sealed?.messageRequestId === undefined);
-      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Book the venue", "eng.tasker", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Book the venue", "eng.tasker", "done"]]);
       // On ana's delegate session's board, not the conversation's, and a piece of the routed task.
       const chiefFiling = await h.filingOf("alice", conv);
       expect(rows[0]!.partition).not.toBe(encodeUserSegment(chiefFiling));
-      expect(rows[0]!.filedByTask).toBe(routed[0]!.id);
+      expect(rows[0]!.parent).toBe(routed[0]!.id);
       // ana's one answer landed in the conversation only once the work she filed ended,
       // carrying what her turn made of its result: never her first reply.
       const lines = (await h.messages(conv)).filter((message) => message.agentName === "ana").map((message) => message.text);
@@ -556,7 +528,7 @@ describe("a task session files on the delegate rule (S6, V5)", () => {
       for (const entry of taskTurns) {
         for (const tool of TASK_TOOLS) expect(entry.names.filter((name) => name === tool), tool).toHaveLength(1);
       }
-      const worked = (await (await h.state.getRuntime()).stores.request.list({})).filter((request) => request.actionName === "work");
+      const worked = (await (await h.state.getRuntime()).stores.request.list({})).filter((request) => request.actionName === "onTaskReceived");
       expect(worked).toHaveLength(1);
       const taskSession = await h.session(worked[0]!.sessionId);
       expect((taskSession.state as Record<string, unknown>).taskId).toBe(filed.taskId);
@@ -568,7 +540,7 @@ describe("a task session files on the delegate rule (S6, V5)", () => {
       const top = rows.find((row) => row.goal === "TASK: split this up")!;
       const filedPiece = rows.find((row) => row.goal === "a piece")!;
       expect(filedPiece.partition).not.toBe(top.partition);
-      expect(filedPiece.status).toBe("completed");
+      expect(filedPiece.status).toBe("done");
     } finally {
       await h.dispose();
     }

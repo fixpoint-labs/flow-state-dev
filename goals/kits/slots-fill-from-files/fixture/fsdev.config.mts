@@ -10,8 +10,8 @@
  *   what `add` would have recorded.
  * - `GOAL_CASE=required-slot` also lists the `strict` kit.
  *
- * `plugin` reads a plugin's `plugin.json` for its `required` list, as
- * FIX-3173's check will; this fixture checks no host range.
+ * `plugin` reads a plugin's `package.json` for its `flowState.required` list, as
+ * the app kit's `checkPlugin` does; this fixture checks no host range.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,8 +33,8 @@ export default createFlowState({
     ...(trust === "omit" ? {} : { trusted: (scopePath: string) => trust === "yes" && scopePath === repo }),
     enables: (scopePath) => enables[scopePath] ?? {},
     plugin: ({ path }) => {
-      const manifest = JSON.parse(readFileSync(join(path, "plugin.json"), "utf8")) as { required?: string[] };
-      return { fills: true, required: manifest.required ?? [] };
+      const manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8")) as { flowState?: { required?: string[] } };
+      return { fills: true, required: manifest.flowState?.required ?? [] };
     },
   },
   stores: { default: { primary: inMemoryStores() } },

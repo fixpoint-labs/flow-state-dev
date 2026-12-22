@@ -27,9 +27,14 @@
     "./app": {
       "types": "./dist/cli/index.d.ts",
       "default": "./cli/index.ts"
+    },
+    "./kit": {
+      "types": "./dist/kit.d.mts",
+      "default": "./kit.mts"
     }
   },
   "bin": {
+    "flow-state": "./bin/flow-state.mjs",
     "teammates": "./bin/teammates.mjs"
   },
   "files": [
@@ -46,16 +51,23 @@
   "publishConfig": {
     "access": "public",
     "exports": {
-      "./package.json": "./package.json"
+      "./app": {
+        "types": "./dist/cli/index.d.ts",
+        "default": "./dist/cli/index.js"
+      },
+      "./package.json": "./package.json",
+      "./kit": {
+        "types": "./dist/kit.d.mts",
+        "default": "./dist/kit.mjs"
+      }
     }
   },
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite build && tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates/app",
+    "dev": "node bin/check-node.mjs && vite build && cd ../.. && tsx packages/fsdev/bin/fsdev.ts dev --app ./packages/teammates/cli/index.ts --config packages/teammates/fsdev.config.mts",
     "build": "vite build && tsc -p tsconfig.build.json && node ../../scripts/add-esm-extensions.mjs dist",
-    "teammates": "tsx cli/bin.ts",
     "screenshots": "pnpm install --frozen-lockfile --prefer-offline && vite build && tsx screenshots.mts",
     "fsdev": "tsx ../../packages/fsdev/bin/fsdev.ts",
     "prepublishOnly": "node scripts/check-build.mjs",
@@ -67,20 +79,22 @@
     "@ai-sdk/openai": "^4.0.75",
     "@anthropic-ai/claude-agent-sdk": "^0.3.316",
     "@cursor/sdk": "1.0.40",
+    "@flow-state-dev/app": "workspace:*",
     "@flow-state-dev/claude-code": "workspace:*",
     "@flow-state-dev/client": "workspace:*",
     "@flow-state-dev/codex": "workspace:*",
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/cursor": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
-    "@flow-state-dev/fsdev": "workspace:*",
     "@flow-state-dev/harness-manager": "workspace:*",
     "@flow-state-dev/memory": "workspace:*",
     "@flow-state-dev/node": "workspace:*",
+    "@flow-state-dev/projects": "workspace:*",
     "@flow-state-dev/store-sqlite": "workspace:*",
     "@flow-state-dev/tools": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
+    "@flow-state-dev/workstreams": "workspace:*",
     "@openai/codex-sdk": "0.164.0",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "zod": "^3.24.1"

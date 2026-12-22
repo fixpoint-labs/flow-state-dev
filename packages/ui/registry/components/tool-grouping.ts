@@ -65,6 +65,8 @@ export const TOOL_VERB_MAP: Record<string, ToolVerbs> = {
   grep:       { singular: "searched the code", present: "searching the code", plural: (n) => `searched the code ${n} times` },
   glob:       { singular: "looked for files", present: "looking for files", plural: (n) => `looked for files ${n} times` },
   load_tools: { singular: "loaded tools", present: "loading tools", plural: () => "loaded tools" },
+  // A harness's skill call (Claude Code's `Skill`).
+  skill:      { singular: "used a skill", present: "using a skill", plural: (n) => `used ${n} skills` },
   // Workforce's project reads, which merge with any other read, search or listing.
   readProjectSource: { singular: "read a file", present: "reading a file", plural: (n) => `read ${n} files` },
   grepProjectSource: { singular: "searched the code", present: "searching the code", plural: (n) => `searched the code ${n} times` },
@@ -74,9 +76,9 @@ export const TOOL_VERB_MAP: Record<string, ToolVerbs> = {
   getTask: { singular: "checked on a task", present: "checking on a task", plural: (n) => `checked on tasks ${n} times` },
   updateTask: { singular: "updated a task", present: "updating a task", plural: (n) => `updated tasks ${n} times` },
   listTasks: { singular: "looked over the tasks", present: "looking over the tasks", plural: (n) => `looked over the tasks ${n} times` },
-  holdTaskForUser: { singular: "asked you a question", present: "asking you a question", plural: (n) => `asked you ${n} questions` },
-  suspendForUser: { singular: "asked for your answer", present: "asking for your answer", plural: (n) => `asked for your answer ${n} times` },
-  sendMessage: { singular: "sent a message", present: "sending a message", plural: (n) => `sent ${n} messages` },
+  askUser: { singular: "asked you", present: "asking you", plural: (n) => `asked you ${n} times` },
+  askSession: { singular: "asked a teammate", present: "asking a teammate", plural: (n) => `asked teammates ${n} times` },
+  tell: { singular: "sent a message", present: "sending a message", plural: (n) => `sent ${n} messages` },
   reportProgress: { singular: "noted progress", present: "noting progress", plural: (n) => `noted progress ${n} times` },
   consultSessionHistory: { singular: "read a conversation", present: "reading a conversation", plural: (n) => `read ${n} conversations` },
   retryTask: { singular: "retried a task", present: "retrying a task", plural: (n) => `retried ${n} tasks` },

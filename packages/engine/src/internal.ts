@@ -46,14 +46,14 @@ export {
 } from "./blobs/attachments";
 // FIX-3178: the app kit's `buildUiFills` merges every slot as `createFlowState({ kits })` will, so the
 // fills it builds are exactly the ones the running app holds, two fills under one key refused alike,
-// and reads a fill's relative entry against the root `createFlowState({ root })` names, as a kit's folder is.
+// and reads a fill's relative entry against its own `root` with the same `rootPath`.
 export { planKits, rootPath, type KitPlan } from "./flowstate/kits";
 // FIX-3189: the app kit's fills route resolves its caller at the `app-ui` address as a session-less
 // engine route does, so a claimed user id reaches the development resolver alone.
 export { resolveFlowCaller } from "./resources/scope-address";
 // FIX-3180: the one JSON Schema check, shared by the resume route and the app kit's plugin settings save.
 export { jsonSchemaIssues, type JsonSchemaIssue } from "./utils/json-schema-issues";
-// FIX-3180: the hash a plugin is enabled by, for the app kit's plugin listing (app may import engine only as ./host and ./internal).
-export { treeHash } from "./folder/tree";
+// FIX-3214: the gate's verdict on each plugin, so the app kit's Settings list gives the start's answer.
+export { pluginVerdicts } from "./folder/fill";
 // FIX-3180: the request's tenant, read as every flow route reads it, for the app kit's keys route.
 export { extractTenantId } from "./routes/route-utils";

@@ -101,7 +101,7 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
   `executeBlock` refuses `internalSeams` by name.
 - No tool observers: `tools.onToolStarted` / `onToolCompleted` /
   `onToolErrored` are refused by name.
-- App authors use hooks, `.tap()`, capabilities, the trace system, or
+- App authors use hooks, `.tap()`, mixins, the trace system, or
   `errorCapture` instead.
 
 → [Hooks](../architecture/hooks.md)

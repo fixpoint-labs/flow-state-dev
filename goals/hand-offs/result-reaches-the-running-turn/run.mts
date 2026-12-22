@@ -54,7 +54,8 @@ import {
   silentLogger,
   stripIntentOverrides,
   untilIdle,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
@@ -133,7 +134,7 @@ function lookupFlow(installation: WorkerInstallation, timing: Timing) {
     resources: { ...installation.resources, ...workerMessagesResources },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (input: { message: string }) => input.message } },
     internal: { actions: hearsMessages(installation, "lookup") },
-    task: { actions: { work: workerTaskEntry({ name: "lookup-task", turn }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "lookup-task", turn }) } }
   });
 }
 
@@ -156,7 +157,7 @@ const readOnlySource = handler({
     for (const seen of ref.list()) {
       if (said.has(seen.id)) continue;
       const row = await readCommittedTask(ref, seen.id);
-      if (row === undefined || row.status !== "completed") continue;
+      if (row === undefined || row.status !== "done") continue;
       const line = noticeText({ boardId: "tasks", taskId: row.id, attempt: row.attempts, ending: "completed", output: row.output }, row);
       ctx.emit.message(line, row.assignee !== undefined ? { agentName: row.assignee } : {});
       lines.push(line);
@@ -245,7 +246,7 @@ async function startApp(resolver: ModelResolver, timing: Timing) {
     resolver
   );
   state = createFlowState({
-    kits: [workforce({ directory: workforceTree(workers) })],
+    kits: [workforce()], folders: workforceFolders(workforceTree(workers)),
     fill: { [workforce.slots.workerFlows]: workerFlows },
     stores: { default: { primary: inMemoryStores() } },
     resolvePrincipal: (context: { request?: Request }) => {

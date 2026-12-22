@@ -14,7 +14,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { workerConfigSchema } from "../src/worker-config";
 import { workerDoor } from "./worker-door";
 import type { FlowInstance, InitialSkill } from "@flow-state-dev/core/types";
@@ -175,8 +175,8 @@ describe("the date block", () => {
     expect(formatWorkerDate(now, "America/Los_Angeles")).toContain("Wednesday");
   });
 
-  it("joins a line an app's capability writes under `date`, inside the same block", async () => {
-    const userZone = defineCapability({
+  it("joins a line an app's mixin writes under `date`, inside the same block", async () => {
+    const userZone = defineMixin({
       name: "user-time-zone",
       presets: { defaults: { context: () => ({ date: "MARKER-APP-DATE-LINE" }) } },
     });

@@ -53,7 +53,7 @@ const github = operatorGitHub({ operator, token: operatorGitHubToken(), reviewer
 export default createFlowState({
   kits: [
     workforce({
-      agent: { model: "openai/gpt-6-luna", uses: [reviewers.capability] },
+      agent: { model: "openai/gpt-6-luna", uses: [reviewers.mixin] },
       // Mounts the GitHub service flow, at /api/flows/github-service/webhooks/github.
       github: { provider: github },
     }),
@@ -109,7 +109,7 @@ Nothing in the app writes the list except its tool, `setGitHubReviewers`. A work
 ```md title="workforce/teams/engineering/workers/lead/WORKER.md"
 ---
 description: Plans the shop's work with you.
-capabilities:
+mixins:
   githubReviewers: [tool]
 ---
 

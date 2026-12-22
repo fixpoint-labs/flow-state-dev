@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadFsdevConfig } from "@flow-state-dev/fsdev";
-import { readWorkforceFolder, type WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import type { Client, SessionSummary } from "@flow-state-dev/client";
 import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { inboxViewRef, workerInventoryResource, type InboxBoardTask, type InboxSuspensionDetail } from "@flow-state-dev/workforce/browser";
@@ -26,10 +26,11 @@ import { followRequest, readSessionItems, readRunFlow } from "./helpers/session-
 import { taskItems } from "../src/lib/task-items";
 import { declaredBrowserReadable } from "./helpers/documents";
 import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
+import { workforceFolders } from "../teams/devteam/workforce-folders.mts";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 
-type Opened = { lab: ServedLab; roster: WorkforceFolder; workers: Worker[]; client: Client };
+type Opened = { lab: ServedLab; roster: WorkforceRoster; workers: Worker[]; client: Client };
 
 /** The user's sessions, dispatch runs included, as the directory lists them (`useSessionList`). */
 const sessionsOf = (client: Client): Promise<SessionSummary[]> => client.sessions.list({ userId: client.userId, include: "dispatch-runs" });
@@ -63,11 +64,11 @@ async function open(configPath: string, treePath: string): Promise<Opened> {
   });
   // The worker inventory, read whole by org scope, as the directory reads it.
   const workers = (await client.resource(workerInventoryResource).listAll()).flatMap((row) => toWorker(row.value) ?? []);
-  return { lab, roster: await readWorkforceFolder({ path: `${repo}/${treePath}`, claim: () => undefined }), workers, client };
+  return { lab, roster: await readWorkforceRoster(workforceFolders(`${repo}/${treePath}`)), workers, client };
 }
 
 /** TEAMS, as the tree declares it: each team's worker ids, an org worker (no team in its id) under General. */
-function declaredTeams(roster: WorkforceFolder): Record<string, string[]> {
+function declaredTeams(roster: WorkforceRoster): Record<string, string[]> {
   const teams: Record<string, string[]> = {};
   for (const worker of roster.workers) {
     (teams[worker.id.includes(".") ? worker.id.split(".")[0]! : GENERAL_TEAM] ??= []).push(worker.id);
@@ -122,7 +123,7 @@ describe.each([
   }, 60_000);
 
   // Jump to finds a document through the flow of a session the user has. fsd
-  // opens no session at start (no ask, no workstream), so a fresh fsd open has
+  // opens no session at start (no ask), so a fresh fsd open has
   // none to find yet; the claim is checked on the Labs that open one.
   it.runIf(name !== "fsd")("Jump to finds exactly the declared documents the tree lets a browser read, and each opens with the file's body", async () => {
     const { roster, client } = opened;
@@ -187,7 +188,7 @@ describe("devteam: an approved task's run", () => {
     // its steps, stamped with this task, before anything is stored.
     const running = await eventually<InboxBoardTask>(async () => {
       const task = (await inboxOf(client)).tasks[0];
-      return task?.status === "in_progress" && task.run !== null ? task : undefined;
+      return task?.status === "running" && task.run !== null ? task : undefined;
     }, "the approved row to start", 30_000);
     const flowId = await readRunFlow(client, running.run!.sessionId);
     const streamed: OutputItem[] = [];
@@ -209,14 +210,14 @@ describe("devteam: an approved task's run", () => {
     let last: InboxBoardTask | undefined;
     const settled = await eventually<InboxBoardTask>(async () => {
       last = (await inboxOf(client)).tasks.find((r) => r.ownerSessionId === running.ownerSessionId && r.id === running.id);
-      return last !== undefined && last.status !== "pending" && last.status !== "in_progress" ? last : undefined;
+      return last !== undefined && last.status !== "queued" && last.status !== "running" ? last : undefined;
     }, "the approved row to settle", 45_000).catch((error: Error) => {
       throw new Error(`${error.message}; last read ${last?.status ?? "no row"}: ${last?.error ?? ""}`);
     });
 
     follower.close();
     expect(taskItems(streamed, collectionOfBoard(running.boardRef), running.id).items.length).toBeGreaterThan(0);
-    expect(settled.status).toBe("completed");
+    expect(settled.status).toBe("done");
     expect(settled.run).not.toBeNull();
     const { items } = await readSessionItems(client, settled.run!.sessionId);
     expect(taskItems(items, collectionOfBoard(settled.boardRef), settled.id).items.length).toBeGreaterThan(0);

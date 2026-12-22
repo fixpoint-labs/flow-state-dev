@@ -54,8 +54,8 @@ Tables: `defineResource` fields · storage kinds · identity: path, scope, uri �
 **R-09 · Views** · `reference/views`
 Tables: `defineView` fields · scopes · row keys · definition-time refusals · when a view is read again. Lookups: Which scopes may a view have? · What is refused when a view is declared? Sources: `defineView` doc comments and tests. From: C-09.
 
-**R-10 · Capabilities** · `reference/capabilities`
-Tables: `defineCapability` fields · presets · open config · static and dynamic `uses` · what each installs and when. Lookups: Can a dynamic `uses` entry install a resource? · How are presets turned off? Sources: `fundamentals/capabilities` (tables) · `advanced/capabilities-authoring`. From: C-11, B-32.
+**R-10 · Mixins** · `reference/mixins`
+Tables: `defineMixin` fields · presets · open config · static and dynamic `uses` · what each installs and when. Lookups: Can a dynamic `uses` entry install a resource? · How are presets turned off? Sources: `fundamentals/mixins` (tables) · `advanced/mixins-authoring`. From: C-11, B-32.
 
 **R-11 · Kits and slots** · `reference/kits`
 Tables: `defineKit` fields · slot kinds · install order · startup refusals and what each names · a kit's folder · `fill` and `without`. Lookups: What stops an app from starting, and what does the error name? · How do you drop one kit's contribution to a slot? Sources: the exported kit surface, its doc comments and tests · `goals/kits/`. From: C-12, B-04. Unsettled: written against the merged, unreleased surface.
@@ -139,10 +139,10 @@ Tables: every memory option by tier · hygiene settings · recall strategies. Lo
 Tables: every setting, its type and default · how the id is formed · what makes a file unusable. Lookups: Which setting is required? · What id does `teams/support/workers/triage` get? Sources: `workforce/workers-on-disk` (settings). From: C-22, S-3.
 
 **R-29 · The workforce folder** · `reference/workforce-folder`
-Tables: every path the kit reads and what it becomes · naming rules · who holds a package by where it sits · what is generated. Lookups: Which folder names are refused? Sources: `workforce/documents-on-disk`, `code-on-disk`, `capabilities-on-disk`, `packages-on-disk` (rules). From: K-11.
+Tables: every path the kit reads and what it becomes · naming rules · who holds a package by where it sits · what is generated. Lookups: Which folder names are refused? Sources: `workforce/documents-on-disk`, `code-on-disk`, `mixins-on-disk`, `packages-on-disk` (rules). From: K-11.
 
 **R-30 · `SKILL.md` and skills options** · `reference/skill-md`
-Tables: frontmatter fields · folder rules · naming rules · library, capability and activator options. Lookups: Which names are refused? · What decides that a skill matches? Sources: `skills/authoring` · `orchestration/configuration` (skills rows) · `skills/binding`, `activation` (tables). From: K-42.
+Tables: frontmatter fields · folder rules · naming rules · library, mixin and activator options. Lookups: Which names are refused? · What decides that a skill matches? Sources: `skills/authoring` · `orchestration/configuration` (skills rows) · `skills/binding`, `activation` (tables). From: K-42.
 
 **R-31 · Prompt and resource templates** · `reference/markdown-templates`
 Tables: frontmatter fields · variables · how a template is found. Lookups: What happens when a variable is missing? Sources: `advanced/generator-prompts-markdown`, `advanced/resource-templates-markdown`. From: B-22.
@@ -194,6 +194,8 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `workspace` | `@flow-state-dev/workspace` | |
 | `memory` | `@flow-state-dev/memory` | |
 | `workforce` | `@flow-state-dev/workforce` | |
+| `projects` | `@flow-state-dev/projects` | |
+| `workstreams` | `@flow-state-dev/workstreams` | |
 | `harness-manager` | `@flow-state-dev/harness-manager` | |
 | `claude-code` | `@flow-state-dev/claude-code` | |
 | `codex` | `@flow-state-dev/codex` | |
@@ -202,7 +204,7 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `voice-openai` | `@flow-state-dev/voice-openai` | |
 | `app` | `@flow-state-dev/app` (subpaths only: `./host`, `./kit`) | |
 
-Twenty-eight sections for thirty published packages. `app` publishes no root entry, so its section's index lists its subpaths (FIX-3176). `@flow-state-dev/ui` is distributed
+Twenty-nine sections for thirty-one published packages. `app` publishes no root entry, so its section's index lists its subpaths (FIX-3176). `@flow-state-dev/ui` is distributed
 as a registry, not an import, so its reference is R-36. `@flow-state-dev/teammates` is a command
 with nothing to import (FIX-3152). Whether `contracts` gets its own section
 is FIX-2698's call.

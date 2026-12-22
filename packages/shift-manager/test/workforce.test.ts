@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { connect } from "../src/lib/connection";
 import { serveLab, type ServedLab } from "./helpers/serve-lab";
+import { workforceFolders } from "../teams/devteam/workforce-folders.mts";
 
 const USER = "ada";
 const ORG = "acme";
@@ -29,12 +30,13 @@ afterEach(async () => {
 
 /** A Lab running `desk.amy`, a standard worker on `agent`, as one copy of the flow. */
 async function workerLab() {
-  const directory = mkdtempSync(join(tmpdir(), "worker-lab-"));
+  const directory = join(mkdtempSync(join(tmpdir(), "worker-lab-")), "workforce");
   mkdirSync(join(directory, "teams/desk/workers/amy"), { recursive: true });
   writeFileSync(join(directory, "teams/desk/workers/amy/WORKER.md"), "---\ndescription: Answers the front desk.\n---\nYou are Amy.");
   const verify = createBearerSecretPrincipalResolver({ secret: SECRET, principal: { userId: USER, orgId: ORG } });
   const flowState = createFlowState({
-    kits: [workforce({ directory })],
+    kits: [workforce()],
+    folders: workforceFolders(directory),
     stores: { default: { primary: inMemoryStores() } },
     resolvePrincipal: async (context: never) => {
       const principal = await verify(context);

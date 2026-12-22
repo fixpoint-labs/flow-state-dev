@@ -32,7 +32,8 @@ import {
   readTree,
   runGoal,
   silentLogger,
-  stripIntentOverrides
+  stripIntentOverrides,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 
@@ -103,7 +104,7 @@ async function routeModelFor(resolver: ModelResolver): Promise<string | Evaluati
 async function startApp(resolver: ModelResolver) {
   const { workers } = await readTree(TREE);
   const state: FlowState = createFlowState({
-    kits: [workforce({ directory: TREE, coordinator: { routeModel: await routeModelFor(resolver) } })],
+    kits: [workforce({ coordinator: { routeModel: await routeModelFor(resolver) } })], folders: workforceFolders(TREE),
     stores: { default: { primary: inMemoryStores() } },
     resolvePrincipal: () => ({ userId: OWNER, orgId: ORG }),
     modelResolver: resolver

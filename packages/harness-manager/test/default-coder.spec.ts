@@ -7,7 +7,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { createMockModelResolver, mockGenerator } from "@flow-state-dev/testing";
@@ -16,6 +16,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "../src/scripted-harness";
 import { harnesses } from "../src/kit";
+import { workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -27,8 +28,8 @@ afterEach(async () => {
 const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`;
 
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-default-coder-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-default-coder-")), "workforce");
+  dirs.push(dirname(dir));
   const files: Record<string, string> = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates: all\n"),
     "teams/core/workers/codex/WORKER.md": worker("codex", "flow: coder\nharness: codex\n"),
@@ -48,7 +49,7 @@ const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-default-coder-r
 async function leadContext(defaultHarness?: string, fields?: Record<string, unknown>): Promise<string> {
   const answer = mockGenerator({ name: "agent-answer", script: [{ text: "Hello." }] });
   const state = createFlowState({
-    kits: [harnesses({ workspace, ...(defaultHarness === undefined ? {} : { defaultHarness }) }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace, ...(defaultHarness === undefined ? {} : { defaultHarness }) }), workforce()], folders: workforceFolders(team()),
     fill: { [harnesses.slots.harnesses]: [harness("codex", "Codex"), harness("cursor", "Cursor")] },
     stores: { default: { primary: inMemoryStores() } },
     modelResolver: createMockModelResolver({ generators: { "agent-answer": answer, "agent-answer-with-activate-tool": answer } }),
@@ -79,10 +80,15 @@ describe("the harness kit's default coder in the coordinator's context", () => {
     expect(context).toContain("Codex is this app's default coder: start coding work on the coding worker that runs on Codex, unless the user names another.");
   });
 
-  it("is named by no line when the kit has no default", async () => {
+  // FIX-3258 D3. Nothing chosen: no agent is named as the one work runs on; the model is told to ask for a pick.
+  it("is replaced, when the kit has no default and nothing is picked, by a line saying no agent is chosen and naming the ready ones", async () => {
     const context = await leadContext();
     expect(context).toContain("Coding harnesses on this machine:");
     expect(context).not.toContain("default coder");
+    expect(context).toContain(
+      "No coding agent is chosen in this conversation: Codex (codex) and Cursor (cursor) are ready. Before you file coding work, " +
+        "ask the user to pick one in Code with; a coding task you file before that is refused.",
+    );
   });
 });
 

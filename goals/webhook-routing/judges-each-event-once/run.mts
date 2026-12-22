@@ -27,7 +27,7 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
 
@@ -189,7 +189,7 @@ async function world(modelUp: boolean): Promise<Measured> {
           ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
         },
         internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
-        task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+        task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
       });
     },
     { roles: ["contributor"] }
@@ -208,7 +208,7 @@ async function world(modelUp: boolean): Promise<Measured> {
 
   let captured: InboundTransportHost | undefined;
   const state = createFlowState({
-    kits: [workforce({ directory, routines: { providers: [github] } })],
+    kits: [workforce({ routines: { providers: [github] } })], folders: workforceFolders(directory),
     fill: { [workforce.slots.workerFlows]: { follower }, [workforce.slots.flows]: { service } },
     stores: { default: { primary: inMemoryStores() } },
     modelResolver,

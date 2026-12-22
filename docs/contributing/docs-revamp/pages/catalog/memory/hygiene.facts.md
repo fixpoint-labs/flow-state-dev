@@ -6,7 +6,7 @@ Legend: **[page]** the page states it. **[ref]** belongs on `reference/memory`; 
 
 Abbreviations:
 
-- `jn` = `packages/memory/src/janitor.ts` · `jb` = `packages/memory/src/janitor-blocks.ts` · `hc` = `packages/memory/src/internal/hygiene-config.ts` · `ms` = `packages/memory/src/memory-system.ts` · `msb` = `packages/memory/src/memory-system-blocks.ts` · `mc` = `packages/memory/src/memory-capability.ts`
+- `jn` = `packages/memory/src/janitor.ts` · `jb` = `packages/memory/src/janitor-blocks.ts` · `hc` = `packages/memory/src/internal/hygiene-config.ts` · `ms` = `packages/memory/src/memory-system.ts` · `msb` = `packages/memory/src/memory-system-blocks.ts` · `mc` = `packages/memory/src/memory-mixin.ts`
 - `eh` = `packages/memory/src/episodic-memory-helpers.ts` · `ep` = `packages/memory/src/episodic-memory.ts` · `sm` = `packages/memory/src/semantic-memory.ts` · `sh` = `packages/memory/src/semantic-memory-helpers.ts` · `rc` = `packages/memory/src/internal/recall.ts`
 - `jt` = `packages/memory/test/janitor.test.ts`
 - `hy` = `apps/docs/docs/memory/hygiene.md` (existing page) · `cf` = `apps/docs/docs/memory/configuration.md` · `ov` = `apps/docs/docs/memory/overview.md` · `rt` = `apps/docs/docs/memory/recall-tool.md`
@@ -64,7 +64,7 @@ The sitemap's second question.
 - `hygiene: false` on `system()`: no janitor block is built, `mem.janitor` and `mem.janitorResource` are `undefined`, and the `janitor` session resource is not in `mem.sessionResources` (`ms:418-422`, `ms:847-848`, `ms:902`; test `jt:527-537`). Recall ranks by raw `fact.confidence` (`rc:55-58`, `rc:167-171`; test `jt:655-`). Stores grow without bound except for their own caps (`ms:418-422`; `hy:160`). **[page]**
 - Turn off one branch: `confidenceDecay: false` skips fact decay and the cull, and recall then ranks by raw confidence; `episodicTTL: false` skips deletion and stale-marking of episodes (`hc:33-34`, `hc:51-53`; `jb:91`, `jb:125`; tests `jt:485-512`). **[page]**
 - Partial overrides keep the other defaults: `hygiene: { confidenceDecay: { halfLife: 60 } }` leaves `cullFloor` at 0.1 and the TTL at defaults (`hc:36-62`; test `jt:554-563`). **[page]**
-- The `hygiene` option lives on `system()` and on `createMemoryCapability`. On the capability only the `confidenceDecay` slice acts, on recall ranking; nothing is scheduled there (`mc:80-84`, `mc:188-190`; `cf:66`). **[page]** one sentence: "read side ranks by decay; only `system()` removes".
+- The `hygiene` option lives on `system()` and on `createMemoryMixin`. On the mixin only the `confidenceDecay` slice acts, on recall ranking; nothing is scheduled there (`mc:80-84`, `mc:188-190`; `cf:66`). **[page]** one sentence: "read side ranks by decay; only `system()` removes".
 - Shortest example that compiles against the surface: `system({ model, working: true, episodic: true, semantic: true, hygiene: { confidenceDecay: { halfLife: 60, cullFloor: 0.05 }, episodicTTL: { persistentDays: 30 } } })` (`hy:69-83`; `ms:308-346`; test `jt:554-563`). The page's own app names go in; `openai/gpt-6-luna` is the model name `hy` uses. **[page]**
 - Option table: `halfLife` (days, 180, `> 0`), `cullFloor` (0.1, in `[0, 1)`), `persistentTurns` (500), `persistentDays` (90), `operator` (`'OR'` default, `'AND'`), `permanentStaleDays` (180), `schedule` (`'onConsolidation'` default). Seven fields, more than three options: **[ref]** (`jn:44-53`; `ms:308-346`; `hy:85-113`). The page names `halfLife`, `cullFloor`, `persistentDays` and `schedule`, and links to the Reference row for the rest.
 
@@ -123,7 +123,7 @@ The sitemap's third question. This page is about something that stores data, so 
 
 ## 9. Sources used
 
-`packages/memory/src/janitor.ts`, `janitor-blocks.ts`, `internal/hygiene-config.ts`, `internal/recall.ts`, `memory-system.ts`, `memory-system-blocks.ts`, `memory-capability.ts`, `episodic-memory.ts`, `episodic-memory-helpers.ts`, `semantic-memory.ts`, `semantic-memory-helpers.ts`, `index.ts`; `packages/memory/test/janitor.test.ts`; `apps/docs/docs/memory/hygiene.md`, `configuration.md`, `overview.md`, `recall-tool.md`, `relations.md`; `packages/memory/README.md`; the sibling fact sheet `docs/contributing/docs-revamp/pages/catalog/memory/index.facts.md`. A draft page exists beside this sheet (`hygiene.md`, a copy of the existing page); it is not evidence. No example under `examples/` or `labs/` uses hygiene (searched `apps/kitchen-sink` for `hygiene`, no match in `.ts`).
+`packages/memory/src/janitor.ts`, `janitor-blocks.ts`, `internal/hygiene-config.ts`, `internal/recall.ts`, `memory-system.ts`, `memory-system-blocks.ts`, `memory-mixin.ts`, `episodic-memory.ts`, `episodic-memory-helpers.ts`, `semantic-memory.ts`, `semantic-memory-helpers.ts`, `index.ts`; `packages/memory/test/janitor.test.ts`; `apps/docs/docs/memory/hygiene.md`, `configuration.md`, `overview.md`, `recall-tool.md`, `relations.md`; `packages/memory/README.md`; the sibling fact sheet `docs/contributing/docs-revamp/pages/catalog/memory/index.facts.md`. A draft page exists beside this sheet (`hygiene.md`, a copy of the existing page); it is not evidence. No example under `examples/` or `labs/` uses hygiene (searched `apps/kitchen-sink` for `hygiene`, no match in `.ts`).
 
 ## 10. Revise round 1 (page changes this sheet now covers)
 

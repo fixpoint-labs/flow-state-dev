@@ -19,15 +19,15 @@
  *    here leaves the debt to the wake. Only the filer's delivery clears it.
  *
  * A filer whose session is gone can never be told: its notice is settled
- * undeliverable, recorded on the row, and handed to the board's
- * `onUndeliverable`. Nothing here fails the write that already committed.
+ * undeliverable, recorded on the row, handed to the board's
+ * `onUndeliverable`, and raised as `orchestration.taskUndeliverable` on a
+ * ledger that carries it. Nothing here fails the write that already committed.
  */
-import { requestHostOf, dispatchThroughSeam, onRequestEnded, REQUEST_END_SEAM } from "@flow-state-dev/core/internal";
+import { requestHostOf, dispatchThroughSeam, onRequestEnded, REQUEST_END_SEAM, runningSessionOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, DispatchOutcome, SessionTarget } from "@flow-state-dev/core/types";
 import type { Task } from "../schema/task";
-import type { OwnHold } from "../schema/hold";
-import { openOwnHolds } from "../collection/holds";
 import { clearNotice, NOTICE_DUE_MS, owedNotices, UNDELIVERABLE_PREFIX, type TaskNotice } from "./task-notice";
+import { raiseUndeliverable } from "./points";
 
 /** The internal entry a notice arrives on in the filer's session, unless a board names another. Pinned. */
 export const TASK_SETTLED_ENTRY = "onTaskSettled";
@@ -58,15 +58,12 @@ export interface DeclaredDelivery {
    * on the running flow.
    */
   readonly address?: (ctx: BlockContext, filerSessionId: string) => NoticeAddress | undefined;
-  /** A notice settled undeliverable: its filer's session is gone. */
-  readonly onUndeliverable?: (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => Promise<void>;
   /**
-   * A task on this ledger asked its filer questions midway: told with the row's open midway
-   * questions, from the asking request. Not the notice pipeline (no marker, no wake). Must be
-   * idempotent per hold, since a replayed turn asks again. Runs inline after the lease is dropped;
-   * a throw is logged, never fails the question.
+   * A notice settled undeliverable: its filer's session is gone. What the board
+   * says about it; an installation's code hears the moment on
+   * `orchestration.taskUndeliverable`, raised right after.
    */
-  readonly onMidwayQuestion?: (ctx: BlockContext, row: Task, questions: readonly OwnHold[]) => Promise<void>;
+  readonly onUndeliverable?: (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => Promise<void>;
   /**
    * `false`: an ending owes its filer no notice, only the resume of a request
    * parked on it. A plan board's ledger: its drain waits on every
@@ -90,11 +87,6 @@ export function taskFiler(row: Task): string | undefined {
 
 /** What a backing runs around an ending's write, bound to the running request. */
 export interface DeliveryHooks {
-  /**
-   * Tell the filer of `row` its open midway questions, through the ledger's
-   * {@link DeclaredDelivery.onMidwayQuestion}. Absent when the ledger declares none.
-   */
-  tellMidwayQuestions?(row: Task): Promise<void>;
   /** `false` when an ending owes no notice, only a parked wait's resume ({@link DeclaredDelivery.notices}). */
   readonly notices?: false;
   /** The session that filed `row`, or `undefined` when none is known. */
@@ -171,6 +163,10 @@ export function createDelivery(
   ): Promise<void> => {
     await patchMetadata(row.id, { ...clearNotice(notice), ...undeliverableRecord(notice, detail, Date.now()) });
     await declared.onUndeliverable?.(ctx, row, notice, detail);
+    // The board this resolution read the row from, never a guess from birth state.
+    const session = board.session ?? runningSessionOf(ctx)?.id;
+    if (session === undefined) return;
+    await raiseUndeliverable(ctx, { notice, task: row, boardId: board.collectionId, session });
   };
 
   // A ledger that owes no notices owes its filer's pass only for a request
@@ -183,29 +179,8 @@ export function createDelivery(
     beforeEnding: (row) => owePassAt(row, Date.now() + NOTICE_DUE_MS),
     owePassAt,
     afterEnding,
-    whenRequestEnds,
-    ...(declared.onMidwayQuestion !== undefined ? { tellMidwayQuestions } : {})
+    whenRequestEnds
   };
-
-  async function tellMidwayQuestions(row: Task): Promise<void> {
-    const holds = openOwnHolds(row).filter((hold) => hold.midway === true);
-    if (holds.length === 0) return;
-    if (filerOf(row) === undefined) {
-      // A screen's or a schedule's filing, or a filer no longer known: the Inbox has it.
-      console.debug("[orchestration] a midway question has no filer to tell: it is in the Inbox only", { boardId: board.collectionId, taskId: row.id });
-      return;
-    }
-    try {
-      await declared.onMidwayQuestion!(ctx, row, holds);
-    } catch (error) {
-      // The question stands on the row and in the Inbox; only the filer's telling failed.
-      console.warn("[orchestration] a midway question couldn't be told to its filer: it stays in the Inbox", {
-        boardId: board.collectionId,
-        taskId: row.id,
-        error: (error as Error).message
-      });
-    }
-  }
 
   function whenRequestEnds(send: () => Promise<void>): void {
     // Only on a host that records running requests; elsewhere a hook would be owed for nothing (a
@@ -283,7 +258,7 @@ export function createDelivery(
       if (address === undefined) return;
       // The filer's pass resumes a waited-on row's turn, and starts a retry only on a board that declares
       // its own `passEntry`; the default pass pays notices and cascades only.
-      const runsPass = row.resumeOwed === true || (row.status === "pending" && declared.passEntry !== undefined && row.attempts > 0);
+      const runsPass = row.resumeOwed === true || (row.status === "queued" && row.turnOwed !== true && declared.passEntry !== undefined && row.attempts > 0);
       // Inside the filer's own pass this waits its turn.
       if (runsPass) await send(address, passEntry, {});
       const entry = declared.noticeEntry?.(row) ?? TASK_SETTLED_ENTRY;

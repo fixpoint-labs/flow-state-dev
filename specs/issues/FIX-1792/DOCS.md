@@ -50,7 +50,7 @@ a given seat belongs to" with nothing; a coordinator's delegates are read from t
 
 ## UPDATE · `apps/docs/docs/workforce/chief-of-staff.md`
 
-Remove `post-to-mailbox` from the tools line, the `mailboxPostCapability` and
+Remove `post-to-mailbox` from the tools line, the `mailboxPostMixin` and
 `mailbox-inventory` lines from the example, and the "Posting" bullet. In the opening, "who is in
 a mailbox" becomes "who a coordinator hands work to".
 

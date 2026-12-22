@@ -63,6 +63,7 @@ const hired = hireLab({
 
 const flowstate = createFlowState({
   kits: hired.kits,
+  folders: hired.folders,
   fill: hired.fill,
   flows: hired.flows,
   stores: { default: { primary: sqliteStores({ filename: LAB_DB_PATH }) } },

@@ -5,8 +5,8 @@
  * how to run it, what it observed, and its limits.
  *
  * Builds kitchen-sink's own `agent` kind the way PLAN.md S1 proposes — the
- * generated capabilities and block catalog this app already passes, plus
- * `createSeatHireCapability` and `createWorkforceCapability` — and wires the
+ * generated mixins and block catalog this app already passes, plus
+ * `createSeatHireMixin` and `createWorkforceMixin` — and wires the
  * hire tool's register/unregister/kindAt to the app's real
  * `workforceRegistrar` proxy. Then it runs a manager seat that names
  * `hire` and `fire`, and a neighbour that does not, under two organizations.
@@ -22,7 +22,7 @@
  *   P5  the row the manager wrote is one the app's existing boot reload
  *       (`reloadHiredSeats`) brings back — no second roster
  *   P6  a seat the manager hires with `tools: [hire]` in its settings can
- *       itself hire (the capability's contract; D1 → Locks in)
+ *       itself hire (the mixin's contract; D1 → Locks in)
  */
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
@@ -30,8 +30,8 @@ import type { FlowInstance } from "@flow-state-dev/core/types";
 import { executeBlock } from "@flow-state-dev/engine";
 import { createTestContext, mockGenerator } from "@flow-state-dev/testing";
 import {
-  createSeatHireCapability,
-  createWorkforceCapability,
+  createSeatHireMixin,
+  createWorkforceMixin,
   defineAgentWorkerFlow,
   hireWorkforce,
   reloadHiredSeats,
@@ -71,22 +71,22 @@ function installRegistrar() {
   return held;
 }
 
-/** kitchen-sink's `agent` kind with the two capabilities composed on it (PLAN.md S1). */
+/** kitchen-sink's `agent` kind with the two mixins composed on it (PLAN.md S1). */
 function kitchenSinkKindsWithHire() {
-  const { capabilities } = splitResourceModules(resourceModules);
+  const { mixins } = splitResourceModules(resourceModules);
   const kinds: NonNullable<HireOptions["kinds"]> = { ...generatedKinds };
-  const seatHire = createSeatHireCapability({
+  const seatHire = createSeatHireMixin({
     kinds,
     register: (seat, pin) => workforceRegistrar.registerFromRoster(seat, { pin }),
     unregister: (id) => workforceRegistrar.unregister(id),
     kindAt: (id) => workforceRegistrar.kindAt(id),
   });
-  const workforce = createWorkforceCapability({
+  const workforce = createWorkforceMixin({
     roster: { workers: [], channels: [] },
     inventory: { seats: SEAT_INVENTORY_RESOURCE },
     hiredRoster: HIRED_ROSTER_RESOURCE,
   });
-  kinds.agent = defineAgentWorkerFlow({ uses: [...capabilities, seatHire, workforce], catalog: blocks });
+  kinds.agent = defineAgentWorkerFlow({ uses: [...mixins, seatHire, workforce], catalog: blocks });
   return kinds;
 }
 

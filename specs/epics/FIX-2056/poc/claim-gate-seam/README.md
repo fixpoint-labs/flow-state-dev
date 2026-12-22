@@ -31,7 +31,7 @@ bash specs/epics/FIX-2056/poc/claim-gate-seam/run.sh
 ## What was observed (on `c179030c`)
 
 **7 passed.** The census finds three code paths that decide a task is complete today: the gate's
-recorders (`record-result.ts`), `completeTask`/`failTask` (`task-tools-capability.ts`) and
+recorders (`record-result.ts`), `completeTask`/`failTask` (`task-tools-mixin.ts`) and
 `settleSplitTask` (`workforce/.../split.ts`); and two that end a row from a wait
 (`wait-for-response.ts`'s timeout and stop cancels).
 

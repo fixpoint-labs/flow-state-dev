@@ -43,7 +43,7 @@ links for current state. The one input, FIX-1820, is Done (2026-10-11, PRs
 | Seam | Between | Rule |
 |---|---|---|
 | The coordinator's delivery | FIX-1875 and FIX-1872 | FIX-1875 leaves the coordinator alone: `handOff` and `dispatchTask` coexist for one release. FIX-1872 swaps the delivery path and removes `handOff` and the ledger together, so no build carries two fences (ER-10) |
-| `task-tools-capability.ts` and `wait-for-response.ts` | FIX-1875 and FIX-1876 | FIX-1875 changes the public surface; FIX-1876 renames internals afterward, names only |
+| `task-tools-mixin.ts` and `wait-for-response.ts` | FIX-1875 and FIX-1876 | FIX-1875 changes the public surface; FIX-1876 renames internals afterward, names only |
 | `background-work.md`, `task-board.md`, `coordinators.md`, `chief-of-staff.md`, `glossary.md` | All three | Each child updates the pages its surface change breaks; FIX-1876 publishes the shared narrative and the vocabulary pass. Whoever lands later links rather than repeats |
 
 ## Not children, deliberately

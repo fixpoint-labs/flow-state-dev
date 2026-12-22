@@ -6,7 +6,7 @@ import type {
   InferStateFromSchema,
   RescueHandlerSpec
 } from "../types/block";
-import type { UsesEntry } from "../capability/types";
+import type { UsesEntry } from "../mixin/types";
 import type { HookFillsConfig } from "../hooks/define-hook";
 import type { StepOptions } from "./internal/arg-shapes";
 
@@ -489,7 +489,7 @@ export type SequencerConfig<
   /** This sequencer's own request-scoped state (an alias: also exposed
    *  as `ctx.self` within its own DSL callbacks, in addition to `ctx.sequencer`). */
   stateSchema?: TStateSchema;
-  /** Capabilities to install. Merges resources, state schemas, targets,
+  /** Mixins to install. Merges resources, state schemas, targets,
    *  and any active preset surfaces into this sequencer's config. */
   uses?: readonly UsesEntry[];
   /**

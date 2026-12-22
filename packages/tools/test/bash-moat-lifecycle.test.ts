@@ -195,7 +195,7 @@ describe("MOAT: idle containers", () => {
     const ctx = ctxFor("moat-idle");
 
     await runForTest(bashCommand, { command: "true" }, ctx);
-    // Request end: the capability's cleanup releases the sandbox. The
+    // Request end: the mixin's cleanup releases the sandbox. The
     // container persists for the next request.
     await releaseBashSandbox(provider, ctx);
     expect((await calls()).filter((c) => c.startsWith("stop"))).toEqual([]);

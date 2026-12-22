@@ -51,9 +51,8 @@ import { createInboxClient, type InboxItem } from "@flow-state-dev/orchestration
 import { reconcileInbox, taskTruthOf, suspensionTruthOf, type InboxTruth } from "@flow-state-dev/orchestration/inbox/check";
 import { steerOrTalk } from "../../../packages/workforce/src/conversation-board/steer.ts";
 import {
-  defineSessionBoard,
   defineWorkerInventoryCollection,
-  filingConversationBoard,
+  filingTaskBoard,
   inventoryWorkers,
   inventoryWriterActions,
   openInventory,
@@ -61,6 +60,7 @@ import {
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -74,7 +74,8 @@ import {
   silentLogger,
   untilIdle,
   type ModulePatch,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
@@ -123,8 +124,8 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
     patches: [
       {
         module: "packages/orchestration/src/tasks/collection/internal.ts",
-        from: String.raw`  if \(hasOpenHold\(task\)\) return false;\n  if \(task\.status !== "pending"`,
-        to: '  if (openOwnHolds(task).length > 1) return false;\n  if (task.status !== "pending"'
+        from: String.raw`  if \(hasOpenHold\(task\)\) return false;\n  if \(task\.status !== "queued"`,
+        to: '  if (openOwnHolds(task).length > 1) return false;\n  if (task.status !== "queued"'
       }
     ],
     legs: ["a", "b"]
@@ -267,15 +268,11 @@ const TREE = workforceTree(WORKERS);
 const latch = globalThis as { __goalAfterAsk?: () => Promise<void>; __goalBeforeNext?: () => Promise<void> };
 
 function buildHost(filename: string, settings: { userDeadlineMs?: number } = {}) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
   let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     builtOn = installation;
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
     const deskTurn = handler({ name: "questions-desk-turn", inputSchema: doorInput, outputSchema: z.unknown(), execute: (input) => `noted: ${input.message}` });
 
     /**
@@ -295,7 +292,7 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
         const { taskId } = ctx.session.state;
         const base = { requestId: ctx.request.identity.id, sessionId: ctx.session.identity.id, ...(taskId !== undefined ? { taskId } : {}) };
         if (message.startsWith('Task "') || message.startsWith("Message ")) return "noted";
-        const board = await filingConversationBoard(ctx);
+        const board = await filingTaskBoard(ctx);
         const row = taskId === undefined ? undefined : (board?.tasks.get(taskId) as Task | undefined);
         prove({ kind: "turn", ...base, attempt: row?.attempts, turn: row?.turn, message });
         const answered = /answering "/.test(message);
@@ -328,27 +325,28 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     });
     const doerWork = sequencer({ name: "questions-doer-work", inputSchema: doorInput }).step(doerTurn);
 
-    const deskFlow = defineFlow({
+    const deskFlow = () => ({
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
+      session: installation.session(),
       // The org's worker inventory, for Shift Manager's read to find (as a Lab's worker flows declare it).
-      resources: { ...installation.resources, ...deskBoard.resources, inventoryWorkers: defineWorkerInventoryCollection() },
-      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message }, ...deskBoard.actions },
-      internal: { actions: deskBoard.entries(deskTurn, () => "fixed") },
-      task: { actions: { work: workerTaskEntry({ name: "questions-desk-task", turn: deskTurn }) } }
-    } as never);
-    const doerFlow = defineFlow({
+      resources: { ...installation.resources, inventoryWorkers: defineWorkerInventoryCollection() },
+      actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: deskTurn,
+      onTaskReceived: workerTaskEntry({ name: "questions-desk-task", turn: deskTurn })
+    });
+    const doerFlow = () => ({
       kind: "doer",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(doerBoard.sessionStateShape), serverOwned: [...doerBoard.serverOwned] },
-      resources: { ...installation.resources, ...doerBoard.resources },
+      session: installation.session(),
+      resources: { ...installation.resources },
       // A line typed in a task's session steers it, through the one home for what a line answers.
-      actions: { respond: { inputSchema: doorInput.strict(), block: steerOrTalk(doerWork), userMessage: (i: { message: string }) => i.message }, ...doerBoard.actions },
-      internal: { actions: doerBoard.entries(doerWork, () => "judgment") },
-      task: { actions: { work: { ...workerTaskEntry({ name: "questions-doer-task", turn: doerWork }), durable: true } } }
-    } as never);
-    return (built = { desk: deskFlow, doer: doerFlow });
+      actions: { respond: { inputSchema: doorInput.strict(), block: steerOrTalk(doerWork), userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: doerWork,
+      onTaskSettled: doerWork,
+      onTaskReceived: { ...workerTaskEntry({ name: "questions-doer-task", turn: doerWork }), durable: true }
+    });
+    return kind === "desk" ? deskFlow() : doerFlow();
   };
 
   const flows: Record<string, any> = {
@@ -356,11 +354,11 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     [INVENTORY_WRITER_FLOW]: defineFlow({ kind: INVENTORY_WRITER_FLOW, internal: { actions: { ...inventoryWriterActions() } } } as never)()
   };
   const state = createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     flows: Object.values(flows),
@@ -514,7 +512,7 @@ async function reconciled(run: Run, leg: string): Promise<void> {
 
 /** a, b, c: filed on two questions, answered one at a time; the dependent after. */
 async function legsABC(run: Run): Promise<void> {
-  const t1 = await file(run, word("t1 Write the adoption script"), { questions: [CSV, COLUMN] });
+  const t1 = await file(run, word("t1 Write the adoption script"), { askUser: [{ kind: "question", prompt: CSV }, { kind: "question", prompt: COLUMN }] });
   const t2 = await file(run, word("t2 Publish the adoption numbers"), { deps: [t1] });
   await touch(run);
   const filed = await run.h.byId(t1);
@@ -527,7 +525,7 @@ async function legsABC(run: Run): Promise<void> {
   }
   const t1Items = (await inbox(run)).filter((i) => i.task?.taskId === t1).length;
   if (t1Items !== 1) run.failures.push(`a:one-item — wanted t1 listed once; it is listed ${t1Items} times`);
-  if (read?.status !== "pending" || read.attempts !== 0 || (read.holds ?? []).length !== 2) {
+  if (read?.status !== "waiting" || read.attempts !== 0 || (read.holds ?? []).length !== 2) {
     run.failures.push(`a:not-started — wanted getTask to show t1 pending on attempt 0 with two open holds; it shows ${show(read && { status: read.status, attempts: read.attempts, holds: read.holds?.length })}`);
   }
   // A drain, a claim on a dispatching board: touched twice more, past a lease.
@@ -550,7 +548,7 @@ async function legsABC(run: Run): Promise<void> {
   const second = await answer(run, t1, column!, { text: "signup_date" });
   if (second !== "ok") run.failures.push(`c:answered — the Inbox's answer to the second question was refused: ${second}`);
   run.closed.push(column!);
-  await run.h.until(async () => (await run.h.byId(t1))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t1))?.status === "done", 15_000);
   await run.h.idle();
   const turns = proofsOf(t1, "turn");
   if (turns.length !== 1 || turns[0]?.attempt !== 1) run.failures.push(`c:runs-once — wanted t1 to run once, on attempt 1; it ran ${show(turns.map((t) => t.attempt))}`);
@@ -559,7 +557,7 @@ async function legsABC(run: Run): Promise<void> {
     run.failures.push(`c:brief — wanted t1's turn to be handed both answers with their questions; it was handed ${show(brief.slice(0, 600))}`);
   }
   if ((await itemOf(run, t1)) !== undefined) run.failures.push("c:item-gone — t1's item is still listed");
-  await run.h.until(async () => (await run.h.byId(t2))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t2))?.status === "done", 15_000);
   const t2Turns = proofsOf(t2, "turn");
   const t1Done = (await run.h.byId(t1))?.completedAt ?? Number.POSITIVE_INFINITY;
   if (t2Turns.length !== 1 || t2Turns[0]!.at < t1Done) run.failures.push(`c:dependent-after — wanted t2 to run once, after t1 completed; it ran ${t2Turns.length} times`);
@@ -587,8 +585,8 @@ async function legD(run: Run, leg: "d" | "dnowake"): Promise<void> {
       return;
     }
     const held = (await run.h.byId(t4))!;
-    if (held.status !== "in_progress" || held.leaseUntil != null || held.attempts !== 1) {
-      run.failures.push(`${leg}:held — wanted t4 in progress on attempt 1 with no lease; it is ${show({ status: held.status, lease: held.leaseUntil, attempts: held.attempts })}`);
+    if (held.status !== "waiting" || held.leaseUntil != null || held.attempts !== 1) {
+      run.failures.push(`${leg}:held — wanted t4 waiting on attempt 1 with no lease; it is ${show({ status: held.status, lease: held.leaseUntil, attempts: held.attempts })}`);
     }
     // Past the lease, and a touch: no renewal kept it, no reclaim takes it back.
     if (leg === "dnowake") release();
@@ -613,7 +611,7 @@ async function legD(run: Run, leg: "d" | "dnowake"): Promise<void> {
       await run.h.until(async () => proofsOf(t4, "late").length > 0, 10_000);
       goOn();
     }
-    const done = await run.h.until(async () => (await run.h.byId(t4))?.status === "completed", 20_000);
+    const done = await run.h.until(async () => (await run.h.byId(t4))?.status === "done", 20_000);
     await run.h.idle();
     const turns = proofsOf(t4, "turn");
     if (!done || turns.length !== 2 || turns.some((t) => t.attempt !== 1)) {
@@ -641,7 +639,7 @@ async function legD(run: Run, leg: "d" | "dnowake"): Promise<void> {
 /** e: the rules of an answer, a cancel, no deadline, the caller, a task run's stop, a confirm, one wait per turn, a line. */
 async function legE(run: Run): Promise<void> {
   // Retries and competing answers.
-  const t7 = await file(run, word("t7 Count the rows"), { questions: [CSV, COLUMN] });
+  const t7 = await file(run, word("t7 Count the rows"), { askUser: [{ kind: "question", prompt: CSV }, { kind: "question", prompt: COLUMN }] });
   const [q7] = openIds(await run.h.byId(t7));
   const a1 = await answer(run, t7, q7!, { text: "the March one" });
   const again = await answerDirect(run, t7, q7!, "the March one");
@@ -660,7 +658,7 @@ async function legE(run: Run): Promise<void> {
     run.failures.push(`e:caller-scoped — an answer from another user, tenant or org was written: ${show((await run.h.byId(t7))?.steers)}`);
   }
   // A cancel closes t3's item; a later answer is refused as finished.
-  const t3 = await file(run, word("t3 Draft the memo"), { questions: [CSV] });
+  const t3 = await file(run, word("t3 Draft the memo"), { askUser: [{ kind: "question", prompt: CSV }] });
   const [q3] = openIds(await run.h.byId(t3));
   await run.h.http.act("desk", run.conversation, "updateTask_tasks", { id: t3, status: "cancelled" });
   run.closed.push(q3!);
@@ -669,7 +667,7 @@ async function legE(run: Run): Promise<void> {
     run.failures.push(`e:cancel-closes — wanted t3's item gone and a later answer refused as finished; got ${show(late.output)}`);
   }
   // No deadline set: open well past a short one, after a touch.
-  const t6 = await file(run, word("t6 Wait for the user"), { questions: [COLUMN] });
+  const t6 = await file(run, word("t6 Wait for the user"), { askUser: [{ kind: "question", prompt: COLUMN }] });
   await sleep(DUE_MS + 1_500);
   await touch(run);
   const t6Row = await run.h.byId(t6);
@@ -678,7 +676,7 @@ async function legE(run: Run): Promise<void> {
   }
   // t9: a task run's suspendForUser approval: one open suspension hold, listed once, answered through FIX-2129's route, closed by the resume.
   const t9 = await file(run, word("t9 Ship the release [approve]"));
-  const mirrored = await run.h.until(async () => openHolds((await run.h.byId(t9)) ?? ({ status: "pending" } as Task)).some((h) => h.source.kind === "suspension"), 15_000);
+  const mirrored = await run.h.until(async () => openHolds((await run.h.byId(t9)) ?? ({ status: "queued" } as Task)).some((h) => h.source.kind === "suspension"), 15_000);
   const t9Row = await run.h.byId(t9);
   const t9Item = await itemOf(run, t9);
   if (!mirrored || t9Item?.holds.length !== 1 || t9Item.holds[0]!.source.kind !== "suspension" || "waitingFor" in (t9Row ?? {})) {
@@ -688,25 +686,25 @@ async function legE(run: Run): Promise<void> {
   const t9Said = t9Item === undefined ? "no item" : await answer(run, t9, t9Item.holds[0]!.id, { approved: true });
   if (t9Said !== "ok") run.failures.push(`e:t9-answered — the Inbox's answer through the engine's route was refused: ${t9Said}`);
   if (t9Item !== undefined) run.closed.push(t9Item.holds[0]!.id);
-  await run.h.until(async () => (await run.h.byId(t9))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t9))?.status === "done", 15_000);
   await run.h.idle();
-  if ((await run.h.byId(t9))?.holds !== undefined || (await run.h.byId(t9))?.status !== "completed") {
+  if ((await run.h.byId(t9))?.holds !== undefined || (await run.h.byId(t9))?.status !== "done") {
     run.failures.push(`e:t9-resume-closes — wanted the resume to close t9's hold and t9 to complete; it is ${show({ status: (await run.h.byId(t9))?.status, holds: (await run.h.byId(t9))?.holds })}`);
   }
   // t10: a confirm, filed: one item with a yes and a no; the yes starts it.
-  const t10 = await file(run, word("t10 Run the migration"), { questions: [{ kind: "confirm", prompt: "Run it against production?" }] });
+  const t10 = await file(run, word("t10 Run the migration"), { askUser: [{ kind: "approval", prompt: "Run it against production?" }] });
   const t10Item = await itemOf(run, t10);
-  if (t10Item?.holds[0]?.ask.kind !== "confirm" || proofsOf(t10, "turn").length !== 0) run.failures.push(`e:t10-confirm — wanted one confirm item, unstarted; it shows ${show(t10Item?.holds)}`);
-  const yes = t10Item === undefined ? "no item" : await answer(run, t10, t10Item.holds[0]!.id, { done: true });
+  if (t10Item?.holds[0]?.ask.kind !== "approval" || proofsOf(t10, "turn").length !== 0) run.failures.push(`e:t10-confirm — wanted one confirm item, unstarted; it shows ${show(t10Item?.holds)}`);
+  const yes = t10Item === undefined ? "no item" : await answer(run, t10, t10Item.holds[0]!.id, { approved: true });
   if (t10Item !== undefined) run.closed.push(t10Item.holds[0]!.id);
-  await run.h.until(async () => (await run.h.byId(t10))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t10))?.status === "done", 15_000);
   if (yes !== "ok" || proofsOf(t10, "turn").length !== 1 || !(proofsOf(t10, "turn")[0]?.message ?? "").includes("Yes, go ahead.")) {
     run.failures.push(`e:t10-yes-starts — wanted the yes to start t10 once with it in its brief; ${yes}, ${proofsOf(t10, "turn").length} turns`);
   }
   // t12: a confirm's No, the default (owner, 2026-10-25): the task is cancelled, never started, its item gone.
-  const t12 = await file(run, word("t12 Drop the old table"), { questions: [{ kind: "confirm", prompt: "Drop it now?" }] });
+  const t12 = await file(run, word("t12 Drop the old table"), { askUser: [{ kind: "approval", prompt: "Drop it now?" }] });
   const t12Item = await itemOf(run, t12);
-  const no = t12Item === undefined ? "no item" : await answer(run, t12, t12Item.holds[0]!.id, { done: false, note: "keep it a week" });
+  const no = t12Item === undefined ? "no item" : await answer(run, t12, t12Item.holds[0]!.id, { approved: false, note: "keep it a week" });
   if (t12Item !== undefined) run.closed.push(t12Item.holds[0]!.id);
   await touch(run);
   const t12Read = await getTask(run, t12);
@@ -745,13 +743,13 @@ async function legE(run: Run): Promise<void> {
 
 /** edue: a deadline the host set (t5): past due and a touch later, it closes "no answer came", and t5 starts. */
 async function legEDue(run: Run): Promise<void> {
-  const t5 = await file(run, word("t5 Go on without an answer"), { questions: [COLUMN] });
+  const t5 = await file(run, word("t5 Go on without an answer"), { askUser: [{ kind: "question", prompt: COLUMN }] });
   const due = openHolds((await run.h.byId(t5))!)[0]?.due;
   const openedAt = openHolds((await run.h.byId(t5))!)[0]?.openedAt ?? 0;
   if (due !== openedAt + DUE_MS) run.failures.push(`edue:due — wanted t5's question due ${DUE_MS} ms after it opened; it is due ${due}, opened ${openedAt}`);
   await sleep(DUE_MS + 500);
   await touch(run);
-  await run.h.until(async () => (await run.h.byId(t5))?.status === "completed", 15_000);
+  await run.h.until(async () => (await run.h.byId(t5))?.status === "done", 15_000);
   const row = await run.h.byId(t5);
   const closed = (row?.steers ?? []).find((s) => s.from === "board");
   if (openIds(row).length !== 0 || closed === undefined || proofsOf(t5, "turn").length !== 1 || !(proofsOf(t5, "turn")[0]?.message ?? "").includes("No answer came")) {
@@ -763,7 +761,7 @@ async function legEDue(run: Run): Promise<void> {
 
 /** f: the host's setting for a person's stop: a held question reads it (FIX-2129 leg f's held-question half). */
 async function legF(run: Run): Promise<void> {
-  const tf = await file(run, word("tf The host's setting"), { questions: [COLUMN] });
+  const tf = await file(run, word("tf The host's setting"), { askUser: [{ kind: "question", prompt: COLUMN }] });
   const hold = openHolds((await run.h.byId(tf))!)[0];
   if (hold?.due === undefined || hold.due - hold.openedAt !== HOST_DEADLINE_MS) {
     run.failures.push(`f:host-setting — wanted the question due ${HOST_DEADLINE_MS} ms after it opened; it is ${show(hold)}`);

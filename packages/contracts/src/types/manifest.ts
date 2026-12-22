@@ -82,7 +82,7 @@ export type ManifestSource<TCtx = unknown> = {
   /** The single domain this source answers for. */
   domain: ManifestDomain;
   /**
-   * Where this source was registered from, e.g. `"createWorkforceCapability"`.
+   * Where this source was registered from, e.g. `"createWorkforceMixin"`.
    * Used to name both sites when two sources claim one domain.
    */
   origin?: string;

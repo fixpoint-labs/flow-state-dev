@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2, how a capability preset&#x27;s callback context is typed. Chosen: the BlockContext it receives at runtime, with the capability&#x27;s session state. Instead of: the loose shape intersected with BlockContext. It comes down to the first row: a typo in a preset callback is a compile error under the alias, and reads as any under the loose shape. The price is the second row: a test that builds a partial preset context by hand stops compiling. Third row: helpers accept it either way. Locks in: a stricter type for a published name, with a changeset. Flips if: adopters&#x27; presets read keys BlockContext does not declare."
+<svg viewBox="0 0 940 418" role="img" aria-label="D2, how a mixin preset&#x27;s callback context is typed. Chosen: the BlockContext it receives at runtime, with the mixin&#x27;s session state. Instead of: the loose shape intersected with BlockContext. It comes down to the first row: a typo in a preset callback is a compile error under the alias, and reads as any under the loose shape. The price is the second row: a test that builds a partial preset context by hand stops compiling. Third row: helpers accept it either way. Locks in: a stricter type for a published name, with a changeset. Flips if: adopters&#x27; presets read keys BlockContext does not declare."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -90,7 +90,7 @@
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
     <text class="t-b" x="32" y="369">A stricter type on a published name</text>
-    <text class="t-s" x="32" y="387">CapabilityPresetCtx, named in the changeset</text>
+    <text class="t-s" x="32" y="387">MixinPresetCtx, named in the changeset</text>
   </g>
 
   <g id="flips-if">

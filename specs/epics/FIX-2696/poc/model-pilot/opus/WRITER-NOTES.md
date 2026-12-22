@@ -27,7 +27,7 @@ I made one fold and ran no second round, as the recipe says.
   `blocks/board-meta.ts` termination reasons; `tasks/schema/{task,task-init,task-status}.ts`;
   `tasks/workers/types.ts` `input.deps`; `tasks/collection/cascade.ts`; `tasks/claim-orders/fifo.ts`;
   lease and abandonment defaults in `tasks/collection/internal.ts`; the createTask schema in
-  `skills/task-tools-capability.ts`), `packages/workforce` (`workers/hire-blocks.ts`,
+  `skills/task-tools-mixin.ts`), `packages/workforce` (`workers/hire-blocks.ts`,
   `workers/client.ts`, `workers/register.ts`, `workers/roster-view.ts`, `agent-worker-flow.ts`,
   `worker-door.ts`), `packages/client/src/types/index.ts` (SessionSummary), `packages/react` (`useView`),
   `packages/store-sqlite`, `packages/fsdev/README.md`.

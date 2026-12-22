@@ -97,7 +97,7 @@ export const humanReview = handler({
 | `intentRouter`, `consultSessionHistoryTool` | sequencer | yes | `intent/utility` |
 | `cascadingRouter` | sequencer | the evaluators you pass | none, each evaluator carries its own |
 | `sessionTitleGenerator` | sequencer | yes | `openai/gpt-6-luna` |
-| `historySummary` | not a block: `{ capability, fold, resource }` | through the `summarize` block you pass | none |
+| `historySummary` | not a block: `{ mixin, fold, resource }` | through the `summarize` block you pass | none |
 
 `intent/utility` is an intent name your app maps to a real model. See [Models](../concepts/models.md).
 
@@ -283,7 +283,7 @@ For example, `{ level: "root", on: "team", ambiguous: "no-confidence", choice: "
 | --- | --- | --- | --- |
 | `sessionTitleGenerator` | Writes a session title from recent turns | `model` (a model id string, default `openai/gpt-6-luna`) | `{ title }` |
 | `consultSessionHistoryTool` | Answers a question from another of the user's sessions | `name`, `model`, `budgetTokens`, `description`, `target` | A reading or a refusal |
-| `historySummary` | Keeps a running summary of turns that left the history window | `summarize`, `name` | `{ capability, fold, resource }` |
+| `historySummary` | Keeps a running summary of turns that left the history window | `summarize`, `name` | `{ mixin, fold, resource }` |
 
 ### `sessionTitleGenerator`
 
@@ -330,7 +330,7 @@ Not a block. `utility.historySummary({ summarize, name? })` returns three parts.
 
 | Part | Use |
 | --- | --- |
-| `capability` | Goes in the answering generator's `uses`. Presets `context` (adds the summary in an `<earlier-conversation>` section) and `history` (reads history from after the last summarized turn) are both on by default. `capability.with({ history: false })` keeps the summary and reads the whole window |
+| `mixin` | Goes in the answering generator's `uses`. Presets `context` (adds the summary in an `<earlier-conversation>` section) and `history` (reads history from after the last summarized turn) are both on by default. `mixin.with({ history: false })` keeps the summary and reads the whole window |
 | `fold` | A step to run before the answering generator, as `.tap(earlier.fold)`. A turn that reaches the oldest quarter of the history window is folded, up to a quarter of the window's turns at a time. An unsettled turn is folded once it settles |
 | `resource` | The session-scoped resource that holds the summary |
 

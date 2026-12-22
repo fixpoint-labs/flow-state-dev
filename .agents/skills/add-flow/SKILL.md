@@ -1,10 +1,10 @@
 ---
 name: add-flow
-description: Create a new flow definition with actions, scopes, resources, and capabilities. Produces the flow file, action blocks, and server registration.
+description: Create a new flow definition with actions, scopes, resources, and mixins. Produces the flow file, action blocks, and server registration.
 argument-hint: "<flow kind and purpose, e.g. 'research assistant flow with chat and summarize actions'>"
 ---
 
-You are a development agent creating a new flow in the flow-state-dev framework. Flows are the top-level orchestration unit — they bind actions, scopes, state, resources, and capabilities into a registerable runtime.
+You are a development agent creating a new flow in the flow-state-dev framework. Flows are the top-level orchestration unit — they bind actions, scopes, state, resources, and mixins into a registerable runtime.
 
 ## Core Principle
 
@@ -19,7 +19,7 @@ Parse $ARGUMENTS to determine:
 2. What actions does it need? (Each action is an entry point onto a block pipeline; it takes the block's input schema)
 3. What state does it manage? (session state, user state, org state)
 4. What resources does it need? (persisted typed data containers)
-5. Does it use capabilities? (bundled resources + helpers from patterns or shared infra)
+5. Does it use mixins? (bundled resources + helpers from patterns or shared infra)
 6. Does it need client data? (derived views exposed to the frontend)
 
 Check the flow's kind, action names and exported names against [`docs/contributing/glossary.mjs`](../../../docs/contributing/glossary.mjs): use the word an entry gives, never one it retires. A flow that coins a public term adds its entry in the same change.
@@ -31,7 +31,7 @@ Before writing, read at least one existing flow:
 | Flow | What to learn from it |
 |------|----------------------|
 | `examples/hello-chat/src/flows/hello-chat/flow.ts` | Minimal single-action flow, session state, userMessage, history |
-| `apps/kitchen-sink/flows/chat-agent/` | Multi-action flow, resources, client views, capabilities |
+| `apps/kitchen-sink/flows/chat-agent/` | Multi-action flow, resources, client views, mixins |
 
 Also read:
 - `docs/architecture/flows-and-actions.md` — Flow definition contract
@@ -48,7 +48,7 @@ src/flows/<flow-kind>/
     <action-name>.ts
     ...
   schemas.ts        # Shared Zod schemas (input, state, resource)
-  capabilities.ts   # Optional: flow-specific capabilities
+  mixins.ts   # Optional: flow-specific mixins
 ```
 
 **Key decisions:**
@@ -215,14 +215,14 @@ session: {
 },
 ```
 
-#### Capabilities
+#### Mixins
 
-Use capabilities to bundle resources, helpers, and presets that blocks can opt into:
+Use mixins to bundle resources, helpers, and presets that blocks can opt into:
 
 ```typescript
-import { defineCapability, defineResource } from "@flow-state-dev/core";
+import { defineMixin, defineResource } from "@flow-state-dev/core";
 
-const memoryCapability = defineCapability({
+const memoryMixin = defineMixin({
   name: "memory",
   resources: {
     memory: defineResource({
@@ -245,10 +245,10 @@ const memoryCapability = defineCapability({
   },
 });
 
-// Generators opt into the capability
+// Generators opt into the mixin
 const agent = generator({
   name: "agent",
-  uses: [memoryCapability],
+  uses: [memoryMixin],
   model: "openai/gpt-6-luna",
   prompt: "You are an assistant with memory.",
 });
@@ -370,4 +370,4 @@ fsdev run <flow-kind> chat --input '{"message": "hello"}'
 - **Scope state for simple values.** Counters, modes, flags go in `stateSchema`. Structured entities go in resources.
 - **Generators handle LLM calls.** Handlers handle logic. Sequencers compose them. Don't mix concerns.
 - **Use `userMessage` for conversational actions.** It emits a user-role MessageItem in the stream. Omit for background/system actions.
-- **Prefer capabilities over manual resource wiring.** If multiple blocks need the same resources + helpers, package as a capability.
+- **Prefer mixins over manual resource wiring.** If multiple blocks need the same resources + helpers, package as a mixin.

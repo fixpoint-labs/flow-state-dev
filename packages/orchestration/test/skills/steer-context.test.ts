@@ -53,7 +53,7 @@ describe("the steer context entry", () => {
     expect(ref.get("t")!.steers).toEqual([expect.objectContaining({ takenBy: 1, takenIn: "step:r-turn" })]);
     // Re-read before the call after: still shown, never taken twice.
     expect(await read(undefined, turn("r-turn") as never)).toBe(next);
-    expect(ref.get("t")).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(ref.get("t")).toMatchObject({ status: "running", attempts: 1 });
   });
 
   it("shows a taken steer once as a line in the task's session, from its sender; a person's as their own line; a line typed there is there already", async () => {

@@ -298,7 +298,7 @@ The block's output is how the dispatched request ended: `{ status: "completed", 
 | Deadline cancels | nothing | `dsp:138-148`, `:227-233` |
 | `task` dispatcher `wait` | the board's to read: its drain waits on the row it handed over. A plan board waits on every row, a delegation board on none; a board refuses a dispatcher that contradicts its mode | `dsp:283-289` |
 
-A worker waits on a task with `getTask({ id, wait: true, deadline? })`: same gate, same default and bounds, same depth of five. Out-of-range deadlines are refused, not clamped. `onIdle: "wait"` on a task board is a different setting (the drain never exits on drained-ness). `packages/orchestration/src/skills/task-tools-capability.ts:42-50`; `packages/orchestration/src/tasks/helpers/wait-on-task.ts:1-45`; `packages/orchestration/src/task-board/index.ts:47-65`.
+A worker waits on a task with `getTask({ id, wait: true, deadline? })`: same gate, same default and bounds, same depth of five. Out-of-range deadlines are refused, not clamped. `onIdle: "wait"` on a task board is a different setting (the drain never exits on drained-ness). `packages/orchestration/src/skills/task-tools-mixin.ts:42-50`; `packages/orchestration/src/tasks/helpers/wait-on-task.ts:1-45`; `packages/orchestration/src/task-board/index.ts:47-65`.
 
 ### 4.8 Task-board dispatch
 
@@ -421,7 +421,7 @@ A wake is a debt's due time the host keeps: a session, an internal entry, a due 
 | `maxMs` | 86400000 (24 hours) | `wc:76-77` |
 
 - 6.2.1 The host refuses to build unless all three are finite and `0 < min <= default <= max`, with the error "wait deadlines must be finite and satisfy 0 < min <= default <= max". `wc:87-100`.
-- 6.2.2 A wait that names a deadline outside `[minMs, maxMs]` is refused, not clamped. **The refusal code for a `getTask` deadline is on `reference/task-board`; for a dispatcher the deadline is not a field, the host's default applies.** `dsp:138-148`, `:227-233`; `fst:372-379`; `packages/orchestration/src/skills/task-tools-capability.ts:42-50`.
+- 6.2.2 A wait that names a deadline outside `[minMs, maxMs]` is refused, not clamped. **The refusal code for a `getTask` deadline is on `reference/task-board`; for a dispatcher the deadline is not a field, the host's default applies.** `dsp:138-148`, `:227-233`; `fst:372-379`; `packages/orchestration/src/skills/task-tools-mixin.ts:42-50`.
 - 6.2.3 `userDeadlineMs` (a stop that waits for a user) is separate; unset by default. `fst:381-388`.
 
 ## 7. A dispatched task settles

@@ -19,7 +19,7 @@ rules (ER-n, [epic](../../epics/FIX-1553/BUSINESS-RULES.md)) bind here too.
 | BR-5 | The app's `stateSchema` is not an object, or already declares `facets` or `indexedAs` | Refused when built. The message says the utility adds both, so an app moving off the recipe deletes them from its schema | VB |
 | BR-6 | A question id is `minConfidence` | Refused when built: it would collide with the search option | VB |
 | BR-26 | The `pattern` is parameterized (for example `[topic]/observations`) | Refused when built: a content change carries such a row's full path, and a string key can't address it. The message names wildcard patterns as the supported shape | VB |
-| BR-27 | The evaluator declares resources, directly or through static capabilities | They are carried into the returned `resources`, beside the collection, so registering `resources` on the flow registers them however the search and reindex are mounted. An accessor that collides with `name` is refused when built | VB · V13 |
+| BR-27 | The evaluator declares resources, directly or through static mixins | They are carried into the returned `resources`, beside the collection, so registering `resources` on the flow registers them however the search and reindex are mounted. An accessor that collides with `name` is refused when built | VB · V13 |
 | BR-28 | The evaluator declares something that can't be carried to the flow: a `flowConfigSchema`, or a lazy single resource (the flow refuses lazy singles at flow level) | Refused when built, naming the declaration. The reaction never runs without what its evaluator declared | VB |
 | BR-7 | The utility is built | It names, resolves and builds no model, and calls nothing at build time ([epic D3](../../epics/FIX-1553/DECISIONS.md#d3), ER-11) | V8 |
 

@@ -26,8 +26,7 @@
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/devtool-workforce-visibility/reads-a-row-actions-result/run.mts
  * Controls: GOAL_CONTROL=no-result (must FAIL every leg)
  */
-import { onClosed } from "../../lib/server.mts";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -38,9 +37,8 @@ import {
   goalTmpDir,
   intentFreeEnv,
   loadFixture,
-  refuseIfAnswering,
   runGoal,
-  stopProcessGroup,
+  startHost,
 } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 
@@ -88,51 +86,23 @@ function fail(leg: Leg, line: string): void {
 // The server, and the proxy the page reads it through
 // ---------------------------------------------------------------------------
 
-async function waitForHealth(origin: string, child: ChildProcess, log: () => string): Promise<void> {
-  let exited = false;
-  onClosed(child, () => (exited = true));
-  for (let i = 0; i < 240 && !exited; i += 1) {
-    try {
-      if ((await fetch(`${origin}/healthz`)).status === 200) return;
-    } catch {
-      /* not listening yet */
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`the dev server never became ready on ${origin}. Log tail:\n${log().slice(-2000)}`);
-}
-
 async function serve(port: number): Promise<{ origin: string; stop: () => void }> {
   const workDir = join(SHOTS, "server");
   mkdirSync(workDir, { recursive: true });
-  const origin = `http://127.0.0.1:${port}`;
-  // Refuse beside anything already on the port: our child would fail to bind
-  // and the health probe could be answered by the incumbent.
-  await refuseIfAnswering(origin);
-  let log = "";
-  // Detached, so `stop` reaches the whole group and not only the `tsx` wrapper.
-  const child = spawn(
-    join(REPO_ROOT, "node_modules", ".bin", "tsx"),
-    [join(REPO_ROOT, "packages", "fsdev", "bin", "fsdev.ts"), "dev", "--config", CONFIG, "--no-open", "--port", String(port)],
-    {
-      cwd: workDir,
-      env: intentFreeEnv(process.env, {
-        ROW_RESULT_ANSWERS: JSON.stringify(fixture.answers),
-        FSDEV_DEBUG_ENDPOINTS: "1",
-      }),
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: true,
-    },
-  );
-  child.stdout?.on("data", (chunk) => (log += String(chunk)));
-  child.stderr?.on("data", (chunk) => (log += String(chunk)));
-  try {
-    await waitForHealth(origin, child, () => log);
-  } catch (error) {
-    stopProcessGroup(child);
-    throw error;
-  }
-  return { origin, stop: () => stopProcessGroup(child) };
+  const host = await startHost({
+    name: "the dev server",
+    command: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
+    args: [join(REPO_ROOT, "packages", "fsdev", "bin", "fsdev.ts"), "dev", "--config", CONFIG, "--no-open", "--port", String(port)],
+    cwd: workDir,
+    env: intentFreeEnv(process.env, {
+      ROW_RESULT_ANSWERS: JSON.stringify(fixture.answers),
+      FSDEV_DEBUG_ENDPOINTS: "1",
+    }),
+    port,
+    ready: "/healthz",
+    timeoutMs: 60_000,
+  });
+  return { origin: host.origin, stop: () => host.stop() };
 }
 
 /** The session request list, which the `no-result` control rewrites. */

@@ -3,25 +3,27 @@
  * names the check the app will run after it, by a command drawn fresh each
  * run. Model-free: each app's own wiring, with only the agent swapped for one
  * that records its prompt (`kitchen-sink.probe.mts`, `shift-manager.probe.mts`).
+ * One leg per app, on the goal DSL (`goals/lib/goal.mts`).
  *
  * Each probe runs inside the tree it grades, so `GOAL_COMMIT` grades another
- * commit's own code: the control is the merge base, where the brief names no
- * check, and must FAIL.
+ * commit's own code. The control, `merge-base`, grades the merge base, where
+ * the brief names no check, and must fail `brief` in both apps.
  *
  * Run:  pnpm tsx goals/harness-manager/a-coding-brief-names-the-checks/run.mts
- *       GOAL_COMMIT=<sha> (another tree) · GOAL_APPS=kitchen-sink (a subset)
+ *       GOAL_COMMIT=<sha> (another tree) · GOAL_LEGS=kitchen-sink (a subset)
+ *       GOAL_CONTROL=merge-base
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { placeProbe } from "./place-probe.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const APPS = ["kitchen-sink", "shift-manager"] as const;
-type App = (typeof APPS)[number];
+type App = "kitchen-sink" | "shift-manager";
 
 /** This checkout, or a commit's own tree and install, kept across runs. */
 function treeFor(commit: string): { root: string; label: string } {
@@ -73,23 +75,31 @@ function promptsOf(app: App, root: string, scratch: string, check: { command: st
   }
 }
 
-const tree = treeFor(process.env.GOAL_COMMIT ?? "");
-const asked = (process.env.GOAL_APPS ?? APPS.join(",")).split(",").map((a) => a.trim()) as App[];
+/** The merge base FIX-2502 was cut from: its brief names no check. */
+const MERGE_BASE = "5a9ab85f7";
 
-await runGoal(async (failures, tell) => {
-  const seen: string[] = [];
-  for (const app of asked) {
-    if (!APPS.includes(app)) throw new Error(`setup: GOAL_APPS names "${app}"; known: ${APPS.join(", ")}`);
-    // Held out: a check drawn fresh each run, so a brief can only name it by reading the app's own list.
-    const token = `brief${Math.random().toString(36).slice(2, 10)}`;
-    const check = { file: `check-${token}.mjs`, command: `node check-${token}.mjs` };
-    const scratch = mkdtempSync(join(tmpdir(), `coding-brief-${app}-`));
-    const prompts = promptsOf(app, tree.root, scratch, check);
-    tell.over(`${app}: prompts the agent was handed`, prompts);
-    const first = prompts[0];
-    if (first === undefined) failures.push(`${app}: the agent was never handed a prompt`);
-    else if (!first.includes(check.command)) failures.push(`${app}: the prompt lacks the check \`${check.command}\` the app runs after the agent`);
-    else seen.push(`${app}: the prompt names \`${check.command}\``);
+/** One app's leg: hand its agent a fresh check and grade the first prompt it got. */
+async function briefNamesCheck(app: App, { tree, over, fail, check, evidence }: LegContext & { tree: { root: string } }): Promise<void> {
+  // Held out: a check drawn fresh each run, so a brief can only name it by reading the app's own list.
+  const token = `brief${Math.random().toString(36).slice(2, 10)}`;
+  const command = { file: `check-${token}.mjs`, command: `node check-${token}.mjs` };
+  const scratch = mkdtempSync(join(tmpdir(), `coding-brief-${app}-`));
+  const prompts = promptsOf(app, tree.root, scratch, command);
+  over("prompts the agent was handed", prompts);
+  const first = prompts[0];
+  if (first === undefined) fail("prompted", "the agent was never handed a prompt");
+  else if (check("brief", first.includes(command.command), `the prompt lacks the check \`${command.command}\` the app runs after the agent`)) {
+    evidence(`the prompt names \`${command.command}\``);
   }
-  return { failures, evidence: `${tree.label} · ${seen.join(" · ")}` };
-});
+}
+
+await goal("harness-manager › a coding brief names the checks", { model: "n/a", issue: "FIX-2502" })
+  .control("merge-base", { mustFail: ["kitchen-sink:brief", "shift-manager:brief"] })
+  .setup(({ control, evidence }) => {
+    const tree = treeFor(control === "merge-base" ? MERGE_BASE : (process.env.GOAL_COMMIT ?? ""));
+    evidence(tree.label);
+    return { tree };
+  })
+  .leg("kitchen-sink", "Kitchen Sink's coding prompt names its check", (ctx) => briefNamesCheck("kitchen-sink", ctx))
+  .leg("shift-manager", "Shift Manager's coding prompt names its check", (ctx) => briefNamesCheck("shift-manager", ctx))
+  .run();
