@@ -46,6 +46,10 @@ go back to closed threads often. Then a button may ask to stay visible, one more
 
 ## Decided, not asked
 
+- **Nothing in the slot is for Threads.** A button is told where it is (`workerId`, `sessionId`,
+  `replyId`), what the reply says (`text`), and given two things to use (`openSheet`,
+  `ReplyButton`). The decision log example could add *Log decision*, which reads *Open decision*
+  once logged, with the same six props. Words, records and what a click does stay in the plugin.
 - **"A reply" is one assistant message, as it is for Copy.** An answer split by tool calls has
   Copy, and plugin buttons, under each part. `replyId` is that message's item id.
 - **Buttons appear once that message stops being written**, even if the teammate's turn goes on.
@@ -115,8 +119,8 @@ For the implementer to weigh. None changes the approach.
   POC's polling into the goal's plugin.
 - "Prefer `useUiSlot(TEAMMATES_KIT, "replyButtons")` in the provider." ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307458))
   The patch is illustrative.
-- "A local `QuietUiFill` … avoids widening the framework API." ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307462)) Either
-  home is fine. It must cover a load error and a throw, and log each once.
+- "A local `QuietUiFill` … avoids widening the framework API." ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307462)) *Taken:*
+  the boundary is Teammates' own. It must cover a load error and a throw, and log each once.
 - "A single action row … wrapping `CopyReply` + plugin fills." ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307473))
 
 ## How it got here

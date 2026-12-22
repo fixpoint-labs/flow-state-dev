@@ -112,7 +112,7 @@ each is told.
 | The `replyButtons` slot | `app-ui-slots` · `item-renderers.renderers`, `panelTabs` | A renderer can't touch Teammates' own lines. A panel tab is told no reply. Composed from the same slot value |
 | The props a reply button gets | `TeammatesPanelTabProps` | The same names, plus `replyId`, `text` and `ReplyButton` |
 | `ReplyButton` | `CopyReply`'s own markup | Extracted from Copy, which then uses it too |
-| A quiet mode for a failed button | `UiFill`'s error block | That alert would repeat under every reply. A small extension of `UiFill` |
+| A quiet error boundary, in Teammates | `UiFill`'s error block | That alert would repeat under every reply. Only Teammates draws one fill many times, so `@flow-state-dev/app` stays as it is |
 
 | The debt | |
 |---|---|
@@ -120,7 +120,8 @@ each is told.
 | **Adds** | Six props plugins will rely on. Permanent by design |
 | **Leaves** | Composer chips, pages and content tabs for plugins, in [FIX-3278](https://linear.app/fixpoint-labs/issue/FIX-3278) |
 
-**Net: up, a little.** One slot, its props and one quiet mode, on machinery that exists.
+**Net: up, a little.** One slot, its props and one small boundary, all in Teammates. No framework
+package changes.
 
 ## Sign off
 
