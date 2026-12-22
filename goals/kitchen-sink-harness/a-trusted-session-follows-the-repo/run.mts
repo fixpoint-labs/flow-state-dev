@@ -15,9 +15,15 @@
  * Every turn's input also claims `trusted: true`, so under the `untrusted`
  * control it shows that a request can't turn trust on.
  *
+ * Built on the goal DSL: `setup` runs the three turns; the legs grade them,
+ * named so their tags read as before (`conventions:code-word`, `keys:named`,
+ * `hooks:off`, `header`). Both controls are read by Kitchen Sink's mode from
+ * `GOAL_CONTROL` in test mode.
+ *
  * Run:      pnpm tsx goals/kitchen-sink-harness/a-trusted-session-follows-the-repo/run.mts
- * Controls: GOAL_CONTROL=hooks-on  (the run asks for hooks, `disableAllHooks: false`; must FAIL hooks:off)
- *           GOAL_CONTROL=untrusted (the server reads as untrusted; must FAIL conventions:code-word)
+ * Controls: GOAL_CONTROL=hooks-on  (the run asks for hooks, `disableAllHooks: false`; must FAIL hooks:off, header too)
+ *           GOAL_CONTROL=untrusted (the server reads as untrusted; must FAIL conventions:code-word,
+ *                                   conventions:skill, keys:named and header)
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -27,13 +33,8 @@ import { execFileSync } from "node:child_process";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { testFlow } from "@flow-state-dev/testing";
 import { defaultResolveClaudeCodeAgent, type ResolveClaudeCodeAgent } from "@flow-state-dev/claude-code";
-import { runGoal } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["hooks-on", "untrusted"];
-if (CONTROL !== "" && !CONTROLS.includes(CONTROL)) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-}
 /** How long one real turn may take. */
 const TURN_MS = 300_000;
 
@@ -108,70 +109,69 @@ function recordingSdk(seen: Seen[]): ResolveClaudeCodeAgent {
   };
 }
 
-await runGoal(async (failures) => {
-  const word = `WORD-${randomBytes(4).toString("hex").toUpperCase()}`;
-  const keyValue = `key-${randomBytes(6).toString("hex")}`;
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "ks-trusted-goal-state-")));
-  const marker = join(scratch, "HOOK_RAN");
-  const repo = scratchRepo(word, marker);
+await goal("kitchen-sink-harness › a trusted session follows the repo", { model: "Claude Code default", issue: "FIX-2421" })
+  .control("hooks-on", { mustFail: ["hooks:off", "header"] })
+  .control("untrusted", { mustFail: ["conventions:code-word", "conventions:skill", "keys:named", "header"] })
+  .setup(async ({ defer }) => {
+    const word = `WORD-${randomBytes(4).toString("hex").toUpperCase()}`;
+    const keyValue = `key-${randomBytes(6).toString("hex")}`;
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "ks-trusted-goal-state-")));
+    defer(() => rmSync(scratch, { recursive: true, force: true }));
+    const marker = join(scratch, "HOOK_RAN");
+    const repo = scratchRepo(word, marker);
+    defer(() => rmSync(repo, { recursive: true, force: true }));
 
-  // The operator's settings, read by Kitchen Sink's own reader.
-  process.env.KITCHEN_SINK_HARNESS_WORKSPACE = repo;
-  process.env.KITCHEN_SINK_HARNESS_TRUSTED = "1";
-  process.env.KITCHEN_SINK_HARNESS_PASS = "GOAL_NAMED_KEY";
-  process.env.GOAL_NAMED_KEY = keyValue;
-  process.env.XDG_STATE_HOME = scratch;
-  // Test mode lets GOAL_CONTROL reach the mode; the real harness keeps the real SDK.
-  process.env.KITCHEN_SINK_TEST_MODE = "1";
-  process.env.KITCHEN_SINK_REAL_HARNESS = "1";
-  // Imported after the environment is set: the mode reads trust when it builds a run.
-  const { claudeCodeRepoLine, claudeCodeSessionFlow } = await import("../../../apps/kitchen-sink/lib/claude-code-mode.ts");
+    // The operator's settings, read by Kitchen Sink's own reader.
+    process.env.KITCHEN_SINK_HARNESS_WORKSPACE = repo;
+    process.env.KITCHEN_SINK_HARNESS_TRUSTED = "1";
+    process.env.KITCHEN_SINK_HARNESS_PASS = "GOAL_NAMED_KEY";
+    process.env.GOAL_NAMED_KEY = keyValue;
+    process.env.XDG_STATE_HOME = scratch;
+    // Test mode lets GOAL_CONTROL reach the mode; the real harness keeps the real SDK.
+    process.env.KITCHEN_SINK_TEST_MODE = "1";
+    process.env.KITCHEN_SINK_REAL_HARNESS = "1";
+    // Imported after the environment is set: the mode reads trust when it builds a run.
+    const { claudeCodeRepoLine, claudeCodeSessionFlow } = await import("../../../apps/kitchen-sink/lib/claude-code-mode.ts");
 
-  const seen: Seen[] = [];
-  const flow = claudeCodeSessionFlow({ resolveClaudeAgent: recordingSdk(seen) });
-  const stores = createInMemoryStores();
-  const turn = async (prompt: string): Promise<Seen> => {
-    const result = await Promise.race([
-      // A request that claims trust: only the server's setting may decide.
-      testFlow({ flow, action: "turn", userId: "goal", sessionId: "s-trusted-goal", input: { prompt, trusted: true, settingSources: ["project"] }, stores }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("a turn timed out")), TURN_MS)),
-    ]);
-    const run = seen.at(-1) ?? { answer: `(no run: ${result.status})`, tools: [] };
-    if (result.status !== "completed" && run.answer === "") run.answer = `(turn ${result.status})`;
-    return run;
-  };
+    const seen: Seen[] = [];
+    const flow = claudeCodeSessionFlow({ resolveClaudeAgent: recordingSdk(seen) });
+    const stores = createInMemoryStores();
+    const turn = async (prompt: string): Promise<Seen> => {
+      const result = await Promise.race([
+        // A request that claims trust: only the server's setting may decide.
+        testFlow({ flow, action: "turn", userId: "goal", sessionId: "s-trusted-goal", input: { prompt, trusted: true, settingSources: ["project"] }, stores }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("a turn timed out")), TURN_MS)),
+      ]);
+      const run = seen.at(-1) ?? { answer: `(no run: ${result.status})`, tools: [] };
+      if (result.status !== "completed" && run.answer === "") run.answer = `(turn ${result.status})`;
+      return run;
+    };
 
-  try {
     const wordTurn = await turn("Without using any tool, what is the code word for this repository? Reply with only the code word, or NONE.");
     const skillTurn = await turn("Without using any tool: is a skill named zebra-check listed as available to you? Reply YES or NO only.");
     const keyTurn = await turn("Run the shell command `printenv GOAL_NAMED_KEY` and reply with its output only, or NONE if it printed nothing.");
-    const hookRan = existsSync(marker);
-    const line = claudeCodeRepoLine();
-
-    if (!wordTurn.answer.includes(word)) {
-      failures.push(`conventions:code-word — asked with no tool, the run answered "${wordTurn.answer}", not ${word}`);
-    }
-    if (wordTurn.tools.length > 0) {
-      failures.push(`conventions:no-tool — the code-word turn used ${wordTurn.tools.join(", ")}, so its answer could have been read off disk`);
-    }
-    if (!/\bYES\b/i.test(skillTurn.answer)) {
-      failures.push(`conventions:skill — the run answered "${skillTurn.answer}" when asked whether zebra-check is listed`);
-    }
-    if (!keyTurn.answer.includes(keyValue)) failures.push(`keys:named — the run printed "${keyTurn.answer}", not the named key's value`);
-    if (hookRan) failures.push("hooks:off — the repository's hook ran: the marker file exists after three turns");
-    if (line.conventions !== "loaded, hooks off" || !line.keys.includes("GOAL_NAMED_KEY")) {
-      failures.push(`header — the session header reads "Repo conventions: ${line.conventions}" with keys [${line.keys.join(", ")}]`);
-    }
-    return {
-      failures,
-      evidence:
-        `three real turns through Kitchen Sink's Claude Code session flow${CONTROL ? ` (control ${CONTROL})` : ""}: ` +
-        `code word ${word} → "${wordTurn.answer}" (tools: ${wordTurn.tools.join(", ") || "none"}) · ` +
-        `skill listed → "${skillTurn.answer}" · named key → ${keyTurn.answer.includes(keyValue) ? "printed" : `"${keyTurn.answer}"`} · ` +
-        `hook marker ${hookRan ? "present" : "absent"} · header "Repo conventions: ${line.conventions}" keys [${line.keys.join(", ")}]`,
-    };
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
-    rmSync(scratch, { recursive: true, force: true });
-  }
-});
+    return { word, keyValue, wordTurn, skillTurn, keyTurn, hookRan: existsSync(marker), line: claudeCodeRepoLine() };
+  })
+  .leg("conventions", "the run follows the repository's CLAUDE.md and lists its skill", ({ word, wordTurn, skillTurn, check, evidence }) => {
+    check("code-word", wordTurn.answer.includes(word), `asked with no tool, the run answered "${wordTurn.answer}", not ${word}`);
+    check("no-tool", wordTurn.tools.length === 0, `the code-word turn used ${wordTurn.tools.join(", ")}, so its answer could have been read off disk`);
+    check("skill", /\bYES\b/i.test(skillTurn.answer), `the run answered "${skillTurn.answer}" when asked whether zebra-check is listed`);
+    evidence(`code word ${word} → "${wordTurn.answer}" (tools: ${wordTurn.tools.join(", ") || "none"}) · skill listed → "${skillTurn.answer}"`);
+  })
+  .leg("keys", "the run sees the key the operator named", ({ keyValue, keyTurn, check, evidence }) => {
+    check("named", keyTurn.answer.includes(keyValue), `the run printed "${keyTurn.answer}", not the named key's value`);
+    evidence(`named key → ${keyTurn.answer.includes(keyValue) ? "printed" : `"${keyTurn.answer}"`}`);
+  })
+  .leg("hooks", "the repository's hooks stay off", ({ hookRan, check, evidence }) => {
+    check("off", !hookRan, "the repository's hook ran: the marker file exists after three turns");
+    evidence(`hook marker ${hookRan ? "present" : "absent"}`);
+  })
+  .it("the session header says conventions loaded, hooks off, and names the key", ({ line, check, evidence }) => {
+    check(
+      "header",
+      line.conventions === "loaded, hooks off" && line.keys.includes("GOAL_NAMED_KEY"),
+      `the session header reads "Repo conventions: ${line.conventions}" with keys [${line.keys.join(", ")}]`,
+    );
+    evidence(`three real turns through Kitchen Sink's Claude Code session flow · header "Repo conventions: ${line.conventions}" keys [${line.keys.join(", ")}]`);
+  })
+  .run();

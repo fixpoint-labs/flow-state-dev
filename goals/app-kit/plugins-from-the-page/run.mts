@@ -264,7 +264,7 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
     const shown = await uploadPack(page, packs[GOOD]!);
     const before = { installed: installed(workdir), enables: Object.keys(folderEnables(home, workdir)) };
     check("install", before.installed.length === 0 && before.enables.length === 0, `something was installed or enabled before Apply: plugins/ ${JSON.stringify(before.installed)}, enables ${JSON.stringify(before.enables)}`);
-    check("install", /every|added/.test(shown.text) && shown.text.includes("plugin.json"), `the approval doesn't list the tree's files: ${JSON.stringify(shown.text)}`);
+    check("install", /every|added/.test(shown.text) && shown.text.includes("package.json"), `the approval doesn't list the tree's files: ${JSON.stringify(shown.text)}`);
     const starts = served.starts();
     await approve(page);
     if (!check("install", await restarted(served, user, starts, until), `no new server answered after the approved restart: ${served.host.log().slice(-1500)}`)) return;

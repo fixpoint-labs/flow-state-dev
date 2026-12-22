@@ -227,7 +227,7 @@ export interface ConversationBoardOptions {
    * its declared configuration, as a flow's task-input hooks are handed it.
    * Omitted, its flow as this session's delegates have it, with no configuration.
    */
-  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
+  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>>; readonly fromFile?: boolean } | undefined>;
   /**
    * The app's session fields (the installation's `sessionFields`): each
    * hand-over carries the filer's values down to the session it opens, beside
@@ -1041,7 +1041,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       if (delegateFlow === undefined) return undefined;
       const record = await options.workerOf?.(ctx, assignee);
       if (record !== undefined && record.flow !== delegateFlow) return undefined;
-      return { id: assignee, flow: delegateFlow, config: record?.config ?? {} };
+      return { id: assignee, flow: delegateFlow, config: record?.config ?? {}, ...(record?.fromFile === true ? { fromFile: true } : {}) };
     },
     declarationOf: (flow) => options.taskInputOf?.(flow),
     hasProject: async (input) => {
@@ -1428,7 +1428,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       // conversation is a routed task: its layer attaches the message.
       // One at a time: a batch on such a turn files plain tasks.
       if (init.resultTo === "conversation" && options.routes?.routing(ctx) === true) {
-        // Before the route: routing a message writes its round's state first, and no target resolves for a routed task.
+        // Before the route, which writes its round's state first: a routed task takes no target.
         refuseTarget(init);
         return writeTaskLine(ctx, await options.routes.file(ctx, init));
       }

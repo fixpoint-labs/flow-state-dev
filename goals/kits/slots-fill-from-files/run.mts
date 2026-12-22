@@ -90,9 +90,9 @@ async function scopes(leg: string, repo: Record<string, string> = {}) {
     "notes/shared.md": "shared from repo\n",
     "notes/repo.md": "repo note\n",
     "drafts/stray.txt": "nobody reads me\n",
-    "plugins/enabled/plugin.json": "{}\n",
+    "plugins/enabled/package.json": "{}\n",
     "plugins/enabled/notes/from-plugin.md": "from the plugin\n",
-    "plugins/copied/plugin.json": "{}\n",
+    "plugins/copied/package.json": "{}\n",
     "plugins/copied/notes/copied.md": "copied in by hand\n",
     ...repo,
   });
@@ -170,7 +170,7 @@ await runGoal(async (failures, tell) => {
 
   // b · each stops the app, naming what is wrong.
   const requiredFill = await scopes("b-required-fill", {
-    "plugins/enabled/plugin.json": JSON.stringify({ required: ["workers/notes/WORKER.md"] }),
+    "plugins/enabled/package.json": JSON.stringify({ flowState: { required: ["workers/notes/WORKER.md"] } }),
     "plugins/enabled/workers/notes/WORKER.md": "a worker this app has no slot for\n",
   });
   const reject = await scopes("b-reject", { "notes/bad.md": "REJECT\n" });
@@ -228,7 +228,7 @@ await runGoal(async (failures, tell) => {
 
   // d:required · the same dead fill, required by its plugin, stops the app naming it.
   const requiredHook = await scopes("d-required", {
-    "plugins/enabled/plugin.json": JSON.stringify({ required: ["hooks/plug.json"] }),
+    "plugins/enabled/package.json": JSON.stringify({ flowState: { required: ["hooks/plug.json"] } }),
     "plugins/enabled/hooks/plug.json": JSON.stringify({ quiet: "required-but-dead" }),
   });
   const refusedHook = fsdevRun("d-required", { ...requiredHook.env, FILES_TRUST: "yes" });

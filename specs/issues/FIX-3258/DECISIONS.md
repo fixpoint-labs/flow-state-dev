@@ -73,7 +73,7 @@ list.
 
 - **Two owners, on purpose.** Teammates resolves *whether* coding is on, once at start, from git,
   the repository and the setting. The harness kit resolves *which agent*, at each read, from the
-  pick, then the worker's `harness:`, then the setting; with none, "nothing chosen". Readiness
+  pick, then the setting, then the worker's `harness:`; with none, "nothing chosen". Readiness
   never picks an agent: it names the ready ones in the question and refuses a chosen one that
   isn't ready. Every consumer asks one of the two: the kits
   installed, the built-in roster, the start banner, `doctor`, the app context view, Chief of
@@ -109,8 +109,8 @@ list.
   copy, when a pick, the setting or a worker names one; with nothing chosen it marks none and
   says to pick in *Code with*. The app context's `folder` becomes nullable and carries the coding state.
 - **The agent is resolved once per filing and frozen on the task**, by the same helper the
-  refusal, the context line and the screen's default mark read: pick, then worker `harness:`, then
-  the `harness` setting. With none of them, the helper answers "nothing chosen" and the ready
+  refusal, the context line and the screen's default mark read: pick, then the `harness` setting,
+  then worker `harness:`. With none of them, the helper answers "nothing chosen" and the ready
   agents, and the filing is refused with that question.
 - **The three coding states, wired one way:**
 
@@ -169,6 +169,8 @@ list.
   Cursor default are dropped.
 - **Review** — walk parents for `.git` before git runs (security review); then one no-git rule
   in place of separate home and other-owner checks, and one shared walk helper (architect pass).
+- **Order** — with no pick, the `harness` setting comes before a worker's `harness:`, as the
+  code and the docs already had it (Jake, 2026-12-22, after PR 6615 merged).
 
 ## Notes from review
 

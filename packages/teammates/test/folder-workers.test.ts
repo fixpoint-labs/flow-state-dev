@@ -159,7 +159,7 @@ describe("an enabled plugin", () => {
     const s = scratch();
     const plugin = join(s.user, "plugins", "notes-plugin");
     mkdirSync(join(plugin, "notes"), { recursive: true });
-    writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "notes-plugin", version: "1.0.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" }, required: ["notes/hello.md"] }));
+    writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "notes-plugin", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: { required: ["notes/hello.md"] } }));
     writeFileSync(join(plugin, "notes", "hello.md"), "Hello.\n");
     s.worker(plugin, "org/workers/greeter");
     const hash = await treeHash(plugin);
@@ -173,7 +173,7 @@ describe("an enabled plugin", () => {
     const s = scratch();
     const plugin = join(s.user, "plugins", "notes-plugin");
     mkdirSync(join(plugin, "notes"), { recursive: true });
-    writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "notes-plugin", version: "1.0.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" }, required: ["notes/hello.md"] }));
+    writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "notes-plugin", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: { required: ["notes/hello.md"] } }));
     writeFileSync(join(plugin, "notes", "hello.md"), "Hello.\n");
     const hash = await treeHash(plugin);
     const folders: FolderSources = { ...sources(s, true), enables: (scope): Record<string, { hash: string }> => (scope === s.user ? { "notes-plugin": { hash } } : {}), plugin: checkPlugin };
