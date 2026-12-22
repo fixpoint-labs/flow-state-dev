@@ -1,9 +1,8 @@
 /**
- * Tests for `fsd/no-tracker-ids`: the lint that keeps tracker and process ids
- * out of what an adopter reads. Each case plants an id where an adopter would
- * read it (a hover, runtime text, a copied file) and expects a report, or
- * plants one where only we read it (a `//` pointer in shipped source) and
- * expects none.
+ * Tests for `fsd/no-tracker-ids`, the lint that keeps tracker and process ids
+ * out of what an adopter reads, and `fsd/no-tracker-id-comments`, which keeps
+ * them out of every other comment but `TODO(<id>)`. Each case plants an id and
+ * expects a report, or plants the one comment form that stays and expects none.
  *
  * Run with `node --test scripts/eslint-rules/no-tracker-ids.test.mjs`.
  */
@@ -19,8 +18,8 @@ import plugin from "./no-tracker-ids.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-/** Lint `code` with only this rule on, as shipped source or (`comments: "all"`) a copied file. */
-function lint(code, options) {
+/** Lint `code` with only `rule` on, as shipped source or (`comments: "all"`) a copied file. */
+function lint(code, options, rule = "no-tracker-ids") {
   const linter = new Linter({ configType: "flat" });
   return linter.verify(
     code,
@@ -29,7 +28,7 @@ function lint(code, options) {
         files: ["**/*.tsx"],
         languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
         plugins: { fsd: plugin },
-        rules: { "fsd/no-tracker-ids": options ? ["error", options] : "error" },
+        rules: { [`fsd/${rule}`]: options ? ["error", options] : "error" },
       },
     ],
     { filename: "plant.tsx" },
@@ -37,7 +36,10 @@ function lint(code, options) {
 }
 
 /** The ids reported, in source order. */
-const reported = (code, options) => lint(code, options).map((m) => /\b[A-Z]+-\d+\b/.exec(m.message)?.[0]);
+const reported = (code, options, rule) => lint(code, options, rule).map((m) => /\b[A-Z]+-\d+\b/.exec(m.message)?.[0]);
+
+/** The ids `fsd/no-tracker-id-comments` reports. */
+const inComments = (code) => reported(code, undefined, "no-tracker-id-comments");
 
 describe("fsd/no-tracker-ids in shipped source", () => {
   it("reports an id in a JSDoc block, which becomes the editor hover", () => {
@@ -77,12 +79,38 @@ describe("fsd/no-tracker-ids in shipped source", () => {
     assert.deepEqual(reported(code), ["FIX-1", "LAB-2", "FLC-3", "TL-4", "BP-5", "BR-6"]);
   });
 
-  it("keeps a // pointer and a /* */ pointer, which no adopter reads (BP-006)", () => {
+  it("leaves a // and a /* */ comment to the comment rule, so its suppressions never hide a leak", () => {
     assert.deepEqual(reported("// FIX-2133 D2; FIX-2058 ER-8.\n/* Pointer: FIX-103. */\nexport const a = 1;\n"), []);
   });
 
   it("ignores an adopter's own key and an id-like word that is not one of ours", () => {
     assert.deepEqual(reported('/** Keys look like ENG-142. */\nexport const k = "ENG-106 PREFIX-12 BPX-3";\n'), []);
+  });
+});
+
+describe("fsd/no-tracker-id-comments in shipped source", () => {
+  it("reports a // pointer and a /* */ pointer, which tell a reader nothing", () => {
+    assert.deepEqual(inComments("// FIX-12 kept the slot.\nconst a = 1; // BP-031.\n/* Pointer: LAB-3. */\n"), ["FIX-12", "BP-031", "LAB-3"]);
+  });
+
+  it("keeps the id inside TODO(...), the address of an open follow-up", () => {
+    assert.deepEqual(inComments("// TODO(FIX-12): drop the fallback once the store migrates.\n/* TODO(FIX-13) */\n"), []);
+  });
+
+  it("reports a second id on a TODO line, which is a pointer again", () => {
+    assert.deepEqual(inComments("// TODO(FIX-12): see FIX-11.\n"), ["FIX-11"]);
+  });
+
+  it("reports an id that is near a TODO but not inside its parentheses", () => {
+    assert.deepEqual(inComments("// TODO: FIX-12\n// TODO (FIX-13)\n// TODO(see FIX-14)\n"), ["FIX-12", "FIX-13", "FIX-14"]);
+  });
+
+  it("leaves JSDoc to fsd/no-tracker-ids, so one id is reported once", () => {
+    assert.deepEqual(inComments("/** FIX-1 */\n/*! FIX-2 */\nexport const a = 1;\n"), []);
+  });
+
+  it("ignores an adopter's own key and an id-like word that is not one of ours", () => {
+    assert.deepEqual(inComments("// Keys look like ENG-142, PREFIX-12, BPX-3.\n"), []);
   });
 });
 
@@ -117,6 +145,13 @@ describe("the repo's eslint.config.mjs", () => {
   it("reads every comment in the files an adopter copies whole", async () => {
     for (const file of ["packages/ui/registry/chat/message.tsx", "examples/hello-chat/src/flow.ts"]) {
       assert.deepEqual(await level(file), [2, { comments: "all" }], file);
+    }
+  });
+
+  it("turns the comment rule on wherever the adopter rule reads shipped source", async () => {
+    for (const file of ["packages/core/src/a.ts", "packages/cursor/runtime/child.mjs", "apps/devtool/src/App.tsx"]) {
+      const rules = (await eslint.calculateConfigForFile(join(ROOT, file)))?.rules;
+      assert.deepEqual(rules?.["fsd/no-tracker-id-comments"], [2], file);
     }
   });
 
