@@ -2,7 +2,7 @@
 
 **Issue:** FIX-3316 (closure of epic FIX-3307)
 **Outcome:** A pull request a coding task opens on its own is reviewed, its fix re-reviewed and its CI watched to a done checked at the merge, and a second person in the organization reads every step and can't change it.
-**Input:** `GOAL_PR_REPO`, a scratch GitHub repository set up as `scratch-repository/README.md` says, and `fixtures/input.json` (the workers, the two users, the required check's name, the words of the review thread and of the user's note). Held-out: a different scratch repository, thread and note must pass too; task tokens and branches are new on every run.
+**Input:** `GOAL_PR_REPO`, a scratch GitHub repository set up as below, and `fixtures/input.json` (the workers, the two users, the required check's name, the words of the review thread and of the user's note). Held-out: a different scratch repository, thread and note must pass too; task tokens and branches are new on every run.
 **Signal:** packed Teammates, npm-installed outside this workspace, opened by `host.mts` with a scripted harness and a scripted reviewer (Teammates' `pullRequestReview`). It hears GitHub by its own poll, as it ships.
 - **a:** the harness's own `gh pr create` opens one workstream, in the session that recorded it (`a:recording-session`); GitHub holds one review by that workstream on each of three heads (`a:reviewed-every-head`); the required check goes red on the second and green on the third, and `checksGreen` never passes on the red one (`a:ci-went-red-then-green`, `a:green-after-red`); it then waits (`a:waits-for-the-merge`), refuses an early finish (`a:finish-refused`), and is first read done only after the merge GitHub records (`a:done-only-after-merge`); the task completes (`a:task-done`). bob reads it (`a:member-reads`, `a:member-reads-each-milestone`), and his write is refused by the route and from inside a flow (`a:member-write-refused`). On the task's steers: the review thread and the red check each reached it once, from GitHub (`a:heard-github-once`), and the workstream sent none (`a:workstream-steers-nothing`). A second session of alice's that records the same pull request gets a workstream of its own (`a:second-session-own`) and is steered by neither (`a:second-session-steers-none`), while the first still reviews every head.
 - **b:** the task's second pull request has its own workstream (`b:one-each`), reviewed and done (`b:second-reviewed-once`, `b:second-done`). Each run of the task follows both again, and that runs no round (`b:*-opened-once`) and starts no turn (`b:*-refollow-no-turn`).
@@ -17,6 +17,15 @@
 - `GOAL_CONTROL=no-workstream` opens the host with no reviewer, which is how `main` was before the epic: must fail `a:reviewed-every-head` and `a:member-reads`.
 - `GOAL_CONTROL=finish-writes-done` patches the installed kit's `finish` to write done itself: must fail `a:done-only-after-merge`; also red `a:finish-refused`.
 - `GOAL_CONTROL=never-merged` never merges: must fail `a:done-only-after-merge`; also red `a:task-done`.
+
+## The scratch repository
+- Public, its default branch `main` holding the files of `scratch-repository/`, Actions enabled.
+- Classic branch protection on `main` that requires the check `goal-ci`, with no required review and no "up to date" rule. A ruleset alone isn't read.
+- Two accounts. The operator is an admin: it reviews and merges, and its token reads the protection, checks and Actions. The agents' account can write: it opens the pull requests. One account can't do both, since a task never hears its own account's reviews.
+- Merge commits allowed.
+- A machine with both real tokens, `gh`, Node 24, and GitHub and npm reachable. Behind a proxy, `NODE_USE_ENV_PROXY=1`.
+
+The run closes the pull requests it opened and leaves their branches and `goal-work/` files.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
