@@ -23,3 +23,4 @@
 | 2026-12-22 | main at d53fda2db2, with a scratch fix for FIX-3352 | n/a | FAIL | Legs a and b: the same missed push, on the second head. While a delivery is owed the poll drops everything it keeps, `#head` included, and every delivery is owed until the next poll |
 | 2026-12-22 | main at d53fda2db2, with scratch fixes for both | n/a | FAIL, on one check | Legs b and c pass, and every check of leg a but `a:heard-the-review-once`: the first review came while the task was still running on another event, its delivery failed, and it was never sent again (FIX-2994) |
 | 2026-12-22 | main at d53fda2db2 | n/a | control `no-workstream`: held | `a:review-on-the-pushed-head` and `a:one-workstream` red |
+| 2026-12-22 | main at f8d4a768ae with #6724, #6734, #6735 and #6736 merged locally | n/a | leg a: PASS | After `a:red-is-not-green` moved to the second pull request. With `checksOf` taking a failed check as passed, the leg fails on that assertion alone |
