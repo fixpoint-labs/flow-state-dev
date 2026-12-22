@@ -167,6 +167,8 @@ branch's name. If the push, the pull request or the merge fails, the card shows 
 **Retry**. The run's commits stay on its branch. A merge that conflicts stops and says which
 files. It never resolves them for you, and your checkout is left as it was. **Ask for changes**, with
 your words, sends them to the same coding session for one more run, which you review again. A run
+that opened its own pull request and pushed every commit to it asks for no accept here: you review it
+on the pull request, and the task completes when that merges. A commit it left unpushed still asks. A run
 that asks you something shows its question in the popup with a box for your answer, and goes on
 with it.
 
