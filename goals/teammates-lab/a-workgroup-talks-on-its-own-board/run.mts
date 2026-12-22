@@ -84,8 +84,9 @@ await goal("teammates-lab › a workgroup talks on its own board", { model: "the
   .control("no-workgroup", {
     patches: [{ module: "packages/workforce/src/messages/send-message.ts", from: String.raw`const group = await workgroupWith\(ctx, to\);`, to: "const group = undefined;" }],
     mustFail: ["board"],
-    // A pair's board has no `askSession`, so researcher can put no question to reviewer there.
-    alsoRed: ["ask"],
+    // Writer's tell goes on the pair's board, so researcher is never woken in a workgroup session, and
+    // a pair's board has no `askSession`, so it can put no question to reviewer.
+    alsoRed: ["sessions", "tell", "ask"],
   })
   .setup(async ({ scratch: dir, say, defer }) => {
     const workdir = join(dir, "workdir");
@@ -142,25 +143,31 @@ await goal("teammates-lab › a workgroup talks on its own board", { model: "the
     await me.flow("goal-launch").send("open", { key: `launch-${randomInt(0, 1e9)}` }, { sessionId: opener.id });
     check("settled", await quiet(me), `still working after ${STEP_MS / 60_000} minutes`);
 
+    // The workgroup's board is named for its workstream, so it is known whatever the members did.
+    const [opened] = (await me.sessions.requests(opener.id, { limit: 5, includeResultOutput: true })) as Array<{ result?: { output?: { sessionId?: string } } }>;
+    const workstream = opened?.result?.output?.sessionId;
+    if (workstream === undefined) throw new Error("setup: `open` returned no workstream");
+    const board = `workgroup:${workstream}`;
+    const on = new Map<string, string>();
+    for (const worker of MEMBERS) {
+      const session = await team.findWorkerSession({ worker, messageBoardId: board });
+      if (session === undefined) fail("sessions", `${worker} has no session on ${board}`);
+      else on.set(worker, session.id);
+    }
+
     // The log is user-scoped and declared on the workers' flows, so it reads through a long session.
     const rows = await logRows(me, longs.get(fixture.writer)!);
     say(`messages:\n  ${rows.map((row) => `${row.from}>${row.to} [${row.messageBoardId ?? "no board"} ${row.status}] ${short(row.text)}`).join("\n  ")}`);
     const between = rows.filter((row) => MEMBERS.includes(row.from) && MEMBERS.includes(row.to));
-    over("messages between the members", between);
-    for (const row of between) evidence(`${row.from}>${row.to} [${row.messageBoardId ?? "no board"}] ${short(row.text)}`);
 
     // ---- one board with three members ----------------------------------------------------------
-    const boards = [...new Set(between.map((row) => row.messageBoardId ?? "no board"))];
-    const board = boards.find((id) => id.startsWith("workgroup:"));
-    check("board", board !== undefined && boards.length === 1, `the members' messages are on ${boards.join(", ") || "nothing"}`);
-    const on = new Map<string, string>();
-    if (board !== undefined) {
-      for (const worker of MEMBERS) {
-        const session = await team.findWorkerSession({ worker, messageBoardId: board });
-        if (session === undefined) fail("sessions", `${worker} has no session on ${board}`);
-        else on.set(worker, session.id);
-      }
-    }
+    // Graded on what the members send from their workgroup sessions. Chief of staff filed the first
+    // task from its own session, and hears it settle there: it may go on to message a member itself,
+    // and what that member then sends belongs on a pair's board.
+    const sent = over("messages sent from the workgroup's sessions", between.filter((row) => row.fromSession !== undefined && [...on.values()].includes(row.fromSession)));
+    for (const row of sent) evidence(`${row.from}>${row.to} [${row.messageBoardId ?? "no board"}] ${short(row.text)}`);
+    const boards = [...new Set(sent.map((row) => row.messageBoardId ?? "no board"))];
+    check("board", boards.length === 1 && boards[0] === board, `the messages sent from the workgroup's sessions are on ${boards.join(", ")}, not ${board} alone`);
 
     // ---- the tell, the question from researcher's workgroup session, and its answer -------------
     const told = between.find((row) => row.from === fixture.writer && row.to === fixture.researcher && row.inReplyTo === undefined && statesDate(row.text));
@@ -174,11 +181,13 @@ await goal("teammates-lab › a workgroup talks on its own board", { model: "the
     check("answer", asked === undefined || answered !== undefined, "no answer to researcher's question");
     if (answered !== undefined) check("answer", statesBudget(answered.text), `it doesn't state the budget (${budget}): ${short(answered.text)}`);
     for (const [tag, row] of [["tell", told], ["ask", asked], ["answer", answered]] as const) {
-      if (row !== undefined && board !== undefined && row.messageBoardId !== board) fail(tag, `on ${row.messageBoardId ?? "no board"}, not ${board}`);
+      if (row !== undefined && row.messageBoardId !== board) fail(tag, `on ${row.messageBoardId ?? "no board"}, not ${board}`);
     }
     // Researcher's turn there states a fact another member posted.
-    if (told !== undefined && !between.some((row) => row.from === fixture.researcher && row.at > told.at && (statesDate(row.text) || statesBudget(row.text)))) {
-      fail("turn", "researcher's turn on the board stated neither writer's date nor reviewer's budget");
+    const researcherOn = on.get(fixture.researcher);
+    if (researcherOn !== undefined) {
+      const said = JSON.stringify((await me.sessions.requests(researcherOn, { limit: 50, includeResultOutput: true })).map((request) => (request as { result?: unknown }).result ?? null));
+      check("turn", statesDate(said) || statesBudget(said), "researcher's turns in its workgroup session state neither writer's date nor reviewer's budget");
     }
 
     // ---- the task for reviewer ran in reviewer's workgroup session ------------------------------
@@ -191,9 +200,9 @@ await goal("teammates-lab › a workgroup talks on its own board", { model: "the
       evidence(`writer's workgroup session: ${turns.map((request) => request.actionName).join(", ")}`);
     }
     if (reviewerOn !== undefined) {
-      const ran = (await me.sessions.requests(reviewerOn, { limit: 50 })).filter((request) => request.actionName === "onTaskReceived");
+      const ran = (await me.sessions.requests(reviewerOn, { limit: 50, includeResultOutput: true })).filter((request) => request.actionName === "onTaskReceived");
       if (ran.length === 0) fail("reviewer-task", "reviewer's workgroup session ran no task");
-      const result = JSON.stringify(ran.map((request) => (request as { output?: unknown }).output ?? null));
+      const result = JSON.stringify(ran.map((request) => (request as { result?: unknown }).result ?? null));
       evidence(`reviewer's task requests: ${ran.length}${statesVendor(result) ? " (names the vendor)" : ""}`);
     }
 
