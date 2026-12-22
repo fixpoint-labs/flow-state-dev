@@ -153,9 +153,7 @@ export async function openTeammates(options: TeammatesOptions) {
       review: true,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
-      ...(options.screenshots === undefined
-        ? {}
-        : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
+      ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
       ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
       branchPrefix: "teammates/",
       logReadiness: coding.on,
