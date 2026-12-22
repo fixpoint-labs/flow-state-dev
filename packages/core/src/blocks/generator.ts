@@ -1545,11 +1545,11 @@ async function executeOwnedStepToolCalls(
  *
  * Raw `role:"tool"` messages are not carried verbatim. Their result parts
  * for FRAMEWORK calls are stripped: the SDK writes one for a framework call
- * whose input fails the tool's schema (and for a call naming no tool it
- * has), and FSD builds its own result for every settled framework call, so
- * keeping both would send two results for one call. Results the SDK
- * produced for tools it ran itself (a `providerTools` entry with its own
- * `execute`) stay, and FSD skips its "unknown tool" result for that call.
+ * whose input fails the tool's schema, and FSD builds its own result for
+ * every settled framework call, so keeping both would send two results for
+ * one call. Results for calls FSD has no tool for stay (a `providerTools`
+ * entry with its own `execute`, or a tool name that doesn't exist), and FSD
+ * skips its "unknown tool" result for them.
  * Server-executed provider results (e.g. a hosted web search) arrive in the
  * raw assistant message, not a tool message, and ride along with it.
  *

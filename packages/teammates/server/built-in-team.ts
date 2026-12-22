@@ -64,7 +64,7 @@ const PLUGIN_WORKER_LEVELS = PLUGIN_WORKERS.map((id) => `teams/${id.replace(".",
 type DelegatesList = typeof ALL_DELEGATES | string[];
 
 /** Who each of `workers` hands work to, for those whose file declares `delegates:`. */
-function delegatesOf(workers: Iterable<{ readonly id: string; readonly declared: { readonly delegates?: unknown } }>): Record<string, DelegatesList> {
+function delegatesByWorkerId(workers: Iterable<{ readonly id: string; readonly declared: { readonly delegates?: unknown } }>): Record<string, DelegatesList> {
   const out: Record<string, DelegatesList> = {};
   for (const { id, declared } of workers) {
     if (declared.delegates === ALL_DELEGATES || Array.isArray(declared.delegates)) out[id] = declared.delegates;
@@ -99,7 +99,7 @@ async function readBuiltInTeam(tree: string, options: BuiltInTeamOptions, coding
   };
   const roster = assembleRoster(fills);
   const holders = (mixin: string) => roster.workers.filter((worker) => Object.hasOwn(worker.declared.mixins ?? {}, mixin)).map((worker) => worker.id);
-  const delegates = delegatesOf(roster.workers);
+  const delegates = delegatesByWorkerId(roster.workers);
   let slots: readonly PluginSlot[] | undefined;
   // Its tools, held only by the built-in workers whose file picks them; on their own flow, with no memory.
   const builder = pluginsMixin({ folder: options.folder, holders: holders(PLUGINS_MIXIN), slots: () => slots ?? [] });
@@ -141,7 +141,7 @@ export async function openBuiltInTeam(tree: string, folders: FolderSources, opti
       `teammates: coding is off (${coding.reason}), and a worker runs on the coding flow:\n${coders.map((at) => `  - ${at}: names \`flow: ${CODER_FLOW}\`. Remove it, or turn coding on (the \`coding\` setting, teammates.coding): ${coding.remedy}`).join("\n")}`,
     );
   }
-  // Built-in entries win on an id collision: the built-in team's are spread last.
+  // No key is in both: a scope worker with a built-in's id was refused above.
   return { ...team, delegates: { ...delegates, ...team.delegates } };
 }
 
@@ -169,5 +169,5 @@ async function reservedClaims(builtIn: WorkforceRoster, names: ReadonlySet<strin
   for (const { id: key } of Object.values(read.teams)) {
     if (teams.has(key)) problems.push(`workforce/teams/${key}/TEAM.md in ${sources.scopes.map((scope) => scope.path).join(" or ")}: "${key}" is the built-in team, and built-in names are reserved. Add workers under teams/${key}/workers/ without a TEAM.md.`);
   }
-  return { claims: problems, coders, delegates: delegatesOf(Object.values(read.workers)) };
+  return { claims: problems, coders, delegates: delegatesByWorkerId(Object.values(read.workers)) };
 }

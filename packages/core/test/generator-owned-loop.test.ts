@@ -633,7 +633,7 @@ describe("generator owned step loop — non-streaming", () => {
           type: "tool-result",
           toolCallId: "bad1",
           toolName: "createConcept",
-          output: { type: "error-text", value: "Invalid input for tool createConcept" },
+          output: { type: "error-text", value: "Invalid input for tool createConcept: storyBeats: Required" },
         },
       ],
     };
