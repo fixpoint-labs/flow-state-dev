@@ -1,0 +1,219 @@
+// FIX-2994.
+/**
+ * What GitHub says about a coding task's pull request reaches the task, all of
+ * it, on the harness kit's coder.
+ *
+ * Why it matters: a task that opened a pull request waits on it, and each
+ * review, comment and check is one message to its session. They arrive
+ * together (one poll, or a queue behind a held turn). The first answers the
+ * wait; every other one used to be refused as "still running" and yet marked
+ * delivered, so review comments were lost and each showed as a red error.
+ *
+ * On the real engine: the conversation files the task, the scripted run opens
+ * pull request 7 (`gh` is a stub on `PATH`), and a sender flow writes each
+ * message to the log and dispatches it as a subscription's delivery does.
+ */
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { DEFAULT_ORG_ID, defineFlow, handler } from "@flow-state-dev/core";
+import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
+import type { Harness } from "@flow-state-dev/core/harness";
+import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
+import type { Task } from "@flow-state-dev/orchestration/tasks";
+import { workforce } from "@flow-state-dev/workforce/kit";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
+import { z } from "zod";
+import { harnessStub } from "../src/harness-stub";
+import { harnesses } from "../src/kit";
+import { seedRepo, workforceFolders } from "./fixtures";
+
+const states: FlowState[] = [];
+const dirs: string[] = [];
+const PATH = process.env.PATH;
+
+beforeAll(() => {
+  const bin = mkdtempSync(join(tmpdir(), "harness-manager-pr-events-gh-"));
+  dirs.push(bin);
+  // The branch's one pull request, #7, open on every read.
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/usr/bin/env node
+const path = process.argv[process.argv.length - 1];
+const pr = { number: 7, html_url: "https://github.com/acme/app/pull/7", title: "The change", state: "open", draft: false, merged: false, merged_at: null,
+  created_at: new Date().toISOString(), head: { ref: "b", sha: "abc", repo: { full_name: "acme/app" } }, base: { repo: { full_name: "acme/app" } } };
+process.stdout.write(JSON.stringify(path.includes("/pulls?") ? [pr] : pr));
+`,
+  );
+  chmodSync(join(bin, "gh"), 0o755);
+  process.env.PATH = `${bin}${delimiter}${PATH ?? ""}`;
+});
+
+afterEach(async () => {
+  for (const state of states.splice(0)) await state.dispose().catch(() => undefined);
+});
+
+afterAll(() => {
+  process.env.PATH = PATH;
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`;
+
+/** Starts another flow's internal entries, as a subscription's delivery and a schedule do. */
+const senderFlow = defineFlow({
+  kind: "event-sender",
+  actions: {
+    start: {
+      block: handler({
+        name: "event-sender-start",
+        inputSchema: z.object({ flowKind: z.string(), sessionId: z.string(), action: z.string(), payloads: z.array(z.unknown()) }),
+        outputSchema: z.array(z.string()),
+        execute: async ({ flowKind, sessionId, action, payloads }, ctx) => {
+          const started: string[] = [];
+          for (const payload of payloads) {
+            const outcome = await dispatchThroughSeam(ctx as never, { type: "internal", action, flowKind, session: { id: sessionId }, payload, from: "event-sender" });
+            if (!outcome.ok) throw new Error(outcome.detail);
+            started.push(outcome.requestId);
+          }
+          return started;
+        },
+      }),
+    },
+  },
+} as never)({ id: "event-sender" } as never);
+
+/** An app whose conversation filed one coding task, which ran, opened pull request 7 and now waits on it. */
+async function waitingTask() {
+  const root = mkdtempSync(join(tmpdir(), "fsd-pr-events-"));
+  dirs.push(root);
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  seedRepo(repo);
+  const tree = join(root, "workforce");
+  for (const [file, body] of Object.entries({
+    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
+    "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: stub\n"),
+  })) {
+    mkdirSync(join(tree, file, ".."), { recursive: true });
+    writeFileSync(join(tree, file), body);
+  }
+  const stub = harnessStub({ finalMessage: "done" });
+  const harness: Harness = { id: "stub", label: "Stub", agent: stub.slot, readiness: async () => ({ ready: true }), pass: [] };
+  const workspace = localRepoWorkspaceHost({ root: join(root, "runs"), repo, baseRef: "main", provisionTimeoutMs: 10_000 });
+  const state = createFlowState({
+    flows: [senderFlow],
+    kits: [harnesses({ workspace }), workforce()],
+    folders: workforceFolders(tree),
+    fill: { [harnesses.slots.harnesses]: [harness] },
+    stores: { default: { primary: inMemoryStores() } },
+  } as never);
+  states.push(state);
+  await state.ready();
+  const router = await state.getRouter();
+  const stores = (await state.getRuntime()).stores;
+  const post = async (path: string[], body: unknown) => {
+    const res = await router.POST(
+      new Request(`http://localhost/api/flows/${path.join("/")}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      { params: { path } },
+    );
+    const answer = (await res.json()) as any;
+    expect(res.status, JSON.stringify(answer)).toBeLessThan(300);
+    return answer;
+  };
+  const until = async <T>(read: () => Promise<T>, met: (value: T) => boolean, what: string): Promise<T> => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const value = await read();
+      if (met(value)) return value;
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(value)}`);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  };
+  const ended = (requestId: string) => until(() => stores.request.get(requestId), (r) => r !== undefined && r.status !== "in_progress" && r.status !== "queued", `request ${requestId}`);
+  const send = async (path: string[], input: Record<string, unknown>) => (await ended((await post(path, { userId: "alice", input })).request.id))! as any;
+
+  const conversation = (await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } })).session.id as string;
+  const sender = (await post(["event-sender", "sessions"], { userId: "alice" })).session.id as string;
+  const start = async (flowKind: string, sessionId: string, action: string, payloads: unknown[]): Promise<string[]> => {
+    const sent = await send(["event-sender", sender, "actions", "start"], { flowKind, sessionId, action, payloads });
+    expect(sent.status, JSON.stringify(sent.result)).toBe("completed");
+    return sent.result.output;
+  };
+
+  const filed = (await send(["agent", conversation, "actions", "createTask_tasks"], { goal: "Add the export", assignee: "core.coder" })).result?.output;
+  expect(filed.ok, JSON.stringify(filed)).toBe(true);
+  const row = async () => Object.values(await stores.resourceState.getByPrefix("session", conversation, "tasks/"))[0]!.state as Task;
+  const waiting = await until(row, (task) => task.status === "waiting", "the task to wait on its pull request");
+  const session = waiting.run!.sessionId!;
+
+  const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
+  const message = async (id: string) => (await stores.resourceState.get("user", userKey, `workforce/messages/${id}`))!.state as { status: string };
+  /** Deliver `texts` to the task's session, one message each, together. Answers each message's request once it ended, and its row. */
+  const deliver = async (texts: readonly string[]) => {
+    const ids = texts.map((_, i) => `sub_${i}_${Math.random().toString(16).slice(2)}`);
+    for (const [i, id] of ids.entries()) {
+      await stores.resourceState.set("user", userKey, `workforce/messages/${id}`, {
+        id, from: "service:github", to: "core.coder", text: texts[i]!, exchange: id, fromSession: sender, fromFlow: "event-sender",
+        toSession: session, toFlow: "coder", hop: 1, status: "unconfirmed", at: Date.now(),
+      } as never, "any");
+    }
+    const requests = await start("coder", session, "onMessageReceived", ids.map((messageId) => ({ messageId })));
+    return Promise.all(ids.map(async (id, i) => ({ request: (await ended(requests[i]!))!.status, message: (await message(id)).status })));
+  };
+  /** The task's row, rewritten as stored. */
+  const rewrite = async (change: (task: Task) => Task) => {
+    const [[key, entry]] = Object.entries(await stores.resourceState.getByPrefix("session", conversation, "tasks/"));
+    await stores.resourceState.set("session", conversation, key!, change(entry!.state as Task) as never, "any");
+  };
+  /** Run the conversation's board pass, as its wake does. */
+  const pass = () => start("agent", conversation, "dispatch", [{}]);
+  return { stub, row, rewrite, until, deliver, pass };
+}
+
+const EVENTS = ["Requested changes: rename foo.", "Comment on export.ts: this drops the last row.", "Check build: conclusion failure."];
+
+describe("events about a waiting coding task's pull request, delivered together", () => {
+  it("all reach the coding session, in order, in the one turn the first woke, and none is refused", async () => {
+    const app = await waitingTask();
+    expect(app.stub.runs).toHaveLength(1);
+
+    const delivered = await app.deliver(EVENTS);
+    expect(delivered).toEqual(EVENTS.map(() => ({ request: "completed", message: "delivered" })));
+
+    await app.pass();
+    await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
+    await app.until(app.row, (task) => task.status === "waiting", "the task to wait again");
+    const prompt = app.stub.runs[1]!.prompt;
+    const at = EVENTS.map((text) => prompt.indexOf(text));
+    expect(at.every((i) => i >= 0), prompt).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(app.stub.runs).toHaveLength(2);
+  });
+
+  // A task takes 20 steers and then can't wait on its pull request again, so it fails. A CI run
+  // is a message per check: each taking a place would end the task after a few pushes.
+  it("take one of the task's steer places, however many arrive before the woken turn", async () => {
+    const app = await waitingTask();
+    const checks = Array.from({ length: 25 }, (_, i) => `Check ${i}: conclusion success.`);
+    const delivered = await app.deliver(checks);
+    expect(delivered.every((d) => d.request === "completed" && d.message === "delivered"), JSON.stringify(delivered)).toBe(true);
+    const steers = (await app.row()).steers!;
+    expect(steers.length).toBeLessThanOrEqual(2);
+    for (const check of checks) expect(steers.filter((steer) => steer.message.includes(check))).toHaveLength(1);
+  });
+
+  it("leaves one the task has no room for undelivered, never marked delivered while refused", async () => {
+    const app = await waitingTask();
+    // 19 taken places and the wait's own: the event that answers it takes the last.
+    await app.rewrite((task) => ({ ...task, steers: Array.from({ length: 19 }, (_, i) => ({ id: `s${i}`, message: `Note ${i}`, from: "user" as const, at: i, takenBy: 1 })) }));
+    // Too long to join the first one's place.
+    const delivered = await app.deliver(["Requested changes.", "x".repeat(7_990)]);
+    expect(delivered).toEqual([
+      { request: "completed", message: "delivered" },
+      { request: "completed", message: "unconfirmed" },
+    ]);
+    expect((await app.row()).steers).toHaveLength(20);
+  });
+});

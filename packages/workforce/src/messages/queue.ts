@@ -30,10 +30,11 @@
 import { requestHostOf, canHoldWait, MAX_WAIT_DEPTH, parkOnWait } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WaitGateBinding } from "@flow-state-dev/core/internal";
-import { hasOpenHold, releaseUserStop, tasksInSession } from "@flow-state-dev/orchestration/internal";
+import { hasOpenHold, hasSteer, releaseUserStop, tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { externalHoldOf, type Task } from "@flow-state-dev/orchestration/tasks";
 import { sessionTaskOf } from "../conversation-board/birth-state-board";
 import { ledgerFromBirthState } from "../conversation-board/ledger";
+import { sessionOpenTask } from "../conversation-board/steer";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
 
 /** How often a message queued behind a task's question looks again, at most. */
@@ -48,6 +49,9 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
   const held = ledger === undefined ? undefined : (await tasksInSession(ledger, ctx.session.identity.id)).find(hasOpenHold);
   return held === undefined ? null : { board: ledger!.collectionId, taskId: held.id };
 }
+
+/** The key message `row`'s words are kept on a task under, so a copy sent again adds nothing. */
+const steerKeyOf = (row: Pick<WorkerMessageResourceState, "id">): string => `message:${row.id}`;
 
 // FIX-2578.
 /**
@@ -69,17 +73,37 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
  */
 export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<boolean> {
   if (sessionTaskOf(ctx) === undefined) return false;
-  const key = `message:${row.id}`;
+  const key = steerKeyOf(row);
   const ledger = await ledgerFromBirthState(ctx);
   if (ledger?.answer === undefined) return false;
   for (const task of await tasksInSession(ledger, ctx.session.identity.id)) {
-    if ((task.steers ?? []).some((steer) => steer.id === key)) return true;
+    if (hasSteer(task.steers, key)) return true;
     const hold = externalHoldOf(task);
     if (hold === undefined) continue;
     const outcome = await ledger.answer(task.id, { questionId: hold.id, message: row.text, from: "service", by: row.from, key });
     return outcome.outcome === "recorded";
   }
   return false;
+}
+
+// FIX-2994.
+/**
+ * Steer the running task session's open task with message `row`, for a flow
+ * whose coding session hears nothing else while its task is open
+ * (`steersOpenTask`): its words, as `"service"`, by its sender's handle, keyed
+ * by the message. The task's next turn reads them: the one an earlier message
+ * of the same delivery woke, or its next attempt.
+ *
+ * @returns `"steered"` once the words are on the task; `"none"` when the
+ *   session has no open task, and the message goes on as any other; `"refused"`
+ *   when the task takes no more steers, so the message isn't delivered.
+ */
+export async function steerOpenTask(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<"steered" | "none" | "refused"> {
+  const open = await sessionOpenTask(ctx);
+  if (open?.ledger.steer === undefined) return "none";
+  const outcome = await open.ledger.steer(open.row.id, { message: row.text, from: "service", by: row.from, key: steerKeyOf(row), joins: true });
+  if (outcome.outcome !== "declined") return "steered";
+  return outcome.reason === "steer-limit" ? "refused" : "none";
 }
 
 // FIX-3008.

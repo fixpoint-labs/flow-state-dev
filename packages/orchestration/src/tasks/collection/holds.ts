@@ -9,7 +9,7 @@ import { generateId } from "../generate-id";
 import type { Task } from "../schema/task";
 import { isTerminalStatus } from "../schema/task-status";
 import { MAX_QUESTION_PROMPT, type BoardHold, type BoardHoldKind, type ExternalWait, type QuestionInit, type OwnHold, type SuspensionHold, type TaskHold } from "../schema/hold";
-import { MAX_STEERS, type TaskSteer } from "../schema/steer";
+import { hasSteer, MAX_STEERS, type TaskSteer } from "../schema/steer";
 import type { TaskWriteDeclineReason } from "./types";
 
 /** What the board's steer says when it closes a question at a deadline a host set. */
@@ -358,7 +358,7 @@ export function holdWrite(task: Task, change: HoldChange): HoldWriteResult {
     case "answer": {
       const { answer } = change;
       // The same keyed answer again (a replayed request) adds nothing, whatever it answered then.
-      if (answer.key !== undefined && (task.steers ?? []).some((steer) => steer.id === answer.key)) return "unchanged";
+      if (answer.key !== undefined && hasSteer(task.steers, answer.key)) return "unchanged";
       const kept = answerOf(task, answer.questionId);
       // Checked before the terminal guard: a retry's answer is done, whatever the row did since.
       if (kept !== undefined) {
