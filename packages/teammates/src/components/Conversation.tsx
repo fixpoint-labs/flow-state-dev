@@ -28,6 +28,7 @@ import { answerIn, type Popup } from "./Popups";
 import { WaitingCard } from "./WaitingCard";
 import { harnessModelsViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { pickIn, useCodeWith } from "../lib/code-with";
+import { markPick } from "../lib/harness";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -120,6 +121,8 @@ export function Conversation({
   const flow = conversations.flows.get(sessionId);
   // *Code with*: the pick this conversation holds, and the picker's read of one harness's models.
   const codeWith = useCodeWith(sessionId);
+  // The notch marks the agent this conversation's filings take: its own pick, else the readiness view's mark (the harness setting's).
+  const notchHarnesses = useMemo(() => markPick(harnesses, codeWith?.harness), [codeWith?.harness, harnesses]);
   const readModels = useCallback(async (harness: string) => (await client.view(harnessModelsViewRef(), { harness })).value, [client]);
   const lines = view?.lines ?? [];
   // The worker's open messages, and the answers to the newest lines it sent: an older line shows no status, never a wrong one.
@@ -309,7 +312,7 @@ export function Conversation({
           stale={stale}
           description={worker.description}
           context={context}
-          harnesses={harnesses}
+          harnesses={notchHarnesses}
           onRecheck={onRecheck}
           model={model}
           toggleRef={notchToggle}
@@ -447,7 +450,7 @@ export function Conversation({
         uploader={calls}
         harnesses={startsCoding ? harnesses : NO_HARNESSES}
         // The lab's default coder, where Lead starts coding work; the teammate's own model when it has one set (in Edit teammate), else the lab's.
-        defaultHarness={context?.harness}
+        defaultHarness={harnesses?.find((row) => row.chosen === true)?.harness}
         codeWith={codeWith}
         readModels={readModels}
         replyModel={model}

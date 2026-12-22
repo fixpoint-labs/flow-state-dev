@@ -3,7 +3,7 @@
  * What the lab works on and with, as a user-scope view the page reads with no
  * session: the working folder (if any), whether coding is on and why not, and the problem a coding run's checkout of it
  * would be refused with, the setup and checks a coding worktree runs, the model, the models a teammate may reply with and
- * where each one's calls would go (`describeModelRoute`: names only, never a key), the default harness, and each worker's
+ * where each one's calls would go (`describeModelRoute`: names only, never a key), and each worker's
  * declared delegates. The page draws its context strip and first-run lines
  * from it, through `appContextView` (`lab-context-ref.mts`); the host serves
  * the flow ({@link appContextFlow}). Its answer is the host's settings, the
@@ -48,8 +48,6 @@ const appContextSchema = z.object({
   model: z.string(),
   /** The models a teammate may reply with (`TEAMMATES_MODELS`, and always `model`), each with where its calls would go or why they can't. */
   models: z.array(z.object({ id: z.string(), available: z.boolean(), via: z.string().optional(), reason: z.string().optional() })),
-  /** The harness a coding worker whose file names none runs on. */
-  harness: z.string(),
   /** The command each fresh coding worktree runs before its run (`TEAMMATES_SETUP`), or `null` when none. Display only: its arguments joined by spaces, quoting lost, so never run it. */
   setup: z.string().nullable(),
   /** The commands a coding run's worktree must pass before its task is done (`TEAMMATES_CHECKS`). Display only, like `setup`. */
@@ -77,7 +75,7 @@ export function appContextViewOf(read: () => Promise<AppContextInput>) {
     scope: "user",
     block: handler({
       name: "lab-context",
-      description: "What the lab works on and with: the working folder and its problem if any, the setup and checks a coding worktree runs, the model and the models a teammate may reply with (with their routes), the default harness, and each worker's delegates.",
+      description: "What the lab works on and with: the working folder and its problem if any, the setup and checks a coding worktree runs, the model and the models a teammate may reply with (with their routes), and each worker's delegates.",
       inputSchema: z.object({}),
       outputSchema: appContextSchema,
       execute: async () => withModelRoutes(await read()),

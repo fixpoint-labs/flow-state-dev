@@ -45,6 +45,7 @@ const SETTING_VARIABLES = {
   setup: "TEAMMATES_SETUP",
   checks: "TEAMMATES_CHECKS",
   pass: "TEAMMATES_PASS",
+  claudeUserSettings: "TEAMMATES_CLAUDE_USER_SETTINGS",
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
 } as const satisfies Partial<Record<keyof TeammatesConfig, string>>;
@@ -62,11 +63,14 @@ export interface ResolvedSettings {
   readonly models: readonly string[];
   /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
   readonly coding: boolean;
-  readonly harness: (typeof HARNESSES)[number];
+  /** The coding agent the setting names; absent: none is chosen, and each conversation picks one in *Code with*. */
+  readonly harness: (typeof HARNESSES)[number] | undefined;
   readonly setup: string | undefined;
   readonly checks: readonly string[];
   /** The server's variables every coding run is handed by name, beyond its coding agent's own. */
   readonly pass: readonly string[];
+  /** Whether Claude Code runs also load the operator's own `~/.claude` settings. */
+  readonly claudeUserSettings: boolean;
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   /** Plugin Manager on the team. */
@@ -109,10 +113,11 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     model,
     models: [...new Set([model, ...(s.models ?? [])])],
     coding: s.coding ?? true,
-    harness: s.harness ?? "cursor",
+    harness: s.harness,
     setup: s.setup,
     checks: s.checks ?? [],
     pass: s.pass ?? [],
+    claudeUserSettings: s.claudeUserSettings ?? false,
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
     pluginManager: s.pluginManager ?? true,
@@ -132,6 +137,7 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
     case "runTimeoutMs":
       return /^\d+$/.test(value) ? Number(value) : value;
     case "coding":
+    case "claudeUserSettings":
       return value === "true" ? true : value === "false" ? false : value;
     default:
       return value;

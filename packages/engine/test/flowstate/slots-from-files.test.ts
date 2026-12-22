@@ -183,7 +183,7 @@ describe("slots filled from files", () => {
   });
 
   describe("plugins", () => {
-    const plugin = { "plugins/p/notes/from-p.md": "p", "plugins/p/plugin.json": "{}", "plugins/p/kit/bundle.mjs": "" };
+    const plugin = { "plugins/p/notes/from-p.md": "p", "plugins/p/package.json": "{}", "plugins/p/kit/bundle.mjs": "" };
 
     it("fill nothing until the host recorded the tree's hash and accepts the manifest", async () => {
       const { kit, seen } = notesKit();
@@ -197,7 +197,7 @@ describe("slots filled from files", () => {
 
       const enabled = await start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }));
       expect(seen.notes).toEqual({ "from-p": "folder: p" });
-      // plugin.json and kit/ are the plugin's layout, not stray files.
+      // package.json and kit/ are the plugin's layout, not stray files.
       expect(enabled.installReport).toEqual({ skipped: [], notTrusted: [], notEnabled: [], deadHookFills: [] });
 
       writeFileSync(join(pluginPath, "notes", "from-p.md"), "changed");
@@ -218,7 +218,7 @@ describe("slots filled from files", () => {
     it("are reported as not enabled, unread, when never added, even holding a symlink", async () => {
       const { kit, seen } = notesKit();
       const { repoPath, folders } = scopes({}, plugin);
-      symlinkSync(join(repoPath, "plugins", "p", "plugin.json"), join(repoPath, "plugins", "p", "notes", "linked.md"));
+      symlinkSync(join(repoPath, "plugins", "p", "package.json"), join(repoPath, "plugins", "p", "notes", "linked.md"));
       const runtime = await start([kit], folders({ enables: () => ({}), plugin: () => ({ fills: true }) }));
       expect(seen.notes).toEqual({});
       expect(runtime.installReport.notEnabled).toMatchObject([{ name: "p", reason: expect.stringMatching(/never added/) }]);
@@ -540,7 +540,7 @@ describe("an authored list slot", () => {
   it("names a kit, a plugin, each scope folder and the app, whatever an entry says of itself", async () => {
     const { repoPath, folders } = scopes(
       { "lines/u.txt": "user line" },
-      { "lines/r.txt": "repo line", "plugins/p/lines/p.txt": "plugin line", "plugins/p/plugin.json": "{}" },
+      { "lines/r.txt": "repo line", "plugins/p/lines/p.txt": "plugin line", "plugins/p/package.json": "{}" },
     );
     const hash = await treeHash(join(repoPath, "plugins", "p"));
     await start([lines, adds], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }), {

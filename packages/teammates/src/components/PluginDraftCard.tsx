@@ -157,7 +157,7 @@ function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: 
         </div>
       ) : (
         <>
-          <PluginApproval changes={[install]} busy={busy} restarts appName="Teammates" onApprove={() => void approve()} onDiscard={() => setInstall(undefined)} />
+          <PluginApproval changes={[install]} busy={busy} restarts appName="Teammates" onApprove={() => void approve()} onDiscard={() => setInstall(undefined)} onChange={(changed) => changed.kind === "install" && setInstall(changed)} />
           <a href={pluginPreviewAddress(window.location.href)} className="text-xs text-text-2 underline">
             Open this change on the Plugins screen
           </a>

@@ -46,6 +46,14 @@ export function harnessCredentialWords(chip: HarnessReadinessChipRow): string | 
 }
 
 /** Each state's dot: green ready, amber not ready, grey for a check that got no answer. */
+/**
+ * `entries` with `chosen` on the agent a conversation's filings take: its own *Code with* `pick`
+ * when it holds one, else the readiness view's mark (the harness setting's) as read.
+ */
+export function markPick(entries: HarnessReadinessChipRow[] | undefined, pick: string | undefined): HarnessReadinessChipRow[] | undefined {
+  return pick === undefined ? entries : entries?.map((entry) => ({ ...entry, chosen: entry.harness === pick }));
+}
+
 export const HARNESS_DOT: Record<HarnessStatus, string> = { ready: "bg-success", "not-ready": "bg-warning", unknown: "bg-presence-idle" };
 
 /** Each state in words, for a label or a menu row. */

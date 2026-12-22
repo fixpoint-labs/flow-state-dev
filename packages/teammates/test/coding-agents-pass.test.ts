@@ -56,4 +56,18 @@ describe("Teammates' coding agents", () => {
     claude.agent(feeds);
     expect(seen.claude.effort).toBe("high");
   });
+
+  // Off, a run is the same whoever operates the machine; on, Claude Code reads the operator's own ~/.claude too.
+  it("load the operator's own Claude Code settings only when the setting turns them on", async () => {
+    const claudeRun = async (on?: boolean) => {
+      const agents = on === undefined ? await codingAgents(undefined, []) : await codingAgents(undefined, [], on);
+      agents.harnesses().find((harness) => harness.id === "claude-code")!.agent(feeds);
+      return seen.claude;
+    };
+    expect((await claudeRun()).settingSources).toEqual(["project"]);
+    expect((await claudeRun(false)).settingSources).toEqual(["project"]);
+    const on = await claudeRun(true);
+    expect(on.settingSources).toEqual(["user", "project"]);
+    expect(on.settings.disableAllHooks).toBe(true);
+  });
 });

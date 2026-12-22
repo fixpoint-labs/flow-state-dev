@@ -1229,8 +1229,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       .min(1)
       .optional()
       .describe(
-        "For an assignee that leads a workstream here: the workstream, by the target its delegate record names. " +
-          "The task runs in that workstream's session. Set only when filing.",
+        "The session the task runs in, by the target the assignee's delegate record names, where the board resolves one. " +
+          "Set only when filing.",
       ),
     maxAttempts: z.number().int().positive().optional().describe("How many tries the task gets in all."),
     parent: z
