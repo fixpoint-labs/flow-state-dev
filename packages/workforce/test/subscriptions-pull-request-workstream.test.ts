@@ -26,8 +26,10 @@ const REQUIRED = ["ci / test", "ci / lint"];
 function scriptedGitHub() {
   const prs = new Map<number, { head: string; state: "open" | "closed" | "merged"; reviews: Array<{ commit_id: string; state: string }>; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null }>; statuses: Array<{ context: string; head: string; state: string }> }>();
   let runId = 0;
-  /** Whether the base branch's protection can be read (a token without admin reads none). */
-  let protection = true;
+  /** What the base branch requires: by classic protection, by its rulesets' active rules, and what this token can't read. */
+  let classic = REQUIRED;
+  let rules: Array<Record<string, unknown>> = [];
+  const unreadable = new Set<"branch" | "rules">();
   const pr = (n: number) => {
     if (!prs.has(n)) prs.set(n, { head: sha(n * 100 + 1), state: "open", reviews: [], runs: [], statuses: [] });
     return prs.get(n)!;
@@ -41,7 +43,22 @@ function scriptedGitHub() {
       return json({ number: Number(m[1]), head: { sha: p.head }, base: { ref: "main" }, state: p.state === "open" ? "open" : "closed", merged: p.state === "merged" });
     }
     if ((m = /^pulls\/(\d+)\/reviews$/.exec(at))) return json(pr(Number(m[1])).reviews);
-    if (at === "branches/main/protection/required_status_checks") return protection ? json({ contexts: REQUIRED }) : json({ message: "Not Found" }, 404);
+    // The branch itself says what classic protection requires, to a token that is no admin's.
+    if (at === "branches/main") {
+      if (unreadable.has("branch")) return json({ message: "Not Found" }, 404);
+      return json({ name: "main", protected: classic.length + rules.length > 0, protection: { enabled: classic.length > 0, required_status_checks: { enforcement_level: classic.length > 0 ? "non_admins" : "off", contexts: classic, checks: classic.map((context) => ({ context, app_id: 15368 })) } } });
+    }
+    // Only an admin's token reads the protection's own route.
+    if (at.startsWith("branches/main/protection")) return json({ message: "Resource not accessible by integration" }, 403);
+    // The active rules, a page at a time: a bare list, whatever ruleset each is from.
+    if (at === "rules/branches/main") {
+      if (unreadable.has("rules")) return json({ message: "Resource not accessible by integration" }, 403);
+      const page = Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1);
+      const last = Math.max(1, rules.length);
+      const link = `<https://api.github.com/repos/acme/api/rules/branches/main?per_page=100&page=${last}>; rel="last"`;
+      // One rule a page, so a rule past the first page is one a reader can miss.
+      return new Response(JSON.stringify(rules.slice(page - 1, page)), { status: 200, headers: { "content-type": "application/json", ...(last > 1 ? { link } : {}) } });
+    }
     if ((m = /^commits\/([0-9a-f]{40})\/check-runs$/.exec(at))) {
       // A hundred a page, oldest first, the last page named in `link` as GitHub names it.
       const runs = [...prs.values()].flatMap((p) => p.runs).filter((r) => r.head === m![1]);
@@ -60,7 +77,9 @@ function scriptedGitHub() {
   return {
     call,
     pr,
-    unprotected: () => void (protection = false),
+    /** What `main` requires from here on: by classic protection, and by rulesets. */
+    requires: (by: { classic?: string[]; rules?: Array<Record<string, unknown>> }) => void ([classic, rules] = [by.classic ?? [], by.rules ?? []]),
+    unreadable: (what: "branch" | "rules") => void unreadable.add(what),
     push: (n: number, head: string) => void (pr(n).head = head),
     check: (n: number, name: string, status: "in_progress" | "completed", conclusion: string | null = null) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status, conclusion }),
     /** A legacy commit status on the head, as an external CI posts one. */
@@ -193,10 +212,15 @@ describe("the Pull Request workstream", () => {
     }
   });
 
-  it("waits in checksGreen when the base branch's required checks can't be read, though every run so far passed", async () => {
+  it.each([
+    ["the branch, so its classic protection", (gh: ReturnType<typeof scriptedGitHub>) => (gh.requires({}), gh.unreadable("branch"))],
+    ["the branch's rules", (gh: ReturnType<typeof scriptedGitHub>) => (gh.requires({}), gh.unreadable("rules"))],
+    // The rule gates the merge on a workflow it names by file, not by check: nothing on the head says it reported.
+    ["which checks a required workflow reports", (gh: ReturnType<typeof scriptedGitHub>) => gh.requires({ rules: [{ type: "workflows", parameters: { workflows: [{ path: ".github/workflows/ci.yml", repository_id: 1 }] } }] })],
+  ])("waits in checksGreen when it can't read %s, though every run so far passed", async (_what, arrange) => {
     const { host, gh } = bootHost();
     try {
-      gh.unprotected();
+      arrange(gh);
       const session = await host.follower("alice");
       await host.act("alice", session, "respond", { message: "opened it [follow-pr:415] [run-task:task-8]" }, "follower");
       const [ws] = await workstreamSessions(host, "alice");
@@ -208,6 +232,55 @@ describe("the Pull Request workstream", () => {
       gh.pr(415).state = "merged";
       await host.route(mergedEvent(415));
       expect(await stateOf(host, ws!)).toMatchObject({ milestone: "merged", status: "done" });
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("needs the checks a ruleset requires, wherever in the rules it is, beside the ones classic protection does", async () => {
+    const { host, gh } = bootHost();
+    try {
+      gh.requires({ classic: ["ci / test"], rules: [{ type: "deletion" }, { type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: "ci / lint", integration_id: 15368 }] } }] });
+      const session = await host.follower("alice");
+      await host.act("alice", session, "respond", { message: "opened it [follow-pr:419] [run-task:task-12]" }, "follower");
+      const [ws] = await workstreamSessions(host, "alice");
+      // Classic protection's one check passed; the ruleset's hasn't reported.
+      gh.check(419, "ci / test", "completed", "success");
+      await host.route(checkEvent(419));
+      expect((await stateOf(host, ws!)).milestone).toBe("checksGreen");
+      gh.check(419, "ci / lint", "completed", "success");
+      // A check nobody requires doesn't hold it.
+      gh.check(419, "nightly", "completed", "failure");
+      await host.route(checkEvent(419));
+      expect((await stateOf(host, ws!)).milestone).toBe("merged");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("passes a head whose repository requires nothing once every check on it is green, and never one no check has reported on", async () => {
+    const { host, gh } = bootHost();
+    try {
+      // A ruleset that requires no check, as a repository with a merge queue only has.
+      gh.requires({ rules: [{ type: "merge_queue", parameters: {} }] });
+      const session = await host.follower("alice");
+      await host.act("alice", session, "respond", { message: "opened it [follow-pr:420] [run-task:task-13]" }, "follower");
+      const [ws] = await workstreamSessions(host, "alice");
+      // Nothing has reported: CI may not have started, so it isn't green.
+      await host.route(checkEvent(420));
+      expect((await stateOf(host, ws!)).milestone).toBe("checksGreen");
+      // One check is red and an external CI's status is pending.
+      gh.check(420, "ci / test", "completed", "failure");
+      gh.status(420, "preview", "pending");
+      await host.route(checkEvent(420));
+      expect((await stateOf(host, ws!)).milestone).toBe("checksGreen");
+      // The re-run passed; the status still runs.
+      gh.check(420, "ci / test", "completed", "success");
+      await host.route(checkEvent(420));
+      expect((await stateOf(host, ws!)).milestone).toBe("checksGreen");
+      gh.status(420, "preview", "success");
+      await host.route(checkEvent(420));
+      expect((await stateOf(host, ws!)).milestone).toBe("merged");
     } finally {
       await host.dispose();
     }
