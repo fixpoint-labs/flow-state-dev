@@ -212,7 +212,14 @@ export async function startShiftManager(options: {
 /** A `GOAL_MODULE_PATCH` value: the patches the load hook applies, and the file it marks each patched module in. */
 type PatchSpec = { patches: unknown[]; mark?: string };
 
-const patchSpec = (raw: string | undefined): PatchSpec | undefined => (raw === undefined || raw === "" ? undefined : (JSON.parse(raw) as PatchSpec));
+function patchSpec(raw: string | undefined): PatchSpec | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  try {
+    return JSON.parse(raw) as PatchSpec;
+  } catch (error) {
+    throw new Error(`malformed GOAL_MODULE_PATCH: ${(error as Error).message}`);
+  }
+}
 
 /**
  * The patch env for the served command when this process runs under a
