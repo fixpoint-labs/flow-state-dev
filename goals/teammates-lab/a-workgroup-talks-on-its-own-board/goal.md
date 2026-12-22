@@ -26,7 +26,7 @@ Who may ask whom from which turn (a workgroup turn may ask unless it answers a w
 
 **Controls:** on the same command, as a scratch patch to the code under test:
 
-- `GOAL_CONTROL=no-workgroup`: inside a workgroup's session, a tell or ask to a member by id goes on the pair's board, as before workgroups. Must fail `board` (*one board with three members*). `tell`, `sessions` and `ask` may go red with it: writer's tell goes on the pair's board, so researcher is never woken in a workgroup session, and a pair's board has no `askSession`, so it can put no question to reviewer.
+- `GOAL_CONTROL=no-workgroup`: inside a workgroup's session, a tell or ask to a member by id goes on the pair's board, as before workgroups. Must fail `board` (*one board with three members*). `tell`, `sessions`, `ask` and `answer` may go red with it: writer's tell leaves the workgroup, so researcher is never woken in a session there, and whatever it then asks reviewer, and the answer, are off the workgroup's board too.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
@@ -36,3 +36,6 @@ Who may ask whom from which turn (a workgroup turn may ask unless it answers a w
 | 2026-12-21 | FIX-3311 branch | lab default | control `no-workgroup`: FAIL as required | The members' messages on two pair boards (`researcher:writer`, `reviewer:writer`); on the pair's board researcher had no `askSession`, so it put no question to reviewer |
 | 2026-12-21 | FIX-3311 branch | lab default | PASS | Seven messages, all on one `workgroup:` board. Writer's workgroup session ran two task turns: the start, and the follow-up the board files writer once reviewer's task settles (`<task>-f1`), in which writer checked back with researcher. The repeated tell in the first PASS is that follow-up, not a second start |
 | 2026-12-21 | FIX-3311 branch, after the vocabulary renames | lab default | PASS | Ten messages, all on one `workgroup:` board; reviewer's workgroup session ran three task turns (writer filed it more than one check), all there; no long session ran a request |
+| 2026-12-22 | FIX-3311 branch, on the goal DSL | lab default | FAIL | `board`: the check's own reach. Chief of staff heard its first task settle and messaged researcher from its own session, and what researcher then sent went on pair boards, as it should. The check graded every message between members; it now grades those sent from the workgroup's sessions |
+| 2026-12-22 | FIX-3311 branch | lab default | PASS, three runs | Every message sent from the workgroup's sessions on its one board; researcher asked reviewer there and the answer stated the budget |
+| 2026-12-22 | FIX-3311 branch | lab default | control `no-workgroup`: `board` red | `sessions`, `tell`, `ask` and `answer` red with it; `answer` was then missing from the control's allowed set, and is added |
