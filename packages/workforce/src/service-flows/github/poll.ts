@@ -23,6 +23,10 @@
  * the head didn't move, and its check runs are still asked every poll, since
  * a finished run doesn't change the pull request.
  *
+ * **A new head is a push.** A head commit other than the one the last poll kept is reported
+ * once, as the webhook's `synchronize`, so a fix pushed with no review or check after it is still
+ * heard. The head a thread's first poll reads is where its follow began, not a push.
+ *
  * **Whose checks.** A pull request hears check runs only from its own branch on
  * this repository. A head on a fork hears none, and isn't asked for them: anyone
  * can open a fork's pull request at the same commit, and its workflow reports on
@@ -75,7 +79,7 @@ const UNKNOWN_SENDER = { login: "ghost", type: "User" };
 const GITHUB_TIME_RESOLUTION_MS = 1_000;
 
 /** The most pages one list is read to in one poll, its first included. */
-const MAX_PAGES = 5;
+export const MAX_PAGES = 5;
 
 /** Where the head commit of the pull request is kept between polls, beside the ETags. */
 const HEAD_KEY = "#head";
@@ -103,7 +107,7 @@ const PAGE = 100;
 const validatorKey = (path: string) => path.replace(/&since=[^&]*/, "");
 
 /** The last page a `Link` header names, or `undefined`. */
-function lastPageOf(link: string | null): number | undefined {
+export function lastPageOf(link: string | null): number | undefined {
   const match = link === null ? null : /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(link);
   return match === null ? undefined : Number(match[1]);
 }
@@ -356,7 +360,8 @@ export async function pollGitHubThread(
   const knownPr = cursor.etags?.[HEAD_KEY] !== undefined;
   const isPr = issue === undefined ? knownPr : issue.pull_request !== undefined;
   let pr = isPr ? obj((await get(`${repo}/pulls/${n}`))?.body) : undefined;
-  const sha = (typeof obj(pr?.head)?.sha === "string" ? (obj(pr?.head)!.sha as string) : undefined) ?? cursor.etags?.[HEAD_KEY];
+  const keptHead = cursor.etags?.[HEAD_KEY];
+  const sha = (typeof obj(pr?.head)?.sha === "string" ? (obj(pr?.head)!.sha as string) : undefined) ?? keptHead;
   if (isPr && sha !== undefined) etags[HEAD_KEY] = sha;
   // Whose head it is. A cursor from before this was kept, with the pull request unchanged, reads it in full once.
   if (isPr && pr === undefined && cursor.etags?.[HEAD_REF_KEY] === undefined && cursor.etags?.[HEAD_FORK_KEY] === undefined) {
@@ -402,6 +407,10 @@ export async function pollGitHubThread(
       ...(action === "assigned" ? { assignee: step.assignee } : {}),
       ...(action === "review_requested" ? { requested_reviewer: step.requested_reviewer, requested_team: step.requested_team } : {})
     });
+  }
+  // A head the last poll didn't keep: the pull request was pushed to. Who pushed isn't read.
+  if (isPr && sha !== undefined && keptHead !== undefined && sha !== keptHead) {
+    push(eventType, { action: "synchronize", before: keptHead, after: sha, pull_request: subject, repository: repoPayload, sender: UNKNOWN_SENDER });
   }
   for (const comment of issueComments) push("issue_comment", { action: "created", comment, issue: subject, repository: repoPayload, sender: comment.user });
   for (const review of reviews) {

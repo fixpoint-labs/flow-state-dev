@@ -248,6 +248,13 @@ export function messageReceivedEntry(options: {
    * on a flow with no turn. Read after the take, from the message the server wrote.
    */
   readonly landsOnly?: (ctx: BlockContext, message: WorkerMessageResourceState) => boolean | Promise<boolean>;
+  // FIX-3315.
+  /**
+   * `false`: the message lands as no items, so its words reach neither the session's history nor
+   * an app; the turn still hears it. For a session whose turn only needs that it came, such as a
+   * workstream's, which hears any sender and whose judges read the source instead.
+   */
+  readonly landsWords?: false;
   // FIX-2990.
   /**
    * What the flow does with a close a subscription heard (`message.closes`, a
@@ -298,7 +305,7 @@ export function messageReceivedEntry(options: {
       }
       if (waitedFor || (await closesEndedTask(ctx, row))) {
         const emit = storedEmitters(ctx);
-        await emit.data(
+        if (options.landsWords !== false) await emit.data(
           RECEIVED_MESSAGE_DATA_TYPE,
           { id: row.id, from: row.from, text: row.text, ...(row.inReplyTo === undefined ? {} : { inReplyTo: row.inReplyTo }), budget: 0 },
           { agentName: row.from, itemVisibility: { client: true, history: false } }
@@ -332,20 +339,22 @@ export function messageReceivedEntry(options: {
       // The two items, in one place, after the take: the line the model
       // reads, and the item an app draws.
       const emit = storedEmitters(ctx);
-      // A `user` line: the sender's words, which the recipient's model must
-      // not read as something it already said.
-      await emit.message(`From ${row.from}: ${row.text}`, { role: "user", agentName: row.from, itemVisibility: { client: false, history: true } });
-      await emit.data(
-        RECEIVED_MESSAGE_DATA_TYPE,
-        {
-          id: row.id,
-          from: row.from,
-          text: row.text,
-          ...(row.inReplyTo === undefined ? {} : { inReplyTo: row.inReplyTo }),
-          budget: received.budget
-        },
-        { agentName: row.from, itemVisibility: { client: true, history: false } }
-      );
+      if (options.landsWords !== false) {
+        // A `user` line: the sender's words, which the recipient's model must
+        // not read as something it already said.
+        await emit.message(`From ${row.from}: ${row.text}`, { role: "user", agentName: row.from, itemVisibility: { client: false, history: true } });
+        await emit.data(
+          RECEIVED_MESSAGE_DATA_TYPE,
+          {
+            id: row.id,
+            from: row.from,
+            text: row.text,
+            ...(row.inReplyTo === undefined ? {} : { inReplyTo: row.inReplyTo }),
+            budget: received.budget
+          },
+          { agentName: row.from, itemVisibility: { client: true, history: false } }
+        );
+      }
       // Landed once both are stored: the sending session's pass stops sending
       // it. A taker killed before this is taken over, and the message shows twice.
       await emit.stored();

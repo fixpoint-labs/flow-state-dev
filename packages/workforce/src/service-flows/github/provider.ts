@@ -11,7 +11,7 @@ import type { SubscriptionScreens } from "../../subscriptions/screens";
 import type { SubscriptionProvider } from "../../subscriptions/subscribe";
 import { redact } from "../../error-reporter/redact";
 import { GITHUB_PROVIDER, githubLoginId } from "./normalize";
-import { pollGitHubThread } from "./poll";
+import { pollGitHubThread, type GitHubCall } from "./poll";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What {@link githubSubscriptionProvider} is built with. */
@@ -40,7 +40,7 @@ export function githubRepositoryOf(thread: string): string | undefined {
 }
 
 /** Build GitHub's subscription provider. */
-export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider {
+export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider & { readonly call: GitHubCall } {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
   const call = async (ctx: BlockContext, path: string, etag?: string): Promise<Response | undefined> => {
     const token = await options.token(ctx);
@@ -62,6 +62,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
     }
   };
   return {
+    call,
     // FIX-2536: as the polling user, since the poll schedule's mark.
     poll: (thread, cursor, ctx) => pollGitHubThread(call, thread, cursor, ctx, {}),
     provider: GITHUB_PROVIDER,
