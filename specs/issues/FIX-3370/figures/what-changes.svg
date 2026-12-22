@@ -1,0 +1,81 @@
+<svg viewBox="0 0 940 312" role="img" aria-label="Today and after. Today a second conversation with a teammate files its own tasks, messages other teammates, hires and saves routines, like the main one. After, a side conversation keeps its lookup tools, memory and the quoted reply, starts no work, and passes work to the main conversation, which files the task."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="312"/>
+  <g id="today">
+    <text class="t-lbl" x="16" y="30">TODAY</text>
+    <rect class="lost" style="stroke-dasharray:none" x="16" y="42" width="150" height="250" rx="6"/>
+    <text class="t-h" style="fill:var(--ink)" x="30" y="66">Main</text>
+    <text class="t-s" x="30" y="84">conversation</text>
+    <text class="t-s" x="30" y="116">files tasks</text>
+    <text class="t-s" x="30" y="136">messages others</text>
+    <text class="t-s" x="30" y="156">hires, routines</text>
+    <rect class="lost" x="256" y="42" width="196" height="250" rx="6"/>
+    <text class="t-h c-lost" x="270" y="66">Second</text>
+    <text class="t-s" x="270" y="84">same teammate</text>
+    <text class="mark minus" x="270" y="117">−</text>
+    <text class="t-s" x="290" y="115">files its own tasks</text>
+    <text class="mark minus" x="270" y="141">−</text>
+    <text class="t-s" x="290" y="139">messages others</text>
+    <text class="mark minus" x="270" y="165">−</text>
+    <text class="t-s" x="290" y="163">hires, saves routines</text>
+    <text class="mark minus" x="270" y="189">−</text>
+    <text class="t-s" x="290" y="187">job instructions</text>
+    <text class="mark plus" x="270" y="213">+</text>
+    <text class="t-s" x="290" y="211">lookups, memory</text>
+  </g>
+  <g id="after">
+    <text class="t-lbl" x="488" y="30">AFTER</text>
+    <rect class="lost" style="stroke-dasharray:none" x="488" y="42" width="150" height="250" rx="6"/>
+    <text class="t-h" style="fill:var(--ink)" x="502" y="66">Main</text>
+    <text class="t-s" x="502" y="84">conversation</text>
+    <text class="t-s" x="502" y="116">files tasks</text>
+    <text class="t-s" x="502" y="136">messages others</text>
+    <text class="t-s" x="502" y="156">hires, routines</text>
+    <rect class="chosen" x="728" y="42" width="196" height="250" rx="6"/>
+    <text class="t-h c-code" x="742" y="66">Side</text>
+    <text class="t-s" x="742" y="84">same teammate</text>
+    <text class="mark plus" x="742" y="117">+</text>
+    <text class="t-s" x="762" y="115">the quoted reply</text>
+    <text class="mark plus" x="742" y="141">+</text>
+    <text class="t-s" x="762" y="139">lookups, memory</text>
+    <text class="mark plus" x="742" y="165">+</text>
+    <text class="t-s" x="762" y="163">a “talk it through” brief</text>
+    <text class="mark minus" x="742" y="189">−</text>
+    <text class="t-s" x="762" y="187">starts no work</text>
+    <path d="M728 236 H646" stroke="var(--code)" stroke-width="1.8" fill="none"/>
+    <path d="M640 236 l9 -5 v10 z" fill="var(--code)"/>
+    <text class="t-s" x="654" y="224">passes work</text>
+    <text class="t-s" x="502" y="240">files the task</text>
+  </g>
+</svg>
