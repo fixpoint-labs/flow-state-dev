@@ -22,5 +22,6 @@ export function plant(plants: Record<string, Plant[]>, control: string): () => v
     writeFileSync(change.file, before.replace(change.from, change.to));
     undo.push(() => writeFileSync(change.file, before));
   }
-  return () => undo.forEach((put) => put());
+  // Last in, first out: two changes to one file each saved the text before them.
+  return () => undo.reverse().forEach((put) => put());
 }

@@ -106,6 +106,11 @@ export const PLANTS = [
   { what: "a new runner off the DSL", refuse: true, add: { "zz-planted/old/run.mts": OLD_TEXT } },
   { what: "a new runner on the DSL", refuse: false, add: { "zz-planted/new/run.mts": DSL_TEXT } },
   {
+    what: "a new runner one folder deep on the DSL",
+    refuse: false,
+    add: { "zz-shallow/run.mts": DSL_TEXT.replace("../../lib/", "../lib/") },
+  },
+  {
     what: "a new runner importing goal over several lines",
     refuse: false,
     add: { "zz-planted/multi/run.mts": 'import {\n  goal,\n  type LegContext,\n} from "../../lib/goal.mts";\n' },
@@ -151,18 +156,17 @@ export function control(runners, listed) {
  * `git cat-file` takes a single object name, so nothing in the working tree
  * can be read as a path in its place. A `git show <ref>:<path>` that failed on
  * an ambiguous argument was once taken for "no list" and skipped the check.
- * Any failure other than a real commit lacking the file throws.
+ * Any git failure throws; only a real commit lacking the file reads as `undefined`.
  */
 function listAt(ref) {
-  const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  // From the repository root, so a path means the same from any working directory.
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: join(GOALS_ROOT, ".."), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const commit = git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).trim();
-  const object = `${commit}:${relative(join(GOALS_ROOT, ".."), LIST)}`;
-  try {
-    git("cat-file", "-e", object);
-  } catch {
-    return undefined;
-  }
-  return parseList(git("cat-file", "blob", object));
+  const path = relative(join(GOALS_ROOT, ".."), LIST);
+  // ls-tree prints nothing for a path the commit lacks, and throws on any real failure.
+  if (git("ls-tree", "--name-only", commit, "--", path).trim() === "") return undefined;
+  return parseList(git("cat-file", "blob", `${commit}:${path}`));
 }
 
 function main() {
@@ -180,6 +184,10 @@ function main() {
   let baseListed;
   if (at !== -1) {
     const ref = process.argv[at + 1];
+    if (ref === undefined || ref.startsWith("--")) {
+      console.log("usage: node goals/scripts/check-goal-dsl.mjs [--base <ref>] [--control]");
+      process.exit(2);
+    }
     baseListed = listAt(ref);
   }
 
