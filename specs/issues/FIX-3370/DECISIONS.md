@@ -91,6 +91,8 @@ worker file gets a place for the part that stays.
 - **The convergence point is one read of the mark, off the session's birth state.** Writers that pass it: every
   add or reassign on a conversation's board (guarded, batch and routed), the message send, the worker's `hire`
   and `fire`, its routine writes, and `publishEvent`. The tool lists read the same function.
+- **It hides the task list too.** The list reads this conversation's own board, which is always empty here.
+- **It stays in lists of a teammate's conversations.** The mark is not one of the fields that drop a session from them.
 - **It is exported**, so a plugin tool that starts work its own way can read it. So does Teammates' prompt line
   about telling a teammate's main conversation, which drops out here.
 - **A create carrying the mark at a derived id is refused.** Otherwise a teammate's main conversation could be
@@ -155,10 +157,21 @@ A real model choosing to pass work on is not shown here. The goal check covers i
 - 2026-12-22: drafted, after the POC settled the way back and ruled out hiding tools alone.
 - 2026-12-22: analysis and validation. Dropped the stored quote, widened what D3 removes, worded the way back.
 
+## Notes from review
+
+- D3, a lighter shape (Cursor): replace only Workforce's acting and delegating text, and Chief of Staff's acting lines,
+  and keep a specialist's file. The file is one string, so nothing marks which lines act. It is the shape D3 flips to.
+- `poc/pass-back`'s import resolves only once copied, as its README says.
+
 ## Notes for the implementer
 
 - Board: `reachBoard` covers guarded, batch, edit and self-filed writes. `fileRouted` bypasses it.
-- Messages: `defineTellMixin` already takes a `refuses` hook for both `tell` and `askSession`.
+- Messages: check the recipient inside `sendMessage`, which `tell`, a mid-turn question and a wait for a reply all
+  go through. `defineTellMixin`'s `refuses` hook covers only the tools.
+- Keep `checkTargetSession` on the way back. Test a second user and a second org: opening with their session id, or
+  telling it, answers the same as an unused id. Test a parent that is not the main conversation too.
+- Keep `talkOnlyFrom` out of `CRITERIA_STATE_KEYS`, or the session drops out of `workerConversations`.
+- The refusal is its own error. `no_delegation_board` would mislead.
 - Routine verbs are also public actions on the coordinator flow, so refuse inside the verb.
 - `hire`, `fire` and the routine tools come from presets or a `tools:` line, so hiding them needs a filter in the
   turn's `tools` slot.

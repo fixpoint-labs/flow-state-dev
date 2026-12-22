@@ -93,7 +93,8 @@ One read of the mark shapes the turn, and each place that starts work refuses on
 ## What stays as it is
 
 - The main conversation. It stays the default, and a talk-only session can never take its place.
-- How many sessions you can have. That needs [FIX-3349 as amended in PR 6751](https://github.com/fixpoint-labs/flow-state-dev/pull/6751); its merged text refuses a second one with Chief of Staff.
+- How many sessions you can have. A second one with Chief of Staff is allowed
+  ([FIX-3349 D1](../FIX-3349/DECISIONS.md#d1)); this makes one that is safe for talking.
 - What a side conversation knows. It starts from the quote, not a copy of the main conversation.
 - What a plugin's screen can import. In Teammates it can't load Workforce's browser code today, so it can't
   call `startSession`. **FIX-3371 owns that door**, as its first user. This makes it small: a talk-only session is
@@ -106,23 +107,23 @@ One read of the mark shapes the turn, and each place that starts work refuses on
 |---|---|
 | `client` · `startSession`: a second conversation with the same teammate | **Extends** with one option |
 | Fields fixed at birth and checked at create (`workerId`, `messageBoardId`) | **Extends** with one field |
-| `session-board` · the task tools, already withheld per session on a pair's message board ([FIX-3318](../FIX-3318/SPEC.md)) | **Extends** the same condition |
+| `session-board` · the task tools, already withheld per session on a pair's message board ([FIX-3318](../FIX-3318/SPEC.md)) | **Extends** the withholding. That hides tools only; the refusal is new, on the board's own writes |
 | `worker-messages` · `tell` to `{ session }`, closest to passing work back | **Extends.** It already reaches the same teammate's main conversation, and the turn it wakes there can file ([run](DECISIONS.md#settled)). It is worded as news today; from a side conversation it reads as work you asked for |
 | App `sessionFields`, which the agent notes used to mark a session | **Leaves alone.** Written after the session opens, so there is a moment with no mark |
-| [FIX-3349 D1](../FIX-3349/DECISIONS.md#d1), the server holds `userSession` | **Depends on** its amendment in PR 6751 |
+| [FIX-3349 D1](../FIX-3349/DECISIONS.md#d1), `userSession` is an app's default and refuses no session | **Follows.** Main stays the default; a side conversation is a second session |
 | [FIX-2686](https://linear.app/fixpoint-labs/issue/FIX-2686), a proposed gate on tool calls (Todo) | **Leaves alone.** It could take over the tool half later. It would not see a raw filing request |
 | [FIX-3318 D4](../FIX-3318/DECISIONS.md#d4), no new tell target | **Keeps** |
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
 | The `talkOnlyFrom` birth field, and its `startSession` option | `workforce` · `sessionFields`; `messageBoardId` | **Extends** the birth fields. An app field is written after create and carries no refusal |
-| The refusal at each place that starts work | `session-board` · `controlTools` and `no_delegation_board`; `worker-messages` · the send's recipient check | **Extends** each owner's own check with one shared read |
+| The refusal at each place that starts work | `session-board` · the board's guarded reach and its routed filing; `worker-messages` · the check inside `sendMessage` | **Extends** each owner's own check with one shared read |
 | The talk brief | The turn's `prompt` list | **Composed**: it takes the place of two entries |
 
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
-| **Adds** | One condition in five places: tasks, messages, roster, routines, events. Nothing shared stands in front of all five |
+| **Adds** | One condition for five kinds of work: tasks (two write paths: the guarded board, and a coordinator's routed filing), messages, roster, routines, events. Nothing shared stands in front of all five |
 | **Leaves** | A plugin tool that starts work its own way must read the mark itself. We found none that ships today |
 
 **Net: up, a little.** One field, five checks and one brief. No new tool, flow, store or message path.
