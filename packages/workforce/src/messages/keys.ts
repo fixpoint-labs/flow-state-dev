@@ -11,6 +11,10 @@ export const MESSAGE_RECEIVED_ENTRY = "onMessageReceived";
 /** The tool a worker's model tells another worker something with: news, wanting no reply. **Pinned**: an app draws its calls by name. */
 export const TELL_TOOL = "tell";
 
+// FIX-3311.
+/** The roster flow's internal entry a workgroup's open runs on (`./workgroup`). */
+export const OPEN_WORKGROUP_ENTRY = "openWorkgroup";
+
 // FIX-3300.
 /** The tool a worker's model puts a question to another worker with, and waits for the answer. **Pinned**: an app draws its calls by name. */
 export const SESSION_QUESTION_TOOL = "askSession";

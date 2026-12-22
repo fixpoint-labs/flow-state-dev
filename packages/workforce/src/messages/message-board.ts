@@ -1,4 +1,4 @@
-// FIX-3318.
+// FIX-3318; FIX-3311.
 /**
  * Message boards: one shared record of the messages between workers, which
  * each worker on it reads from its own side.
@@ -8,7 +8,9 @@
  * default). The messages themselves are the message log's rows, each carrying
  * the board's `messageBoardId` (D2): a message is stored once. A pair of
  * workers has one board, `pair:<a>:<b>` with the two ids sorted, created on
- * first use; a workgroup's board has N workers.
+ * first use. A workgroup's board has N workers, fixed when the session that
+ * opens it (a workstream's) opens it: `workgroup:<that session's id>`
+ * (`./workgroup`).
  *
  * Each of its workers has its own session on the board: a worker session whose
  * readonly `messageBoardId` names it, at the derived id for that worker and
@@ -21,12 +23,13 @@
  * read-only worker id, never a tool's input. A post from a worker that isn't
  * on the board is refused by name.
  */
+import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import type { BlockContext, LLMMessage, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { collectionAt } from "@flow-state-dev/core/helpers";
 import { criteriaState, deriveWorkerSessionId } from "../workers/derive-session-id";
-import { MESSAGE_BOARD_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
+import { MESSAGE_BOARD_STATE_KEY, TASK_FLOW_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { RECEIVED_MESSAGE_ID_STATE } from "./hop";
 import type { MessageAddress, WorkerMessageResourceState } from "./log-row";
 
@@ -40,7 +43,9 @@ export const MESSAGE_BOARDS_RESOURCE = "workforceMessageBoards";
 const messageBoardStateSchema = z.object({
   id: z.string().min(1),
   members: z.array(z.string().min(1)).min(2),
-  window: z.array(z.string().min(1)).default([])
+  window: z.array(z.string().min(1)).default([]),
+  /** A workgroup's only: the open request that holds its start, the filing of its first task. */
+  startedBy: z.string().min(1).optional()
 });
 
 type MessageBoardState = z.infer<typeof messageBoardStateSchema>;
@@ -72,6 +77,19 @@ export function pairBoardId(a: string, b: string): string {
   return `pair:${encodeURIComponent(first)}:${encodeURIComponent(second)}`;
 }
 
+/** The prefix of a workgroup's board id. */
+const WORKGROUP_PREFIX = "workgroup:";
+
+/** The id of the workgroup the session `sessionId` opens: one per session, so a repeat open reaches the same board. */
+export function workgroupBoardId(sessionId: string): string {
+  return `${WORKGROUP_PREFIX}${encodeURIComponent(sessionId)}`;
+}
+
+/** Whether `boardId` names a workgroup's board, not a pair's. */
+export function isWorkgroupMessageBoard(boardId: string): boolean {
+  return boardId.startsWith(WORKGROUP_PREFIX);
+}
+
 /** The board the session whose state is `state` is on, or `undefined` for a session on none. */
 export function messageBoardOfState(state: unknown): string | undefined {
   const value = (state as Record<string, unknown> | undefined)?.[MESSAGE_BOARD_STATE_KEY];
@@ -81,6 +99,65 @@ export function messageBoardOfState(state: unknown): string | undefined {
 /** Whether the running session is a worker's session on a message board. */
 export function onMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
   return messageBoardOfState(ctx.session.state) !== undefined;
+}
+
+/** The workgroup board the running session is on, or `undefined` on a pair's board or none. */
+export function workgroupOfSession(ctx: Pick<BlockContext, "session">): string | undefined {
+  const board = messageBoardOfState(ctx.session.state);
+  return board !== undefined && isWorkgroupMessageBoard(board) ? board : undefined;
+}
+
+/** Whether the running turn is on a pair's message board, where every turn answers and puts no question. */
+export function onPairMessageBoard(ctx: Pick<BlockContext, "session">): boolean {
+  return onMessageBoard(ctx) && workgroupOfSession(ctx) === undefined;
+}
+
+/** The workers on board `boardId`, or `undefined` for no board of the user's by that id. */
+export async function messageBoardWorkers(ctx: BlockContext, boardId: string): Promise<readonly string[] | undefined> {
+  return (await messageBoardsOf(ctx).getOptional(boardId))?.state.members;
+}
+
+/**
+ * The workgroup board `id`, created with `members` the first time, or why it
+ * can't be opened with them: who is in it is fixed when it opens, so a repeat
+ * open naming others is refused.
+ */
+export async function openWorkgroupMessageBoard(
+  ctx: BlockContext,
+  id: string,
+  members: readonly string[]
+): Promise<{ readonly id: string } | { readonly error: string }> {
+  const named = [...members].sort();
+  const board = await messageBoardsOf(ctx).getOrCreate(id, { id, members: named, window: [] });
+  const stored = [...board.state.members].sort();
+  if (stored.length !== named.length || stored.some((worker, i) => worker !== named[i])) {
+    return {
+      error: `members_fixed: workgroup "${id}" was opened with ${stored.join(", ")}; who is in a workgroup is fixed when it opens. Nothing was changed.`
+    };
+  }
+  return { id };
+}
+
+/**
+ * Claim workgroup `id`'s start for `claim` (the open request's id): `true` when
+ * this claim holds it now, `false` when another open does or did. Decided in
+ * the store's version-fenced write, so of two opens at once one holds it.
+ */
+export async function claimWorkgroupStart(ctx: BlockContext, id: string, claim: string): Promise<boolean> {
+  const ref = await messageBoardsOf(ctx).getOptional(id);
+  if (ref === undefined) return false;
+  // The updater re-runs on a conflict; the result is the run that was written.
+  const held = await updateStateWith(ref, (board) => {
+    const free = board.startedBy === undefined;
+    return { state: free ? { ...board, startedBy: claim } : board, result: free || board.startedBy === claim };
+  });
+  return held === true;
+}
+
+/** Give workgroup `id`'s start back when `claim` holds it, so a later open files the first task. */
+export async function releaseWorkgroupStart(ctx: BlockContext, id: string, claim: string): Promise<void> {
+  const ref = await messageBoardsOf(ctx).getOptional(id);
+  await ref?.updateState(({ startedBy, ...board }) => (startedBy === claim ? board : { ...board, ...(startedBy === undefined ? {} : { startedBy }) }));
 }
 
 /**
@@ -128,8 +205,17 @@ export async function boardSessionAddress(ctx: BlockContext, worker: string, flo
   return {
     sessionId: await deriveWorkerSessionId({ userId: identity.userId, orgId: identity.orgId, flow, criteria }),
     flow,
-    state: criteriaState(criteria)
+    state: boardSessionState(worker, flow, boardId)
   };
+}
+
+/**
+ * The state `worker`'s session on board `boardId` is born with, whether a
+ * message or a task opens it: its worker and board, and, on a workgroup's
+ * board, where its workers' tasks run too, the flow it is handed tasks for.
+ */
+export function boardSessionState(worker: string, flow: string, boardId: string): Record<string, string> {
+  return { ...criteriaState({ worker, messageBoardId: boardId }), ...(isWorkgroupMessageBoard(boardId) ? { [TASK_FLOW_STATE_KEY]: flow } : {}) };
 }
 
 /**

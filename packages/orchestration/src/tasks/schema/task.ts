@@ -91,7 +91,7 @@ export const taskSchema = z.object({
    */
   resultTo: z.enum(["filer", "conversation"]).optional(),
 
-  /** The workstream record the task goes to (filing setting). Never changed. */
+  /** Where the task runs, by a name the board resolves to a session (filing setting). Never changed. */
   target: z.string().optional(),
 
   /** The session `target` resolved to at filing; server-written, top level so no caller reaches it. */
