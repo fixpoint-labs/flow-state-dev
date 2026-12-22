@@ -448,7 +448,7 @@ await declared
     const plain = await app.file("core.a", { harnessFeature: { issue: "FIX-9" } });
     const locked = await app.file("core.explainer", { mode: "answer", harnessFeature: { issue: "FIX-9" } });
     check("Legacy write", "filing", [plain, locked].every((f) => !f.ok && /^legacy_marker: /.test(f.error)) && (await app.rows()).length === before, `filings sending harnessFeature are refused, nothing filed (${JSON.stringify([plain, locked])})`);
-    const held = idOf(await app.file("core.explainer", undefined, { goal: "update-marker", held: true }), "the update task");
+    const held = idOf(await app.file("core.explainer", { mode: "answer" }, { goal: "update-marker", held: true }), "the update task");
     const update = await app.act("updateTask_tasks", { id: held, input: { harnessFeature: { issue: "FIX-9" } } });
     check("Legacy write", "update", update?.ok === false && /^legacy_marker: /.test(update.error), `an update sending harnessFeature is refused (${JSON.stringify(update)})`);
     await app.release(held);
@@ -456,7 +456,7 @@ await declared
   }
   // Mode update: before the first claim, an update is checked as a filing is; after it, the mode is frozen.
   {
-    const held = idOf(await app.file("core.explainer", undefined, { goal: "mode-update", held: true }), "the update task");
+    const held = idOf(await app.file("core.explainer", { mode: "answer" }, { goal: "mode-update", held: true }), "the update task");
     for (const [input, code] of [
       [{ mode: "review" }, "mode_unknown"],
       [{ mode: "implement" }, "mode_needs_input"],

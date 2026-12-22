@@ -67,8 +67,6 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-/** The active control, set from the run's own before anything reads it. */
-let CONTROL = "";
 
 /** The legs each control must redden, and only those. */
 const EXPECTED: Record<string, string[]> = {
@@ -143,7 +141,6 @@ async function conversationsOf(page: Page, origin: string, seat: Seat): Promise<
 const declared = goal("kitchen-sink-talk › a post runs each member agent once", { model: "n/a" });
 for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
 await declared.it("a post runs each member agent it reaches once, and no other", async (ctx) => {
-  CONTROL = ctx.control;
   const evidence: string[] = [];
   const fail = ctx.fail;
   const run = randomUUID().replace(/-/g, "").slice(0, 10);

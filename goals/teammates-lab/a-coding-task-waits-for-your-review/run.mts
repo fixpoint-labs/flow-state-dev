@@ -10,6 +10,8 @@
  * - `revise`: Ask for changes, with words, runs once more in the same run
  *   session on attempt 1, which commits again and is reviewed again.
  * - `accept`: Accept completes the task with `review: "accepted"`.
+ * - `unfinished`: the task failed, was cancelled, or never settled, with no
+ *   review held; only a task that completes unreviewed reads as `review`.
  *
  * Control (same command): `GOAL_CONTROL=no-review` builds the coding flow
  * without `reviewChanges`; `review` must FAIL, the task completing on its commit.
@@ -117,7 +119,9 @@ await goal("teammates-lab › a coding task waits for your review", { model: "cu
         // *review*: held open on a review whose stop names the commits.
         const held = await until(me, flow, session.id, taskId, (r) => reviewHoldOf(r) !== undefined || TERMINAL.has(r.status), 15 * 60_000);
         if (held === undefined || reviewHoldOf(held) === undefined) {
-          fail("review", `the task never waited for a review; row ${JSON.stringify({ status: held?.status, output: held?.output, error: held?.error })}`);
+          const row = JSON.stringify({ status: held?.status, output: held?.output, error: held?.error });
+          if (held?.status === "done") fail("review", `the task completed without waiting for a review; row ${row}`);
+          else fail("unfinished", `the task ended or timed out without a review; row ${row}`);
           notes.push(`run ${n}: no review, status ${held?.status}`);
           graded.push(n);
           continue;

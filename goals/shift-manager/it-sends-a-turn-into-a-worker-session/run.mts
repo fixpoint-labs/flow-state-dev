@@ -35,7 +35,8 @@
  *
  *   optimistic-turn  Shift Manager built with `src/lib/deliver.ts` swapped for
  *                    `controls/optimistic-turn.ts`: delivered without calling
- *                    the door. Must fail at "delivered".
+ *                    the door. Must fail at "delivered"; continued, em door
+ *                    and heard follow, since nothing reaches any session.
  *   fresh-session    the harness drops the resume id it is offered. Must fail
  *                    at "continued", naming the resume id.
  *
@@ -320,7 +321,8 @@ async function grade(
 // ---- the goal ----------------------------------------------------------------
 
 await goal("shift-manager › it sends a turn into a seat session", { model: "n/a" })
-  .control("optimistic-turn", { mustFail: ["task composer:delivered"] })
+  // Nothing is sent on any route: the coding run gets no next run, the EM's session no reply, and the seat's ask no reply to hear.
+  .control("optimistic-turn", { mustFail: ["task composer:delivered"], alsoRed: ["task composer:continued", "Inbox, EM door:em door", "Inbox reply:delivered", "Inbox reply:heard"] })
   .control("fresh-session", { mustFail: ["task composer:continued"] })
   .it("a line typed in Shift Manager is a turn in the worker's own session, and the run continues it", async ({ control: CONTROL, fail: record, evidence: said }) => {
   const devteam = await readTree(LABS.devteam.tree);
