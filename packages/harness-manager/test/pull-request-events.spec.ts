@@ -84,8 +84,8 @@ const senderFlow = defineFlow({
   },
 } as never)({ id: "event-sender" } as never);
 
-/** An app whose conversation filed one coding task, which ran, opened pull request 7 and now waits on it. */
-async function waitingTask() {
+/** An app whose conversation filed one coding task, which ran, opened pull request 7 and now waits on it. `durable` as Teammates runs: the host keeps wakes. */
+async function waitingTask(options: { durable?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "fsd-pr-events-"));
   dirs.push(root);
   const repo = join(root, "repo");
@@ -108,6 +108,7 @@ async function waitingTask() {
     folders: workforceFolders(tree),
     fill: { [harnesses.slots.harnesses]: [harness] },
     stores: { default: { primary: inMemoryStores() } },
+    ...(options.durable === true ? { durable: true } : {}),
   } as never);
   states.push(state);
   await state.ready();
@@ -144,13 +145,13 @@ async function waitingTask() {
 
   const filed = (await send(["agent", conversation, "actions", "createTask_tasks"], { goal: "Add the export", assignee: "core.coder" })).result?.output;
   expect(filed.ok, JSON.stringify(filed)).toBe(true);
-  const row = async () => Object.values(await stores.resourceState.getByPrefix("session", conversation, "tasks/"))[0]!.state as Task;
-  const waiting = await until(row, (task) => task.status === "waiting", "the task to wait on its pull request");
+  const task = async () => Object.values(await stores.resourceState.getByPrefix("session", conversation, "tasks/"))[0]!.state as Task;
+  const waiting = await until(task, (task) => task.status === "waiting", "the task to wait on its pull request");
   const session = waiting.run!.sessionId!;
 
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
   const message = async (id: string) => (await stores.resourceState.get("user", userKey, `workforce/messages/${id}`))!.state as { status: string; reason?: string };
-  /** Deliver `texts` to the task's session, one message each, together. Answers each message's request once it ended, and its row. */
+  /** Deliver `texts` to the task's session, one message each, together. Answers each message's request once it ended, and how the message ended. */
   const deliver = async (texts: readonly string[]) => {
     const ids = texts.map((_, i) => `sub_${i}_${Math.random().toString(16).slice(2)}`);
     for (const [i, id] of ids.entries()) {
@@ -166,14 +167,14 @@ async function waitingTask() {
       return { request, message: status, ...(reason === undefined ? {} : { reason }) };
     }));
   };
-  /** The task's row, rewritten as stored. */
+  /** The task's entry, rewritten as stored. */
   const rewrite = async (change: (task: Task) => Task) => {
     const [[key, entry]] = Object.entries(await stores.resourceState.getByPrefix("session", conversation, "tasks/"));
     await stores.resourceState.set("session", conversation, key!, change(entry!.state as Task) as never, "any");
   };
   /** Run the conversation's board pass, as its wake does. */
   const pass = () => start("agent", conversation, "dispatch", [{}]);
-  return { stub, row, rewrite, until, deliver, pass };
+  return { stub, task, rewrite, until, deliver, pass };
 }
 
 const EVENTS = ["Requested changes: rename foo.", "Comment on export.ts: this drops the last row.", "Check build: conclusion failure."];
@@ -188,7 +189,7 @@ describe("events about a waiting coding task's pull request, delivered together"
 
     await app.pass();
     await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
-    await app.until(app.row, (task) => task.status === "waiting", "the task to wait again");
+    await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
     const prompt = app.stub.runs[1]!.prompt;
     const at = EVENTS.map((text) => prompt.indexOf(text));
     expect(at.every((i) => i >= 0), prompt).toBe(true);
@@ -203,7 +204,7 @@ describe("events about a waiting coding task's pull request, delivered together"
     const checks = Array.from({ length: 25 }, (_, i) => `Check ${i}: conclusion success.`);
     const delivered = await app.deliver(checks);
     expect(delivered.every((d) => d.request === "completed" && d.message === "delivered"), JSON.stringify(delivered)).toBe(true);
-    const steers = (await app.row()).steers!;
+    const steers = (await app.task()).steers!;
     expect(steers.length).toBeLessThanOrEqual(2);
     for (const check of checks) expect(steers.filter((steer) => steer.message.includes(check))).toHaveLength(1);
   }, 60_000);
@@ -218,7 +219,7 @@ describe("events about a waiting coding task's pull request, delivered together"
       { request: "completed", message: "delivered" },
       { request: "completed", message: "refused", reason: expect.stringContaining("as many messages as it can") },
     ]);
-    expect((await app.row()).steers).toHaveLength(20);
+    expect((await app.task()).steers).toHaveLength(20);
   }, 60_000);
 });
 
@@ -230,15 +231,33 @@ describe("events about a waiting coding task's pull request, delivered together"
  * its event stayed queued for good.
  */
 describe("a coding task woken by an event about its pull request", () => {
-  it("runs, with nothing else starting its board", async () => {
-    const app = await waitingTask();
+  // With no wakes the delivery starts the turn; with them, its wake does.
+  it.each([false, true])("runs, with nothing else starting its board (durable: %s)", async (durable) => {
+    const app = await waitingTask({ durable });
     await app.deliver(EVENTS.slice(2));
     await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
     expect(app.stub.runs[1]!.prompt).toContain(EVENTS[2]);
     // Again: every wake runs, not only the first.
-    await app.until(app.row, (task) => task.status === "waiting", "the task to wait again");
+    await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
     await app.deliver(EVENTS.slice(0, 1));
     await app.until(async () => app.stub.runs.length, (n) => n === 3, "the second woken turn");
     expect(app.stub.runs[2]!.prompt).toContain(EVENTS[0]);
+  }, 60_000);
+
+  // GitHub sends a review, then its comments, about a second apart. A turn started on the first acts on
+  // half a review: seen in the FIX-3316 rehearsal, where it cost a second turn and an extra push.
+  it("reads the events that arrive just after the first in the same turn", async () => {
+    const app = await waitingTask({ durable: true });
+    // The board's own pass, due two seconds after the filing, starts whatever is owed: let it go by.
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    expect(app.stub.runs).toHaveLength(1);
+    await app.deliver(EVENTS.slice(0, 1));
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await app.deliver(EVENTS.slice(1));
+    await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
+    for (const text of EVENTS) expect(app.stub.runs[1]!.prompt).toContain(text);
+    await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
+    expect((await app.task()).turnOwed).not.toBe(true);
+    expect(app.stub.runs).toHaveLength(2);
   }, 60_000);
 });

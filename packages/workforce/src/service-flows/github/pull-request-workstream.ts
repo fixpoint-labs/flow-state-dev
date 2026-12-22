@@ -47,7 +47,7 @@ import {
 } from "@flow-state-dev/workstreams";
 import { z } from "zod";
 import { conversationLedgerAt, conversationLedgerResources } from "../../conversation-board/ledger";
-import { startOwedSteerTurn } from "../../conversation-board/steer-turn-start";
+import { startOwedEventTurn } from "../../conversation-board/steer-turn-start";
 import { messageReceivedEntry, messageReceivedSchema, type MessageReceived } from "../../messages/message-received-entry";
 import { sha256Hex } from "../../sha256-hex";
 import type { WorkerInstallation } from "../../workers/installation";
@@ -212,7 +212,7 @@ async function steerTask(ctx: BlockContext, input: PullRequestWorkstreamInput, m
   const after = ledger.get(task.id);
   if (after?.turnOwed !== true || after.run?.sessionId === undefined) return;
   const running = await requestHostOf(ctx)?.sessions?.read(after.run.sessionId);
-  if (running !== undefined) await startOwedSteerTurn(ctx, after, running.flowId ?? running.flowKind);
+  if (running !== undefined) await startOwedEventTurn(ctx, after, running.flowId ?? running.flowKind);
 }
 
 /** Tell the task about a question or an answer, once: keyed by the workstream, what it says, and the prompt. */

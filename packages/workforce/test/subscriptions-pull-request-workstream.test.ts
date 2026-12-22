@@ -135,9 +135,9 @@ async function stopOf(host: SubscriptionsHost, sessionId: string) {
   return gate === undefined ? undefined : { requestId: parked.id, suspensionId: (gate as { suspensionId: string }).suspensionId };
 }
 
-const waitFor = async <T>(read: () => Promise<T>, done: (value: T) => boolean) => {
+const waitFor = async <T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 5_000) => {
   let value = await read();
-  for (let i = 0; i < 500 && !done(value); i += 1) {
+  for (let i = 0; i < ms / 10 && !done(value); i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 10));
     value = await read();
   }
@@ -362,18 +362,20 @@ describe("the Pull Request workstream", () => {
       const filed = await host.act("alice", conv, "createTask_tasks", { goal: "open the PR [follow-pr:413] [run-task:own] [wait-pr]", assignee: "eng.follower" });
       expect(filed.error, messageOf(filed.error)).toBeUndefined();
       const task = async () => (await host.rows("alice")).find((r) => r.assignee === "eng.follower")!;
-      await waitFor(task, (row) => row?.status === "waiting");
+      await waitFor(task, (t) => t?.status === "waiting");
       const [ws] = await waitFor(() => workstreamSessions(host, "alice"), (s) => s.length === 1);
       await stateOf(host, ws!);
+      // The board's own pass, due two seconds after the filing, starts whatever is owed: let it go by.
+      await new Promise((resolve) => setTimeout(resolve, 3_500));
       // The task's own follow hears no push: only the workstream's steer at its cap reaches it.
       for (let n = 1; n <= 3; n += 1) {
         gh.push(413, sha(7000 + n));
         await routeTo(host, ws!, pushEvent(413, sha(7000 + n)));
       }
       expect((await stateOf(host, ws!)).question).toEqual(expect.any(String));
-      const row = await waitFor(task, (r) => r.status === "done");
-      expect(row).toMatchObject({ status: "done", attempts: 1 });
-      expect(row.steers).toEqual([expect.objectContaining({ by: "workstream:pull-request" })]);
+      const done = await waitFor(task, (t) => t.status === "done", 15_000);
+      expect(done).toMatchObject({ status: "done", attempts: 1 });
+      expect(done.steers).toEqual([expect.objectContaining({ by: "workstream:pull-request" })]);
     } finally {
       await host.dispose();
     }

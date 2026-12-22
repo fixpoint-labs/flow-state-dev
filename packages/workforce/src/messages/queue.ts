@@ -35,7 +35,7 @@ import { externalHoldOf, type Task, type TaskCollectionRef } from "@flow-state-d
 import { sessionTaskOf } from "../conversation-board/birth-state-board";
 import { ledgerFromBirthState } from "../conversation-board/ledger";
 import { sessionOpenTask } from "../conversation-board/steer";
-import { startOwedSteerTurn } from "../conversation-board/steer-turn-start";
+import { startOwedEventTurn } from "../conversation-board/steer-turn-start";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
 
 /** How often a message queued behind a task's question looks again, at most. */
@@ -51,18 +51,18 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
   return held === undefined ? null : { board: ledger!.collectionId, taskId: held.id };
 }
 
-/** The key message `row`'s words are kept on a task under, so a copy sent again adds nothing. */
-const steerKeyOf = (row: Pick<WorkerMessageResourceState, "id">): string => `message:${row.id}`;
+/** The key a message's words are kept on a task under, so a copy sent again adds nothing. */
+const steerKeyOf = (messageId: string): string => `message:${messageId}`;
 
 // FIX-3352.
 /**
- * Start the turn a write here left task `id` owed, as a line's steer does. The board's own
+ * Start the turn a write here left task `id` owed, once the events beside it are in. The board's own
  * writes start it; this session holds the ledger bare, and no pass of the filing
  * session's board need come: with nothing started, the task stays queued.
  */
 async function startIfOwed(ctx: BlockContext, ledger: TaskCollectionRef, id: string): Promise<void> {
-  const row = ledger.get(id);
-  if (row?.turnOwed === true) await startOwedSteerTurn(ctx, row);
+  const task = ledger.get(id);
+  if (task?.turnOwed === true) await startOwedEventTurn(ctx, task);
 }
 
 // FIX-2578.
@@ -86,7 +86,7 @@ async function startIfOwed(ctx: BlockContext, ledger: TaskCollectionRef, id: str
  */
 export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<boolean> {
   if (sessionTaskOf(ctx) === undefined) return false;
-  const key = steerKeyOf(row);
+  const key = steerKeyOf(row.id);
   const ledger = await ledgerFromBirthState(ctx);
   if (ledger?.answer === undefined) return false;
   for (const task of await tasksInSession(ledger, ctx.session.identity.id)) {
@@ -105,7 +105,7 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
 
 // FIX-2994.
 /**
- * Steer the running task session's open task with message `row`, for a flow
+ * Steer the running task session's open task with `message`, for a flow
  * whose coding session hears nothing else while its task is open
  * (`steersOpenTask`): its words, as `"service"`, by its sender's handle, keyed
  * by the message. The task's next turn reads them: the one an earlier message
@@ -115,10 +115,10 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
  *   session has no open task, and the message goes on as any other; `"refused"`
  *   when the task takes no more steers, so the message isn't delivered.
  */
-export async function steerOpenTask(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<"steered" | "none" | "refused"> {
+export async function steerOpenTask(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<"steered" | "none" | "refused"> {
   const open = await sessionOpenTask(ctx);
   if (open?.ledger.steer === undefined) return "none";
-  const outcome = await open.ledger.steer(open.row.id, { message: row.text, from: "service", by: row.from, key: steerKeyOf(row), joins: true });
+  const outcome = await open.ledger.steer(open.row.id, { message: message.text, from: "service", by: message.from, key: steerKeyOf(message.id), joins: true });
   if (outcome.outcome !== "declined") {
     // Woken by this write; a turn owed before it was started by the write that owed it.
     if (open.row.turnOwed !== true) await startIfOwed(ctx, open.ledger, open.row.id);
