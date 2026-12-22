@@ -1564,10 +1564,21 @@ async function buildOwnedStepMessages(
   // Carry the raw turn forward verbatim (assistant + provider tool-result
   // messages, preserving the SDK's own ordering) when present. This keeps
   // reasoning/thinking parts and provider-executed tool results intact.
-  const rawTurn = (step?.responseMessages ?? []).filter((m) => {
-    if (typeof m !== "object" || m === null) return false;
-    const role = (m as { role?: unknown }).role;
-    return role === "assistant" || role === "tool";
+  //
+  // A raw result for a call FSD settled is dropped: FSD builds that result
+  // below. The SDK writes one when a framework call's input fails the tool's
+  // schema, and two results for one call is a request providers refuse.
+  const settledIds = new Set(settled.map((s) => s.call.toolCallId));
+  const rawTurn = (step?.responseMessages ?? []).flatMap((m) => {
+    if (typeof m !== "object" || m === null) return [];
+    const message = m as { role?: unknown; content?: unknown };
+    if (message.role === "assistant") return [m];
+    if (message.role !== "tool" || !Array.isArray(message.content)) return [];
+    const content = message.content.filter(
+      (part) => !settledIds.has((part as { toolCallId?: unknown }).toolCallId as string)
+    );
+    if (content.length === 0) return [];
+    return content.length === message.content.length ? [m] : [{ ...message, content }];
   });
 
   const messages: unknown[] = rawTurn.length > 0
