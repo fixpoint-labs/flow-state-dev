@@ -14,7 +14,8 @@
  * assignee equals the seat's id or its name). Shift Manager's modules are never
  * imported.
  *
- * Legs (each failure is tagged `[spread <n>] <leg>`):
+ * Legs (each failure is tagged `<leg>`, its text led by `[spread <n>]`; on the
+ * goal DSL as one `.it`):
  *
  *   store     the store holds what the spread built, and holds still (a precondition)
  *   roster    Roster lists exactly the inventory's seats, or exactly a team's
@@ -41,26 +42,17 @@
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=<pool> pnpm tsx goals/shift-manager/it-shows-who-is-on-shift/run.mts
  * Control:  GOAL_CONTROL=ignore-asks pnpm tsx goals/shift-manager/it-shows-who-is-on-shift/run.mts
+ *           (`--list` prints each and the leg it must fail)
  */
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
-import { REPO_ROOT, goalTmpDir, loadFixture, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { pendingSeatAsks, buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { createClient } from "@flow-state-dev/client";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["ignore-asks", "count-queued"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 type ShiftState = "held" | "asked" | "queued" | "ask";
 const fixture = loadFixture<{ spreads: Array<Record<string, ShiftState[]>> }>(import.meta.url);
@@ -372,8 +364,8 @@ async function oneAnswer(page: Page, origin: string, userId: string, store: Stor
 
 // ---- one spread --------------------------------------------------------------
 
-async function checkSpread(n: number, spread: Record<string, ShiftState[]>, pages: string, failures: string[], evidence: string[]) {
-  const fail = (leg: string, why: string) => failures.push(`[spread ${n}] ${leg}: ${why}`);
+async function checkSpread(n: number, spread: Record<string, ShiftState[]>, pages: string, record: (leg: string, why: string) => void, evidence: string[]) {
+  const fail = (leg: string, why: string) => record(leg, `[spread ${n}] ${why}`);
   const served = await startLab(pages, spread);
   // Launched inside the cleanup scope: a browser that fails to start must not leave the Lab running.
   let browser: Browser | undefined;
@@ -460,12 +452,15 @@ async function checkSpread(n: number, spread: Record<string, ShiftState[]>, page
   }
 }
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it shows who is on shift", { model: "n/a" })
+  .control("ignore-asks", { mustFail: ["status"] })
+  .control("count-queued", { mustFail: ["slots"] })
+  .it("Roster shows every worker on shift or off as the Lab's records say, with what it holds and waits on", async ({ control: CONTROL, fail, evidence: said }) => {
   const pages = await buildShiftManager(CONTROL);
   const evidence: string[] = [];
-  for (const [i, spread] of fixture.spreads.entries()) await checkSpread(i + 1, spread, pages, failures, evidence);
-  return {
-    failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-    evidence: `Shift Manager built with Vite and served by its command over the shift-lab under ${fixture.spreads.length} spreads; Roster, each team and the sidebar graded in Chromium against the store read through the Lab's routes. ${evidence.join(" | ")}`,
-  };
-});
+  for (const [i, spread] of fixture.spreads.entries()) await checkSpread(i + 1, spread, pages, fail, evidence);
+  said(
+    `Shift Manager built with Vite and served by its command over the shift-lab under ${fixture.spreads.length} spreads; Roster, each team and the sidebar graded in Chromium against the store read through the Lab's routes. ${evidence.join(" | ")}`,
+  );
+  })
+  .run();

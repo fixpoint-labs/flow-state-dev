@@ -40,7 +40,7 @@
  */
 import { onClosed, stopProcessGroup } from "./server.mts";
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -145,7 +145,9 @@ export type ServedShiftManager = { origin: string; workDir: string; child: Child
  * Shift Manager's command over the Lab at `config`, serving `pages`, from
  * a fresh working directory under `<scratch>/labs`. `env` is added to the
  * child's environment; `GOAL_CONTROL` is always cleared, since a Lab's config
- * may read it too, and the intent ladder is stripped. `root` and `tsx` serve
+ * may read it too, and the intent ladder is stripped. Under a control's
+ * patches the control's patch env wins: its patches reach the server beside
+ * any `env` names (`inheritedPatches`). `root` and `tsx` serve
  * another checkout (default: this one); `timeoutMs` defaults to 90s.
  */
 export async function startShiftManager(options: {
@@ -167,9 +169,10 @@ export async function startShiftManager(options: {
   const tsx = options.tsx ?? TSX;
   mkdirSync(join(options.scratch, "labs"), { recursive: true });
   const workDir = options.workDir ?? mkdtempSync(join(options.scratch, "labs", `${options.label}-`));
-  const env = intentFreeEnv(process.env, { INIT_CWD: workDir, GOAL_CONTROL: "", ...options.env });
+  const env = intentFreeEnv(process.env, { INIT_CWD: workDir, GOAL_CONTROL: "", ...options.env, ...inheritedPatches(options.env) });
   if (NODE_ENV_AT_LOAD === undefined) delete env.NODE_ENV;
   else env.NODE_ENV = NODE_ENV_AT_LOAD;
+  const marks = patchMarks(options.env);
   let log = "";
   const start = startCommand(root);
   const child = spawn(tsx, [start.entry, "--config", options.config, "--port", "0", ...start.flags, "--assets", options.pages], {
@@ -187,6 +190,7 @@ export async function startShiftManager(options: {
   const exited = new Promise<void>((resolve) =>
     onClosed(child, () => {
       gone = true;
+      if (marks !== undefined && existsSync(marks.own)) appendFileSync(marks.control, readFileSync(marks.own, "utf8"));
       resolve();
     }),
   );
@@ -203,6 +207,42 @@ export async function startShiftManager(options: {
   }
   stopProcessGroup(child);
   throw new Error(`Shift Manager's command never served ${options.label}. Log tail:\n${log.slice(-2000)}`);
+}
+
+/** A `GOAL_MODULE_PATCH` value: the patches the load hook applies, and the file it marks each patched module in. */
+type PatchSpec = { patches: unknown[]; mark?: string };
+
+const patchSpec = (raw: string | undefined): PatchSpec | undefined => (raw === undefined || raw === "" ? undefined : (JSON.parse(raw) as PatchSpec));
+
+/**
+ * The patch env for the served command when this process runs under a
+ * control's patches (the goal DSL re-runs a goal with `GOAL_MODULE_PATCH` and
+ * the hook on `NODE_OPTIONS`): the control's patches always reach the server,
+ * ahead of any the goal's own `env` names, and its `NODE_OPTIONS` keep the
+ * hook. `{}` when no control patched this process.
+ */
+function inheritedPatches(own: Record<string, string> | undefined): Record<string, string> {
+  const inherited = patchSpec(process.env.GOAL_MODULE_PATCH);
+  if (inherited === undefined) return {};
+  const mine = patchSpec(own?.GOAL_MODULE_PATCH);
+  const inheritedOptions = process.env.NODE_OPTIONS ?? "";
+  const ownOptions = own?.NODE_OPTIONS;
+  return {
+    NODE_OPTIONS: ownOptions === undefined || ownOptions.includes(inheritedOptions) ? (ownOptions ?? inheritedOptions) : `${inheritedOptions} ${ownOptions}`,
+    GOAL_MODULE_PATCH: JSON.stringify({ patches: [...inherited.patches, ...(mine?.patches ?? [])], mark: mine?.mark ?? inherited.mark }),
+  };
+}
+
+/**
+ * When the control's and the goal's patches both reach the server, the hook
+ * marks one file, the goal's, which the goal may check while the server runs.
+ * The control's mark gets a copy once the server exits, before the run that
+ * checks it ends.
+ */
+function patchMarks(own: Record<string, string> | undefined): { control: string; own: string } | undefined {
+  const control = patchSpec(process.env.GOAL_MODULE_PATCH)?.mark;
+  const mine = patchSpec(own?.GOAL_MODULE_PATCH)?.mark;
+  return control === undefined || mine === undefined || control === mine ? undefined : { control, own: mine };
 }
 
 /** GET/POST against a Lab's routes, with the page's bearer when the Lab has one. */

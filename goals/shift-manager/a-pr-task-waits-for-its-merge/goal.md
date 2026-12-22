@@ -41,7 +41,7 @@ call logs, and the bare repository's branches; never on what the manager or the 
 
 **Controls:** `GOAL_CONTROL=no-wait`: the coder's managers built with `awaitPullRequests: false`
 (a scratch patch, applied in a child that loads it). Must FAIL a:open (the accept completes the
-task); b and c are then not reached. The parent exits 0 when the child failed on a:open.
+task); b and c are then not reached (`b:reached`, `c:reached`). The run prints `CONTROL HELD` and exits 0 when it did.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

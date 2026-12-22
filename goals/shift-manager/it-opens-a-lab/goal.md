@@ -28,7 +28,7 @@ The rows come from the Lab's own doors. On multi-worker-collab, the planner file
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-opens-a-lab/run.mts`
 
-**Controls:** each control rebuilds Shift Manager with source modules swapped for a module under `controls/`. The build fails if a swap never fired.
+**Controls:** each control rebuilds Shift Manager with source modules swapped for a module under `controls/`. The build fails if a swap never fired. `--list` prints them; each failure is tagged `<lab>:<assertion>`, and a control holds only when nothing outside what it names goes red.
 
 - `GOAL_CONTROL=static-names`: the seat list is written in from the DevTeam tree. A written-in seat the store also holds keeps its stored door, so only the names are written in. Must fail at **TEAMS equals the store's seats** on multi-worker-collab, naming the missing seats. It may also fail there at **Inbox equals the store's pending asks** and **the post appears on screen**: the held row's worker is no longer a seat, so no worker is on call and the task composer finds no door.
 - `GOAL_CONTROL=optimistic-post`: the one send path (`src/lib/deliver.ts` since FIX-2776) reads a line delivered and sends nothing. Must fail at **the post is in the stored transcript** on both Labs. On DevTeam it also fails **the post appears on screen**: the workstream entry's conversation draws a line only once its session holds it, so a line never sent is never drawn. It was reworked for FIX-1792 P4: it used to swap the mailbox transcript module as well, which is gone; the send path it keeps is the one every composer in this goal sends through.

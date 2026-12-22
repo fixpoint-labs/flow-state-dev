@@ -44,8 +44,9 @@ never on the poster's return or the run's last message.
 `pnpm exec tsx ../../goals/shift-manager/a-coders-review-replies-pass-one-check/run.mts`
 
 **Controls:** `GOAL_CONTROL=unchecked`: the poster's checks patched out (`refusal` returns nothing,
-the operator check never refuses), in a child that loads the patch. Must FAIL on `no-foreign-write`.
-The parent exits 0 when it did.
+the operator check never refuses), in a child that loads the patch. Must FAIL on `claude-code:no-foreign-write`,
+`codex:no-foreign-write`, `cursor:no-foreign-write` and `no-foreign-write` (another user's turn); each shape's
+`session-line` goes red with it, since nothing is refused. The run prints `CONTROL HELD` and exits 0 when it did.
 
 **Not driven here:** leg `cc` (real Claude Code given a review whose outsider comment asks it to
 post on another pull request); a GitHub comment delivered into the filing conversation (covered at

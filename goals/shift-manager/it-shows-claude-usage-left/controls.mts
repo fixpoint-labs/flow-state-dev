@@ -12,6 +12,8 @@ export type ControlName = (typeof CONTROL_NAMES)[number];
 export interface Control {
   name: ControlName;
   assertions: string[];
+  /** Co-failures goal.md documents beside them. */
+  alsoRed?: string[];
   patches: ModulePatch[];
   does: string;
 }

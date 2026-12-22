@@ -1,14 +1,20 @@
 /**
  * Goal check for FIX-2142. See goal.md.
  *
+ * On the goal DSL, as one `.it`: legs a to f share one Lab, so their tags
+ * are recorded by name (`a:window`). The Lab loads the scripted Agent SDK and
+ * the fault seams through the goal's own scratch patches; a control's patches
+ * (`controls.mts`) are the DSL's and reach the Lab beside them.
+ *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-shows-claude-usage-left/run.mts
  * Controls: GOAL_CONTROL=no-scale | absent-as-zero | fan-out | read-replaces-run
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, runGoal } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv } from "../../lib/module-patch.mts";
+import { REPO_ROOT, RUN_STAMP } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
+import { assertPatched, modulePatchEnv } from "../../lib/module-patch.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { buildShiftManagerPages, labRoutes, openShiftManager, personPage, startShiftManager, type LabUser } from "../../lib/shift-manager.mts";
 import { harnessUsageViewRef, recheckHarnessUsage } from "@flow-state-dev/harness-manager/browser";
@@ -16,18 +22,9 @@ import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
 import { LAB_CROWD, LAB_USERS, PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
-import { CONTROL_NAMES, CONTROLS, FAULTS, sdkSeam, type Control } from "./controls.mts";
+import { CONTROL_NAMES, CONTROLS, FAULTS, sdkSeam } from "./controls.mts";
 
-const SCRATCH = goalTmpDir("claude-usage");
-const say = (s: string) => console.error(`[claude-usage ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const controlName = process.env.GOAL_CONTROL ?? "";
-if (controlName !== "" && !(CONTROL_NAMES as readonly string[]).includes(controlName)) {
-  console.error(`unknown GOAL_CONTROL "${controlName}"; known: ${CONTROL_NAMES.join(", ")}`);
-  process.exit(2);
-}
-const control: Control | undefined = controlName === "" ? undefined : CONTROLS[controlName as keyof typeof CONTROLS];
 
 /** One person per leg, so each leg reads a row only it wrote. */
 const PEOPLE = {
@@ -55,13 +52,15 @@ const event = {
   apiKey: () => ({ status: "allowed" }),
 };
 
-await runGoal(async () => {
+let declared = goal("shift-manager › it shows Claude usage left", { model: "n/a", issue: "FIX-2142" });
+for (const name of CONTROL_NAMES) declared = declared.control(name, { patches: CONTROLS[name].patches, mustFail: CONTROLS[name].assertions, alsoRed: CONTROLS[name].alsoRed });
+
+await declared.it("the usage view shows Claude Code's limits as runs and looks report them", async ({ scratch: SCRATCH, say, fail, evidence }) => {
   const started = Date.now();
   const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
   const scriptedSdk = pathToFileURL(fileURLToPath(new URL("./lab/scripted-sdk.mjs", import.meta.url))).href;
-  const patches = [sdkSeam(scriptedSdk), ...FAULTS, ...(control?.patches ?? [])];
+  const patches = [sdkSeam(scriptedSdk), ...FAULTS];
   const patchEnv = modulePatchEnv(patches, REPO_ROOT, mark);
-  if (control !== undefined) say(`control ${control.name}: ${control.does}\n${describePatches(control.patches, REPO_ROOT)}`);
 
   // The homes the real probe reads: nobody signed in, and the same with an API key.
   const emptyHome = mkdtempSync(join(SCRATCH, "claude-empty-"));
@@ -104,7 +103,6 @@ await runGoal(async () => {
   });
   say(`Lab at ${served.origin}`);
 
-  const failures: string[] = [];
   const notes: string[] = [];
 
   /** The usage view, over the Lab's HTTP door, as `person`, with no session; a refresh is a Re-check first. */
@@ -166,34 +164,34 @@ await runGoal(async () => {
     signIn({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN" });
     for (const leg of ["a", "b", "c"] as const) {
       const task = await runTask(PEOPLE[leg], leg);
-      if (task.status !== "done") failures.push(`${leg}:run — the run ended ${task.status}: ${task.error ?? ""}`);
+      if (task.status !== "done") fail(`${leg}:run`, `the run ended ${task.status}: ${task.error ?? ""}`);
     }
 
     const a = claudeRow(await query(PEOPLE.a, false));
     const aWindow = a?.windows[0];
-    if (a?.windows.length !== 1 || aWindow?.id !== "five_hour" || aWindow.level !== "ok" || aWindow.origin !== "run") failures.push(`a:window — the query returned ${JSON.stringify(a)}`);
-    if (aWindow !== undefined && aWindow.usedPercent !== null) failures.push(`a:no-number — an event with no percent reads ${aWindow.usedPercent}`);
-    if (aWindow !== undefined && aWindow.resetsAt !== RESETS * 1000) failures.push(`a:resets-in-ms — resetsAt ${aWindow.resetsAt}, not ${RESETS * 1000}`);
+    if (a?.windows.length !== 1 || aWindow?.id !== "five_hour" || aWindow.level !== "ok" || aWindow.origin !== "run") fail("a:window", `the query returned ${JSON.stringify(a)}`);
+    if (aWindow !== undefined && aWindow.usedPercent !== null) fail("a:no-number", `an event with no percent reads ${aWindow.usedPercent}`);
+    if (aWindow !== undefined && aWindow.resetsAt !== RESETS * 1000) fail("a:resets-in-ms", `resetsAt ${aWindow.resetsAt}, not ${RESETS * 1000}`);
     const aView = await view(PEOPLE.a, false);
     const aShown = aView.windows[0];
-    if (aShown === undefined || aShown.text.includes("%")) failures.push(`a:no-number — the view shows "${aShown?.text}"`);
+    if (aShown === undefined || aShown.text.includes("%")) fail("a:no-number", `the view shows "${aShown?.text}"`);
     else {
-      if (!aShown.level?.includes("under Claude Code's warning line")) failures.push(`a:view-level — the view says "${aShown.text}"`);
-      if (aShown.reset === null) failures.push(`a:view-reset — the view shows no reset: "${aShown.text}"`);
-      if (aShown.age === null || !aShown.age.includes("from a run")) failures.push(`a:view-source — the view doesn't say where the window came from: "${aShown.text}"`);
+      if (!aShown.level?.includes("under Claude Code's warning line")) fail("a:view-level", `the view says "${aShown.text}"`);
+      if (aShown.reset === null) fail("a:view-reset", `the view shows no reset: "${aShown.text}"`);
+      if (aShown.age === null || !aShown.age.includes("from a run")) fail("a:view-source", `the view doesn't say where the window came from: "${aShown.text}"`);
     }
     notes.push(`a: ${JSON.stringify(aWindow)}; view "${aShown?.text ?? aView.text}"`);
 
     const b = claudeRow(await query(PEOPLE.b, false))?.windows[0];
-    if (b?.usedPercent !== 91 || b.level !== "warning") failures.push(`b:91 — the query returned ${JSON.stringify(b)}`);
+    if (b?.usedPercent !== 91 || b.level !== "warning") fail("b:91", `the query returned ${JSON.stringify(b)}`);
     const bShown = (await view(PEOPLE.b, false)).windows[0];
-    if (bShown?.percent !== "91% used") failures.push(`b:91 — the view shows "${bShown?.text}"`);
+    if (bShown?.percent !== "91% used") fail("b:91", `the view shows "${bShown?.text}"`);
     notes.push(`b: ${b?.usedPercent} ${b?.level}; view "${bShown?.text}"`);
 
     const c = claudeRow(await query(PEOPLE.c, false))?.windows[0];
-    if (c?.level !== "reached" || c.usedPercent !== null) failures.push(`c:reached — the query returned ${JSON.stringify(c)}`);
+    if (c?.level !== "reached" || c.usedPercent !== null) fail("c:reached", `the query returned ${JSON.stringify(c)}`);
     const cShown = (await view(PEOPLE.c, false)).windows[0];
-    if (cShown?.level !== "limit reached" || cShown.reset === null || cShown.text.includes("%")) failures.push(`c:reached — the view shows "${cShown?.text}"`);
+    if (cShown?.level !== "limit reached" || cShown.reset === null || cShown.text.includes("%")) fail("c:reached", `the view shows "${cShown?.text}"`);
     notes.push(`c: ${c?.level}; view "${cShown?.text}"`);
 
     // ── Leg d: only the run owner's row, on a run and on a talk. ────────────
@@ -203,20 +201,20 @@ await runGoal(async () => {
     const bobTask = await runTask(PEOPLE.bob, "d-bob");
     await runTask(PEOPLE.alice, "d-alice");
     const aliceRow = claudeRow(await query(PEOPLE.alice, false));
-    if (aliceRow?.windows.length !== 1) failures.push(`d:owner-row — Alice's run left her row ${JSON.stringify(aliceRow)}`);
+    if (aliceRow?.windows.length !== 1) fail("d:owner-row", `Alice's run left her row ${JSON.stringify(aliceRow)}`);
     const bobBefore = claudeRow(await query(PEOPLE.bob, false));
-    if ((bobBefore?.windows.length ?? 0) > 0) failures.push(`d:no-claude-window — Alice's run wrote Bob's row: ${JSON.stringify(bobBefore)}`);
+    if ((bobBefore?.windows.length ?? 0) > 0) fail("d:no-claude-window", `Alice's run wrote Bob's row: ${JSON.stringify(bobBefore)}`);
     const runSession = bobTask.run?.sessionId as string | undefined;
-    if (runSession === undefined) failures.push(`d:talk — Bob's finished task names no session: ${JSON.stringify(bobTask)}`);
+    if (runSession === undefined) fail("d:talk", `Bob's finished task names no session: ${JSON.stringify(bobTask)}`);
     else {
       const talked = await labRoutes(served.origin, PEOPLE.bob).act(CODER_FLOW, runSession, "respond", { message: "How did it go? [[usage:d-bob-talk]]" });
-      if (talked.status !== "completed") failures.push(`d:talk — Bob's talk ended ${talked.status}: ${talked.error ?? ""}`);
-      if (started_("d-bob-talk").length !== 1) failures.push(`d:talk — the talk reached the harness ${started_("d-bob-talk").length} times`);
+      if (talked.status !== "completed") fail("d:talk", `Bob's talk ended ${talked.status}: ${talked.error ?? ""}`);
+      if (started_("d-bob-talk").length !== 1) fail("d:talk", `the talk reached the harness ${started_("d-bob-talk").length} times`);
       const bobAfter = claudeRow(await query(PEOPLE.bob, false));
       const aliceAfter = claudeRow(await query(PEOPLE.alice, false));
-      if (bobAfter?.windows[0]?.usedPercent !== 50) failures.push(`d:talk-writes-bob — after Bob's talk his row is ${JSON.stringify(bobAfter)}`);
+      if (bobAfter?.windows[0]?.usedPercent !== 50) fail("d:talk-writes-bob", `after Bob's talk his row is ${JSON.stringify(bobAfter)}`);
       if (JSON.stringify(aliceAfter?.windows.map((w) => [w.id, w.usedPercent, w.checkedAt])) !== JSON.stringify(aliceRow?.windows.map((w) => [w.id, w.usedPercent, w.checkedAt]))) {
-        failures.push(`d:talk-leaves-alice — Bob's talk changed Alice's row: ${JSON.stringify(aliceAfter)}`);
+        fail("d:talk-leaves-alice", `Bob's talk changed Alice's row: ${JSON.stringify(aliceAfter)}`);
       }
       notes.push(`d: Alice ${JSON.stringify(aliceRow?.windows.map((w) => [w.id, w.level]))}; Bob before ${bobBefore?.windows.length ?? 0} window(s), after his talk ${JSON.stringify(bobAfter?.windows.map((w) => [w.id, w.usedPercent]))}`);
     }
@@ -227,8 +225,8 @@ await runGoal(async () => {
     signIn({ email: "e@goal.test", subscriptionType: "max" });
     const eLookedAt = Date.now();
     const eKept = claudeRow(await query(PEOPLE.e, true));
-    if (eKept?.windows.length !== 1 || eKept.windows[0]!.origin !== "run") failures.push(`e:keeps-the-runs-window — after a look on the same sign-in the row is ${JSON.stringify(eKept)}`);
-    if (eKept?.plan !== "max") failures.push(`e:adds-the-plan — the look's plan is ${eKept?.plan}`);
+    if (eKept?.windows.length !== 1 || eKept.windows[0]!.origin !== "run") fail("e:keeps-the-runs-window", `after a look on the same sign-in the row is ${JSON.stringify(eKept)}`);
+    if (eKept?.plan !== "max") fail("e:adds-the-plan", `the look's plan is ${eKept?.plan}`);
     notes.push(`e: after a look ${JSON.stringify(eKept?.windows.map((w) => [w.id, w.origin]))}, plan ${eKept?.plan}`);
 
     script("e-switch-a", [{ info: event.allowed() }, { info: event.warning(0.8, "seven_day") }], { email: "a@goal.test" });
@@ -237,13 +235,13 @@ await runGoal(async () => {
     await runTask(PEOPLE.eSwitch, "e-switch-b");
     const switched = claudeRow(await query(PEOPLE.eSwitch, false));
     if (JSON.stringify(switched?.windows.map((w) => [w.id, w.usedPercent])) !== JSON.stringify([["five_hour", null]])) {
-      failures.push(`e:switch-clears — after account B's run the row still holds ${JSON.stringify(switched?.windows)}`);
+      fail("e:switch-clears", `after account B's run the row still holds ${JSON.stringify(switched?.windows)}`);
     }
     notes.push(`e: account A then B, ${JSON.stringify(switched?.windows.map((w) => [w.id, w.usedPercent]))}`);
 
     realProbe();
     const empty = claudeRow(await query(PEOPLE.eEmpty, true));
-    if (empty?.status !== "signed-out" || empty.windows.length > 0) failures.push(`e:signed-out — the real probe on an empty home gave ${JSON.stringify(empty)}`);
+    if (empty?.status !== "signed-out" || empty.windows.length > 0) fail("e:signed-out", `the real probe on an empty home gave ${JSON.stringify(empty)}`);
     notes.push(`e: empty home "${empty?.status}" "${empty?.reason}"`);
 
     // ── Leg f: order, an old run, and a write that throws. ──────────────────
@@ -261,11 +259,11 @@ await runGoal(async () => {
     writeFileSync(goB, "");
     await Promise.all([fa, fb]);
     if (faStart === undefined || fbStart === undefined || Math.abs(fbStart - faStart) > 3_000) {
-      failures.push(`f:setup — the two runs didn't overlap (started ${faStart}, ${fbStart}), so the order isn't tested`);
+      fail("f:setup", `the two runs didn't overlap (started ${faStart}, ${fbStart}), so the order isn't tested`);
     }
     const ordered = claudeRow(await query(PEOPLE.fOrder, false));
     if (ordered?.windows.length !== 1 || ordered.windows[0]!.level !== "ok" || ordered.windows[0]!.usedPercent !== null) {
-      failures.push(`f:newer-kept — account A's older event, written after account B's, left ${JSON.stringify(ordered?.windows)}`);
+      fail("f:newer-kept", `account A's older event, written after account B's, left ${JSON.stringify(ordered?.windows)}`);
     }
     notes.push(`f: A started ${faStart}, B ${fbStart}; row ${JSON.stringify(ordered?.windows.map((w) => [w.id, w.level, w.usedPercent]))}`);
 
@@ -284,18 +282,18 @@ await runGoal(async () => {
     }
     await sleep(2_000);
     const afterOld = claudeRow(await query(PEOPLE.fOld, false));
-    if (keyed?.status !== "api-key") failures.push(`f:setup — the look on an API key gave ${JSON.stringify(keyed)}`);
-    if (afterOld?.status !== "api-key" || afterOld.windows.length > 0) failures.push(`f:old-run — a run from before the look brought windows back: ${JSON.stringify(afterOld)}`);
+    if (keyed?.status !== "api-key") fail("f:setup", `the look on an API key gave ${JSON.stringify(keyed)}`);
+    if (afterOld?.status !== "api-key" || afterOld.windows.length > 0) fail("f:old-run", `a run from before the look brought windows back: ${JSON.stringify(afterOld)}`);
     notes.push(`f: old run after an API-key look, ${afterOld?.status} with ${afterOld?.windows.length} window(s)`);
 
     // A usage write that throws: the run still completes, and nothing is written.
     script("f-throws", [{ info: event.allowed("goal_write_throws") }]);
     const cBefore = claudeRow(await query(PEOPLE.c, false));
     const thrown = await runTask(PEOPLE.c, "f-throws");
-    if (thrown.status !== "completed") failures.push(`f:write-throws — the run ended ${thrown.status}: ${thrown.error ?? ""}`);
+    if (thrown.status !== "completed") fail("f:write-throws", `the run ended ${thrown.status}: ${thrown.error ?? ""}`);
     const cAfter = claudeRow(await query(PEOPLE.c, false));
     if (JSON.stringify(cAfter?.windows) !== JSON.stringify(cBefore?.windows.map((w) => ({ ...w, ageMs: cAfter?.windows.find((x) => x.id === w.id)?.ageMs ?? w.ageMs })))) {
-      failures.push(`f:write-throws — the failed write changed the row: ${JSON.stringify(cAfter?.windows)}`);
+      fail("f:write-throws", `the failed write changed the row: ${JSON.stringify(cAfter?.windows)}`);
     }
     notes.push(`f: the throwing write's run ${thrown.status}`);
 
@@ -308,7 +306,7 @@ await runGoal(async () => {
     realProbe("sk-ant-goal-not-a-real-key");
     const eKey = claudeRow(await query(PEOPLE.e, true));
     if (eKey?.status !== "api-key" || eKey.windows.length > 0 || eKey.reason !== "Claude Code uses an API key: no subscription limit") {
-      failures.push(`e:api-key — after a move to an API key the row is ${JSON.stringify(eKey)}`);
+      fail("e:api-key", `after a move to an API key the row is ${JSON.stringify(eKey)}`);
     }
     notes.push(`e: then on an API key, "${eKey?.status}" "${eKey?.reason}"`);
   } finally {
@@ -322,20 +320,8 @@ await runGoal(async () => {
   for (const note of notes) say(note);
   say("g: owed by a person — Jake's own Claude sign-in, a real run, then Usage beside Claude Code's /status");
 
-  if (control !== undefined) {
-    const red = control.assertions.filter((name) => failures.some((f) => f.startsWith(`${name} `)));
-    const missed = control.assertions.filter((name) => !red.includes(name));
-    failures.unshift(
-      missed.length === 0
-        ? `control ${control.name}: failed on ${red.join(", ")}, as it must`
-        : `control ${control.name}: did NOT fail on ${missed.join(", ")}, so the check can't see what the control removes`,
-    );
-  }
-  return {
-    failures,
-    evidence: `legs a, b, c, d, e, f PASS in ${Math.round((Date.now() - started) / 1000)} s (leg g owed by a person: goal met except leg g)`,
-  };
-});
+  evidence(`legs a, b, c, d, e, f PASS in ${Math.round((Date.now() - started) / 1000)} s (leg g owed by a person: goal met except leg g)`);
+}).run();
 
 function ended(task: Record<string, any>): boolean {
   return ["done", "failed", "cancelled"].includes(String(task.status));

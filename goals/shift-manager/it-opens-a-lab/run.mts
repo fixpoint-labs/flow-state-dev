@@ -50,12 +50,16 @@
  *
  * Run:      pnpm tsx goals/shift-manager/it-opens-a-lab/run.mts
  * Control:  GOAL_CONTROL=static-names pnpm tsx goals/shift-manager/it-opens-a-lab/run.mts
+ *           (`--list` prints each and the assertions it must fail)
+ *
+ * On the goal DSL as one `.it`; each failure is tagged `<lab>:<assertion>`.
  * Needs:    PLAYWRIGHT_BROWSERS_PATH pointing at a Chromium pool, or Playwright's own.
  */
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "playwright";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, loadFixture, readTree as readKitTree, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir, loadFixture, readTree as readKitTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { labApi, startShiftManager, type LabApi, type ServedShiftManager, buildShiftManagerPages } from "../../lib/shift-manager.mts";
 import { Scenario, type ServedLab } from "../../multi-worker-collab/run-scenario.mts";
@@ -63,17 +67,6 @@ import { readLabTree, routesFor } from "../../../packages/shift-manager/test/fix
 import { PROJECTS_FLOW as PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { EM_FLOW as EM_FLOW } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { PHASE } from "../../../packages/shift-manager/teams/devteam/phase.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["static-names", "optimistic-post", "unanswerable-asks", "queued-shown"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 const fixture = loadFixture<{
   line: string;
@@ -376,8 +369,8 @@ async function visible(page: Page, testId: string, timeout = 10_000): Promise<bo
 
 // ---- one Lab -----------------------------------------------------------------
 
-async function checkLab(name: LabName, pages: string, failures: string[], evidence: string[]): Promise<void> {
-  const fail = (leg: string, why: string) => failures.push(`[${name}] ${leg}: ${why}`);
+async function checkLab(name: LabName, pages: string, record: (tag: string, why: string) => void, evidence: string[]): Promise<void> {
+  const fail = (leg: string, why: string) => record(`${name}:${leg}`, why);
   const tree = await readTree(LABS[name].tree);
   const outbox = join(SCRATCH, `${name}-work.ndjson`);
   const served = await startLab(
@@ -675,14 +668,27 @@ async function checkLab(name: LabName, pages: string, failures: string[], eviden
   }
 }
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it opens a lab", { model: "n/a" })
+  // The held row's worker is no longer a seat, so no worker is on call and the task composer finds no door.
+  .control("static-names", {
+    mustFail: ["multi-worker-collab:TEAMS equals the store's seats"],
+    alsoRed: ["multi-worker-collab:Inbox equals the store's pending asks", "multi-worker-collab:the post appears on screen"],
+  })
+  // On DevTeam a line never sent is never drawn.
+  .control("optimistic-post", {
+    mustFail: ["devteam:the post is in the stored transcript", "multi-worker-collab:the post is in the stored transcript"],
+    alsoRed: ["devteam:the post appears on screen"],
+  })
+  .control("unanswerable-asks", { mustFail: ["devteam:an answer lands in the store"] })
+  .control("queued-shown", { mustFail: ["devteam:Tasks equals the store's open rows"] })
+  .it("Shift Manager opens a Lab and every level agrees with its tree and its store", async ({ control: CONTROL, fail, evidence: said }) => {
   const pages = await buildShiftManager(CONTROL);
   const evidence: string[] = [];
   for (const name of Object.keys(LABS) as LabName[]) {
-    await checkLab(name, pages, failures, evidence);
+    await checkLab(name, pages, fail, evidence);
   }
-  return {
-    failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-    evidence: `Shift Manager built with Vite and served by its command over both goal Labs; every level walked in Chromium and graded against each tree on disk and each store read through the Lab's routes. ${evidence.join("; ")}`,
-  };
-});
+  said(
+    `Shift Manager built with Vite and served by its command over both goal Labs; every level walked in Chromium and graded against each tree on disk and each store read through the Lab's routes. ${evidence.join("; ")}`,
+  );
+  })
+  .run();

@@ -249,12 +249,15 @@ export interface LegsOptions {
   bob: Person;
   alice2: Person;
   drawn: Drawn;
-  legs: ReadonlySet<string>;
   say: (line: string) => void;
 }
 
-/** Run the legs asked for, in order (each needs the ones before it as setup). */
-export async function runLegs(o: LegsOptions): Promise<Record<string, LegResult>> {
+/**
+ * The legs, in order: each `next()` runs one leg and yields what it found
+ * (each needs the ones before it as setup, so a run stops pulling once it has
+ * the legs it asked for).
+ */
+export async function* runLegs(o: LegsOptions): AsyncGenerator<LegResult, void> {
   const out: Record<string, LegResult> = {};
   const leg = (name: string): LegResult => (out[name] ??= { failures: [], notes: [] });
   const alice = connect(o.origin, o.alice);
@@ -326,7 +329,7 @@ export async function runLegs(o: LegsOptions): Promise<Record<string, LegResult>
     if (alice2Priv.ok) r.failures.push(`a:second-org — Alice's second-org session opened a coordinator linked to her first org's private project: ${alice2Priv.id}`);
     if (!bobShared.ok) r.failures.push(`a:both-see-shared — Bob can't open a project coordinator on the shared project: ${bobShared.error}`);
   }
-  if (!o.legs.has("b")) return out;
+  yield out.a!;
 
   // ---- leg b: one owner per workstream ------------------------------------
   const r = leg("b");
@@ -489,7 +492,7 @@ export async function runLegs(o: LegsOptions): Promise<Record<string, LegResult>
     if (bobsAsRead?.data.status !== d.statusWord) r.failures.push(`b:owner-writes — ${who.person.label} reads Bob's status as ${show(bobsAsRead?.data.status)}, not "${d.statusWord}"`);
     r.notes.push(`${who.person.label}'s project read: ${progress.workstreams} workstreams, objectives ${progress.objectives.met}/${progress.objectives.total}, statuses ${show(progress.byStatus)}`);
   }
-  if (!o.legs.has("c")) return out;
+  yield out.b!;
 
   // ---- leg c: each talks to the project through their own coordinator ------
   const c = leg("c");
@@ -548,5 +551,5 @@ export async function runLegs(o: LegsOptions): Promise<Record<string, LegResult>
   if (toBobs.length > 0 || routedToBobs.length > 0 || bobsItems.length > 0) {
     c.failures.push(`c:never-to-bobs — Alice's coordinator handed the post to Bob's workstream: ledger ${show(toBobs)}, routing ${show(routedToBobs)}, lines in his session ${bobsItems.length}`);
   }
-  return out;
+  yield out.c!;
 }

@@ -31,10 +31,13 @@
  * Model-free except leg b. Leg b has no stub fallback: a model-backed leg that
  * quietly ran the stub would be reported as a model's.
  *
+ * On the goal DSL as one `.it`; each failure is tagged by its leg (`0`, `a1`,
+ * `a2`, `a4`, `b`).
+ *
  * Control: `GOAL_CONTROL=drop-task` builds the lab's phase so its prompt
- * builder ignores the task the manager hands it. Leg a must FAIL on "the
- * prompt does not carry the approved goal", leg b on "the commit does not
- * carry the goal's token". `GOAL_CONTROL=list` prints it.
+ * builder ignores the task the manager hands it. Must FAIL `a1` and `a2` on
+ * "the prompt does not carry the approved goal", and `b` on "the commit does
+ * not carry the goal's token" (so it runs both legs). `--list` prints it.
  *
  * Run: pnpm tsx goals/shift-manager/it-hands-a-run-the-work-it-approved/run.mts
  */
@@ -51,7 +54,8 @@ import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/c
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { z } from "zod";
-import { loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { claudeCodeHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { CODER_BRANCH_PREFIX, LAB_ORG_ID, LAB_TREE, LAB_USER_ID, openLab, type Lab, type OpenLabOptions } from "../../../packages/shift-manager/teams/devteam/host.mts";
@@ -81,16 +85,6 @@ interface Fixture {
 const fixture = loadFixture<Fixture>(import.meta.url);
 const { wait } = fixture;
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["drop-task"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 const LEG = process.env.GOAL_LEG ?? "";
 if (LEG !== "" && LEG !== "a" && LEG !== "b") {
   console.error(`unknown GOAL_LEG "${LEG}"; known: a, b`);
@@ -138,6 +132,7 @@ function stubFor(seen: SeenRun[]) {
 
 /** Open the DevTeam tree as the `devteam` profile does, for `ask`. */
 async function open(
+  control: string,
   label: string,
   harness: Parameters<typeof readyHarness>[0],
   ask: Feature,
@@ -152,7 +147,7 @@ async function open(
     logger: silentLogger,
     inventory: true,
     ask,
-    ...(CONTROL === "drop-task" ? { dropTask: true } : {}),
+    ...(control === "drop-task" ? { dropTask: true } : {}),
     ...over,
   } as OpenLabOptions);
   return { lab, sourceRepo: dirs.sourceRepo };
@@ -266,10 +261,14 @@ function gradeTask(
   }
 }
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it hands a run the work it approved", { model: "n/a" })
+  .control("drop-task", { mustFail: ["a1", "a2", "b"] })
+  .it("a coding run started from Shift Manager is handed the work a person approved", async ({ control: CONTROL, fail, evidence: said }) => {
   const evidence: string[] = [];
+  let heldOutFailed = false;
   const note = (leg: string, why: string): void => {
-    failures.push(`leg ${leg}: ${CONTROL === "" ? "" : `[control ${CONTROL}] `}${why}`);
+    if (leg === "0") heldOutFailed = true;
+    fail(leg, why);
   };
 
   // ---- 0 · held-out --------------------------------------------------------
@@ -295,7 +294,7 @@ await runGoal(async (failures) => {
       }
       if (code.some(([, body]) => body.includes(token))) note("0", `token ${token} is in the lab's code`);
     }
-    if (failures.length > 0) return { failures, evidence: "" };
+    if (heldOutFailed) return;
     evidence.push("held-out goals and the posted line live in no lab code or tree file; every graded token lives in its one file");
   }
 
@@ -305,7 +304,7 @@ await runGoal(async (failures) => {
     {
       const seen: SeenRun[] = [];
       const stub = stubFor(seen);
-      const { lab } = await open("handed-a1", stub.slot, fixture.approved, withWorkstream);
+      const { lab } = await open(CONTROL, "handed-a1", stub.slot, fixture.approved, withWorkstream);
       try {
         const chatter = await postInWorkstream(lab, fixture.chatter);
         if (chatter !== undefined) note("a1", `the workstream refused a line — ${chatter}`);
@@ -357,7 +356,7 @@ await runGoal(async (failures) => {
     {
       const seen: SeenRun[] = [];
       const stub = stubFor(seen);
-      const { lab } = await open("handed-a4", stub.slot, fixture.approved, { requireAcceptance: true });
+      const { lab } = await open(CONTROL, "handed-a4", stub.slot, fixture.approved, { requireAcceptance: true });
       try {
         const refused = await approve(lab);
         if (refused !== undefined) note("a4", refused);
@@ -386,6 +385,7 @@ await runGoal(async (failures) => {
       execute: (input: { prompt: string }) => ({ recorded: prompts.push(input.prompt) }),
     });
     const { lab, sourceRepo } = await open(
+      CONTROL,
       "handed-b",
       (feeds) =>
         sequencer({
@@ -426,5 +426,6 @@ await runGoal(async (failures) => {
     }
   }
 
-  return { failures, evidence: evidence.join("; ") };
-});
+  said(evidence.join("; "));
+  })
+  .run();

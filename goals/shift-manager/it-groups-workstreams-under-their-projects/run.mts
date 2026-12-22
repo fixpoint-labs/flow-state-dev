@@ -73,9 +73,12 @@
  *             them (Node swap of the lab's host.mts). Must fail at "shift-coordinator".
  *   drop-solo a create of a project the asker holds alone answers as if it
  *             wrote it and writes nothing (Node swap of project-writes.ts).
- *             Must fail at "shift-coordinator" on the second project. Runs with
- *             `GOAL_LEG=shift-coordinator` only: the screens leg's private project is such
- *             a create.
+ *             Must fail at "shift-coordinator" on the second project. Runs the
+ *             shift-coordinator leg only, whatever `GOAL_LEG` says: the screens
+ *             leg's private project is such a create.
+ *
+ * On the goal DSL as one `.it`, each failure tagged by the assertion above
+ * that it fails; `--list` prints the controls and what each must turn red.
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-groups-workstreams-under-their-projects/run.mts
  * Control:  GOAL_CONTROL=no-gate <the same>
@@ -84,34 +87,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Browser, Page } from "playwright";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing, loadFixture, readTree, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing, loadFixture, readTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { devteamShiftCoordinatorModel, personPage, buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { LAB_CROWD, LAB_USERS, PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["unread", "gap-tabs", "no-gate", "no-retry", "in-memory", "no-tool", "drop-solo"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
-const LEG = process.env.GOAL_LEG ?? "";
-if (!["", "model-free", "shift-coordinator"].includes(LEG)) {
-  console.error(`unknown GOAL_LEG "${LEG}"; known: model-free, shift-coordinator`);
-  process.exit(2);
-}
-const MODEL_FREE = LEG !== "shift-coordinator";
-const SHIFT_COORDINATOR_LEG = LEG !== "model-free";
-if (CONTROL === "no-tool" && !SHIFT_COORDINATOR_LEG) {
-  console.error(`control ${CONTROL} grades the shift-coordinator leg, which GOAL_LEG=model-free leaves out`);
-  process.exit(2);
-}
-if (CONTROL === "drop-solo" && LEG !== "shift-coordinator") {
-  console.error("control drop-solo runs with GOAL_LEG=shift-coordinator only: it also drops the private project the screens leg creates");
+const GOAL_LEG = process.env.GOAL_LEG ?? "";
+if (!["", "model-free", "shift-coordinator"].includes(GOAL_LEG)) {
+  console.error(`unknown GOAL_LEG "${GOAL_LEG}"; known: model-free, shift-coordinator`);
   process.exit(2);
 }
 
@@ -186,8 +170,8 @@ async function buildShiftManager(control: string): Promise<string> {
  * Shift Manager's command over the DevTeam profile, on the store file at
  * `store`, with the server control's swap if one is set.
  */
-async function startLab(pages: string, fired: string | undefined, store: string): Promise<ServedShiftManager> {
-  const swap = serverSwapFor(CONTROL);
+async function startLab(control: string, pages: string, fired: string | undefined, store: string): Promise<ServedShiftManager> {
+  const swap = serverSwapFor(control);
   const swapEnv: Record<string, string> =
     swap === undefined || fired === undefined
       ? {}
@@ -1063,26 +1047,45 @@ async function restarted(before: Kept[], owner: LabApi, fail: (leg: string, why:
   evidence.push(`restart: ${now.length} of ${before.length} projects unchanged; ${entries} entries as they were`);
 }
 
-await runGoal(async (failures) => {
+const ENTRIES = "entries opened through the app show for both members";
+await goal("shift-manager › it groups workstreams under their projects", { model: devteamShiftCoordinatorModel() })
+  // With no project grouped, every project's page is "No such project".
+  .control("unread", { mustFail: ["PROJECTS equals the store's rows"], alsoRed: ["a project's four tabs", ENTRIES, "screens", "the boot's workstreams"] })
+  // With no Stream to ask in, the entries leg fails with it.
+  .control("gap-tabs", { mustFail: ["a project's four tabs"], alsoRed: [ENTRIES] })
+  .control("no-gate", { mustFail: ["the outsider's open is refused"] })
+  // The entries leg's ask misses on some runs with no control at all (goal.md).
+  .control("no-retry", { mustFail: ["a write race lands whole"], alsoRed: [ENTRIES] })
+  .control("in-memory", { mustFail: ["a restart keeps the projects and their entries"] })
+  .control("no-tool", { mustFail: ["shift-coordinator"] })
+  .control("drop-solo", { mustFail: ["shift-coordinator"] })
+  .it("a Lab's workstreams are grouped under the projects that hold them, for each person who may see them", async ({ control: CONTROL, fail, evidence: said }) => {
+  // drop-solo also drops the private project the screens leg creates, so it runs the shift-coordinator leg alone.
+  const LEG = CONTROL === "drop-solo" ? "shift-coordinator" : GOAL_LEG;
+  const MODEL_FREE = LEG !== "shift-coordinator";
+  const SHIFT_COORDINATOR_LEG = LEG !== "model-free";
+  if (CONTROL === "no-tool" && !SHIFT_COORDINATOR_LEG) throw new Error(`control ${CONTROL} grades the shift-coordinator leg, which GOAL_LEG=model-free leaves out`);
   const shiftCoordinatorModel = devteamShiftCoordinatorModel();
   const modelKeys = keysServing(shiftCoordinatorModel);
   if (SHIFT_COORDINATOR_LEG && !modelKeys.some((key) => (process.env[key] ?? "") !== "")) {
-    return {
-      failures: [`blocked: the shift-coordinator leg runs the Shift Coordinator on ${shiftCoordinatorModel}, and no key here serves it; none of ${modelKeys.join(", ")} is set. GOAL_LEG=model-free runs the other legs without one`],
-      evidence: "",
-    };
+    fail("blocked", `the shift-coordinator leg runs the Shift Coordinator on ${shiftCoordinatorModel}, and no key here serves it; none of ${modelKeys.join(", ")} is set. GOAL_LEG=model-free runs the other legs without one`);
+    return;
   }
+  let failed = false;
   const pages = await buildShiftManager(CONTROL);
   const swap = serverSwapFor(CONTROL);
   const fired = swap === undefined ? undefined : join(SCRATCH, `fired-${CONTROL}-${RUN_STAMP}.log`);
   const evidence: string[] = [];
-  const fail = (leg: string, why: string) => failures.push(`${leg}: ${why}`);
+  const failLeg = (leg: string, why: string) => {
+    failed = true;
+    fail(leg, why);
+  };
   mkdirSync(join(SCRATCH, "stores"), { recursive: true });
   const store = join(mkdtempSync(join(SCRATCH, "stores", "devteam-")), "devteam.sqlite");
-  let served = await startLab(pages, fired, store);
+  let served = await startLab(CONTROL, pages, fired, store);
   // Each Lab's log, kept when the run fails so a red can be read after the scratch store is gone.
   const logs = [served.log];
-  // Set as the last step: a leg that throws leaves it false, and runGoal records the throw only after this returns.
+  // Set as the last step: a leg that throws leaves it false, and the goal records the throw only after this returns.
   let finished = false;
   try {
     const apis = {
@@ -1092,9 +1095,9 @@ await runGoal(async (failures) => {
       outsider: labApi(served.origin, LAB_USERS.outsider),
     };
     const { rows } = await readStore(apis.owner);
-    if (rows.length === 0) fail("store", "the Lab holds no project row, so every leg grades nothing");
+    if (rows.length === 0) failLeg("store", "the Lab holds no project row, so every leg grades nothing");
     for (const row of rows) {
-      if (row.ownerUserId !== apis.owner.user.userId) fail("store", `${row.id} is owned by ${row.ownerUserId}, not the profile's person`);
+      if (row.ownerUserId !== apis.owner.user.userId) failLeg("store", `${row.id} is owned by ${row.ownerUserId}, not the profile's person`);
     }
     if (MODEL_FREE) {
       const setup = await readSetup(apis.owner);
@@ -1105,33 +1108,33 @@ await runGoal(async (failures) => {
         brief: fixture.privateProject.brief,
         visibility: "private",
       });
-      if (made.status !== "completed") fail("store", `the owner's private project was not created: ${made.status} ${made.error ?? ""}`);
+      if (made.status !== "completed") failLeg("store", `the owner's private project was not created: ${made.status} ${made.error ?? ""}`);
       const browser = await launchChromium();
       try {
-        await screens(browser, served.origin, setup, apis.owner, fail, evidence);
+        await screens(browser, served.origin, setup, apis.owner, failLeg, evidence);
         // A workstream opens by asking the project coordinator, whose turn runs on its own model.
-        if (SHIFT_COORDINATOR_LEG) await entries(browser, served.origin, setup, apis, fail, evidence);
+        if (SHIFT_COORDINATOR_LEG) await entries(browser, served.origin, setup, apis, failLeg, evidence);
       } finally {
         await browser.close();
       }
-      await outsiderRefused(setup, apis, fail, evidence);
-      await race(setup, apis, fail, evidence);
+      await outsiderRefused(setup, apis, failLeg, evidence);
+      await race(setup, apis, failLeg, evidence);
 
       // Stop the Lab and start it again on the same store.
       const before = await whatIsHeldQuiet(apis.owner, [apis.owner, apis.member]);
       await served.stop();
-      served = await startLab(pages, fired, store);
+      served = await startLab(CONTROL, pages, fired, store);
       logs.push(served.log);
-      await restarted(before, labApi(served.origin, LAB_USERS.owner), fail, evidence);
+      await restarted(before, labApi(served.origin, LAB_USERS.owner), failLeg, evidence);
     }
     // Last, on the Lab as it now runs: its rows are the member's.
     if (SHIFT_COORDINATOR_LEG) {
-      await shiftCoordinator({ owner: labApi(served.origin, LAB_USERS.owner), member: labApi(served.origin, LAB_USERS.member) }, fail, evidence);
+      await shiftCoordinator({ owner: labApi(served.origin, LAB_USERS.owner), member: labApi(served.origin, LAB_USERS.member) }, failLeg, evidence);
     }
     finished = true;
   } finally {
     await served.stop();
-    if (!finished || failures.length > 0) {
+    if (!finished || failed) {
       const kept = join(SCRATCH, `lab-${RUN_STAMP}.log`);
       writeFileSync(kept, logs.map((log, i) => `===== Lab ${i + 1} =====\n${log()}`).join("\n"));
       console.error(`the Lab's log is kept at ${kept}`);
@@ -1141,13 +1144,13 @@ await runGoal(async (failures) => {
     throw new Error(`control ${CONTROL}: the Lab never imported ${swap!.target}, so nothing was swapped`);
   }
   const swapNote = fired === undefined ? "" : ` Swap fired for: ${readFileSync(fired, "utf8").trim().split("\n").map((p) => p.split("/").pop()).join(", ")}.`;
-  return {
-    failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-    evidence: `Shift Manager built with Vite and served by its command over the DevTeam profile; ${[
+  said(
+    `Shift Manager built with Vite and served by its command over the DevTeam profile; ${[
       ...(MODEL_FREE
         ? [`the screens walked in Chromium as the owner and the member, the outsider and a race of ${2 + LAB_CROWD.length} owners driven over HTTP, then the Lab restarted on its store`]
         : []),
       ...(SHIFT_COORDINATOR_LEG ? ["the Shift Coordinator asked over HTTP as the member, on its own model"] : []),
     ].join("; ")}; all graded against the tree and the store. ${evidence.join("; ")}.${swapNote}`,
-  };
-});
+  );
+  })
+  .run();

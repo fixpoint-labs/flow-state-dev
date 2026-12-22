@@ -116,11 +116,6 @@ export const CONTROLS: Record<ControlName, Control> = {
   },
 };
 
-/** The patches a run carries: the scratch ones, and the control's when there is one. */
-export function patchesFor(control: Control | undefined): ModulePatch[] {
-  return [SCRATCH["second-org"], SCRATCH["entry-writer"], ...(control?.patches ?? [])];
-}
-
 /** The environment that applies `patches` to the served process, marking each patched file in `mark`. */
 export function patchEnv(patches: readonly ModulePatch[], root: string, mark: string): Record<string, string> {
   return modulePatchEnv(patches, root, mark);

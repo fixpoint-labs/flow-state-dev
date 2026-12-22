@@ -18,8 +18,9 @@
  * opens and reads the pull request.
  *
  * Control (`GOAL_CONTROL=no-wait`): the coder's managers built without
- * `awaitPullRequests`, a scratch patch applied in a child that loads it. Must
- * FAIL a:open (the accept completes the task).
+ * `awaitPullRequests`, a scratch patch the goal DSL applies in a child that
+ * loads it. Must FAIL a:open (the accept completes the task); b:reached and
+ * c:reached go red with it.
  *
  * Run: pnpm tsx goals/shift-manager/a-pr-task-waits-for-its-merge/run.mts
  */
@@ -35,7 +36,8 @@ import { scriptedHarness } from "@flow-state-dev/harness-manager";
 import { serve } from "@flow-state-dev/node";
 import { createInboxClient, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { RUN_STAMP, runPatchedGoal, goalTmpDir, loadFixture, runGoal, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { RUN_STAMP, loadFixture, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { githubStub, REMOTE, stubPullRequestUrl } from "../../lib/github-stub.mts";
 import { LAB_ORG_ID, LAB_USER_ID, openLab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
@@ -53,35 +55,16 @@ const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 /** How long a run and its settle have to land a row where a leg looks. */
 const SETTLE_MS = 60_000;
 
-// ---- control: a scratch patch, applied in a child that loads it ----------------------
+// ---- control: a scratch patch the goal DSL applies in a child that loads it ----------------------
 
-const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[] }> = {
+const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[]; alsoRed?: string[] }> = {
   "no-wait": {
     must: ["a:open"],
+    // With no wait, b and c have no waiting task to continue.
+    alsoRed: ["b:reached", "c:reached"],
     patches: [{ module: "packages/harness-manager/src/kit/coder-flow.ts", from: "awaitPullRequests: options.pullRequests !== false,", to: "awaitPullRequests: false," }],
   },
 };
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const { patches, must } = CONTROLS[CONTROL]!;
-  const { output: out } = runPatchedGoal({
-    patches,
-    scratch: goalTmpDir("sm-pr-wait-control"),
-    capture: {}
-  });
-  const failedOn = must.filter((assertion) => /^FAIL/m.test(out) && out.includes(`${assertion}:`));
-  console.log(
-    failedOn.length > 0
-      ? `control ${CONTROL}: failed on ${failedOn.join(", ")}, as it must`
-      : `control ${CONTROL}: did NOT fail on any of ${must.join(", ")}, so the check can't see what the control removes`,
-  );
-  process.exit(failedOn.length > 0 ? 0 : 1);
-}
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const show = (value: unknown) => JSON.stringify(value);
 
@@ -117,8 +100,10 @@ function models(goal: string): ModelResolver {
   }) as unknown as ModelResolver;
 }
 
-await runGoal(async (failures, tell) => {
-  const scratch = goalTmpDir("sm-pr-wait");
+let declared = goal("shift-manager › a PR task waits for its merge", { model: "n/a", issue: "FIX-2578" });
+for (const [name, control] of Object.entries(CONTROLS)) declared = declared.control(name, { patches: control.patches, mustFail: control.must, alsoRed: control.alsoRed });
+
+await declared.it("a coding task accepted with Open a PR stays open until its pull request merges", async ({ scratch, fail, over, evidence }) => {
   const github = githubStub(scratch);
   const checkout = github.checkout(join(scratch, "storefront"), { "NOTES.md": "# Notes\n" });
   // The landing's push and gh run as this process's children: the stubs go first on its PATH.
@@ -206,16 +191,16 @@ await runGoal(async (failures, tell) => {
     const accepted = await openAPr(reviewOf(held).id);
     const pr = github.pullRequest(7);
     const pushed = execFileSync("git", ["branch", "--list"], { cwd: github.bare, encoding: "utf8" });
-    tell.over("a:ssh · the stub ssh's calls", github.sshCalls());
+    over("a:ssh · the stub ssh's calls", github.sshCalls());
     if (pr === undefined || !pushed.includes(pr.branch ?? "\0")) {
-      failures.push(`a:pushed: no pull request 7 opened from a branch pushed to the remote (stub: ${show(github.pullRequests())}; remote branches: ${pushed.trim()}; row: ${show({ status: accepted?.status, output: accepted?.output, holds: accepted?.holds })})`);
+      fail("a:pushed", `no pull request 7 opened from a branch pushed to the remote (stub: ${show(github.pullRequests())}; remote branches: ${pushed.trim()}; row: ${show({ status: accepted?.status, output: accepted?.output, holds: accepted?.holds })})`);
     }
     const wait = externalOf(accepted);
     let waiting = false;
     if (accepted?.status !== "waiting" || wait === undefined) {
-      failures.push(`a:open: after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
+      fail("a:open", `after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
     } else if (!(wait.source?.closedBy ?? []).some((r: any) => r.by === "event" && r.event === "pull-request" && String(r.key).endsWith("/7"))) {
-      failures.push(`a:open: the wait names no pull request 7: ${show(wait.source)}`);
+      fail("a:open", `the wait names no pull request 7: ${show(wait.source)}`);
     } else {
       waiting = true;
       notes.push(`a: Open a PR pushed the run's branch and opened #7; in_progress on attempt ${accepted.attempts}, hold ${wait.id}`);
@@ -232,24 +217,24 @@ await runGoal(async (failures, tell) => {
       const hold = externalOf(again);
       const opened = Object.keys(github.pullRequests());
       if (reviewOf(again) !== undefined) {
-        failures.push(`b:no-review: after the line the run's commit came back for a review offering ${show(again?.holds?.find((h: any) => h.ask?.kind === "review")?.ask?.title)}, though it is on open PR 7`);
+        fail("b:no-review", `after the line the run's commit came back for a review offering ${show(again?.holds?.find((h: any) => h.ask?.kind === "review")?.ask?.title)}, though it is on open PR 7`);
         waiting = false;
       } else if (again?.status !== "waiting" || hold === undefined || !(hold.source?.closedBy ?? []).some((r: any) => String(r.key).endsWith("/7"))) {
-        failures.push(`b:waits-again: after the line the row reads ${again?.status}${hold === undefined ? " with no external hold" : ""}, not waiting on PR 7`);
+        fail("b:waits-again", `after the line the row reads ${again?.status}${hold === undefined ? " with no external hold" : ""}, not waiting on PR 7`);
         waiting = false;
       } else {
-        if (runs !== 1) failures.push(`b:one-run: ${runs} harness runs, not 1`);
-        if (again!.attempts !== accepted!.attempts) failures.push(`b:same-attempt: attempt ${again!.attempts}, was ${accepted!.attempts}`);
-        if (again!.run?.sessionId !== runSession) failures.push(`b:same-session: the run moved to session ${again!.run?.sessionId}`);
+        if (runs !== 1) fail("b:one-run", `${runs} harness runs, not 1`);
+        if (again!.attempts !== accepted!.attempts) fail("b:same-attempt", `attempt ${again!.attempts}, was ${accepted!.attempts}`);
+        if (again!.run?.sessionId !== runSession) fail("b:same-session", `the run moved to session ${again!.run?.sessionId}`);
         const tipAfter = github.remoteTip(branch);
         const runTip = execFileSync("git", ["rev-parse", `refs/heads/${branch}`], { cwd: checkout, encoding: "utf8" }).trim();
         if (tipAfter !== runTip) {
-          failures.push(`b:on-pr: PR 7's branch ${branch} on the remote is at ${tipAfter}, not the run's tip ${runTip} (was ${tipBefore})`);
+          fail("b:on-pr", `PR 7's branch ${branch} on the remote is at ${tipAfter}, not the run's tip ${runTip} (was ${tipBefore})`);
         }
-        if (opened.length !== 1) failures.push(`b:one-pr: the stub holds pull requests ${opened.join(", ")}, not PR 7 alone`);
+        if (opened.length !== 1) fail("b:one-pr", `the stub holds pull requests ${opened.join(", ")}, not PR 7 alone`);
         notes.push(`b: ${runs} run, attempt ${again!.attempts}, session kept, no review; pushed ${branch} ${tipBefore.slice(0, 8)} → ${tipAfter.slice(0, 8)}, waiting on #7 (${hold.id}), ${opened.length} PR`);
       }
-    } else failures.push("b: not reached, the task never waited");
+    } else fail("b:reached", "not reached, the task never waited");
 
     // ---- c: GitHub says merged; a line completes the task with PR 7 on its output, and runs nothing.
     if (waiting) {
@@ -259,18 +244,18 @@ await runGoal(async (failures, tell) => {
       const done = await until(id, (r) => !["running", "waiting"].includes(r?.status));
       await sleep(1_000);
       const runs = coder.runs.length - runsBefore;
-      if (done?.status !== "done") failures.push(`c:completed: the row reads ${done?.status}, not done`);
+      if (done?.status !== "done") fail("c:completed", `the row reads ${done?.status}, not done`);
       else if (!((done.output?.pullRequests ?? []) as any[]).some((p) => p.number === 7 && p.state === "merged" && p.url === stubPullRequestUrl(7))) {
-        failures.push(`c:completed: the output names no merged PR 7: ${show(done.output?.pullRequests)}`);
+        fail("c:completed", `the output names no merged PR 7: ${show(done.output?.pullRequests)}`);
       }
-      if (runs !== 0) failures.push(`c:no-run: ${runs} harness runs after the merge, not 0`);
+      if (runs !== 0) fail("c:no-run", `${runs} harness runs after the merge, not 0`);
       if (done?.status === "done" && runs === 0) notes.push(`c: completed with ${show(done.output?.pullRequests)}, no run`);
-    } else failures.push("c: not reached, the task was not waiting");
+    } else fail("c:reached", "not reached, the task was not waiting");
 
     notes.push(`gh: ${github.ghCalls().length} calls, ssh: ${github.sshCalls().length}`);
-    return { failures, evidence: notes.join("; ") };
+    evidence(notes.join("; "));
   } finally {
     await handle.close?.();
     await lab.dispose();
   }
-});
+}).run();

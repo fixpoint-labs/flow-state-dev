@@ -16,11 +16,11 @@
 
 Needs `LINEAR_API_KEY`, a Claude Code that can run (signed in, or `ANTHROPIC_API_KEY`), and `git`.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them. The tags: `title`, `linear-call`, `process-read`, `key-in-process`, `key-stored`.
 
-- `GOAL_CONTROL=no-linear` — FSD's servers cleared on the project with `setMcpServers []` before filing. Must FAIL on *the title*.
-- `GOAL_CONTROL=no-key` — the filer's key cleared on the key route before filing. Must FAIL on *the title*.
-- `GOAL_CONTROL=key-in-run` — the key handed to the run's environment, appended to `NO_PROXY` (a name the run is passed, so nothing else about the run changes). Must FAIL on *the key in a Claude Code process's environment*, which proves the narrowed process check still reads the run.
+- `GOAL_CONTROL=no-linear` — FSD's servers cleared on the project with `setMcpServers []` before filing. Must FAIL `title` (`linear-call` may go red with it).
+- `GOAL_CONTROL=no-key` — the filer's key cleared on the key route before filing. Must FAIL `title` (`linear-call` may go red with it).
+- `GOAL_CONTROL=key-in-run` — the key handed to the run's environment, appended to `NO_PROXY` (a name the run is passed, so nothing else about the run changes). Must FAIL `key-in-process` (the key in a Claude Code process's environment), which proves the narrowed process check still reads the run.
 
 Today's `main` has no `mcpServers` on a project and no key route, so the check can't be set up there; it fails at setup.
 

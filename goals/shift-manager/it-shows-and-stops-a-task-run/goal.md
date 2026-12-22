@@ -27,7 +27,7 @@
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-shows-and-stops-a-task-run/run.mts`
 
-**Controls:** each rebuilds Shift Manager with one module swapped for a module under `controls/` (`src/lib/task-items.ts`, the run's flow and items, unless it says otherwise). The build fails if the swap never fired. FIX-2776 moved the screen onto package hooks and deleted `src/lib/run.ts`, which these controls used to swap; each now swaps the module that took its job.
+**Controls:** each rebuilds Shift Manager with one module swapped for a module under `controls/` (`src/lib/task-items.ts`, the run's flow and items, unless it says otherwise). The build fails if the swap never fired. `--list` prints them; each failure is tagged by its leg (the row it failed on leads its text). FIX-2776 moved the screen onto package hooks and deleted `src/lib/run.ts`, which these controls used to swap; each now swaps the module that took its job.
 
 - `GOAL_CONTROL=worker-session` (swaps `src/lib/session-feed.ts`): the Session's feed follows the newest other session on the run's flow, or on any flow when the run's flow has no other. Must fail at **items equal the run session's**.
 - `GOAL_CONTROL=optimistic-interrupt` (swaps `src/lib/workforce.ts`): Interrupt's `stopRun` answers without calling abort, so the run's record never reads `aborted`. Must fail at **the request reads aborted first**.

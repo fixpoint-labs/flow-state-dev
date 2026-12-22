@@ -20,7 +20,7 @@ Then, read from git and the Lab's routes: `a:completed`, `b:completed` (each tas
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/a-fresh-open-works-fsd-and-shift-manager/run.mts`. Needs `LINEAR_API_KEY`, a Claude Code credential, the Shift Coordinator's and EM's model keys, `git`. Up to twenty minutes.
 
-**Controls** (`GOAL_CONTROL=list`):
+**Controls** (`--list` prints them):
 
 - `GOAL_CONTROL=no-linear`: FSD's MCP servers cleared through the projects flow (`setMcpServers []`) before asking. Must FAIL `a:title`.
 - `GOAL_CONTROL=no-key`: the Settings step skipped, with `LINEAR_MCP_API_KEY` unset. Must FAIL `a:title`.
