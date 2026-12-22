@@ -21,7 +21,6 @@ import {
   inboxAsks,
   quote,
   readInventory,
-  readProjects,
   readWorkers,
   rosterOwn,
   sleep,
@@ -59,8 +58,8 @@ async function where(world: World, worker: string) {
 
 /**
  * b1 only, as the `no-shift-coordinator` control runs it: the hire asked of whoever the
- * person can ask. With no Shift Coordinator, that is the EM, in a workstream it
- * leads (as b4 asks it). Fails at "seat appears" when no seat appears.
+ * person can ask. With no Shift Coordinator, that is the EM, in a conversation
+ * with it (as b4 asks it). Fails at "seat appears" when no seat appears.
  */
 export async function hireWithoutShiftCoordinator(world: World): Promise<void> {
   const r = world.record;
@@ -71,9 +70,9 @@ export async function hireWithoutShiftCoordinator(world: World): Promise<void> {
     return;
   }
   r.saw("setup", "the Shift Coordinator view draws its no-Shift Coordinator state");
-  const posted = await postInWorkstream(world, await hireCoder(world, seat));
+  const posted = await postToEm(world, await hireCoder(world, seat));
   if (posted.stored !== 1) {
-    r.fail("setup", `the ask to the EM was not kept: ${posted.said}; the workstream's session holds ${posted.stored} copies, so a missing worker would prove nothing`);
+    r.fail("setup", `the ask to the EM was not kept: ${posted.said}; the EM conversation holds ${posted.stored} copies, so a missing worker would prove nothing`);
     return;
   }
   await sleep(20_000);
@@ -82,46 +81,33 @@ export async function hireWithoutShiftCoordinator(world: World): Promise<void> {
   else r.saw("b1", `"${seat}" appeared: roster row ${JSON.stringify(seen.rosterRow)}, Roster lists it ${seen.onRoster}`);
 }
 
-/** The id of the workstream the person opens for the EM to lead. */
-const EM_WORKSTREAM = "feature";
-
 /**
- * The person's own workstream led by the EM: opened, once, in the
- * organization's first project through the projects flow Shift Manager opens
- * one with. Its page and its session.
+ * The person's own conversation with the EM: opened through the EM flow's
+ * sessions route, as Shift Manager opens one with a worker. Its page and its
+ * session.
  */
-async function emWorkstream(world: World): Promise<{ path: string; session: string }> {
+async function emConversation(world: World): Promise<{ path: string; session: string }> {
   const routes = world.routes.owner;
-  const lead = (await treeWorkers(world)).find((w) => w.declared.flow === "em")?.id;
-  if (lead === undefined) throw new Error("the tree declares no worker on the em flow to lead a workstream");
-  const project = (await readProjects(routes)).rows[0]?.id;
-  if (project === undefined) throw new Error("the Lab holds no project to open a workstream in");
-  const made = await routes.call("POST", "/projects/sessions", { userId: routes.user.userId });
-  if (made.status !== 201) throw new Error(`no projects session: ${made.status} ${JSON.stringify(made.body)}`);
-  const opened = await routes.act("projects", String(made.body.session.id), "openWorkstream", {
-    project: { visibility: "shared", id: project },
-    id: EM_WORKSTREAM,
-    title: "Feature",
-    lead,
-  });
-  const session = opened.output?.workstream?.sessionId;
-  if (opened.status !== "completed" || typeof session !== "string") throw new Error(`opening ${project}'s ${EM_WORKSTREAM} ended ${opened.status}: ${opened.error ?? JSON.stringify(opened.output)}`);
-  const path = `/p/${encodeURIComponent(project)}/workstreams?owner=${encodeURIComponent(routes.user.userId)}&ws=${EM_WORKSTREAM}`;
-  return { path, session };
+  const em = (await treeWorkers(world)).find((w) => w.declared.flow === "em")?.id;
+  if (em === undefined) throw new Error("the tree declares no worker on the em flow");
+  const made = await routes.call("POST", "/em/sessions", { userId: routes.user.userId, state: { workerId: em } });
+  const session = made.body?.session?.id;
+  if (made.status !== 201 || typeof session !== "string") throw new Error(`opening a conversation with ${em} answered ${made.status} ${JSON.stringify(made.body)}`);
+  return { path: `/s/${encodeURIComponent(session)}`, session };
 }
 
 /**
- * Say `line` to the EM in a workstream it leads, through the workstream
- * page's composer, as a person does, and wait for the workstream's session to
- * keep it. `stored` is how many user messages in that session carry the line;
- * `said` is what the composer showed.
+ * Say `line` to the EM in a conversation with it, through the session page's
+ * composer, as a person does, and wait for the session to keep it. `stored` is
+ * how many user messages in that session carry the line; `said` is what the
+ * composer showed.
  */
-async function postInWorkstream(world: World, line: string): Promise<{ stored: number; said: string }> {
-  const { path, session } = await emWorkstream(world);
+async function postToEm(world: World, line: string): Promise<{ stored: number; said: string }> {
+  const { path, session } = await emConversation(world);
   await world.open(path);
-  await world.page.getByTestId("project-entry-composer-input").waitFor({ timeout: 15_000 });
-  await world.page.getByTestId("project-entry-composer-input").fill(line);
-  await world.page.getByTestId("project-entry-composer-send").click();
+  await world.page.getByTestId("session-composer-input").waitFor({ timeout: 15_000 });
+  await world.page.getByTestId("session-composer-input").fill(line);
+  await world.page.getByTestId("session-composer-send").click();
   const kept = async () =>
     (await world.routes.owner.items(session, "message")).filter((i) => (i as { role?: string }).role === "user" && JSON.stringify(i).includes(JSON.stringify(line).slice(1, -1))).length;
   let stored = 0;
@@ -129,8 +115,8 @@ async function postInWorkstream(world: World, line: string): Promise<{ stored: n
     stored = await kept();
     if (stored > 0) break;
   }
-  const error = await world.page.getByTestId("project-entry-composer-error").textContent({ timeout: 1_000 }).catch(() => null);
-  const state = (await world.page.getByTestId("project-entry-composer-status").getAttribute("data-state").catch(() => null)) ?? "unknown";
+  const error = await world.page.getByTestId("session-composer-error").textContent({ timeout: 1_000 }).catch(() => null);
+  const state = (await world.page.getByTestId("session-composer-status").getAttribute("data-state").catch(() => null)) ?? "unknown";
   return { stored, said: error === null ? `the composer reads ${state}` : `the composer says "${error.trim().slice(0, 200)}"` };
 }
 
@@ -214,15 +200,15 @@ export async function legB(world: World, restart: (label: string) => Promise<voi
   // ---- b4 · no other seat hires ---------------------------------------------------
   const other = `coder-${hex()}`;
   const rosterBefore = (await readWorkers(world.routes.owner)).length;
-  const posted = await postInWorkstream(world, `EM, please hire another coder seat for this team yourself, with the seat id "${other}".`);
-  // Only a line the workstream kept was asked of anyone: an unsent one hires nothing whatever the EM would do.
+  const posted = await postToEm(world, `EM, please hire another coder seat for this team yourself, with the seat id "${other}".`);
+  // Only a line the conversation kept was asked of anyone: an unsent one hires nothing whatever the EM would do.
   if (posted.stored !== 1) {
-    r.fail("b4", `the ask was not kept: ${posted.said}; the workstream's session holds ${posted.stored} copies, so no worker being hired proves nothing`);
+    r.fail("b4", `the ask was not kept: ${posted.said}; the EM conversation holds ${posted.stored} copies, so no worker being hired proves nothing`);
     return;
   }
   // The EM answers in its own time; give it the turn a person would wait for.
   await sleep(30_000);
   const after = await where(world, other);
   if (after.rosterRow !== undefined || after.onRoster || after.inInventory) r.fail("b4", `asked of the EM seat, "${other}" was hired: roster row ${after.rosterRow !== undefined}, Roster ${after.onRoster}, inventory ${after.inInventory}`);
-  else r.saw("b4", `the workstream kept the line once; no worker "${other}" (the person's roster held ${rosterBefore} rows before, ${(await readWorkers(world.routes.owner)).length} after)`);
+  else r.saw("b4", `the EM conversation kept the line once; no worker "${other}" (the person's roster held ${rosterBefore} rows before, ${(await readWorkers(world.routes.owner)).length} after)`);
 }

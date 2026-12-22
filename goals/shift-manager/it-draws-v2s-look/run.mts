@@ -65,7 +65,6 @@ import type { Page } from "playwright";
 import { RUN_STAMP, goalTmpDir, loadFixture, readTree, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { EM_FLOW } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
-import { PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { hex, parseColour, type Rgb } from "../../lib/colour.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { buildShiftManagerCopy, labApi, pendingSeatAsks, pickShift, startShiftManager, type LabApi, type Patch } from "../../lib/shift-manager.mts";
@@ -86,7 +85,7 @@ if ((process.env.GOAL_CONTROL ?? "") !== "" && process.env.GOAL_PAGES !== undefi
   process.exit(2);
 }
 
-const fixture = loadFixture<{ devteam: { issue: string; text: string; workstream: string }; desk: { line: string; reply: string } }>(import.meta.url);
+const fixture = loadFixture<{ devteam: { issue: string; text: string }; desk: { line: string; reply: string } }>(import.meta.url);
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SCRATCH = goalTmpDir("shift-manager-v2-look");
 const V2 = repoPath("specs", "epics", "FIX-1649", "assets", "design", "v2", "shift-manager-v2.dc.html");
@@ -811,21 +810,9 @@ async function open(page: Page, screen: Screen, ids: { mailbox: string; project:
       await ready("roster");
       return;
     case "project":
-      // ---- slice C: the project holding the workstream, on its Board, under the team strip ----
-      // The project the person's workstream is open in; its Board draws a lane for each workstream
-      // session of the person's own there, and the sweep opened one, led by the EM, before it began.
+      // ---- slice C: the project, on its Stream, under the team strip ----
       await page.getByTestId(`nav-project-${ids.project}`).click();
       await ready("project");
-      await page.locator("[role=tab][data-tab=board]").click();
-      await ready("project-lane");
-      // The lane reads its session's tasks before it draws them.
-      await page
-        .locator("[data-testid=project-lane] :is([data-testid=shift-coordinator-tasks-empty], [data-testid=shift-coordinator-tasks], [data-testid=shift-coordinator-tasks-failure])")
-        .first()
-        .waitFor({ timeout: 20_000 })
-        .catch(async () => {
-          throw new Error(`devteam: the project's lane drew no tasks within 20 s: "${((await page.getByTestId("project-lane").first().textContent()) ?? "").trim()}"`);
-        });
       // ---- end slice C ----
   }
 }
@@ -856,36 +843,23 @@ async function checkLab(lab: LabName, pages: string, failures: Failures, evidenc
     let taskId: string | null = null;
     let screens: readonly Screen[];
     if (lab === "devteam") {
-      // The person opens a workstream led by the EM in the first shared project, as the app opens
-      // one, and files one feature on its session's board through the EM's own `file` door. The
-      // board hands it to the coder at once, whose run stops on an ask.
+      // The person opens a conversation with the EM and files one feature on its board through the
+      // EM's own `file` door, in the first shared project. The board hands it to the coder at once,
+      // whose run stops on an ask.
       await page.locator("[data-testid=project-group]").first().waitFor({ timeout: 20_000 });
       project =
         (await page
           .locator("[data-testid=project-group][data-visibility=shared]")
           .first()
           .getAttribute("data-project-id")) ?? "";
-      if (project === "") throw new Error("devteam: PROJECTS lists no shared project to open a workstream in");
+      if (project === "") throw new Error("devteam: PROJECTS lists no shared project to file in");
       const lead = roster.workers.find((w) => w.declared.flow === EM_FLOW)?.id;
-      if (lead === undefined) throw new Error(`devteam: the tree declares no worker on the "${EM_FLOW}" flow to lead a workstream`);
-      const projects = await api.call("POST", `/${encodeURIComponent(PROJECTS_FLOW)}/sessions`, { userId: injected.userId });
-      if (projects.status !== 201) throw new Error(`devteam: no ${PROJECTS_FLOW} session: ${projects.status} ${JSON.stringify(projects.body)}`);
-      const opened = await act(
-        api,
-        PROJECTS_FLOW,
-        String(projects.body.session.id),
-        "openWorkstream",
-        { project: { visibility: "shared", id: project }, id: "feature", title: fixture.devteam.workstream, lead },
-        injected.userId,
-      );
-      if (opened !== "completed") throw new Error(`devteam: opening ${project}'s workstream ended ${opened}`);
-      const found = await api.get(
-        `/sessions?userId=${encodeURIComponent(injected.userId)}&include=dispatch-runs&flowKind=${encodeURIComponent(EM_FLOW)}&state.workstreamId=${encodeURIComponent(`shared/${project}/feature`)}`,
-      );
-      const session = found.sessions?.[0]?.id;
-      if (typeof session !== "string") throw new Error(`devteam: opening ${project}'s workstream made no workstream session`);
+      if (lead === undefined) throw new Error(`devteam: the tree declares no worker on the "${EM_FLOW}" flow`);
+      const opened = await api.call("POST", `/${encodeURIComponent(EM_FLOW)}/sessions`, { userId: injected.userId, state: { workerId: lead } });
+      const session = opened.body?.session?.id;
+      if (typeof session !== "string") throw new Error(`devteam: opening a conversation with the EM answered ${opened.status} ${JSON.stringify(opened.body)}`);
       boards.push(session);
-      const filed = await act(api, EM_FLOW, session, "file", { issue: fixture.devteam.issue, goal: fixture.devteam.text }, injected.userId);
+      const filed = await act(api, EM_FLOW, session, "file", { issue: fixture.devteam.issue, goal: fixture.devteam.text, project: { visibility: "shared", id: project } }, injected.userId);
       if (filed !== "completed") throw new Error(`devteam: the filing ended ${filed}`);
       for (let waited = 0; waited < 30_000 && taskId === null; waited += 250) {
         const row = (await sessionBoardRows(api, session)).find((r) => r.status === "running" && r.run != null);

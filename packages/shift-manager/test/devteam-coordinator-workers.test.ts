@@ -143,7 +143,7 @@ describe("DevTeam's triage coordinator", () => {
     expect(listed.output.delegates).toEqual([
       {
         worker: "eng.em",
-        description: "Files each feature as a task for the coder, and keeps the workstream it leads current; never does the work itself.",
+        description: "Files each feature as a task for the coder; never does the work itself.",
         takes: "tasks",
         inputSchema: null,
       },

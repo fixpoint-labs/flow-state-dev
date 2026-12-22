@@ -4,14 +4,12 @@
       "onTaskReceived": "onTaskRecieved",
       "onTaskSteered": "onTaskSteerd",
       "onMessageReceived": "onMessageRecieved",
-      "onWorkstreamOpened": "onWorkstreamOpend",
       "onTaskSettled": "onTaskSetled"
     },
     {
       "onTaskReceived": "onTaskReceive",
       "onTaskSteered": "onTaskSteer",
       "onMessageReceived": "onMesageReceived",
-      "onWorkstreamOpened": "onWorkStreamOpened",
       "onTaskSettled": "onTaskSettle"
     }
   ]

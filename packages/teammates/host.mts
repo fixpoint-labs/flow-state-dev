@@ -11,7 +11,8 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
-import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { githubTrustedReviewers, operatorGitHub, pullRequestWorkstreamKit, runProjectLookup, type OperatorGitHubTokenRead, type PullRequestWorkstreamOptions, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { projectSourceTools } from "@flow-state-dev/projects";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { checkCommandsFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
@@ -75,6 +76,8 @@ export interface TeammatesOptions {
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
   adapters?: Parameters<typeof createFlowState>[0]["adapters"];
+  /** The Pull Request workstream's reviewer, an act posting one GitHub review on each head a coding task's pull request reaches. Unset: no workstream. */
+  pullRequestReview?: PullRequestWorkstreamOptions["review"];
   /** Kits installed beside the lab's own, such as a plugin's that fills the `teammates` kit's slots. */
   kits?: readonly KitInstance[];
   /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
@@ -113,8 +116,6 @@ export async function openTeammates(options: TeammatesOptions) {
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
-  // No implicit coding agent: the harness kit has a default only when the setting names one.
-  const harness = options.harness;
   const models = [...new Set([options.model, ...(options.models ?? [])])];
   // Coding off: no repository check.
   const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
@@ -131,6 +132,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
+  const prWorkstream = options.pullRequestReview === undefined ? undefined : pullRequestWorkstreamKit({ review: options.pullRequestReview, github, installation: () => installation });
   const kits = [
     workforce({
       agent: {
@@ -138,7 +140,7 @@ export async function openTeammates(options: TeammatesOptions) {
         showSettings: ["icon", "color", "model", "suggestions"],
         retiredSettings: ["harness"],
         model: options.model,
-        catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
+        catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search(), fetch: fetch() },
         uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
@@ -148,19 +150,18 @@ export async function openTeammates(options: TeammatesOptions) {
     }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
-      ...(harness === undefined ? {} : { defaultHarness: harness }),
+      ...(options.harness === undefined ? {} : { defaultHarness: options.harness }), // No implicit coding agent: a default only when the setting names one.
       review: true,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
-      ...(options.screenshots === undefined
-        ? {}
-        : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
+      ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
       ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
       branchPrefix: "teammates/",
       logReadiness: coding.on,
       exposeAccount: options.user === undefined,
-      onPullRequestRecorded: reviewers.follow(github),
+      onPullRequestRecorded: reviewers.follow(github, prWorkstream === undefined ? {} : { workstream: prWorkstream.workstream }),
     }),
+    ...(prWorkstream === undefined ? [] : [prWorkstream.kit]),
     teammates(),
     options.sidebar ?? teammatesSidebar(),
     itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)

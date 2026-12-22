@@ -18,8 +18,8 @@
  *   user's key until that user stores one.
  * - **Its own coder brief and commit style** ({@link FSD_DOCUMENTS},
  *   {@link FSD_SKILLS}), in place of the tree's.
- * - **Nothing else at open**: no ask waiting in Inbox and no workstream, so a
- *   user's first act is asking for work.
+ * - **Nothing else at open**: no ask waiting in Inbox, so a user's first act
+ *   is asking for work.
  * - **Claude Code as the coder by default** (`harness.mts`): at start the Lab
  *   asks Claude Code for an account and refuses to start without one, naming
  *   what to set. `DEVFORCE_LAB_HARNESS=stub` runs the scripted coder instead.

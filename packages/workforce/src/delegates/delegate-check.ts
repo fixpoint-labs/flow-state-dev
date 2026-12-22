@@ -75,5 +75,3 @@ export function createDelegateCheck(installation: WorkerInstallation) {
     };
   };
 }
-
-export type DelegateChecker = ReturnType<typeof createDelegateCheck>;

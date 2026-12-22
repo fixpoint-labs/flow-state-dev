@@ -41,6 +41,8 @@ export interface TeammatesAppOverrides {
   readonly moreHarnesses?: TeammatesOptions["moreHarnesses"];
   /** Every coding agent on the scripted harness, its steps this far apart (as `GOAL_HARNESS=stub` sets). */
   readonly scriptedHarnessStepMs?: number;
+  /** Kits installed beside the enabled plugins': a goal's workstreams and the flow that opens one. */
+  readonly moreKits?: readonly KitInstance[];
 }
 
 /**
@@ -76,7 +78,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   }
   return openTeammates({
     folders,
-    kits: plugins,
+    kits: [...plugins, ...(overrides.moreKits ?? [])],
     flows: [...admin.flows],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),

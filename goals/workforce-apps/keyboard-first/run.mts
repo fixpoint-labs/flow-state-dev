@@ -8,7 +8,7 @@
  *      Alt+↑/↓, `/`, `?`, the view switch's one Tab stop, and `/ ? [` typed as text
  *   b  the Teammates lab: ⌘K a teammate, Alt+↓, hire by keys, fire by keys
  *   c  Shift Manager's Jump to on DevTeam: its combobox, every sidebar screen,
- *      a project, a workstream, a worker by id, a task by its board ref, Tab
+ *      a project, a worker by id, a task by its board ref, Tab
  *      kept inside, focus put back on Esc
  *
  * Every app's pages are built from a scratch copy of its source (a control's
@@ -56,7 +56,6 @@ const STEPS = {
   c1: "c: ⌘K's input is a combobox, and ↓ moves its aria-activedescendant",
   c2: "c: each sidebar screen by name opens that screen",
   c3: "c: the project's name opens it",
-  c4: "c: the workstream's name opens it",
   c5: "c: the coder's id opens Roster on its team with its row focused and in view",
   c6: "c: a task's board ref opens that task",
   c7: "c: eight Tabs and eight Shift+Tabs stay inside the open palette",
@@ -523,7 +522,7 @@ const SCREENS: Array<[string, string]> = [
 async function legC(browser: Browser, pages: string) {
   const served = await startShiftManager({ scratch: SCRATCH, label: "devteam", config: DEVTEAM_CONFIG, pages, env: { DEVTEAM_STORE: join(SCRATCH, "c", "devteam.sqlite") }, timeoutMs: 180_000 });
   try {
-    // What the run creates, through the Lab's routes as its owner: a project, a workstream in it, a task on its board.
+    // What the run creates, through the Lab's routes as its owner: a project, and a task on the board of a conversation with the EM.
     const roster = await readTree(LAB_TREE);
     const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
     if (em === undefined) throw new Error("setup: the DevTeam tree declares no EM");
@@ -535,12 +534,10 @@ async function legC(browser: Browser, pages: string) {
     const project = { id: "keys-orchard", title: "Keys Orchard" };
     const made = await api.act(PROJECTS_FLOW, projectsSession, "createProject", { ...project, brief: "A project the keyboard goal opens.", visibility: "private" });
     if (made.status !== "completed") throw new Error(`setup: createProject ended ${made.status} ${made.error ?? ""}`);
-    const workstream = { id: "lantern", title: "Lantern Sweep" };
-    const ws = await api.act(PROJECTS_FLOW, projectsSession, "openWorkstream", { project: { visibility: "private", id: project.id }, ...workstream, lead: em.id });
-    if (ws.status !== "completed") throw new Error(`setup: openWorkstream ended ${ws.status} ${ws.error ?? ""}`);
-    const wsSession = (await api.get(`/sessions?userId=${encodeURIComponent(LAB_USERS.owner.userId)}&include=dispatch-runs&flowKind=${EM_FLOW}&state.workstreamId=${encodeURIComponent(`private/${project.id}/${workstream.id}`)}`)).sessions?.[0]?.id;
-    if (typeof wsSession !== "string") throw new Error("setup: the workstream made no session");
-    const filed = await api.act(EM_FLOW, wsSession, "file", { issue: "keys-quartz", goal: "Write the quartz page" });
+    const opened = await api.call("POST", `/${EM_FLOW}/sessions`, { userId: LAB_USERS.owner.userId, state: { workerId: em.id } });
+    const emSession = opened.body?.session?.id;
+    if (typeof emSession !== "string") throw new Error(`setup: opening a conversation with the EM answered ${opened.status}`);
+    const filed = await api.act(EM_FLOW, emSession, "file", { issue: "keys-quartz", goal: "Write the quartz page", project: { visibility: "private", id: project.id } });
     const task = (filed.output as { taskId?: unknown } | undefined)?.taskId;
     if (filed.status !== "completed" || typeof task !== "string") throw new Error(`setup: filing the task ended ${filed.status} ${filed.error ?? JSON.stringify(filed.output)}`);
 
@@ -553,7 +550,7 @@ async function legC(browser: Browser, pages: string) {
       const jump = async (query: string) => {
         await sidebarEntry.focus();
         await palette(page, query);
-        // Workstreams are read when the palette opens; on a slow run they land after the typing.
+        // Some results are read when the palette opens; on a slow run they land after the typing.
         await page
           .waitForFunction((q) => [...document.querySelectorAll('[data-testid="jump-result"]')].some((r) => r.textContent?.includes(q)), query, { timeout: 5_000 })
           .catch(() => undefined);
@@ -600,13 +597,6 @@ async function legC(browser: Browser, pages: string) {
         expect((await at()) === want, `"${project.title}" opened ${await at()}, not ${want}`);
       });
 
-      await step("c4", async () => {
-        await jump(workstream.title);
-        await page.waitForTimeout(200);
-        const now = await at();
-        expect(now.startsWith(`/p/private/${project.id}/workstreams`) && now.includes(`ws=${workstream.id}`), `"${workstream.title}" opened ${now}, not ${project.id}'s ${workstream.id} workstream`);
-      });
-
       await step("c5", async () => {
         await jump(coder);
         await page.waitForTimeout(200);
@@ -618,8 +608,8 @@ async function legC(browser: Browser, pages: string) {
       });
 
       await step("c6", async () => {
-        // A conversation's board is `<session>.tasks`: the workstream session's, where the EM's door filed it.
-        const boardRef = `${wsSession}.tasks`;
+        // A conversation's board is `<session>.tasks`: the EM conversation's, where its door filed it.
+        const boardRef = `${emSession}.tasks`;
         await jump(boardRef);
         await page.waitForTimeout(200);
         const now = await at();

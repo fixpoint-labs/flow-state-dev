@@ -9,7 +9,7 @@ import { suspensionShape, type SuspendForUserKind } from "@flow-state-dev/core/t
 import { inboxItems, taskActionName } from "@flow-state-dev/orchestration/inbox";
 import type { InboxAsk, InboxViewValue } from "../../src/lib/inbox";
 import { CONVERSATION_BOARD_COLLECTION, conversationBoardRef, type BoardTaskView } from "../../src/lib/boards";
-import { workerOf, workstreamOf } from "../../src/lib/workers";
+import { workerOf } from "../../src/lib/workers";
 
 /** An ask a fixed Lab holds: where it waits, who asked, and what it says. */
 export type FixtureAsk = {
@@ -28,12 +28,10 @@ export type FixtureAsk = {
   since: number;
 };
 
-/** What a task's board is called on a screen: the workstream its conversation leads, else `@<worker>`, else the conversation's id. */
+/** What a task's board is called on a screen: `@<worker>`, else the conversation's id. */
 function ownerOf(sessions: readonly SessionSummary[], task: BoardTaskView): string {
   const session = sessions.find((s) => s.id === task.ownerSessionId);
   if (session === undefined) return task.ownerSessionId;
-  const workstream = workstreamOf(session);
-  if (workstream !== null) return workstream;
   const worker = workerOf(session);
   return worker === null ? task.ownerSessionId : `@${worker}`;
 }

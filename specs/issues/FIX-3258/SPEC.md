@@ -113,7 +113,7 @@ reader asks it. With nothing chosen it answers "nothing chosen", and the filing 
 | The harness kit's `codingBoard` view, which every task card reads, coding or not | **Extends.** With no `workspace` the kit serves the board alone, so task cards survive coding off |
 | `projectSourceTools` over the workspace host | **Leaves alone** with a checkout; with none, the tools answer that there is no working folder |
 | [FIX-3169 D1](../FIX-3169/DECISIONS.md#d1): the folder you `init` becomes a repository | **Amended** by [D1](DECISIONS.md#d1): without git, `init` and `start` go on, coding off. With git, kept |
-| [FIX-2876](https://linear.app/fixpoint-labs/issue/FIX-2876) and [FIX-2878](https://linear.app/fixpoint-labs/issue/FIX-2878): the pick, then the worker, then the kit default | **Kept.** [D3](DECISIONS.md#d3) removes the implicit last link: with no `harness` setting, the filing asks |
+| [FIX-2876](https://linear.app/fixpoint-labs/issue/FIX-2876) and [FIX-2878](https://linear.app/fixpoint-labs/issue/FIX-2878): the pick, then the worker, then the kit default | **Amended.** The `harness` setting comes before the worker ([Decided, not asked](DECISIONS.md#decided-not-asked)), and [D3](DECISIONS.md#d3) removes the implicit last link: with no `harness` setting, the filing asks |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|

@@ -12,7 +12,8 @@
  */
 import { defineMixin } from "@flow-state-dev/core";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
-import { readProjectSourceFor, sourceReadTools } from "./projects/project-source";
+import { sourceReadTools } from "@flow-state-dev/projects";
+import { readProjectSourceFor } from "@flow-state-dev/projects/internal";
 
 /** The mixin's name, as a worker's file names it under `mixins:`. */
 const SOURCE_READ_MIXIN = "sourceRead";

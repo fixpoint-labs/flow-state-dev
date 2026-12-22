@@ -91,8 +91,6 @@ import { workerTaskEntry } from "./conversation-board/task-entry";
 import { defineWorkerTaskBoard, type WorkerTaskBoardParts } from "./conversation-board/worker-task-board";
 import { AFTER_REPLY_CONCURRENCY, REPLY_CONCURRENCY } from "./conversation-board/task-settled";
 import { finishedTasksAnswerAgain } from "./conversation-board/take-finished";
-import { workstreamOpenedEntry } from "./projects/workstream-lead";
-import { WORKSTREAM_OPENED_ENTRY } from "./projects/workstream-ref";
 import { WORKER_PACKAGES_KEY, WORKER_SKILLS_KEY, WORKER_TOOLS_KEY, oneNameMessage } from "./manifest";
 import {
   catalogWorkerMixins,
@@ -109,7 +107,7 @@ import { workerSkillSchema, workerConfigSchema } from "./worker-config";
 import { turnConfigOf, verifiedWorkerOf } from "./workers/verified-worker";
 import { standingRulesMixin } from "./standing-rules/rules-mixin";
 import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rules-action";
-import { setWorkProjectAction } from "./projects/work-project";
+import { setWorkProjectAction } from "./project-work/work-project";
 import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
 import type { WorkerInstallation } from "./workers/installation";
 import { doorFields, setSessionFieldsAction } from "./workers/session-fields";
@@ -1546,7 +1544,7 @@ type AgentTurnBinding = {
   request?: { hooks: { requestStarted: BlockDefinition<any, any>[] } };
 };
 
-/** The built-in `agent` flow: the agent's turn behind its door, its workstream entries, and its task entry. */
+/** The built-in `agent` flow: the agent's turn behind its door, its internal entries, and its task entry. */
 function defineAgentFlowAround(
   options: AgentWorkerFlowOptions,
   settings: ReturnType<typeof agentWorkerTurn>["settings"],
@@ -1572,7 +1570,7 @@ function defineAgentFlowAround(
   // installation, Workforce's `requestStarted` fill runs it; with none, no
   // session carries that fill, so the door taps it itself (the standing-rule
   // tools are offered only on a marked turn). Only `respond` is marked, so
-  // task, notice and workstream entries run `run` unmarked.
+  // task and notice entries run `run` unmarked.
   const userTurn =
     installation === undefined
       ? sequencer({ name: "agent-user-turn", inputSchema }).tap(() => ({ actionName: RESPOND_ACTION }), markUserTurnFill).step(run)
@@ -1623,10 +1621,6 @@ function defineAgentFlowAround(
     ...(board !== undefined ? { views: board.views } : {}),
     internal: {
       actions: {
-        // A workstream's open: creates the lead's workstream session, linked
-        // at create, and runs nothing. That is what lets an agent worker lead
-        // a workstream.
-        [WORKSTREAM_OPENED_ENTRY]: workstreamOpenedEntry(),
         // A filing's wake runs this session's board; a task it filed ended
         // wakes this worker's turn with the notice (FIX-1802).
         ...(board?.entries({ onMessageReceived: run, onTaskSettled: run, steerTurn: run }) ?? {})

@@ -18,6 +18,7 @@
  * block name (`coordinator-judgment`), from the script a test hands in.
  */
 import { defineFlow, handler } from "@flow-state-dev/core";
+import type { KitInstance } from "@flow-state-dev/core";
 import type { FlowInstance, GeneratorModel } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores, runAction, type StoreRegistry } from "@flow-state-dev/engine";
 import type { SchedulerAdapter } from "@flow-state-dev/engine/host";
@@ -245,6 +246,8 @@ export type BoardHostOptions = {
   plainFlows?: Record<string, FlowInstance>;
   /** Flows that are no worker flow but are built on the installation (a subscription service flow), keyed by id. */
   plainFlowsOf?: (installation: WorkerInstallation) => Record<string, FlowInstance>;
+  /** Kits installed beside the flows, built on the installation (the workstreams kit). */
+  kitsOf?: (installation: WorkerInstallation) => KitInstance[];
   /** The engine's `errorCapture` handler (FIX-1983's reporter). */
   errorCapture?: (event: any) => void;
   /** Inbound transport adapters for the router, such as the scheduled-dispatch one. */
@@ -366,6 +369,7 @@ export function bootBoardHost(options: BoardHostOptions = {}) {
   });
   const state = createFlowState({
     flows: Object.values(instances),
+    ...(options.kitsOf === undefined ? {} : { kits: options.kitsOf(installation) }),
     stores: { default: { primary: stores } },
     ...(options.durable === true ? { durable: true } : {}),
     ...(options.maxDebtAgeMs === undefined ? {} : { maxDebtAgeMs: options.maxDebtAgeMs }),

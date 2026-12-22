@@ -21,7 +21,7 @@
 **Controls:**
 
 - `GOAL_CONTROL=no-mapping`: `projectWorkspace()` with no `checkouts`. Must FAIL **`a:in-checkout`**. Also fails every other leg-a assertion and `c:continues`, which need leg a's run.
-- `GOAL_CONTROL=ignore-org`: a module patch on `packages/workforce/src/projects/project-workspace.ts` drops the organization from the match (the run re-executes itself with the patch loaded and fails if it never reached the module). Must FAIL **`b:other-org-not-in-checkout`**, and nothing else.
+- `GOAL_CONTROL=ignore-org`: a module patch on `packages/projects/src/project-workspace.ts` drops the organization from the match (the run re-executes itself with the patch loaded and fails if it never reached the module). Must FAIL **`b:other-org-not-in-checkout`**, and nothing else.
 - `GOAL_CONTROL=detach`: `git switch --detach` in leg a's worktree after the task is held (DECISIONS D3's loser). Must FAIL **`c:continues`**, and nothing else.
 
 **What each assertion was shown failing on** (BP-003; ad-hoc mutations, restored): `a:builds` alone with `GOAL_BUILD="pnpm --filter @flow-state-dev/workspace exec false"`; `a:installs` (with `a:builds`, which never ran) with `npm_config_store_dir` an empty store; `b:private-not-in-checkout` alone with the visibility check removed from `checkoutFor`; `a:note-saved` alone with the local place's `filesDir` dropped in `local-host.ts`. `a:branch-in-checkout` has no isolating red state: a branch not in the checkout means a worktree not of the checkout, which `a:in-checkout` fails first.

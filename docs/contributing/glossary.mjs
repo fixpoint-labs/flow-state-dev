@@ -482,6 +482,14 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Workgroup",
+    means:
+      "A message board a workstream opens for the owner's workers it names, fixed when it opens: `workgroup:<the workstream's session id>`, one per workstream. Each member works in a session of its own on it; a tell or `askSession` to another member there goes on its board, and a task for a member names it as `target`, so it runs in the member's session there. Not a team (a group of workers in files) and not a project.",
+    decision: "FIX-3311 (epic FIX-3307): the owner's answer to teammates' sessions filling up",
+    published: false,
+    retires: [],
+  },
+  {
     term: "A session's message board",
     means:
       "The message board a worker's session is on: its readonly `messageBoardId`, set when a message's dispatch opens the session. A turn there reads the board's window as its history; no tool names the board, and the person's list of conversations leaves the session out. The sibling of a session's task board.",
@@ -798,8 +806,36 @@ export const ENTRIES = [
       },
     ],
   },
-  { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Workforce vocabulary", published: true, retires: [] },
-  { term: "Workstream", means: "One area of a shared project, with one owner.", decision: "Workforce vocabulary", published: true, retires: [] },
+  { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Projects vocabulary (`@flow-state-dev/projects`; FIX-3312 moved it out of Workforce)", published: true, retires: [] },
+  {
+    term: "Workstream",
+    means:
+      "Work that runs in milestones to a checked done: one session of the workstreams kit's flow, opened by key from an app's own event, with a progress entry anyone in the organization reads and only its owner writes. Not a task, and not an area of a project.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9): rewritten for the workstreams kit; Workforce's project workstreams are gone (FIX-3310)",
+    published: true,
+    retires: [],
+  },
+  {
+    term: "Milestone",
+    means: "One step of a workstream, named for what it achieves: an `act` block that does its work and a `judge` block that says what came of it. A workstream's milestones run in key order. Not Linear's or GitHub's milestone.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9): milestone, not phase (the owner, 2026-12-16)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Verdict",
+    means: "What a judge returns: a name the milestone's `verdicts` maps to where the workstream goes next (`next`, `done`, `end`, or another milestone), or the built-in `wait` and `ask`. `end` ends it not done. The same word as `goalSeekLoop`'s judge returns.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9); `end`, FIX-3315",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Judge",
+    means: "The block that reads a milestone's work, and the event that started the turn, and returns a verdict. A workstream is done only on a judge's verdict or the person's answer. The same word as `goalSeekLoop`'s.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9)",
+    published: false,
+    retires: [],
+  },
   {
     term: "Session field",
     means:
@@ -812,8 +848,8 @@ export const ENTRIES = [
   { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
   {
     term: "Project coordinator",
-    means: "Your coordinator for one project: one session per user per project. Never a room or a talk session.",
-    decision: "Workforce vocabulary",
+    means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. Published pages name it until the release's docs drop it; new code and prose don't. Never a room or a talk session.",
+    decision: "FIX-3312 amendment (2026-12-21) cut it; the retired words stay retired",
     published: true,
     retires: [
       {
@@ -822,9 +858,9 @@ export const ENTRIES = [
         // An English word too ("room to grow"): read in code and published pages only (FIX-2354 D1).
         reach: "meaning",
         re: /\b[Rr]ooms?\b|room-(?:lines|seq|answers|deliveries)|Room[A-Z]\w*|\broom[A-Z]\w*|\bROOM_\w*/g,
-        say: "the project coordinator",
+        say: "a coordinator's conversation",
       },
-      { id: "talk-session", check: "guard", re: /talk[ _-]?sessions?|talk-?template|talkFor\b|\bTALK_\w+/gi, say: "the project coordinator" },
+      { id: "talk-session", check: "guard", re: /talk[ _-]?sessions?|talk-?template|talkFor\b|\bTALK_\w+/gi, say: "a coordinator's conversation" },
     ],
   },
   {
@@ -993,7 +1029,7 @@ export const ENTRIES = [
   {
     term: "Mode",
     means: "A name for how a coding run is told what to do and when it counts as done (`ModeSpec`: `name`, `instructions`, `doneWhen`). A harness manager runs one; a run's key, branch and checkout end in its name. A coding task names the mode it runs (`mode`, one the app registered, the app's `defaultMode` when it names none), checked at filing. Not a stage of a task on a board.",
-    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays free for a later task-board idea; FIX-2878 (a task names its mode)",
+    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays unused (a workstream's step is a milestone, FIX-3307 ER-9); FIX-2878 (a task names its mode)",
     // Code and goals only: the published pages and READMEs that still name the old type are rewritten at
     // release (`/release-docs`), and a changeset names the old names to say what replaced them.
     retires: [
@@ -1240,8 +1276,8 @@ export const ENTRIES = [
 // 2. The exemptions
 // ---------------------------------------------------------------------------------------------
 
-/** The projects surface, where "member" is a project's: its modules, their tests, the Projects page and figure, and the revamp's Projects page with its sheets. */
-const PROJECT_MODULES = /^packages\/workforce\/src\/projects\/|^packages\/workforce\/test\/(?:projects?|workstreams?)[\w-]*\.test\.ts$|^apps\/docs\/docs\/workforce\/(?:projects\.md|project-overview\.svg)$|^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/catalog\/workforce\/(?:projects(?:\.facts|\.record)?\.md|figures\/a-shared-project\.svg)$/;
+/** The projects surface, where "member" is a project's: its package, the Workforce modules that run a project's work, their tests, the Projects page and figure, and the revamp's Projects page with its sheets. */
+const PROJECT_MODULES = /^packages\/projects\/|^packages\/workforce\/src\/project-work\/|^packages\/workforce\/test\/projects?[\w-]*\.test\.ts$|^apps\/docs\/docs\/workforce\/(?:projects\.md|project-overview\.svg)$|^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/catalog\/workforce\/(?:projects(?:\.facts|\.record)?\.md|figures\/a-shared-project\.svg)$/;
 
 /**
  * Every place a retired word is kept on purpose. Each names the retirements it keeps and why.
@@ -1595,7 +1631,7 @@ const EXEMPTIONS = [
     why: "WR-3: a task parked on its worker's question to a person",
   },
   {
-    path: /^packages\/workforce\/(src\/coordinator\/(coordinator-flow|coordinator-keys)\.ts|test\/(worker-discovery|project-workspace-workstream|project-workspace-task)\.test\.ts)$/,
+    path: /^packages\/workforce\/(src\/coordinator\/(coordinator-flow|coordinator-keys)\.ts|test\/(worker-discovery|project-workspace-task)\.test\.ts)$/,
     line: /COORDINATOR_ROUTE_ASK|routeAsked|askRoute|askDoor|askThroughHiredWorker|askSource|\bAsked\b/,
     rules: ["ask-symbol"],
     why: "WR-5: asking a model to route, or asking a door or a source a question; not a wait",
