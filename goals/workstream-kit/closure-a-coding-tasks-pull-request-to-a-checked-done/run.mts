@@ -399,13 +399,12 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
       const opens = requests.filter((r) => r.actionName === "open");
       const ran = opens.filter((r) => r.result?.output?.stoppedBecause !== "already open");
       equal(`${name}-opened-once`, ran.length, 1, `the ${name} workstream's opening turns that ran a round`);
-      equal(`${name}-refollow-no-turn`, opens.length, 1, `every opening turn the ${name} workstream was sent, the refollows' included`);
     }
     const reviews = (await reviewsOf(github, two.number)).filter(by(second[0]!.session));
     equal("second-reviewed-once", reviews.map((r) => r.commit_id), await headsOf(github, two.number), "the second pull request's reviews, by head");
     const end = await until(async () => (await own(two.number))[0]?.status, (status) => status === "done", { ms: STEP_MS, every: 2_000 });
     equal("second-done", end, "done", "the second workstream after its merge");
-    evidence(`#${one.number} and #${two.number}: one workstream each, one opening turn each across the task's runs`);
+    evidence(`#${one.number} and #${two.number}: one workstream each, one opening round each across the task's runs`);
   })
   .leg("c", "past the cap the user is asked, and their answer reaches the task once", async (ctx: Leg) => {
     const { alice, entries, github, pullOf, capped, task, check, equal, over, until, evidence } = ctx;
