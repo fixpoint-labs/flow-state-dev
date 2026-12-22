@@ -129,4 +129,9 @@ It comes down to the rules: a real use answers them, and today we would guess.
   own words: it takes tasks, but not coding tasks.
 - Say in the PR what an address naming a worker that is no longer listed does.
 
+## Notes from review
+
+- "For `one`, enforcement should be derived default `sessionId` only on caller paths [...] not a store scan counting existing conversations." cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6742#discussion_r5022152489))
+- "`conversations`: may the person open/hold a direct conversation? `hears`: where may another worker's message land? [...] naming the matrix once would answer 'two names for one thing'." For the glossary entry. cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6742#discussion_r5022152503))
+
 **Open: none.**
