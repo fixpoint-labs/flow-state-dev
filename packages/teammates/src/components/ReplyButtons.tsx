@@ -1,0 +1,88 @@
+/**
+ * The buttons plugins put under a teammate's reply, beside its Copy: the `replyButtons` slot
+ * (`kit.mts`), each fill drawn once under every reply with `TeammatesReplyButtonProps`.
+ *
+ * One fill is drawn as many times as there are replies, so unlike the other slots' fills one that
+ * doesn't load, or throws while drawing, draws nothing: an error in its place would repeat down the
+ * conversation. The console has it once.
+ */
+import { Component, createContext, useContext, useEffect, useMemo, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import type { RootOptions } from "react-dom/client";
+import { useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
+import { TEAMMATES_KIT } from "../lib/plugin-fills";
+import type { TeammatesReplyButtonProps } from "./fill-props";
+
+/** The look of a button under a reply, Copy's included. Shown on hover or focus, and always where there is no hover. */
+export const REPLY_BUTTON =
+  "inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-text-3 opacity-0 transition-opacity group-hover/reply:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:opacity-100";
+
+/** The button a plugin draws: its words and its click, in {@link REPLY_BUTTON}'s look. */
+function ReplyButton({ onClick, disabled, children }: ComponentProps<TeammatesReplyButtonProps["ReplyButton"]>) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className={REPLY_BUTTON}>
+      {children}
+    </button>
+  );
+}
+
+/** Says on the console why a fill's button isn't drawn. */
+const report = (fill: UiSlotFill, problem: string, ...rest: unknown[]) => console.error(`teammates: a plugin's reply button, "${fill.title ?? fill.key}", ${problem}`, ...rest);
+
+/** The load errors reported, by fill and error: every conversation opened reads the slot again. */
+const unloaded = new Set<string>();
+/** The fills that threw and were reported. A rebuilt fill is a new component, so it is reported again. */
+const threw = new WeakSet<ComponentType<any>>();
+
+/** Draws nothing in place of a fill that throws, and reports that fill the first time. */
+class QuietBoundary extends Component<{ fill: UiSlotFill & { state: "ready" }; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: Error) {
+    const { fill } = this.props;
+    if (threw.has(fill.component)) return;
+    threw.add(fill.component);
+    report(fill, `stopped: ${error.message}`, error);
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** The page root's `onCaughtError`: React's own report of a caught error, but for a reply button's, which is reported above, once. */
+export const onCaughtError: NonNullable<RootOptions["onCaughtError"]> = (error, { errorBoundary, componentStack }) => {
+  if (!(errorBoundary instanceof QuietBoundary)) console.error(error, componentStack);
+};
+
+/** What every reply of one conversation hands its buttons. */
+type Shared = Pick<TeammatesReplyButtonProps, "workerId" | "sessionId" | "openSheet">;
+const Buttons = createContext<(Shared & { fills: readonly UiSlotFill[] }) | undefined>(undefined);
+
+/** Reads the slot once for a conversation, so each of its replies draws the fills without a read of its own. */
+export function ReplyButtonsProvider({ workerId, sessionId, openSheet, children }: Shared & { children: ReactNode }) {
+  const { fills } = useUiSlot(TEAMMATES_KIT, "replyButtons");
+  useEffect(() => {
+    for (const fill of fills) {
+      if (fill.state !== "error" || unloaded.has(`${fill.key} ${fill.error}`)) continue;
+      unloaded.add(`${fill.key} ${fill.error}`);
+      report(fill, `didn't load: ${fill.error}`);
+    }
+  }, [fills]);
+  const value = useMemo(() => ({ workerId, sessionId, openSheet, fills }), [workerId, sessionId, openSheet, fills]);
+  return <Buttons.Provider value={value}>{children}</Buttons.Provider>;
+}
+
+/** The plugins' buttons under one reply, in install order; nothing outside a conversation. */
+export function ReplyButtons({ replyId, text }: Pick<TeammatesReplyButtonProps, "replyId" | "text">) {
+  const conversation = useContext(Buttons);
+  if (conversation === undefined) return null;
+  const { fills, ...shared } = conversation;
+  return fills.map((fill) =>
+    fill.state === "ready" ? (
+      <QuietBoundary key={fill.key} fill={fill}>
+        <fill.component {...shared} replyId={replyId} text={text} ReplyButton={ReplyButton} />
+      </QuietBoundary>
+    ) : null,
+  );
+}
