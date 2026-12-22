@@ -5,7 +5,7 @@ Throwaway evidence for [the spec](../../SPEC.md), not production code.
 **Question:** can a plugin's component sit beside Copy under each reply, know which reply it is
 on, change its label from the plugin's own data, and still find that reply after a restart?
 
-**Run**, from the repo root on a clean checkout. It takes about a minute and calls no model:
+**Run**, from the repo root after `pnpm install`. It takes about a minute and calls no model:
 
 ```bash
 git apply specs/issues/FIX-3365/poc/reply-buttons/slot.patch

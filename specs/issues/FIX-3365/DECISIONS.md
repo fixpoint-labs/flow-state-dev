@@ -82,7 +82,7 @@ By the [POC](poc/reply-buttons/README.md), in the real host and Chromium. **CONF
 
 2026-12-22 · watermark 2026-12-22, when the issue was filed · **Right approach, with changes.**
 
-- **Reuse:** extends UI slots, the panel tab's props and Copy. `usePluginFills` was not needed;
+- **Reuse** ([Adds](SPEC.md#whats-already-here-and-the-debt)): extends UI slots, the panel tab's props and Copy. `usePluginFills` was not needed;
   `useUiSlot` is enough. *Folded.*
 - **Prior art:** [Mattermost](https://docs.mattermost.com/developers/integrate/reference/webapp)
   lets a plugin put a component in a message's hover menu, which is D1. [assistant-ui](https://www.assistant-ui.com/docs/primitives/action-bar.md)
