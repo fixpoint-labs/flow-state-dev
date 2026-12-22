@@ -44,6 +44,7 @@
  */
 import { handler, sequencer, type DeclaredResources } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
+import { LINE_STEER_REFUSALS } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { AFTER_REPLY_CONCURRENCY } from "../conversation-board/task-settled";
 import type { WorkerInstallation } from "../workers/installation";
@@ -58,13 +59,13 @@ import {
   startTurnAtHop
 } from "./hop";
 import type { WorkerMessageResourceState } from "./log-row";
-import { markDelivered, storedEmitters, takeMessage } from "./delivery";
+import { endMessage, markDelivered, storedEmitters, takeMessage } from "./delivery";
 import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, TELL_TOOL } from "./keys";
 import { messageLimitsOf } from "./message-limits";
 import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, messageLogOf, workerMessagesResources } from "./message-log";
 import { boardSessionAddress, messageBoardOfState, postToBoard } from "./message-board";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
-import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose } from "./queue";
+import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose, steerOpenTask } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
 import { payPlace } from "./send-message";
 import { wakeHeldWait } from "./wait-for-reply";
@@ -248,6 +249,13 @@ export function messageReceivedEntry(options: {
    * on a flow with no turn. Read after the take, from the message the server wrote.
    */
   readonly landsOnly?: (ctx: BlockContext, message: WorkerMessageResourceState) => boolean | Promise<boolean>;
+  // FIX-2994.
+  /**
+   * `true`: while the session's task is open, a message is a steer on it and runs no turn, for a
+   * flow whose `turn` can only talk to a finished task (a coding session's). One the task has no
+   * room for ends `refused`. Without it, a message is conversation and runs `turn`.
+   */
+  readonly steersOpenTask?: true;
   // FIX-3315.
   /**
    * `false`: the message lands as no items, so its words reach neither the session's history nor
@@ -290,8 +298,7 @@ export function messageReceivedEntry(options: {
         return { act: "none" };
       }
       // News for a task waiting on something outside the board (FIX-2578): it answers that
-      // wait, as the sender's words, and the task's owed turn reads it. Only the item an app
-      // draws lands here: no turn of this session runs on it.
+      // wait, as the sender's words, and the task's owed turn reads it.
       // FIX-3008: the close of a pull request a task's review stop names ends that stop, and the
       // run reads the pull request; queued behind the stop instead, it would wait for the user forever.
       const waitedFor = (await answerExternalWait(ctx, row)) || (await releaseStopOnClose(ctx, row));
@@ -303,7 +310,8 @@ export function messageReceivedEntry(options: {
           console.warn("[workforce] a heard close couldn't be kept", { messageId: row.id, closes: row.closes, error });
         });
       }
-      if (waitedFor || (await closesEndedTask(ctx, row))) {
+      // Taken by the task: only the item an app draws lands here, and no turn of this session runs on it.
+      const landAsNews = async (): Promise<Heard> => {
         const emit = storedEmitters(ctx);
         if (options.landsWords !== false) await emit.data(
           RECEIVED_MESSAGE_DATA_TYPE,
@@ -313,10 +321,21 @@ export function messageReceivedEntry(options: {
         await emit.stored();
         await markDelivered(ctx, row.id);
         return { act: "none" };
-      }
+      };
+      if (waitedFor || (await closesEndedTask(ctx, row))) return landAsNews();
       // Queued behind the user's stop, before anything lands. Not admitted:
       // this request ends with the take, and a resend takes it over.
       if ((await queueBehindUser(ctx, row)) === "not_admitted") return { act: "none" };
+      if (options.steersOpenTask === true) {
+        const steered = await steerOpenTask(ctx, row);
+        if (steered === "steered") return landAsNews();
+        // No room on the task: the message ends refused, with why, never delivered.
+        if (steered === "refused") {
+          const ref = await messageLogOf(ctx).getOptional(row.id);
+          if (ref !== undefined) await endMessage(ref, "refused", LINE_STEER_REFUSALS["steer-limit"], { force: true });
+          return { act: "none" };
+        }
+      }
       await startTurnAtHop(ctx, row.hop, row.chain ?? null);
       const { budget, boardWindow } = messageLimitsOf(options.installation);
       // On the board's window where it lands, before the turn that reads it

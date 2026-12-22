@@ -944,7 +944,7 @@ describe("a message about a coding task, through the talk turn (FIX-2160)", () =
 
       const turn = await h.act("talk", { message: "Rename the flag too." }, running.run!.sessionId);
 
-      expect(String(turn.error?.message ?? turn.error)).toContain("still running");
+      expect(String(turn.error?.message ?? turn.error)).toContain("still open");
       const done = await h.until((t) => t.status === "done", "the run to complete");
       // The control is the door's own line above, which steers the same open task.
       expect(done.steers ?? []).toEqual([]);
