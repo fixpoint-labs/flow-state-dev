@@ -34,9 +34,13 @@ export interface EvaluationModel {
   readonly provider: string;
   /** Model id, e.g. `"gpt-6-luna"` or `"jev-latest"`. */
   readonly modelId: string;
-  /** The question types this model answers. */
-  readonly supportedQuestionTypes: readonly EvaluationQuestionType[];
-  /** The SDK's evaluation call. Invoked only through `experimental_evaluate`. */
+  /**
+   * The question types this model answers. A model may list types FSD never
+   * asks (TypeSafe AI's `box`), so this is not narrowed to
+   * {@link EvaluationQuestionType}.
+   */
+  readonly supportedQuestionTypes: readonly string[];
+  /** The SDK's evaluation call. Invoked only through `experimental_decide`. */
   doEvaluate(options: never): PromiseLike<unknown>;
 }
 
