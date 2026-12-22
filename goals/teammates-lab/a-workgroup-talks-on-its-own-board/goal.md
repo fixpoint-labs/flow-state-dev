@@ -26,7 +26,7 @@ Who may ask whom from which turn (a workgroup turn may ask unless it answers a w
 
 **Controls:** on the same command, as a scratch patch to the code under test:
 
-- `GOAL_CONTROL=no-workgroup`: inside a workgroup's session, a tell or ask to a member by id goes on the pair's board, as before workgroups. Must FAIL *one board with three members*.
+- `GOAL_CONTROL=no-workgroup`: inside a workgroup's session, a tell or ask to a member by id goes on the pair's board, as before workgroups. Must fail `board` (*one board with three members*). `ask` may go red with it: a pair's board has no `askSession`, so researcher can put no question to reviewer there.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
