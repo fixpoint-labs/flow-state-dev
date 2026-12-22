@@ -67,16 +67,23 @@ It comes down to finding one again: the button alone hides it behind a long scro
   older threads keep only the brief.
 - **It lives in `plugins/threads/`, and you add it.** On by default needs an off switch, which
   the app doesn't have (FIX-3297). Until there is a page to find plugins on, you pack it and add the file.
-- **One thread per reply, kept true by the list.** Entries are keyed by reply, per user, on the
-  server, and written with `updateStateWith`: the first session recorded wins. A message goes out only
-  after that, to the winner, so the brief is in the first turn too.
+- **One thread per reply, kept true by the list.** The first session recorded wins, and a message goes
+  out only after that, to the winner, so the brief is in the first turn too.
+
+  | The thread list | |
+  |---|---|
+  | **Owner** | The Threads plugin |
+  | **Where persisted** | On the server, per user, one entry per reply |
+  | **Who can change it** | Only the plugin's own flow, through `updateStateWith` |
+  | **Who reads it** | The plugin's button, tab, sheet and briefs. No other app |
+  | **Values that exist today** | None. Entries stay if the plugin is removed, and show again if it is added back |
+
 - **The session is made with your first message**, which carries the whole reply as a quote. Closing an
   unsent sheet leaves no thread.
 - **A thread is named by your first line in it.** The tab lists those of the teammate on screen.
 - **No thread from a thread.**
 - **The sheet handles what it owns.** It takes Ctrl+. before the page sees it, and draws its own
   approval and question cards from public parts.
-- **Removing the plugin deletes no thread.**
 
 ## Considered and dropped
 
