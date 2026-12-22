@@ -1564,10 +1564,31 @@ async function buildOwnedStepMessages(
   // Carry the raw turn forward verbatim (assistant + provider tool-result
   // messages, preserving the SDK's own ordering) when present. This keeps
   // reasoning/thinking parts and provider-executed tool results intact.
-  const rawTurn = (step?.responseMessages ?? []).filter((m) => {
-    if (typeof m !== "object" || m === null) return false;
-    const role = (m as { role?: unknown }).role;
-    return role === "assistant" || role === "tool";
+  //
+  // One result per call: two results for one call is a request providers
+  // refuse. A raw result for a framework tool FSD knows is dropped, since FSD
+  // builds that result below (the SDK writes one when a framework call's input
+  // fails the tool's schema). A call FSD knows no tool for keeps the SDK's
+  // result when there is one: a `providerTools` entry with its own `execute`
+  // is run by the SDK, not FSD, so FSD's "unknown tool" result is skipped.
+  const frameworkIds = new Set(
+    settled.filter((s) => s.entry !== undefined).map((s) => s.call.toolCallId)
+  );
+  const rawResultIds = new Set<string>();
+  const rawTurn = (step?.responseMessages ?? []).flatMap((m) => {
+    if (typeof m !== "object" || m === null) return [];
+    const message = m as { role?: unknown; content?: unknown };
+    if (message.role === "assistant") return [m];
+    if (message.role !== "tool" || !Array.isArray(message.content)) return [];
+    const content = message.content.filter(
+      (part) => !frameworkIds.has((part as { toolCallId?: unknown }).toolCallId as string)
+    );
+    for (const part of content) {
+      const id = (part as { toolCallId?: unknown }).toolCallId;
+      if (typeof id === "string") rawResultIds.add(id);
+    }
+    if (content.length === 0) return [];
+    return content.length === message.content.length ? [m] : [{ ...message, content }];
   });
 
   const messages: unknown[] = rawTurn.length > 0
@@ -1584,6 +1605,7 @@ async function buildOwnedStepMessages(
       ];
 
   for (const s of settled) {
+    if (s.entry === undefined && rawResultIds.has(s.call.toolCallId)) continue;
     let output: LLMToolResultOutput;
     if (!s.ok) {
       output = { type: "error-text", value: s.error?.message ?? "unknown error" };
