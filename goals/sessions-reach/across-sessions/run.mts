@@ -477,15 +477,15 @@ const OTHERS: Array<[string, Who, string]> = [
   ["other-tenant", { userId: PERSON, orgId: ORG, tenant: fixture.tenant }, "other-tenant-conv"]
 ];
 
-/** `<assertion>:<store>` for every store the default run covers. */
-const onEvery = (assertion: string, stores: readonly string[] = ["sqlite", "postgres", "filesystem"]) => stores.map((store) => `${assertion}:${store}`);
+/** `<assertion>:<store>` for every store this run covers. */
+const onEvery = (assertion: string, stores: readonly string[] = STORES) => stores.map((store) => `${assertion}:${store}`);
 
 await goal("sessions-reach › one read across an owner's sessions", { model: "n/a", issue: "FIX-2945" })
   .control("topic-off", { patches: CONTROLS["topic-off"]!, mustFail: onEvery("late-row-appears") })
   .control("owner-user-only", {
     patches: CONTROLS["owner-user-only"]!,
     mustFail: onEvery("other-org-never-appears"),
-    alsoRed: [...onEvery("rows-from-every-session"), ...onEvery("gate", ["sqlite", "postgres", "sqlite-unbuilt", "postgres-unbuilt"])]
+    alsoRed: [...onEvery("rows-from-every-session"), ...onEvery("gate", STORES.filter((s) => s !== "filesystem").flatMap((s) => [s, `${s}-unbuilt`]))]
   })
   .setup(({ defer }) => {
     defer(() => postgres?.stop());
