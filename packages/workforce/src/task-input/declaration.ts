@@ -32,6 +32,11 @@ import { taskInputOf } from "../worker-task-entry";
 export interface TaskInputWorker {
   readonly id: string;
   readonly config: Readonly<Record<string, unknown>>;
+  /**
+   * `true` when the configuration is a worker file's front matter, which the
+   * app's developer wrote; unset for a stored row, which a hire made at runtime.
+   */
+  readonly fromFile?: boolean;
 }
 
 /** What `refuse` and `check` are handed beside the input. */

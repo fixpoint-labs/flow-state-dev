@@ -24,9 +24,6 @@ import {
   inMemoryStores,
   type StoreAdapter
 } from "@flow-state-dev/engine";
-import {
-  createInMemoryStores
-} from "@flow-state-dev/engine/host";
 import { createMockModelResolver } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { FILED_PROJECT } from "../src/conversation-board/board-entries";
@@ -305,31 +302,6 @@ export async function bootProjectsHost(extras: HostExtras, options: { stores?: S
 }
 
 export type ProjectsHost = Awaited<ReturnType<typeof bootProjectsHost>>;
-
-/**
- * In-memory stores that log every resource-state read: `get <key>`,
- * `prefix <prefix>` or `all`, each with its scope. A read count is these, the
- * reads that reach the store.
- */
-export function countingStores() {
-  const registry = createInMemoryStores();
-  const stores = { capabilities: ["primary"], resolve: () => Promise.resolve(registry) };
-  const reads: string[] = [];
-  const inner = registry.resourceState;
-  registry.resourceState = new Proxy(inner, {
-    get(target, method, receiver) {
-      const value = Reflect.get(target, method, receiver);
-      if (typeof value !== "function") return value;
-      return (...args: unknown[]) => {
-        if (method === "get") reads.push(`${String(args[0])} get ${String(args[2])}`);
-        if (method === "getByPrefix") reads.push(`${String(args[0])} prefix ${String(args[2])}`);
-        if (method === "getAll") reads.push(`${String(args[0])} all`);
-        return (value as (...a: unknown[]) => unknown).apply(target, args);
-      };
-    }
-  });
-  return { stores, reads };
-}
 
 /** A refusal's text, for matching its reason. */
 export const refusal = (result: { settled?: string; error?: unknown }) => JSON.stringify(result.error ?? "");

@@ -217,7 +217,7 @@ await runGoal(async (failures, tell) => {
   // e:range · a plugin for another FSD version is refused, naming both.
   const other = join(appA, "other");
   cpSync(join(FIXTURE, "plugin"), other, { recursive: true });
-  writeFileSync(join(other, "plugin.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(other, "plugin.json"), "utf8")), host: { "flow-state-dev": ">=9.0.0" } }));
+  writeFileSync(join(other, "package.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(other, "package.json"), "utf8")), peerDependencies: { "@flow-state-dev/core": ">=9.0.0" } }));
   const otherPacked = await driver({}, "pack", other, join(appA, "out-other"));
   const e = otherPacked.ok ? await addToB("e", otherPacked.result.file) : { added: { ok: false, error: `pack failed: ${otherPacked.error}` } };
   if (e.added.ok) failures.push("e:range · a plugin for flow-state-dev >=9.0.0 was added");

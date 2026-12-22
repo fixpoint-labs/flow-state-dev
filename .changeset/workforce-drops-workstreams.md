@@ -11,4 +11,4 @@ Workforce no longer has workstreams (FIX-3310). A project keeps its row, the pro
 - **Stored data is abandoned, not migrated.** Workstream entries already in a store are no longer read, a session's leftover `workstreamId` is ignored, and a saved delegate record with a `target` acts as an ordinary delegate.
 - **Shift Manager:** a project has two tabs, Stream and Brief. Board, Workstreams, the sidebar's workstream list under a project and Jump to's Workstreams group are gone. The DevTeam profile opens no workstream at boot, `openLab` drops its `workstreams` option, and the Shift Coordinator's project tools are `createProject`, `setRepository`, `setBrief` and `listProjects`.
 
-Docs: packages/workforce/README.md (Projects: drop workstreams, the removed exports above, `readProject`'s shape, the `target_unavailable` refusal), packages/shift-manager/README.md (the project's two tabs; no Workstreams), and the Workforce projects page in apps/docs (a project has no workstreams).
+Docs: catalog/workforce/projects.md

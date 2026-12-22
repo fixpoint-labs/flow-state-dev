@@ -1,0 +1,9 @@
+{
+  "name": "tally",
+  "version": "__VERSION__",
+  "type": "module",
+  "exports": { ".": "./kit/bundle.mjs" },
+  "files": ["kit/bundle.mjs"],
+  "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0", "board": "git+__GIT__/board.git#v1" },
+  "flowState": {}
+}

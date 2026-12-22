@@ -5,7 +5,8 @@
  * Each run gets only Claude Code's environment, records its work, may read,
  * write, edit and run commands in `acceptEdits`, and reads the folder's own
  * settings with every hook off: a turn could write a hook that runs itself on
- * the next. `plan: true` gives `claude-code-plan`, in `plan` mode, whose own
+ * the next. `userSettings: true` adds the operator's own `~/.claude` settings,
+ * hooks still off. `plan: true` gives `claude-code-plan`, in `plan` mode, whose own
  * level is `read-only`.
  */
 import { harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess, type HarnessModel } from "@flow-state-dev/core/harness";
@@ -68,6 +69,13 @@ export interface ClaudeCodeHarnessOptions {
    * the variants the model list reports) wins. Absent: Claude Code's own.
    */
   effort?: ClaudeCodeEffort;
+  /**
+   * When true, a run also loads the operator's own Claude Code settings
+   * (`~/.claude`: their `CLAUDE.md`, skills, agents, plugins, MCP servers and
+   * `settings.json`), as the `claude` CLI does, under the folder's. Their hooks
+   * stay off. Default false: a run is the same whoever operates the machine.
+   */
+  userSettings?: boolean;
 }
 
 /** The effort a fed selection names in its params, if any. */
@@ -117,7 +125,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
         recordWork: true,
         allowedTools,
         permissionMode: plan ? "plan" : "acceptEdits",
-        settingSources: ["project"],
+        settingSources: options.userSettings === true ? ["user", "project"] : ["project"],
         settings: {
           disableAllHooks: true,
           ...(options.disableSkillShellExecution === true ? { disableSkillShellExecution: true } : {}),

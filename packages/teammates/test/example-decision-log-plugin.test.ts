@@ -111,13 +111,13 @@ type DecisionLogView = {
 };
 
 describe("examples/plugins/decision-log: pack freshness & config schema", () => {
-  it("keeps committed plugin.json config schema and kit/bundle.mjs in sync with kit/index.ts", async () => {
+  it("keeps committed package.json flowState.config schema and kit/bundle.mjs in sync with kit/index.ts", async () => {
     const box = makeSandbox();
-    const committedManifest = JSON.parse(readFileSync(join(PLUGIN_DIR, "plugin.json"), "utf8")) as Record<string, unknown>;
+    const committedManifest = JSON.parse(readFileSync(join(PLUGIN_DIR, "package.json"), "utf8")) as Record<string, unknown>;
     const committedBundle = readFileSync(join(PLUGIN_DIR, "kit/bundle.mjs"), "utf8");
 
     const packed = await packPlugin(box.pluginCopy, join(box.root, "out"));
-    const rebuiltManifest = JSON.parse(readFileSync(join(box.pluginCopy, "plugin.json"), "utf8")) as Record<string, unknown>;
+    const rebuiltManifest = JSON.parse(readFileSync(join(box.pluginCopy, "package.json"), "utf8")) as Record<string, unknown>;
     const rebuiltBundle = readFileSync(join(box.pluginCopy, "kit/bundle.mjs"), "utf8");
 
     expect(committedManifest).toEqual(rebuiltManifest);
@@ -132,7 +132,7 @@ describe("examples/plugins/decision-log: pack freshness & config schema", () => 
       "kit/mixin.ts",
       "kit/schema.ts",
       "kit/store.ts",
-      "plugin.json",
+      "package.json",
       "ui/api.ts",
       "ui/decision-card.tsx",
       "ui/decision-log.css",
