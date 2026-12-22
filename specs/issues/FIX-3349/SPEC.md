@@ -16,7 +16,7 @@
 ## The goal, and how we'll know it's met
 
 **A worker says once how apps offer it to you by default: one ongoing session, a session for each piece
-of work, or none. Every app can list it and open it that way. It never stops a session from opening.**
+of work, or none. Every app can read that default from the roster. It never stops a session from opening.**
 
 | Is it the right goal? | |
 |---|---|
@@ -35,7 +35,7 @@ flowchart LR
   R -->|"every session opens"| P
   T -->|"it ends done"| P
   C1["control: the setting is ignored"] -.->|"list must FAIL"| L
-  C2["control: the server refuses by the setting"] -.->|"requests must FAIL"| R
+  C2["controls: the server refuses the open, or only the message"] -.->|"requests must FAIL"| R
 ```
 
 The raw requests are there to prove the setting refuses nothing. The list is where it shows.
@@ -46,7 +46,7 @@ The raw requests are there to prove the setting refuses nothing. The list is whe
 | **Signal** | The page lists `ongoing` and `as-needed` and neither other. Raw requests open two new sessions with each of the four workers, and the session store holds all eight. A message to each second session is answered, except the coder's: its own flow refuses it, as today. The `none` worker's task ends done |
 | **Input** | A fixture folder. Other ids, names and flows must pass too |
 | **Anti-game** | Don't assert on the roster's field in place of the page, or go through `startSession`: a client that picks a session for you can hide a server that refuses |
-| **Controls that must fail** | `GOAL_CONTROL=ignore-user-session`: the list must FAIL, showing all four. `GOAL_CONTROL=refuse-by-user-session`: the store count and the `none` worker's answer must FAIL |
+| **Controls that must fail** | `GOAL_CONTROL=ignore-user-session`: the list must FAIL, showing all four. `GOAL_CONTROL=refuse-open`, the server refuses sessions by the setting: the store count must FAIL. `GOAL_CONTROL=refuse-message`, sessions open but `respond` refuses by the setting: the `none` worker's answer must FAIL |
 
 ## What changes
 

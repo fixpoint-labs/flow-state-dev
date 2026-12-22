@@ -25,7 +25,8 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 ![What the setting does: the worker says it and apps follow it by default, chosen, beside the server refusing by it. Decides it: a second session someone has a reason to open. Price: an app can ignore it](figures/d1-worker-says-it.svg)
 
-It comes down to the second session someone has a reason to open: a refusal stops it in every app.
+It comes down to the second session someone has a reason to open. Under D1 it opens; a server refusal
+would have stopped it in every app.
 
 | Question | Answer |
 |---|---|
