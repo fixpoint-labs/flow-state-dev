@@ -12,7 +12,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxHold, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -88,7 +88,10 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
   });
   let log = "";
   const child = spawn(repoPath("node_modules", ".bin", "tsx"), [here(import.meta.url, "host.mts")], { cwd: workdir, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-  for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => writeFileSync(join(scratch, "host.log"), (log += chunk.toString())));
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => {
+    log += chunk.toString();
+    appendFileSync(join(scratch, "host.log"), chunk);
+  });
   defer(() => stopProcessGroup(child));
   await until(() => child.exitCode !== null || fetch(`${origin}/api/flows`).then((r) => r.ok, () => false), (up) => up, { ms: 120_000 });
   if (child.exitCode !== null || !log.includes("ready on")) throw new Error(`setup: the host didn't start; log tail:\n${log.slice(-3000)}`);
@@ -212,11 +215,10 @@ await goal("workstream-kit › a coding task's pull request is reviewed to its m
     const read = (await alice.sessions.get(session)) as Json;
     equal("in-the-recording-session", read.parentSessionId ?? read.parent?.sessionId, run, "the session the workstream was opened in");
 
-    // Red CI is the task's to hear and fix, and never green to the workstream.
+    // Red CI is the task's to hear and fix.
     gh.check(pushed, test, "failure");
     const fixed = (await until(() => gh.heads(n), (heads) => heads.length >= 3, { ms: STEP_MS, every: 1_000 }))[2];
     if (fixed === undefined) return ctx.fail("task-answers-red", `the task never pushed a fix for the red check on ${pushed.slice(0, 7)}: ${await stuck(main.task)}`);
-    check("red-is-not-green", !(await green()), `with ${test} red on ${pushed.slice(0, 7)} it reads ${JSON.stringify((await now()).history)}`);
     await until(() => reviewsOn(fixed), (count) => count > 0, { ms: STEP_MS, every: 1_000 });
 
     // One required check passed and the other runs: it stays, for longer than two polls. Then both.
@@ -226,11 +228,19 @@ await goal("workstream-kit › a coding task's pull request is reviewed to its m
     gh.check(fixed, lint, "success");
     check("green-when-both-pass", await until(green, (is) => is, { ms: STEP_MS, every: 1_000 }), `with both required checks passed it reads ${JSON.stringify(await now())}`);
 
-    // It waits for the merge, and is done only after it.
+    // The task never fixes its second pull request's CI, so a red check there stays: nothing but the failure holds
+    // its workstream, which is past its review and has every other required check. The first, green, waits for its merge.
     const secondHead = gh.heads(second)[0]!;
-    for (const name of fixture.checks) gh.check(secondHead, name, "success");
-    await until(() => gh.pull(second).reviews.length, (count) => count > 0, { ms: STEP_MS, every: 1_000 });
+    const secondAt = async () => (await readBy(second))[0]?.milestone;
+    await until(secondAt, (at) => at === "checksGreen", { ms: STEP_MS, every: 1_000 });
+    gh.check(secondHead, test, "failure");
+    gh.check(secondHead, lint, "success");
     await sleep(QUIET_MS);
+    equal("red-is-not-green", await secondAt(), "checksGreen", `where the second workstream stands with ${lint} passed and ${test} failed`);
+    gh.check(secondHead, test, "success");
+    equal("green-once-red-passes", await until(secondAt, (at) => at === "merged", { ms: STEP_MS, every: 1_000 }), "merged", `where it stands once ${test} passes too`);
+
+    // It waits for the merge, and is done only after it.
     check("open-until-the-merge", (await now()).status === "open" && !ended.has(session), `before the merge the second user reads ${JSON.stringify(ended.get(session))}`);
     const asked = Date.now();
     gh.merge(n);

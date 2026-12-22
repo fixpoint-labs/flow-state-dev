@@ -34,10 +34,13 @@ interface Pull {
 }
 
 export interface ScriptedGitHub {
+  /** The repository's full name, `owner/name`. */
   readonly repo: string;
+  /** Where its REST API answers: `http://127.0.0.1:<port>`. */
   readonly api: string;
   /** The git config that sends the repository's https address to the local bare one. */
   readonly gitconfig: string;
+  /** The folder that holds the scripted `gh`, for `PATH`. */
   readonly bin: string;
   /** The operator's login. */
   readonly operator: string;
