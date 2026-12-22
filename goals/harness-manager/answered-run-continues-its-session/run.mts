@@ -40,6 +40,9 @@
  * fact in the first run was told it again in the answer's run's answer fold, and "resume
  * worked" was indistinguishable from "the model was told the answer".
  *
+ * Built on the goal DSL as one `.it`: the reads are one sequence over one
+ * board row, each tagged (`same-session`, `fact-held`, `prompt-no-fact`, …).
+ *
  * Run: pnpm tsx goals/harness-manager/answered-run-continues-its-session/run.mts
  */
 import { randomBytes } from "node:crypto";
@@ -63,7 +66,8 @@ import {
   positiveIntFromEnv,
   requireSourceRepo,
 } from "../host.mts";
-import { loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
+import { loadFixture, silentLogger } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -138,7 +142,8 @@ function filesHolding(dir: string, needle: string): string[] {
   return hits;
 }
 
-await runGoal(async (failures) => {
+await goal("harness-manager › an answered run continues its session", { model: "Claude Code default" })
+  .it("the answer's run continues the coding session that asked, and remembers what only it was told", async ({ fail, evidence }) => {
   const fixture = loadFixture<Fixture>(import.meta.url);
 
   /**
@@ -155,10 +160,7 @@ await runGoal(async (failures) => {
   try {
     sourceRepo = requireSourceRepo();
   } catch (err) {
-    return {
-      failures: [errorText(err)],
-      evidence: "",
-    };
+    return void fail("source-repo", errorText(err));
   }
 
   const scratch = mkdtempSync(join(tmpdir(), "harness-manager-goal-"));
@@ -309,8 +311,7 @@ await runGoal(async (failures) => {
         if (current === undefined) return undefined;
         if (!["running", "waiting"].includes(current.status) || current.questions.length > 0) return current;
         if (Date.now() >= deadline) {
-          failures.push(
-            `the row was still in_progress ${built.drainBudgetMs}ms into ${label} — ` +
+          fail("settled", `the row was still in_progress ${built.drainBudgetMs}ms into ${label} — ` +
               `last reason: ${current.run?.reason ?? current.feedback ?? "none recorded"}`,
           );
           return current;
@@ -324,18 +325,16 @@ await runGoal(async (failures) => {
     row = await settle("the first run");
 
     if (row === undefined) {
-      failures.push("the board has no row for this issue-phase — seeding did not file one");
+      fail("filed", "the board has no row for this issue-phase — seeding did not file one");
     } else if ((row.status !== "running" && row.status !== "waiting") || row.questions.length === 0) {
-      failures.push(
-        `the first run left the row "${row.status}" with ${row.questions.length} open question(s), ` +
+      fail("asked", `the first run left the row "${row.status}" with ${row.questions.length} open question(s), ` +
           `not held on its question — it did not ask. Reason: ${row.run?.reason ?? row.feedback ?? "none recorded"}`,
       );
     } else {
       // 1 — the run named a session, which is the thing the answer's run will continue.
       askedSessionId = row.run?.sessionId ?? null;
       if (askedSessionId === null) {
-        failures.push(
-          "the first run's run row carries no harness session id, so there is nothing for " +
+        fail("session", "the first run's run row carries no harness session id, so there is nothing for " +
             "the answer's run to continue — the harness never named its session, or the hook " +
             "that records it never fired",
         );
@@ -354,8 +353,7 @@ await runGoal(async (failures) => {
       if (checkoutBefore !== null) {
         const leaked = filesHolding(checkoutBefore, fact);
         if (leaked.length > 0) {
-          failures.push(
-            `the first run left the fact on disk in the shared checkout (${leaked.join(", ")}), ` +
+          fail("no-leak", `the first run left the fact on disk in the shared checkout (${leaked.join(", ")}), ` +
               `so the answer's run could read it without remembering anything — this run proves ` +
               `nothing about resume`,
           );
@@ -377,15 +375,14 @@ await runGoal(async (failures) => {
       row = await settle("the answer's run");
 
       if (row === undefined) {
-        failures.push("the board row vanished after the answer");
+        fail("row", "the board row vanished after the answer");
       } else {
         // 4 — the board row is the authority on completion, on the one attempt.
         if (row.attempts !== 1) {
-          failures.push(`the task took ${row.attempts} attempts; an answer spends none`);
+          fail("one-attempt", `the task took ${row.attempts} attempts; an answer spends none`);
         }
         if (row.status !== "done") {
-          failures.push(
-            `the board row reads "${row.status}", not "completed" — reason: ` +
+          fail("done", `the board row reads "${row.status}", not "completed" — reason: ` +
               `${row.run?.reason ?? row.feedback ?? "none recorded"}`,
           );
         }
@@ -393,8 +390,7 @@ await runGoal(async (failures) => {
         // 2 — the same session, which is the claim.
         const resumedSessionId = row.run?.sessionId ?? null;
         if (askedSessionId !== null && resumedSessionId !== askedSessionId) {
-          failures.push(
-            `the answer's run ran in session "${resumedSessionId}" while the first run ran in ` +
+          fail("same-session", `the answer's run ran in session "${resumedSessionId}" while the first run ran in ` +
               `"${askedSessionId}" — the answered run started a new conversation ` +
               `instead of continuing the one that asked`,
           );
@@ -402,15 +398,13 @@ await runGoal(async (failures) => {
 
         // 3 — and the conversation actually carried the knowledge.
         if (factFile === undefined || !existsSync(factFile)) {
-          failures.push(
-            `the fact file (${factFile ?? "never derived"}) was not written, so the ` +
+          fail("fact-written", `the fact file (${factFile ?? "never derived"}) was not written, so the ` +
               `resumed run did not produce the value only the first run was told`,
           );
         } else {
           const written = readFileSync(factFile, "utf8");
           if (!written.includes(fact)) {
-            failures.push(
-              `the fact file does not hold the generated fact — it holds ` +
+            fail("fact-held", `the fact file does not hold the generated fact — it holds ` +
                 `${JSON.stringify(written.slice(0, 80))}. A run that started fresh has ` +
                 `no way to know it, so this is what a lost session looks like`,
             );
@@ -422,34 +416,31 @@ await runGoal(async (failures) => {
     // ── Anti-game, asserted on the prompts this check built ────────────────
     const second = prompts[1];
     if (second === undefined) {
-      failures.push("no second prompt was built, so the anti-game check inspected nothing");
+      fail("second-prompt", "no second prompt was built, so the anti-game check inspected nothing");
     } else {
       if (second.includes(fact)) {
-        failures.push(
-          "the answer's run's prompt contains the fact, so a fresh session would satisfy this " +
+        fail("prompt-no-fact", "the answer's run's prompt contains the fact, so a fresh session would satisfy this " +
             "check as easily as a resumed one — the proof is void",
         );
       }
       if (askedSessionId !== null && second.includes(askedSessionId)) {
-        failures.push(
-          "the answer's run's prompt names the session id, which is the prompt-based " +
+        fail("prompt-no-session", "the answer's run's prompt names the session id, which is the prompt-based " +
             "carry-forward this issue retired",
         );
       }
     }
     if (fixture.answerText.includes(fact)) {
-      failures.push("the operator's answer carries the fact — the check would measure the fold");
+      fail("answer-no-fact", "the operator's answer carries the fact — the check would measure the fold");
     }
   } finally {
     await (state as { dispose?: () => Promise<void> } | undefined)?.dispose?.();
     rmSync(scratch, { recursive: true, force: true });
   }
 
-  return {
-    failures,
-    evidence:
-      `board row "${row?.status}" after ${row?.attempts} attempt(s); the first run session ` +
+  evidence(
+    `board row "${row?.status}" after ${row?.attempts} attempt(s); the first run session ` +
       `${askedSessionId}, the answer's run session ${row?.run?.sessionId}; fact file ` +
       `${factFile}; prompts built ${prompts.length}`,
-  };
-});
+  );
+  })
+  .run();

@@ -20,19 +20,24 @@
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/kitchen-sink-harness/codex-continues-its-thread/run.mts
  * Control:  GOAL_CONTROL=no-resume (must FAIL at c, s, r and x, and nothing else)
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags (`c`, `r`, …),
+ * since they read one session in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { randomBytes } from "node:crypto";
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "playwright";
-import { runGoal } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { boundId, loadedBoundId, startKitchenSinkHarness, stopButton, tokenCount } from "../../lib/kitchen-sink.mts";
 
 const PORT = 3049;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before the server starts. */
+let CONTROL = "";
 /** How long one real Codex turn may take. */
 const TURN_MS = 240_000;
 /** The Codex home the server's runs use: Kitchen Sink hands Codex `CODEX_HOME` and `HOME` as they are here. */
@@ -42,9 +47,6 @@ const CODEX_HOME = process.env.CODEX_HOME !== undefined && process.env.CODEX_HOM
 const EXPECTED: Record<string, string[]> = {
   "no-resume": ["c", "s", "r", "x"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 const notice = (page: Page) => page.getByTestId("turn-notice");
 
@@ -114,9 +116,12 @@ async function todoLists(page: Page, sessionId: string): Promise<number> {
     .filter((item) => (item.toolCall as { name?: string } | undefined)?.name === "todo_list").length;
 }
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-harness › Codex continues its thread", { model: "Codex default" });
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
+await declared.it("Codex mode keeps one thread per session, across a stop and a reload", async (ctx) => {
+  CONTROL = ctx.control;
+  const { fail } = ctx;
   const evidence: string[] = [];
-  const fail = (leg: string, message: string) => failures.push(`[${leg}] ${message}`);
   const token = `ks-goal-${randomBytes(6).toString("hex")}`;
 
   const server = await startKitchenSinkHarness(PORT, CONTROL);
@@ -130,7 +135,7 @@ await runGoal(async (failures) => {
     await card.waitFor({ timeout: 60_000 });
     if ((await card.getAttribute("data-available")) !== "true") {
       fail("host", `Codex mode is unavailable here: ${await card.getByTestId("mode-reason").textContent()}`);
-      return { failures, evidence: "" };
+      return;
     }
 
     const sessionId = await newSession(page);
@@ -223,15 +228,5 @@ await runGoal(async (failures) => {
     await browser.close();
   }
 
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

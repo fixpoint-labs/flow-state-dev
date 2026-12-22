@@ -23,6 +23,10 @@
  * Controls (each runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=no-publish  the scope-change publish cut out: a, b and c must FAIL.
  *   GOAL_CONTROL=no-origin   the writer's skip of its own notice off: d must FAIL.
+ *
+ * Built on the goal DSL as one `.it`: the legs run in turn on shared hosts, and
+ * each assertion keeps its tag (`a:within-1s`, …); a control must redden exactly
+ * its own. `--list` prints the controls.
  */
 import { z } from "zod";
 import { Window } from "happy-dom";
@@ -50,15 +54,9 @@ import {
   type SessionView
 } from "@flow-state-dev/react";
 import { crossingBus } from "../../lib/crossing-bus.mts";
-import {
-  runPatchedGoal,
-  goalTmpDir,
-  runGoal,
-  type ModulePatch
-} from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("realtime-scope-changes");
 const BOUND_MS = 1_000;
 const ORG = "acme";
 
@@ -82,18 +80,11 @@ const PATCHES: Record<string, ModulePatch[]> = {
   ]
 };
 
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
+/** The assertions each control must redden, and the co-failures it may also turn red. */
+const CONTROLS: Record<string, { mustFail: string[]; alsoRed?: string[] }> = {
+  "no-publish": { mustFail: ["a:within-1s", "b:within-1s", "c:within-1s"] },
+  "no-origin": { mustFail: ["d:reads-as-plain"] }
+};
 
 // ---------------------------------------------------------------------------
 // A DOM for react-dom, and nothing else: fetch and WebSocket stay Node's own
@@ -312,7 +303,10 @@ const readsSince = (view: View, n: number, kind?: Read["kind"]) =>
 // The legs
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
+const declared = goal("realtime › scope changes reach other sessions", { model: "n/a" });
+for (const [name, grade] of Object.entries(CONTROLS)) declared.control(name, { patches: PATCHES[name]!, ...grade });
+await declared.it("a scope change shows in every other session within 1 s", async (ctx) => {
+  const { fail, over } = ctx;
   const evidence: string[] = [];
   const views: View[] = [];
   const on = await host();
@@ -326,7 +320,7 @@ await runGoal(async (failures, tell) => {
     // The count renders once the view first answers; org and user
     // state read as unset until someone writes them.
     const ready = await until(() => viewB.shown.some((r) => r.licenseCount === 0) && viewA2.shown.some((r) => r.licenseCount === 0), 5_000);
-    if (!ready) failures.push("setup: the views never rendered their first snapshot");
+    if (!ready) fail("setup", "the views never rendered their first snapshot");
     await settled(viewB);
     await settled(viewA2);
 
@@ -342,10 +336,10 @@ await runGoal(async (failures, tell) => {
         row: rowShown === undefined ? undefined : rowShown - licenseSaved,
         count: countShown === undefined ? undefined : countShown - licenseSaved
       };
-      const graded = tell.over("a:within-1s · B's renders showing A's changes", Object.values(lat).filter((v): v is number => v !== undefined));
+      const graded = over("a:within-1s · B's renders showing A's changes", Object.values(lat).filter((v): v is number => v !== undefined));
       for (const [what, ms] of Object.entries(lat)) {
-        if (ms === undefined) failures.push(`a:within-1s: B's view never showed A's ${what} change within 3 s`);
-        else if (ms >= BOUND_MS) failures.push(`a:within-1s: B's view showed A's ${what} change ${ms} ms after saved (bound ${BOUND_MS})`);
+        if (ms === undefined) fail("a:within-1s", `B's view never showed A's ${what} change within 3 s`);
+        else if (ms >= BOUND_MS) fail("a:within-1s", `B's view showed A's ${what} change ${ms} ms after saved (bound ${BOUND_MS})`);
       }
       if (graded.length === 3 && graded.every((ms) => ms < BOUND_MS)) {
         evidence.push(`a: B shows plan ${lat.plan} ms, license row ${lat.row} ms, count ${lat.count} ms after saved`);
@@ -357,8 +351,8 @@ await runGoal(async (failures, tell) => {
       await write(on, "tok-alice", "alice", sA1, "addDesk", "d1");
       await delay(800);
       const licenseReads = readsSince(viewB, before, "licenses");
-      tell.over("a:other-collection · B's reads after the desk", readsSince(viewB, before), { emptyIs: "B may read nothing at all for a desk" });
-      if (licenseReads.length !== 0) failures.push(`a:other-collection: a desk added ran ${licenseReads.length} reads of B's licenses`);
+      over("a:other-collection · B's reads after the desk", readsSince(viewB, before), { emptyIs: "B may read nothing at all for a desk" });
+      if (licenseReads.length !== 0) fail("a:other-collection", `a desk added ran ${licenseReads.length} reads of B's licenses`);
       else evidence.push("a: a desk added ran 0 reads of B's licenses");
     }
 
@@ -369,12 +363,12 @@ await runGoal(async (failures, tell) => {
       const saved = await write(on, "tok-alice", "alice", sA1, "setTheme", "dark");
       const shown = await shownAt(viewA2, (r) => r.theme === "dark", 3_000);
       await delay(800);
-      const lat = tell.over("b:within-1s · A's second tab showing the theme", shown === undefined ? [] : [shown - saved]);
-      if (lat.length === 0) failures.push("b:within-1s: A's second tab never showed A's user change within 3 s");
-      else if (lat[0]! >= BOUND_MS) failures.push(`b:within-1s: A's second tab showed it ${lat[0]} ms after saved (bound ${BOUND_MS})`);
-      const bReads = tell.over("b:b-reads-nothing · B's reads after A's user change", readsSince(viewB, bBefore), { emptyIs: "the claim: B makes no read" });
-      if (bReads.length !== 0) failures.push(`b:b-reads-nothing: B made ${bReads.length} reads for A's user change`);
-      if (viewB.shown.some((r) => r.theme === "dark")) failures.push("b:b-reads-nothing: B's view showed A's theme");
+      const lat = over("b:within-1s · A's second tab showing the theme", shown === undefined ? [] : [shown - saved]);
+      if (lat.length === 0) fail("b:within-1s", "A's second tab never showed A's user change within 3 s");
+      else if (lat[0]! >= BOUND_MS) fail("b:within-1s", `A's second tab showed it ${lat[0]} ms after saved (bound ${BOUND_MS})`);
+      const bReads = over("b:b-reads-nothing · B's reads after A's user change", readsSince(viewB, bBefore), { emptyIs: "the claim: B makes no read" });
+      if (bReads.length !== 0) fail("b:b-reads-nothing", `B made ${bReads.length} reads for A's user change`);
+      if (viewB.shown.some((r) => r.theme === "dark")) fail("b:b-reads-nothing", "B's view showed A's theme");
       if (lat.length > 0 && lat[0]! < BOUND_MS && bReads.length === 0) evidence.push(`b: A's second tab shows the theme ${lat[0]} ms after saved; B made 0 reads`);
     }
 
@@ -392,7 +386,7 @@ await runGoal(async (failures, tell) => {
         runtimeConfig: {}
       });
       const saved = Date.now();
-      if (run.error !== undefined) failures.push(`c: setup: the run failed: ${String(run.error)}`);
+      if (run.error !== undefined) fail("c:setup", `the run failed: ${String(run.error)}`);
       const hired = await runAction({
         orgId: ORG,
         flow: on.flow,
@@ -404,13 +398,13 @@ await runGoal(async (failures, tell) => {
         runtimeConfig: {}
       });
       const hiredAt = Date.now();
-      if (hired.error !== undefined) failures.push(`c: setup: the hire failed: ${String(hired.error)}`);
+      if (hired.error !== undefined) fail("c:setup", `the hire failed: ${String(hired.error)}`);
       const planShown = await shownAt(viewB, (r) => r.plan === "enterprise", 3_000);
       const rowShown = await shownAt(viewB, (r) => r.licenses.includes("grace"), 3_000);
       const lat = [planShown === undefined ? undefined : planShown - saved, rowShown === undefined ? undefined : rowShown - hiredAt];
-      const graded = tell.over("c:within-1s · B's renders showing the worker's changes", lat.filter((v): v is number => v !== undefined));
-      if (graded.length < 2) failures.push("c:within-1s: B's view never showed a change from a run with no stream within 3 s");
-      else if (graded.some((ms) => ms >= BOUND_MS)) failures.push(`c:within-1s: B showed the worker's changes ${graded.join(", ")} ms after saved (bound ${BOUND_MS})`);
+      const graded = over("c:within-1s · B's renders showing the worker's changes", lat.filter((v): v is number => v !== undefined));
+      if (graded.length < 2) fail("c:within-1s", "B's view never showed a change from a run with no stream within 3 s");
+      else if (graded.some((ms) => ms >= BOUND_MS)) fail("c:within-1s", `B showed the worker's changes ${graded.join(", ")} ms after saved (bound ${BOUND_MS})`);
       else evidence.push(`c: from a run with no stream, B shows plan ${graded[0]} ms, row ${graded[1]} ms after saved`);
     }
 
@@ -435,15 +429,15 @@ await runGoal(async (failures, tell) => {
       };
       const plain = await perChange(false, "p");
       const live = await perChange(true, "l");
-      tell.over("d:reads-as-plain · A's reads per change, without live", plain);
-      tell.over("d:reads-as-plain · A's reads per change, live", live);
+      over("d:reads-as-plain · A's reads per change, without live", plain);
+      over("d:reads-as-plain · A's reads per change, live", live);
       if (JSON.stringify(plain) !== JSON.stringify(live)) {
-        failures.push(`d:reads-as-plain: A's live view read ${live.join(", ")} times per change; without live, ${plain.join(", ")}`);
+        fail("d:reads-as-plain", `A's live view read ${live.join(", ")} times per change; without live, ${plain.join(", ")}`);
       } else evidence.push(`d: A's own view reads ${live.join(", ")} per change (plan, license), as without live`);
     }
   } finally {
     for (const view of views) view.close();
     await on.handle.close();
   }
-  return { failures, evidence: evidence.join(" · ") };
-});
+  ctx.evidence(evidence.join(" · "));
+}).run();

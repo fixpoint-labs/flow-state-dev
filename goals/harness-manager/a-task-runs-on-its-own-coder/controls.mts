@@ -81,3 +81,30 @@ export const PATCHES: Record<string, ModulePatch[]> = {
   // Mode update: an edit of a task's input is written unchecked.
   "unchecked-update": [{ module: LEDGER, from: String.raw`if \(patch\.input === undefined && patch\.assignee === undefined\) return write\(id, patch\);`, to: "return write(id, patch);" }],
 };
+
+/** The tags each control must turn red, and the co-failures it is allowed. */
+export const GRADES: Record<string, { mustFail: string[]; alsoRed?: string[] }> = {
+  "worker-only": { mustFail: ["Inherit:filed"] },
+  "re-resolve": { mustFail: ["Freeze:door-talk"] },
+  "null-default": { mustFail: ["Default:retry-frozen", "Default:moved"], alsoRed: ["Inherit:harness-model", "Inherit:frozen", "No-pick:runs-alpha"] },
+  "live-review": { mustFail: ["Review:frozen"] },
+  "trust-stored": { mustFail: ["Legacy:inert"] },
+  "filer-plan": { mustFail: ["Plan:planner"] },
+  "no-lock": { mustFail: ["Lock:move-refused", "Lock:claim-refused", "Lock:params"], alsoRed: ["Mode lock:filing", "Mode lock:claim", "Mode update:refused", "Mode lock:default"] },
+  "lock-by-reference": { mustFail: ["Lock:exact"] },
+  "no-postcheck": { mustFail: ["Postcheck:by-name"] },
+  "unscoped-postcheck": { mustFail: ["Postcheck:others-move"] },
+  "match-by-source": { mustFail: ["Resume:door-refused", "Resume:fresh-session"] },
+  "unchecked-mode": { mustFail: ["Mode:unknown", "Mode:needs-issue", "Mode:nothing-filed", "Mode:default-needs-issue"], alsoRed: ["Mode update:refused"] },
+  "live-mode": { mustFail: ["Mode:held-keeps", "Mode:claimed-keeps", "Mode:requires-gained"], alsoRed: ["Mode lock:claim", "Review:frozen"] },
+  "claim-default": { mustFail: ["Mode:held-keeps"] },
+  "no-claim-requires": { mustFail: ["Mode:requires-gained"] },
+  "raw-mode-requires": { mustFail: ["Mode:default-needs-issue"] },
+  "inherit-mode": { mustFail: ["Mode:child-default"] },
+  "inherited-key-mode": { mustFail: ["Mode:unknown"] },
+  "raw-mode-lock": { mustFail: ["Mode lock:agrees"] },
+  "no-mode-lock": { mustFail: ["Mode lock:filing", "Mode lock:claim", "Mode lock:default"], alsoRed: ["Mode update:refused"] },
+  "lock-reads-row": { mustFail: ["Mode lock:claim"] },
+  "accept-legacy-write": { mustFail: ["Legacy write:filing", "Legacy write:update"] },
+  "unchecked-update": { mustFail: ["Mode update:refused"], alsoRed: ["Lock:move-refused", "Legacy write:update"] },
+};

@@ -6,7 +6,9 @@
  * engine's HTTP router, its workspace the workspace package's local host over
  * a real clone of a bare remote on disk, listed as Kitchen Sink lists its own.
  * The harness is a stub that commits one file per turn. Every assertion reads
- * git or the session's stored state, never what the host reports.
+ * git or the session's stored state, never what the host reports. Built on the
+ * goal DSL: legs a, b, d and c run in that order (d attaches to b's session),
+ * and each control is a switch the workspace reads, graded on exactly its tags.
  *
  * Run:      pnpm tsx goals/harness-manager/session-worktree-lifecycle/run.mts
  * Controls: GOAL_CONTROL=no-fetch  (must FAIL a:fresh, and nothing else)
@@ -14,6 +16,7 @@
  *           GOAL_CONTROL=lose-work (must FAIL c:dirty-refused, and nothing else)
  *           GOAL_CONTROL=no-attach (must FAIL the d legs a branch can't do; see EXPECTED)
  *           GOAL_CONTROL=any-user  (must FAIL d:other-user-refused and d:recorded; see EXPECTED)
+ * `--list` prints the legs and controls.
  */
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
 import { execFileSync } from "node:child_process";
@@ -31,11 +34,13 @@ import {
 } from "@flow-state-dev/harness-manager";
 import { localWorkspaceHost, type WorktreeResourceState } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { REPO_ROOT, intentFreeEnv, loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { REPO_ROOT, intentFreeEnv, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 stripIntentOverrides();
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before any leg asks the workspace for anything. */
+let CONTROL = "";
 const EXPECTED: Record<string, string[]> = {
   "no-fetch": ["a:fresh"],
   cut: ["b:on-branch", "b:recorded"],
@@ -45,9 +50,6 @@ const EXPECTED: Record<string, string[]> = {
   // any-user: attach never reaches the host, so the follow-up points at a key no row holds and its row reads as nothing.
   "any-user": ["d:other-user-refused", "d:recorded"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 const fixture = loadFixture<{ existingBranch: string; subject: string }>(import.meta.url);
 const KIND = "goal-session";
@@ -213,143 +215,135 @@ function listedByCli(): Array<{ cwd: string; branch: string | null }> {
   return JSON.parse(stdout) as Array<{ cwd: string; branch: string | null }>;
 }
 
-await runGoal(async (failures, tell) => {
-  const legs: Record<string, boolean> = {};
-  const check = (name: string, ok: boolean, why: string) => {
-    legs[name] = ok;
-    if (!ok) failures.push(`${name}: ${why}`);
-  };
-  const evidence: string[] = [];
-
-  // ---- leg a: a fresh base from the remote -----------------------------
-  git(teammate, "commit", "-q", "--allow-empty", "-m", "a teammate's merge");
-  git(teammate, "push", "-q", "origin", "main");
-  const remoteTip = git(remote, "rev-parse", "main");
-  const stale = git(repo, "rev-parse", "refs/remotes/origin/main");
-  if (stale === remoteTip) failures.push("setup: the person's tracking ref already had the remote's tip; leg a proves nothing");
-  const sA = await create({ model: "stub", start: { base: "origin/main" } });
-  const aTurn = await act(sA, "turn", { prompt: "work" });
-  check("a:turn", aTurn.ended === "completed", `turn ended ${aTurn.ended}`);
-  const aBranch = sessionBranch(sA);
-  // A commit the repository never received is not contained, however git words that.
-  const aHasTip = branchExists(aBranch) && (() => {
-    try {
-      git(repo, "merge-base", "--is-ancestor", remoteTip, aBranch);
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-  check("a:fresh", aHasTip, `branch ${aBranch} does not contain the remote's tip ${remoteTip}`);
-  evidence.push(`a: ${aBranch} contains remote tip ${remoteTip.slice(0, 8)} (tracking ref was ${stale.slice(0, 8)})`);
-
-  // ---- leg b: an existing branch, worked on as it stands -----------------
-  git(repo, "branch", fixture.existingBranch, "main");
-  const sB = await create({ model: "stub", start: { branch: fixture.existingBranch } });
-  const bTurn = await act(sB, "turn", { prompt: "work" });
-  check("b:turn", bTurn.ended === "completed", `turn ended ${bTurn.ended}`);
-  const bSubject = git(repo, "log", "-1", "--format=%s", fixture.existingBranch);
-  check("b:on-branch", bSubject === fixture.subject, `${fixture.existingBranch}'s last commit is "${bSubject}", not the stub's`);
-  check("b:recorded", (await rowOf(sB))?.branch === fixture.existingBranch, `row ${JSON.stringify(await rowOf(sB))}`);
-  evidence.push(`b: the stub's commit is on ${fixture.existingBranch}`);
-
-  // ---- leg d: a follow-up session attached to b's worktree ----------------
-  const missing = await tryCreate({ model: "stub", start: { worktreeOf: "sess_never_made" } });
-  check("d:missing-refused", missing.status === 404, `attaching to a session with no worktree answered ${missing.status}`);
-  const bPath = (await rowOf(sB))?.path ?? "";
-  // Whatever branch b's worktree is on (so leg d proves attaching, not leg b's start).
-  const ownerBranch = (await rowOf(sB))?.branch ?? fixture.existingBranch;
-  const ownerTip = git(repo, "rev-parse", ownerBranch);
-  const sE = await create({ model: "stub", start: CONTROL === "no-attach" ? { branch: ownerBranch } : { worktreeOf: sB } });
-  const eTurn = await act(sE, "turn", { prompt: "follow-up" });
-  check("d:attached-turn", eTurn.ended === "completed", `the attached turn ended ${eTurn.ended}`);
-  const onOwnerBranch = git(repo, "rev-parse", ownerBranch) !== ownerTip && git(repo, "log", "-1", "--format=%s", ownerBranch) === fixture.subject;
-  check("d:on-owner-branch", onOwnerBranch && !branchExists(sessionBranch(sE)), `the follow-up's commit is not on ${ownerBranch}, or it cut a branch of its own`);
-  const eRow = await rowOf(sE);
-  check("d:recorded", eRow?.path === bPath && eRow.owner?.id === sB && eRow.attached.some((entry) => entry.id === sE), `row ${JSON.stringify(eRow)}`);
-  // Another user names b's session: the worktree isn't in their list, so their turn never gets it.
-  const sOther = await create({ model: "stub", start: { worktreeOf: sB } }, "u_someone_else");
-  const beforeOther = git(repo, "rev-parse", ownerBranch);
-  const otherTurn = await act(sOther, "turn", { prompt: "snoop" }, true, "u_someone_else");
-  check(
-    "d:other-user-refused",
-    otherTurn.ended === "failed" && git(repo, "rev-parse", ownerBranch) === beforeOther,
-    `another user's attached turn ended ${otherTurn.ended}`,
-  );
-  const eRemove = await act(sE, "removeWorktree", {});
-  check("d:remove-refused", eRemove.ended === "failed" && existsSync(bPath), `the attached session's removal ended ${eRemove.ended}`);
-  // Both sessions' turns take the one worktree's in-use lock: the follow-up waits out the owner's turn.
-  gate = new Promise<void>((resolve) => (release = resolve));
-  const ownerTurn = act(sB, "turn", { prompt: "wait" });
-  await new Promise((r) => setTimeout(r, 150));
-  const before = git(repo, "rev-parse", ownerBranch);
-  const followUp = act(sE, "turn", { prompt: "follow-up two" });
-  await new Promise((r) => setTimeout(r, 300));
-  const movedWhileOwnerRan = git(repo, "rev-parse", ownerBranch) !== before;
-  release();
-  const [ownerEnded, followEnded] = await Promise.all([ownerTurn, followUp]);
-  check(
-    "d:waits-for-owner",
-    !movedWhileOwnerRan && ownerEnded.ended === "completed" && followEnded.ended === "completed",
-    `the follow-up committed while the owner's turn ran: ${movedWhileOwnerRan}; turns ended ${ownerEnded.ended} and ${followEnded.ended}`,
-  );
-  evidence.push(`d: attaching to a missing worktree 404, the follow-up committed on ${ownerBranch} in b's worktree, waited out b's turn, and could not remove it`);
-
-  // ---- leg c: removal, which never loses work ----------------------------
-  const sC = await create({ model: "stub" });
-  await act(sC, "turn", { prompt: "work" });
-  const cPath = (await rowOf(sC))?.path ?? "";
-  const cBranch = sessionBranch(sC);
-  const listedBefore = tell.over("c:listed · fsdev worktrees", listedByCli().filter((entry) => entry.branch === cBranch));
-  check("c:listed", listedBefore.length === 1, `fsdev worktrees listed ${listedBefore.length} entries on ${cBranch}`);
-
-  gate = new Promise<void>((resolve) => (release = resolve));
-  const running = act(sC, "turn", { prompt: "wait" });
-  await new Promise((r) => setTimeout(r, 150));
-  const midTurn = await act(sC, "removeWorktree", {}, false);
-  release();
-  await running;
-  check("c:refused-mid-turn", midTurn.status === 409 && existsSync(cPath), `removeWorktree mid-turn answered ${midTurn.status}`);
-
-  const unsaved = join(cPath, "unsaved.txt");
-  writeFileSync(unsaved, "work that exists nowhere else");
-  const dirty = await act(sC, "removeWorktree", {});
-  check("c:dirty-refused", dirty.ended === "failed" && existsSync(unsaved), `removal with uncommitted work ended ${dirty.ended}; file kept: ${existsSync(unsaved)}`);
-
-  if (existsSync(unsaved)) {
-    rmSync(unsaved);
-    const unforced = await act(sC, "removeWorktree", { deleteBranch: true });
-    check(
-      "c:branch-refused",
-      unforced.ended === "failed" && existsSync(cPath) && branchExists(cBranch),
-      `deleting a branch with the only copy of its commits ended ${unforced.ended}`,
+const declared = goal("harness-manager › session worktree lifecycle", { model: "n/a" });
+// Each control must fail exactly its tags, and nothing else.
+for (const [name, tags] of Object.entries(EXPECTED)) declared.control(name, { mustFail: tags });
+await declared
+  .setup(({ control }) => {
+    CONTROL = control;
+    // Leg b's session, which leg d attaches to.
+    return { sessions: { b: undefined as string | undefined } };
+  })
+  .leg("a", "a session started on the remote's main gets a fresh base", async ({ fail, check, evidence }) => {
+    git(teammate, "commit", "-q", "--allow-empty", "-m", "a teammate's merge");
+    git(teammate, "push", "-q", "origin", "main");
+    const remoteTip = git(remote, "rev-parse", "main");
+    const stale = git(repo, "rev-parse", "refs/remotes/origin/main");
+    if (stale === remoteTip) fail("setup", "the person's tracking ref already had the remote's tip; leg a proves nothing");
+    const sA = await create({ model: "stub", start: { base: "origin/main" } });
+    const aTurn = await act(sA, "turn", { prompt: "work" });
+    check("turn", aTurn.ended === "completed", `turn ended ${aTurn.ended}`);
+    const aBranch = sessionBranch(sA);
+    // A commit the repository never received is not contained, however git words that.
+    const aHasTip = branchExists(aBranch) && (() => {
+      try {
+        git(repo, "merge-base", "--is-ancestor", remoteTip, aBranch);
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    check("fresh", aHasTip, `branch ${aBranch} does not contain the remote's tip ${remoteTip}`);
+    evidence(`${aBranch} contains remote tip ${remoteTip.slice(0, 8)} (tracking ref was ${stale.slice(0, 8)})`);
+  })
+  .leg("b", "a session started on an existing branch works on it as it stands", async ({ sessions, check, evidence }) => {
+    git(repo, "branch", fixture.existingBranch, "main");
+    const sB = await create({ model: "stub", start: { branch: fixture.existingBranch } });
+    sessions.b = sB;
+    const bTurn = await act(sB, "turn", { prompt: "work" });
+    check("turn", bTurn.ended === "completed", `turn ended ${bTurn.ended}`);
+    const bSubject = git(repo, "log", "-1", "--format=%s", fixture.existingBranch);
+    check("on-branch", bSubject === fixture.subject, `${fixture.existingBranch}'s last commit is "${bSubject}", not the stub's`);
+    check("recorded", (await rowOf(sB))?.branch === fixture.existingBranch, `row ${JSON.stringify(await rowOf(sB))}`);
+    evidence(`the stub's commit is on ${fixture.existingBranch}`);
+  })
+  .leg("d", "a follow-up session attaches to b's worktree, waits out b's turn, and cannot remove it", async ({ sessions, check, evidence }) => {
+    const sB = sessions.b;
+    if (sB === undefined) throw new Error("leg d attaches to leg b's session: run it with b (GOAL_LEGS=b,d)");
+    const missing = await tryCreate({ model: "stub", start: { worktreeOf: "sess_never_made" } });
+    check("missing-refused", missing.status === 404, `attaching to a session with no worktree answered ${missing.status}`);
+    const bPath = (await rowOf(sB))?.path ?? "";
+    // Whatever branch b's worktree is on (so leg d proves attaching, not leg b's start).
+    const ownerBranch = (await rowOf(sB))?.branch ?? fixture.existingBranch;
+    const ownerTip = git(repo, "rev-parse", ownerBranch);
+    const sE = await create({ model: "stub", start: CONTROL === "no-attach" ? { branch: ownerBranch } : { worktreeOf: sB } });
+    const eTurn = await act(sE, "turn", { prompt: "follow-up" });
+    check("attached-turn", eTurn.ended === "completed", `the attached turn ended ${eTurn.ended}`);
+    const onOwnerBranch = git(repo, "rev-parse", ownerBranch) !== ownerTip && git(repo, "log", "-1", "--format=%s", ownerBranch) === fixture.subject;
+    check("on-owner-branch", onOwnerBranch && !branchExists(sessionBranch(sE)), `the follow-up's commit is not on ${ownerBranch}, or it cut a branch of its own`);
+    const eRow = await rowOf(sE);
+    check("recorded", eRow?.path === bPath && eRow.owner?.id === sB && eRow.attached.some((entry) => entry.id === sE), `row ${JSON.stringify(eRow)}`);
+    // Another user names b's session: the worktree isn't in their list, so their turn never gets it.
+    const sOther = await create({ model: "stub", start: { worktreeOf: sB } }, "u_someone_else");
+    const beforeOther = git(repo, "rev-parse", ownerBranch);
+    const otherTurn = await act(sOther, "turn", { prompt: "snoop" }, true, "u_someone_else");
+    check("other-user-refused",
+      otherTurn.ended === "failed" && git(repo, "rev-parse", ownerBranch) === beforeOther,
+      `another user's attached turn ended ${otherTurn.ended}`,
     );
-    const forced = await act(sC, "removeWorktree", { deleteBranch: true, force: true });
-    check("c:forced", forced.ended === "completed" && !existsSync(cPath) && !branchExists(cBranch), `forced removal ended ${forced.ended}`);
-    check("c:record", (await rowOf(sC))?.state === "removed", `row ${JSON.stringify(await rowOf(sC))}`);
-  }
+    const eRemove = await act(sE, "removeWorktree", {});
+    check("remove-refused", eRemove.ended === "failed" && existsSync(bPath), `the attached session's removal ended ${eRemove.ended}`);
+    // Both sessions' turns take the one worktree's in-use lock: the follow-up waits out the owner's turn.
+    gate = new Promise<void>((resolve) => (release = resolve));
+    const ownerTurn = act(sB, "turn", { prompt: "wait" });
+    await new Promise((r) => setTimeout(r, 150));
+    const before = git(repo, "rev-parse", ownerBranch);
+    const followUp = act(sE, "turn", { prompt: "follow-up two" });
+    await new Promise((r) => setTimeout(r, 300));
+    const movedWhileOwnerRan = git(repo, "rev-parse", ownerBranch) !== before;
+    release();
+    const [ownerEnded, followEnded] = await Promise.all([ownerTurn, followUp]);
+    check("waits-for-owner",
+      !movedWhileOwnerRan && ownerEnded.ended === "completed" && followEnded.ended === "completed",
+      `the follow-up committed while the owner's turn ran: ${movedWhileOwnerRan}; turns ended ${ownerEnded.ended} and ${followEnded.ended}`,
+    );
+    evidence(`attaching to a missing worktree 404, the follow-up committed on ${ownerBranch} in b's worktree, waited out b's turn, and could not remove it`);
+  })
+  .leg("c", "removal refuses mid-turn and with uncommitted work, keeps the branch until forced, and unlists the worktree", async ({ check, over, evidence }) => {
+    const sC = await create({ model: "stub" });
+    await act(sC, "turn", { prompt: "work" });
+    const cPath = (await rowOf(sC))?.path ?? "";
+    const cBranch = sessionBranch(sC);
+    const listedBefore = over("listed · fsdev worktrees", listedByCli().filter((entry) => entry.branch === cBranch));
+    check("listed", listedBefore.length === 1, `fsdev worktrees listed ${listedBefore.length} entries on ${cBranch}`);
 
-  const sD = await create({ model: "stub" });
-  await act(sD, "turn", { prompt: "work" });
-  const dPath = (await rowOf(sD))?.path ?? "";
-  const dRemoved = await act(sD, "removeWorktree", {});
-  check("c:removed", dRemoved.ended === "completed" && !existsSync(dPath) && branchExists(sessionBranch(sD)), `plain removal ended ${dRemoved.ended}`);
-  const listing = tell.over("c:unlisted · fsdev worktrees (sessions a and b still hold theirs)", listedByCli());
-  const listedAfter = tell.over(
-    "c:unlisted · the removed worktrees",
-    listing.filter((entry) => entry.branch === cBranch || entry.branch === sessionBranch(sD)),
-    { emptyIs: "both removed worktrees are gone from the listing" },
-  );
-  check("c:unlisted", listedAfter.length === 0, `fsdev worktrees still lists ${JSON.stringify(listedAfter)}`);
-  evidence.push("c: refused mid-turn (409), refused dirty, branch kept until forced, removed and unlisted");
+    gate = new Promise<void>((resolve) => (release = resolve));
+    const running = act(sC, "turn", { prompt: "wait" });
+    await new Promise((r) => setTimeout(r, 150));
+    const midTurn = await act(sC, "removeWorktree", {}, false);
+    release();
+    await running;
+    check("refused-mid-turn", midTurn.status === 409 && existsSync(cPath), `removeWorktree mid-turn answered ${midTurn.status}`);
 
-  if (CONTROL !== "") {
-    const red = Object.entries(legs).filter(([, ok]) => !ok).map(([name]) => name).sort();
-    const want = [...EXPECTED[CONTROL]!].sort();
-    if (JSON.stringify(red) === JSON.stringify(want)) {
-      return { failures: [`control ${CONTROL} reddened exactly ${want.join(", ")}, as it must`], evidence: "" };
+    const unsaved = join(cPath, "unsaved.txt");
+    writeFileSync(unsaved, "work that exists nowhere else");
+    const dirty = await act(sC, "removeWorktree", {});
+    check("dirty-refused", dirty.ended === "failed" && existsSync(unsaved), `removal with uncommitted work ended ${dirty.ended}; file kept: ${existsSync(unsaved)}`);
+
+    if (existsSync(unsaved)) {
+      rmSync(unsaved);
+      const unforced = await act(sC, "removeWorktree", { deleteBranch: true });
+      check("branch-refused",
+        unforced.ended === "failed" && existsSync(cPath) && branchExists(cBranch),
+        `deleting a branch with the only copy of its commits ended ${unforced.ended}`,
+      );
+      const forced = await act(sC, "removeWorktree", { deleteBranch: true, force: true });
+      check("forced", forced.ended === "completed" && !existsSync(cPath) && !branchExists(cBranch), `forced removal ended ${forced.ended}`);
+      check("record", (await rowOf(sC))?.state === "removed", `row ${JSON.stringify(await rowOf(sC))}`);
     }
-    return { failures: [`control ${CONTROL} reddened ${JSON.stringify(red)}, expected ${JSON.stringify(want)}`], evidence: "" };
-  }
-  return { failures, evidence: evidence.join(" · ") };
-});
+
+    const sD = await create({ model: "stub" });
+    await act(sD, "turn", { prompt: "work" });
+    const dPath = (await rowOf(sD))?.path ?? "";
+    const dRemoved = await act(sD, "removeWorktree", {});
+    check("removed", dRemoved.ended === "completed" && !existsSync(dPath) && branchExists(sessionBranch(sD)), `plain removal ended ${dRemoved.ended}`);
+    const listing = over("unlisted · fsdev worktrees (sessions a and b still hold theirs)", listedByCli());
+    const listedAfter = over(
+      "unlisted · the removed worktrees",
+      listing.filter((entry) => entry.branch === cBranch || entry.branch === sessionBranch(sD)),
+      { emptyIs: "both removed worktrees are gone from the listing" },
+    );
+    check("unlisted", listedAfter.length === 0, `fsdev worktrees still lists ${JSON.stringify(listedAfter)}`);
+    evidence("refused mid-turn (409), refused dirty, branch kept until forced, removed and unlisted");
+  })
+  .run();
