@@ -66,6 +66,9 @@ next model starts (one answer shown, not two). Then a mid-answer stall moves on 
   output, so `stepMs` on a stream would fail a long answer that streams steadily. The unstreamed
   paths pass `stepMs` only, because the SDK warns on the other two outside a stream (read in
   `ai` 7.1.16). The defaults are applied inside the adapter, so the repair call gets them too.
+- **The wait before the stream exists.** The SDK's first-output clock starts only once the
+  provider has answered the request (POC `headers.mjs`), so the adapter bounds that wait itself,
+  with the same `firstChunkMs` and the same `TimeoutError`, around the provider's stream call.
 - **The error.** The adapter recognises the SDK's `TimeoutError` by name in the cause chain and
   puts the limit and its length on the top-level message, keeping the `TimeoutError` as the cause.
   No new error class: the message and the cause are what a person and a handler read.
@@ -87,8 +90,9 @@ next model starts (one answer shown, not two). Then a mid-answer stall moves on 
   the issue. Additive later.
 - **`totalMs`** (one deadline for the whole multi-step call). A long agent loop with many tool
   calls is healthy; a ceiling on it is the run-wide deadline FIX-636 owns.
-- **FSD's own timer around the stream.** The SDK already runs the clocks per model call and clears
-  them between calls; a second timer would disagree with it at the edges.
+- **FSD's own timer around the whole stream.** The SDK already runs the clocks per model call and
+  clears them between calls; a second timer would disagree with it at the edges. The one place
+  FSD times the call itself is the gap before the stream exists, which the SDK does not cover.
 
 ## Open / Settled
 
@@ -104,7 +108,12 @@ next model starts (one answer shown, not two). Then a mid-answer stall moves on 
   (no limit can be passed), and `isRetryableError` returns `false` for the wrapped `TimeoutError`,
   so the fallback list's stream path would not move on (its unstreamed path already does).
 
-The premise held: the SDK ends the call and FSD has to choose what the list does with it.
+- `headers.mjs` (added after review): a provider that never answers the request is still pending
+  after 3s with `firstChunkMs: 300`; only `stepMs` ends it. The SDK's first-output clock starts
+  once the stream exists.
+
+The premise held for a stream that opens: the SDK ends the call and FSD has to choose what the
+list does with it. It did not hold before the stream opens, so the adapter covers that wait.
 
 ## Notes from review
 
@@ -130,3 +139,6 @@ Should it exist: yes; the hang is reproducible today (POC). Scope: FIX-861's `to
   Validation narrowed it before publishing: `stepMs` bounds unstreamed calls only (the SDK's step
   clock ignores output, so it would fail long streamed answers), and only the fallback list's
   stream path changes (its unstreamed path already moves on).
+- **Review fold** — the adapter bounds the wait before the stream exists with `firstChunkMs`,
+  because a review showed, and `headers.mjs` confirmed, that the SDK's first-output clock starts
+  only once the provider answers the request.
